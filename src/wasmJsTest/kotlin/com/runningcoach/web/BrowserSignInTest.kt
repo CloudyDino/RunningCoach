@@ -57,6 +57,7 @@ class BrowserSignInTest {
         val persistent = FakeStorage()
         val logs = mutableListOf<String>()
         val secrets = ArrayDeque(listOf("synthetic-verifier", "synthetic-state"))
+        var clearHistory: suspend (String) -> Unit = {}
 
         inner class Tab(
             href: String,
@@ -72,6 +73,7 @@ class BrowserSignInTest {
                         { logs += it },
                         { client, owner, ids, _ -> TestSession(client, owner, ids) },
                         dispatcher,
+                        clearHistory = { clearHistory(it) },
                     ),
                     scope,
                     redirect,
@@ -90,6 +92,27 @@ class BrowserSignInTest {
     private fun FakeIntervalsUpstream.tokenRequests() = requests.filter { it.path == OAUTH_TOKEN_PATH }
 
     private fun FakeIntervalsUpstream.tokenRevoked() = state.credentials.none { it.secret == freshToken }
+
+    @Test
+    fun historyRemovalFailureIsReportedAfterDisconnect() =
+        runHarnessTest {
+            val upstream = SyntheticIntervals.upstream()
+            upstream.serveFetchWithClientEngine { engine ->
+                val profile = Profile(engine, this)
+                profile.clearHistory = { throw IllegalStateException("synthetic storage failure") }
+                val tab = profile.tab(pages)
+                tab.holder.onApiKey(API_KEY)
+                tab.holder.onOwnId(COACH)
+                tab.holder.save().join()
+                assertNotNull(tab.holder.state.value.session)
+                tab.holder.logout(clearLocalData = true).join()
+                assertNull(tab.holder.state.value.session)
+                assertEquals(
+                    "Could not remove browser plan history. Close other tabs and try again.",
+                    tab.holder.state.value.error,
+                )
+            }
+        }
 
     /** Starts sign-in in one tab and returns the tab intervals.icu redirects back to, the same tab's storage kept. */
     private suspend fun Profile.returnFromIntervals(query: String = "code=synthetic-code&state=synthetic-state"): Profile.Tab {

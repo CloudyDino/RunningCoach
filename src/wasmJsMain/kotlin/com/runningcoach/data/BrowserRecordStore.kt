@@ -141,8 +141,16 @@ private fun transact(
         new Promise((resolve, reject) => {
             const request = indexedDB.open(name, 1);
             let blocked = false;
-            request.onupgradeneeded = () => request.result.createObjectStore("records");
-            request.onerror = () => reject(request.error);
+            let absentRead = false;
+            request.onupgradeneeded = event => {
+                if (operation === "read" && event.oldVersion === 0) {
+                    absentRead = true;
+                    request.transaction.abort();
+                } else {
+                    request.result.createObjectStore("records");
+                }
+            };
+            request.onerror = () => absentRead ? resolve("null") : reject(request.error);
             request.onblocked = () => {
                 blocked = true;
                 reject(new Error("Browser storage upgrade is blocked by another tab"));

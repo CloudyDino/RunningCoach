@@ -1,5 +1,7 @@
 package com.runningcoach.web
 
+import com.runningcoach.app.BrowserWriteGuard
+import com.runningcoach.app.BrowserWriteResources
 import com.runningcoach.app.ConnectedSession
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
@@ -15,7 +17,9 @@ import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.await
 import kotlinx.coroutines.delay
+import kotlin.js.Promise
 
 /** Opens the app's session on a signed-in client: (client, owner id, athlete ids, athlete name) to session. */
 typealias SessionOpener<S> = (IntervalsClient, String, List<String>, (String) -> String) -> S
@@ -51,6 +55,7 @@ internal class BrowserConnectPlatform<S : ConnectedSession>(
     private val sessionOpener: SessionOpener<S>,
     override val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
+    private val clearHistory: suspend (String) -> Unit = ::clearBrowserHistory,
 ) : ConnectPlatform<S> {
     override val secretStore: SecretStore get() = credentials
     override val credentialChoice: CredentialChoice get() = credentials
@@ -71,4 +76,26 @@ internal class BrowserConnectPlatform<S : ConnectedSession>(
     override suspend fun loadAccount(): AppPreferences = credentials.loadAccount()
 
     override suspend fun updateAccount(transform: (AppPreferences) -> AppPreferences): AppPreferences = credentials.updateAccount(transform)
+
+    override suspend fun clearAdditionalLocalData(ownerId: String) = clearHistory(ownerId)
 }
+
+private suspend fun clearBrowserHistory(ownerId: String) {
+    val cleared =
+        BrowserWriteGuard().runOrBusy(setOf(BrowserWriteResources.ownerLibrary(ownerId)), false) {
+            deleteBrowserDatabase("runningcoach.preferences.$ownerId").await()
+            true
+        }
+    check(cleared) { "Plan history is in use in another tab" }
+}
+
+private fun deleteBrowserDatabase(name: String): Promise<JsAny?> =
+    js(
+        """
+        new Promise((resolve, reject) => {
+            const request = indexedDB.deleteDatabase(name);
+            request.onsuccess = () => resolve(null);
+            request.onerror = () => reject(request.error);
+        })
+        """,
+    )

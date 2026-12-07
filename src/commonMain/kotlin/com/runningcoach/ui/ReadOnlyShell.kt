@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import com.runningcoach.app.AthleteReads
 import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -70,9 +71,14 @@ internal fun ReadOnlyShell(
     preferences: suspend () -> AppPreferences?,
     sessionScope: CoroutineScope,
     signIn: SignInHolder<*>,
+    initialUnits: Units?,
+    initialUnitsError: String?,
+    saveUnits: (Units) -> Unit,
 ) {
     var tab by remember { mutableStateOf(ReadOnlyTab.DASHBOARD) }
-    var units by remember { mutableStateOf(Units.MILES) }
+    var units by remember { mutableStateOf(initialUnits ?: Units.MILES) }
+    var unitsChosen by remember { mutableStateOf(initialUnits != null) }
+    var unitsError by remember { mutableStateOf(initialUnitsError) }
     val athlete by reads.selectedAthleteId.collectAsState()
     val athletes by reads.athletes.collectAsState()
     val signInState by signIn.state.collectAsState()
@@ -83,8 +89,18 @@ internal fun ReadOnlyShell(
     var calendar by remember(athlete) { mutableStateOf<CalendarState?>(null) }
     var error by remember(athlete) { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
-    val views = remember(reads, preferences) { ReadOnlyViews(reads, preferences) { Clock.System.now() } }
+
+    fun report(error: IntervalsApiException): String {
+        println("Read failed: IntervalsApiException HTTP ${error.status ?: "network"}")
+        return readLoadErrorText(error, signInState.oauth, reads.athleteIds.drop(1), signInState::nameOf)
+            .replace("Settings → Account", "Settings")
+    }
+    val views =
+        remember(reads, preferences, signInState.oauth, signInState.athleteNames) {
+            ReadOnlyViews(reads, preferences, { Clock.System.now() }, ::report)
+        }
 
     LaunchedEffect(reads, athlete, tab, month, refresh) {
         error = null
@@ -97,17 +113,22 @@ internal fun ReadOnlyShell(
                     inSession(sessionScope) { views.dashboard(athlete) }.let {
                         name = it.athleteName
                         dashboard = it
+                        if (!unitsChosen) units = it.preferredUnits
                     }
                 ReadOnlyTab.CALENDAR ->
-                    inSession(sessionScope) { views.calendar(athlete, month) }.let { (n, state) ->
+                    inSession(sessionScope) { views.calendar(athlete, month) }.let { (n, state, preferred) ->
                         name = n
                         calendar = state
+                        if (!unitsChosen) units = preferred
                     }
                 ReadOnlyTab.SETTINGS -> Unit
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IntervalsApiException) {
+            error = report(e)
         } catch (e: Exception) {
+            println("Read failed: ${e::class.simpleName}")
             error = "Couldn't load data from intervals.icu or browser storage. Check your connection and try Refresh."
         } finally {
             loading = false
@@ -134,7 +155,7 @@ internal fun ReadOnlyShell(
                         )
                         if (tab == ReadOnlyTab.DASHBOARD && dashboard?.historyMissing == true) {
                             Muted(
-                                "Browser plan history is unavailable; locally saved moves may be missing.",
+                                "Some plan details are only available in the desktop app.",
                                 Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s),
                             )
                         }
@@ -143,6 +164,7 @@ internal fun ReadOnlyShell(
                                 tab == ReadOnlyTab.SETTINGS ->
                                     Page("Settings", context = name) {
                                         signInState.error?.let { ErrorText(it) }
+                                        unitsError?.let { ErrorText(it) }
                                         Text("Athletes", style = MaterialTheme.typography.titleMedium)
                                         athletes.forEach { id ->
                                             Row {
@@ -179,12 +201,36 @@ internal fun ReadOnlyShell(
                                             }
                                         }
                                         Text("Distance units", style = MaterialTheme.typography.titleMedium)
-                                        Segmented(Units.entries, units, { it.distanceLabel }, { units = it })
+                                        Segmented(Units.entries, units, { it.distanceLabel }, {
+                                            try {
+                                                saveUnits(it)
+                                                units = it
+                                                unitsChosen = true
+                                                unitsError = null
+                                            } catch (e: Exception) {
+                                                unitsError = "Could not save distance units in this browser."
+                                            }
+                                        })
                                         AppButton(
                                             "Disconnect",
                                             { signIn.logout(clearLocalData = false) },
                                             busy = signInState.loggingOut,
                                         )
+                                        if (confirmRemove) {
+                                            Muted(
+                                                "This removes athletes, plan history and unfinished-write recovery records from this browser.",
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                                                AppButton(
+                                                    "Remove data and disconnect",
+                                                    { signIn.logout(clearLocalData = true) },
+                                                    busy = signInState.loggingOut,
+                                                )
+                                                AppButton("Cancel", { confirmRemove = false }, enabled = !signInState.loggingOut)
+                                            }
+                                        } else {
+                                            AppButton("Remove all local data", { confirmRemove = true }, enabled = !signInState.loggingOut)
+                                        }
                                     }
                                 error != null ->
                                     Page("Unable to load", loading = loading, actions = {
@@ -251,7 +297,8 @@ private fun ReadOnlyCalendar(
             IconAction(AppIcons.Refresh, "Refresh", onRefresh)
         },
     ) {
-        if (state.awayUnreadable) Muted("Browser plan history is unavailable; locally saved away periods and moves may be missing.")
+        if (state.awayUnreadable) Muted("Some plan details are only available in the desktop app.")
+        state.error?.let { ErrorText(it) }
         val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
         Legend(width >= Breakpoints.Medium, strides)
         MonthGridView(

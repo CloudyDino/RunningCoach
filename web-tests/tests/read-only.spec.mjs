@@ -23,7 +23,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
         }
         let body;
         if (path === "/api/v1/athlete/i900002") {
-            body = { id: "i900002", name: "Synthetic Runner" };
+            body = { id: "i900002", name: "Synthetic Runner", measurement_preference: "meters" };
         } else if (path === "/api/v1/athlete/i900002/training-plan") {
             body = { timezone: "UTC" };
         } else if (path === "/api/v1/athlete/i900002/activities") {
@@ -52,14 +52,53 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await page.getByRole("button", { name: "Connect", exact: true }).click({ force: true });
     await expect(page.getByText("Synthetic Runner").first()).toBeVisible();
     await expect(page.getByText("Synthetic run").first()).toBeVisible();
+    expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).not.toContain("runningcoach.preferences.i900002");
     await expect(page.getByText("Editing your plan is coming soon; use the desktop app for now")).toBeVisible();
 
     await page.getByRole("tab", { name: "Calendar" }).click({ force: true });
     await expect(page.getByText("Synthetic workout").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Previous month" })).toBeVisible();
     await page.getByRole("tab", { name: "Settings" }).click({ force: true });
+    if (viewport.width === 1280) {
+        await expect(page.getByRole("tab", { name: "km", selected: true })).toBeVisible();
+        await page.getByRole("tab", { name: "mi" }).click({ force: true });
+        expect(await page.evaluate(() => localStorage.getItem("runningcoach.display.units"))).toBe("MILES");
+        await page.reload();
+        await expect(page.getByRole("tab", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
+        await page.getByRole("tab", { name: "Settings" }).click({ force: true });
+        await expect(page.getByRole("tab", { name: "mi", selected: true })).toBeVisible();
+        await page.evaluate(async () => {
+            await new Promise((resolve, reject) => {
+                const request = indexedDB.open("runningcoach.preferences.i900002", 1);
+                request.onupgradeneeded = () => request.result.createObjectStore("records");
+                request.onerror = () => reject(request.error);
+                request.onsuccess = () => {
+                    const db = request.result;
+                    const tx = db.transaction("records", "readwrite");
+                    tx.objectStore("records").put({ version: 2, revision: "synthetic", payload: "synthetic", pending: null }, "preferences");
+                    tx.oncomplete = () => { db.close(); resolve(); };
+                    tx.onerror = () => reject(tx.error);
+                };
+            });
+        });
+    }
     await page.getByRole("button", { name: "Disconnect" }).click({ force: true });
     await expect(page.getByText("Connect intervals.icu")).toBeVisible();
+    if (viewport.width === 1280) {
+        expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).toContain("runningcoach.preferences.i900002");
+        await page.getByRole("textbox").first().click({ force: true });
+        await page.waitForTimeout(300);
+        await page.keyboard.type("synthetic-key-not-real", { delay: 50 });
+        await page.getByRole("button", { name: "Connect", exact: true }).click({ force: true });
+        await expect(page.getByText("Synthetic run").first()).toBeVisible();
+        await expect(page.getByText("Some plan details are only available in the desktop app.")).toBeVisible();
+        await page.getByRole("tab", { name: "Settings" }).click({ force: true });
+        await page.getByRole("button", { name: "Remove all local data" }).click({ force: true });
+        await expect(page.getByText("This removes athletes, plan history and unfinished-write recovery records from this browser.")).toBeVisible();
+        await page.getByRole("button", { name: "Remove data and disconnect" }).click({ force: true });
+        await expect(page.getByText("Connect intervals.icu")).toBeVisible();
+        expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).not.toContain("runningcoach.preferences.i900002");
+    }
     const privacy = await page.request.get(new URL("privacy.html", PRODUCTION_URL).href);
     expect(privacy.ok()).toBeTruthy();
     expect(await privacy.text()).toContain("privacy policy");
@@ -68,6 +107,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     const privacyPage = await popup;
     await expect(privacyPage).toHaveURL(new URL("privacy.html", PRODUCTION_URL).href);
     await expect(privacyPage.getByRole("heading", { name: /privacy policy/i })).toBeVisible();
+    expect(await privacyPage.evaluate(() => window.opener)).toBeNull();
     expect(calls.filter(({ method }) => method !== "GET" && method !== "OPTIONS")).toEqual([]);
 });
 }

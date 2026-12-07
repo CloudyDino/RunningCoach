@@ -17,6 +17,7 @@ import com.runningcoach.data.SecretStore
 import com.runningcoach.data.SecretStoreException
 import com.runningcoach.oauth.OAUTH_SCOPES
 import com.runningcoach.oauth.OAUTH_SIGN_IN_EXPIRED
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -642,6 +643,19 @@ open class SignInHolder<S : ConnectedSession>(
             endWork(session)
             val prefsError = if (clearLocalData) savePrefs { AppPreferences(display = it.display) } else null
             val forgetError = if (clearLocalData) forgetRemembered() else null
+            val additionalError =
+                if (clearLocalData) {
+                    try {
+                        platform.clearAdditionalLocalData(session.ownerId)
+                        null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        "Could not remove browser plan history. Close other tabs and try again."
+                    }
+                } else {
+                    null
+                }
             session.close()
             val warning =
                 if (revokeFailed) {
@@ -649,7 +663,7 @@ open class SignInHolder<S : ConnectedSession>(
                 } else {
                     null
                 }
-            val error = listOfNotNull(prefsError, forgetError, warning).joinToString(" ").ifEmpty { null }
+            val error = listOfNotNull(prefsError, forgetError, additionalError, warning).joinToString(" ").ifEmpty { null }
             val remember = platform.credentialChoice?.remember == true
             mutableState.value =
                 if (clearLocalData) {
@@ -957,6 +971,9 @@ interface ConnectPlatform<S : ConnectedSession> {
 
     /** Changes the saved account with [transform] and returns the saved result; throws [PreferencesException]. */
     suspend fun updateAccount(transform: (AppPreferences) -> AppPreferences): AppPreferences
+
+    /** Removes platform-specific plan history only after an explicit request to clear local data. */
+    suspend fun clearAdditionalLocalData(ownerId: String) = Unit
 }
 
 /** What a browser OAuth redirect brought back to the page, already checked against the state it was sent with. */

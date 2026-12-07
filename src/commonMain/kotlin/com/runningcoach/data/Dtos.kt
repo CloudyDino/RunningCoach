@@ -21,6 +21,7 @@ data class AthleteDto(
     val id: String,
     val name: String? = null,
     val sportSettings: List<SportSettingsDto> = emptyList(),
+    @SerialName("measurement_preference") val measurementPreference: String? = null,
     /**
      * The athlete's standing availability per weekday; a weekday not listed is NORMAL. Nullable, as the API may send
      * null, which must not fail the whole profile. Read only, never sent.

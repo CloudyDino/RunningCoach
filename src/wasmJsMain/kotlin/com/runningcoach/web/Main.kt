@@ -12,18 +12,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.window.ComposeViewport
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.WebStorage
 import com.runningcoach.ui.ConnectScreen
 import com.runningcoach.ui.ReadOnlyShell
 import com.runningcoach.ui.SignInHolder
+import com.runningcoach.ui.Units
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Muted
@@ -31,6 +39,7 @@ import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
 import com.runningcoach.ui.theme.preloadBundledFonts
+import com.runningcoach.ui.theme.preloadSymbolFallbacks
 import io.ktor.client.engine.js.Js
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
@@ -48,7 +57,7 @@ fun main() {
         startBrowserSignIn(
             engineFactory = { Js.create() },
             scope = scope,
-            logger = { println(it) },
+            logger = {},
             openSession = { client, ownerId, athleteIds, _ -> BrowserReadSession(client, ownerId, athleteIds) },
         )
     scope.launch {
@@ -61,7 +70,23 @@ fun main() {
             return@launch
         }
         ComposeViewport("app", configure = { fontFallbackUrl = null }) {
-            BrowserApp(signIn)
+            val resolver = LocalFontFamilyResolver.current
+            var fontsReady by remember { mutableStateOf(false) }
+            LaunchedEffect(resolver) {
+                try {
+                    preloadSymbolFallbacks(resolver)
+                    fontsReady = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    showStartupError()
+                }
+            }
+            if (fontsReady) {
+                CompositionLocalProvider(LocalUriHandler provides SafeBrowserUriHandler) {
+                    BrowserApp(signIn)
+                }
+            }
         }
     }
 }
@@ -74,8 +99,38 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
     if (session != null) {
         val scope = remember(session) { signIn.sessionScope(session) }
         val store = remember(session) { BrowserPreferencesStore("runningcoach.preferences.${session.ownerId}") }
-        val preferences: suspend () -> AppPreferences? = remember(session, store) { { store.load(session.ownerId)?.preferences } }
-        ReadOnlyShell(session.reads, preferences, scope, signIn)
+        val preferences: suspend () -> AppPreferences? =
+            remember(session, store) {
+                {
+                    try {
+                        store.load(session.ownerId)?.preferences
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        println("Browser plan history unavailable: ${e::class.simpleName}")
+                        null
+                    }
+                }
+            }
+        val storage = remember { WebStorage("localStorage") }
+        val savedUnits =
+            remember {
+                try {
+                    val saved = storage.get("runningcoach.display.units")
+                    Units.entries.firstOrNull { it.name == saved } to null
+                } catch (e: Exception) {
+                    Units.MILES to "Could not read distance units from this browser."
+                }
+            }
+        ReadOnlyShell(
+            session.reads,
+            preferences,
+            scope,
+            signIn,
+            savedUnits.first,
+            savedUnits.second,
+            { storage.set("runningcoach.display.units", it.name) },
+        )
         return
     }
     val uri = LocalUriHandler.current
@@ -116,3 +171,9 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
 
 private fun showStartupError(): Unit =
     js("document.getElementById('app').textContent = 'Could not load the app fonts. Check your connection and reload.'")
+
+private object SafeBrowserUriHandler : UriHandler {
+    override fun openUri(uri: String) = openSafely(uri)
+}
+
+private fun openSafely(uri: String): Unit = js("{ window.open(uri, '_blank', 'noopener,noreferrer'); }")

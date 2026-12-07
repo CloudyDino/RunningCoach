@@ -118,6 +118,12 @@ tasks.withType<Test>().configureEach {
         .files(".gitignore", "README.md", "forge.config.json", "gradle/libs.versions.toml")
         .withPropertyName("scaffoldRepoFiles")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs
+        .files(
+            fileTree("src/commonMain"),
+            fileTree("src/wasmJsMain"),
+        ).withPropertyName("browserFontCoverageSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // Mirrors RepoFiles.gradleKtsFiles(), which scans every *.gradle.kts outside skipped dirs.
     inputs
         .files(

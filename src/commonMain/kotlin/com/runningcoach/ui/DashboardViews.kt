@@ -180,6 +180,7 @@ private fun stackColor(part: VolumeStack): Color =
 internal fun TodayCard(
     state: DashboardState,
     modifier: Modifier = Modifier,
+    readOnly: Boolean = false,
 ) {
     val units = LocalUnits.current
     val today = state.today
@@ -217,7 +218,15 @@ internal fun TodayCard(
                 Muted("The plan's details could not be read from intervals.icu. Refresh to try again.", small = false)
             TodayView.LOADING -> Muted("Reading the plan…", small = false)
             TodayView.NOTHING -> Unit
-            TodayView.NO_PLAN -> Muted("No plan is applied. Generate one on the Plan page, or apply one in intervals.icu.", small = false)
+            TodayView.NO_PLAN ->
+                Muted(
+                    if (readOnly) {
+                        "No plan is applied. Generate one in the desktop app, or apply one in intervals.icu."
+                    } else {
+                        "No plan is applied. Generate one on the Plan page, or apply one in intervals.icu."
+                    },
+                    small = false,
+                )
             TodayView.REST -> Text("Rest day", style = MaterialTheme.typography.titleLarge)
         }
         if (today != null) next?.let { Muted(upNext(today, it)) }
