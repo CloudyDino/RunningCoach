@@ -41,6 +41,13 @@ class BrowserOnlyWritePathTest {
         }
 
     @Test
+    fun acceptsRespectAnotherDocumentsLock() =
+        runHarnessTest {
+            requireBrowser()
+            WritePathMatrix(AcceptWritePath()).lockHeldByAnotherBrowsingContextBlocksTheWrite()
+        }
+
+    @Test
     fun lockHeldByAnotherBrowsingContextBlocksTheWrite() =
         runHarnessTest {
             requireBrowser()
