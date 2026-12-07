@@ -280,6 +280,30 @@ class BrowserRecordStoreTest {
         }
 
     @Test
+    fun journalRecoversExactIntentsAndRejectsUntrustedHistory() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val journal = BrowserWriteJournal(name, "i1")
+                val intent = BrowserScopedWriteIntent("write-1", "create-event", listOf("event:i2:11"), "synthetic")
+                assertFailsWith<BrowserPendingWriteException> { journal.begin(intent) }
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                assertTrue(journal.begin(intent))
+                val reloaded = BrowserWriteJournal(name, "i1")
+                assertEquals(listOf(intent), reloaded.pending())
+                assertFalse(reloaded.begin(intent.copy(id = "write-2")))
+                assertFails { BrowserWriteJournal(name, "wrong-owner").pending() }
+                assertFalse(reloaded.finish(intent.copy(details = "not the same intent")))
+                assertTrue(reloaded.finish(intent))
+                assertTrue(reloaded.pending().isEmpty())
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
     fun legacyRecordCanAddAndResolveAnIntentWithoutLosingPreferences() =
         runTest {
             installIndexedDb(indexedDB, IDBObjectStore)

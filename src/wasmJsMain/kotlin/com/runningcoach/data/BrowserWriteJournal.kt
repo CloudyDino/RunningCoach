@@ -1,0 +1,44 @@
+package com.runningcoach.data
+
+import kotlinx.serialization.json.Json
+
+/**
+ * Durable reservations for browser writes. A successful begin can outlive a cancelled caller; only a caller that has
+ * established the remote outcome may finish it. A false result means the caller must review again, never send a write.
+ */
+internal class BrowserWriteJournal(
+    databaseName: String,
+    private val ownerId: String,
+) {
+    private val records = BrowserRecordStore(databaseName)
+
+    init {
+        require(ownerId.isNotBlank())
+    }
+
+    suspend fun pending(): List<BrowserScopedWriteIntent> {
+        val snapshot = checkedSnapshot()
+        if (snapshot.pending != null) throw BrowserPendingWriteException()
+        return snapshot.scoped.map {
+            val intent = Json.decodeFromString(BrowserScopedWriteIntent.serializer(), it)
+            require(intent.encode() == it) { "Browser write intent is not canonical" }
+            intent
+        }
+    }
+
+    suspend fun begin(intent: BrowserScopedWriteIntent): Boolean {
+        val snapshot = checkedSnapshot()
+        return records.beginScoped(snapshot.revision, intent)
+    }
+
+    suspend fun finish(intent: BrowserScopedWriteIntent): Boolean {
+        val snapshot = checkedSnapshot()
+        return records.finishScoped(snapshot.revision, intent)
+    }
+
+    private suspend fun checkedSnapshot(): BrowserRecordStore.Snapshot {
+        val snapshot = records.load() ?: throw BrowserPendingWriteException()
+        BrowserPreferencesCodec.decode(snapshot.payload, ownerId)
+        return snapshot
+    }
+}
