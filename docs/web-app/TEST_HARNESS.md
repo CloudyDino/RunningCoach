@@ -174,22 +174,35 @@ meant to catch each one fails.
 
 `PlanReplacePath` runs the production `PlanWriter` through `browserPlanWriting`: it replaces the runner's applied plan
 with a three-workout folder in seven writes (folder, workouts, apply, two removals). `AwayRevisionPath` applies an Away
-card through `RevisionService` in five. With a write pending, a fresh attempt resumes it, as **Check again** does.
-`PlanWritePathTest` runs every matrix scenario for both, and `BrowserOnlyPlanWritePathTest` the lock held by another
-document; `RevisionService` reads the folders and today before taking the lock, as on desktop, so for the revision
-that scenario checks only that no write is sent. The matrix's `cancelledWriteReleasesItsGuards` expects a
-create to finish without another write, but a plan write sends its remaining steps once a cut-short one is found, so
-`PlanWriteScenarios` adds:
+card through `RevisionService` in five. With a write pending, a fresh attempt resumes it, as **Check again** does. A
+path's `SyntheticDay` moves the athlete's today on. Their `verifyUncertainRecorded` checks that every plan request
+sent is recorded in the journal as done or as the one sent.
+
+`PlanWritePathTest` runs every matrix scenario for both, one per test, and `BrowserOnlyPlanWritePathTest` the lock
+held by another document; `RevisionService` reads the folders and today before taking the lock, as on desktop, so for
+the revision that scenario checks only that no write is sent. The matrix's `cancelledWriteReleasesItsGuards` expects
+a create to finish without another write, but a plan write sends its remaining steps once a cut-short one is found,
+so `PlanWriteScenarios` adds, for both paths:
 
 - each request in turn left unanswered by a crashed tab: an unrelated write proceeds, a fresh attempt sends nothing
   while it may still arrive, and once it lands the plan is finished without sending it again;
-- while the write is paused, the journal refuses operations on the replaced plan, the events its prompt counted, the
-  new folder and its record, and allows an unrelated one.
+- paused at the folder POST, the first workout POST and the apply, the journal refuses operations on the replaced
+  plan and the events its prompt counted and, once the folder exists, on the new folder and its record.
 
-`BrowserPlanWriterTest` covers the explicit actions: sending an unresolved request again only once the user allows it,
-abandoning, and clearing a write that sent nothing. `PlanWritePathMutantTest` proves the scenarios catch unsafe
-variants: forgetting a request in flight, recording progress only after each request, retrying without the user's
-confirmation, reporting an unresolved write as failed, and reserving only the write's own intent.
+`PlanWriteFaultTest` covers what the matrix can't: the journal failing at each of its updates after a landed write;
+the record failing to store after the apply; abandoning against a live write, a crashed tab's request in flight, a
+write that changed, and a record that can't be stored; which folders and workouts Check again may adopt (another
+start, several folders, the user's own folder with workouts, applied or recorded, another workout); removing only
+confirmed workouts; each read-back mismatch; the applied plan changing before the apply; the time zone disappearing
+after it; a resume on a later day; and a revision refused, or retried, on a new day. `BrowserPlanWriterTest` covers
+sending again only once the user allows it, abandoning, clearing a write that sent nothing, and a pending plan write
+leaving other athletes and plans readable and writable.
+
+`PlanWritePathMutantTest` shows each scenario catches an unsafe variant, for its own reason: forgetting a request in
+flight, recording progress only after each request, retrying without confirmation, reserving too little or reserving
+the new folder late, adopting any folder or workout, removing unconfirmed workouts, and an Away revision losing its
+confirmed workouts or what it revises. The adoption and removal mutants replace the internal `PlanWriteMatching`;
+production uses only `SafePlanWriteMatching`.
 
 Wiring the browser plan screens: build the writers with `browserPlanWriting(session, databaseName)`, whose session uses
 `BrowserWriteCoordinator` and `BrowserPreferencesAccess` on the same database. Show its pending writes after a reload,

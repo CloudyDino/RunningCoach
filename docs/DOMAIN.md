@@ -1040,16 +1040,26 @@ reads rather than starting again. The browser's plan screens stay off until this
   record holds its result (the folder or workout id, the apply, the removed event). The plan's record is stored after
   the apply, as on desktop, and a write ends only when the folder, its workouts and the applied plan read back as sent.
 - **Unfinished writes**: a request with no clear answer stops the write and keeps it, and another plan write for that
-  athlete or folder name is refused. **Check again** reads intervals.icu: a folder of the same name and start, the one
-  new workout of the expected day and name, the new plan applied, or the removed event gone counts as landed, and the
-  remaining steps are sent. One not found may still arrive, so nothing is sent until the user, having checked
-  intervals.icu, chooses to send it again, accepting it could duplicate, or abandons the write, which leaves what was
-  created in place (a complete folder keeps its record). The folder name is only a best-effort match key.
+  athlete or folder name is refused. **Check again** reads intervals.icu and counts as landed: the one folder of the
+  same name and start, only while it is empty, not applied and has no plan record (the write sends no workout before
+  it records its folder, so one holding any of these is someone else's); the one new workout of the expected day and
+  name; the new plan applied; or the removed event gone. The remaining steps are then sent. Anything else, several
+  folders or another workout, leaves it unresolved. One not found may still arrive, so nothing is sent until the
+  user, having checked intervals.icu, chooses to send it again, accepting it could duplicate, or abandons the write,
+  which leaves what was created in place (a complete folder keeps its record; a partial one keeps its name taken).
+  The folder name is only a best-effort match key.
+- **Removals on a later day**: a write finished on a later run first reads today and the replaced plan's workouts
+  again, as the first run did just before its removals, and removes only those still dated today or later (today's
+  kept once run); the rest are kept and the result says so.
+- **Scoped history**: each safety-history read and write names only its athlete, plan and folder, so a pending plan
+  write blocks only those reads that depend on what it reserves.
 
 Source: [PlanWriter.kt](/src/commonMain/kotlin/com/runningcoach/app/PlanWriter.kt),
 [PlanWriteRecovery.kt](/src/commonMain/kotlin/com/runningcoach/app/PlanWriteRecovery.kt),
+[PlanWriteMatching.kt](/src/commonMain/kotlin/com/runningcoach/app/PlanWriteMatching.kt),
 [BrowserPlanWriteRecovery.kt](/src/wasmJsMain/kotlin/com/runningcoach/app/BrowserPlanWriteRecovery.kt)
 Test: [PlanWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/PlanWritePathTest.kt),
+[PlanWriteFaultTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/PlanWriteFaultTest.kt),
 [BrowserPlanWriterTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/app/BrowserPlanWriterTest.kt)
 
 ## intervals.icu traps (§8)
