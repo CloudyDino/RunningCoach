@@ -274,9 +274,9 @@ class FakeIntervalsUpstream(
             "PUT training-plan" -> json(TrainingPlanDto.serializer(), applyPlan(request, credential, athlete))
             "GET sport-settings" -> json(ListSerializer(SportSettingsDto.serializer()), current.sportSettings[id].orEmpty())
             "PUT sport-settings/{id}" -> json(SportSettingsDto.serializer(), updateSportSettings(request, id, item))
-            "GET folders" -> json(ListSerializer(FolderDto.serializer()), folders(id))
+            "GET folders" -> json(JsonArray(folders(id).map { folderDocument(id, it) }))
             "POST folders" -> json(FolderDto.serializer(), createFolder(request, id))
-            "PUT folders/{id}" -> json(FolderDto.serializer(), updateFolder(request, id, item))
+            "PUT folders/{id}" -> json(updateFolder(request, id, item))
             "GET workouts" -> json(ListSerializer(WorkoutDto.serializer()), workouts(request, id))
             "POST workouts" -> json(WorkoutDto.serializer(), createWorkout(request, id))
             "PUT workouts/{id}" -> json(WorkoutDto.serializer(), updateWorkout(request, id, item))
@@ -290,6 +290,15 @@ class FakeIntervalsUpstream(
             .orEmpty()
             .values
             .sortedBy { it.id }
+
+    private fun folderDocument(
+        ownerId: String,
+        folder: FolderDto,
+    ): JsonObject {
+        val known = IntervalsJson.encodeToJsonElement(FolderDto.serializer(), folder).jsonObject
+        val extras = current.folderExtraFields[ownerId]?.get(folder.id).orEmpty()
+        return JsonObject(extras + known)
+    }
 
     private fun profile(athlete: FakeAthlete): JsonElement {
         val dto =
@@ -470,12 +479,15 @@ class FakeIntervalsUpstream(
         request: UpstreamRequest,
         ownerId: String,
         folderId: String,
-    ): FolderDto {
+    ): JsonObject {
         val existing = current.folders[ownerId]?.get(folderId.toLongOrNull()) ?: throw BadRequest(404)
-        val fields = body(request).filterKeys { it in setOf("name", "type", "start_date_local", "description") }
+        val body = body(request)
+        val fields = body.filterKeys { it in setOf("name", "type", "start_date_local", "description") }
         val updated = merge(FolderDto.serializer(), existing, JsonObject(fields))
-        current = current.withFolder(ownerId, updated)
-        return updated
+        val previousExtras = current.folderExtraFields[ownerId]?.get(existing.id).orEmpty()
+        val extras = body.filterKeys { it !in setOf("id", "athlete_id", "name", "type", "start_date_local", "description") }
+        current = current.withFolder(ownerId, updated).withFolderExtraFields(ownerId, existing.id, JsonObject(previousExtras + extras))
+        return folderDocument(ownerId, updated)
     }
 
     private fun workouts(

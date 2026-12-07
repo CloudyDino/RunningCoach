@@ -61,6 +61,33 @@ class FakeIntervalsUpstreamTest {
         }
 
     @Test
+    fun fullFolderDocumentRoundTripsAdditionalFields() =
+        runTest {
+            val upstream = upstream()
+            val extras =
+                IntervalsJson
+                    .parseToJsonElement(
+                        """{"visibility":"PRIVATE","children":[{"id":321}],"starting_ctl":42.0}""",
+                    ).jsonObject
+            upstream.edit { it.withFolderExtraFields(COACH, PLAN_FOLDER, extras) }
+            val list = upstream.handle(upstreamRequest("GET", "/athlete/$COACH/folders"))
+            val folder = IntervalsJson.parseToJsonElement(list.body) as JsonArray
+            val original = folder.map { it.jsonObject }.single { it.getValue("id").toString() == "$PLAN_FOLDER" }
+            val description = JsonPrimitive("New notes")
+            val document = JsonObject(original + ("description" to description))
+            val updated =
+                upstream.handle(
+                    upstreamRequest("PUT", "/athlete/$COACH/folders/$PLAN_FOLDER", body = document.toString()),
+                )
+            assertEquals(200, updated.status)
+            assertEquals(document, IntervalsJson.parseToJsonElement(updated.body))
+            val after = upstream.handle(upstreamRequest("GET", "/athlete/$COACH/folders"))
+            val read = (IntervalsJson.parseToJsonElement(after.body) as JsonArray).map { it.jsonObject }
+            assertEquals(document, read.single { it.getValue("id").toString() == "$PLAN_FOLDER" })
+            assertTrue(upstream.unknownWriteFields().isEmpty())
+        }
+
+    @Test
     fun folderCreationPreservesDescriptionExactly() =
         runTest {
             val upstream = upstream()

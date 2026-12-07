@@ -133,6 +133,7 @@ data class UpstreamState(
     val wellness: Map<String, List<JsonObject>> = emptyMap(),
     val events: Map<String, Map<Long, EventDto>> = emptyMap(),
     val folders: Map<String, Map<Long, FolderDto>> = emptyMap(),
+    val folderExtraFields: Map<String, Map<Long, JsonObject>> = emptyMap(),
     val workouts: Map<String, Map<Long, WorkoutDto>> = emptyMap(),
     val trainingPlans: Map<String, AppliedPlan> = emptyMap(),
     val oauthGrants: List<FakeOAuthGrant> = emptyList(),
@@ -188,6 +189,12 @@ data class UpstreamState(
         ownerId: String,
         folder: FolderDto,
     ) = copy(folders = folders + (ownerId to folders[ownerId].orEmpty() + (folder.id to folder)))
+
+    fun withFolderExtraFields(
+        ownerId: String,
+        folderId: Long,
+        fields: JsonObject,
+    ) = copy(folderExtraFields = folderExtraFields + (ownerId to folderExtraFields[ownerId].orEmpty() + (folderId to fields)))
 
     fun withWorkout(
         ownerId: String,
