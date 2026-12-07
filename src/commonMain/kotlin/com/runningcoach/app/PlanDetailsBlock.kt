@@ -1,5 +1,7 @@
-package com.runningcoach.data
+package com.runningcoach.app
 
+import com.runningcoach.data.PlanOrigin
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
@@ -42,13 +44,41 @@ object PlanDetailsBlock {
     private const val FIRST_LINE = "Created by RunningCoach."
     private val json = Json { encodeDefaults = true }
     private val localOnly = setOf("movedEvents", "movedWorkouts", "acceptedDeviations", "deletedWorkouts")
+    private val optionalLocal = setOf("browserHistoryStartedOn")
     private val details =
         setOf(
-            "ownerId", "athleteId", "method", "raceDate", "raceDistanceMeters", "requestedStartDate",
-            "runsPerWeek", "peakCeiling", "basis", "goalTimeSec", "goalBeforeLayoff", "origin", "planType", "taperWeeks",
-            "downWeekEvery", "downWeekIndexes", "replacedLongestRuns", "replacedVolumes", "stretches", "limitedWeekdays",
-            "runCaps", "runDays", "longRunDay", "levels", "revisedFrom", "realignedLayoff", "postRaceVolume",
-            "buildPeakWeek", "builtOn", "pacesEstimated", "distanceUnit", "walksCounted",
+            "ownerId",
+            "athleteId",
+            "method",
+            "raceDate",
+            "raceDistanceMeters",
+            "requestedStartDate",
+            "runsPerWeek",
+            "peakCeiling",
+            "basis",
+            "goalTimeSec",
+            "goalBeforeLayoff",
+            "origin",
+            "planType",
+            "taperWeeks",
+            "downWeekEvery",
+            "downWeekIndexes",
+            "replacedLongestRuns",
+            "replacedVolumes",
+            "stretches",
+            "limitedWeekdays",
+            "runCaps",
+            "runDays",
+            "longRunDay",
+            "levels",
+            "revisedFrom",
+            "realignedLayoff",
+            "postRaceVolume",
+            "buildPeakWeek",
+            "builtOn",
+            "pacesEstimated",
+            "distanceUnit",
+            "walksCounted",
         )
 
     /** Returns the existing text unchanged outside the block. Rejects ambiguous or invalid existing blocks. */
@@ -116,7 +146,9 @@ object PlanDetailsBlock {
 
     private fun payload(record: PlanRecord): String {
         val fields = json.encodeToJsonElement(PlanRecord.serializer(), record).jsonObject
-        require(fields.keys == details + localOnly + "folderId") { "Plan record fields require an explicit sharing decision" }
+        require(fields.keys - optionalLocal == details + localOnly + "folderId") {
+            "Plan record fields require an explicit sharing decision"
+        }
         return json.encodeToString(JsonObject.serializer(), JsonObject(fields.filterKeys { it in details }))
     }
 
@@ -135,20 +167,30 @@ object PlanDetailsBlock {
         folderId: Long,
     ): Boolean {
         fun validDate(date: String?): Boolean = date == null || runCatching { LocalDate.parse(date).toString() == date }.getOrDefault(false)
+
         fun nonnegative(n: Double?): Boolean = n == null || n.isFinite() && n >= 0.0
-        fun validRange(first: String, last: String): Boolean =
-            validDate(first) && validDate(last) && LocalDate.parse(first) <= LocalDate.parse(last)
+
+        fun validRange(
+            first: String,
+            last: String,
+        ): Boolean = validDate(first) && validDate(last) && LocalDate.parse(first) <= LocalDate.parse(last)
         val days = DayOfWeek.entries.map { it.name }.toSet()
         val maxWeeks = PlanRequestValidator.LONGEST_PLAN_WEEKS
-        return folderId >= 0 && record.folderId == folderId &&
-            ownerId.isNotBlank() && record.ownerId == ownerId && athleteId.isNotBlank() && record.athleteId == athleteId &&
+        return folderId >= 0 &&
+            record.folderId == folderId &&
+            ownerId.isNotBlank() &&
+            record.ownerId == ownerId &&
+            athleteId.isNotBlank() &&
+            record.athleteId == athleteId &&
             record.method in MethodId.entries.map { it.name } &&
             record.origin in setOf(PlanOrigin.GENERATED, PlanOrigin.EXTERNAL) &&
             record.planType in PlanType.entries.map { it.name } &&
             record.distanceUnit.let { it == null || it in DistanceUnit.entries.map { unit -> unit.name } } &&
             listOf(record.raceDate, record.requestedStartDate, record.builtOn).all(::validDate) &&
-            nonnegative(record.raceDistanceMeters) && nonnegative(record.peakCeiling) &&
-            nonnegative(record.postRaceVolume) && nonnegative(record.buildPeakWeek) &&
+            nonnegative(record.raceDistanceMeters) &&
+            nonnegative(record.peakCeiling) &&
+            nonnegative(record.postRaceVolume) &&
+            nonnegative(record.buildPeakWeek) &&
             (record.goalTimeSec == null || record.goalTimeSec > 0) &&
             (record.runsPerWeek == null || record.runsPerWeek in PlanRequestValidator.RUNS_PER_WEEK) &&
             (record.taperWeeks == null || record.taperWeeks in 0..maxWeeks) &&
@@ -166,18 +208,31 @@ object PlanDetailsBlock {
             (record.longRunDay == null || record.longRunDay in days) &&
             (record.revisedFrom == null || record.revisedFrom > 0) &&
             (record.realignedLayoff == null || validRange(record.realignedLayoff.first, record.realignedLayoff.last)) &&
-            (record.goalBeforeLayoff == null ||
-                (record.goalBeforeLayoff.goalTimeSec > 0 &&
-                    validRange(record.goalBeforeLayoff.layoffStart, record.goalBeforeLayoff.layoffLast ?: record.goalBeforeLayoff.layoffStart))) &&
-            (record.basis == null ||
-                listOf(
-                    record.basis.currentVolume,
-                    record.basis.establishedVolume,
-                    record.basis.recentLongestRun,
-                ).all(::nonnegative)) &&
-            (record.levels == null ||
-                (record.levels.weeks.size <= maxWeeks &&
-                    (listOf(record.levels.beforeWeek1, record.levels.leadIn, record.levels.beforeLeadIn) + record.levels.weeks)
-                        .all(::nonnegative)))
+            (
+                record.goalBeforeLayoff == null ||
+                    (
+                        record.goalBeforeLayoff.goalTimeSec > 0 &&
+                            validRange(
+                                record.goalBeforeLayoff.layoffStart,
+                                record.goalBeforeLayoff.layoffLast ?: record.goalBeforeLayoff.layoffStart,
+                            )
+                    )
+            ) &&
+            (
+                record.basis == null ||
+                    listOf(
+                        record.basis.currentVolume,
+                        record.basis.establishedVolume,
+                        record.basis.recentLongestRun,
+                    ).all(::nonnegative)
+            ) &&
+            (
+                record.levels == null ||
+                    (
+                        record.levels.weeks.size <= maxWeeks &&
+                            (listOf(record.levels.beforeWeek1, record.levels.leadIn, record.levels.beforeLeadIn) + record.levels.weeks)
+                                .all(::nonnegative)
+                    )
+            )
     }
 }

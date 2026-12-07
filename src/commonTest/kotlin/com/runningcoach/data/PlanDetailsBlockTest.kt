@@ -1,5 +1,7 @@
 package com.runningcoach.data
 
+import com.runningcoach.app.PlanDetailsBlock
+import com.runningcoach.app.PlanDetailsRead
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -24,6 +26,7 @@ class PlanDetailsBlockTest {
             movedWorkouts = mapOf(10L to "2027-01-02"),
             acceptedDeviations = listOf(AcceptedDeviationRecord(10, "2027-01-02", "rule", null, "private reason")),
             deletedWorkouts = mapOf(11L to DeletedWorkoutRecord("2027-01-02", "i2", 12L, DeletionState.COMPLETE)),
+            browserHistoryStartedOn = "2027-01-01",
         )
 
     @Test
@@ -31,7 +34,14 @@ class PlanDetailsBlockTest {
         val description = PlanDetailsBlock.descriptionFor(record, null)
         val found = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 42))
         assertEquals(
-            record.copy(folderId = 42, movedEvents = emptyMap(), movedWorkouts = emptyMap(), acceptedDeviations = emptyList(), deletedWorkouts = emptyMap()),
+            record.copy(
+                folderId = 42,
+                movedEvents = emptyMap(),
+                movedWorkouts = emptyMap(),
+                acceptedDeviations = emptyList(),
+                deletedWorkouts = emptyMap(),
+                browserHistoryStartedOn = null,
+            ),
             found.record,
         )
         assertFalse(description.contains("private reason"))
@@ -39,8 +49,12 @@ class PlanDetailsBlockTest {
         assertFalse(description.contains("\"movedWorkouts\""))
         assertFalse(description.contains("\"acceptedDeviations\""))
         assertFalse(description.contains("\"deletedWorkouts\""))
+        assertFalse(description.contains("\"browserHistoryStartedOn\""))
         assertFalse(description.contains("\"folderId\""))
-        assertEquals(found.record.copy(folderId = 43), assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 43)).record)
+        assertEquals(
+            found.record.copy(folderId = 43),
+            assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 43)).record,
+        )
     }
 
     @Test
@@ -77,21 +91,30 @@ class PlanDetailsBlockTest {
             val athlete = if (index == 1) "other" else "i2"
             assertEquals(PlanDetailsRead.Invalid, PlanDetailsBlock.read(text, owner, athlete, 42), "case $index")
         }
+    }
 
-        @Test
-        fun `selection prefers local record and marks missing local history`() {
-            val shared = record.copy(folderId = 42, goalTimeSec = 3500, movedWorkouts = mapOf(50L to "2027-01-03"))
-            val local = record.copy(folderId = 42)
-            val description = PlanDetailsBlock.descriptionFor(shared, null)
-            val selected = PlanDetailsBlock.select(local, description, "i1", "i2", 42)!!
-            assertTrue(selected.localHistoryAvailable)
-            assertFalse(selected.shared)
-            assertEquals(local, selected.record)
-            val noLocal = PlanDetailsBlock.select(null, description, "i1", "i2", 42)!!
-            assertFalse(noLocal.localHistoryAvailable)
-            assertEquals(shared.copy(movedEvents = emptyMap(), movedWorkouts = emptyMap(), acceptedDeviations = emptyList(), deletedWorkouts = emptyMap()), noLocal.record)
-            assertEquals(local, PlanDetailsBlock.select(local, "invalid", "i1", "i2", 42)!!.record)
-            assertEquals(null, PlanDetailsBlock.select(null, description, "other", "i2", 42))
-        }
+    @Test
+    fun `selection prefers local record and marks missing local history`() {
+        val shared = record.copy(folderId = 42, goalTimeSec = 3500, movedWorkouts = mapOf(50L to "2027-01-03"))
+        val local = record.copy(folderId = 42)
+        val description = PlanDetailsBlock.descriptionFor(shared, null)
+        val selected = PlanDetailsBlock.select(local, description, "i1", "i2", 42)!!
+        assertTrue(selected.localHistoryAvailable)
+        assertFalse(selected.shared)
+        assertEquals(local, selected.record)
+        val noLocal = PlanDetailsBlock.select(null, description, "i1", "i2", 42)!!
+        assertFalse(noLocal.localHistoryAvailable)
+        assertEquals(
+            shared.copy(
+                movedEvents = emptyMap(),
+                movedWorkouts = emptyMap(),
+                acceptedDeviations = emptyList(),
+                deletedWorkouts = emptyMap(),
+                browserHistoryStartedOn = null,
+            ),
+            noLocal.record,
+        )
+        assertEquals(local, PlanDetailsBlock.select(local, "invalid", "i1", "i2", 42)!!.record)
+        assertEquals(null, PlanDetailsBlock.select(null, description, "other", "i2", 42))
     }
 }

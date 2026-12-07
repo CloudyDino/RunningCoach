@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AthleteReads
+import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.preferenceReadResources
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
@@ -30,6 +31,51 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class ReadOnlyViewsTest {
+    @Test
+    fun folderDetailsShowPlanFactsWithoutClaimingLocalHistory() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                val record =
+                    PlanRecord(
+                        folderId = PLAN_FOLDER,
+                        ownerId = COACH,
+                        athleteId = RUNNER,
+                        method = "DANIELS",
+                        requestedStartDate = "2026-12-07",
+                        walksCounted = false,
+                        pacesEstimated = true,
+                    )
+                upstream.edit { state ->
+                    val folder = requireNotNull(state.folders[COACH]?.get(PLAN_FOLDER))
+                    state.withFolder(COACH, folder.copy(description = PlanDetailsBlock.descriptionFor(record, null)))
+                }
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    val view = ReadOnlyViews(reads, { _, _ -> null }, now).dashboard(RUNNER)
+                    assertTrue(view.historyMissing)
+                    val plan = assertNotNull(view.state.plan)
+                    assertNotNull(plan.planWeek)
+                    assertTrue(plan.pacesEstimated)
+                    assertTrue(plan.plannedWeeks.isEmpty())
+                    assertTrue(plan.thisWeek.all { it.plannedDistanceM == null })
+                    val local = record.copy(pacesEstimated = false)
+                    val localView =
+                        ReadOnlyViews(
+                            reads,
+                            { _, _ -> AppPreferences(plans = mapOf("$PLAN_FOLDER" to local)) },
+                            now,
+                        ).dashboard(RUNNER)
+                    assertTrue(!localView.historyMissing)
+                    assertTrue(localView.state.plan?.pacesEstimated == false)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun pendingHistoryDoesNotBlockReadOnlyViews() =
         runHarnessTest {

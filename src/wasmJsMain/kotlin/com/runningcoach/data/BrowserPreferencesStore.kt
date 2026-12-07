@@ -200,6 +200,7 @@ internal object BrowserPreferencesCodec {
             require(listOfNotNull(plan.raceDate, plan.requestedStartDate, plan.builtOn).all(::isValidStoredDate)) {
                 "Browser plan date is invalid"
             }
+            require(plan.browserHistoryStartedOn?.let(::isValidStoredDate) != false) { "Browser history start date is invalid" }
             require(plan.stretches.all { validRange(it.first, it.last) }) { "Browser plan stretch is invalid" }
             require(plan.runCaps?.keys?.all(::isValidStoredDate) != false) { "Browser plan run-cap date is invalid" }
             require(plan.realignedLayoff?.let { validRange(it.first, it.last) } != false) { "Browser realignment dates are invalid" }
