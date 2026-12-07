@@ -47,10 +47,18 @@ internal class BrowserAcceptRecovery(
     ): PendingAccept? =
         checked {
             require(next != pending)
-            require(next.copy(workoutPut = pending.workoutPut, event = pending.event, restoring = pending.restoring) == pending)
+            require(
+                next.copy(
+                    workoutPut = pending.workoutPut,
+                    event = pending.event,
+                    restoring = pending.restoring,
+                    eventSkipped = pending.eventSkipped,
+                ) == pending,
+            )
             require(pending.workoutPut == null || next.workoutPut == pending.workoutPut)
             require(pending.event == null || next.event == pending.event)
             require(!pending.restoring || next.restoring)
+            require(!pending.eventSkipped || next.eventSkipped)
             next.takeIf { journal.expandRetried(record(pending), record(it)) }
         }
 
@@ -73,6 +81,7 @@ internal class BrowserAcceptRecovery(
         val event = pending.event
         require(put == null || put.workoutId == pending.workoutId)
         require((event == null && !pending.restoring) || put != null)
+        require(!pending.eventSkipped || (event != null && !pending.restoring))
         require(
             event == null ||
                 (event.after.planFolderId == event.before.planFolderId && event.after.planWorkoutId == event.before.planWorkoutId),

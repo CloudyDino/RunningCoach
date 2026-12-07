@@ -262,13 +262,13 @@ class AcceptService(
                 return AcceptResult.Failure(PREFERENCES_CALL, emptyList(), "${e.message} Nothing was written. $UNRELEASED", pending = true)
             }
         val edit = ready.event?.let { InPlaceEdit(athleteId, ready.pre, ready.current, ready.before, after, it) }
-        recovery.withPending(sending) { sendRecorded(recovery, sending, ready.current, after, edit) }?.let { return it }
+        sendRecorded(recovery, sending, ready.current, after, edit)?.let { return it }
         return verified(ctx, workoutId, writtenBy(sending), athleteId)
     }
 
     /**
      * [acceptRecovered]'s PUTs, plan record and read-back, with [pending] recording them; null once both read back as
-     * written, the record is stored and [pending] is released.
+     * written, the record is stored and the Accept is released.
      */
     private suspend fun sendRecorded(
         recovery: AcceptRecovery,
@@ -289,8 +289,16 @@ class AcceptService(
                 return pendingFailure(workoutCall, emptyList(), "$workoutCall failed (${e.message}).", writtenBy(pending).take(1))
             }
         }
-        if (edit != null) sendEvent(recovery, pending, edit)?.let { return it }
-        val written = writtenBy(pending)
+        val current =
+            if (edit == null) {
+                pending
+            } else {
+                when (val step = sendEvent(recovery, pending, edit)) {
+                    is EventStep.Stopped -> return step.result
+                    is EventStep.Done -> step.pending
+                }
+            }
+        val written = writtenBy(current)
         val mismatch =
             try {
                 if (edit == null) workoutMismatch(workout, after) else readBackMismatch(edit)
@@ -301,44 +309,60 @@ class AcceptService(
         mismatch?.let { (call, what) ->
             return pendingFailure(call, written, "${what.replaceFirstChar { it.uppercase() }} did not read back as written.")
         }
-        if (!recordAccepted(pending)) {
+        if (!recovery.withPending(current) { recordAccepted(current) }) {
             return pendingFailure(PREFERENCES_CALL, written, "The edit was written, but its plan record could not be stored.")
         }
-        if (!finish(recovery, pending)) return pendingFailure(PREFERENCES_CALL, written, "The edit was written and read back.")
+        if (!finish(recovery, current)) return pendingFailure(PREFERENCES_CALL, written, "The edit was written and read back.")
         return null
+    }
+
+    /** What [sendEvent] did: stopped with [EventStep.Stopped.result], or done, the Accept then recorded as [EventStep.Done.pending]. */
+    private sealed interface EventStep {
+        class Stopped(
+            val result: AcceptResult,
+        ) : EventStep
+
+        class Done(
+            val pending: PendingAccept,
+        ) : EventStep
     }
 
     /**
      * [edit]'s event PUT, once the plan applied and the event, read again, are as [writeInPlace] requires; otherwise the
-     * workout, whose PUT landed, is put back ([restoreRecorded]). A failed PUT is read once, as the workout's is. Null once
-     * the event holds the edit.
+     * workout, whose PUT landed, is put back ([restoreRecorded]). An event that already holds the edit, as when it followed
+     * its workout, is not written: that is recorded instead, so every PUT sent starts from the event as before and a read
+     * showing the edit proves it landed. A failed PUT is read once, as the workout's is. Done once the event holds the edit.
      */
     private suspend fun sendEvent(
         recovery: AcceptRecovery,
         pending: PendingAccept,
         edit: InPlaceEdit,
-    ): AcceptResult? {
+    ): EventStep {
         val athleteId = edit.athleteId
         val planCall = "GET /athlete/$athleteId/training-plan"
         val plan =
             try {
                 session.verificationTrainingPlan(athleteId)
             } catch (e: IntervalsApiException) {
-                return restoreRecorded(
+                return EventStep.Stopped(
+                    restoreRecorded(
+                        recovery,
+                        pending,
+                        edit,
+                        planCall,
+                        "$planCall failed (${e.message}), so the calendar event was not written.",
+                    ),
+                )
+            }
+        if (plan.trainingPlanId != edit.pre.trainingPlanId || plan.trainingPlanStartDate != edit.pre.trainingPlanStartDate) {
+            return EventStep.Stopped(
+                restoreRecorded(
                     recovery,
                     pending,
                     edit,
                     planCall,
-                    "$planCall failed (${e.message}), so the calendar event was not written.",
-                )
-            }
-        if (plan.trainingPlanId != edit.pre.trainingPlanId || plan.trainingPlanStartDate != edit.pre.trainingPlanStartDate) {
-            return restoreRecorded(
-                recovery,
-                pending,
-                edit,
-                planCall,
-                "The plan applied to the athlete's calendar changed during the Accept, so its calendar event was not written.",
+                    "The plan applied to the athlete's calendar changed during the Accept, so its calendar event was not written.",
+                ),
             )
         }
         val eventsCall = "GET /athlete/$athleteId/events"
@@ -346,16 +370,36 @@ class AcceptService(
             try {
                 eventNow(edit)
             } catch (e: IntervalsApiException) {
-                return restoreRecorded(
-                    recovery,
-                    pending,
-                    edit,
-                    eventsCall,
-                    "$eventsCall failed (${e.message}), so the calendar event was not written.",
+                return EventStep.Stopped(
+                    restoreRecorded(
+                        recovery,
+                        pending,
+                        edit,
+                        eventsCall,
+                        "$eventsCall failed (${e.message}), so the calendar event was not written.",
+                    ),
                 )
             }
         if (now == null || !(now.sameAs(edit.event) || now.holdsEdit(edit))) {
-            return restoreRecorded(recovery, pending, edit, eventsCall, "${EVENT_CHANGED_REASON.replaceFirstChar { it.uppercase() }}.")
+            return EventStep.Stopped(
+                restoreRecorded(recovery, pending, edit, eventsCall, "${EVENT_CHANGED_REASON.replaceFirstChar { it.uppercase() }}."),
+            )
+        }
+        if (!now.sameAs(edit.event)) {
+            // It already holds the edit: nothing is sent, and that is recorded, so no PUT starts from an event already as sent.
+            val skipped =
+                try {
+                    recovery.expand(pending, pending.copy(eventSkipped = true))
+                } catch (e: AcceptRecoveryException) {
+                    null
+                } ?: return EventStep.Stopped(
+                    pendingFailure(
+                        eventsCall,
+                        writtenBy(pending).take(1),
+                        "The calendar event already held the edit, but that could not be recorded.",
+                    ),
+                )
+            return EventStep.Done(skipped)
         }
         val event = checkNotNull(pending.event)
         val eventCall = "PUT /athlete/$athleteId/events/${event.eventId}"
@@ -364,10 +408,10 @@ class AcceptService(
         } catch (e: IntervalsApiException) {
             if (runCatchingApi { eventNow(edit)?.holdsEdit(edit) } != true) {
                 val (workout, calendar) = writtenBy(pending).let { it[0] to it[1] }
-                return pendingFailure(eventCall, listOf(workout), "$eventCall failed (${e.message}).", listOf(calendar))
+                return EventStep.Stopped(pendingFailure(eventCall, listOf(workout), "$eventCall failed (${e.message}).", listOf(calendar)))
             }
         }
-        return null
+        return EventStep.Done(pending)
     }
 
     /**
@@ -637,7 +681,8 @@ class AcceptService(
             }
         }
         if (!checked) return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
-        if (workoutState == SENT && !recordAccepted(pending)) {
+        // Once a restore is recorded the Accept is being undone, so its deviations stay.
+        if (!pending.restoring && workoutState == SENT && !recordAccepted(pending)) {
             return PendingEditResult.Failure("Accept ${pending.id} not released: its plan record could not be stored.")
         }
         if (!finish(recovery, pending)) return unreleased

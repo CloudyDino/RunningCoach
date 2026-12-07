@@ -20,8 +20,9 @@ data class PendingAcceptEvent(
  * A browser Accept whose requests may still be executing upstream. It reserves the library workout, the plan record and
  * the analysis calendar window (from [analysedToday]) before the first read; once checked it is expanded with
  * [workoutPut] and, for the applied plan, [event], both before the first PUT. [restoring] is recorded before the workout
- * is put back, which happens only once its PUT is known to have landed and before the event PUT is sent. Without
- * [workoutPut] nothing was sent.
+ * is put back, which happens only once its PUT is known to have landed and before the event PUT is sent.
+ * [eventSkipped] is recorded instead of sending the event PUT when the event already holds the edit, so every event PUT
+ * sent starts from the event as before. Without [workoutPut] nothing was sent.
  */
 @Serializable
 data class PendingAccept(
@@ -34,6 +35,7 @@ data class PendingAccept(
     val workoutPut: PendingWorkoutPut? = null,
     val event: PendingAcceptEvent? = null,
     val restoring: Boolean = false,
+    val eventSkipped: Boolean = false,
 ) {
     /** Whether a write may have been sent. */
     val sending: Boolean get() = workoutPut != null
