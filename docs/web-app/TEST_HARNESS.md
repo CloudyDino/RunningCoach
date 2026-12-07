@@ -92,6 +92,12 @@ Fault scenarios judge each outcome by what actually landed upstream:
 - An UNCERTAIN outcome must be durably recorded. A fresh review in a new tab
   must then reconcile it to SUCCEEDED without replaying a POST that has not
   been checked.
+- A POST counts as clear only when the caller got a 2xx with a readable JSON
+  object or array. After any other answer (an error status, a transport
+  failure, cancellation, an unreadable body, or a response the caller never saw
+  because its tab crashed), the next POST to that collection must follow a
+  successful GET of the same collection.
+- Every write body may use only the fields `WireFields` lists.
 - BUSY or STALE means the fault was never reached, so it fails. Each scenario
   also checks that its fault fired.
 
@@ -103,14 +109,19 @@ The scenarios are:
 - each write rejected (5xx and 4xx)
 - each write landing with its response lost: disconnect, 502, 504, Cloudflare
   524, or an unreadable body
-- a crash after commit, and a crash before commit
+- a crash after commit, and a crash before commit. Coroutine cancellation runs
+  cleanup code that a real tab crash would not, so the record is checked while
+  the write is still paused, before cancelling.
 - quota failure, unavailable storage, corrupt or missing safety history, and
   missing Web Locks
 
-`ReferenceSwapWrite` is a test-only example built from the existing
-primitives. It swaps two events, so partial failure is real; it is not the
-production move. `WritePathMatrixSelfTest` runs ten deliberately unsafe
-variants of it and checks that the scenario meant to catch each one fails.
+Two test-only reference paths are built from the existing primitives; neither
+is production code. `ReferenceSwapWrite` swaps two events with two PUTs, so
+partial failure is real. `ReferenceCreateWrite` creates an away event with a
+POST and checks for a duplicate after any unclear answer.
+`WritePathMatrixSelfTest` runs thirteen deliberately unsafe variants of them
+and checks that the scenario meant to catch each one fails.
+`BlindPostReplayCheckTest` tests the POST replay rule directly.
 
 ## Running
 
@@ -122,13 +133,17 @@ variants of it and checks that the scenario meant to catch each one fails.
 Node uses fake-indexeddb and an in-memory Web Locks stand-in. Chrome uses its
 real IndexedDB and Web Locks. Test classes named `BrowserOnly*` need a second
 real document: `wasmJsNodeTest` excludes them, and they fail rather than pass
-when no browser is present. No CI job runs the Chrome tests yet.
+when no browser is present, whichever task runs them.
+
+`.github/workflows/browser-tests.yml` runs the Chrome tests on `ubuntu-latest`
+for pushes to `main`, pull requests and manual runs. If Chrome's sandbox cannot
+start on the runner, switch Karma to `useChromeHeadlessNoSandbox()` for CI
+only.
 
 Use `runHarnessTest` for harness tests, not plain `runTest`. Under `runTest`,
 virtual time jumps ahead while the test waits on IndexedDB, Web Locks or
 `fetch`, so a `withTimeout` or `delay` in the code under test can fire
-spuriously; `FetchUpstreamTest` demonstrates this. `runHarnessTest` runs the
-body in real time.
+spuriously. `runHarnessTest` runs the body in real time.
 
 ## Known gaps
 

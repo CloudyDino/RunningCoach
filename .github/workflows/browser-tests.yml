@@ -1,0 +1,26 @@
+name: Browser tests
+
+# Runs the Wasm test suite in headless Chrome, including the BrowserOnly* tests that need a second real document
+# (cross-document Web Locks). `./gradlew build` runs the same Wasm tests in Node only.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Wasm tests in ChromeHeadless
+        run: ./gradlew wasmJsBrowserTest -PenableBrowserTests=true
