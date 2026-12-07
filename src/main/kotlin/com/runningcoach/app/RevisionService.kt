@@ -79,11 +79,11 @@ class RevisionService(
             val carry = PlanDeviations.carry(DtoMapping.acceptedDeviations(replaced), plan, revised)
             FolderToWrite(
                 name = folder.name,
-                folderStart = start,
-                startDate = first,
+                folderStart = start.toKotlinLocalDate(),
+                startDate = first.toKotlinLocalDate(),
                 workouts = revised,
                 method = ctx.method,
-                raceDate = ctx.raceDate,
+                raceDate = ctx.raceDate?.toKotlinLocalDate(),
                 record = { folderId ->
                     revisedRecord(
                         replaced,
@@ -216,7 +216,7 @@ class RevisionService(
         val today = session.today(session.trainingPlan(athleteId))
         val first = session.firstChangeableDay(today, athleteId)
         val written = build(folder, first, today)
-        if (written.startDate < first ||
+        if (written.startDate < first.toKotlinLocalDate() ||
             written.workouts.any { it.date < first.toKotlinLocalDate() }
         ) {
             return PlanWriter.newDayFailure(PlanWriter.PREFLIGHT_CALL)
