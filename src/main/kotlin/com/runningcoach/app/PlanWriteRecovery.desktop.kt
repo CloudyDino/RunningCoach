@@ -1,3 +1,3 @@
 package com.runningcoach.app
 
-internal actual fun planWriteRecoveryAvailable(): Boolean = true
+internal actual fun defaultPlanWriteRecovery(): PlanWriteRecovery? = null

@@ -222,9 +222,11 @@ anchor, allowing unrelated pending preference partitions to proceed.
 After an uncertain threshold PUT, the same record remains blocked until explicit
 reconciliation; a fresh read alone cannot establish that the earlier request has
 finished. The UI must warn that it can arrive after reconciliation.
-The shared plan writer currently refuses browser writes until durable recovery
-is implemented for its multi-request create and apply sequence.
-The shared Accept service likewise refuses browser writes until its workout and
+The shared plan writer records browser plan writes step by step, finishes an
+interrupted one from fresh reads, and needs explicit user reconciliation before
+sending a request that was not found again; its browser screens stay disabled
+until they are wired to that recovery.
+The shared Accept service refuses browser writes until its workout and
 calendar edits have durable recovery.
 Moves, swaps and workout deletions have durable browser recovery: each
 reserves its plan slots, linked events and plan record before its first read,
