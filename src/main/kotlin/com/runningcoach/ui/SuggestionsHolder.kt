@@ -325,7 +325,7 @@ class SuggestionsHolder(
     fun injuryDateSelectable(date: LocalDate): Boolean {
         val context = state.value.context ?: return true
         val began = context.activeInjury?.startDate?.toJavaLocalDate()
-        return date <= context.today && (began == null || date >= began)
+        return date <= context.today.toJavaLocalDate() && (began == null || date >= began)
     }
 
     /** Dismisses the threshold confirmation without sending anything. */
