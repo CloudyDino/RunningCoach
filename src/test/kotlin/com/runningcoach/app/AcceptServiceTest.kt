@@ -99,6 +99,7 @@ class AcceptServiceTest {
         // The athlete's events of the edited workout: its own one, with or without its plan links, then linked copies.
         var matchingEvents = 1
         var eventLinked = true
+        var eventPlanWorkoutId = WORKOUT_ID
         var eventName: String? = derivedTitle
         private var eventOwnDescription: String? = null
         private var eventDescriptionSet = false
@@ -198,7 +199,7 @@ class AcceptServiceTest {
             linked: Boolean,
         ): String {
             val date = FOLDER_START.plusDays(workoutDay.toLong())
-            val links = if (linked) ""","plan_folder_id":$FOLDER_ID,"plan_workout_id":$WORKOUT_ID""" else ""
+            val links = if (linked) ""","plan_folder_id":$FOLDER_ID,"plan_workout_id":$eventPlanWorkoutId""" else ""
             return """{"id":$id,"category":"WORKOUT","start_date_local":"${date}T00:00:00","name":${JsonPrimitive(eventName)},""" +
                 """"description":${JsonPrimitive(eventDescription)}$links}"""
         }
@@ -819,6 +820,111 @@ class AcceptServiceTest {
         }
 
     @ParameterizedTest
+    @ValueSource(strings = ["name", "description", "link"])
+    fun `RR-1 an event changed while the workout PUT is held is not written, and the workout is restored`(changed: String) =
+        runTest {
+            val intervals = Intervals().apply { releasePut = CompletableDeferred() }
+
+            val pending = async { service().accept(suggestion(), context) }
+            intervals.putStarted.await()
+            when (changed) {
+                "name" -> intervals.eventName = "Easy, moved to the evening"
+                "description" -> intervals.eventDescription = "- Easy 40m 9:00/mi-10:00/mi Pace"
+                else -> intervals.eventPlanWorkoutId = OTHER_WORKOUT_ID
+            }
+            val event = Triple(intervals.eventName, intervals.eventDescription, intervals.eventPlanWorkoutId)
+            intervals.releasePut!!.complete(Unit)
+            val result = assertIs<AcceptResult.Failure>(pending.await())
+
+            assertEquals("GET /athlete/$COACHED/events", result.failedCall)
+            assertEquals(emptyList(), result.written)
+            assertTrue(result.message.startsWith("This workout was changed in intervals.icu; analyse again."), result.message)
+            assertTrue("Restored workout $WORKOUT_ID" in result.message, result.message)
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$OWNER/workouts/$WORKOUT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertStepsRestored(intervals.workoutName, intervals.description, intervals.workoutDoc)
+            assertEquals(event, Triple(intervals.eventName, intervals.eventDescription, intervals.eventPlanWorkoutId))
+        }
+
+    @Test
+    fun `RR-1 an event that already holds the edit when read again, as one following its workout would, is still written`() =
+        runTest {
+            val intervals = Intervals().apply { releasePut = CompletableDeferred() }
+
+            val pending = async { service().accept(suggestion(), context) }
+            intervals.putStarted.await()
+            intervals.eventDescription = "- Easy 30m 9:00/mi-10:00/mi Pace"
+            intervals.releasePut!!.complete(Unit)
+
+            assertIs<AcceptResult.Success>(pending.await())
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+        }
+
+    @Test
+    fun `RR-1 an event that cannot be read again before its PUT is not written, and the workout is restored`() =
+        runTest {
+            val intervals = Intervals().apply { releasePut = CompletableDeferred() }
+
+            val pending = async { service().accept(suggestion(), context) }
+            intervals.putStarted.await()
+            intervals.failEvents = true
+            intervals.releasePut!!.complete(Unit)
+            val result = assertIs<AcceptResult.Failure>(pending.await())
+
+            assertEquals("GET /athlete/$COACHED/events", result.failedCall)
+            assertEquals(emptyList(), result.written)
+            assertTrue("so the calendar event was not written" in result.message, result.message)
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$OWNER/workouts/$WORKOUT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertStepsRestored(intervals.workoutName, intervals.description, intervals.workoutDoc)
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["workout", "unlinked"])
+    fun `RR-3 an event whose plan link changed before its restore read is left, and reported as changed since`(link: String) =
+        runTest {
+            val release = CompletableDeferred<Unit>()
+            val intervals =
+                Intervals().apply {
+                    releaseEventPut = release
+                    eventPutUnreadable = true
+                }
+
+            val pending = async { service().accept(suggestion(), context) }
+            intervals.eventPutStarted.await()
+            if (link == "workout") intervals.eventPlanWorkoutId = OTHER_WORKOUT_ID else intervals.eventLinked = false
+            release.complete(Unit)
+            val result = assertIs<AcceptResult.Failure>(pending.await())
+
+            assertEquals("PUT /athlete/$COACHED/events/$EVENT_ID", result.failedCall)
+            assertEquals(listOf(WrittenObject(WrittenObject.EVENT, "$EVENT_ID")), result.written)
+            assertTrue(
+                "Calendar event $EVENT_ID was changed in intervals.icu since this Accept wrote it, so it was not restored." in
+                    result.message,
+                result.message,
+            )
+            assertTrue("Restored workout $WORKOUT_ID" in result.message, result.message)
+            // Only the workout is written back; the event keeps the edit and its changed link.
+            assertEquals(
+                listOf(
+                    "PUT /athlete/$OWNER/workouts/$WORKOUT_ID",
+                    "PUT /athlete/$COACHED/events/$EVENT_ID",
+                    "PUT /athlete/$OWNER/workouts/$WORKOUT_ID",
+                ),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertEquals("- Easy 30m 9:00/mi-10:00/mi Pace", intervals.eventDescription)
+            assertStepsRestored(intervals.workoutName, intervals.description, intervals.workoutDoc)
+        }
+
+    @ParameterizedTest
     @ValueSource(strings = ["MI", "KM"])
     fun `an Accept writes the plan's own unit into the event as into the workout, mi or km`(unit: String) =
         runTest {
@@ -1235,11 +1341,15 @@ class AcceptServiceTest {
     @Test
     fun `a read failing after the writes is a failure listing what was written, restoring nothing`() =
         runTest {
-            Intervals()
-            // The read before the edit is answered; every later one fails.
-            server.onJson(HttpMethod.Get, "/athlete/$COACHED/events", body = "{}", status = HttpStatusCode.BadRequest)
+            val release = CompletableDeferred<Unit>()
+            val intervals = Intervals().apply { releaseEventPut = release }
 
-            val result = assertIs<AcceptResult.Failure>(service().accept(suggestion(), context))
+            // The reads before the event PUT are answered; every later one fails.
+            val pending = async { service().accept(suggestion(), context) }
+            intervals.eventPutStarted.await()
+            intervals.failEvents = true
+            release.complete(Unit)
+            val result = assertIs<AcceptResult.Failure>(pending.await())
 
             assertEquals("GET /athlete/$COACHED/events", result.failedCall)
             assertEquals(

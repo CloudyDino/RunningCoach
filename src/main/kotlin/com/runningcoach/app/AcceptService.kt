@@ -187,11 +187,12 @@ class AcceptService(
     }
 
     /**
-     * Writes [edit]'s after text into its workout, then, once the plan applied is still the one read before it, into its
-     * calendar event in place, as MoveService does: the same event, its date, category and plan links kept, the links
-     * sent as it holds them. Then reads both back. Once the workout PUT may have landed, a failed or uncertain write, a
-     * read-back that differs, a plan applied since, or a stop restores what this Accept wrote ([restored]); a read-back
-     * GET that fails leaves both written and unverified. Null when both read back as written.
+     * Writes [edit]'s after text into its workout, then, once the plan applied is still the one read before it and the
+     * event, read again, still holds the name, description and plan links it was read with, into that calendar event in
+     * place, as MoveService does: the same event, its date, category and plan links kept, the links sent as it holds them.
+     * Then reads both back. Once the workout PUT may have landed, a failed or uncertain write, a read-back that differs, a
+     * plan applied since, an event changed or unread since, or a stop restores what this Accept wrote ([restored]); a
+     * read-back GET that fails leaves both written and unverified. Null when both read back as written.
      */
     private suspend fun writeInPlace(edit: InPlaceEdit): AcceptResult.Failure? {
         val athleteId = edit.athleteId
@@ -226,6 +227,19 @@ class AcceptService(
                     planCall,
                     "The plan applied to the athlete's calendar changed during the Accept, so its calendar event was not written.",
                 )
+            }
+            // The event may have been edited in intervals.icu since it was read before the workout PUT: that edit is not
+            // overwritten, and the workout goes back with it unwritten. One that already holds the edit, as when it follows
+            // its workout, has nothing of its own to lose.
+            val eventsCall = "GET /athlete/$athleteId/events"
+            val now =
+                try {
+                    eventNow(edit)
+                } catch (e: IntervalsApiException) {
+                    return restored(edit, false, eventsCall, "$eventsCall failed (${e.message}), so the calendar event was not written.")
+                }
+            if (now == null || !(now.sameAs(edit.event) || now.holdsEdit(edit))) {
+                return restored(edit, false, eventsCall, "${EVENT_CHANGED_REASON.replaceFirstChar { it.uppercase() }}.")
             }
             eventSent = true
             val body =
@@ -345,7 +359,10 @@ class AcceptService(
         }
     }
 
-    /** [edit]'s event restored to its text before the edit when it holds what this Accept wrote, as read first. */
+    /**
+     * [edit]'s event restored to its text before the edit when it holds what this Accept wrote, its name, description and
+     * plan links, as read first.
+     */
     private suspend fun restoreEvent(edit: InPlaceEdit): Restore {
         val event =
             try {
@@ -353,8 +370,10 @@ class AcceptService(
             } catch (e: IntervalsApiException) {
                 return Restore.UNREAD
             }
+        // Its plan links are sent back with its text, so one whose links changed since is left as it is too.
+        val linked = event?.takeIf { it.linkedAs(edit.event) }
         return when {
-            event != null && event.name == edit.after.name && event.description == edit.after.text -> {
+            linked != null && linked.name == edit.after.name && linked.description == edit.after.text -> {
                 // It held the workout's name and text ([holds]), so it gets them back, its name sent even when empty.
                 val original =
                     EventUpdateDto(
@@ -365,7 +384,7 @@ class AcceptService(
                     )
                 Restore.of { session.client.updateEvent(edit.athleteId, edit.event.id, original) }
             }
-            event != null && event.holds(edit.before, edit.workout) -> Restore.UNCHANGED
+            linked != null && linked.holds(edit.before, edit.workout) -> Restore.UNCHANGED
             else -> Restore.CHANGED_SINCE
         }
     }
@@ -424,6 +443,16 @@ class AcceptService(
     ): Boolean =
         name.orEmpty() == before.name &&
             if (description.isNullOrBlank()) workout.description.isNullOrBlank() else description == before.text
+
+    /** Whether this event still holds [read]'s name, description and plan links. */
+    private fun EventDto.sameAs(read: EventDto): Boolean = name == read.name && description == read.description && linkedAs(read)
+
+    /** Whether this event holds [edit]'s after name and text with the plan links it was read with. */
+    private fun EventDto.holdsEdit(edit: InPlaceEdit): Boolean =
+        name == edit.after.name && description == edit.after.text && linkedAs(edit.event)
+
+    /** Whether this event has [read]'s plan links. */
+    private fun EventDto.linkedAs(read: EventDto): Boolean = planFolderId == read.planFolderId && planWorkoutId == read.planWorkoutId
 
     /** This result once the edited workout's accepted deviations could not be dropped from its plan record. */
     private fun AcceptResult.withDeviationsUnstored(): AcceptResult =
