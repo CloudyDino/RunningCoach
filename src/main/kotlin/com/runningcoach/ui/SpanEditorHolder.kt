@@ -291,8 +291,8 @@ class SpanEditorHolder(
             }
         return SpanFields(
             categoryOf(editor.kind),
-            editor.first,
-            editor.last,
+            editor.first.toKotlinLocalDate(),
+            editor.last.toKotlinLocalDate(),
             editor.availability,
             if (keptCap) shown.capSec else minutes?.let { it.toInt() * SECONDS_PER_MINUTE },
             name,

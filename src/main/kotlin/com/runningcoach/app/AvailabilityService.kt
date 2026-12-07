@@ -1,35 +1,17 @@
 package com.runningcoach.app
 
-import com.runningcoach.data.AvailabilityCategory
 import com.runningcoach.data.AvailabilityEventDto
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
-import java.time.LocalDate
-
-/**
- * A sick, injured or holiday entry as the editor saves it (availability SPEC D12): its [category], covered days [first]
- * through [last], [availability], a LIMITED day's cap in seconds [capSec], its event [name] and its [note], null when
- * blank.
- */
-data class SpanFields(
-    val category: AvailabilityCategory,
-    val first: LocalDate,
-    val last: LocalDate,
-    val availability: Availability,
-    val capSec: Int?,
-    val name: String,
-    val note: String?,
-) {
-    /** The cap that is written: only a LIMITED entry has one. */
-    val cap: Int? get() = capSec.takeIf { availability == Availability.LIMITED }
-}
 
 /**
  * Creates, changes and removes the athlete's sick, injured and holiday events (availability SPEC F1), whoever made them:
@@ -52,7 +34,7 @@ class AvailabilityService(
         selection: Long,
     ): SpanWriteResult =
         locked(athleteId, selection) {
-            val events = session.client.getEvents(athleteId, fields.first.toKotlinLocalDate(), fields.last.toKotlinLocalDate())
+            val events = session.client.getEvents(athleteId, fields.first, fields.last)
             if (identical(events, fields) != null) return@locked SpanWriteResult.AlreadyThere
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE)
             val written =
@@ -76,7 +58,7 @@ class AvailabilityService(
     ): SpanWriteResult =
         locked(athleteId, selection) {
             val (from, to) = around(fields.first, fields.last)
-            identical(session.client.getEvents(athleteId, from.toKotlinLocalDate(), to.toKotlinLocalDate()), fields)
+            identical(session.client.getEvents(athleteId, from, to), fields)
                 ?.let { SpanWriteResult.Saved(it) } ?: SpanWriteResult.NotThere
         }
 
@@ -93,11 +75,11 @@ class AvailabilityService(
         selection: Long,
     ): SpanWriteResult {
         if (!shown.canTrainSports.isNullOrEmpty()) return SpanWriteResult.NotWritable(SPORT_LIMITS)
-        val first = minOf(shown.first.toJavaLocalDate(), fields.first)
-        val last = maxOf(shown.last.toJavaLocalDate(), fields.last)
+        val first = minOf(shown.first, fields.first)
+        val last = maxOf(shown.last, fields.last)
         val (from, to) = around(first, last)
         return locked(athleteId, selection) {
-            val events = session.client.getEvents(athleteId, from.toKotlinLocalDate(), to.toKotlinLocalDate())
+            val events = session.client.getEvents(athleteId, from, to)
             unchanged(events, shown, editing = true)?.let { return@locked it }
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE)
             val written =
@@ -122,8 +104,8 @@ class AvailabilityService(
         selection: Long,
     ): SpanWriteResult =
         locked(athleteId, selection) {
-            val (from, to) = around(shown.first.toJavaLocalDate(), shown.last.toJavaLocalDate())
-            val events = session.client.getEvents(athleteId, from.toKotlinLocalDate(), to.toKotlinLocalDate())
+            val (from, to) = around(shown.first, shown.last)
+            val events = session.client.getEvents(athleteId, from, to)
             unchanged(events, shown, editing = false)?.let { return@locked it }
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE)
             val failed =
@@ -135,7 +117,7 @@ class AvailabilityService(
                 }
             val there =
                 try {
-                    session.client.getEvents(athleteId, from.toKotlinLocalDate(), to.toKotlinLocalDate()).any { it.id == shown.eventId }
+                    session.client.getEvents(athleteId, from, to).any { it.id == shown.eventId }
                 } catch (e: IntervalsApiException) {
                     return@locked failed?.let { SpanWriteResult.Failure("$COULD_NOT_REMOVE${it.message}") }
                         ?: SpanWriteResult.Unconfirmed("$NOT_CHECKED${e.message}", null)
@@ -177,7 +159,7 @@ class AvailabilityService(
     private fun around(
         first: LocalDate,
         last: LocalDate,
-    ): Pair<LocalDate, LocalDate> = first.minusDays(ID_MARGIN_DAYS) to last.plusDays(ID_MARGIN_DAYS)
+    ): Pair<LocalDate, LocalDate> = first.minus(ID_MARGIN_DAYS, DateTimeUnit.DAY) to last.plus(ID_MARGIN_DAYS, DateTimeUnit.DAY)
 
     /** The span event of [events] that is the entry [fields] already, by every field the editor saves (AC 26). */
     private fun identical(
@@ -221,15 +203,15 @@ class AvailabilityService(
         val answered = EventSpans.spans(listOf(DtoMapping.event(written))).singleOrNull()
         val (from, to) =
             around(
-                minOf(first, answered?.first?.toJavaLocalDate() ?: first),
+                minOf(first, answered?.first ?: first),
                 maxOf(
                     last,
-                    answered?.last?.toJavaLocalDate() ?: last,
+                    answered?.last ?: last,
                 ),
             )
         val events =
             try {
-                session.client.getEvents(athleteId, from.toKotlinLocalDate(), to.toKotlinLocalDate())
+                session.client.getEvents(athleteId, from, to)
             } catch (e: IntervalsApiException) {
                 return SpanWriteResult.Unconfirmed("$NOT_CHECKED_SAVE${e.message}", answered)
             }
@@ -250,7 +232,7 @@ class AvailabilityService(
     ): List<String> =
         listOfNotNull(
             TYPE.takeIf { span.kind.name != fields.category.name },
-            DATES.takeIf { span.first != fields.first.toKotlinLocalDate() || span.last != fields.last.toKotlinLocalDate() },
+            DATES.takeIf { span.first != fields.first || span.last != fields.last },
             AVAILABILITY.takeIf { span.availability != fields.availability },
             CAP.takeIf { fields.availability == Availability.LIMITED && span.capSec != fields.cap },
             NOTE.takeIf { span.note?.trim().orEmpty() != fields.note.orEmpty() },
@@ -266,7 +248,7 @@ class AvailabilityService(
     ) = AvailabilityEventDto(
         category = fields.category,
         startDateLocal = "${fields.first}$MIDNIGHT",
-        endDateLocal = "${fields.last.plusDays(1)}$MIDNIGHT",
+        endDateLocal = "${fields.last.plus(1, DateTimeUnit.DAY)}$MIDNIGHT",
         name = fields.name,
         trainingAvailability = fields.availability.name,
         maxTrainingTime = fields.cap?.let(::JsonPrimitive) ?: JsonNull.takeIf { update },

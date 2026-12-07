@@ -15,7 +15,10 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -173,7 +176,7 @@ class AvailabilityServiceTest {
         capSec: Int? = null,
         note: String? = null,
         name: String = category.name.lowercase().replaceFirstChar(Char::uppercase),
-    ) = SpanFields(category, first, last, availability, capSec, name, note)
+    ) = SpanFields(category, first.toKotlinLocalDate(), last.toKotlinLocalDate(), availability, capSec, name, note)
 
     private fun requests() = server.requests.map { "${it.method} ${it.path} ${it.query.toSortedMap()}" }
 
@@ -256,7 +259,7 @@ class AvailabilityServiceTest {
                 }
 
             cases.forEachIndexed { i, case ->
-                val shifted = case.copy(first = case.first.plusDays(i * 7L), last = case.last.plusDays(i * 7L))
+                val shifted = case.copy(first = case.first.plus(i * 7L, DateTimeUnit.DAY), last = case.last.plus(i * 7L, DateTimeUnit.DAY))
                 val span = assertIs<SpanWriteResult.Saved>(service.create(shifted, OWNER, 0), "$shifted").span
                 assertEquals(
                     CalendarSpan(
@@ -274,7 +277,7 @@ class AvailabilityServiceTest {
                 // An identical event made in intervals.icu reads as the same span.
                 val made =
                     """{"id":${span.eventId},"category":"${shifted.category}","start_date_local":"${shifted.first}T00:00:00",""" +
-                        """"end_date_local":"${shifted.last.plusDays(1)}T00:00:00","name":"${shifted.name}",""" +
+                        """"end_date_local":"${shifted.last.plus(1, DateTimeUnit.DAY)}T00:00:00","name":"${shifted.name}",""" +
                         """"description":"${shifted.note}","training_availability":"${shifted.availability}",""" +
                         """"max_training_time":${shifted.cap}}"""
                 assertEquals(span, EventSpans.spans(listOf(DtoMapping.event(Json.decodeFromString(made)))).single())
@@ -631,7 +634,10 @@ class AvailabilityServiceTest {
             // The POST landed though its answer failed: the duplicate check finds the one it made, and nothing is sent again.
             postUnavailable = 1
             postLandsAnyway = true
-            val landed = assertIs<SpanWriteResult.Saved>(service.create(sent.copy(first = at(14), last = at(16)), OWNER, 0))
+            val landed =
+                assertIs<SpanWriteResult.Saved>(
+                    service.create(sent.copy(first = at(14).toKotlinLocalDate(), last = at(16).toKotlinLocalDate()), OWNER, 0),
+                )
             assertEquals(3, server.writes().size)
             assertTrue(landed.span.eventId !in setOf(5L, saved.span.eventId))
             assertEquals(

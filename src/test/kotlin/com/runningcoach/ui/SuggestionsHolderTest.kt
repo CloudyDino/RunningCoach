@@ -654,8 +654,8 @@ class SuggestionsHolderTest {
                 val fields =
                     SpanFields(
                         category,
-                        first,
-                        last,
+                        first.toKotlinLocalDate(),
+                        last.toKotlinLocalDate(),
                         availability,
                         capSec,
                         category.name.lowercase().replaceFirstChar(Char::uppercase),
