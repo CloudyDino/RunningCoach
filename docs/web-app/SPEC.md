@@ -62,7 +62,9 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   "Remember me on this device" is an opt-in checkbox, off by default, with no
   warning. Disconnect, sign-out or unticking removes the saved copy.
 - A browser has no OS keyring. Same-origin scripts can access application
-  data and credentials in memory or storage. A compromised deployment, XSS, malicious extension or shared device
+ data and credentials in memory or storage. Persistent browser credentials
+ are weaker than desktop keychain storage. A compromised deployment, XSS,
+ malicious extension or shared device
   can expose credentials and training/health data. Use a restrictive CSP,
   dependency pinning, HTTPS, no third-party scripts or telemetry by default,
   explicit forget controls and documented residual risk; browser-side encryption
@@ -84,6 +86,33 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   required endpoints and coach permissions remain release tests, not
   conclusions from preflight alone. Never test with real credentials in
   automated tests.
+- Implemented sign-in (not yet wired into a web shell): the desktop and
+  browser share `SignInHolder` (`ui/ConnectHolder.kt`) and the connect form,
+  so the token exchange (client id, code and verifier only, 30 s timeout),
+  scope check, revocation of an unusable or late token, disconnect and the
+  401/403 wording are one implementation. The browser keeps a single-use
+  state and verifier in `sessionStorage`, redirects to this page's directory
+  (`https://cloudydino.github.io/RunningCoach/` on Pages), removes the
+  callback with `history.replaceState` before checking state, age (10
+  minutes) and page, and only then exchanges the code. The credential and
+  the account's ids are one record, kept in `sessionStorage` by default. The
+  opt-in "Remember me on this device" checkbox (off by default, for API-key
+  and OAuth sign-in) also copies that record to `localStorage`. A tab reads
+  its own session record, or the remembered one when it has none, never a
+  mix of both; a credential is bound to the owner it was confirmed for, and
+  a mismatch reads as signed out. A new credential replaces the working one
+  only once its account is saved, so a failed save keeps the current sign-in.
+  Ticking the box while signed out remembers only coached athletes' names.
+  Unticking removes the remembered record at once. Disconnect or log out revokes OAuth best-effort and removes the
+  credential everywhere. With "Keep athletes" the remembered record keeps only
+  the coached athletes' names, and the "Remember me" choice stays ticked for
+  the next sign-in; the signed-out tab still prefills its own form from
+  `sessionStorage`. Removing local data also removes the names and the
+  choice.
+- All GitHub Pages project sites of one account share a single origin and so
+  share browser storage; a remembered credential is readable by any script
+  served from that origin. The owner accepts this risk, so the option carries
+  no in-app warning.
 - Handle 429 and `Retry-After`, Cloudflare errors and unavailable data
   explicitly. The API does not expose Strava-sourced data and its Garmin
   policy can change; see the provider's API guide.

@@ -41,13 +41,14 @@ fun todayFor(
  */
 class AthleteSession(
     override val client: IntervalsClient,
-    val ownerId: String,
+    override val ownerId: String,
     athleteIds: List<String>,
     val services: AppServices,
     /** The gate every intervals.icu write sequence runs under. */
     override val writes: WriteAccess = WriteCoordinator(),
     val athleteName: (String) -> String = { it },
 ) : Closeable,
+    ConnectedSession,
     ThresholdSession,
     PlanWriteSession,
     AcceptSession {
@@ -57,7 +58,7 @@ class AthleteSession(
     val athletes: StateFlow<List<String>> = selection.athletes
 
     /** The current athlete list. */
-    val athleteIds: List<String> get() = selection.athleteIds
+    override val athleteIds: List<String> get() = selection.athleteIds
 
     override val selectedAthleteId: StateFlow<String> = selection.selectedAthleteId
     override val verificationPreferences: PreferencesServices get() = services
@@ -74,14 +75,14 @@ class AthleteSession(
     override val selectionEpoch: Long get() = selection.selectionEpoch
 
     /** Replaces the coached athletes; selects the owner when the selected athlete is no longer listed. */
-    fun setCoached(coachedIds: List<String>) = selection.setCoached(coachedIds)
+    override fun setCoached(coachedIds: List<String>) = selection.setCoached(coachedIds)
 
     /** Held from a folder-name check until that folder's POST, so no two athletes' writes create same-named folders. */
     val ownerFolderNames = Mutex()
     override val planOwnerFolderNames: Mutex get() = ownerFolderNames
 
     /** Switches every athlete-scoped read to [athleteId], one of [athleteIds]. */
-    fun select(athleteId: String) = selection.select(athleteId)
+    override fun select(athleteId: String) = selection.select(athleteId)
 
     /** The plan applied to [athleteId], by default the selected athlete. */
     suspend fun trainingPlan(athleteId: String = selectedAthleteId.value): TrainingPlanDto = client.getTrainingPlan(athleteId)

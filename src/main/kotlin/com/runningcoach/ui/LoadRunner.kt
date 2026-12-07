@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.oauth.OAUTH_SIGN_IN_EXPIRED
 import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -88,7 +89,6 @@ private const val HTTP_UNAUTHORIZED = 401
 private const val HTTP_FORBIDDEN = 403
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private const val HTTP_SERVER_ERROR = 500
-internal const val OAUTH_SIGN_IN_EXPIRED = "Your sign-in expired or was revoked. Disconnect in Settings → Account, then sign in again."
 
 /** Calls [action] for every athlete selected after now; the current athlete is the caller's to load. */
 internal fun AthleteSession.onAthleteChange(
