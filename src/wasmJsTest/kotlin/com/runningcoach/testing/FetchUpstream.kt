@@ -8,6 +8,9 @@ import com.runningcoach.testing.upstream.FakeIntervalsUpstream
 import com.runningcoach.testing.upstream.UpstreamRequest
 import com.runningcoach.testing.upstream.UpstreamResponse
 import com.runningcoach.testing.upstream.UpstreamTransportFailure
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.js.Js
+import io.ktor.client.fetch.RequestInit
 import kotlinx.coroutines.await
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
@@ -23,6 +26,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.w3c.fetch.Response
 import kotlin.js.Promise
 
 private val StringMap = MapSerializer(String.serializer(), String.serializer())
@@ -74,6 +78,24 @@ suspend fun <T> FakeIntervalsUpstream.serveFetch(
             currentCoroutineContext().job.children.forEach { it.cancel() }
         }
     }
+
+/**
+ * Supplies the real browser engine with a captured fake fetch, never the global live fetch. The engine is created only
+ * inside [serveFetch], after the origin-blocking fake is installed, and cannot fall back to the network.
+ */
+suspend fun <T> FakeIntervalsUpstream.serveFetchWithClientEngine(block: suspend (() -> HttpClientEngine) -> T): T =
+    serveFetch {
+        val fakeFetch = captureFetch()
+        block { Js.create { fetch = { input, init -> callFetch(fakeFetch, input, init) } } }
+    }
+
+private fun captureFetch(): JsAny = js("globalThis.fetch")
+
+private fun callFetch(
+    fetch: JsAny,
+    input: String,
+    init: RequestInit?,
+): Promise<Response> = js("fetch(input, init)")
 
 private suspend fun FakeIntervalsUpstream.respond(
     method: String,

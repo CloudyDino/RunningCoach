@@ -1,13 +1,12 @@
 package com.runningcoach.data
 
 import com.runningcoach.testing.runHarnessTest
-import com.runningcoach.testing.serveFetch
+import com.runningcoach.testing.serveFetchWithClientEngine
 import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.OAUTH_TOKEN
-import io.ktor.client.engine.js.Js
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -23,9 +22,9 @@ class BrowserIntervalsClientTest {
     fun realClientUsesBrowserFetchForBasicAndBearerCredentials() =
         runHarnessTest {
             val upstream = SyntheticIntervals.upstream()
-            upstream.serveFetch {
+            upstream.serveFetchWithClientEngine { engine ->
                 for (credentials in listOf(ApiCredentials(API_KEY), ApiCredentials(OAUTH_TOKEN, oauth = true))) {
-                    val client = IntervalsClient(Js.create {}, credentials, IntervalsClient.BASE_URL, {}, {})
+                    val client = IntervalsClient(engine(), credentials, IntervalsClient.BASE_URL, {}, {})
                     try {
                         assertEquals(COACH, client.getAthlete(COACH).id)
                         assertEquals(ConnectionStatus.CONNECTED, client.status.value)
@@ -48,10 +47,10 @@ class BrowserIntervalsClientTest {
             upstream.script(times = 2, behavior = Faults.transportFailure("synthetic private detail"))
             val delays = mutableListOf<Long>()
             val logs = mutableListOf<String>()
-            upstream.serveFetch {
+            upstream.serveFetchWithClientEngine { engine ->
                 val client =
                     IntervalsClient(
-                        Js.create {},
+                        engine(),
                         ApiCredentials(API_KEY),
                         IntervalsClient.BASE_URL,
                         { delays += it },
@@ -75,8 +74,8 @@ class BrowserIntervalsClientTest {
         runHarnessTest {
             val upstream = SyntheticIntervals.upstream()
             upstream.script(times = 5, behavior = Faults.transportFailure())
-            upstream.serveFetch {
-                val client = IntervalsClient(Js.create {}, ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+            upstream.serveFetchWithClientEngine { engine ->
+                val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 try {
                     val failure = assertFailsWith<IntervalsApiException> { client.getAthlete(COACH) }
                     assertNull(failure.status)
@@ -94,8 +93,8 @@ class BrowserIntervalsClientTest {
         runHarnessTest {
             val upstream = SyntheticIntervals.upstream()
             upstream.script(method = "POST", route = "/athlete/$COACH/folders", behavior = Faults.landThenDisconnect())
-            upstream.serveFetch {
-                val client = IntervalsClient(Js.create {}, ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+            upstream.serveFetchWithClientEngine { engine ->
+                val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 try {
                     val folder =
                         client.createFolder(
@@ -119,8 +118,8 @@ class BrowserIntervalsClientTest {
             val release = CompletableDeferred<Unit>()
             upstream.script(behavior = Faults.pause(entered, release))
             val delays = mutableListOf<Long>()
-            upstream.serveFetch {
-                val client = IntervalsClient(Js.create {}, ApiCredentials(API_KEY), IntervalsClient.BASE_URL, { delays += it }, {})
+            upstream.serveFetchWithClientEngine { engine ->
+                val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, { delays += it }, {})
                 try {
                     val request = async { client.getAthlete(COACH) }
                     entered.await()

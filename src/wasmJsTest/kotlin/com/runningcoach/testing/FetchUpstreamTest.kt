@@ -1,6 +1,9 @@
 package com.runningcoach.testing
 
+import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.IntervalsClient
 import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
@@ -54,6 +57,27 @@ class FetchUpstreamTest {
             }
             assertEquals(1, upstream.requests.size)
             assertNull(upstream.state.events[RUNNER]?.get(HOLIDAY_EVENT))
+        }
+
+    @Test
+    fun browserEngineNeverFallsBackToTheOriginalFetch() =
+        runHarnessTest {
+            val upstream = SyntheticIntervals.upstream()
+            val previous = installSentinelFetch()
+            try {
+                upstream.serveFetchWithClientEngine { engine ->
+                    val client = IntervalsClient(engine(), ApiCredentials("synthetic"), "https://upstream.invalid/api/v1", {}, {})
+                    try {
+                        assertFailsWith<IntervalsApiException> { client.getAthlete(RUNNER) }
+                    } finally {
+                        client.close()
+                    }
+                }
+                assertEquals(0, sentinelCalls())
+                assertEquals(0, upstream.requests.size)
+            } finally {
+                restoreFetch(previous)
+            }
         }
 
     @Test

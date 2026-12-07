@@ -59,7 +59,8 @@ Adapters:
   CORS-safelisted response headers plus those passed in `exposedHeaders`. That
   defaults to none, because which headers intervals.icu exposes (for example
   `Retry-After`) has not been verified. `fetchUpstream(...)` calls the fake
-  through `fetch`.
+  through `fetch`. `serveFetchWithClientEngine` supplies the production client
+  with a browser engine bound to the captured fake fetch, never the live one.
 
 ## Write-path matrix
 

@@ -38,8 +38,8 @@ private class JsonBody(
 ) : RequestBody
 
 /**
- * The only HTTP client for intervals.icu. The engine is always supplied by the caller so tests can only ever
- * reach a `MockEngine`; [delayMillis] performs the retry backoff so tests can record it instead of sleeping.
+ * The only HTTP client for intervals.icu. The engine is always supplied by the caller; tests use a `MockEngine` or
+ * the browser engine with a network-blocked fake fetch. [delayMillis] lets tests record retry backoff without sleeping.
  */
 class IntervalsClient(
     engine: HttpClientEngine,

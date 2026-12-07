@@ -4,6 +4,7 @@ import com.runningcoach.data.IntervalsClient
 import com.runningcoach.testing.RepoFiles
 import io.ktor.client.engine.HttpClientEngine
 import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** Guards that tests can never reach the live intervals.icu API. */
@@ -22,7 +23,7 @@ class RepoSafetyTest {
     private val forbidden = listOf(enginePackage, engineFactory, engineLessClient)
 
     @Test
-    fun `no test source references a real Ktor engine`() {
+    fun `only the network-blocked browser harness references a real Ktor engine`() {
         // This file is left out: it names the engines plainly to test its own patterns, and builds no client.
         val sources =
             RepoFiles
@@ -32,16 +33,23 @@ class RepoSafetyTest {
                 .toList()
         assertTrue(sources.any { it.name == "IntervalsClientTest.kt" }, "scan did not reach the test sources")
 
-        val offenders =
+        val matches =
             sources.flatMap { file ->
                 val text = file.readText()
                 // Whole-file matching, so a call split across lines is still caught.
                 forbidden.flatMap { it.findAll(text) }.map { hit ->
-                    val line = text.take(hit.range.first).count { it == '\n' } + 1
-                    "${file.relativeTo(RepoFiles.root)}:$line: ${hit.value.trim()}"
+                    "${file.relativeTo(RepoFiles.root).invariantSeparatorsPath}: ${hit.value.trim()}"
                 }
             }
-        assertTrue(offenders.isEmpty(), "Real Ktor engine referenced in tests:\n${offenders.joinToString("\n")}")
+        val browserHarness = "src/wasmJsTest/kotlin/com/runningcoach/testing/FetchUpstream.kt"
+        assertEquals(
+            listOf("$browserHarness: Js.create", "$browserHarness: io.ktor.client.engine.js"),
+            matches.sorted(),
+            "Only the fake-fetch harness may create the browser engine",
+        )
+        val harness = RepoFiles.read(browserHarness)
+        assertTrue("serveFetch {\n        val fakeFetch = captureFetch()" in harness)
+        assertTrue("Js.create { fetch = { input, init -> callFetch(fakeFetch, input, init) } }" in harness)
     }
 
     @Test

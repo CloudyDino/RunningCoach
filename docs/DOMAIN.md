@@ -1142,14 +1142,14 @@ Test: [WorkoutTextEditorTest.kt](/src/test/kotlin/com/runningcoach/domain/Workou
 Listing workouts for one folder has returned workouts from other folders. The client filters the response by folder
 id again and sorts it by id, which is creation order.
 
-Source: [IntervalsClient.kt](/src/main/kotlin/com/runningcoach/data/IntervalsClient.kt)
+Source: [IntervalsClient.kt](/src/commonMain/kotlin/com/runningcoach/data/IntervalsClient.kt)
 Test: [IntervalsClientTest.kt](/src/test/kotlin/com/runningcoach/data/IntervalsClientTest.kt)
 
 ### Trap: Send a User-Agent
 
 Requests without an identifying User-Agent may be refused. Every request names the app and its version.
 
-Source: [IntervalsClient.kt](/src/main/kotlin/com/runningcoach/data/IntervalsClient.kt)
+Source: [IntervalsClient.kt](/src/commonMain/kotlin/com/runningcoach/data/IntervalsClient.kt)
 Test: [IntervalsClientTest.kt](/src/test/kotlin/com/runningcoach/data/IntervalsClientTest.kt)
 
 ### Trap: Replacing a plan leaves its workouts on the calendar
@@ -1187,6 +1187,6 @@ revocation briefly and removes the token from the OS secret store even if revoca
 sharing with their coaches' apps. The requested scopes are ACTIVITY:READ and WELLNESS:READ for history and wellness,
 CALENDAR:WRITE and LIBRARY:WRITE for plans and workouts, and SETTINGS:WRITE for threshold pace.
 
-Source: [IntervalsClient.kt](/src/main/kotlin/com/runningcoach/data/IntervalsClient.kt)
+Source: [IntervalsClient.kt](/src/commonMain/kotlin/com/runningcoach/data/IntervalsClient.kt)
 Test: [IntervalsClientTest.kt](/src/test/kotlin/com/runningcoach/data/IntervalsClientTest.kt),
 [OAuthTest.kt](/src/test/kotlin/com/runningcoach/data/OAuthTest.kt)
