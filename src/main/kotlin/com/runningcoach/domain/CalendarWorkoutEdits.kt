@@ -122,7 +122,7 @@ object LooseEdits {
                     label = f.label,
                     reason = first.reason,
                     weekMonday = f.week,
-                    workoutIds = suggestions.mapNotNull { it.targetWorkoutId }.toSet(),
+                    workoutIds = suggestions.mapNotNull { it.subjectWorkoutId ?: it.targetWorkoutId }.toSet(),
                     problem = first.problem ?: f.label,
                 )
             }
@@ -137,16 +137,17 @@ object LooseEdits {
     )
 
     private fun finding(s: Suggestion): Finding? {
-        val date = s.targetDate
+        // An advisory names no target, so a finding is read by what it is about.
+        val date = s.subjectDate ?: s.targetDate
         val week = date?.let(::mondayOnOrBefore)
         return when {
-            s.ruleId == RuleIds.HARD_DAYS -> Finding(BACK_TO_BACK, s.targetWorkoutId, date, null)
-            s.ruleId == RuleIds.AWAY -> Finding(MoveCheck.UNAVAILABLE_DAY, s.targetWorkoutId, date, null)
-            s.ruleId == RuleIds.LIMITED -> Finding(MoveCheck.LIMITED_DAY, s.targetWorkoutId, date, null)
+            s.ruleId == RuleIds.HARD_DAYS -> Finding(BACK_TO_BACK, s.subjectWorkoutId ?: s.targetWorkoutId, date, null)
+            s.ruleId == RuleIds.AWAY -> Finding(MoveCheck.UNAVAILABLE_DAY, s.subjectWorkoutId ?: s.targetWorkoutId, date, null)
+            s.ruleId == RuleIds.LIMITED -> Finding(MoveCheck.LIMITED_DAY, s.subjectWorkoutId ?: s.targetWorkoutId, date, null)
             s.ruleId == Rule.R1.id && s.problem == VolumeRules.RUN_ABOVE_RISE ->
                 Finding(
                     VolumeRules.RUN_ABOVE_RISE,
-                    s.targetWorkoutId,
+                    s.subjectWorkoutId ?: s.targetWorkoutId,
                     null,
                     null,
                 )

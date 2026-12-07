@@ -188,6 +188,19 @@ class CalendarWorkoutEditServiceTest {
         }
 
     @Test
+    fun `a second run moved onto an away day warns although another run already falls on it`() =
+        runTest {
+            val thursday = wednesday.plusDays(1)
+            val edits = service(away = listOf(AwayPeriodRecord("$wednesday", "$thursday", note = "Conference")))
+            calendar.events += LooseCalendar.Event(62, wednesday, "Shakeout", "- Easy 5km ${calendar.easyBand} Pace")
+
+            val preview = edits.ready(thursday)
+
+            assertEquals(listOf(MoveCheck.UNAVAILABLE_DAY), preview.warnings.map { it.problem })
+            assertEquals(setOf(LooseCalendar.EVENT_ID), preview.warnings.single().workoutIds)
+        }
+
+    @Test
     fun `a quality session moved next to a long run warns of back-to-back hard days`() =
         runTest {
             val edits = service()

@@ -144,6 +144,21 @@ class CalendarWorkoutEditsTest {
     }
 
     @Test
+    fun `an advisory with no target is read by the workout and day it is about`() {
+        val away = { id: Long, date: java.time.LocalDate ->
+            syntheticSuggestion(
+                ruleId = RuleIds.AWAY,
+                targetWorkoutId = null,
+                targetDate = null,
+            ).copy(subjectWorkoutId = id, subjectDate = date)
+        }
+
+        val found = LooseEdits.newFindings(listOf(away(2, friday)), listOf(away(2, friday), away(1, friday.plusDays(1))))
+
+        assertEquals(listOf(setOf(1L)), found.map { it.workoutIds })
+    }
+
+    @Test
     fun `a run over the per-run step is judged by its workout, whatever its date`() {
         val step = syntheticSuggestion(ruleId = RuleIds.rule(1), targetWorkoutId = 1, targetDate = friday)
         val flagged = step.copy(problem = "Run above the safe build rate")

@@ -413,6 +413,13 @@ data class Suggestion(
     val walksCounted: Boolean = false,
     val problem: String? = null,
     val calendarWorkout: Boolean = false,
+    /**
+     * The workout and day the finding is about: its target's, or for an advisory with none its subject's, which
+     * [targetWorkoutId] and [targetDate] leave out. A move or deletion of a calendar workout compares findings by them
+     * (`LooseEdits.newFindings`).
+     */
+    val subjectWorkoutId: Long? = null,
+    val subjectDate: LocalDate? = null,
 ) {
     /** Line diff of title plus workout text as shown ([WorkoutSnapshot.shown]), before against after; empty without both (AC 64). */
     fun diff(): List<DiffLine> {
