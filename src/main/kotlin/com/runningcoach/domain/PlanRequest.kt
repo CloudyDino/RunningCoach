@@ -1,11 +1,10 @@
 package com.runningcoach.domain
 
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
-import java.time.temporal.ChronoUnit
-import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.ceil
 
@@ -273,19 +272,19 @@ object PlanRequestValidator {
     private const val TENTHS = 10.0
 
     /** The first Monday strictly after [today], so a Monday's default is the next week. */
-    fun defaultStartDate(today: LocalDate): LocalDate = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
+    fun defaultStartDate(today: LocalDate): LocalDate = defaultPlanStart(today.toKotlinLocalDate()).toJavaLocalDate()
 
     /** Weeks from the Monday on or before [start] through the race week, inclusive; past [Int]'s range, its bound. */
     fun planWeeks(
         start: LocalDate,
         raceDate: LocalDate,
-    ): Int = weeksBetween(start, raceDate).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+    ): Int = com.runningcoach.domain.planWeeks(start.toKotlinLocalDate(), raceDate.toKotlinLocalDate())
 
     /** [planWeeks] counted whole, so a race date however far off never wraps into the plan range (SPEC AC 139). */
     fun weeksBetween(
         start: LocalDate,
         raceDate: LocalDate,
-    ): Long = ChronoUnit.WEEKS.between(mondayOnOrBefore(start), mondayOnOrBefore(raceDate)) + 1
+    ): Long = planWeeksBetween(start.toKotlinLocalDate(), raceDate.toKotlinLocalDate())
 
     /** Why a race on [raceDate], [weeks] plan weeks away, is out of [PLAN_WEEKS]. */
     fun planWeeksMessage(

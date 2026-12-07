@@ -27,4 +27,13 @@ class CalendarMathTest {
         assertEquals(1, leadInWeeks(monday, LocalDate(2028, 3, 5)))
         assertEquals(0, leadInWeeks(monday, LocalDate(2028, 3, 6)))
     }
+
+    @Test
+    fun `plan weeks count from Monday and default start is strictly after today`() {
+        assertEquals(LocalDate(2028, 3, 6), defaultPlanStart(LocalDate(2028, 2, 28)))
+        assertEquals(LocalDate(2028, 3, 6), defaultPlanStart(LocalDate(2028, 3, 5)))
+        assertEquals(2L, planWeeksBetween(LocalDate(2028, 2, 29), LocalDate(2028, 3, 6)))
+        assertEquals(1, planWeeks(LocalDate(2028, 2, 29), LocalDate(2028, 3, 5)))
+        assertEquals(0, planWeeks(LocalDate(2028, 3, 6), LocalDate(2028, 3, 5)))
+    }
 }

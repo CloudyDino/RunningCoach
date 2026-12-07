@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 
 /** The Monday on or before [date]. */
 fun mondayOnOrBefore(date: LocalDate): LocalDate = date.minus(date.dayOfWeek.ordinal, DateTimeUnit.DAY)
@@ -23,3 +24,18 @@ fun leadInWeeks(
     folderStart: LocalDate,
     requestedStart: LocalDate?,
 ): Int = if (requestedStart != null && daysBetweenLong(folderStart, requestedStart) in 1L until DAYS_PER_WEEK) 1 else 0
+
+/** The first Monday strictly after [today]. */
+fun defaultPlanStart(today: LocalDate): LocalDate = mondayOnOrBefore(today).plus(DAYS_PER_WEEK.toInt(), DateTimeUnit.DAY)
+
+/** Weeks from the Monday on or before [start] through [raceDate]'s week, inclusive. */
+fun planWeeksBetween(
+    start: LocalDate,
+    raceDate: LocalDate,
+): Long = daysBetweenLong(mondayOnOrBefore(start), mondayOnOrBefore(raceDate)) / DAYS_PER_WEEK + 1
+
+/** The inclusive week count, bounded to [Int]'s range. */
+fun planWeeks(
+    start: LocalDate,
+    raceDate: LocalDate,
+): Int = planWeeksBetween(start, raceDate).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
