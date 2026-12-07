@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { expectClean, PRODUCTION_URL, watch } from "./support.mjs";
 
-const DIST = new URL("../../build/dist/wasmJs/productionExecutable/", import.meta.url).pathname;
+const DIST = fileURLToPath(new URL("../../build/dist/wasmJs/productionExecutable/", import.meta.url));
 
 test.describe("production distribution under /RunningCoach/", () => {
     test("loads its JavaScript and Wasm from the subpath and runs under the CSP", async ({ page }) => {

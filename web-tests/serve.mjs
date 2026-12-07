@@ -9,8 +9,9 @@
 // page's own inline <script> and <style> blocks, which only the preview has.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const BASE_PATH = "/RunningCoach/";
 
@@ -52,17 +53,28 @@ export function withInlineHashes(policy, html) {
         .join("; ");
 }
 
+/** Ends [res] with a fixed plain-text body; the request path is never echoed back. */
+function plain(res, status, text) {
+    res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" }).end(text);
+}
+
 export function serve({ root, port, policy, hashInline = false }) {
     const base = resolve(root);
     const server = createServer((req, res) => {
-        const path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+        let path;
+        try {
+            path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+        } catch {
+            plain(res, 400, "Bad request");
+            return;
+        }
         if (!path.startsWith(BASE_PATH)) {
-            res.writeHead(404).end(`Outside ${BASE_PATH}: ${path}`);
+            plain(res, 404, "Not found");
             return;
         }
         let file = normalize(join(base, path.slice(BASE_PATH.length)));
         if (file !== base && !file.startsWith(base + sep)) {
-            res.writeHead(403).end();
+            plain(res, 403, "Forbidden");
             return;
         }
         try {
@@ -74,13 +86,13 @@ export function serve({ root, port, policy, hashInline = false }) {
             }
             res.writeHead(200, headers).end(body);
         } catch {
-            res.writeHead(404).end();
+            plain(res, 404, "Not found");
         }
     });
     return new Promise((done) => server.listen(port, "127.0.0.1", () => done(server)));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
     const [root, port, ...rest] = process.argv.slice(2);
     if (!root || !port) {
         console.error("usage: node serve.mjs <dir> <port> [--csp-from <html> [--hash-inline]]");
