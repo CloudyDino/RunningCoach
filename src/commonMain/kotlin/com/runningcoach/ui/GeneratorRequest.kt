@@ -6,7 +6,6 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RecoveryRace
-import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
 import kotlinx.datetime.LocalDate
@@ -43,10 +42,10 @@ internal object GeneratorRequest {
                 if (it == null && input.text.isNotBlank()) errors[field] = "Enter the $name as a positive number."
             }
         val ceiling = if (hasCeiling) number(form.ceiling, PlanRequestValidator.FIELD_VOLUME_CEILING, "weekly volume ceiling") else null
-        number(form.currentVolume, GeneratorHolder.FIELD_CURRENT_VOLUME, "current weekly volume")
+        number(form.currentVolume, GeneratorFields.CURRENT_VOLUME, "current weekly volume")
         val currentVolume = form.currentVolumeValue
         if (hasCeiling && form.currentVolume.text.isBlank() && currentVolume == null) {
-            errors[GeneratorHolder.FIELD_CURRENT_VOLUME] = PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE
+            errors[GeneratorFields.CURRENT_VOLUME] = PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE
             if (form.ceiling.text.isBlank()) errors[PlanRequestValidator.FIELD_VOLUME_CEILING] = PlanRequestValidator.NO_CEILING_MESSAGE
         }
         val day = loaded.today
@@ -88,7 +87,7 @@ internal object GeneratorRequest {
     ): PlanGoalInput? =
         when (form.planType) {
             PlanType.RACE -> {
-                goalTimeError(form.goalTime)?.let { errors[GeneratorHolder.FIELD_GOAL_TIME] = it }
+                goalTimeError(form.goalTime)?.let { errors[GeneratorFields.GOAL_TIME] = it }
                 if (form.raceDate == null) errors[PlanRequestValidator.FIELD_RACE_DATE] = PlanRequestValidator.RACE_DATE_MISSING
                 form.raceDate?.let { PlanGoalInput.Race(it, form.raceDistanceM) }
             }
@@ -100,7 +99,7 @@ internal object GeneratorRequest {
                     if (text.isEmpty()) {
                         PlanRequestValidator.DEFAULT_BASE_WEEKS
                     } else {
-                        text.toIntOrNull() ?: text.toBigIntegerOrNull()?.let { Int.MAX_VALUE }
+                        text.toIntOrNull() ?: Int.MAX_VALUE.takeIf { isWholeNumber(text) }
                     }
                 when {
                     weeks == null -> errors[PlanRequestValidator.FIELD_WEEKS] = WEEKS_NUMBER_MESSAGE
@@ -130,4 +129,10 @@ internal object GeneratorRequest {
         val goal = goal(form, mutableMapOf()) { null }?.goal() ?: return null
         return GeneratorDefaults.planLastDay(goal, form.startDate ?: PlanRequestValidator.defaultStartDate(day))
     }
+}
+
+/** Whether [text] is a whole number of any size, optionally negative, as `toBigIntegerOrNull` reads one. */
+private fun isWholeNumber(text: String): Boolean {
+    val digits = if (text.length > 1 && text[0] == '-') text.substring(1) else text
+    return digits.isNotEmpty() && digits.all { it.digitToIntOrNull() != null }
 }

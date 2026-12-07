@@ -2,7 +2,8 @@
 # `<file>\t<count>`, the path from ui/. A named constant declaration (`val Compact = 640.dp`) is not counted. A file not
 # listed may hold none. Counts may only fall: lower one when its file loses a literal; never raise one, use a theme
 # role, token or named constant instead (DESIGN.md).
-App.kt	14
+App.kt	10
+AppChrome.kt	4
 CalendarScreen.kt	9
 ConnectScreen.kt	0
 DashboardScreen.kt	1

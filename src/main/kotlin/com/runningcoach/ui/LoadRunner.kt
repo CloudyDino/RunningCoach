@@ -90,17 +90,8 @@ private const val HTTP_TOO_MANY_REQUESTS = 429
 private const val HTTP_SERVER_ERROR = 500
 internal const val OAUTH_SIGN_IN_EXPIRED = "Your sign-in expired or was revoked. Disconnect in Settings → Account, then sign in again."
 
-/** A load step that failed outside intervals.icu; [message] is shown to the user. */
-internal class LoadException(
-    message: String,
-    cause: Throwable,
-) : Exception(message, cause)
-
 /** Calls [action] for every athlete selected after now; the current athlete is the caller's to load. */
 internal fun AthleteSession.onAthleteChange(
     scope: CoroutineScope,
     action: () -> Unit,
 ): Job = scope.launch { selectedAthleteId.drop(1).collect { action() } }
-
-/** A job that has already completed: what an action that has nothing to do returns. */
-internal fun completedJob(): Job = Job().apply { complete() }

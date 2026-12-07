@@ -34,15 +34,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
-import com.runningcoach.domain.FIFTEEN_K_M
 import com.runningcoach.domain.FIVE_K_M
-import com.runningcoach.domain.HALF_MARATHON_M
-import com.runningcoach.domain.MARATHON_M
-import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.SECONDS_PER_MINUTE
-import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
@@ -75,16 +70,6 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.format
 import kotlin.math.roundToLong
-
-internal val RACE_DISTANCE_LABELS =
-    mapOf(
-        METERS_PER_MILE to "Mile",
-        FIVE_K_M to "5K",
-        TEN_K_M to "10K",
-        FIFTEEN_K_M to "15K",
-        HALF_MARATHON_M to "Half marathon",
-        MARATHON_M to "Marathon",
-    )
 
 private val METHOD_DETAILS =
     mapOf(
@@ -411,15 +396,6 @@ internal fun HardEfforts(
         )
     }
 }
-
-/** A standard race distance by name, `Half marathon`; "Race" for any other, which the race picker never offers. */
-internal fun raceDistanceName(distanceM: Double): String = RACE_DISTANCE_LABELS[distanceM] ?: "Race"
-
-/** A standard race distance by name, any other distance in [units]. */
-internal fun distanceLabel(
-    distanceM: Double,
-    units: Units,
-): String = RACE_DISTANCE_LABELS[distanceM] ?: units.distanceWithUnit(distanceM)
 
 internal fun dayLabel(day: DayOfWeek): String =
     day.name

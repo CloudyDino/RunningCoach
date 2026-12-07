@@ -16,16 +16,6 @@ import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 
 /**
- * What the athlete switcher shows for one athlete: the "this week" [subtitle], whether the athlete is [flagged] for
- * attention, and whether the athlete has [missedRuns] this week, which the subtitle is coloured for (SPEC AC 101, 102).
- */
-data class AthleteSummary(
-    val subtitle: String,
-    val flagged: Boolean,
-    val missedRuns: Boolean = false,
-)
-
-/**
  * The athlete switcher's summary of every listed athlete's week, read the same way for each, the selected one included,
  * with GET requests only. [pendingWritable] is the writable suggestions each athlete's last analysis left, which flag
  * that athlete (SPEC AC 101, 102).

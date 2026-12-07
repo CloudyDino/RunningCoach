@@ -267,3 +267,15 @@ fun GeneratorState.weeksHelp(): String? {
 
 /** [text] as a positive finite number, or null. */
 private fun positiveOrNull(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+
+/** The form's own [GeneratorState.fieldErrors] keys, beside the request validator's. */
+object GeneratorFields {
+    /** The plan (folder) name, which the request validator does not check. */
+    const val NAME = "name"
+
+    /** The current weekly volume, which the form reads before validation. */
+    const val CURRENT_VOLUME = "currentVolume"
+
+    /** The optional goal time, which only the plan record keeps. */
+    const val GOAL_TIME = "goalTime"
+}

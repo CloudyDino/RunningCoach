@@ -34,9 +34,7 @@ import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.UpcomingRace
 import com.runningcoach.domain.VolumeUnit
-import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.domain.formatDuration
-import com.runningcoach.domain.fullWeeks
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
 import kotlinx.datetime.DayOfWeek
@@ -64,8 +62,8 @@ val Prefill.fields: Set<String>
             Prefill.DOWN_WEEKS -> setOf(PlanRequestValidator.FIELD_DOWN_WEEKS)
             Prefill.RACE_DISTANCE -> setOf(PlanRequestValidator.FIELD_RACE_DISTANCE)
             Prefill.RACE_DATE -> setOf(PlanRequestValidator.FIELD_RACE_DATE)
-            Prefill.NAME -> setOf(GeneratorHolder.FIELD_NAME)
-            Prefill.GOAL -> setOf(GeneratorHolder.FIELD_GOAL_TIME)
+            Prefill.NAME -> setOf(GeneratorFields.NAME)
+            Prefill.GOAL -> setOf(GeneratorFields.GOAL_TIME)
         }
 
 /**

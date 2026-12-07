@@ -81,7 +81,7 @@ fun createBlockedReason(
         state.preview == null ->
             checklist.firstOrNull { !it.done }?.let { "Add ${it.need} to create the plan." }
                 ?: state.fieldErrors
-                    .filterKeys { it != GeneratorHolder.FIELD_NAME }
+                    .filterKeys { it != GeneratorFields.NAME }
                     .values
                     .firstOrNull()
                 ?: (state.validation as? PlanValidation.Blocked)?.message

@@ -842,14 +842,9 @@ class GeneratorHolder(
     }
 
     companion object {
-        /** [GeneratorState.fieldErrors] key for the plan (folder) name, which the request validator does not check. */
-        const val FIELD_NAME = "name"
-
-        /** [GeneratorState.fieldErrors] key for the current weekly volume, which the form reads before validation. */
-        const val FIELD_CURRENT_VOLUME = "currentVolume"
-
-        /** [GeneratorState.fieldErrors] key for the optional goal time, which only the plan record keeps. */
-        const val FIELD_GOAL_TIME = "goalTime"
+        const val FIELD_NAME = GeneratorFields.NAME
+        const val FIELD_CURRENT_VOLUME = GeneratorFields.CURRENT_VOLUME
+        const val FIELD_GOAL_TIME = GeneratorFields.GOAL_TIME
 
         /** How long a ceiling edit waits before it is saved, so a burst of keystrokes is saved once. */
         const val CEILING_SAVE_DELAY_MS = 300L

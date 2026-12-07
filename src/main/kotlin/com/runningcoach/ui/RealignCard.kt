@@ -14,6 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.runningcoach.app.RevisionService
+import com.runningcoach.domain.RealignProposal
+import com.runningcoach.domain.Rule
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.DateField
@@ -117,3 +120,21 @@ internal fun RealignCard(
         }
     }
 }
+
+/**
+ * The lines under a Realign card's diff: its [RealignProposal.notes], then, when it cannot be accepted, the checks it
+ * fails by name, in the one wording a refused Accept uses too ([RevisionService.FAILS_CHECKS]), or that a workout it
+ * changes cannot be written (SPEC AC 145, 146). What Apply writes is [applyRewritesText]'s.
+ */
+internal fun realignCardNotes(proposal: RealignProposal): List<String> =
+    proposal.notes +
+        when {
+            proposal.acceptable -> emptyList()
+            proposal.failingChecks.isNotEmpty() ->
+                listOf(
+                    "Accept is disabled: ${RevisionService.REALIGNED_FAILS} " +
+                        "${proposal.failingChecks.joinToString("; ", transform = Rule::problemOf)}.",
+                )
+            proposal.realigned != null && !proposal.encodable -> listOf(UNWRITABLE)
+            else -> emptyList()
+        }

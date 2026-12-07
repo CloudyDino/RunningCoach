@@ -77,7 +77,7 @@ instead. With no goal set there is no goal card: the rule's other cards say noth
 or changed at any time from the plan view on the Suggestions page. A goal is at most 24 hours.
 
 Source: [LayoffRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/LayoffRule.kt),
-[CalendarMonth.kt](/src/main/kotlin/com/runningcoach/ui/CalendarMonth.kt),
+[CalendarMonth.kt](/src/commonMain/kotlin/com/runningcoach/ui/CalendarMonth.kt),
 [DashboardHolder.kt](/src/main/kotlin/com/runningcoach/ui/DashboardHolder.kt)
 Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffRuleTest.kt),
 [MonthGridTest.kt](/src/test/kotlin/com/runningcoach/ui/MonthGridTest.kt),
@@ -1019,7 +1019,7 @@ projected day (the chart's end labels for Fitness and Fatigue; Form is their dif
 compare both days with intervals.icu's Fitness chart, its Form shown as absolute values rather than a percentage. A
 mismatch means the card reads another field or rounds differently.
 
-Source: [DashboardFitness.kt](/src/main/kotlin/com/runningcoach/ui/DashboardFitness.kt),
+Source: [DashboardFitness.kt](/src/commonMain/kotlin/com/runningcoach/ui/DashboardFitness.kt),
 [DashboardHolder.kt](/src/main/kotlin/com/runningcoach/ui/DashboardHolder.kt)
 Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFitnessTest.kt),
 [DashboardHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardHolderTest.kt)
