@@ -304,8 +304,10 @@ object WorkoutTextEditor {
                 node is RepeatBlock && new is RepeatBlock -> {
                     val header = old.lines.first()
                     if (node.reps != new.reps) {
-                        val reps = REPEAT_LINE.find(lines[header])!!.groups[1]!!.range
-                        replaced[header] = listOf(lines[header].replaceRange(reps, new.reps.toString()))
+                        val match = REPEAT_LINE.find(lines[header])!!
+                        val digits = match.groupValues[1]
+                        val start = match.range.first + match.value.indexOf(digits)
+                        replaced[header] = listOf(lines[header].replaceRange(start, start + digits.length, new.reps.toString()))
                     }
                     return apply(old.children, new.steps, emptyList())
                 }

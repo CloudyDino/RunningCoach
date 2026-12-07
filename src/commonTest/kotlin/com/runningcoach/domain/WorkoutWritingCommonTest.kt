@@ -28,6 +28,16 @@ class WorkoutWritingCommonTest {
     }
 
     @Test
+    fun changingRepeatCountPreservesTheRestOfTheHeader() {
+        val description = "Repeat 12x  \n- long 10mi 9:00/mi-9:30/mi Pace intensity=active"
+        val block = RepeatBlock(12, listOf(long))
+        assertEquals(
+            description.replace("12x", "4x"),
+            WorkoutTextEditor.edit(description, listOf(block), listOf(block.copy(reps = 4))),
+        )
+    }
+
+    @Test
     fun titlesRetainTheirDistanceUnit() {
         val easy = LeafStep(StepLabels.EASY, null, 2200.0, DistanceUnit.KM, pace, StepIntensity.ACTIVE)
         assertEquals("Easy 2.2 km", TitleDeriver.derive(WorkoutDoc(listOf(easy)), null, TitleStyle.DISTANCE, DistanceUnit.KM))
