@@ -19,11 +19,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.MissingFieldException
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.serializer
 import java.io.Closeable
 import java.io.IOException
 import java.nio.channels.UnresolvedAddressException
@@ -40,9 +40,15 @@ object AppInfo {
     const val USER_AGENT = "$NAME/$VERSION"
 }
 
+private sealed interface RequestBody
+
 private class OAuthForm(
     val text: String,
-)
+) : RequestBody
+
+private class JsonBody(
+    val encode: () -> String,
+) : RequestBody
 
 /**
  * The only HTTP client for intervals.icu. The engine is always supplied by the caller so tests can only ever
@@ -306,23 +312,32 @@ class IntervalsClient(
         withRetry(HttpMethod.Delete, "/athlete/${segment(ownerId)}/workouts/$workoutId", emptyMap(), null, {})
     }
 
-    private suspend inline fun <reified T : Any> put(
+    private suspend inline fun <reified T : Any, reified B : Any> put(
         path: String,
-        body: Any,
+        body: B,
         query: Map<String, String> = emptyMap(),
-    ): T = withRetry(HttpMethod.Put, path, query, body, { IntervalsJson.decodeFromString<T>(it) })
+    ): T =
+        withRetry(HttpMethod.Put, path, query, JsonBody { IntervalsJson.encodeToString(body) }, { IntervalsJson.decodeFromString<T>(it) })
 
     /**
      * POSTs [body] up to [MAX_ATTEMPTS] times. The server may have created the object even though the POST failed,
      * so after every retryable failure and its backoff [findExisting] re-lists, and a match is returned instead of
      * POSTing a duplicate.
      */
-    private suspend inline fun <reified T : Any> postWithDuplicateCheck(
+    private suspend inline fun <reified T : Any, reified B : Any> postWithDuplicateCheck(
         path: String,
-        body: Any,
+        body: B,
         crossinline findExisting: suspend () -> T?,
     ): T =
-        withRetry(HttpMethod.Post, path, emptyMap(), body, { IntervalsJson.decodeFromString<T>(it) }) { failure ->
+        withRetry(
+            HttpMethod.Post,
+            path,
+            emptyMap(),
+            JsonBody {
+                IntervalsJson.encodeToString(body)
+            },
+            { IntervalsJson.decodeFromString<T>(it) },
+        ) { failure ->
             try {
                 findExisting()
             } catch (e: IntervalsApiException) {
@@ -347,7 +362,7 @@ class IntervalsClient(
         method: HttpMethod,
         path: String,
         query: Map<String, String>,
-        body: Any?,
+        body: RequestBody?,
         parse: (String) -> R,
         findExisting: (suspend (Outcome.Failure) -> R?)? = null,
     ): R {
@@ -426,7 +441,7 @@ class IntervalsClient(
         method: HttpMethod,
         path: String,
         query: Map<String, String>,
-        body: Any?,
+        body: RequestBody?,
     ): Outcome {
         val outcome =
             try {
@@ -439,9 +454,8 @@ class IntervalsClient(
                         accept(ContentType.Application.Json)
                         if (body is OAuthForm) {
                             setBody(TextContent(body.text, ContentType.Application.FormUrlEncoded))
-                        } else if (body != null) {
-                            val json = IntervalsJson.encodeToString(serializer(body.javaClass), body)
-                            setBody(TextContent(json, ContentType.Application.Json))
+                        } else if (body is JsonBody) {
+                            setBody(TextContent(body.encode(), ContentType.Application.Json))
                         }
                     }
                 val status = response.status.value
