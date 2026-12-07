@@ -961,7 +961,9 @@ app default (no book source)
   never moved to intervals.icu (an open injury report drives rule 8 as no INJURED event can). Each source is read on
   its own, so one that fails leaves the others listed. An away period is deleted by its stable id, and an injury report
   edited or deleted only while it still reads as listed. A change made there, or on the calendar, reloads the plan
-  builder and stales Suggestions. app default (no book source)
+  builder and stales Suggestions. The list shows first the entries whose last day is today or later (an open injury
+  report always), then those that ended in the last 90 days (`RECENT_DAYS`) against the athlete's today, and keeps
+  older ones behind "Show older (N)", so years of history stay out of the way. app default (no book source)
 
 **Manual check M5, items 1 to 5** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run
 by the tests): (1) add Sick, Unavailable, Mon 7 – Wed 9 Dec in the app and confirm intervals.icu shows exactly 7–9 Dec,
