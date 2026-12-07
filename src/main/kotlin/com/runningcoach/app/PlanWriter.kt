@@ -117,7 +117,13 @@ class PlanWriter(
         val applied = planDto.trainingPlanId
         // A revision replaces the plan it revises and no other, so that plan must still be the athlete's applied one.
         if (folder.revises != null && applied != folder.revises) return CreateResult.Failure(PREFLIGHT_CALL, NOT_APPLIED)
-        if (applying && applied != null && applied != confirmed?.planId) return prompt(athleteId, planDto, applied)
+        if (applying && applied != null && applied != confirmed?.planId) {
+            return try {
+                prompt(athleteId, planDto, applied)
+            } catch (e: PreferencesException) {
+                CreateResult.Failure(PREFERENCES_CALL, "${e.message}; nothing was written.")
+            }
+        }
         // So a revision is only ever written once the user confirmed it in place of that plan (SPEC AC 69).
         check(folder.revises == null || (applying && confirmed?.planId == folder.revises)) { "A revision is written only once confirmed" }
         if (folder.startDate < today.toKotlinLocalDate() || folder.workouts.any { it.date < today.toKotlinLocalDate() }) {
@@ -129,7 +135,12 @@ class PlanWriter(
         if (folder.revises != null) {
             revisionDayRefusal(folder, planDto, athleteId)?.let { return CreateResult.Failure(PREFLIGHT_CALL, it.message, it.newDay) }
             // Its token was read when its card was shown, so it covers only the same workouts as read now.
-            val fresh = prompt(athleteId, planDto, checkNotNull(confirmed).planId)
+            val fresh =
+                try {
+                    prompt(athleteId, planDto, checkNotNull(confirmed).planId)
+                } catch (e: PreferencesException) {
+                    return CreateResult.Failure(PREFERENCES_CALL, "${e.message}; nothing was written.")
+                }
             if (fresh.token.eventIds != confirmed.eventIds) return fresh
         }
 
@@ -325,7 +336,7 @@ class PlanWriter(
         today: LocalDate,
     ): Replaced {
         val future = session.futureEvents(today, athleteId)
-        val prefs = session.services.preferences.load()
+        val prefs = session.services.preferencesIo("read") { it.load() }
         // A record kept for another account's folder of the same id maps nothing of this one, nor any event linked elsewhere.
         val mapped = MovedEvents.of(prefs.plans[planId.toString()], planId, session.ownerId, athleteId, future)
         val events =
@@ -358,6 +369,8 @@ class PlanWriter(
                 replacedWorkouts(athleteId, planId, today).events.map { it.id }.filter { it in announced }
             } catch (e: IntervalsApiException) {
                 return notDeleted(announced.size, announced.size)
+            } catch (e: PreferencesException) {
+                return "${notDeleted(announced.size, announced.size)} Safety history could not be read: ${e.message}"
             }
         doomed.forEachIndexed { i, id ->
             try {

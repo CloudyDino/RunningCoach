@@ -222,6 +222,70 @@ class PlanWriterTest {
         }
 
     @Test
+    fun `replacement prompt refuses when safety history disappears after preflight`() =
+        runTest {
+            Intervals(appliedPlanId = APPLIED_ID)
+            val backing = DesktopPreferencesAccess(store, Dispatchers.IO)
+            var reads = 0
+            val access =
+                object : PreferencesAccess by backing {
+                    override suspend fun load(): AppPreferences {
+                        if (++reads > 1) throw PreferencesAccessException("safety history is missing")
+                        return backing.load()
+                    }
+                }
+            val result = assertIs<CreateResult.Failure>(writer(access).create(plan, CreateMode.CREATE_AND_APPLY))
+            assertEquals(PREFERENCES_CALL, result.failedCall)
+            assertTrue("safety history is missing" in result.message)
+            assertTrue(server.writes().isEmpty())
+        }
+
+    @Test
+    fun `replacement prompt uses the injected safety history`() =
+        runTest {
+            storeMoved(mapOf(2L to COACHED))
+            val events = event(2, today.plusDays(2), null)
+            Intervals(appliedPlanId = APPLIED_ID, events = "[$events]")
+            val backing = DesktopPreferencesAccess(store, Dispatchers.IO)
+            val access =
+                object : PreferencesAccess by backing {
+                    override suspend fun load(): AppPreferences = backing.load().copy(plans = emptyMap())
+                }
+            val prompt = assertNotNull(writer(access).replacePrompt(COACHED))
+            assertEquals(0, prompt.info.futureWorkoutEventCount)
+            assertTrue(prompt.token.eventIds.isEmpty())
+        }
+
+    @Test
+    fun `replacement does not delete announced workouts if safety history disappears after applying`() =
+        runTest {
+            val events = event(1, today.plusDays(1), APPLIED_ID)
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = "[$events]")
+            val backing = DesktopPreferencesAccess(store, Dispatchers.IO)
+            var unavailable = false
+            val access =
+                object : PreferencesAccess by backing {
+                    override suspend fun load(): AppPreferences {
+                        if (unavailable) throw PreferencesAccessException("safety history is missing")
+                        return backing.load()
+                    }
+
+                    override suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences {
+                        val result = backing.update(transform)
+                        unavailable = true
+                        return result
+                    }
+                }
+            val writer = writer(access)
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+            val result = assertIs<CreateResult.Failure>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
+            assertTrue("safety history" in result.message)
+            assertTrue("old workouts couldn't be deleted" in result.message)
+            assertEquals(FOLDER_ID, intervals.appliedPlanId)
+            assertTrue(server.writes().none { it.method == "DELETE" })
+        }
+
+    @Test
     fun `AC 83 create only posts one folder then one workout per planned workout under the owner and no apply`() =
         runTest {
             Intervals()
