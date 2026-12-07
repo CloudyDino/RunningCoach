@@ -1337,6 +1337,8 @@ nothing sent releases it; both objects reading back as written drop the workout'
 workout reading as before releases it. Anything else stays pending until the user checks intervals.icu and confirms;
 the app then releases it with no write, drops the workout's deviations only when it reads as written and no restore was
 recorded, lists each object as written, as before or changed, and warns that the original request could still arrive.
+The web Suggestions page checks these records on entry and lists any unresolved Accepts with Check again and explicit
+release controls. The suggestion cards themselves are not yet available on the web.
 Desktop keeps the restore behaviour above. See
 [BrowserAcceptRecovery.kt](/src/wasmJsMain/kotlin/com/runningcoach/app/BrowserAcceptRecovery.kt) and
 [AcceptWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/AcceptWritePathTest.kt). app default (no book

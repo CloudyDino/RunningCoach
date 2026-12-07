@@ -102,6 +102,7 @@ internal fun ReadOnlyShell(
     generator: SharedGeneratorHolder,
     generatorSetup: WebGeneratorSetup,
     timeOff: WebTimeOff,
+    acceptRecovery: WebAcceptRecovery,
 ) {
     var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
     var units by remember { mutableStateOf(initialUnits ?: Units.MILES) }
@@ -122,11 +123,13 @@ internal fun ReadOnlyShell(
     val timeOffChanges by timeOff.changes.collectAsState()
     val spanRecoveryState by timeOff.spanRecovery.state.collectAsState()
     val thresholdState by timeOff.threshold.state.collectAsState()
+    val acceptRecoveryState by acceptRecovery.state.collectAsState()
     val locked =
         editState.lockHint != null ||
             editState.retrying ||
             editStatus.loading ||
             planRecoveryState.busy ||
+            acceptRecoveryState.busy ||
             generatorSetupState.busy ||
             generatorWrites > 0
 
@@ -135,6 +138,7 @@ internal fun ReadOnlyShell(
             actions.state.value.retrying ||
             actions.editStatus.value.loading ||
             planRecovery.state.value.busy ||
+            acceptRecovery.state.value.busy ||
             generatorSetup.state.value.busy ||
             generator.writeLaunches.value > 0
     var month by remember(athlete) { mutableStateOf<YearMonth?>(null) }
@@ -179,6 +183,10 @@ internal fun ReadOnlyShell(
 
     LaunchedEffect(planRecovery, tab, athlete) {
         if (tab == AppTab.GENERATE) inSession(sessionScope) { planRecovery.refresh(athlete) }
+    }
+
+    LaunchedEffect(acceptRecovery, tab, athlete) {
+        if (tab == AppTab.SUGGESTIONS) inSession(sessionScope) { acceptRecovery.refresh() }
     }
 
     LaunchedEffect(generatorSetup, tab, athlete) {
@@ -385,6 +393,27 @@ internal fun ReadOnlyShell(
                                         )
                                     tab == AppTab.SUGGESTIONS ->
                                         Page(tab.title, context = name) {
+                                            WebAcceptRecoveryPanel(
+                                                acceptRecoveryState,
+                                                locked,
+                                                signInState::nameOf,
+                                                {
+                                                    if (!editLocked()) {
+                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                            acceptRecovery.refresh()
+                                                            refresh++
+                                                        }
+                                                    }
+                                                },
+                                                { id ->
+                                                    if (!editLocked()) {
+                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                            acceptRecovery.confirmChecked(id)
+                                                            refresh++
+                                                        }
+                                                    }
+                                                },
+                                            )
                                             ThresholdRecoveryPanel(
                                                 thresholdState,
                                                 locked,

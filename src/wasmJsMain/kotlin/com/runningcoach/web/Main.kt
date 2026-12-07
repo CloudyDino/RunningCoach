@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.window.ComposeViewport
 import com.runningcoach.app.BrowserCalendarEdits
+import com.runningcoach.app.browserAcceptService
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
@@ -135,6 +136,12 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 }
             }
         val generatorSetup = remember(session, store) { BrowserGeneratorSetup(editSession, store, history, generatorLoadError) }
+        val acceptRecovery =
+            remember(session, store) {
+                val journal = BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)
+                val accepting = browserAcceptService(BrowserAcceptSession(editSession), journal)
+                BrowserAcceptRecoveryController(session.ownerId, store, accepting)
+            }
         val timeOff =
             remember(session, store) {
                 val database = "runningcoach.preferences.${session.ownerId}"
@@ -208,6 +215,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             generator,
             generatorSetup,
             timeOff,
+            acceptRecovery,
         )
         return
     }

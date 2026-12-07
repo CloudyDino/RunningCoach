@@ -15,13 +15,14 @@ class WebAcceptRecoveryPanelTest {
     fun `pending accept names athlete and workout before release`() =
         runComposeUiTest {
             val released = mutableListOf<String>()
+            var checks = 0
             setContent {
                 RunningCoachTheme(ThemeMode.DARK) {
                     WebAcceptRecoveryPanel(
                         WebAcceptRecoveryState(pending = listOf(PendingWebAccept("id", "athlete", "Easy run"))),
                         false,
                         { "Runner" },
-                        {},
+                        { checks++ },
                         { released.add(it) },
                     )
                 }
@@ -29,6 +30,9 @@ class WebAcceptRecoveryPanelTest {
             onNodeWithText("Runner").assertExists()
             onNodeWithText("Easy run").assertExists()
             onNodeWithText("Check this workout in intervals.icu. The earlier request could still arrive after release.").assertExists()
+            assertEquals(emptyList(), released)
+            onNodeWithText("Check again").performClick()
+            assertEquals(1, checks)
             assertEquals(emptyList(), released)
             onNodeWithText("I've checked intervals.icu — release").performClick()
             assertEquals(listOf("id"), released)
