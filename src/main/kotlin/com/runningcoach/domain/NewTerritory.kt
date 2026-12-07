@@ -27,7 +27,7 @@ data class NewTerritoryWarning(
  */
 object NewTerritory {
     /** Most a new cycle's peak may rise over the last one's: 50% (Hudson, Run Faster). */
-    const val CAP_FACTOR = 1.5
+    const val CAP_FACTOR = NEW_TERRITORY_CAP_FACTOR
 
     /** The biggest week [spec]'s plan is held to; null without history or for a plan that builds to no ceiling. */
     fun peakWeek(spec: PlanSpec): Double? = spec.basis.peakWeek?.takeIf { spec.goal.type.buildsToCeiling }
@@ -45,7 +45,7 @@ object NewTerritory {
     fun cap(
         peakWeek: Double,
         currentVolume: Double,
-    ): Double = maxOf(peakWeek * CAP_FACTOR, currentVolume)
+    ): Double = newTerritoryCap(peakWeek, currentVolume)
 
     /**
      * The notice for [plan] when its actually reached peak is above both [CAP_FACTOR] × its [peakWeek] and its current
@@ -72,16 +72,6 @@ object NewTerritory {
             plan.intent.levels
                 ?.weeks
                 .orEmpty()
-        val targets = levels.take(spec.buildWeeks).map { minOf(it, spec.volumeCeiling) }
-        var held = 1
-        for (w in 1 until targets.size) {
-            if (targets[w] <= targets[w - 1] + tolerance) {
-                held++
-                continue
-            }
-            if (targets[w - 1] > peakWeek && held < ProgressionRule.BUILD_HOLD_WEEKS) return w + 1
-            held = 1
-        }
-        return null
+        return shortNewTerritoryHoldWeek(levels, spec.buildWeeks, spec.volumeCeiling, peakWeek, tolerance)
     }
 }
