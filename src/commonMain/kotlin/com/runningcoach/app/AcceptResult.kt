@@ -22,12 +22,17 @@ sealed interface AcceptResult {
         val failingChecks: List<String> get() = report.failing.map { it.name }
     }
 
-    /** [failedCall] failed; [written] lists what was written before it (AC 100), [uncertain] what it may still have changed. */
+    /**
+     * [failedCall] failed; [written] lists what was written before it (AC 100), [uncertain] what it may still have changed.
+     * [pending], only in a browser, when a request may still arrive: the Accept stays reserved until a fresh read settles
+     * it or the user confirms it after checking intervals.icu.
+     */
     data class Failure(
         val failedCall: String,
         val written: List<WrittenObject>,
         val message: String,
         val uncertain: List<WrittenObject> = emptyList(),
+        val pending: Boolean = false,
     ) : AcceptResult
 
     /** The suggestion cannot be written, for [reason]; no request was sent. */

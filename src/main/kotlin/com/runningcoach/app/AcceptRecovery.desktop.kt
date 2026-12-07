@@ -1,3 +1,3 @@
 package com.runningcoach.app
 
-internal actual fun acceptRecoveryAvailable(): Boolean = true
+internal actual fun defaultAcceptRecovery(): AcceptRecovery? = null
