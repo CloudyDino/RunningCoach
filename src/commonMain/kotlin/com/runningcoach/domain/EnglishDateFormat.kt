@@ -14,3 +14,7 @@ internal fun formatEnglishDate(date: LocalDate): String {
 
 /** Match the desktop's English `EEE d MMM yyyy` date presentation. */
 internal fun formatEnglishWeekdayDate(date: LocalDate): String = "${WEEKDAYS[date.dayOfWeek.ordinal]} ${formatEnglishDate(date)}"
+
+/** Match the desktop's English `EEE d MMM` date presentation. */
+internal fun formatEnglishShortDate(date: LocalDate): String =
+    "${WEEKDAYS[date.dayOfWeek.ordinal]} ${date.day} ${MONTHS[date.month.ordinal]}"

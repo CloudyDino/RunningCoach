@@ -223,7 +223,7 @@ class RevisionService(
         }
         val revision =
             written.copy(
-                name = RevisionNames.name(folder.name, verb, today, folders.map { it.name }.toSet()),
+                name = RevisionNames.name(folder.name, verb, today.toKotlinLocalDate(), folders.map { it.name }.toSet()),
                 revises = ctx.folderId,
                 preflight = { unchanged(ctx, athleteId) },
             )

@@ -1257,9 +1257,14 @@ class RevisionServiceTest {
         )
         assertEquals(
             "Spring (revised Wed 31 Mar) 3",
-            RevisionNames.name("Spring", "revised", wednesday, setOf("Spring (revised Wed 31 Mar)", "Spring (revised Wed 31 Mar) 2")),
+            RevisionNames.name(
+                "Spring",
+                "revised",
+                wednesday.toKotlinLocalDate(),
+                setOf("Spring (revised Wed 31 Mar)", "Spring (revised Wed 31 Mar) 2"),
+            ),
         )
-        assertEquals("Spring (revised Wed 31 Mar)", RevisionNames.name("Spring", "revised", wednesday, setOf("Spring")))
+        assertEquals("Spring (revised Wed 31 Mar)", RevisionNames.name("Spring", "revised", wednesday.toKotlinLocalDate(), setOf("Spring")))
     }
 
     @Test

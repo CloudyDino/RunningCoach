@@ -14,26 +14,6 @@ fun GeneratedPlan.folderWorkouts(): List<FolderWorkout> =
 fun AnalysedPlan.folderWorkouts(): List<FolderWorkout> =
     workouts.map { FolderWorkout(it.workout.day, it.date.toKotlinLocalDate(), it.workout.name, it.workout.description.orEmpty()) }
 
-/** A revised or realigned folder's name (SPEC AC 70). */
-object RevisionNames {
-    // The first suffix tried when the plain name is taken.
-    private const val FIRST_SUFFIX = 2
-
-    /**
-     * "<[current]> (<[verb]> Thu 31 Dec)" for [today], in the app's short date form, never ISO (QA-13), with " 2", " 3"
-     * and so on appended while the name is [taken].
-     */
-    fun name(
-        current: String,
-        verb: String,
-        today: LocalDate,
-        taken: Set<String>,
-    ): String {
-        val base = "$current ($verb ${formatShortDate(today)})"
-        return (sequenceOf(base) + generateSequence(FIRST_SUFFIX) { it + 1 }.map { "$base $it" }).first { it !in taken }
-    }
-}
-
 /**
  * A replaced plan's intent by week, rebased onto the folder that replaces it (SPEC AC 72, 219–221, 224): its down weeks,
  * a down week that ended the week before the folder kept as [PlanRevision.LAST_WEEK]; the volumes and longest runs of
