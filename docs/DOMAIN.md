@@ -1051,7 +1051,9 @@ not read back, as the app reads intervals.icu's steps, as the very same steps: e
 derived one too), pace band, label, intensity and repeat ("this workout can't be edited safely from RunningCoach; edit
 it in intervals.icu"), as it could not be restored exactly. A km distance to three decimals, a pace with a fraction of a
 second, or a pace per km (the restore text is written per mile) is refused; a workout with a description, as every
-workout the app writes has, is not. It PUTs the folder workout, re-reads the applied plan, reads the event again, then
+workout the app writes has, is not. Known limit: the app reads step times in whole seconds, so a step of steps alone
+timed to a fraction of a second (e.g. 600.4 s, which intervals.icu itself never writes from text) passes the check and
+would be restored as 600 s. It PUTs the folder workout, re-reads the applied plan, reads the event again, then
 PUTs that event in place with the new name and description, its id, date and category kept and its plan links sent as it
 holds them, and reads both back. An event whose name, description or plan links changed since the first read, other than
 to the edit itself, or that cannot be read again, is not written: the workout is restored ("This workout was changed in
