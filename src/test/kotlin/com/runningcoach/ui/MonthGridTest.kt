@@ -27,6 +27,7 @@ import com.runningcoach.ui.components.ChipLook
 import com.runningcoach.ui.theme.DarkExtended
 import com.runningcoach.ui.theme.LightExtended
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -63,7 +64,7 @@ class MonthGridTest {
         id: Long,
         date: LocalDate,
         workoutId: Long?,
-    ) = CalendarEvent(id, CalendarEvent.WORKOUT, date, "Event $id", 7, workoutId)
+    ) = CalendarEvent(id, CalendarEvent.WORKOUT, date.toKotlinLocalDate(), "Event $id", 7, workoutId)
 
     private fun run(
         id: String,
@@ -120,9 +121,27 @@ class MonthGridTest {
     @Test
     fun `QA-19 a replaced plan's workouts not run while sick are excused, and the week counts what it shows`() {
         // A realign on Mon 7 Dec replaced plan 99: its Thu 3 Dec workout fell on a sick day; Fri 4 Dec's was missed.
-        val sick = CalendarEvent(30, "SICK", LocalDate.of(2026, 12, 3), "Flu", null, null)
-        val oldSick = CalendarEvent(31, CalendarEvent.WORKOUT, LocalDate.of(2026, 12, 3), "Easy 3.8 mi", 99, 555, distanceM = 6100.0)
-        val oldMissed = CalendarEvent(32, CalendarEvent.WORKOUT, LocalDate.of(2026, 12, 4), "Easy 3.7 mi", 99, 556, distanceM = 6000.0)
+        val sick = CalendarEvent(30, "SICK", LocalDate.of(2026, 12, 3).toKotlinLocalDate(), "Flu", null, null)
+        val oldSick =
+            CalendarEvent(
+                31,
+                CalendarEvent.WORKOUT,
+                LocalDate.of(2026, 12, 3).toKotlinLocalDate(),
+                "Easy 3.8 mi",
+                99,
+                555,
+                distanceM = 6100.0,
+            )
+        val oldMissed =
+            CalendarEvent(
+                32,
+                CalendarEvent.WORKOUT,
+                LocalDate.of(2026, 12, 4).toKotlinLocalDate(),
+                "Easy 3.7 mi",
+                99,
+                556,
+                distanceM = 6000.0,
+            )
         val current = event(33, LocalDate.of(2026, 12, 8), easy.id)
         val weeks =
             MonthGrid.build(YearMonth.of(2026, 12), listOf(sick, oldSick, oldMissed, current), emptyList(), mapOf(easy.id to easy), today)
@@ -163,7 +182,7 @@ class MonthGridTest {
             MonthGrid.build(
                 YearMonth.of(2026, 12),
                 listOf(done, missed, planned),
-                listOf(run("a1", done.date, done.id)),
+                listOf(run("a1", done.date.toJavaLocalDate(), done.id)),
                 listOf(easy, tempo).associateBy { it.id },
                 today,
             )
@@ -196,7 +215,10 @@ class MonthGridTest {
             MonthGrid.build(
                 YearMonth.of(2026, 12),
                 listOf(done),
-                listOf(run("a1", done.date, done.id), run("a2", LocalDate.of(2026, 12, 3), paired = null, distanceM = 5000.0)),
+                listOf(
+                    run("a1", done.date.toJavaLocalDate(), done.id),
+                    run("a2", LocalDate.of(2026, 12, 3), paired = null, distanceM = 5000.0),
+                ),
                 listOf(easy).associateBy { it.id },
                 today,
             )
@@ -218,8 +240,8 @@ class MonthGridTest {
     @Test
     fun `calendar events that are not workouts are notes and never count as planned`() {
         val workout = event(10, LocalDate.of(2026, 12, 2), easy.id)
-        val note = CalendarEvent(11, "NOTE", LocalDate.of(2026, 12, 2), "Physio", null, null)
-        val race = CalendarEvent(12, "RACE_A", LocalDate.of(2026, 12, 6), "Parkrun", null, null)
+        val note = CalendarEvent(11, "NOTE", LocalDate.of(2026, 12, 2).toKotlinLocalDate(), "Physio", null, null)
+        val race = CalendarEvent(12, "RACE_A", LocalDate.of(2026, 12, 6).toKotlinLocalDate(), "Parkrun", null, null)
         val weeks = MonthGrid.build(YearMonth.of(2026, 12), listOf(workout, note, race), emptyList(), mapOf(easy.id to easy), today)
 
         val entries = weeks.flatMap { w -> w.days.flatMap { it.entries } }.associateBy { it.event?.id }
@@ -320,7 +342,16 @@ class MonthGridTest {
         first: LocalDate,
         last: LocalDate,
         name: String = "Event $id",
-    ) = CalendarEvent(id, category, first, name, null, null, lastDate = last, description = "note $id")
+    ) = CalendarEvent(
+        id,
+        category,
+        first.toKotlinLocalDate(),
+        name,
+        null,
+        null,
+        lastDate = last.toKotlinLocalDate(),
+        description = "note $id",
+    )
 
     private val december = YearMonth.of(2026, 12)
 
@@ -342,12 +373,12 @@ class MonthGridTest {
         val acrossMonths = spanEvent(32, "HOLIDAY", LocalDate.of(2026, 11, 26), LocalDate.of(2027, 1, 2))
         val weeks = MonthGrid.build(december, listOf(inRow, acrossRows, acrossMonths), emptyList(), emptyMap(), today)
 
-        assertEquals(dates(inRow.date, inRow.lastDate), daysWith(weeks, 30))
-        assertEquals(dates(acrossRows.date, acrossRows.lastDate), daysWith(weeks, 31))
+        assertEquals(dates(inRow.date.toJavaLocalDate(), inRow.lastDate.toJavaLocalDate()), daysWith(weeks, 30))
+        assertEquals(dates(acrossRows.date.toJavaLocalDate(), acrossRows.lastDate.toJavaLocalDate()), daysWith(weeks, 31))
         // The grid runs 30 Nov to 3 Jan, so it shows the holiday from its first visible day to its last day.
-        assertEquals(dates(LocalDate.of(2026, 11, 30), acrossMonths.lastDate), daysWith(weeks, 32))
+        assertEquals(dates(LocalDate.of(2026, 11, 30), acrossMonths.lastDate.toJavaLocalDate()), daysWith(weeks, 32))
         val january = MonthGrid.build(YearMonth.of(2027, 1), listOf(acrossMonths), emptyList(), emptyMap(), today)
-        assertEquals(dates(LocalDate.of(2026, 12, 28), acrossMonths.lastDate), daysWith(january, 32))
+        assertEquals(dates(LocalDate.of(2026, 12, 28), acrossMonths.lastDate.toJavaLocalDate()), daysWith(january, 32))
     }
 
     @Test
@@ -406,9 +437,9 @@ class MonthGridTest {
             listOf(
                 spanEvent(60, "NOTE", start, start.plusDays(3), "Physio week"),
                 spanEvent(61, "SEASON_START", start, start.plusDays(1), "Winter base"),
-                CalendarEvent(62, "RACE_A", start.plusDays(5), "Half", null, null),
-                CalendarEvent(63, "RACE_B", start.plusDays(6), "10K", null, null),
-                CalendarEvent(64, "RACE_C", start.plusDays(7), "Parkrun", null, null),
+                CalendarEvent(62, "RACE_A", start.plusDays(5).toKotlinLocalDate(), "Half", null, null),
+                CalendarEvent(63, "RACE_B", start.plusDays(6).toKotlinLocalDate(), "10K", null, null),
+                CalendarEvent(64, "RACE_C", start.plusDays(7).toKotlinLocalDate(), "Parkrun", null, null),
             )
         val entries =
             MonthGrid
@@ -441,8 +472,8 @@ class MonthGridTest {
                 event(77, pastSickDay, easy.id),
                 spanEvent(78, "SICK", pastSickDay, pastSickDay),
                 spanEvent(79, "INJURED", pastInjuredDay, pastInjuredDay),
-                CalendarEvent(80, "NOTE", pastInjuredDay, "Physio", null, null),
-                CalendarEvent(81, "RACE_A", pastInjuredDay, "Half", null, null),
+                CalendarEvent(80, "NOTE", pastInjuredDay.toKotlinLocalDate(), "Physio", null, null),
+                CalendarEvent(81, "RACE_A", pastInjuredDay.toKotlinLocalDate(), "Half", null, null),
             )
         val all =
             MonthGrid
@@ -515,7 +546,7 @@ class MonthGridTest {
             MonthGrid
                 .build(december, listOf(holiday), emptyList(), emptyMap(), today, away)
                 .flatMap { it.days }
-                .single { it.date == holiday.date }
+                .single { it.date == holiday.date.toJavaLocalDate() }
                 .spans
         assertEquals(listOf("Holiday · Lisbon" to false, "Away · trip" to true), both.map { it.label to it.hatched })
     }
@@ -736,8 +767,8 @@ class MonthGridTest {
 
     @Test
     fun `move AC 11 and 12 an unapplied plan's workouts are Not applied chips, every plan's workout events are left out`() {
-        val note = CalendarEvent(30, "NOTE", today, "Physio", null, null)
-        val manual = CalendarEvent(31, CalendarEvent.WORKOUT, today, "Own run", null, null)
+        val note = CalendarEvent(30, "NOTE", today.toKotlinLocalDate(), "Physio", null, null)
+        val manual = CalendarEvent(31, CalendarEvent.WORKOUT, today.toKotlinLocalDate(), "Own run", null, null)
         val otherPlan = event(32, today.plusDays(1), 99)
         val unapplied =
             UnappliedPlan(8, listOf(easy.copy(folderId = 8) to today.plusDays(2), tempo.copy(folderId = 8) to today.plusDays(3)))

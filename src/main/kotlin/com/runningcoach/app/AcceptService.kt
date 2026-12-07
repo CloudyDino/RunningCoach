@@ -17,6 +17,7 @@ import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.leaves
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 
 sealed interface AcceptResult {
@@ -283,7 +284,7 @@ class AcceptService(
 
     /** [edit]'s event as [edit]'s athlete's calendar holds it now on its date, or null when it is not there. */
     private suspend fun eventNow(edit: InPlaceEdit): EventDto? {
-        val date = DtoMapping.event(edit.event).date
+        val date = DtoMapping.event(edit.event).date.toJavaLocalDate()
         return session.client.getEvents(edit.athleteId, date, date).firstOrNull { it.id == edit.event.id }
     }
 

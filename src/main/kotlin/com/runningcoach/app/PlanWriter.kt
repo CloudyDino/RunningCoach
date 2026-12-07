@@ -15,6 +15,7 @@ import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import com.runningcoach.domain.folderWorkouts
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.util.Collections
 
@@ -451,10 +452,12 @@ class PlanWriter(
         val mapped = MovedEvents.of(prefs.plans[planId.toString()], planId, session.ownerId, athleteId, future)
         val events =
             future.filter {
-                it.category == CalendarEvent.WORKOUT && (it.planFolderId == planId || it.id in mapped) && it.date >= today
+                it.category == CalendarEvent.WORKOUT &&
+                    (it.planFolderId == planId || it.id in mapped) &&
+                    it.date >= today.toKotlinLocalDate()
             }
-        val from = if (events.any { it.date == today }) session.firstChangeableDay(today, athleteId) else today
-        return Replaced(from, events.filter { it.date >= from })
+        val from = if (events.any { it.date == today.toKotlinLocalDate() }) session.firstChangeableDay(today, athleteId) else today
+        return Replaced(from, events.filter { it.date >= from.toKotlinLocalDate() })
     }
 
     /**

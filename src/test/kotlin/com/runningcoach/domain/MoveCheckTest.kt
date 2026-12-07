@@ -14,6 +14,7 @@ import com.runningcoach.domain.RuleFixtures.singlesSession
 import com.runningcoach.domain.RuleFixtures.tRep
 import com.runningcoach.domain.RuleFixtures.workout
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -184,7 +185,7 @@ class MoveCheckTest {
         assertEquals(listOf("After the plan's end (Sun 28 Mar 2027)"), check(input(plan, mar(20), mar(29))).hardBlocks)
         assertEquals(listOf("The race is fixed."), check(input(plan, mar(20), race)).hardBlocks)
         assertEquals(listOf("The race is fixed."), check(input(plan, race, mar(25))).hardBlocks)
-        val tuneUp = CalendarEvent(5, "RACE_B", dec(17), "Half tune-up", null, null)
+        val tuneUp = CalendarEvent(5, "RACE_B", dec(17).toKotlinLocalDate(), "Half tune-up", null, null)
         assertEquals(listOf("Race day (Half tune-up)"), check(input(plan, dec(16), dec(17)).copy(raceEvents = listOf(tuneUp))).hardBlocks)
     }
 

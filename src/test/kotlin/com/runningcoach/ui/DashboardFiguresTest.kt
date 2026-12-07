@@ -62,7 +62,20 @@ class DashboardFiguresTest {
         false,
         plannedM,
         null,
-        CalendarEvent(date.toEpochDay(), if (state == EntryState.NOTE) "NOTE" else CalendarEvent.WORKOUT, date, "", null, null),
+        CalendarEvent(
+            date.toEpochDay(),
+            if (state ==
+                EntryState.NOTE
+            ) {
+                "NOTE"
+            } else {
+                CalendarEvent.WORKOUT
+            },
+            date.toKotlinLocalDate(),
+            "",
+            null,
+            null,
+        ),
         null,
         null,
     )

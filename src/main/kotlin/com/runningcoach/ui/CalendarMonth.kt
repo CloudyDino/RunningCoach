@@ -314,7 +314,7 @@ object MonthGrid {
                 val event = status.event
                 val workout = (event.planWorkoutId ?: moved[event.id])?.let(workouts::get)
                 workoutEntry(
-                    date = event.date,
+                    date = event.date.toJavaLocalDate(),
                     title = event.name.ifBlank { workout?.name ?: if (event.category == CalendarEvent.WORKOUT) "Workout" else "Note" },
                     state =
                         when {

@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -15,7 +16,7 @@ class CalendarTest {
         id: Long,
         date: LocalDate,
         category: String = CalendarEvent.WORKOUT,
-    ) = CalendarEvent(id, category, date, "Easy 3.0 mi", 9, id)
+    ) = CalendarEvent(id, category, date.toKotlinLocalDate(), "Easy 3.0 mi", 9, id)
 
     private fun activity(
         id: String,
@@ -77,7 +78,16 @@ class CalendarTest {
         category: String,
         first: LocalDate,
         last: LocalDate,
-    ) = CalendarEvent(id, category, first, "Away", null, null, lastDate = last, description = "note $id")
+    ) = CalendarEvent(
+        id,
+        category,
+        first.toKotlinLocalDate(),
+        "Away",
+        null,
+        null,
+        lastDate = last.toKotlinLocalDate(),
+        description = "note $id",
+    )
 
     @Test
     fun `spans give one HOLIDAY span per HOLIDAY event, and holidays are no illness (AC 37)`() {

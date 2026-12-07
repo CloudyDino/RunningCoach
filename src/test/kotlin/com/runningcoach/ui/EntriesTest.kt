@@ -13,6 +13,7 @@ import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.ChipLook
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -50,7 +51,7 @@ class EntriesTest {
         false,
         distanceM,
         timeSec,
-        CalendarEvent(501, CalendarEvent.WORKOUT, date, "", null, null),
+        CalendarEvent(501, CalendarEvent.WORKOUT, date.toKotlinLocalDate(), "", null, null),
         workout,
         activity,
     )

@@ -1,5 +1,7 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -16,38 +18,6 @@ fun weekIndexFrom(
     folderStart: LocalDate,
     date: LocalDate,
 ): Int = Math.floorDiv(ChronoUnit.DAYS.between(folderStart, date), DAYS_PER_WEEK.toLong()).toInt()
-
-/**
- * A calendar event covering [date] through [lastDate] inclusive; plan events carry the folder and workout they were
- * applied from.
- */
-data class CalendarEvent(
-    val id: Long,
-    val category: String,
-    val date: LocalDate,
-    val name: String,
-    val planFolderId: Long?,
-    val planWorkoutId: Long?,
-    val lastDate: LocalDate = date,
-    val description: String? = null,
-    /** intervals.icu `training_availability`, as sent; null when the event has none. */
-    val trainingAvailability: String? = null,
-    val maxTrainingTimeSec: Int? = null,
-    val canTrainSports: List<String>? = null,
-    val type: String? = null,
-    val distanceM: Double? = null,
-    val distanceTargetM: Double? = null,
-) {
-    companion object {
-        /** [category] of a planned workout, as intervals.icu spells it. */
-        const val WORKOUT = "WORKOUT"
-
-        /** [category] of the athlete's goal races, in priority order, as intervals.icu spells them (SPEC AC 150). */
-        const val RACE_A = "RACE_A"
-        const val RACE_B = "RACE_B"
-        const val RACE_C = "RACE_C"
-    }
-}
 
 /**
  * A multi-day calendar category; an [illness] span is SICK or INJURED, and whether it stops training is its
@@ -154,7 +124,7 @@ object EventSpans {
         events: List<CalendarEvent>,
         from: LocalDate,
         to: LocalDate,
-    ): List<CalendarEvent> = events.filter { it.date <= to && it.lastDate >= from }
+    ): List<CalendarEvent> = events.filter { it.date <= to.toKotlinLocalDate() && it.lastDate >= from.toKotlinLocalDate() }
 
     /**
      * One span per SICK, INJURED or HOLIDAY event, in event order, carrying the event's training availability (AC 8,
@@ -166,8 +136,8 @@ object EventSpans {
                 CalendarSpan(
                     event.id,
                     kind,
-                    event.date,
-                    event.lastDate,
+                    event.date.toJavaLocalDate(),
+                    event.lastDate.toJavaLocalDate(),
                     event.name,
                     event.description,
                     Availabilities.parse(event.trainingAvailability),
@@ -229,7 +199,12 @@ object CalendarMapper {
             val activity = pairedActivity[event.id]
             when {
                 activity != null -> EventStatus(event, EventState.COMPLETED, activity.id)
-                event.category == CalendarEvent.WORKOUT && event.date < today -> EventStatus(event, EventState.MISSED, null)
+                event.category == CalendarEvent.WORKOUT && event.date < today.toKotlinLocalDate() ->
+                    EventStatus(
+                        event,
+                        EventState.MISSED,
+                        null,
+                    )
                 else -> EventStatus(event, EventState.PLANNED, null)
             }
         }

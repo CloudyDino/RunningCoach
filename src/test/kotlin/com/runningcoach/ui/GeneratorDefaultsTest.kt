@@ -23,6 +23,7 @@ import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -89,7 +90,7 @@ class GeneratorDefaultsTest {
         distanceM: Double?,
         date: LocalDate = RACE_DATE,
         name: String = "Harbour race",
-    ) = CalendarEvent(id, "RACE_A", date, name, null, null, type = "Run", distanceM = distanceM)
+    ) = CalendarEvent(id, "RACE_A", date.toKotlinLocalDate(), name, null, null, type = "Run", distanceM = distanceM)
 
     private fun GeneratorState.pattern() = listOf(runsPerWeek, unavailableDays, limitedWeekdays, longRunDay)
 

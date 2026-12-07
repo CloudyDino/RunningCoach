@@ -133,11 +133,11 @@ object DtoMapping {
         return CalendarEvent(
             id = dto.id,
             category = dto.category,
-            date = date,
+            date = date.toKotlinLocalDate(),
             name = dto.name.orEmpty(),
             planFolderId = dto.planFolderId,
             planWorkoutId = dto.planWorkoutId,
-            lastDate = EventSpans.lastCoveredDay(date, dto.endDateLocal),
+            lastDate = EventSpans.lastCoveredDay(date, dto.endDateLocal).toKotlinLocalDate(),
             description = dto.description,
             trainingAvailability = dto.trainingAvailability,
             maxTrainingTimeSec = dto.maxTrainingTime,

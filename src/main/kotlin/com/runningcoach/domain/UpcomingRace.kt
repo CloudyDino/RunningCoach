@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 
 /**
@@ -20,7 +21,7 @@ object UpcomingRace {
         val races =
             events
                 .filter { it.type == null || it.type in RUN_TYPES }
-                .filter { PlanRequestValidator.planWeeks(defaultStart, it.date) in PlanRequestValidator.PLAN_WEEKS }
+                .filter { PlanRequestValidator.planWeeks(defaultStart, it.date.toJavaLocalDate()) in PlanRequestValidator.PLAN_WEEKS }
                 .sortedBy { it.date }
         return races.firstOrNull { it.category == CalendarEvent.RACE_A } ?: races.firstOrNull { it.category == CalendarEvent.RACE_B }
     }

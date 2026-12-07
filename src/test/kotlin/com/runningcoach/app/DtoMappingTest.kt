@@ -26,6 +26,7 @@ import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.leaves
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
@@ -128,7 +129,9 @@ class DtoMappingTest {
 
     private fun coveredDays(endDateLocal: String?): List<LocalDate> {
         val event = DtoMapping.event(EventDto(7, "SICK", "2026-11-24T00:00:00", "Cold", endDateLocal = endDateLocal))
-        return generateSequence(event.date) { it.plusDays(1) }.takeWhile { it <= event.lastDate }.toList()
+        return generateSequence(
+            event.date.toJavaLocalDate(),
+        ) { it.plusDays(1) }.takeWhile { it <= event.lastDate.toJavaLocalDate() }.toList()
     }
 
     @Test

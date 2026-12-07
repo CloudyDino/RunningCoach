@@ -315,7 +315,7 @@ internal object GeneratorDefaults {
         val upcoming = loaded.upcomingRace
         var next = withRaceDistance(form, loaded, touched)
         if (upcoming != null && Prefill.RACE_DATE !in touched) {
-            next = next.copy(raceDate = upcoming.date).withPrefilled(Prefill.RACE_DATE, true)
+            next = next.copy(raceDate = upcoming.date.toJavaLocalDate()).withPrefilled(Prefill.RACE_DATE, true)
         }
         if (upcoming != null && Prefill.NAME !in touched && (form.name.isBlank() || form.autoNamed)) {
             next = next.copy(name = upcoming.name, autoNamed = false).withPrefilled(Prefill.NAME, true)

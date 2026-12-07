@@ -31,6 +31,7 @@ import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.sha256Hex
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -484,7 +485,11 @@ class MoveService(
                     movedWorkoutIds = moves.map { it.change.receivingWorkoutId }.toSet(),
                     movedEvents = recorded.movedEventsOf(athleteId, eventsBack.map { it.id }),
                     beforeWorkouts = read.workouts,
-                    beforeEvents = before.filter { it.date in dates.min()..dates.max() }.takeIf { read.applied },
+                    beforeEvents =
+                        before
+                            .filter {
+                                it.date in dates.min().toKotlinLocalDate()..dates.max().toKotlinLocalDate()
+                            }.takeIf { read.applied },
                 ),
             )
         // Every event read back without its link is mapped whatever else the report finds (AC 101), as is one that did not
@@ -683,7 +688,7 @@ class MoveService(
                 .filter { it.workoutId == workoutId }
                 .singleOrNull()
                 ?.event
-                ?.takeIf { DtoMapping.event(it).date == date }
+                ?.takeIf { DtoMapping.event(it).date == date.toKotlinLocalDate() }
     }
 
     /** The athlete's [event] of plan slot [workoutId]: by its plan link, or for one without a link by the plan record's map. */
@@ -715,7 +720,7 @@ class MoveService(
         val events = raw.map(DtoMapping::event)
         // Only the moved sessions' dates are judged for availability, and only the destination for a race.
         val spans = (EventSpans.spans(events) + DtoMapping.awaySpans(read.settings.awayPeriods)).filter { s -> dates.any(s::covers) }
-        val races = events.filter { it.category in RACE_CATEGORIES && destination in it.date..it.lastDate }
+        val races = events.filter { it.category in RACE_CATEGORIES && destination.toKotlinLocalDate() in it.date..it.lastDate }
         val slots =
             plan.workouts
                 .filter { it.workout.id == sourceWorkoutId || it.date == destination }

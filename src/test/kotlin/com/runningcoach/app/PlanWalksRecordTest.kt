@@ -36,6 +36,7 @@ import com.runningcoach.domain.volume
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.ui.MonthGrid
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -242,7 +243,7 @@ class PlanWalksRecordTest {
                 CalendarEvent(
                     it.workout.id,
                     CalendarEvent.WORKOUT,
-                    it.date,
+                    it.date.toKotlinLocalDate(),
                     it.workout.name,
                     FOLDER_ID,
                     it.workout.id,

@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -206,7 +207,7 @@ object MoveCheck {
             if (destination < first) add("Before the plan's start (${formatDisplayDate(first)})")
             if (destination > last) add("After the plan's end (${formatDisplayDate(last)})")
             if (destination == raceDay || (holders + source).any { it.kind == WorkoutKind.RACE }) add(RACE_FIXED)
-            input.raceEvents.filter { destination in it.date..it.lastDate }.forEach { add("Race day (${it.name})") }
+            input.raceEvents.filter { destination.toKotlinLocalDate() in it.date..it.lastDate }.forEach { add("Race day (${it.name})") }
             if (holders.size > 1) add(CROWDED)
             if (input.completedRunToday && (source.date == today || destination == today)) add(RAN_TODAY)
         }

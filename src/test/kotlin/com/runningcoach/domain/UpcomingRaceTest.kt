@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -17,7 +18,17 @@ class UpcomingRaceTest {
         type: String? = "Run",
         distanceM: Double? = null,
         distanceTargetM: Double? = null,
-    ) = CalendarEvent(id, category, date, "Race $id", null, null, type = type, distanceM = distanceM, distanceTargetM = distanceTargetM)
+    ) = CalendarEvent(
+        id,
+        category,
+        date.toKotlinLocalDate(),
+        "Race $id",
+        null,
+        null,
+        type = type,
+        distanceM = distanceM,
+        distanceTargetM = distanceTargetM,
+    )
 
     @Test
     fun `the earliest in-range running RACE_A after today wins, else RACE_B, never RACE_C (AC 150)`() {

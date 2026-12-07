@@ -25,6 +25,7 @@ import com.runningcoach.domain.sha256Hex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /** A checked deletion, ready to show; or why the workout may not be deleted; or what could not be read. */
@@ -617,7 +618,7 @@ class WorkoutDeleteService(
         val mapped = MovedEvents.of(record, read.folder.id, session.ownerId, athleteId, events)
         val event =
             raw
-                .filter { it.category == CalendarEvent.WORKOUT && DtoMapping.event(it).date == date }
+                .filter { it.category == CalendarEvent.WORKOUT && DtoMapping.event(it).date == date.toKotlinLocalDate() }
                 .filter { e ->
                     val linked = e.planFolderId != null && e.planWorkoutId != null
                     if (linked) e.planFolderId == read.folder.id && e.planWorkoutId == workoutId else mapped[e.id] == workoutId

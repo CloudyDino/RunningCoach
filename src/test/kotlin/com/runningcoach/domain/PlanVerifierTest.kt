@@ -2,6 +2,7 @@ package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -41,7 +42,16 @@ class PlanVerifierTest {
     private fun eventsFor(workouts: List<PlanWorkout>) =
         workouts
             .filter { start.plusDays(it.day.toLong()) >= today }
-            .map { CalendarEvent(100 + it.id, CalendarEvent.WORKOUT, start.plusDays(it.day.toLong()), it.name, FOLDER_ID, it.id) }
+            .map {
+                CalendarEvent(
+                    100 + it.id,
+                    CalendarEvent.WORKOUT,
+                    start.plusDays(it.day.toLong()).toKotlinLocalDate(),
+                    it.name,
+                    FOLDER_ID,
+                    it.id,
+                )
+            }
 
     private fun input(workouts: List<PlanWorkout> = plan) =
         VerificationInput(
@@ -158,7 +168,7 @@ class PlanVerifierTest {
     fun `calendar never reports a plan day before the stored start date as missing (AC 138)`() {
         val wednesday = start.plusDays(2)
         // Monday and Tuesday are plan days from today on, but the athlete starts on Wednesday: no events before it.
-        val fromWednesday = eventsFor(plan).filter { it.date >= wednesday }
+        val fromWednesday = eventsFor(plan).filter { it.date >= wednesday.toKotlinLocalDate() }
         val partial = input().copy(today = start, requestedStartDate = wednesday, futureEvents = fromWednesday)
 
         val skipped = check(partial, CheckNames.CALENDAR)
@@ -308,12 +318,12 @@ class PlanVerifierTest {
     @Test
     fun `calendar lists missing, stale and duplicate future events and skips a plan not applied (AC 23)`() {
         val events = eventsFor(plan)
-        val pastEvent = CalendarEvent(1, CalendarEvent.WORKOUT, start, "Old name", FOLDER_ID, 1)
-        val otherFolder = CalendarEvent(2, CalendarEvent.WORKOUT, today, "Elsewhere", FOLDER_ID + 1, null)
+        val pastEvent = CalendarEvent(1, CalendarEvent.WORKOUT, start.toKotlinLocalDate(), "Old name", FOLDER_ID, 1)
+        val otherFolder = CalendarEvent(2, CalendarEvent.WORKOUT, today.toKotlinLocalDate(), "Elsewhere", FOLDER_ID + 1, null)
         val changed =
             events.drop(1) +
                 events[1].copy(id = 500) +
-                CalendarEvent(501, CalendarEvent.WORKOUT, today, "Stale run", FOLDER_ID, null) +
+                CalendarEvent(501, CalendarEvent.WORKOUT, today.toKotlinLocalDate(), "Stale run", FOLDER_ID, null) +
                 pastEvent +
                 otherFolder
 
@@ -641,7 +651,7 @@ class PlanVerifierTest {
     @Test
     fun `move AC 103 two events of one plan workout FAIL duplicate-event, one found by its link and the map counts once`() {
         val moved = eventsFor(movedTo(2, 2))
-        val second = CalendarEvent(900, CalendarEvent.WORKOUT, dayOf(2), "Again", null, null)
+        val second = CalendarEvent(900, CalendarEvent.WORKOUT, dayOf(2).toKotlinLocalDate(), "Again", null, null)
 
         assertEquals(CheckStatus.PASS, moveInput(moved, movedEvents = mapOf(102L to 2L)).statuses()[CheckNames.DUPLICATE_EVENT])
         val duplicate = PlanVerifier.verifyMove(moveInput(moved + second, movedEvents = mapOf(900L to 2L)))
@@ -652,7 +662,7 @@ class PlanVerifierTest {
 
     @Test
     fun `move C COR-5 a check failing only on what failed before the move is INFO, one with a new problem still FAILs`() {
-        val stale = CalendarEvent(900, CalendarEvent.WORKOUT, dayOf(2), "Old session", FOLDER_ID, 99)
+        val stale = CalendarEvent(900, CalendarEvent.WORKOUT, dayOf(2).toKotlinLocalDate(), "Old session", FOLDER_ID, 99)
         val moved = eventsFor(movedTo(2, 2))
         val before = { input: MoveVerificationInput ->
             input.copy(beforeWorkouts = plan, beforeEvents = eventsFor(plan) + stale)

@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -385,7 +386,7 @@ object PlanVerifier {
                 val back = byId[e.eventId]
                 back != null &&
                     back.category == CalendarEvent.WORKOUT &&
-                    back.date == e.date &&
+                    back.date.toJavaLocalDate() == e.date &&
                     back.name == e.name &&
                     back.description == e.description
             }
@@ -777,9 +778,9 @@ object PlanVerifier {
             events
                 .filter {
                     it.category == CalendarEvent.WORKOUT &&
-                        compared(it.date) &&
+                        compared(it.date.toJavaLocalDate()) &&
                         (it.planFolderId == input.folder.id || it.id in input.movedEvents)
-                }.groupingBy { it.date to it.name }
+                }.groupingBy { it.date.toJavaLocalDate() to it.name }
                 .eachCount()
         val problems =
             (expected.keys + actual.keys).sortedBy { it.first }.mapNotNull { key ->
