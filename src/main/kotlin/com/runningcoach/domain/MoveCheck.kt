@@ -428,7 +428,7 @@ object MoveCheck {
     ): List<MoveViolation> =
         newFindings(input.toRuleTable(), current, moved) { finding, _ ->
             sessions
-                .filter { mondayOnOrBefore(it.date).toJavaLocalDate() == finding.weekMonday }
+                .filter { mondayOnOrBefore(it.date) == finding.weekMonday }
                 .ifEmpty { sessions }
                 .map { it.workout.id }
                 .toSet()
@@ -471,14 +471,14 @@ object MoveCheck {
             .filter { it !in before }
             .sortedWith(compareBy<PlanFinding> { it.rule.ordinal }.thenBy(nullsFirst()) { it.weekMonday })
             .map { finding ->
-                val monday = finding.weekMonday
+                val monday = finding.weekMonday?.toJavaLocalDate()
                 val detail = after.getValue(finding)
                 MoveViolation(
                     checkNotNull(finding.rule.checkName(input.intent)),
                     violationLine(monday, detail.reasons),
                     monday,
                     concerns(finding, detail),
-                    detail.workouts,
+                    detail.workouts.mapValues { it.value.toJavaLocalDate() },
                     // One sentence of the limits broken: "Weekly volume above the ceiling; run above the safe build rate".
                     detail.problems
                         .mapIndexed { i, problem -> if (i == 0) problem else problem.replaceFirstChar(Char::lowercase) }

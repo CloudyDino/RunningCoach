@@ -74,7 +74,7 @@ object DeleteCheck {
                 // Stored for one workout: one the finding is about; else, for a finding about no workout, one of its week, or,
                 // for one on the plan as a whole (rule 5's), the plan's next after the deleted one, so every listed finding is
                 // stored (AC 110, COR-2) and answers for its findings that name no workout (PlanDeviations.acknowledges).
-                val week = without.workouts.filter { mondayOnOrBefore(it.date).toJavaLocalDate() == finding.weekMonday }
+                val week = without.workouts.filter { mondayOnOrBefore(it.date) == finding.weekMonday }
                 val slot =
                     week.firstOrNull()
                         ?: without.workouts.firstOrNull { it.date >= target.date }

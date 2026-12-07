@@ -2,6 +2,7 @@ package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -255,7 +256,7 @@ class PlanChecksTest {
         val findings = RulesEngine.planFindings(plan, start, 5, null, null, ProgressionBasis(), null, PlanIntent(PlanType.BASE))
 
         assertTrue(RulesEngine.analyse(RuleFixtures.input(plan)).any { it.ruleId == RuleIds.rule(3) && it.targetWorkoutId == null })
-        assertEquals(listOf(PlanFinding(Rule.R3, start.plusWeeks(1))), findings.filter { it.rule == Rule.R3 })
+        assertEquals(listOf(PlanFinding(Rule.R3, start.plusWeeks(1).toKotlinLocalDate())), findings.filter { it.rule == Rule.R3 })
     }
 
     /** Rule 1's suggestions on [plan] analysed with no stored basis, so its weeks are walked from the athlete's (AC 180). */

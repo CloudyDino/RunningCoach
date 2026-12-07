@@ -118,7 +118,7 @@ object RulesEngine {
         downWeeksExempt: Boolean = true,
     ): Map<PlanFinding, FindingDetail> {
         val checked = Rule.entries.filter { it.checks(plan.method.id, intent.planType) }.toSet()
-        val targets = linkedMapOf<PlanFinding, MutableMap<Long, LocalDate>>()
+        val targets = linkedMapOf<PlanFinding, MutableMap<Long, kotlinx.datetime.LocalDate>>()
         val problems = mutableMapOf<PlanFinding, MutableSet<String>>()
         val reasons = mutableMapOf<PlanFinding, MutableSet<String>>()
         val input = planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, planBasis, intent).copy(downWeeksExempt = downWeeksExempt)
@@ -126,9 +126,9 @@ object RulesEngine {
             .filter { draft -> draft.target.let { it == null || it.date >= today.toKotlinLocalDate() } }
             .forEach { draft ->
                 val rule = Rule.of(draft.ruleId)?.takeIf { it in checked } ?: return@forEach
-                val finding = PlanFinding(rule, (draft.target?.date?.toJavaLocalDate() ?: draft.date)?.let(::mondayOnOrBefore))
+                val finding = PlanFinding(rule, (draft.target?.date ?: draft.date?.toKotlinLocalDate())?.let(::mondayOnOrBefore))
                 val workouts = targets.getOrPut(finding) { mutableMapOf() }
-                draft.about?.let { workouts[it.workout.id] = it.date.toJavaLocalDate() }
+                draft.about?.let { workouts[it.workout.id] = it.date }
                 draft.problem?.let { problems.getOrPut(finding) { linkedSetOf() } += it }
                 reasons.getOrPut(finding) { linkedSetOf() } += draft.reason
             }

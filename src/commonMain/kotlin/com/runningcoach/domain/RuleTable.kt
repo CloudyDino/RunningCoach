@@ -1,6 +1,6 @@
 package com.runningcoach.domain
 
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /**
  * One plan-shape rule's verdict on a plan: [finding] is its first suggestion, null when the plan passes it; [name] is
