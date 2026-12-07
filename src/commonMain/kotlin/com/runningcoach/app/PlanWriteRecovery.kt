@@ -55,6 +55,7 @@ data class PendingPlanWrite(
     val keptNoZone: List<Long> = emptyList(),
     val keptNotice: String? = null,
     val sent: Boolean = false,
+    val sharedDescription: String? = null,
 ) {
     /** The next thing to do, derived from progress alone. */
     val step: PlanWriteStep

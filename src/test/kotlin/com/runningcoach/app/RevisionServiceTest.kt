@@ -235,6 +235,7 @@ class RevisionServiceTest {
                         body.getValue("name").jsonPrimitive.content,
                         "PLAN",
                         body.getValue("start_date_local").jsonPrimitive.content,
+                        description = body["description"]?.jsonPrimitive?.content,
                     )
                 folders += folder
                 respondJson(json(folder))
@@ -601,12 +602,13 @@ class RevisionServiceTest {
     @Test
     fun `AC 72, 215, 219 a fresh record - copied description, today's basis, rebased down weeks and levels, stretches, moved goal`() =
         runTest {
-            Library()
+            val library = Library()
             storePrefs()
             val (context, _, result) = accepted(revisions())
             assertIs<CreateResult.Success>(result)
 
             val record = store.load().plans.getValue("$REVISED_ID")
+            assertEquals(PlanDetailsBlock.descriptionFor(record, null), library.folders.single { it.id == REVISED_ID }.description)
             val shift = 3
             val rebased = { byWeek: Map<Int, Double> -> byWeek.mapKeys { it.key - shift }.filterKeys { it >= 0 } }
             val replacedLevels = checkNotNull(replacedRecord.levels)
@@ -1684,7 +1686,7 @@ class RevisionServiceTest {
     @Test
     fun `AC 224, 148 the record is the proposed plan's own, with the replaced goal moved by the card`() =
         runTest {
-            Library()
+            val library = Library()
             layoff()
             storePrefs()
             storeAnchor()
@@ -1696,6 +1698,7 @@ class RevisionServiceTest {
             assertIs<CreateResult.Success>(realigned(revisions, context).second)
 
             val record = store.load().plans.getValue("$REVISED_ID")
+            assertEquals(PlanDetailsBlock.descriptionFor(record, null), library.folders.single { it.id == REVISED_ID }.description)
             val goal = assertNotNull(proposal.goal, "${proposal.notes}")
             assertEquals(
                 DtoMapping.planRecord(proposed, REVISED_ID, OWNER, OWNER, revisedFrom = OLD_ID).copy(

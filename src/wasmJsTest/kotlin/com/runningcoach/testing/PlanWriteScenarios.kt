@@ -161,12 +161,3 @@ internal class PlanWriteScenarios<R>(
         fun awayRevision(path: AwayRevisionPath = AwayRevisionPath()) = PlanWriteScenarios(path, AwayRevisionPath.WRITES) { it.token }
     }
 }
-
-internal suspend fun retryWhileBusy(attempt: suspend () -> WriteOutcome): WriteOutcome {
-    var outcome = WriteOutcome.BUSY
-    eventually {
-        outcome = attempt()
-        outcome != WriteOutcome.BUSY
-    }
-    return outcome
-}

@@ -5,10 +5,11 @@ the code that implements it and the test that pins it. Sources are cited by book
 
 ## Shared plan details and browser editing requirements
 
-The planned folder description block shares plan intent across devices. Moved workout dates, accepted deviations,
+The folder description block shares plan intent across devices when a plan is created, revised or realigned.
+Moved workout dates, accepted deviations,
 event-to-workout dropped-link mappings, deletion bookkeeping and the write journal stay device-local. A record
-recovered from the folder is not evidence that local history exists. These requirements do not imply that browser
-Calendar editing or folder-block writes have shipped.
+recovered from the folder is not evidence that local history exists. Updating the block on subsequent plan-detail
+edits remains necessary; until then the shared details can be stale.
 
 | Move and delete input | Required source or conservative treatment |
 | --- | --- |
@@ -83,7 +84,8 @@ unmissed, and whose last day is before that day gives no rule 0 card and no Real
 may still be running, so it still does whatever that day, as does one running on to that day or starting after it,
 and a record from before that day was stored returns from every layoff.
 
-Decision: a plan's race goal is an optional time kept in the app's plan record only; the intervals.icu race event is
+Decision: a plan's race goal is an optional time kept in the app's plan record and in shared details when a folder is
+created, revised or realigned; the intervals.icu race event is
 never changed. With a goal set, the rule's goal card moves it 1% per full week missed, rounded half-up to the whole
 second (52:00 after a 10-day layoff becomes 52:31), and Accept stores the new goal without any request to
 intervals.icu; pace bands never move. The move is always taken from the goal as it stood before that layoff: the plan

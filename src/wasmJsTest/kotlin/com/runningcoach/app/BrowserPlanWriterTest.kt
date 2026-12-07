@@ -31,6 +31,33 @@ class BrowserPlanWriterTest {
     private val path = PlanReplacePath()
 
     @Test
+    fun alteredFolderDetailsKeepTheWritePendingWithoutSendingWorkouts() =
+        runHarnessTest {
+            withPlanWriter { writer ->
+                upstream.script(
+                    ANY_WRITE,
+                    behavior =
+                        Faults.externalEditAfter { state ->
+                            val folder =
+                                state.folders
+                                    .getValue(COACH)
+                                    .values
+                                    .single { it.name == PlanReplacePath.FOLDER_NAME }
+                            state.withFolder(COACH, folder.copy(description = "Changed"))
+                        },
+                )
+                val failure = assertIs<CreateResult.Failure>(write(writer))
+                val pending = assertNotNull(failure.pendingWriteId)
+                assertTrue("plan details" in failure.message)
+                assertEquals(1, upstream.writes().size)
+                upstream.clearScripts()
+                assertIs<CreateResult.Failure>(writer.resume(pending))
+                assertEquals(1, upstream.writes().size)
+                assertEquals(1, BrowserWriteJournal(databaseName, COACH).pending().size)
+            }
+        }
+
+    @Test
     fun anUnresolvedRequestIsSentAgainOnlyOnceTheUserAllowsIt() =
         runHarnessTest {
             withPlanWriter { writer ->
@@ -139,7 +166,12 @@ class BrowserPlanWriterTest {
                     read(RUNNER, null)()
                     session.analysisCurrentThresholdAnchor(BLOCKING_RUNNER)
                     VerificationRunner(session).run(OTHER_FOLDER, 1, null, null, VerificationScope.AfterCreate, BLOCKING_RUNNER)
-                    val other = PlanReplacePath.folder().copy(name = "Unrelated plan")
+                    val original = PlanReplacePath.folder()
+                    val other =
+                        original.copy(
+                            name = "Unrelated plan",
+                            record = { id -> original.record(id).copy(athleteId = BLOCKING_RUNNER) },
+                        )
                     assertIs<CreateResult.Success>(writer.write(other, CreateMode.CREATE_ONLY, BLOCKING_RUNNER))
                     // The plan it replaces stays reserved.
                     assertFailsWith<PreferencesException> { read(RUNNER, PLAN_FOLDER)() }

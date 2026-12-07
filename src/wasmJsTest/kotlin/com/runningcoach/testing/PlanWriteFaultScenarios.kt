@@ -6,6 +6,7 @@ import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PREFERENCES_CALL
 import com.runningcoach.app.PendingPlanWrite
 import com.runningcoach.app.PlanAbandonResult
+import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanWriteMatching
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.SafePlanWriteMatching
@@ -613,7 +614,17 @@ internal class PlanWriteFaultScenarios(
     }
 
     private fun userFolder(state: UpstreamState) =
-        state.withFolder(COACH, FolderDto(USER_FOLDER, PlanReplacePath.FOLDER_NAME, "PLAN", "${TODAY}T00:00:00", COACH))
+        state.withFolder(
+            COACH,
+            FolderDto(
+                USER_FOLDER,
+                PlanReplacePath.FOLDER_NAME,
+                "PLAN",
+                "${TODAY}T00:00:00",
+                COACH,
+                PlanDetailsBlock.descriptionFor(PlanReplacePath.folder().record(1), null),
+            ),
+        )
 
     private suspend fun scenario(
         seeding: WritePathUnderTest<*> = path,

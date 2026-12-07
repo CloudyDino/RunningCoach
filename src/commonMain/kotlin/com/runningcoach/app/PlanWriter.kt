@@ -35,7 +35,7 @@ class PlanWriter internal constructor(
     /**
      * Writes the generated [plan] for [athleteId] (by default the athlete selected now) as [write] does, its record
      * [DtoMapping.planRecord]'s: the plan's own start date, the ceiling it was built under (SPEC AC 147) and its intent
-     * (AC 185). The plan's optional race goal is kept in its record only (SPEC AC 83).
+     * (AC 185). The plan's optional race goal is kept in its record and shared plan details, not its workouts.
      */
     suspend fun create(
         plan: GeneratedPlan,
@@ -174,6 +174,12 @@ class PlanWriter internal constructor(
         write: suspend (Ready, releaseNameLock: () -> Unit) -> CreateResult,
     ): CreateResult {
         folder.preflight?.invoke()?.let { return CreateResult.Failure(PREFLIGHT_CALL, it) }
+        val description =
+            try {
+                sharedDescription(folder.record(PLACEHOLDER_FOLDER), athleteId)
+            } catch (e: IllegalArgumentException) {
+                return CreateResult.Failure(PREFLIGHT_CALL, "Plan details cannot be saved (${e.message}); nothing was written.")
+            }
         try {
             val resources = preferenceReadResources(athleteId, session.analysisOwnerId, folder.revises)
             session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
@@ -191,7 +197,7 @@ class PlanWriter internal constructor(
                 }
             }
             return when (val checked = checkBeforeWrites(folder, mode, confirmed, athleteId)) {
-                is Ready -> write(checked, release)
+                is Ready -> write(checked.copy(description = description), release)
                 is Refused -> checked.result
             }
         } finally {
@@ -203,9 +209,10 @@ class PlanWriter internal constructor(
     private sealed interface Checked
 
     /** The writes may start: the athlete's plan as read just before them ([planDto]), and whether this [applying]. */
-    private class Ready(
+    private data class Ready(
         val planDto: TrainingPlanDto,
         val applying: Boolean,
+        val description: String = "",
     ) : Checked {
         /** The plan applied before the write, which a confirmed apply replaces. */
         val applied: Long? get() = planDto.trainingPlanId
@@ -287,7 +294,8 @@ class PlanWriter internal constructor(
         var callWrites = true
         val folderId =
             try {
-                val folderBody = FolderCreateDto(name = folder.name, startDateLocal = "${folderStart}T00:00:00")
+                val folderBody =
+                    FolderCreateDto(name = folder.name, startDateLocal = "${folderStart}T00:00:00", description = ready.description)
                 val id = session.client.createFolder(ownerId, folderBody).id
                 releaseNameLock()
                 createdFolderId = id
@@ -364,7 +372,24 @@ class PlanWriter internal constructor(
                 val deleteNotice = deleteFailure?.let { " $it" }.orEmpty()
                 return failure(PREFERENCES_CALL, folderId, workoutIds, "failed to verify (${e.message})$appliedNotice$deleteNotice")
             }
+        val savedDescription =
+            try {
+                session.ownerFolders().firstOrNull { it.id == folderId }?.description
+            } catch (e: IntervalsApiException) {
+                return failure("GET /athlete/$ownerId/folders", folderId, workoutIds, "failed to verify plan details (${e.message})")
+            }
+        if (savedDescription != ready.description) {
+            return failure("GET /athlete/$ownerId/folders", folderId, workoutIds, "plan details did not read back as sent")
+        }
         return CreateResult.Success(folderId, workoutIds.toList(), applying, report, deleteFailure, folder.name)
+    }
+
+    private fun sharedDescription(
+        record: PlanRecord,
+        athleteId: String,
+    ): String {
+        require(record.ownerId == session.analysisOwnerId && record.athleteId == athleteId) { "Plan owner or athlete does not match" }
+        return PlanDetailsBlock.descriptionFor(record, null)
     }
 
     /**
@@ -612,6 +637,7 @@ class PlanWriter internal constructor(
                 workouts = order.map { folder.workouts[it].let { w -> PendingPlanWorkout(w.day, w.name, w.description) } },
                 record = template.copy(acceptedDeviations = emptyList()),
                 deviations = deviations,
+                sharedDescription = sharedDescription(template, athleteId),
             ).takeIf { portable }
         } catch (e: RuntimeException) {
             // Refused before anything is sent, rather than failing once the folder exists.
@@ -721,12 +747,21 @@ class PlanWriter internal constructor(
             releaseNameLock: () -> Unit,
         ): CreateResult {
             var p = start
+            if (p.folderId != null) {
+                val mismatch = folderDetailsMismatch(p)
+                if (mismatch != null) return unresolved(p, READ_BACK_CALL, mismatch)
+            }
             while (true) {
                 when (p.step) {
                     PlanWriteStep.FOLDER -> {
                         val call = "POST /athlete/$ownerId/folders"
                         p = markSent(p) ?: return notRecorded(p)
-                        val body = FolderCreateDto(name = p.folderName, startDateLocal = "${p.folderStart}T00:00:00")
+                        val body =
+                            FolderCreateDto(
+                                name = p.folderName,
+                                startDateLocal = "${p.folderStart}T00:00:00",
+                                description = p.sharedDescription,
+                            )
                         val id =
                             try {
                                 session.client.createFolder(ownerId, body).id
@@ -735,6 +770,9 @@ class PlanWriter internal constructor(
                             }
                         releaseNameLock()
                         p = p.copy(folderId = id, sent = false)
+                        if (!save(p)) return notRecorded(p)
+                        val mismatch = folderDetailsMismatch(p)
+                        if (mismatch != null) return unresolved(p, READ_BACK_CALL, mismatch)
                     }
                     PlanWriteStep.WORKOUT -> {
                         val workout = p.workouts[p.workoutIds.size]
@@ -910,12 +948,28 @@ class PlanWriter internal constructor(
         ): String? {
             val folder = session.ownerFolders().firstOrNull { it.id == folderId } ?: return "folder $folderId is not listed"
             if (folder.name != p.folderName || folder.startDate != p.folderStart) return "folder $folderId reads back changed"
+            if (p.sharedDescription != null &&
+                folder.description != p.sharedDescription
+            ) {
+                return "folder $folderId plan details read back changed"
+            }
             val sent = p.workoutIds.zip(p.workouts).associate { (id, w) -> id to (w.day to w.name) }
             val listed = session.folderWorkouts(folderId).associate { it.id to (it.day to it.name) }
             if (listed != sent) return "the workouts of folder $folderId read back changed"
             if (!p.apply) return null
             val applied = session.verificationTrainingPlan(athleteId).trainingPlanId
             return if (applied == folderId) null else "the applied plan reads back as ${applied ?: "none"}, not folder $folderId"
+        }
+
+        private suspend fun folderDetailsMismatch(p: PendingPlanWrite): String? {
+            val description = p.sharedDescription ?: return null
+            val folderId = checkNotNull(p.folderId)
+            return try {
+                val folder = session.ownerFolders().firstOrNull { it.id == folderId }
+                if (folder?.description == description) null else "folder $folderId plan details did not read back as sent"
+            } catch (e: IntervalsApiException) {
+                "folder $folderId plan details couldn't be read back (${e.message})"
+            }
         }
 
         /**

@@ -50,6 +50,10 @@ internal class BrowserPlanWriteRecovery(
     private fun record(pending: PendingPlanWrite): BrowserScopedWriteIntent {
         require(pending.id.isNotBlank() && pending.athleteId.isNotBlank() && pending.ownerId.isNotBlank())
         require(pending.workoutIds.size <= pending.workouts.size && pending.removed.all { it in pending.toRemove.orEmpty() })
+        if (pending.sharedDescription != null) {
+            require(pending.record.ownerId == pending.ownerId && pending.record.athleteId == pending.athleteId)
+            require(pending.sharedDescription == PlanDetailsBlock.descriptionFor(pending.record, null))
+        }
         return BrowserScopedWriteIntent(
             id = pending.id,
             operation = OPERATION,

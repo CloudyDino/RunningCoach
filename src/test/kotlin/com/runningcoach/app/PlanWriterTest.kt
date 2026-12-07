@@ -93,6 +93,7 @@ class PlanWriterTest {
         var events: String = "[]",
         private val failingWorkoutDay: Int? = null,
         private val failApply: Boolean = false,
+        private val stripDescription: Boolean = false,
         private val failingDelete: Long? = null,
         var timezone: String? = "UTC",
         var activities: String = "[]",
@@ -115,7 +116,9 @@ class PlanWriterTest {
             }
             server.on(HttpMethod.Post, "/athlete/$OWNER/folders") { request ->
                 val body = body(request)
-                folders += """{"id":$FOLDER_ID,"name":${body["name"]},"start_date_local":${body["start_date_local"]}}"""
+                val description = if (stripDescription) "null" else body["description"].toString()
+                folders +=
+                    """{"id":$FOLDER_ID,"name":${body["name"]},"start_date_local":${body["start_date_local"]},"description":$description}"""
                 respondJson("""{"id":$FOLDER_ID,"name":${body["name"]}}""")
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { respondJson(workouts.joinToString(",", "[", "]")) }
@@ -294,6 +297,12 @@ class PlanWriterTest {
             val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY))
 
             val writes = server.writes()
+            val description =
+                Json
+                    .parseToJsonElement(writes.first().body)
+                    .jsonObject["description"]!!
+                    .jsonPrimitive.content
+            assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, OWNER, COACHED, FOLDER_ID))
             assertEquals(listOf("POST" to "/athlete/$OWNER/folders"), writes.take(1).map { it.method to it.path })
             assertEquals(List(plan.workouts.size) { "POST" to "/athlete/$OWNER/workouts" }, writes.drop(1).map { it.method to it.path })
             assertTrue(
@@ -315,6 +324,14 @@ class PlanWriterTest {
                 afterWrites.map { it.path }.containsAll(listOf("/athlete/$OWNER/folders", "/athlete/$OWNER/workouts")),
                 "$afterWrites",
             )
+        }
+
+    @Test
+    fun `a folder whose shared details were stripped is not reported as verified`() =
+        runTest {
+            Intervals(stripDescription = true)
+            val result = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY))
+            assertTrue("plan details did not read back as sent" in result.message)
         }
 
     @Test

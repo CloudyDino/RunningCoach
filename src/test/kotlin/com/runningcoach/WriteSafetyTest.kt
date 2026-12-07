@@ -554,8 +554,11 @@ class WriteSafetyTest {
                 respondJson("""{"training_plan_id":$appliedId,"timezone":"UTC"}""")
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
-                val folder = """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}","start_date_local":"${plan.spec.startDate}T00:00:00"}"""
-                respondJson(if (server.writes().isEmpty()) "[]" else "[$folder]")
+                val post = server.requests.lastOrNull { it.method == "POST" && it.path == "/athlete/$OWNER/folders" }
+                val description = post?.let { Json.parseToJsonElement(it.body).jsonObject["description"] }
+                val folder =
+                    """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}","start_date_local":"${plan.spec.startDate}T00:00:00","description":$description}"""
+                respondJson(if (post == null) "[]" else "[$folder]")
             }
             server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}"}""")
             var nextWorkoutId = FIRST_WORKOUT_ID
@@ -747,8 +750,11 @@ class WriteSafetyTest {
             var nextWorkoutId = FIRST_WORKOUT_ID
             server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"timezone":"UTC"}""")
             server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
-                val folder = """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}","start_date_local":"${plan.spec.startDate}T00:00:00"}"""
-                respondJson(if (server.writes().isEmpty()) "[]" else "[$folder]")
+                val post = server.requests.lastOrNull { it.method == "POST" && it.path == "/athlete/$OWNER/folders" }
+                val description = post?.let { Json.parseToJsonElement(it.body).jsonObject["description"] }
+                val folder =
+                    """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}","start_date_local":"${plan.spec.startDate}T00:00:00","description":$description}"""
+                respondJson(if (post == null) "[]" else "[$folder]")
             }
             server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}"}""")
             server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") {
