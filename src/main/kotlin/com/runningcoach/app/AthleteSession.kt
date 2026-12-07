@@ -66,6 +66,7 @@ class AthleteSession(
     override val verificationPreferences: PreferencesServices get() = services
     override val analysisOwnerId: String get() = ownerId
     override val analysisSelectedAthleteId: StateFlow<String> get() = selectedAthleteId
+    override val analysisAthleteIds: List<String> get() = athleteIds
 
     /**
      * Counts the changes of the selected athlete, so a write that captured it sees a switch away and back (A→B→A) that
@@ -101,6 +102,8 @@ class AthleteSession(
      */
     fun athleteToday(plan: TrainingPlanDto): LocalDate? =
         athleteDateAt(plan.timezone, services.clock.instant().toKotlinInstant())?.toJavaLocalDate()
+
+    override fun analysisAthleteToday(plan: TrainingPlanDto): kotlinx.datetime.LocalDate? = athleteToday(plan)?.toKotlinLocalDate()
 
     override suspend fun currentThresholdAnchor(athleteId: String): AnchorCandidate? {
         val today = today(trainingPlan(athleteId))

@@ -39,6 +39,7 @@ class BrowserAnalysisServiceTest {
                     object : AnalysisSession {
                         override val analysisOwnerId = COACH
                         override val analysisSelectedAthleteId = MutableStateFlow(RUNNER)
+                        override val analysisAthleteIds = listOf(COACH, RUNNER)
                         override val verificationPreferences =
                             object : PreferencesServices {
                                 override val preferences = preferences
@@ -47,6 +48,8 @@ class BrowserAnalysisServiceTest {
                         override suspend fun verificationTrainingPlan(athleteId: String) = client.getTrainingPlan(athleteId)
 
                         override fun verificationToday(plan: TrainingPlanDto) = TODAY
+
+                        override fun analysisAthleteToday(plan: TrainingPlanDto) = TODAY
 
                         override suspend fun ownerFolders() = client.getFolders(COACH).map(DtoMapping::folder)
 
@@ -98,6 +101,10 @@ class BrowserAnalysisServiceTest {
                     assertEquals(PLAN_FOLDER, result.folderId)
                     assertTrue(result.methodKnown)
                     assertNotNull(result.accept)
+                    val read = assertNotNull(session.sharedPlanRead(PLAN_FOLDER, RUNNER))
+                    assertEquals(TODAY, read.today)
+                    assertTrue(read.applied)
+                    assertEquals(RUNNER, read.record?.athleteId)
                     assertEquals(
                         MethodId.DANIELS.name,
                         preferences

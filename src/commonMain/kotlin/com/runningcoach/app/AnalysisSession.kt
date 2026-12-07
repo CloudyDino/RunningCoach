@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AthleteDto
+import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.LOOKBACK_WEEKS
@@ -17,6 +18,9 @@ import kotlinx.datetime.minus
 interface AnalysisSession : VerificationSession {
     val analysisOwnerId: String
     val analysisSelectedAthleteId: StateFlow<String>
+    val analysisAthleteIds: List<String>
+
+    fun analysisAthleteToday(plan: TrainingPlanDto): LocalDate?
 
     suspend fun analysisAthlete(): AthleteDto
 

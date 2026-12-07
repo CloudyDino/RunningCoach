@@ -6,7 +6,7 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AppliedPlanRef
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanWorkout
-import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 
 /**
@@ -37,26 +37,19 @@ internal suspend fun AthleteSession.readPlan(
     folderId: Long,
     athleteId: String,
 ): PlanRead? {
-    val planDto = trainingPlan(athleteId)
-    val folder = ownerFolders().firstOrNull { it.id == folderId } ?: return null
-    val workouts = folderWorkouts(folderId)
-    val prefs = services.preferencesIo("read") { it.load() }
-    // A record kept for another account's folder of the same id is no record of this one.
-    val record = prefs.plans[folderId.toString()]?.takeIf { it.ownerId == ownerId }
-    val sharedWith = athleteIds.filter { it != athleteId }.firstOrNull { trainingPlan(it).trainingPlanId == folderId }
-    val appliedStart = planDto.trainingPlanStartDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val shared = sharedPlanRead(folderId, athleteId) ?: return null
     return PlanRead(
-        athleteId,
-        folder,
-        workouts,
-        AnalysisService.classify(folder, workouts, record),
-        record,
-        prefs.settings(athleteId),
-        planDto.trainingPlanId == folderId,
-        AppliedPlanRef(planDto.trainingPlanId, appliedStart?.toKotlinLocalDate()),
-        athleteToday(planDto),
-        sharedWith,
-        prefs.athleteNames,
+        shared.athleteId,
+        shared.folder,
+        shared.workouts,
+        shared.plan,
+        shared.record,
+        shared.settings,
+        shared.applied,
+        shared.appliedPlan,
+        shared.today?.toJavaLocalDate(),
+        shared.sharedWith,
+        shared.names,
     )
 }
 
