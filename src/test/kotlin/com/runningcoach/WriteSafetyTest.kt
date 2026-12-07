@@ -339,11 +339,13 @@ class WriteSafetyTest {
         // its definition and MoveService's and AcceptService's sends and restores name it.
         assertEquals(
             listOf(
-                "app/AcceptService.kt: Restore.of { session.client.updateEvent(edit.athleteId, edit.event.id, original) }",
-                // A calendar workout's Accept and its restore (DOMAIN "Calendar workouts").
+                // A calendar workout's restore (DOMAIN "Calendar workouts"), then a plan workout's event's.
                 "app/AcceptService.kt: Restore.of { session.client.updateEvent(edit.athleteId, edit.eventId, edit.body(edit.before)) }",
-                "app/AcceptService.kt: session.client.updateEvent(athleteId, edit.event.id, body)",
+                "app/AcceptService.kt: Restore.of { session.client.updateEvent(edit.athleteId, read.id, original) }",
+                // A calendar workout's Accept, one event's and a week card's, then a plan workout's event's.
                 "app/AcceptService.kt: session.client.updateEvent(athleteId, edit.eventId, edit.body(edit.after))",
+                "app/AcceptService.kt: session.client.updateEvent(athleteId, edit.eventId, edit.body(edit.after))",
+                "app/AcceptService.kt: session.client.updateEvent(athleteId, event.id, body)",
                 "app/MoveService.kt: restore = { session.client.updateEvent(athleteId, event.id, original) },",
                 "app/MoveService.kt: send = { session.client.updateEvent(athleteId, event.id, body) },",
                 "data/IntervalsClient.kt: suspend fun updateEvent(",

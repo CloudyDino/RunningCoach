@@ -24,6 +24,7 @@ import com.runningcoach.testing.LooseCalendar
 import com.runningcoach.testing.LooseCalendar.Put
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.testClient
+import com.runningcoach.testing.weekCards
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -432,10 +433,10 @@ class CalendarWorkoutsServiceTest {
             val context = analyse(cal, plans = mapOf("$PLAN_ID" to record(levelKm = 52)))
 
             val trim = context.suggestions.single { it.calendarWorkout && it.ruleId == RuleIds.rule(1) }
-            assertEquals(LooseCalendar.EVENT_ID, trim.targetWorkoutId)
+            assertEquals(listOf(LooseCalendar.EVENT_ID), trim.weekEdits.map { it.workoutId })
             assertTrue("has 57.0 km scheduled, 5.0 km over the 52.0 km your plan allows that week" in trim.reason, trim.reason)
             // The plan's own analysis passes its week.
-            assertTrue(context.suggestions.none { !it.calendarWorkout && it.ruleId == RuleIds.rule(1) && it.targetWorkoutId != null })
+            assertEquals(emptyList(), context.suggestions.filter { !it.calendarWorkout }.weekCards())
         }
 
     @Test

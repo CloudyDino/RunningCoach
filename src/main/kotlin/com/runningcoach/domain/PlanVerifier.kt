@@ -60,13 +60,17 @@ sealed interface VerificationScope {
     /**
      * [preEditLongRunFlagged] is the pre-edit plan's raw violating-week count,
      * `WorkoutClassifier.longRunShareViolations(pre-edit plan).size`, the unit the post-edit count is compared in;
-     * [preEditStartDate] is the folder's start before the edit.
+     * [preEditStartDate] is the folder's start before the edit. [writtenWorkoutIds] are the workouts it wrote: one, or a
+     * week card's.
      */
     data class AfterAccept(
-        val writtenWorkoutId: Long,
+        val writtenWorkoutIds: Set<Long>,
         val preEditLongRunFlagged: Int,
         val preEditStartDate: LocalDate?,
-    ) : VerificationScope
+    ) : VerificationScope {
+        constructor(writtenWorkoutId: Long, preEditLongRunFlagged: Int, preEditStartDate: LocalDate?) :
+            this(setOf(writtenWorkoutId), preEditLongRunFlagged, preEditStartDate)
+    }
 
     /**
      * A move or swap (move SPEC AC 97, 106): [preMoveLongRunFlagged] is the plan's raw violating-week count before it,
@@ -479,7 +483,7 @@ object PlanVerifier {
     private fun folderChecks(input: VerificationInput): List<Checked> {
         val workouts = input.workouts.filter { it.folderId == input.folder.id && it.id !in input.deletedWorkoutIds }
         val scope = input.scope
-        val targets = if (scope is VerificationScope.AfterAccept) workouts.filter { it.id == scope.writtenWorkoutId } else workouts
+        val targets = if (scope is VerificationScope.AfterAccept) workouts.filter { it.id in scope.writtenWorkoutIds } else workouts
         // An unknown method still dates workouts and finds the race; method-dependent checks skip.
         val method = input.method ?: DanielsMethod()
         val plan =
@@ -804,7 +808,7 @@ object PlanVerifier {
         input: VerificationInput,
     ): CheckResult? {
         val scope = input.scope as? VerificationScope.AfterAccept ?: return null
-        return if (targets.isEmpty()) fail(name, "written workout ${scope.writtenWorkoutId} not in the folder") else null
+        return if (targets.isEmpty()) fail(name, "written workout ${scope.writtenWorkoutIds.joinToString()} not in the folder") else null
     }
 
     /** PASS with [passDetail] when [problems] is empty, else FAIL listing them. */
