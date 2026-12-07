@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -49,7 +50,7 @@ class AnalyticsTest {
     fun `weekly volume sums distance, moving time and run count per Monday week and ignores rides (AC 1)`() {
         val withRide = runs + activity(monday.plusDays(2), 40000.0, 5400, "Ride")
 
-        val weeks = Analytics.weeklyVolumes(withRide, monday.plusDays(2), monday.plusDays(8))
+        val weeks = Analytics.weeklyVolumes(withRide, monday.plusDays(2).toKotlinLocalDate(), monday.plusDays(8).toKotlinLocalDate())
 
         assertEquals(listOf(WeekVolume(monday, 16000.0, 4800, 3), WeekVolume(monday.plusWeeks(1), 10000.0, 3000, 1)), weeks)
     }
@@ -59,8 +60,8 @@ class AnalyticsTest {
         val noisy = runs + activity(monday.plusDays(1), null, 600) + activity(monday.plusDays(2), 0.0, 600)
 
         assertEquals(
-            Analytics.weeklyVolumes(runs, monday, monday.plusWeeks(1)),
-            Analytics.weeklyVolumes(noisy, monday, monday.plusWeeks(1)),
+            Analytics.weeklyVolumes(runs, monday.toKotlinLocalDate(), monday.plusWeeks(1).toKotlinLocalDate()),
+            Analytics.weeklyVolumes(noisy, monday.toKotlinLocalDate(), monday.plusWeeks(1).toKotlinLocalDate()),
         )
     }
 
@@ -106,12 +107,26 @@ class AnalyticsTest {
         val openReport = listOf(InjuryReport(lastWeek.plusDays(4), "calf", null))
         val holidayOnRunWeek = listOf(span(SpanKind.HOLIDAY, monday, monday.plusDays(1)))
 
-        assertEquals(10000.0, Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, sick, emptyList()))
-        assertEquals(3000.0, Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.TIME_SEC, emptyList(), openReport))
+        assertEquals(
+            10000.0,
+            Analytics.currentVolume(threeRunWeeks, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, sick, emptyList()),
+        )
+        assertEquals(
+            3000.0,
+            Analytics.currentVolume(threeRunWeeks, volumeToday.toKotlinLocalDate(), VolumeUnit.TIME_SEC, emptyList(), openReport),
+        )
         // An UNAVAILABLE holiday leaves its run week out too (AC 15), so the three other weeks remain.
         assertEquals(
             20000.0 / 3,
-            assertNotNull(Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, holidayOnRunWeek, emptyList())),
+            assertNotNull(
+                Analytics.currentVolume(
+                    threeRunWeeks,
+                    volumeToday.toKotlinLocalDate(),
+                    VolumeUnit.DISTANCE_M,
+                    holidayOnRunWeek,
+                    emptyList(),
+                ),
+            ),
             1e-9,
         )
     }
@@ -123,7 +138,8 @@ class AnalyticsTest {
         val zeroWeek = monday.plusWeeks(2)
 
         fun current(spans: List<CalendarSpan>) =
-            assertNotNull(Analytics.currentVolume(history, volumeToday, VolumeUnit.DISTANCE_M, spans, emptyList())) / METERS_PER_MILE
+            assertNotNull(Analytics.currentVolume(history, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, spans, emptyList())) /
+                METERS_PER_MILE
 
         assertEquals(16.5, current(listOf(span(SpanKind.HOLIDAY, zeroWeek, zeroWeek.plusDays(2), Availability.NORMAL))), 1e-9)
         assertEquals(22.0, current(listOf(span(SpanKind.HOLIDAY, zeroWeek, zeroWeek.plusDays(2), Availability.UNAVAILABLE))), 1e-9)
@@ -142,7 +158,7 @@ class AnalyticsTest {
 
         assertEquals(
             10000.0,
-            Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, touchesSunday, emptyList()),
+            Analytics.currentVolume(threeRunWeeks, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, touchesSunday, emptyList()),
         )
     }
 
@@ -152,7 +168,7 @@ class AnalyticsTest {
 
         assertEquals(
             10000.0,
-            Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), resolvedOnMonday),
+            Analytics.currentVolume(threeRunWeeks, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), resolvedOnMonday),
         )
     }
 
@@ -163,7 +179,9 @@ class AnalyticsTest {
         // The span lies in the run week before, which it leaves out (AC 15); the zero week still counts.
         assertEquals(
             20000.0 / 3,
-            assertNotNull(Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, endsBefore, emptyList())),
+            assertNotNull(
+                Analytics.currentVolume(threeRunWeeks, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, endsBefore, emptyList()),
+            ),
             1e-9,
         )
     }
@@ -172,10 +190,13 @@ class AnalyticsTest {
     fun `current volume counts a zero week with no span or a report resolved before it (AC 41)`() {
         val resolvedEarlier = listOf(InjuryReport(monday.minusWeeks(2), "shin", monday.minusDays(1)))
 
-        assertEquals(7500.0, Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), emptyList()))
         assertEquals(
             7500.0,
-            Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), resolvedEarlier),
+            Analytics.currentVolume(threeRunWeeks, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), emptyList()),
+        )
+        assertEquals(
+            7500.0,
+            Analytics.currentVolume(threeRunWeeks, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), resolvedEarlier),
         )
     }
 
@@ -183,24 +204,52 @@ class AnalyticsTest {
     fun `a report or injured span touching any of the last 12 weeks is a recent injury (AC 150)`() {
         val windowStart = monday.minusWeeks(Analytics.RECENT_INJURY_WEEKS)
 
-        assertTrue(Analytics.recentInjury(listOf(InjuryReport(monday.minusWeeks(30), "knee", null)), emptyList(), monday))
-        assertTrue(Analytics.recentInjury(listOf(InjuryReport(monday.minusWeeks(20), "knee", windowStart)), emptyList(), monday))
-        assertTrue(Analytics.recentInjury(emptyList(), listOf(span(SpanKind.INJURED, windowStart.minusDays(9), windowStart)), monday))
-        assertTrue(Analytics.recentInjury(emptyList(), listOf(span(SpanKind.INJURED, monday, monday.plusDays(4))), monday))
+        assertTrue(
+            Analytics.recentInjury(listOf(InjuryReport(monday.minusWeeks(30), "knee", null)), emptyList(), monday.toKotlinLocalDate()),
+        )
+        assertTrue(
+            Analytics.recentInjury(
+                listOf(InjuryReport(monday.minusWeeks(20), "knee", windowStart)),
+                emptyList(),
+                monday.toKotlinLocalDate(),
+            ),
+        )
+        assertTrue(
+            Analytics.recentInjury(
+                emptyList(),
+                listOf(span(SpanKind.INJURED, windowStart.minusDays(9), windowStart)),
+                monday.toKotlinLocalDate(),
+            ),
+        )
+        assertTrue(
+            Analytics.recentInjury(emptyList(), listOf(span(SpanKind.INJURED, monday, monday.plusDays(4))), monday.toKotlinLocalDate()),
+        )
     }
 
     @Test
     fun `an injury ended before the 12 weeks, a later one, or a sick or holiday span is no recent injury (AC 150)`() {
         val dayBefore = monday.minusWeeks(Analytics.RECENT_INJURY_WEEKS).minusDays(1)
 
-        assertFalse(Analytics.recentInjury(listOf(InjuryReport(dayBefore.minusDays(5), "knee", dayBefore)), emptyList(), monday))
-        assertFalse(Analytics.recentInjury(emptyList(), listOf(span(SpanKind.INJURED, dayBefore.minusDays(5), dayBefore)), monday))
-        assertFalse(Analytics.recentInjury(listOf(InjuryReport(monday.plusDays(1), "knee", null)), emptyList(), monday))
+        assertFalse(
+            Analytics.recentInjury(
+                listOf(InjuryReport(dayBefore.minusDays(5), "knee", dayBefore)),
+                emptyList(),
+                monday.toKotlinLocalDate(),
+            ),
+        )
+        assertFalse(
+            Analytics.recentInjury(
+                emptyList(),
+                listOf(span(SpanKind.INJURED, dayBefore.minusDays(5), dayBefore)),
+                monday.toKotlinLocalDate(),
+            ),
+        )
+        assertFalse(Analytics.recentInjury(listOf(InjuryReport(monday.plusDays(1), "knee", null)), emptyList(), monday.toKotlinLocalDate()))
         assertFalse(
             Analytics.recentInjury(
                 emptyList(),
                 listOf(span(SpanKind.SICK, monday.minusDays(3), monday), span(SpanKind.HOLIDAY, monday.minusDays(9), monday)),
-                monday,
+                monday.toKotlinLocalDate(),
             ),
         )
     }
@@ -208,7 +257,11 @@ class AnalyticsTest {
     @Test
     fun `only a LIMITED or UNAVAILABLE injured span is a recent injury (AC 19)`() {
         fun recent(availability: Availability) =
-            Analytics.recentInjury(emptyList(), listOf(span(SpanKind.INJURED, monday.minusDays(3), monday, availability)), monday)
+            Analytics.recentInjury(
+                emptyList(),
+                listOf(span(SpanKind.INJURED, monday.minusDays(3), monday, availability)),
+                monday.toKotlinLocalDate(),
+            )
 
         assertFalse(recent(Availability.NORMAL))
         assertTrue(recent(Availability.LIMITED))
@@ -223,8 +276,8 @@ class AnalyticsTest {
         val sick = listOf(span(SpanKind.SICK, lastWeek, lastWeek.plusDays(2)))
         val calf = listOf(InjuryReport(monday, "calf", monday.plusDays(10)))
 
-        val healthy = Analytics.volumeBasis(history, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), sick)
-        val injured = Analytics.volumeBasis(history, volumeToday, VolumeUnit.DISTANCE_M, calf, sick)
+        val healthy = Analytics.volumeBasis(history, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), sick)
+        val injured = Analytics.volumeBasis(history, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, calf, sick)
 
         assertEquals(ProgressionBasis(10000.0, 30000.0, recentInjury = false, recentLongestRun = 10000.0, peakWeek = 30000.0), healthy)
         assertEquals(30000.0, healthy.regainVolume)
@@ -236,8 +289,8 @@ class AnalyticsTest {
     fun `current volume is absent without a run in the last 4 completed weeks (AC 42)`() {
         val outside = listOf(activity(monday.minusDays(1), 10000.0), activity(volumeToday.minusDays(1), 10000.0))
 
-        assertNull(Analytics.currentVolume(outside, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), emptyList()))
-        assertNull(Analytics.currentVolume(emptyList(), volumeToday, VolumeUnit.TIME_SEC, emptyList(), emptyList()))
+        assertNull(Analytics.currentVolume(outside, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), emptyList()))
+        assertNull(Analytics.currentVolume(emptyList(), volumeToday.toKotlinLocalDate(), VolumeUnit.TIME_SEC, emptyList(), emptyList()))
     }
 
     @Test
@@ -255,9 +308,9 @@ class AnalyticsTest {
                 (53L..55L).map { weekAgo(it, 90000.0) } +
                 activity(currentWeek, 90000.0)
 
-        assertEquals(30000.0, Analytics.establishedVolume(history, currentWeek.plusDays(3), VolumeUnit.DISTANCE_M))
-        assertEquals(7500.0, Analytics.establishedVolume(history, currentWeek.plusDays(3), VolumeUnit.TIME_SEC))
-        assertNull(Analytics.establishedVolume(listOf(weekAgo(5, 20000.0)), currentWeek, VolumeUnit.DISTANCE_M))
+        assertEquals(30000.0, Analytics.establishedVolume(history, currentWeek.plusDays(3).toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
+        assertEquals(7500.0, Analytics.establishedVolume(history, currentWeek.plusDays(3).toKotlinLocalDate(), VolumeUnit.TIME_SEC))
+        assertNull(Analytics.establishedVolume(listOf(weekAgo(5, 20000.0)), currentWeek.toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
     }
 
     @Test
@@ -267,8 +320,8 @@ class AnalyticsTest {
         val oldest = (50L..52L).map { run(it, 24000.0) }
         val spillsOver = (51L..53L).map { run(it, 24000.0) } + run(50, 8000.0)
 
-        assertEquals(24000.0, Analytics.establishedVolume(oldest, currentWeek, VolumeUnit.DISTANCE_M))
-        assertEquals(8000.0, Analytics.establishedVolume(spillsOver, currentWeek, VolumeUnit.DISTANCE_M))
+        assertEquals(24000.0, Analytics.establishedVolume(oldest, currentWeek.toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
+        assertEquals(8000.0, Analytics.establishedVolume(spillsOver, currentWeek.toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
     }
 
     @Test
@@ -276,7 +329,7 @@ class AnalyticsTest {
         val currentWeek = monday.plusWeeks(60)
         val runs = (0L..2L).map { activity(currentWeek.minusWeeks(it), 20000.0) }
 
-        assertNull(Analytics.establishedVolume(runs, currentWeek.plusDays(3), VolumeUnit.DISTANCE_M))
+        assertNull(Analytics.establishedVolume(runs, currentWeek.plusDays(3).toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
     }
 
     @Test
@@ -289,10 +342,19 @@ class AnalyticsTest {
                 activity(currentWeek, 50000.0)
         val sick = listOf(span(SpanKind.SICK, currentWeek.minusWeeks(10), currentWeek.minusWeeks(10).plusDays(6)))
 
-        assertEquals(29000.0, Analytics.peakWeek12(history, currentWeek.plusDays(3), VolumeUnit.DISTANCE_M))
-        assertEquals(7250.0, Analytics.peakWeek12(history, currentWeek.plusDays(3), VolumeUnit.TIME_SEC))
-        assertEquals(29000.0, Analytics.volumeBasis(history, currentWeek.plusDays(3), VolumeUnit.DISTANCE_M, emptyList(), sick).peakWeek)
-        assertNull(Analytics.peakWeek12(listOf(run(53, 90000.0), activity(currentWeek, 50000.0)), currentWeek, VolumeUnit.DISTANCE_M))
+        assertEquals(29000.0, Analytics.peakWeek12(history, currentWeek.plusDays(3).toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
+        assertEquals(7250.0, Analytics.peakWeek12(history, currentWeek.plusDays(3).toKotlinLocalDate(), VolumeUnit.TIME_SEC))
+        assertEquals(
+            29000.0,
+            Analytics.volumeBasis(history, currentWeek.plusDays(3).toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), sick).peakWeek,
+        )
+        assertNull(
+            Analytics.peakWeek12(
+                listOf(run(53, 90000.0), activity(currentWeek, 50000.0)),
+                currentWeek.toKotlinLocalDate(),
+                VolumeUnit.DISTANCE_M,
+            ),
+        )
     }
 
     @Test
@@ -304,9 +366,9 @@ class AnalyticsTest {
                 activity(volumeToday, 30000.0, 9000) +
                 activity(monday.minusDays(1), 40000.0, 12000)
 
-        assertEquals(16000.0, Analytics.recentLongestRun(history, volumeToday, VolumeUnit.DISTANCE_M))
-        assertEquals(3000.0, Analytics.recentLongestRun(history, volumeToday, VolumeUnit.TIME_SEC))
-        assertNull(Analytics.recentLongestRun(emptyList(), volumeToday, VolumeUnit.DISTANCE_M))
+        assertEquals(16000.0, Analytics.recentLongestRun(history, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
+        assertEquals(3000.0, Analytics.recentLongestRun(history, volumeToday.toKotlinLocalDate(), VolumeUnit.TIME_SEC))
+        assertNull(Analytics.recentLongestRun(emptyList(), volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
     }
 
     @Test
@@ -320,13 +382,19 @@ class AnalyticsTest {
                 activity(monday.minusDays(1), 40000.0, 12000) +
                 activity(today, 50000.0, 15000)
 
-        assertEquals(20000.0, Analytics.longestRun(history, today, Analytics.READINESS_LONGEST_RUN_WEEKS, VolumeUnit.DISTANCE_M))
-        assertEquals(6000.0, Analytics.longestRun(history, today, Analytics.READINESS_LONGEST_RUN_WEEKS, VolumeUnit.TIME_SEC))
+        assertEquals(
+            20000.0,
+            Analytics.longestRun(history, today.toKotlinLocalDate(), Analytics.READINESS_LONGEST_RUN_WEEKS, VolumeUnit.DISTANCE_M),
+        )
+        assertEquals(
+            6000.0,
+            Analytics.longestRun(history, today.toKotlinLocalDate(), Analytics.READINESS_LONGEST_RUN_WEEKS, VolumeUnit.TIME_SEC),
+        )
         // The per-run guard's 4 weeks are unchanged: week 1's 20 km run is outside them.
-        assertEquals(8007.0, Analytics.recentLongestRun(history, today, VolumeUnit.DISTANCE_M))
-        assertEquals(7, Analytics.weeksWithRuns(history, today, Analytics.READINESS_LONGEST_RUN_WEEKS))
-        assertEquals(3, Analytics.weeksWithRuns(history, today, 4L))
-        assertEquals(0, Analytics.weeksWithRuns(emptyList(), today, 26L))
+        assertEquals(8007.0, Analytics.recentLongestRun(history, today.toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
+        assertEquals(7, Analytics.weeksWithRuns(history, today.toKotlinLocalDate(), Analytics.READINESS_LONGEST_RUN_WEEKS))
+        assertEquals(3, Analytics.weeksWithRuns(history, today.toKotlinLocalDate(), 4L))
+        assertEquals(0, Analytics.weeksWithRuns(emptyList(), today.toKotlinLocalDate(), 26L))
     }
 
     // A Wednesday whose week starts 8 weeks after [monday], so the pattern window is weeks 0..7 from [monday].
@@ -356,15 +424,15 @@ class AnalyticsTest {
 
         assertEquals(
             pattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
-            Analytics.recentRunPattern(history, patternToday, emptyList()),
+            Analytics.recentRunPattern(history, patternToday.toKotlinLocalDate(), emptyList()),
         )
     }
 
     @Test
     fun `fewer than three weeks with runs give no pattern`() {
-        assertNull(Analytics.recentRunPattern(weeksOf(5L..6L, fourRuns), patternToday, emptyList()))
-        assertNull(Analytics.recentRunPattern(emptyList(), patternToday, emptyList()))
-        assertNotNull(Analytics.recentRunPattern(weeksOf(5L..7L, fourRuns), patternToday, emptyList()))
+        assertNull(Analytics.recentRunPattern(weeksOf(5L..6L, fourRuns), patternToday.toKotlinLocalDate(), emptyList()))
+        assertNull(Analytics.recentRunPattern(emptyList(), patternToday.toKotlinLocalDate(), emptyList()))
+        assertNotNull(Analytics.recentRunPattern(weeksOf(5L..7L, fourRuns), patternToday.toKotlinLocalDate(), emptyList()))
     }
 
     @Test
@@ -381,10 +449,16 @@ class AnalyticsTest {
 
         assertEquals(
             pattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
-            Analytics.recentRunPattern(history, patternToday, spans),
+            Analytics.recentRunPattern(history, patternToday.toKotlinLocalDate(), spans),
         )
-        assertEquals(6, Analytics.recentRunPattern(history, patternToday, emptyList())?.runsPerWeek)
-        assertNull(Analytics.recentRunPattern(history, patternToday, spans + span(SpanKind.SICK, patternToday.minusWeeks(2), patternToday)))
+        assertEquals(6, Analytics.recentRunPattern(history, patternToday.toKotlinLocalDate(), emptyList())?.runsPerWeek)
+        assertNull(
+            Analytics.recentRunPattern(
+                history,
+                patternToday.toKotlinLocalDate(),
+                spans + span(SpanKind.SICK, patternToday.minusWeeks(2), patternToday),
+            ),
+        )
     }
 
     @Test
@@ -394,10 +468,10 @@ class AnalyticsTest {
 
         fun spans(availability: Availability) = listOf(span(SpanKind.HOLIDAY, monday, monday.plusWeeks(4).plusDays(6), availability))
 
-        assertEquals(6, Analytics.recentRunPattern(history, patternToday, spans(Availability.NORMAL))?.runsPerWeek)
+        assertEquals(6, Analytics.recentRunPattern(history, patternToday.toKotlinLocalDate(), spans(Availability.NORMAL))?.runsPerWeek)
         assertEquals(
             pattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
-            Analytics.recentRunPattern(history, patternToday, spans(Availability.LIMITED)),
+            Analytics.recentRunPattern(history, patternToday.toKotlinLocalDate(), spans(Availability.LIMITED)),
         )
     }
 
@@ -405,11 +479,14 @@ class AnalyticsTest {
     fun `runs per week is the median rounded half-up, at least three, with the run days topped up by the most-run others`() {
         // Two runs a week, plus Friday in 1 of 8 weeks (under the 25% share) and Monday in none.
         val twice = weeksOf(0L..7L, mapOf(TUESDAY to 6.0, SUNDAY to 12.0)) + run(2, FRIDAY, 5.0)
-        assertEquals(pattern(3, setOf(TUESDAY, FRIDAY, SUNDAY), SUNDAY), Analytics.recentRunPattern(twice, patternToday, emptyList()))
+        assertEquals(
+            pattern(3, setOf(TUESDAY, FRIDAY, SUNDAY), SUNDAY),
+            Analytics.recentRunPattern(twice, patternToday.toKotlinLocalDate(), emptyList()),
+        )
 
         // Weeks of 4, 4, 5 and 5 runs: a median of 4.5 rounds up to 5.
         val mixed = weeksOf(0L..3L, fourRuns) + run(2, MONDAY, 5.0) + run(3, MONDAY, 5.0)
-        assertEquals(5, Analytics.recentRunPattern(mixed, patternToday, emptyList())?.runsPerWeek)
+        assertEquals(5, Analytics.recentRunPattern(mixed, patternToday.toKotlinLocalDate(), emptyList())?.runsPerWeek)
     }
 
     @Test
@@ -417,16 +494,25 @@ class AnalyticsTest {
         val saturdayFirst =
             weeksOf(0L..1L, mapOf(TUESDAY to 6.0, SATURDAY to 16.0, SUNDAY to 5.0)) +
                 weeksOf(2L..3L, mapOf(TUESDAY to 6.0, SATURDAY to 5.0, SUNDAY to 16.0))
-        assertEquals(kotlinx.datetime.DayOfWeek.SUNDAY, Analytics.recentRunPattern(saturdayFirst, patternToday, emptyList())?.longRunDay)
+        assertEquals(
+            kotlinx.datetime.DayOfWeek.SUNDAY,
+            Analytics.recentRunPattern(saturdayFirst, patternToday.toKotlinLocalDate(), emptyList())?.longRunDay,
+        )
 
         val sundayFirst =
             weeksOf(0L..1L, mapOf(TUESDAY to 6.0, SATURDAY to 5.0, SUNDAY to 16.0)) +
                 weeksOf(2L..3L, mapOf(TUESDAY to 6.0, SATURDAY to 16.0, SUNDAY to 5.0))
-        assertEquals(kotlinx.datetime.DayOfWeek.SATURDAY, Analytics.recentRunPattern(sundayFirst, patternToday, emptyList())?.longRunDay)
+        assertEquals(
+            kotlinx.datetime.DayOfWeek.SATURDAY,
+            Analytics.recentRunPattern(sundayFirst, patternToday.toKotlinLocalDate(), emptyList())?.longRunDay,
+        )
 
         // Equal longest runs in a week go to the later day.
         val even = weeksOf(0L..3L, mapOf(TUESDAY to 6.0, SATURDAY to 12.0, SUNDAY to 12.0))
-        assertEquals(kotlinx.datetime.DayOfWeek.SUNDAY, Analytics.recentRunPattern(even, patternToday, emptyList())?.longRunDay)
+        assertEquals(
+            kotlinx.datetime.DayOfWeek.SUNDAY,
+            Analytics.recentRunPattern(even, patternToday.toKotlinLocalDate(), emptyList())?.longRunDay,
+        )
     }
 
     @Test
@@ -436,7 +522,7 @@ class AnalyticsTest {
         val history =
             (0L..4L).flatMap { week -> listOf(run(week, TUESDAY, 5.0), run(week, THURSDAY, 5.0), run(week, longDays[week.toInt()], 15.0)) }
 
-        val pattern = assertNotNull(Analytics.recentRunPattern(history, patternToday, emptyList()))
+        val pattern = assertNotNull(Analytics.recentRunPattern(history, patternToday.toKotlinLocalDate(), emptyList()))
 
         assertEquals(kotlinx.datetime.DayOfWeek.WEDNESDAY, pattern.longRunDay)
         assertTrue(pattern.longRunDay in pattern.runDays)

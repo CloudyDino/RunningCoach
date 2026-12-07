@@ -283,7 +283,7 @@ internal fun historyBasis(
 ): ProgressionBasis =
     Analytics.volumeBasis(
         activities.filter { it.type in RUN_TYPES },
-        today,
+        today.toKotlinLocalDate(),
         unit,
         settings.injuryReports.map(DtoMapping::injuryReport),
         EventSpans.spans(events) + DtoMapping.awaySpans(settings.awayPeriods),

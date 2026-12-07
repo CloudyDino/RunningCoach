@@ -112,15 +112,21 @@ data class LoadedInputs(
             val spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(settings.awayPeriods)
             val runs = history.filter { it.type in RUN_TYPES }
             val reports = settings.injuryReports.map(DtoMapping::injuryReport)
-            val bases = VolumeUnit.entries.associateWith { Analytics.volumeBasis(runs, today, it, reports, spans) }
-            val pattern = Analytics.recentRunPattern(runs, today, spans)
+            val bases = VolumeUnit.entries.associateWith { Analytics.volumeBasis(runs, today.toKotlinLocalDate(), it, reports, spans) }
+            val pattern = Analytics.recentRunPattern(runs, today.toKotlinLocalDate(), spans)
             val readiness =
                 ReadinessSignals(
                     weeklyDistanceM = bases[VolumeUnit.DISTANCE_M]?.currentVolume,
-                    longestRunM = Analytics.longestRun(runs, today, Analytics.READINESS_LONGEST_RUN_WEEKS, VolumeUnit.DISTANCE_M),
+                    longestRunM =
+                        Analytics.longestRun(
+                            runs,
+                            today.toKotlinLocalDate(),
+                            Analytics.READINESS_LONGEST_RUN_WEEKS,
+                            VolumeUnit.DISTANCE_M,
+                        ),
                     runsPerWeek = pattern?.runsPerWeek,
                     weeklyTimeSec = bases[VolumeUnit.TIME_SEC]?.currentVolume,
-                    weeksWithRuns = Analytics.weeksWithRuns(runs, today, RaceReadiness.HISTORY_WEEKS.toLong()),
+                    weeksWithRuns = Analytics.weeksWithRuns(runs, today.toKotlinLocalDate(), RaceReadiness.HISTORY_WEEKS.toLong()),
                 )
             return LoadedInputs(
                 today = today,
@@ -534,7 +540,7 @@ internal object GeneratorDefaults {
         unit: VolumeUnit,
         loaded: LoadedInputs,
     ): Double? =
-        Analytics.currentVolume(loaded.historyRuns, raceDate, unit, loaded.spans, loaded.reports)
+        Analytics.currentVolume(loaded.historyRuns, raceDate.toKotlinLocalDate(), unit, loaded.spans, loaded.reports)
             ?: loaded.appliedRecord
                 ?.takeIf { it.planType == PlanType.RACE.name && it.methodId?.let(::methodFor)?.volumeUnit == unit }
                 ?.basis

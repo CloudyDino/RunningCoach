@@ -125,11 +125,16 @@ internal object RealignRule {
         // limited or away days or a return window: such a week says nothing of how the plan fits (COR-3).
         val recent = completed.toList().takeLast(Analytics.CURRENT_VOLUME_WEEKS.toInt())
         val ran =
-            Analytics.weeklyVolumes(input.activities, start.plusWeeks(recent.first().toLong()), start.plusWeeks(recent.last().toLong()))
+            Analytics.weeklyVolumes(
+                input.activities,
+                start.plusWeeks(recent.first().toLong()).toKotlinLocalDate(),
+                start.plusWeeks(recent.last().toLong()).toKotlinLocalDate(),
+            )
         val held = input.planIntent.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate)
         val eligible =
             recent.zip(ran).filterNot { (i, week) ->
-                i in held || Analytics.leftOutOfCurrentVolume(week, unit, input.calendarSpans, input.injuryReports, input.today)
+                i in held ||
+                    Analytics.leftOutOfCurrentVolume(week, unit, input.calendarSpans, input.injuryReports, input.today.toKotlinLocalDate())
             }
         val weeks = eligible.map { (i, week) -> plan.weekVolume(i) to week.volume(unit) }
         val basis = input.athleteBasis

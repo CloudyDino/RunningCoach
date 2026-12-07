@@ -108,7 +108,7 @@ class TooHardPlanTest {
         start: LocalDate = planStart,
         downWeekEvery: Int? = null,
     ): GeneratedPlan {
-        val built = Analytics.volumeBasis(history, start, unit, emptyList(), emptyList())
+        val built = Analytics.volumeBasis(history, start.toKotlinLocalDate(), unit, emptyList(), emptyList())
         val basis = current?.let { built.copy(currentVolume = it, currentVolumeEdited = true) } ?: built
         val request =
             PlanFixtures
@@ -137,7 +137,7 @@ class TooHardPlanTest {
         plan: GeneratedPlan,
         history: List<RunActivity>,
         day: LocalDate = today,
-        athleteBasis: ProgressionBasis = Analytics.volumeBasis(history, day, unit, emptyList(), emptyList()),
+        athleteBasis: ProgressionBasis = Analytics.volumeBasis(history, day.toKotlinLocalDate(), unit, emptyList(), emptyList()),
         analysed: AnalysedPlan = analysed(plan),
         intent: PlanIntent = plan.intent,
         basis: ProgressionBasis = plan.spec.basis,
@@ -208,7 +208,10 @@ class TooHardPlanTest {
         assertEquals(RealignOption.REBUILD, proposal.option)
         val rebuilt = assertNotNull(proposal.plan, "${proposal.failingChecks}").spec
         assertEquals(today, rebuilt.startDate.toJavaLocalDate())
-        assertEquals(Analytics.volumeBasis(history, today, unit, emptyList(), emptyList()).currentVolume, rebuilt.currentVolume)
+        assertEquals(
+            Analytics.volumeBasis(history, today.toKotlinLocalDate(), unit, emptyList(), emptyList()).currentVolume,
+            rebuilt.currentVolume,
+        )
         assertTrue(card.writable, "${proposal.failingChecks}")
     }
 
@@ -305,7 +308,7 @@ class TooHardPlanTest {
         for (week in 1 until analysed.weekCount) {
             val day = planStart.plusWeeks(week.toLong()).plusDays(3)
             val history = pre + followed(analysed, 1.0, day)
-            val todays = Analytics.volumeBasis(history, day, unit, emptyList(), emptyList())
+            val todays = Analytics.volumeBasis(history, day.toKotlinLocalDate(), unit, emptyList(), emptyList())
             val remaining = (weekIndexFrom(planStart, day) until analysed.weekCount).maxOf { training(analysed, it) }
             val todaysCap = NewTerritory.cap(assertNotNull(todays.peakWeek), todays.currentVolume ?: 0.0) + tolerance
             agedOut = agedOut || remaining > todaysCap
@@ -435,7 +438,9 @@ class TooHardPlanTest {
         val usual = older + steady(30.0, planStart.minusWeeks(3), planStart) + inPlan
         // A big week 40 weeks back lifts the past-year peak, so the cap holds the plan's later weeks.
         val big = run(planStart.minusWeeks(40), 50 * mile)
-        val basis = { history: List<RunActivity> -> Analytics.volumeBasis(history, day, unit, emptyList(), emptyList()) }
+        val basis = { history: List<RunActivity> ->
+            Analytics.volumeBasis(history, day.toKotlinLocalDate(), unit, emptyList(), emptyList())
+        }
         assertTrue(assertNotNull(basis(low + big).currentVolume) < assertNotNull(basis(usual + big).currentVolume))
         assertEquals(50 * mile, basis(usual + big).peakWeek)
 
@@ -574,7 +579,7 @@ class TooHardPlanTest {
         val plan = plan(history = pre)
         val history = pre + followed(analysed(plan), 0.4, today)
         val spans = listOf(limited(planStart, planStart.plusWeeks(2).minusDays(1)))
-        val basis = Analytics.volumeBasis(history, today, unit, emptyList(), spans)
+        val basis = Analytics.volumeBasis(history, today.toKotlinLocalDate(), unit, emptyList(), spans)
         assertEquals(PRE_MILES * mile, assertNotNull(basis.currentVolume), 1e-6, "current volume leaves both weeks out")
 
         assertEquals(emptyList(), realignCards(input(plan, history, athleteBasis = basis).copy(calendarSpans = spans)))
@@ -644,7 +649,11 @@ class TooHardPlanTest {
                 followed(analysed, 1.0, today, from = sick.last.toJavaLocalDate().plusDays(1))
         val spans = listOf(CalendarSpan(SPAN_ID, SpanKind.SICK, sick.first.toJavaLocalDate(), sick.last.toJavaLocalDate(), "Flu", null))
         val input =
-            input(plan, history, athleteBasis = Analytics.volumeBasis(history, today, unit, emptyList(), spans)).copy(calendarSpans = spans)
+            input(
+                plan,
+                history,
+                athleteBasis = Analytics.volumeBasis(history, today.toKotlinLocalDate(), unit, emptyList(), spans),
+            ).copy(calendarSpans = spans)
 
         val card = realignCards(input).single()
 

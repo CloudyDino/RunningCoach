@@ -83,7 +83,7 @@ class TooHardSinglesPlanTest {
         ceiling: Double? = null,
         weeks: Int = 12,
     ): GeneratedPlan {
-        val built = Analytics.volumeBasis(history, planStart, unit, emptyList(), emptyList())
+        val built = Analytics.volumeBasis(history, planStart.toKotlinLocalDate(), unit, emptyList(), emptyList())
         val basis = current?.let { built.copy(currentVolume = it, currentVolumeEdited = true) } ?: built
         val request =
             PlanFixtures

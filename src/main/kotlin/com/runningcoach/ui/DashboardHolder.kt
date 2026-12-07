@@ -145,7 +145,7 @@ class DashboardHolder(
                 it.copy(
                     today = today,
                     recent = activities.filter { a -> a.type in RUN_TYPES }.sortedByDescending { a -> a.startDateLocal },
-                    weeks = Analytics.weeklyVolumes(activities, from, today),
+                    weeks = Analytics.weeklyVolumes(activities, from.toKotlinLocalDate(), today.toKotlinLocalDate()),
                     wellness = wellnessSeries(wellness.filter { r -> r.date <= today.toKotlinLocalDate() }),
                     fitness = fitnessView(wellness, today),
                 )

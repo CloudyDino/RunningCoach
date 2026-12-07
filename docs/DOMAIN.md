@@ -502,7 +502,7 @@ and chapter) or is marked as the app's own choice.
 
 Source: [ProgressionRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/ProgressionRule.kt),
 [NewTerritory.kt](/src/main/kotlin/com/runningcoach/domain/NewTerritory.kt),
-[Analytics.kt](/src/main/kotlin/com/runningcoach/domain/Analytics.kt),
+[Analytics.kt](/src/commonMain/kotlin/com/runningcoach/domain/Analytics.kt),
 [WeekVolume.kt](/src/commonMain/kotlin/com/runningcoach/domain/WeekVolume.kt),
 [VolumeHistory.kt](/src/commonMain/kotlin/com/runningcoach/domain/VolumeHistory.kt),
 [PlanGenerator.kt](/src/main/kotlin/com/runningcoach/domain/PlanGenerator.kt),

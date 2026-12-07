@@ -280,7 +280,7 @@ class RealignerTest {
 
     /** The athlete's basis as the analysis computes it from [history] today (`AnalysisService`). */
     private fun todaysBasis(history: List<RunActivity>): ProgressionBasis =
-        Analytics.volumeBasis(history, today, VolumeUnit.DISTANCE_M, emptyList(), emptyList())
+        Analytics.volumeBasis(history, today.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), emptyList())
 
     @Test
     fun `AC 137, 138 a layoff over 28 days advises a new race and the later-race note, and still previews`() {

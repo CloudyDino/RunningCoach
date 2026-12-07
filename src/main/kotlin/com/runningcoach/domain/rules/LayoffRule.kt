@@ -198,7 +198,7 @@ internal object LayoffRule {
         val lastWeek = mondayOnOrBefore(layoffStart).minusWeeks(1)
         val weeks =
             Analytics
-                .weeklyVolumes(input.activities, lastWeek.minusWeeks(PRE_BREAK_WEEKS - 1), lastWeek)
+                .weeklyVolumes(input.activities, lastWeek.minusWeeks(PRE_BREAK_WEEKS - 1).toKotlinLocalDate(), lastWeek.toKotlinLocalDate())
                 .filter { it.weekStart >= input.activitiesFrom.toKotlinLocalDate() }
         if (weeks.isEmpty()) return null
         return weeks.sumOf { it.volume(method.volumeUnit) } / weeks.size

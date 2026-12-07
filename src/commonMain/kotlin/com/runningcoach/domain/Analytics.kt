@@ -1,8 +1,8 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /** Dashboard figures computed from activities and wellness records. */
 object Analytics {
@@ -29,7 +29,7 @@ object Analytics {
         activities: List<RunActivity>,
         from: LocalDate,
         to: LocalDate,
-    ): List<WeekVolume> = weeklyVolumes(activities, from.toKotlinLocalDate(), to.toKotlinLocalDate())
+    ): List<WeekVolume> = com.runningcoach.domain.weeklyVolumes(activities, from, to)
 
     /**
      * The ceiling rule 1 and the dashboard ceiling line hold the athlete to (AC 147): the athlete's stored [override]
@@ -55,7 +55,7 @@ object Analytics {
         unit: VolumeUnit,
         reports: List<InjuryReport>,
         spans: List<CalendarSpan>,
-    ): ProgressionBasis = VolumeHistory.basis(activities, today.toKotlinLocalDate(), unit, reports, spans)
+    ): ProgressionBasis = VolumeHistory.basis(activities, today, unit, reports, spans)
 
     /**
      * Current weekly volume in [unit]: the mean of the [CURRENT_VOLUME_WEEKS] completed weeks before [today]'s week. A
@@ -70,7 +70,7 @@ object Analytics {
         unit: VolumeUnit,
         spans: List<CalendarSpan>,
         reports: List<InjuryReport>,
-    ): Double? = VolumeHistory.currentVolume(activities, today.toKotlinLocalDate(), unit, spans, reports)
+    ): Double? = VolumeHistory.currentVolume(activities, today, unit, spans, reports)
 
     /**
      * Whether [currentVolume] leaves [week] out as saying nothing of capacity: it overlaps a LIMITED or UNAVAILABLE one of
@@ -83,7 +83,7 @@ object Analytics {
         spans: List<CalendarSpan>,
         reports: List<InjuryReport>,
         today: LocalDate,
-    ): Boolean = VolumeHistory.leftOut(week, unit, spans, reports, today.toKotlinLocalDate())
+    ): Boolean = VolumeHistory.leftOut(week, unit, spans, reports, today)
 
     /**
      * Established prior volume in [unit]: over the [ESTABLISHED_LOOKBACK_WEEKS] completed weeks before [today]'s week,
@@ -93,7 +93,7 @@ object Analytics {
         activities: List<RunActivity>,
         today: LocalDate,
         unit: VolumeUnit,
-    ): Double? = VolumeHistory.establishedVolume(activities, today.toKotlinLocalDate(), unit)
+    ): Double? = VolumeHistory.establishedVolume(activities, today, unit)
 
     /**
      * The athlete's biggest week in [unit]: the largest volume of the [ESTABLISHED_LOOKBACK_WEEKS] completed weeks
@@ -104,7 +104,7 @@ object Analytics {
         activities: List<RunActivity>,
         today: LocalDate,
         unit: VolumeUnit,
-    ): Double? = VolumeHistory.peakWeek(activities, today.toKotlinLocalDate(), unit)
+    ): Double? = VolumeHistory.peakWeek(activities, today, unit)
 
     /**
      * Whether an injury touches the [RECENT_INJURY_WEEKS] weeks up to [today]: a report from its `startDate` through
@@ -115,7 +115,7 @@ object Analytics {
         reports: List<InjuryReport>,
         spans: List<CalendarSpan>,
         today: LocalDate,
-    ): Boolean = recentInjury(reports, spans, today.toKotlinLocalDate(), RECENT_INJURY_WEEKS.toInt())
+    ): Boolean = recentInjury(reports, spans, today, RECENT_INJURY_WEEKS.toInt())
 
     /**
      * The longest single counted run in [unit] (distance or moving time) of the [CURRENT_VOLUME_WEEKS] completed weeks
@@ -125,7 +125,7 @@ object Analytics {
         activities: List<RunActivity>,
         today: LocalDate,
         unit: VolumeUnit,
-    ): Double? = VolumeHistory.longestRun(activities, today.toKotlinLocalDate(), CURRENT_VOLUME_WEEKS.toInt(), unit)
+    ): Double? = VolumeHistory.longestRun(activities, today, CURRENT_VOLUME_WEEKS.toInt(), unit)
 
     /**
      * The longest single counted run in [unit] (distance or moving time) of the [weeks] completed weeks before [today]'s
@@ -139,13 +139,11 @@ object Analytics {
         unit: VolumeUnit,
     ): Double? {
         val currentWeek = mondayOnOrBefore(today)
-        val from = currentWeek.minusWeeks(weeks)
+        val from = currentWeek.minus(weeks, DateTimeUnit.WEEK)
         return activities
             .filter {
                 countsForVolume(it) &&
-                    it.startDateLocal.date
-                        .toJavaLocalDate()
-                        .let { day -> day >= from && day < currentWeek }
+                    it.startDateLocal.date.let { day -> day >= from && day < currentWeek }
             }.mapNotNull {
                 when (unit) {
                     VolumeUnit.DISTANCE_M -> it.distanceM
@@ -161,7 +159,10 @@ object Analytics {
         weeks: Long,
     ): Int {
         val currentWeek = mondayOnOrBefore(today)
-        return weeklyVolumes(activities, currentWeek.minusWeeks(weeks), currentWeek.minusWeeks(1)).count { it.runCount > 0 }
+        return weeklyVolumes(activities, currentWeek.minus(weeks, DateTimeUnit.WEEK), currentWeek.minus(1, DateTimeUnit.WEEK)).count {
+            it.runCount >
+                0
+        }
     }
 
     /**
@@ -177,5 +178,5 @@ object Analytics {
         activities: List<RunActivity>,
         today: LocalDate,
         spans: List<CalendarSpan>,
-    ): RunPattern? = recentRunPattern(activities, today.toKotlinLocalDate(), spans)
+    ): RunPattern? = com.runningcoach.domain.recentRunPattern(activities, today, spans)
 }
