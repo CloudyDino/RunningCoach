@@ -41,6 +41,7 @@ import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.weekEditIds
 import com.runningcoach.testing.withBasis
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
@@ -1918,7 +1919,7 @@ class GeneratorHolderTest {
                     .volumeCeilingMeters,
             )
             val rule1 = AnalysisService(session).analyse(null, null).suggestions.filter { it.ruleId == RuleIds.rule(1) }
-            assertEquals(listOf(1L), rule1.map { it.targetWorkoutId })
+            assertEquals(listOf(1L), rule1.weekEditIds())
             assertTrue("over the 12.4 mi ceiling" in rule1.single().reason, rule1.single().reason)
             session.close()
         }

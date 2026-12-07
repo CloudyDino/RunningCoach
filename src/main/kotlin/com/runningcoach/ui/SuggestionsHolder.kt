@@ -226,6 +226,7 @@ class SuggestionsHolder(
             }
             SuggestionAction.WorkoutEdit, null -> acceptEdit(s)
             SuggestionAction.CalendarEdit -> acceptCalendar(s)
+            SuggestionAction.TrimWeek -> if (s.calendarWorkout) acceptCalendar(s) else acceptEdit(s)
             is SuggestionAction.ReviseForAway -> {
                 val athleteId = session.selectedAthleteId.value
                 val ctx = state.value.context?.accept

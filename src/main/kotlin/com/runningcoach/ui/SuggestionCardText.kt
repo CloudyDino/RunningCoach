@@ -53,6 +53,10 @@ internal const val NOT_PART_OF_A_PLAN = "Not part of a plan: method-specific che
 /** The muted line a calendar workout's card shows above its citation. */
 internal const val CALENDAR_CARD_NOTE = "Calendar workout, not part of a plan: Accept edits this workout on the calendar only."
 
+/** The muted line a calendar week card shows above its citation: Accept edits each workout it lists, and nothing else. */
+internal const val CALENDAR_WEEK_CARD_NOTE =
+    "Calendar workouts, not part of a plan: Accept edits each workout listed on the calendar only, all at once."
+
 /**
  * The Suggestions page's line on the calendar workouts [check] read: that they are not part of a plan, how many from today
  * were checked against the athlete's recent running and how, and, beside a plan, that they count as extra load.
@@ -88,7 +92,7 @@ internal fun cardButton(s: Suggestion): CardButton =
     when (s.action) {
         null -> CardButton.NONE
         SuggestionAction.WorkoutEdit, is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold,
-        is SuggestionAction.ReviseForAway, is SuggestionAction.Realign, SuggestionAction.CalendarEdit,
+        is SuggestionAction.ReviseForAway, is SuggestionAction.Realign, SuggestionAction.CalendarEdit, SuggestionAction.TrimWeek,
         -> CardButton.ACCEPT
     }
 

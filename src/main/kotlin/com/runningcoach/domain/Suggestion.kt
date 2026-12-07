@@ -160,7 +160,32 @@ sealed interface SuggestionAction {
      * event alone: no plan folder or workout is created or changed (`AcceptService.acceptCalendar`).
      */
     data object CalendarEdit : SuggestionAction
+
+    /**
+     * Writes each writable workout of the suggestion's [Suggestion.weekEdits] to its after text in one Accept: a rule 1
+     * card that brings an over-limit week to its limit. A plan's are edited in place, each workout with its one calendar
+     * event (`AcceptService.acceptWeek`); a calendar schedule's in their own calendar events alone
+     * (`AcceptService.acceptCalendarWeek`). One that fails restores those already written.
+     */
+    data object TrimWeek : SuggestionAction
 }
+
+/**
+ * One workout a [SuggestionAction.TrimWeek] card changes: workout or calendar event [workoutId] of [kind] on [date], from
+ * [before] to [after], [cut] shorter in the plan method's unit ([volumeUnit]), [volumeAfter] long once edited. It is
+ * written only when [writable]: its edit can be written exactly; otherwise the card shows it for the athlete to make.
+ */
+data class WeekEdit(
+    val workoutId: Long,
+    val date: LocalDate,
+    val kind: WorkoutKind,
+    val before: WorkoutSnapshot,
+    val after: WorkoutSnapshot,
+    val cut: Double,
+    val volumeAfter: Double,
+    val volumeUnit: VolumeUnit,
+    val writable: Boolean,
+)
 
 /**
  * Everything one analysis reads. [plan] is null when no plan folder is analysed; [methodKnown] is false when the plan's
@@ -386,8 +411,8 @@ private fun nonEmpty(range: IntRange): List<IntRange> = if (range.isEmpty()) emp
  * a plan revision changes and [notes] what else the card says, such as its goal line (SPEC AC 62, 214).
  * [advisoryReason] says why an advisory card cannot be accepted when the rule's usual notice does not (an Away card on a
  * plan RunningCoach does not revise, SPEC AC 61, 75). [calendarWorkout] marks a suggestion about the athlete's calendar
- * workouts that are not part of a plan, whose target is a calendar event (DOMAIN "Calendar workouts"). [title] is an
- * advisory's own card title, when it has one.
+ * workouts that are not part of a plan, whose target is a calendar event (DOMAIN "Calendar workouts"). [title] is the
+ * card's own title, when it has one, and [weekEdits] the workouts a [SuggestionAction.TrimWeek] card changes.
  */
 data class Suggestion(
     val ruleId: String,
@@ -415,6 +440,7 @@ data class Suggestion(
     val problem: String? = null,
     val calendarWorkout: Boolean = false,
     val title: String? = null,
+    val weekEdits: List<WeekEdit> = emptyList(),
 ) {
     /** Line diff of title plus workout text as shown ([WorkoutSnapshot.shown]), before against after; empty without both (AC 64). */
     fun diff(): List<DiffLine> {

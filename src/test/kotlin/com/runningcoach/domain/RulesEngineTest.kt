@@ -7,17 +7,22 @@ import com.runningcoach.domain.RuleFixtures.afterLeaves
 import com.runningcoach.domain.RuleFixtures.easyMi
 import com.runningcoach.domain.RuleFixtures.iRep
 import com.runningcoach.domain.RuleFixtures.input
+import com.runningcoach.domain.RuleFixtures.limitedDays
 import com.runningcoach.domain.RuleFixtures.longMi
 import com.runningcoach.domain.RuleFixtures.mi
 import com.runningcoach.domain.RuleFixtures.plan
 import com.runningcoach.domain.RuleFixtures.session
 import com.runningcoach.domain.RuleFixtures.tRep
 import com.runningcoach.domain.RuleFixtures.workout
+import com.runningcoach.testing.weekCards
+import com.runningcoach.testing.weekEditIds
+import com.runningcoach.testing.weekEdits
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.time.DayOfWeek
 import java.time.LocalDate
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -123,6 +128,25 @@ internal object RuleFixtures {
 
     /** The proposed workout's steps in execution order. */
     fun afterLeaves(s: Suggestion): List<LeafStep> = WorkoutDoc(checkNotNull(checkNotNull(s.after).steps)).leaves()
+
+    /**
+     * Days [first] to [last] from [START] limited to [miles] of easy running at the slow edge of the E band: each easy run
+     * over it gets one targeted Limited trim (SPEC AC 80), an ordinary single-workout edit.
+     */
+    fun limitedDays(
+        first: Int,
+        last: Int = first,
+        miles: Double = 3.0,
+    ) = CalendarSpan(
+        -1,
+        SpanKind.AWAY,
+        START.plusDays(first.toLong()),
+        START.plusDays(last.toLong()),
+        "",
+        null,
+        Availability.LIMITED,
+        capSec = ceil(miles * D_BANDS.e.slowSecPerMi).toInt() + 1,
+    )
 }
 
 class RulesEngineTest {
@@ -160,20 +184,26 @@ class RulesEngineTest {
         assertEquals(
             listOf(
                 RuleIds.INJURY_CONFIRM to null,
-                RuleIds.rule(1) to 1L,
-                RuleIds.rule(1) to 4L,
+                RuleIds.rule(1) to null,
                 RuleIds.rule(3) to 2L,
                 RuleIds.rule(6) to 3L,
                 RuleIds.THRESHOLD to null,
             ),
             RulesEngine.analyse(mixedInput()).keys(),
         )
+        // Rule 1's one card for the week trims both easy runs, in date order.
+        assertEquals(listOf(1L, 4L), RulesEngine.analyse(mixedInput()).weekEditIds())
 
+        // Two runs on one day, each trimmed on its own, run by id, and rule 1's undated week card after them.
         val sameDay =
             plan(listOf(workout(7, 2, listOf(easyMi(5.0))), workout(6, 2, listOf(easyMi(5.0))), workout(5, 6, listOf(longMi(8.0)))))
-        val rule1 = RulesEngine.analyse(input(sameDay).copy(volumeCeiling = mi(4.0)))
-
-        assertEquals(listOf(6L, 7L, null), rule1.filter { it.ruleId == RuleIds.rule(1) }.map { it.targetWorkoutId })
+        val limited = RulesEngine.analyse(input(sameDay).copy(calendarSpans = listOf(limitedDays(2))))
+        assertEquals(listOf(6L, 7L), limited.filter { it.ruleId == RuleIds.LIMITED }.map { it.targetWorkoutId })
+        val rule1 = RulesEngine.analyse(input(sameDay).copy(volumeCeiling = mi(4.0), calendarSpans = listOf(limitedDays(2))))
+        assertEquals(
+            listOf(RuleIds.LIMITED to 6L, RuleIds.LIMITED to 7L, RuleIds.rule(1) to null),
+            rule1.keys().filter { it.first != RuleIds.AWAY },
+        )
 
         // An Away card and a Limited card follow rule 0's place (SPEC AC 61, 80).
         val spans =
@@ -332,9 +362,10 @@ class RulesEngineTest {
 
     @Test
     fun `a suggestion on a fully encodable workout of a known method is writable (AC 62)`() {
-        val s = RulesEngine.analyse(mixedInput()).first { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId == 1L }
+        val card = RulesEngine.analyse(mixedInput()).weekCards().single()
 
-        assertTrue(s.writable)
+        assertTrue(card.writable)
+        assertTrue(card.weekEdits.single { it.workoutId == 1L }.writable)
     }
 
     @Test
@@ -350,13 +381,14 @@ class RulesEngineTest {
                     workout(4, 6, listOf(longMi(8.0))),
                 ),
             )
-        val known = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).filter { it.targetWorkoutId != null }
+        val known = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).weekEdits()
 
-        assertEquals(mapOf<Long?, Boolean>(1L to false, 2L to false, 3L to true), known.associate { it.targetWorkoutId to it.writable })
-        assertEquals("raw text 1", known.first { it.targetWorkoutId == 1L }.before?.text)
+        // The long run is cut to its share of the week too, and is written as the easy run is.
+        assertEquals(mapOf(1L to false, 2L to false, 3L to true, 4L to true), known.associate { it.workoutId to it.writable })
+        assertEquals("raw text 1", known.first { it.workoutId == 1L }.before.text)
 
         val unknown = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0), methodKnown = false))
-        assertTrue(unknown.isNotEmpty() && unknown.none { it.writable })
+        assertTrue(unknown.isNotEmpty() && unknown.none { it.writable } && unknown.weekEdits().none { it.writable })
     }
 
     @Test
@@ -371,10 +403,11 @@ class RulesEngineTest {
                     workout(4, 6, listOf(longMi(8.0))),
                 ),
             )
-        val known = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).filter { it.targetWorkoutId != null }
+        val known = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).weekEdits()
 
-        assertEquals(mapOf<Long?, Boolean>(1L to false, 2L to false, 3L to false), known.associate { it.targetWorkoutId to it.writable })
-        assertTrue(known.all { checkNotNull(it.after).text.isNotBlank() }, known.toString())
+        // The long run, written as the app writes it, is cut to its share of the week and can be written.
+        assertEquals(mapOf(1L to false, 2L to false, 3L to false, 4L to true), known.associate { it.workoutId to it.writable })
+        assertTrue(known.all { it.after.text.isNotBlank() }, known.toString())
     }
 
     @Test
@@ -389,12 +422,12 @@ class RulesEngineTest {
                     workout(4, 6, listOf(longMi(8.0))),
                 ),
             )
-        val targeted = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).filter { it.targetWorkoutId != null }
-        val incomplete = targeted.single { it.targetWorkoutId == 1L }
-        val payloads = targeted.filter { it.writable }.map { checkNotNull(it.after).text }
+        val edits = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).weekEdits()
+        val incomplete = edits.single { it.workoutId == 1L }
+        val payloads = edits.filter { it.writable }.map { it.after.text }
 
         assertFalse(incomplete.writable)
-        assertTrue(INCOMPLETE_STEP in checkNotNull(incomplete.after).text, incomplete.after?.text)
+        assertTrue(INCOMPLETE_STEP in incomplete.after.text, incomplete.after.text)
         assertTrue(payloads.isNotEmpty() && payloads.none { INCOMPLETE_STEP in it }, "$payloads")
     }
 
@@ -412,7 +445,8 @@ class RulesEngineTest {
             plan(
                 listOf(workout(1, 0, listOf(easyMi(6.0), strides)), workout(2, 2, listOf(easyMi(6.0))), workout(3, 6, listOf(longMi(8.0)))),
             )
-        val result = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(15.0), anchorVdot = VDOT))
+        // A limited day trims the easy run on its own, a single-workout edit.
+        val result = RulesEngine.analyse(input(plan).copy(calendarSpans = listOf(limitedDays(0)), anchorVdot = VDOT))
         val s = result.first { it.targetWorkoutId == 1L }
         val diff = s.diff()
         val before = checkNotNull(s.before)
@@ -474,15 +508,17 @@ class RulesEngineTest {
                     workout(1, 0, listOf(easyMi(5.0))),
                     workout(2, 2, listOf(easyMi(5.0))),
                     workout(3, 4, listOf(easyMi(5.0))),
-                    workout(4, 6, listOf(longMi(6.0))),
+                    workout(4, 6, listOf(longMi(5.0))),
                 ),
             )
         val rule1 = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(15.0))).filter { it.ruleId == RuleIds.rule(1) }
 
-        assertEquals(listOf(1L, 2L, 3L), rule1.map { it.targetWorkoutId })
-        assertEquals(1, rule1.map { it.groupId }.toSet().size)
-        assertNotNull(rule1.first().groupId)
-        assertEquals(3, rule1.map { it.fingerprint }.toSet().size)
+        // One week card covers all three workouts, grouped by its week; the long run is within its share and untouched.
+        val card = rule1.single()
+        assertNull(card.targetWorkoutId)
+        assertEquals(listOf(1L, 2L, 3L), card.weekEdits.map { it.workoutId })
+        assertEquals("${RuleIds.rule(1)}|$START", card.groupId)
+        assertEquals(SuggestionAction.TrimWeek, card.action)
     }
 
     // As DtoMapping reads a step back: a distance AND a duration, whichever one the description wrote, so no unit.
@@ -769,6 +805,10 @@ class RulesEngineTest {
         vararg deviations: AcceptedDeviation,
     ) = RulesEngine.analyse(copy(acceptedDeviations = deviations.toList())).filter { it.ruleId == rule.id }.map { it.targetWorkoutId }
 
+    /** The workouts rule 1's week cards change once [deviations] are accepted. */
+    private fun AnalysisInput.weekEditIds(vararg deviations: AcceptedDeviation) =
+        RulesEngine.analyse(copy(acceptedDeviations = deviations.toList())).weekEditIds()
+
     @Test
     fun `move AC 120, 125 and 126 an accepted long-run share deviation hides rule 2 for its workout alone, while it applies`() {
         // Weeks 0-3 hold a 6 mi long run over 35%: weeks 1 and 3 are flagged, their long runs 13 and 33.
@@ -803,9 +843,10 @@ class RulesEngineTest {
         val weeks = plan(week(0) + week(1))
         val analysis = input(weeks).copy(volumeCeiling = weeks.weekVolume(0) - mi(3.0))
 
-        assertEquals(listOf(1L, 3L, 11L, 13L), analysis.targets(Rule.R1))
+        // Each week's card trims its easy runs and cuts its long run to its share.
+        assertEquals(listOf(1L, 3L, 4L, 11L, 13L, 14L), analysis.weekEditIds())
         // Accepted for the long run, it covers its whole week.
-        assertEquals(listOf(11L, 13L), analysis.targets(Rule.R1, accepted(4, 6, Rule.R1)))
+        assertEquals(listOf(11L, 13L, 14L), analysis.weekEditIds(accepted(4, 6, Rule.R1)))
     }
 
     @Test

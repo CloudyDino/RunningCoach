@@ -4,6 +4,9 @@ import com.runningcoach.app.DtoMapping
 import com.runningcoach.domain.rules.CalendarRules
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.weekCards
+import com.runningcoach.testing.weekEditIds
+import com.runningcoach.testing.weekEdits
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -40,19 +43,19 @@ class CalendarWorkoutsTest {
                 listOf(event(20, day(DayOfWeek.MONDAY), "Easy Run", easy(10.0)), event(21, day(DayOfWeek.FRIDAY), "Easy Run", easy(8.0)))
 
         val (schedule, suggestions) = analyse(week)
-        val trims = suggestions.filter { it.ruleId == RuleIds.rule(1) && it.change == ProposedChange.TRIM }
+        val card = suggestions.weekCards().single()
+        val trims = card.weekEdits
 
-        assertEquals(setOf(1L, 3L, 4L, 20L, 21L), trims.mapNotNull { it.targetWorkoutId }.toSet())
-        trims.forEach {
-            assertTrue(it.writable && it.calendarWorkout, "$it")
-            assertEquals(SuggestionAction.CalendarEdit, it.action)
-        }
-        // The week with every trim accepted: the trimmed runs as proposed, the session and long run untouched.
+        assertEquals(setOf(1L, 3L, 4L, 20L, 21L), trims.map { it.workoutId }.toSet())
+        assertTrue(card.writable && card.calendarWorkout, "$card")
+        assertEquals(SuggestionAction.TrimWeek, card.action)
+        assertTrue(trims.all { it.writable && it.kind == WorkoutKind.EASY }, "$trims")
+        // The week with the card accepted: the trimmed runs as proposed, the session and long run untouched.
         val untouched =
             schedule.plan.workouts
                 .filter { it.workout.id in setOf(2L, 5L) }
                 .sumOf { it.volume }
-        val after = trims.sumOf { checkNotNull(it.afterVolume) } + untouched
+        val after = trims.sumOf { it.volumeAfter } + untouched
         // 40 km held, then one rise: a step of one mile per weekly run, 7 runs.
         val limit = HISTORY_KM * 1000 + 7 * METERS_PER_MILE
         assertTrue(after <= limit + ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M), "$after over $limit")
@@ -63,15 +66,18 @@ class CalendarWorkoutsTest {
     fun `T7 a long run past the recent longest run plus one step is shortened to that limit, once`() {
         val week = reasonableWeek().filterNot { it.id == 5L } + event(5, day(DayOfWeek.SUNDAY), "Long Run", easy(20.0, "Long"))
 
-        val onRun = analyse(week).second.filter { it.targetWorkoutId == 5L }
+        val suggestions = analyse(week).second
 
-        assertEquals(setOf(RuleIds.rule(1), RuleIds.rule(2)), onRun.map { it.ruleId }.toSet())
-        val cut = onRun.single { it.ruleId == RuleIds.rule(1) }
-        assertEquals(ProposedChange.SHORTEN, cut.change)
-        assertTrue(cut.writable, cut.reason)
+        // The week is over its limit too: its card cuts the run to the per-run limit first, and no card of its own, or
+        // rule 2's, edits it again.
+        assertEquals(emptyList(), suggestions.filter { it.targetWorkoutId == 5L })
+        val card = suggestions.weekCards().single()
+        val cut = card.weekEdits.single { it.workoutId == 5L }
+        assertTrue(cut.writable && card.writable, card.reason)
+        assertTrue("a run longer than one run may be is cut to that limit" in card.reason, card.reason)
         // The 12 km recent longest run plus one mile, rounded down to a tenth of a kilometre.
         val limit = RECENT_LONGEST_KM * 1000 + METERS_PER_MILE
-        assertTrue(checkNotNull(cut.afterVolume) in (limit - ROUNDING_M)..limit, "${cut.afterVolume}")
+        assertTrue(cut.volumeAfter in (limit - ROUNDING_M)..limit, "${cut.volumeAfter}")
     }
 
     @Test
@@ -99,16 +105,12 @@ class CalendarWorkoutsTest {
                     event(200L + w, monday.plusDays(6), "Long Run", easy(long, "Long"))
             }
 
-        val cuts =
-            analyse(weeks, history = history(longKm = 10)).second.filter {
-                it.ruleId == RuleIds.rule(1) &&
-                    it.change == ProposedChange.SHORTEN
-            }
+        val cuts = longRunCuts(analyse(weeks, history = history(longKm = 10)).second)
 
-        assertEquals(listOf(200L, 201L, 202L), cuts.mapNotNull { it.targetWorkoutId })
-        cuts.forEachIndexed { w, cut ->
+        assertEquals(listOf(200L, 201L, 202L), cuts.keys.toList())
+        cuts.values.forEachIndexed { w, after ->
             val limit = 10_000 + (w + 1) * METERS_PER_MILE
-            assertTrue(checkNotNull(cut.afterVolume) in (limit - ROUNDING_M)..limit, "week $w: ${cut.afterVolume} vs $limit")
+            assertTrue(after in (limit - ROUNDING_M)..limit, "week $w: $after vs $limit")
         }
     }
 
@@ -125,15 +127,11 @@ class CalendarWorkoutsTest {
                     listOfNotNull(long?.let { event(200L + w, monday.plusDays(6), "Long Run", easy(it, "Long")) })
             }
 
-        val cuts =
-            analyse(weeks, history = history(longKm = 10)).second.filter {
-                it.ruleId == RuleIds.rule(1) &&
-                    it.change == ProposedChange.SHORTEN
-            }
+        val cuts = longRunCuts(analyse(weeks, history = history(longKm = 10)).second)
 
-        assertEquals(listOf(200L, 202L), cuts.mapNotNull { it.targetWorkoutId })
+        assertEquals(listOf(200L, 202L), cuts.keys.toList())
         val limit = 10_000 + 2 * METERS_PER_MILE
-        assertTrue(checkNotNull(cuts[1].afterVolume) in (limit - ROUNDING_M)..limit, "${cuts[1].afterVolume} vs $limit")
+        assertTrue(cuts.getValue(202L) in (limit - ROUNDING_M)..limit, "${cuts[202L]} vs $limit")
     }
 
     @Test
@@ -219,8 +217,11 @@ class CalendarWorkoutsTest {
         val suggestions = analyse(plan + loose, withPlan = true, planLimits = mapOf(nextMonday to 52_000.0)).second
 
         val trim = suggestions.single { it.ruleId == RuleIds.rule(1) }
-        assertEquals(40L, trim.targetWorkoutId)
+        // Only the loose run is cut, and only to the 3 km floor: the rest of what it adds is left for the athlete.
+        assertEquals(listOf(40L), trim.weekEdits.map { it.workoutId })
+        assertEquals(3_000.0, trim.weekEdits.single().volumeAfter, 1e-6)
         assertTrue("61.0 km scheduled, 5.0 km over the 56.0 km your plan already holds that week" in trim.reason, trim.reason)
+        assertTrue("That still leaves 3.0 km over" in trim.reason, trim.reason)
         assertTrue(suggestions.all { it.targetWorkoutId == null || it.targetWorkoutId == 40L })
     }
 
@@ -449,12 +450,9 @@ class CalendarWorkoutsTest {
         val perMi = 360 * METERS_PER_MILE / 1000
         assertEquals(perMi * (1 - DtoMapping.SINGLE_PACE_SPREAD), checkNotNull(pace).fastSecPerMi, 1e-9)
         assertEquals(perMi * (1 + DtoMapping.SINGLE_PACE_SPREAD), pace.slowSecPerMi, 1e-9)
-        val trim = suggestions.single { it.targetWorkoutId == 20L && it.change == ProposedChange.TRIM }
-        assertTrue(trim.writable, trim.reason)
-        assertTrue(
-            checkNotNull(trim.after).text.matches(Regex("""- Easy \d+(\.\d+)?km 6:00/km Pace intensity=active""")),
-            trim.after!!.text,
-        )
+        val trim = suggestions.weekEdits().single { it.workoutId == 20L }
+        assertTrue(trim.writable, "$trim")
+        assertTrue(trim.after.text.matches(Regex("""- Easy \d+(\.\d+)?km 6:00/km Pace intensity=active""")), trim.after.text)
     }
 
     @Test
@@ -478,10 +476,12 @@ class CalendarWorkoutsTest {
                     event(31, day(DayOfWeek.FRIDAY).plusWeeks(1), "Easy Run", easy(8.0)),
                 )
 
-        val trims = analyse(reasonableWeek() + jump).second.filter { it.change == ProposedChange.TRIM }
+        val cards = analyse(reasonableWeek() + jump).second.weekCards()
 
+        assertEquals(listOf("${RuleIds.rule(1)}|${nextMonday.plusWeeks(1)}"), cards.map { it.groupId })
+        val trims = cards.single().weekEdits
         assertTrue(trims.isNotEmpty())
-        assertTrue(trims.all { checkNotNull(it.targetDate) >= nextMonday.plusWeeks(1) }, trims.joinToString { "${it.targetDate}" })
+        assertTrue(trims.all { it.date >= nextMonday.plusWeeks(1) }, trims.joinToString { "${it.date}" })
     }
 
     @Test
@@ -512,10 +512,14 @@ class CalendarWorkoutsTest {
             reasonableWeek() +
                 listOf(event(20, day(DayOfWeek.MONDAY), "Easy Run", "- Easy 10km"), event(21, day(DayOfWeek.FRIDAY), "Easy Run", easy(8.0)))
 
-        val trims = analyse(week).second.filter { it.ruleId == RuleIds.rule(1) && it.change == ProposedChange.TRIM }
+        val card = analyse(week).second.weekCards().single()
+        val trims = card.weekEdits
 
-        assertTrue(trims.any { it.targetWorkoutId == 20L && !it.writable }, "$trims")
-        assertTrue(trims.any { it.targetWorkoutId == 21L && it.writable }, "$trims")
+        assertTrue(trims.any { it.workoutId == 20L && !it.writable }, "$trims")
+        assertTrue(trims.any { it.workoutId == 21L && it.writable }, "$trims")
+        // The card still writes the runs it can, and lists the other for the athlete to make.
+        assertTrue(card.writable, "$card")
+        assertTrue(card.planDiff.any { it.proposed?.endsWith(", yourself)") == true }, "${card.planDiff}")
     }
 
     @Test
@@ -564,7 +568,8 @@ class CalendarWorkoutsTest {
             )
         }
         assertEquals(41L, suggestions.single { it.ruleId == RuleIds.HARD_DAYS }.targetWorkoutId)
-        assertEquals(setOf(40L), suggestions.filter { it.ruleId == RuleIds.rule(1) }.mapNotNull { it.targetWorkoutId }.toSet())
+        val edited = suggestions.weekEditIds()
+        assertTrue(40L in edited && schedule.loose.containsAll(edited), "$edited")
     }
 
     @Test
@@ -590,6 +595,18 @@ class CalendarWorkoutsTest {
         )
         assertNotNull(CalendarWorkouts.schedule(listOf(moved), today, today.plusDays(366), emptySet(), method, bands, DistanceUnit.KM))
     }
+
+    /**
+     * Each long run rule 1 shortens, by its own per-run card or by its week's card, by id, with its volume after: a week
+     * over its limit cuts its runs past the per-run limit to it on its card.
+     */
+    private fun longRunCuts(suggestions: List<Suggestion>): Map<Long, Double> =
+        (
+            suggestions
+                .filter { it.ruleId == RuleIds.rule(1) && it.change == ProposedChange.SHORTEN }
+                .associate { checkNotNull(it.targetWorkoutId) to checkNotNull(it.afterVolume) } +
+                suggestions.weekEdits().filter { it.kind == WorkoutKind.LONG }.associate { it.workoutId to it.volumeAfter }
+        ).toSortedMap()
 
     /** An AI tool's week: easy runs, a tempo session on Wednesday and a 13 km long run on Sunday, 44 km in all. */
     private fun reasonableWeek(): List<CalendarEvent> =

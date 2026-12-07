@@ -11,6 +11,7 @@ import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.Rule
@@ -23,6 +24,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.hasLabel
+import com.runningcoach.domain.volume
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Test
@@ -176,7 +178,7 @@ class PlanIntentRulesTest {
         val after = { intent: PlanIntent ->
             PlanFixtures
                 .analyse(raised, intent)
-                .filter { it.ruleId == R1 && it.targetDate?.let(::weekOf) == plain.spec.weekIndex(1) }
+                .filter { it.ruleId == R1 && it.groupId?.substringAfter("|") == monday(plain.spec.weekIndex(1)).toString() }
                 .map { it.reason }
                 .toSet()
         }
@@ -302,13 +304,23 @@ class PlanIntentRulesTest {
         return PlanFixtures.withRun(plan, free, amount)
     }
 
-    /** [plan] with week [week]'s long run at half the week's volume. */
+    /**
+     * [plan] with week [week]'s long run at half the week's volume, its easy runs' first steps shortened in proportion
+     * to make up for it, so the week's volume is unchanged and rule 1, which would cut the long run itself, has no card
+     * on it.
+     */
     private fun longRun(
         plan: GeneratedPlan,
         week: Int,
     ): GeneratedPlan {
+        val unit = plan.spec.method.volumeUnit
+        val first = { w: PlannedWorkout -> (w.steps.first() as LeafStep).volume(unit) }
         val long = plan.workouts.single { it.weekIndex == week && it.kind == WorkoutKind.LONG }
-        return PlanFixtures.withRun(plan, long.date, plan.weekVolume(week) - long.volume)
+        val easy = plan.workouts.filter { it.weekIndex == week && it.kind == WorkoutKind.EASY }
+        val added = plan.weekVolume(week) / 2 - long.volume
+        val easyFirst = easy.sumOf(first)
+        val longer = PlanFixtures.withRun(plan, long.date, first(long) + added)
+        return easy.fold(longer) { p, run -> PlanFixtures.withRun(p, run.date, first(run) * (1 - added / easyFirst)) }
     }
 
     /** The week start of each week rule 1 cuts on [plan] judged with [intent]. */

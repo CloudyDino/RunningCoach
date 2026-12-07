@@ -702,7 +702,10 @@ class RevisionServiceTest {
             storePrefs(replacedRecord.copy(levels = null, basis = null))
             val (before, _, result) = accepted(revisions())
             assertIs<CreateResult.Success>(result)
-            val leadIn = { s: Suggestion -> s.targetDate?.let { mondayOnOrBefore(it) == revisedStart } == true }
+            // A rule 1 card's week: its target's, or a week card's own, which its group id names by its Monday.
+            val leadIn = { s: Suggestion ->
+                (s.targetDate?.let(::mondayOnOrBefore) ?: s.groupId?.substringAfter('|')?.let(LocalDate::parse)) == revisedStart
+            }
             val rule1 = { c: AnalysisContext -> c.suggestions.filter { it.ruleId == RuleIds.rule(1) } }
             assertTrue(rule1(before).any(leadIn), "the replaced plan, walked from today's basis, cuts this week")
 
@@ -924,13 +927,14 @@ class RevisionServiceTest {
 
             val after = analyse()
 
-            // Each cut by its date and the volume it leaves, and each leftover advisory by its week, in the weeks the card
-            // left as they were and from tomorrow, which is all the revised plan holds.
+            // Each run a week card cuts by its date and the volume it leaves, and each week card with nothing to cut by its
+            // week, in the weeks the Away card left as they were and from tomorrow, which is all the revised plan holds.
             fun cuts(context: AnalysisContext): Set<Pair<LocalDate?, Any?>> =
                 context.suggestions
                     .filter { it.ruleId == RuleIds.rule(1) }
-                    .filter { s -> s.targetDate.let { it == null || (it > today && mondayOnOrBefore(it) !in changedWeeks) } }
-                    .map { if (it.targetWorkoutId == null) null to it.groupId else it.targetDate to it.afterVolume }
+                    .flatMap { s ->
+                        if (s.weekEdits.isEmpty()) listOf(null to s.groupId) else s.weekEdits.map { it.date to it.volumeAfter }
+                    }.filter { (date, _) -> date == null || (date > today && mondayOnOrBefore(date) !in changedWeeks) }
                     .filterNot { (_, key) -> key is String && LocalDate.parse(key.substringAfter('|')) in changedWeeks }
                     .toSet()
             assertTrue(cuts(before).any { it.first != null }, "the ceiling cuts some week of the replaced plan")
