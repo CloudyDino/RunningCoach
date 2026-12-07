@@ -11,11 +11,10 @@ import com.runningcoach.domain.VerificationInput
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.toKotlinLocalDate
 
 /** Reads a just-written folder back from intervals.icu with GET requests only and verifies it. */
 class VerificationRunner(
-    private val session: AthleteSession,
+    private val session: VerificationSession,
 ) {
     /**
      * Verifies the owner's folder [folderId] against what was written; [athleteId]'s calendar is read only when the folder is the applied plan. A folder no longer listed fails `workout-count` and
@@ -33,12 +32,12 @@ class VerificationRunner(
     ): VerificationReport {
         val folder = session.ownerFolders().firstOrNull { it.id == folderId } ?: return folderNotFound(folderId)
         val workouts = session.folderWorkouts(folderId)
-        val planDto = session.trainingPlan(athleteId)
-        val today = session.today(planDto)
+        val planDto = session.verificationTrainingPlan(athleteId)
+        val today = session.verificationToday(planDto)
         val applied = AppliedPlanRef(planDto.trainingPlanId, planDto.trainingPlanStartDate?.let(kotlinx.datetime.LocalDate::parse))
         val futureEvents =
-            if (applied.trainingPlanId == folderId) session.futureEvents(today, athleteId) else null
-        val prefs = session.services.preferencesIo("read") { it.load() }
+            if (applied.trainingPlanId == folderId) session.verificationFutureEvents(today, athleteId) else null
+        val prefs = session.verificationPreferences.preferencesIo("read") { it.load() }
         val record = prefs.plans[folderId.toString()]
         return PlanVerifier.verify(
             VerificationInput(
@@ -50,7 +49,7 @@ class VerificationRunner(
                 requestedStartDate = record?.requestedStartDate?.let(kotlinx.datetime.LocalDate::parse),
                 raceDate = raceDate,
                 futureEvents = futureEvents,
-                today = today.toKotlinLocalDate(),
+                today = today,
                 scope = scope,
                 external = record?.external ?: true,
                 intent = record?.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,

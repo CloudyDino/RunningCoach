@@ -51,7 +51,8 @@ class AthleteSession(
     override val writes: WriteAccess = WriteCoordinator(),
 ) : Closeable,
     SelectedAthleteSession,
-    ThresholdSession {
+    ThresholdSession,
+    VerificationSession {
     private val selection = AthleteSelection(ownerId, athleteIds)
 
     /** The owner then the coached athletes, as they change. */
@@ -61,6 +62,7 @@ class AthleteSession(
     val athleteIds: List<String> get() = selection.athleteIds
 
     override val selectedAthleteId: StateFlow<String> = selection.selectedAthleteId
+    override val verificationPreferences: PreferencesServices get() = services
 
     /**
      * Counts the changes of the selected athlete, so a write that captured it sees a switch away and back (A→B→A) that
@@ -80,11 +82,15 @@ class AthleteSession(
     /** The plan applied to [athleteId], by default the selected athlete. */
     suspend fun trainingPlan(athleteId: String = selectedAthleteId.value): TrainingPlanDto = client.getTrainingPlan(athleteId)
 
+    override suspend fun verificationTrainingPlan(athleteId: String): TrainingPlanDto = trainingPlan(athleteId)
+
     /** Today in the selected athlete's `/training-plan` timezone (AC 79). */
     suspend fun today(): LocalDate = today(trainingPlan())
 
     /** Today in [plan]'s timezone, for a caller that already holds the selected athlete's plan (AC 79). */
     fun today(plan: TrainingPlanDto): LocalDate = todayFor(plan.timezone, services.clock)
+
+    override fun verificationToday(plan: TrainingPlanDto): kotlinx.datetime.LocalDate = today(plan).toKotlinLocalDate()
 
     /**
      * Today in [plan]'s timezone, null when it is absent or invalid, never the computer's: what a delete is judged by, so
@@ -193,11 +199,16 @@ class AthleteSession(
         athleteId: String,
     ): List<CalendarEvent> = events(today, today.plusYears(FUTURE_EVENT_YEARS), athleteId)
 
+    override suspend fun verificationFutureEvents(
+        today: kotlinx.datetime.LocalDate,
+        athleteId: String,
+    ): List<CalendarEvent> = futureEvents(today.toJavaLocalDate(), athleteId)
+
     /** The owner's workout library folders and plans; coached athletes' plans are written there too. */
-    suspend fun ownerFolders(): List<FolderSnapshot> = client.getFolders(ownerId).map(DtoMapping::folder)
+    override suspend fun ownerFolders(): List<FolderSnapshot> = client.getFolders(ownerId).map(DtoMapping::folder)
 
     /** The workouts of the owner's folder [folderId], in creation order. */
-    suspend fun folderWorkouts(folderId: Long): List<PlanWorkout> = client.getWorkouts(ownerId, folderId).map(DtoMapping::workout)
+    override suspend fun folderWorkouts(folderId: Long): List<PlanWorkout> = client.getWorkouts(ownerId, folderId).map(DtoMapping::workout)
 
     override fun close() = client.close()
 
