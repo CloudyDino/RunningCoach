@@ -23,7 +23,6 @@ import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.ActivityInterval
 import com.runningcoach.domain.Availability
-import com.runningcoach.domain.AvailabilityRules
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DateStretch
@@ -34,7 +33,6 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.InjuryReport
-import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.ManualRaceResult
 import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.PlanIntent
@@ -51,20 +49,8 @@ import java.time.LocalDate
 
 /** Maps intervals.icu DTOs and stored preference records to the plain domain types the rules, classifier and verifier read. */
 object DtoMapping {
-    /** The sport-settings type whose threshold pace is the athlete's running threshold. */
-    private const val RUN_SPORT_TYPE = "Run"
-
-    /** The word in a heart-rate zone's name that marks it as the threshold zone. */
-    private const val THRESHOLD_ZONE_WORD = "threshold"
-
     /** `YYYY-MM-DD` prefix of a `start_date_local` timestamp. */
     private const val DATE_LENGTH = 10
-
-    /** `day_of_week` values, ISO Monday through Sunday. */
-    private val ISO_DAYS_OF_WEEK = DayOfWeek.MONDAY.value..DayOfWeek.SUNDAY.value
-
-    /** The one `day_of_week` outside ISO that a 0 = Sunday numbering would send. */
-    private const val SUNDAY_FROM_ZERO = 0
 
     /** [dto] with the recorded intervals of [detail]; an interval without `elapsed_time` is dropped. */
     fun activity(
@@ -89,35 +75,7 @@ object DtoMapping {
     fun weekdayAvailability(
         athlete: AthleteDto,
         log: (String) -> Unit,
-    ): Map<DayOfWeek, DayAvailability> {
-        val entries = athlete.trainingAvailability.orEmpty()
-        val listed =
-            entries
-                .mapNotNull { entry ->
-                    weekday(entry.dayOfWeek)?.let { day ->
-                        val availability =
-                            AvailabilityRules.effective(
-                                AvailabilityRules.parse(entry.trainingAvailability),
-                                entry.canTrainSports,
-                            )
-                        day to AvailabilityRules.day(availability, entry.maxTrainingTime)
-                    }
-                }.toMap()
-        val ignored = entries.filter { weekday(it.dayOfWeek) == null }.map { it.dayOfWeek }
-        if (ignored.isNotEmpty()) log("training_availability: ignored day_of_week $ignored, not 0 to 7")
-        return DayOfWeek.entries.associateWith { listed[it] ?: DayAvailability.NORMAL }
-    }
-
-    /**
-     * `day_of_week` as a weekday: ISO 1 = Monday … 7 = Sunday, and 0 = Sunday too, as the numbering is unverified
-     * (docs/DOMAIN.md, "Trap: `day_of_week`'s numbering is unstated"); null for any other value.
-     */
-    private fun weekday(dayOfWeek: Int?): DayOfWeek? =
-        when {
-            dayOfWeek == SUNDAY_FROM_ZERO -> DayOfWeek.SUNDAY
-            dayOfWeek != null && dayOfWeek in ISO_DAYS_OF_WEEK -> DayOfWeek.of(dayOfWeek)
-            else -> null
-        }
+    ): Map<DayOfWeek, DayAvailability> = AthleteMapping.weekdayAvailability(athlete, log).mapKeys { DayOfWeek.valueOf(it.key.name) }
 
     /** A plan folder; its start date is null when intervals.icu stores none. */
     fun folder(dto: FolderDto): FolderSnapshot = CalendarMapping.folder(dto)
@@ -132,23 +90,19 @@ object DtoMapping {
     fun runSportSettings(athlete: AthleteDto): SportSettingsDto? = runSportSettings(athlete.sportSettings)
 
     /** The first of [records] that covers `Run`, as `GET /sport-settings` or the athlete's profile lists them. */
-    fun runSportSettings(records: List<SportSettingsDto>): SportSettingsDto? = records.firstOrNull { RUN_SPORT_TYPE in it.types }
+    fun runSportSettings(records: List<SportSettingsDto>): SportSettingsDto? = AthleteMapping.runSportSettings(records)
 
     /** The athlete's running threshold pace in sec/mi, from [runSportSettings]. */
     fun thresholdPaceSecPerMi(athlete: AthleteDto): Double? = runSportSettings(athlete)?.let(::thresholdPaceSecPerMi)
 
     /** [record]'s threshold pace in sec/mi; null when it has none. */
-    fun thresholdPaceSecPerMi(record: SportSettingsDto): Double? = record.thresholdPace?.takeIf { it > 0 }?.let { METERS_PER_MILE / it }
+    fun thresholdPaceSecPerMi(record: SportSettingsDto): Double? = AthleteMapping.thresholdPaceSecPerMi(record)
 
     /**
      * The floor in bpm of the first of [record]'s heart-rate zones named for threshold (intervals.icu's `SubThreshold` by
      * default): one above the top of the zone below it. Null without zones, names or such a zone above the lowest.
      */
-    fun thresholdHrFloor(record: SportSettingsDto): Double? {
-        val tops = record.hrZones ?: return null
-        val zone = record.hrZoneNames?.indexOfFirst { it.contains(THRESHOLD_ZONE_WORD, ignoreCase = true) } ?: return null
-        return tops.getOrNull(zone - 1)?.let { it + 1.0 }
-    }
+    fun thresholdHrFloor(record: SportSettingsDto): Double? = AthleteMapping.thresholdHrFloor(record)
 
     /** A race result the user entered, as stored in the preferences. */
     fun manualRace(r: ManualRaceRecord): ManualRaceResult =
