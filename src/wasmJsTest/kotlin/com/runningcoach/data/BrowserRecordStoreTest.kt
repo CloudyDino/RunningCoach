@@ -11,6 +11,7 @@ import kotlin.js.Promise
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -52,6 +53,36 @@ class BrowserRecordStoreTest {
                 val updated = access.update { it.copy(display = DisplayPrefs(theme = "DARK")) }
                 assertEquals(preferences.plans, updated.plans)
                 assertEquals(updated, access.load())
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun preferencesAccessReportsInvalidHistoryAndUncertainStorageFailures() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val access = BrowserPreferencesAccess(store, "i1")
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                val originalPut = injectQuotaFailure()
+                try {
+                    val failure =
+                        assertFailsWith<PreferencesAccessException> {
+                            access.update { it.copy(display = DisplayPrefs(theme = "DARK")) }
+                        }
+                    assertTrue("check the result before retrying" in failure.message.orEmpty())
+                } finally {
+                    restorePut(originalPut)
+                }
+                assertEquals(preferences, access.load())
+                val records = BrowserRecordStore(name)
+                val revision = requireNotNull(records.load()).revision
+                assertTrue(records.replace(revision, """{"unknown":true}"""))
+                val invalid = assertFailsWith<PreferencesAccessException> { access.load() }
+                assertTrue("invalid" in invalid.message.orEmpty())
             } finally {
                 deleteDatabase(name).await()
             }

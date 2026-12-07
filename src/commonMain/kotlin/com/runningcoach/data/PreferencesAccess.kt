@@ -10,4 +10,5 @@ interface PreferencesAccess {
 /** Safety history is unavailable or changed concurrently; the operation must be reviewed again. */
 class PreferencesAccessException(
     message: String,
-) : Exception(message)
+    cause: Throwable? = null,
+) : Exception(message, cause)

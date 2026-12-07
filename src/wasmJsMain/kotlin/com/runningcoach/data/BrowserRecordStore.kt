@@ -19,20 +19,41 @@ internal class BrowserRecordStore(
         val payload: String,
     )
 
-    suspend fun load(): Snapshot? = Json.decodeFromString<Snapshot?>(stringValue(transact(databaseName, "read", "", "", "").await()))
+    suspend fun load(): Snapshot? = Json.decodeFromString<Snapshot?>(execute("read", "", "", ""))
 
     /** Creates the record only if it is still absent. */
-    suspend fun create(payload: String): Boolean =
-        stringValue(transact(databaseName, "create", "", Uuid.random().toString(), payload).await()) == "true"
+    suspend fun create(payload: String): Boolean = execute("create", "", Uuid.random().toString(), payload) == "true"
 
     /** Replaces exactly the revision that was read; returns false if another writer changed or removed it. */
     suspend fun replace(
         revision: String,
         payload: String,
-    ): Boolean = stringValue(transact(databaseName, "replace", revision, Uuid.random().toString(), payload).await()) == "true"
+    ): Boolean = execute("replace", revision, Uuid.random().toString(), payload) == "true"
+
+    private suspend fun execute(
+        operation: String,
+        expected: String,
+        revision: String,
+        payload: String,
+    ): String {
+        val result = stringValue(storageOutcome(transact(databaseName, operation, expected, revision, payload), STORAGE_FAILURE).await())
+        if (result == STORAGE_FAILURE) throw BrowserStorageException()
+        return result
+    }
+
+    private companion object {
+        const val STORAGE_FAILURE = "__runningcoach_storage_failure__"
+    }
 }
 
+internal class BrowserStorageException : Exception("Browser storage transaction failed")
+
 private fun stringValue(value: JsString): String = js("value")
+
+private fun storageOutcome(
+    request: Promise<JsString>,
+    failure: String,
+): Promise<JsString> = js("request.catch(() => failure)")
 
 private fun transact(
     name: String,

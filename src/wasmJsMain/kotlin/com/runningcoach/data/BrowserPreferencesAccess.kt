@@ -17,12 +17,29 @@ internal class BrowserPreferencesAccess(
     override suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences {
         val previous = snapshot()
         val next = transform(previous.preferences)
-        if (!store.replace(previous, next)) {
+        val replaced =
+            try {
+                store.replace(previous, next)
+            } catch (e: IllegalArgumentException) {
+                throw PreferencesAccessException("Browser safety history cannot be saved; review the operation again", e)
+            } catch (e: BrowserStorageException) {
+                throw PreferencesAccessException("Browser storage could not save safety history; check the result before retrying", e)
+            }
+        if (!replaced) {
             throw PreferencesAccessException("Browser preferences changed since they were read; review the operation again")
         }
         return next.withAwayPeriodIds()
     }
 
-    private suspend fun snapshot(): BrowserPreferencesStore.Snapshot =
-        store.load(ownerId) ?: throw PreferencesAccessException("Browser safety history is missing; writes cannot continue")
+    private suspend fun snapshot(): BrowserPreferencesStore.Snapshot {
+        val snapshot =
+            try {
+                store.load(ownerId)
+            } catch (e: IllegalArgumentException) {
+                throw PreferencesAccessException("Browser safety history is invalid; writes cannot continue", e)
+            } catch (e: BrowserStorageException) {
+                throw PreferencesAccessException("Browser storage is unavailable or invalid; safety history cannot be read", e)
+            }
+        return snapshot ?: throw PreferencesAccessException("Browser safety history is missing; writes cannot continue")
+    }
 }
