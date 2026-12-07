@@ -117,10 +117,10 @@ import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.detailTitle
 import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.weekFigure
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.format.TextStyle
-import java.util.Locale
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
+import kotlinx.datetime.format.DayOfWeekNames
 import kotlin.math.roundToLong
 
 private val DrawerWidth = 300.dp
@@ -453,7 +453,7 @@ private fun MonthGridView(
             Row(Modifier.fillMaxWidth().background(ext.sidebar)) {
                 DayOfWeek.entries.forEach { day ->
                     Cap(
-                        day.getDisplayName(TextStyle.SHORT, Locale.UK),
+                        DayOfWeekNames.ENGLISH_ABBREVIATED.names[day.ordinal],
                         Modifier.weight(1f).padding(horizontal = Spacing.ml, vertical = Spacing.m),
                     )
                 }
@@ -671,7 +671,7 @@ private fun DayCell(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                "${day.date.dayOfMonth}",
+                "${day.date.day}",
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (day.isToday) FontWeight.Medium else FontWeight.Normal),
                 color =
                     when {

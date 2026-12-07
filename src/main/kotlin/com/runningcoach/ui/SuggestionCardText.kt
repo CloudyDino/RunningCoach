@@ -3,8 +3,6 @@ package com.runningcoach.ui
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.RevisionService
 import com.runningcoach.app.shortReason
-import com.runningcoach.domain.DATE_LOCALE
-import com.runningcoach.domain.DAY_MONTH
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.RealignOption
 import com.runningcoach.domain.RealignProposal
@@ -18,8 +16,8 @@ import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.formatShortDate
-import kotlinx.datetime.toJavaLocalDate
-import java.time.format.TextStyle
+import kotlinx.datetime.format
+import kotlinx.datetime.format.DayOfWeekNames
 
 /** What the threshold confirmation must say about what changes and what does not (SPEC AC 88). */
 internal const val THRESHOLD_CONFIRM_TEXT =
@@ -71,7 +69,7 @@ internal fun cardTitle(
 ): String {
     s.threshold?.let { return "Run threshold pace ${pace(it.settingSecPerMi, units)} → ${units.pace(it.tPaceSecPerMi)}" }
     (s.action as? SuggestionAction.ReviseForAway)?.stretch?.let { (first, last) ->
-        return "Away ${first.toJavaLocalDate().format(DAY_MONTH)} – ${last.toJavaLocalDate().format(DAY_MONTH)}"
+        return "Away ${first.format(Dates.dayMonth)} – ${last.format(Dates.dayMonth)}"
     }
     val after = s.after
     if (s.before == null || after == null) {
@@ -79,7 +77,7 @@ internal fun cardTitle(
     }
     val kind = kindName(s.targetKind)
     val workout =
-        s.targetDate?.let { "${it.toJavaLocalDate().dayOfWeek.getDisplayName(TextStyle.FULL, DATE_LOCALE)}'s $kind" } ?: "the $kind"
+        s.targetDate?.let { "${DayOfWeekNames.ENGLISH_FULL.names[it.dayOfWeek.ordinal]}'s $kind" } ?: "the $kind"
     val volume = s.afterVolume?.let { v -> s.volumeUnit?.let { units.volume(it, v) } } ?: after.name
     val title =
         when (s.change) {
@@ -124,7 +122,7 @@ internal fun suggestionMeta(
     return if (onCard) {
         listOfNotNull(
             ruleLabel(s),
-            s.targetDate?.toJavaLocalDate()?.format(Dates.weekdayDayMonth),
+            s.targetDate?.format(Dates.weekdayDayMonth),
             acceptance.takeUnless { s.writable },
         ).joinToString(" · ")
     } else {
@@ -151,7 +149,7 @@ internal fun thresholdBasisLines(
     units: Units,
 ): List<String> =
     listOfNotNull(
-        "Anchor: ${basis.anchorName}, ${basis.anchorDate.toJavaLocalDate().format(
+        "Anchor: ${basis.anchorName}, ${basis.anchorDate.format(
             Dates.dayMonthYear,
         )}, ${distanceLabel(basis.distanceM, units)} in " +
             "${formatDuration(basis.timeSec.toLong())} (VDOT ${formatOneDecimal(basis.vdot)})",

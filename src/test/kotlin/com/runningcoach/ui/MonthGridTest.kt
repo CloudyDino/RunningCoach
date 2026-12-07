@@ -26,14 +26,13 @@ import com.runningcoach.testing.RepoFiles
 import com.runningcoach.ui.components.ChipLook
 import com.runningcoach.ui.theme.DarkExtended
 import com.runningcoach.ui.theme.LightExtended
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import kotlinx.datetime.toKotlinLocalDateTime
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.atTime
+import kotlinx.datetime.isoDayNumber
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import java.time.LocalDate
-import java.time.YearMonth
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -41,7 +40,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MonthGridTest {
-    private val today = LocalDate.of(2026, 12, 9)
+    private val today = LocalDate(2026, 12, 9)
 
     private fun leaf(
         label: String,
@@ -64,14 +63,14 @@ class MonthGridTest {
         id: Long,
         date: LocalDate,
         workoutId: Long?,
-    ) = CalendarEvent(id, CalendarEvent.WORKOUT, date.toKotlinLocalDate(), "Event $id", 7, workoutId)
+    ) = CalendarEvent(id, CalendarEvent.WORKOUT, date, "Event $id", 7, workoutId)
 
     private fun run(
         id: String,
         date: LocalDate,
         paired: Long?,
         distanceM: Double = 8100.0,
-    ) = RunActivity(id, date.atTime(7, 0).toKotlinLocalDateTime(), "Run", distanceM, 2400, 2460, false, paired)
+    ) = RunActivity(id, date.atTime(7, 0), "Run", distanceM, 2400, 2460, false, paired)
 
     @ParameterizedTest
     @CsvSource(
@@ -93,12 +92,12 @@ class MonthGridTest {
         assertEquals(LocalDate.parse(first) to LocalDate.parse(last), MonthGrid.span(ym))
         val weeks = MonthGrid.build(ym, emptyList(), emptyList(), emptyMap(), today)
         assertEquals(rows, weeks.size)
-        assertEquals((1..ym.lengthOfMonth()).map(ym::atDay), weeks.flatMap { it.days }.filter { it.inMonth }.map { it.date })
+        assertEquals(ym.days.toList(), weeks.flatMap { it.days }.filter { it.inMonth }.map { it.date })
     }
 
     @Test
     fun `weeks are Monday-first rows flagged for the month and today`() {
-        val weeks = MonthGrid.build(YearMonth.of(2026, 12), emptyList(), emptyList(), emptyMap(), today)
+        val weeks = MonthGrid.build(YearMonth(2026, 12), emptyList(), emptyList(), emptyMap(), today)
 
         assertEquals(5, weeks.size)
         assertTrue(
@@ -106,13 +105,13 @@ class MonthGridTest {
                 w.days.size == 7 &&
                     w.days
                         .first()
-                        .date.dayOfWeek.value == 1
+                        .date.dayOfWeek.isoDayNumber == 1
             },
         )
         val days = weeks.flatMap { it.days }
-        assertEquals((1..31).map { LocalDate.of(2026, 12, it) }, days.filter { it.inMonth }.map { it.date })
+        assertEquals((1..31).map { LocalDate(2026, 12, it) }, days.filter { it.inMonth }.map { it.date })
         assertEquals(
-            listOf(LocalDate.of(2026, 11, 30)) + (1..3).map { LocalDate.of(2027, 1, it) },
+            listOf(LocalDate(2026, 11, 30)) + (1..3).map { LocalDate(2027, 1, it) },
             days.filterNot { it.inMonth }.map { it.date },
         )
         assertEquals(listOf(today), days.filter { it.isToday }.map { it.date })
@@ -121,12 +120,12 @@ class MonthGridTest {
     @Test
     fun `QA-19 a replaced plan's workouts not run while sick are excused, and the week counts what it shows`() {
         // A realign on Mon 7 Dec replaced plan 99: its Thu 3 Dec workout fell on a sick day; Fri 4 Dec's was missed.
-        val sick = CalendarEvent(30, "SICK", LocalDate.of(2026, 12, 3).toKotlinLocalDate(), "Flu", null, null)
+        val sick = CalendarEvent(30, "SICK", LocalDate(2026, 12, 3), "Flu", null, null)
         val oldSick =
             CalendarEvent(
                 31,
                 CalendarEvent.WORKOUT,
-                LocalDate.of(2026, 12, 3).toKotlinLocalDate(),
+                LocalDate(2026, 12, 3),
                 "Easy 3.8 mi",
                 99,
                 555,
@@ -136,21 +135,21 @@ class MonthGridTest {
             CalendarEvent(
                 32,
                 CalendarEvent.WORKOUT,
-                LocalDate.of(2026, 12, 4).toKotlinLocalDate(),
+                LocalDate(2026, 12, 4),
                 "Easy 3.7 mi",
                 99,
                 556,
                 distanceM = 6000.0,
             )
-        val current = event(33, LocalDate.of(2026, 12, 8), easy.id)
+        val current = event(33, LocalDate(2026, 12, 8), easy.id)
         val weeks =
-            MonthGrid.build(YearMonth.of(2026, 12), listOf(sick, oldSick, oldMissed, current), emptyList(), mapOf(easy.id to easy), today)
+            MonthGrid.build(YearMonth(2026, 12), listOf(sick, oldSick, oldMissed, current), emptyList(), mapOf(easy.id to easy), today)
 
         val entries = weeks.flatMap { w -> w.days.flatMap { it.entries } }.associateBy { it.event?.id }
         assertEquals(EntryState.EXCUSED, entries.getValue(31).state)
         assertEquals("excused", entries.getValue(31).chipMeta(Units.MILES))
         assertEquals(EntryState.MISSED, entries.getValue(32).state, "a replaced plan's workout missed while well stays missed")
-        val week = weeks.single { it.monday == LocalDate.of(2026, 11, 30) }
+        val week = weeks.single { it.monday == LocalDate(2026, 11, 30) }
         // Counted: Fri 4 Dec's missed workout only, its distance read from its event.
         assertEquals(1, week.planned)
         assertEquals(1, week.missed)
@@ -161,35 +160,35 @@ class MonthGridTest {
     @Test
     fun `QA-20 while a move is shown, the week column's planned distance follows the moved session`() {
         // An 8 km easy run on Thu 10 Dec moves to Mon 14 Dec, the next week.
-        val easyEvent = event(12, LocalDate.of(2026, 12, 10), easy.id)
-        val weeks = MonthGrid.build(YearMonth.of(2026, 12), listOf(easyEvent), emptyList(), mapOf(easy.id to easy), today)
+        val easyEvent = event(12, LocalDate(2026, 12, 10), easy.id)
+        val weeks = MonthGrid.build(YearMonth(2026, 12), listOf(easyEvent), emptyList(), mapOf(easy.id to easy), today)
         val before = weeks.associate { it.monday to it.plannedDistanceM }
         val move =
             MoveChange(
                 easy.id,
                 easy.id,
                 "Easy",
-                LocalDate.of(2026, 12, 10).toKotlinLocalDate(),
-                LocalDate.of(2026, 12, 14).toKotlinLocalDate(),
+                LocalDate(2026, 12, 10),
+                LocalDate(2026, 12, 14),
             )
 
         val shown = previewWeeks(weeks, listOf(move)).associate { it.monday to it.plannedDistanceM }
 
-        assertEquals(before.getValue(LocalDate.of(2026, 12, 7)) - 8000.0, shown.getValue(LocalDate.of(2026, 12, 7)), 1e-6)
-        assertEquals(before.getValue(LocalDate.of(2026, 12, 14)) + 8000.0, shown.getValue(LocalDate.of(2026, 12, 14)), 1e-6)
+        assertEquals(before.getValue(LocalDate(2026, 12, 7)) - 8000.0, shown.getValue(LocalDate(2026, 12, 7)), 1e-6)
+        assertEquals(before.getValue(LocalDate(2026, 12, 14)) + 8000.0, shown.getValue(LocalDate(2026, 12, 14)), 1e-6)
         assertEquals(weeks, previewWeeks(weeks, emptyList()))
     }
 
     @Test
     fun `events become completed, missed and planned chips with the workout's zone and planned volume`() {
-        val done = event(10, LocalDate.of(2026, 12, 1), easy.id)
-        val missed = event(11, LocalDate.of(2026, 12, 2), tempo.id)
-        val planned = event(12, LocalDate.of(2026, 12, 10), tempo.id)
+        val done = event(10, LocalDate(2026, 12, 1), easy.id)
+        val missed = event(11, LocalDate(2026, 12, 2), tempo.id)
+        val planned = event(12, LocalDate(2026, 12, 10), tempo.id)
         val weeks =
             MonthGrid.build(
-                YearMonth.of(2026, 12),
+                YearMonth(2026, 12),
                 listOf(done, missed, planned),
-                listOf(run("a1", done.date.toJavaLocalDate(), done.id)),
+                listOf(run("a1", done.date, done.id)),
                 listOf(easy, tempo).associateBy { it.id },
                 today,
             )
@@ -217,14 +216,14 @@ class MonthGridTest {
 
     @Test
     fun `a run with no planned workout counts in the week's distance but not in its planned or done counts`() {
-        val done = event(10, LocalDate.of(2026, 12, 1), easy.id)
+        val done = event(10, LocalDate(2026, 12, 1), easy.id)
         val weeks =
             MonthGrid.build(
-                YearMonth.of(2026, 12),
+                YearMonth(2026, 12),
                 listOf(done),
                 listOf(
-                    run("a1", done.date.toJavaLocalDate(), done.id),
-                    run("a2", LocalDate.of(2026, 12, 3), paired = null, distanceM = 5000.0),
+                    run("a1", done.date, done.id),
+                    run("a2", LocalDate(2026, 12, 3), paired = null, distanceM = 5000.0),
                 ),
                 listOf(easy).associateBy { it.id },
                 today,
@@ -237,7 +236,7 @@ class MonthGridTest {
         assertEquals(
             EntryState.UNPLANNED,
             first.days
-                .single { it.date == LocalDate.of(2026, 12, 3) }
+                .single { it.date == LocalDate(2026, 12, 3) }
                 .entries
                 .single()
                 .state,
@@ -246,10 +245,10 @@ class MonthGridTest {
 
     @Test
     fun `calendar events that are not workouts are notes and never count as planned`() {
-        val workout = event(10, LocalDate.of(2026, 12, 2), easy.id)
-        val note = CalendarEvent(11, "NOTE", LocalDate.of(2026, 12, 2).toKotlinLocalDate(), "Physio", null, null)
-        val race = CalendarEvent(12, "RACE_A", LocalDate.of(2026, 12, 6).toKotlinLocalDate(), "Parkrun", null, null)
-        val weeks = MonthGrid.build(YearMonth.of(2026, 12), listOf(workout, note, race), emptyList(), mapOf(easy.id to easy), today)
+        val workout = event(10, LocalDate(2026, 12, 2), easy.id)
+        val note = CalendarEvent(11, "NOTE", LocalDate(2026, 12, 2), "Physio", null, null)
+        val race = CalendarEvent(12, "RACE_A", LocalDate(2026, 12, 6), "Parkrun", null, null)
+        val weeks = MonthGrid.build(YearMonth(2026, 12), listOf(workout, note, race), emptyList(), mapOf(easy.id to easy), today)
 
         val entries = weeks.flatMap { w -> w.days.flatMap { it.entries } }.associateBy { it.event?.id }
         assertEquals(EntryState.NOTE, entries.getValue(11).state)
@@ -264,12 +263,12 @@ class MonthGridTest {
     @Test
     fun `a workout run the day after the grid ends is completed, and its run is not an unplanned chip in the next grid`() {
         // February 2027's grid ends on Sunday the 28th; the workout on that day is run and paired on Monday March 1.
-        val sunday = event(30, LocalDate.of(2027, 2, 28), easy.id)
-        val monday = run("a30", LocalDate.of(2027, 3, 1), sunday.id)
-        val later = LocalDate.of(2027, 3, 3)
+        val sunday = event(30, LocalDate(2027, 2, 28), easy.id)
+        val monday = run("a30", LocalDate(2027, 3, 1), sunday.id)
+        val later = LocalDate(2027, 3, 3)
 
-        val february = MonthGrid.build(YearMonth.of(2027, 2), listOf(sunday), listOf(monday), mapOf(easy.id to easy), later)
-        val march = MonthGrid.build(YearMonth.of(2027, 3), listOf(sunday), listOf(monday), mapOf(easy.id to easy), later)
+        val february = MonthGrid.build(YearMonth(2027, 2), listOf(sunday), listOf(monday), mapOf(easy.id to easy), later)
+        val march = MonthGrid.build(YearMonth(2027, 3), listOf(sunday), listOf(monday), mapOf(easy.id to easy), later)
 
         val chip =
             february
@@ -288,14 +287,14 @@ class MonthGridTest {
 
     @Test
     fun `a run paired with no listed event is an unplanned chip, and an unknown workout has no zone`() {
-        val unknown = event(20, LocalDate.of(2026, 12, 3), workoutId = 99)
+        val unknown = event(20, LocalDate(2026, 12, 3), workoutId = 99)
         val entries =
-            MonthGrid.entries(listOf(unknown), listOf(run("a9", LocalDate.of(2026, 12, 4), paired = 777)), emptyMap(), today)
+            MonthGrid.entries(listOf(unknown), listOf(run("a9", LocalDate(2026, 12, 4), paired = 777)), emptyMap(), today)
 
         assertNull(entries.single { it.event?.id == 20L }.zone)
         val unplanned = entries.single { it.state == EntryState.UNPLANNED }
         assertEquals("a9", unplanned.activity?.id)
-        assertEquals(LocalDate.of(2026, 12, 4), unplanned.date)
+        assertEquals(LocalDate(2026, 12, 4), unplanned.date)
     }
 
     @Test
@@ -310,10 +309,10 @@ class MonthGridTest {
                 ),
                 null,
             )
-        val day = stub.startDateLocal.date.toJavaLocalDate()
+        val day = stub.startDateLocal.date
         val workout = event(10, day, easy.id)
 
-        val weeks = MonthGrid.build(YearMonth.of(2026, 12), listOf(workout), listOf(stub), mapOf(easy.id to easy), today)
+        val weeks = MonthGrid.build(YearMonth(2026, 12), listOf(workout), listOf(stub), mapOf(easy.id to easy), today)
 
         val entries =
             weeks
@@ -352,15 +351,15 @@ class MonthGridTest {
     ) = CalendarEvent(
         id,
         category,
-        first.toKotlinLocalDate(),
+        first,
         name,
         null,
         null,
-        lastDate = last.toKotlinLocalDate(),
+        lastDate = last,
         description = "note $id",
     )
 
-    private val december = YearMonth.of(2026, 12)
+    private val december = YearMonth(2026, 12)
 
     /** The days of [weeks] carrying span event [id]. */
     private fun daysWith(
@@ -375,22 +374,22 @@ class MonthGridTest {
 
     @Test
     fun `a span shows on every covered day inside a week row, across rows and across a month boundary (§0b AC 24)`() {
-        val inRow = spanEvent(30, "SICK", LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 4))
-        val acrossRows = spanEvent(31, "INJURED", LocalDate.of(2026, 12, 12), LocalDate.of(2026, 12, 15))
-        val acrossMonths = spanEvent(32, "HOLIDAY", LocalDate.of(2026, 11, 26), LocalDate.of(2027, 1, 2))
+        val inRow = spanEvent(30, "SICK", LocalDate(2026, 12, 2), LocalDate(2026, 12, 4))
+        val acrossRows = spanEvent(31, "INJURED", LocalDate(2026, 12, 12), LocalDate(2026, 12, 15))
+        val acrossMonths = spanEvent(32, "HOLIDAY", LocalDate(2026, 11, 26), LocalDate(2027, 1, 2))
         val weeks = MonthGrid.build(december, listOf(inRow, acrossRows, acrossMonths), emptyList(), emptyMap(), today)
 
-        assertEquals(dates(inRow.date.toJavaLocalDate(), inRow.lastDate.toJavaLocalDate()), daysWith(weeks, 30))
-        assertEquals(dates(acrossRows.date.toJavaLocalDate(), acrossRows.lastDate.toJavaLocalDate()), daysWith(weeks, 31))
+        assertEquals(dates(inRow.date, inRow.lastDate), daysWith(weeks, 30))
+        assertEquals(dates(acrossRows.date, acrossRows.lastDate), daysWith(weeks, 31))
         // The grid runs 30 Nov to 3 Jan, so it shows the holiday from its first visible day to its last day.
-        assertEquals(dates(LocalDate.of(2026, 11, 30), acrossMonths.lastDate.toJavaLocalDate()), daysWith(weeks, 32))
-        val january = MonthGrid.build(YearMonth.of(2027, 1), listOf(acrossMonths), emptyList(), emptyMap(), today)
-        assertEquals(dates(LocalDate.of(2026, 12, 28), acrossMonths.lastDate.toJavaLocalDate()), daysWith(january, 32))
+        assertEquals(dates(LocalDate(2026, 11, 30), acrossMonths.lastDate), daysWith(weeks, 32))
+        val january = MonthGrid.build(YearMonth(2027, 1), listOf(acrossMonths), emptyList(), emptyMap(), today)
+        assertEquals(dates(LocalDate(2026, 12, 28), acrossMonths.lastDate), daysWith(january, 32))
     }
 
     @Test
     fun `span entries are labelled by category with the event name, never as a calendar note (§0b AC 25)`() {
-        val day = LocalDate.of(2026, 12, 3)
+        val day = LocalDate(2026, 12, 3)
         val events =
             listOf(
                 spanEvent(40, "HOLIDAY", day, day, "Lisbon"),
@@ -415,15 +414,15 @@ class MonthGridTest {
     @Test
     fun `a span bar is named on its first day and at the start of each week row it continues into`() {
         // Thursday 10 Dec to Tuesday 22 Dec: three week rows.
-        val injury = spanEvent(45, "INJURED", LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 22), "Calf strain")
+        val injury = spanEvent(45, "INJURED", LocalDate(2026, 12, 10), LocalDate(2026, 12, 22), "Calf strain")
         val pieces = MonthGrid.build(december, listOf(injury), emptyList(), emptyMap(), today).flatMap { w -> w.days.flatMap { it.spans } }
 
         assertEquals(
-            listOf(LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 14), LocalDate.of(2026, 12, 21)),
+            listOf(LocalDate(2026, 12, 10), LocalDate(2026, 12, 14), LocalDate(2026, 12, 21)),
             pieces.filter { it.showsLabel }.map { it.date },
         )
-        assertEquals(listOf(LocalDate.of(2026, 12, 10)), pieces.filter { it.starts }.map { it.date })
-        assertEquals(listOf(LocalDate.of(2026, 12, 22)), pieces.filter { it.ends }.map { it.date })
+        assertEquals(listOf(LocalDate(2026, 12, 10)), pieces.filter { it.starts }.map { it.date })
+        assertEquals(listOf(LocalDate(2026, 12, 22)), pieces.filter { it.ends }.map { it.date })
         assertEquals("Calf strain", pieces.first().title)
         assertEquals("note 45", pieces.first().note)
     }
@@ -439,14 +438,14 @@ class MonthGridTest {
 
     @Test
     fun `notes and other categories give one chip on their start date and races give race chips (§0b AC 27)`() {
-        val start = LocalDate.of(2026, 12, 7)
+        val start = LocalDate(2026, 12, 7)
         val events =
             listOf(
                 spanEvent(60, "NOTE", start, start.plusDays(3), "Physio week"),
                 spanEvent(61, "SEASON_START", start, start.plusDays(1), "Winter base"),
-                CalendarEvent(62, "RACE_A", start.plusDays(5).toKotlinLocalDate(), "Half", null, null),
-                CalendarEvent(63, "RACE_B", start.plusDays(6).toKotlinLocalDate(), "10K", null, null),
-                CalendarEvent(64, "RACE_C", start.plusDays(7).toKotlinLocalDate(), "Parkrun", null, null),
+                CalendarEvent(62, "RACE_A", start.plusDays(5), "Half", null, null),
+                CalendarEvent(63, "RACE_B", start.plusDays(6), "10K", null, null),
+                CalendarEvent(64, "RACE_C", start.plusDays(7), "Parkrun", null, null),
             )
         val entries =
             MonthGrid
@@ -460,13 +459,13 @@ class MonthGridTest {
 
     @Test
     fun `a planned workout on a sick or injured day is de-emphasised, on a holiday-only day it is not (§0b AC 28, 29)`() {
-        val injuredDay = LocalDate.of(2026, 12, 10)
-        val sickDay = LocalDate.of(2026, 12, 11)
-        val holidayDay = LocalDate.of(2026, 12, 12)
-        val plainDay = LocalDate.of(2026, 12, 13)
+        val injuredDay = LocalDate(2026, 12, 10)
+        val sickDay = LocalDate(2026, 12, 11)
+        val holidayDay = LocalDate(2026, 12, 12)
+        val plainDay = LocalDate(2026, 12, 13)
         // Before today: a missed workout on a sick day, and a note, a race and an unplanned run on an injured day.
-        val pastSickDay = LocalDate.of(2026, 12, 7)
-        val pastInjuredDay = LocalDate.of(2026, 12, 8)
+        val pastSickDay = LocalDate(2026, 12, 7)
+        val pastInjuredDay = LocalDate(2026, 12, 8)
         val events =
             listOf(
                 event(70, injuredDay, easy.id),
@@ -479,8 +478,8 @@ class MonthGridTest {
                 event(77, pastSickDay, easy.id),
                 spanEvent(78, "SICK", pastSickDay, pastSickDay),
                 spanEvent(79, "INJURED", pastInjuredDay, pastInjuredDay),
-                CalendarEvent(80, "NOTE", pastInjuredDay.toKotlinLocalDate(), "Physio", null, null),
-                CalendarEvent(81, "RACE_A", pastInjuredDay.toKotlinLocalDate(), "Half", null, null),
+                CalendarEvent(80, "NOTE", pastInjuredDay, "Physio", null, null),
+                CalendarEvent(81, "RACE_A", pastInjuredDay, "Half", null, null),
             )
         val all =
             MonthGrid
@@ -504,7 +503,7 @@ class MonthGridTest {
 
     @Test
     fun `a planned workout is dimmed only under a LIMITED or UNAVAILABLE sick or injured span (AC 20)`() {
-        val days = (14..18).map { LocalDate.of(2026, 12, it) }
+        val days = (14..18).map { LocalDate(2026, 12, it) }
         val events =
             listOf(
                 spanEvent(90, "SICK", days[0], days[0]).copy(trainingAvailability = "NORMAL"),
@@ -535,11 +534,11 @@ class MonthGridTest {
             )
         val trip = away.first().eventId
         val weeks = MonthGrid.build(december, emptyList(), emptyList(), emptyMap(), today, away)
-        val january = MonthGrid.build(YearMonth.of(2027, 1), emptyList(), emptyList(), emptyMap(), today, away)
+        val january = MonthGrid.build(YearMonth(2027, 1), emptyList(), emptyList(), emptyMap(), today, away)
 
         // December's grid ends on Sunday 3 Jan; January's starts on Monday 28 Dec.
-        assertEquals(dates(LocalDate.of(2026, 12, 24), LocalDate.of(2027, 1, 3)), daysWith(weeks, trip))
-        assertEquals(dates(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 5)), daysWith(january, trip))
+        assertEquals(dates(LocalDate(2026, 12, 24), LocalDate(2027, 1, 3)), daysWith(weeks, trip))
+        assertEquals(dates(LocalDate(2026, 12, 28), LocalDate(2027, 1, 5)), daysWith(january, trip))
         val pieces = (weeks + january).flatMap { w -> w.days.flatMap { it.spans } }
         assertEquals(setOf("Away · trip", "Away"), pieces.map { it.label }.toSet())
         assertEquals(listOf("Away"), pieces.filter { it.span.eventId == away.last().eventId }.map { it.label }.distinct())
@@ -548,19 +547,19 @@ class MonthGridTest {
             assertTrue(pieces.all { colors.span(it.span.kind) == colors.spanHoliday })
         }
         // A HOLIDAY event on an away day shows too, before the away period; only the away period is hatched.
-        val holiday = spanEvent(95, "HOLIDAY", LocalDate.of(2026, 12, 24), LocalDate.of(2026, 12, 24), "Lisbon")
+        val holiday = spanEvent(95, "HOLIDAY", LocalDate(2026, 12, 24), LocalDate(2026, 12, 24), "Lisbon")
         val both =
             MonthGrid
                 .build(december, listOf(holiday), emptyList(), emptyMap(), today, away)
                 .flatMap { it.days }
-                .single { it.date == holiday.date.toJavaLocalDate() }
+                .single { it.date == holiday.date }
                 .spans
         assertEquals(listOf("Holiday · Lisbon" to false, "Away · trip" to true), both.map { it.label to it.hatched })
     }
 
     @Test
     fun `a span carries its availability, NORMAL light, LIMITED names its cap, UNAVAILABLE is unchanged (AC 22)`() {
-        val day = LocalDate.of(2026, 12, 15)
+        val day = LocalDate(2026, 12, 15)
 
         fun entry(
             availability: String?,
@@ -604,7 +603,7 @@ class MonthGridTest {
 
     @Test
     fun `availability AC 58 a span named after its type is labelled without the name`() {
-        val day = LocalDate.of(2026, 12, 8)
+        val day = LocalDate(2026, 12, 8)
         val label = { name: String, availability: Availability, capSec: Int? ->
             SpanEntry(CalendarSpan(1, SpanKind.SICK, day, day, name, null, availability, capSec), day).label
         }
@@ -706,12 +705,12 @@ class MonthGridTest {
     fun `the docked drawer opens on today's workout, else the next, only in today's month (CA-12)`() {
         val workouts = mapOf(easy.id to easy, tempo.id to tempo)
         val later = listOf(event(1, today.plusDays(2), easy.id), event(2, today.plusDays(5), tempo.id))
-        val december = MonthGrid.build(YearMonth.of(2026, 12), later, emptyList(), workouts, today)
+        val december = MonthGrid.build(YearMonth(2026, 12), later, emptyList(), workouts, today)
 
         assertEquals(1L, defaultEntry(december, today)?.event?.id)
-        val withToday = MonthGrid.build(YearMonth.of(2026, 12), later + event(3, today, tempo.id), emptyList(), workouts, today)
+        val withToday = MonthGrid.build(YearMonth(2026, 12), later + event(3, today, tempo.id), emptyList(), workouts, today)
         assertEquals(3L, defaultEntry(withToday, today)?.event?.id)
-        assertNull(defaultEntry(MonthGrid.build(YearMonth.of(2027, 2), later, emptyList(), workouts, today), today))
+        assertNull(defaultEntry(MonthGrid.build(YearMonth(2027, 2), later, emptyList(), workouts, today), today))
     }
 
     @Test
@@ -722,14 +721,14 @@ class MonthGridTest {
         // Yesterday's workout was run; the one three days ago was missed.
         val runs = listOf(run("done", today.minusDays(1), 5L))
 
-        val december = MonthGrid.build(YearMonth.of(2026, 12), earlier + later, runs, workouts, today)
+        val december = MonthGrid.build(YearMonth(2026, 12), earlier + later, runs, workouts, today)
         assertEquals(EntryState.MISSED, december.flatMap { w -> w.days.flatMap { it.entries } }.single { it.event?.id == 4L }.state)
         assertEquals(1L, defaultEntry(december, today)?.event?.id)
-        val withToday = MonthGrid.build(YearMonth.of(2026, 12), earlier + later + event(3, today, tempo.id), runs, workouts, today)
+        val withToday = MonthGrid.build(YearMonth(2026, 12), earlier + later + event(3, today, tempo.id), runs, workouts, today)
         assertEquals(3L, defaultEntry(withToday, today)?.event?.id)
 
         // A run today with no planned workout is not a workout to open; the next planned one, two days on, is.
-        val unplannedToday = MonthGrid.build(YearMonth.of(2026, 12), earlier + later, runs + run("extra", today, null), workouts, today)
+        val unplannedToday = MonthGrid.build(YearMonth(2026, 12), earlier + later, runs + run("extra", today, null), workouts, today)
         assertEquals(EntryState.UNPLANNED, unplannedToday.flatMap { w -> w.days.flatMap { it.entries } }.single { it.date == today }.state)
         assertEquals(1L, defaultEntry(unplannedToday, today)?.event?.id)
     }
@@ -750,7 +749,7 @@ class MonthGridTest {
         val runs = listOf(run("i123", today.minusDays(2), 501L), run("i456", today.minusDays(4), null))
         val entries =
             MonthGrid
-                .build(YearMonth.of(2026, 12), events, runs, workouts, today)
+                .build(YearMonth(2026, 12), events, runs, workouts, today)
                 .flatMap { w -> w.days.flatMap { it.entries } }
 
         val completed = entries.single { it.event?.id == 501L }
@@ -774,8 +773,8 @@ class MonthGridTest {
 
     @Test
     fun `move AC 11 and 12 an unapplied plan's workouts are Not applied chips, every plan's workout events are left out`() {
-        val note = CalendarEvent(30, "NOTE", today.toKotlinLocalDate(), "Physio", null, null)
-        val manual = CalendarEvent(31, CalendarEvent.WORKOUT, today.toKotlinLocalDate(), "Own run", null, null)
+        val note = CalendarEvent(30, "NOTE", today, "Physio", null, null)
+        val manual = CalendarEvent(31, CalendarEvent.WORKOUT, today, "Own run", null, null)
         val otherPlan = event(32, today.plusDays(1), 99)
         val unapplied =
             UnappliedPlan(8, listOf(easy.copy(folderId = 8) to today.plusDays(2), tempo.copy(folderId = 8) to today.plusDays(3)))
@@ -783,7 +782,7 @@ class MonthGridTest {
         val entries =
             MonthGrid
                 .build(
-                    YearMonth.of(2026, 12),
+                    YearMonth(2026, 12),
                     listOf(note, manual, otherPlan),
                     listOf(run("r1", today, 32)),
                     emptyMap(),
@@ -810,7 +809,7 @@ class MonthGridTest {
     fun `move AC 12 a run of the applied plan's left-out event is done from the applied plan, and its week's done count stays`() {
         val applied = event(40, today.minusDays(1), 1)
         val runs = listOf(run("r1", today.minusDays(1), 40))
-        val month = YearMonth.of(2026, 12)
+        val month = YearMonth(2026, 12)
         val appliedView = MonthGrid.build(month, listOf(applied), runs, mapOf(1L to easy), today)
         val unapplied = UnappliedPlan(8, listOf(tempo.copy(folderId = 8) to today.plusDays(3)), appliedFolderId = 7)
 

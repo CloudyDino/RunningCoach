@@ -55,12 +55,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
-import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -77,7 +75,7 @@ class CalendarMoveUiTest {
     @TempDir
     lateinit var dir: Path
 
-    private fun mar(day: Int) = LocalDate.of(2027, 3, day)
+    private fun mar(day: Int) = LocalDate(2027, 3, day)
 
     @Test
     fun `the preview's lines name each session's dates, each week's volume and each accepted deviation`() {
@@ -88,14 +86,14 @@ class CalendarMoveUiTest {
                     1,
                     1,
                     "Easy 5 mi",
-                    LocalDate.of(2026, 12, 10).toKotlinLocalDate(),
-                    LocalDate.of(2026, 12, 12).toKotlinLocalDate(),
+                    LocalDate(2026, 12, 10),
+                    LocalDate(2026, 12, 12),
                 ),
             ),
         )
         val week =
             MoveWeekVolume(
-                LocalDate.of(2026, 12, 7).toKotlinLocalDate(),
+                LocalDate(2026, 12, 7),
                 28 * MoveCalendar.METERS_PER_MILE,
                 32 * MoveCalendar.METERS_PER_MILE,
             )
@@ -556,7 +554,7 @@ class CalendarMoveUiTest {
                 holder.state.value.move!!
                     .preview!!
                     .check.changes
-                    .map { it.workoutId to it.to.toJavaLocalDate() },
+                    .map { it.workoutId to it.to },
             )
             onNodeWithText(
                 moveLine(
@@ -656,19 +654,19 @@ class CalendarMoveUiTest {
                 MoveViolation(
                     "Long run within its share of each week",
                     "In the week of Mon 1 Mar 2027: the 8 mi long run is 47% of the week's 17 mi.",
-                    mar(1).toKotlinLocalDate(),
+                    mar(1),
                     setOf(83),
-                    mapOf(83L to mar(7).toKotlinLocalDate()),
+                    mapOf(83L to mar(7)),
                     "Long run over its share of the week",
                 )
             val check =
                 DeleteCheckResult(
                     emptyList(),
-                    MoveWeekVolume(mar(1).toKotlinLocalDate(), 35405.568, 27358.848),
+                    MoveWeekVolume(mar(1), 35405.568, 27358.848),
                     listOf(finding),
                     VolumeUnit.DISTANCE_M,
                 )
-            val preview = DeletePreview(MoveCalendar.PLAN, OWNER, 0, 82, "Easy 5 mi", mar(5).toKotlinLocalDate(), 582, check, "synthetic")
+            val preview = DeletePreview(MoveCalendar.PLAN, OWNER, 0, 82, "Easy 5 mi", mar(5), 582, check, "synthetic")
             runComposeUiTest {
                 setContent {
                     RunningCoachTheme(ThemeMode.DARK) {
@@ -819,7 +817,7 @@ class CalendarMoveUiTest {
                 holder.state.value.move!!
                     .preview!!
                     .check.changes
-                    .map { it.workoutId to it.to.toJavaLocalDate() },
+                    .map { it.workoutId to it.to },
             )
         }
 
@@ -927,14 +925,14 @@ class CalendarMoveUiTest {
         /** Fri 5 Mar's Easy 5 mi moved alone to Sat 6 Mar. */
         val MOVE_ONE =
             listOf(
-                MoveChange(82, 82, "Easy 5 mi", LocalDate.of(2027, 3, 5).toKotlinLocalDate(), LocalDate.of(2027, 3, 6).toKotlinLocalDate()),
+                MoveChange(82, 82, "Easy 5 mi", LocalDate(2027, 3, 5), LocalDate(2027, 3, 6)),
             )
 
         /** Thu 4 Mar's Easy 4 mi and Fri 5 Mar's Easy 5 mi swapped, the 5 mi moved first. */
         val SWAP =
             listOf(
-                MoveChange(82, 81, "Easy 5 mi", LocalDate.of(2027, 3, 5).toKotlinLocalDate(), LocalDate.of(2027, 3, 4).toKotlinLocalDate()),
-                MoveChange(81, 82, "Easy 4 mi", LocalDate.of(2027, 3, 4).toKotlinLocalDate(), LocalDate.of(2027, 3, 5).toKotlinLocalDate()),
+                MoveChange(82, 81, "Easy 5 mi", LocalDate(2027, 3, 5), LocalDate(2027, 3, 4)),
+                MoveChange(81, 82, "Easy 4 mi", LocalDate(2027, 3, 4), LocalDate(2027, 3, 5)),
             )
     }
 }

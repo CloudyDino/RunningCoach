@@ -69,6 +69,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.toJavaDayOfWeek
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
@@ -82,7 +84,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Clock
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
@@ -104,7 +105,7 @@ class SuggestionsHolderTest {
     private val server = FakeIntervalsServer()
     private val today = PlanFixtures.TODAY
     private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
-    private val folderStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    private val folderStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY.toJavaDayOfWeek()))
     private val prefsFile by lazy { dir.resolve("preferences.json") }
     private var workoutsJson = "[]"
     private var activitiesJson = "[]"
@@ -286,12 +287,12 @@ class SuggestionsHolderTest {
                     ?.activeInjury,
             )
 
-            assertTrue(holder.injuryDateSelectable(today))
-            assertTrue(holder.injuryDateSelectable(today.minusYears(1)))
-            assertFalse(holder.injuryDateSelectable(today.plusDays(1)))
+            assertTrue(holder.injuryDateSelectable(today.toKotlinLocalDate()))
+            assertTrue(holder.injuryDateSelectable(today.minusYears(1).toKotlinLocalDate()))
+            assertFalse(holder.injuryDateSelectable(today.plusDays(1).toKotlinLocalDate()))
 
             val began = today.minusDays(5)
-            holder.reportInjury(began, "sore calf").join()
+            holder.reportInjury(began.toKotlinLocalDate(), "sore calf").join()
             assertEquals(
                 began,
                 holder.state.value.context
@@ -300,10 +301,10 @@ class SuggestionsHolderTest {
                     ?.toJavaLocalDate(),
                 "${holder.state.value}",
             )
-            assertTrue(holder.injuryDateSelectable(began))
-            assertTrue(holder.injuryDateSelectable(today))
-            assertFalse(holder.injuryDateSelectable(began.minusDays(1)))
-            assertFalse(holder.injuryDateSelectable(today.plusDays(1)))
+            assertTrue(holder.injuryDateSelectable(began.toKotlinLocalDate()))
+            assertTrue(holder.injuryDateSelectable(today.toKotlinLocalDate()))
+            assertFalse(holder.injuryDateSelectable(began.minusDays(1).toKotlinLocalDate()))
+            assertFalse(holder.injuryDateSelectable(today.plusDays(1).toKotlinLocalDate()))
         }
 
     @Test
@@ -311,7 +312,7 @@ class SuggestionsHolderTest {
         runTest {
             val holder = holder()
             holder.analyse().join()
-            val selectedDate = mutableStateOf<LocalDate?>(today.minusDays(3))
+            val selectedDate = mutableStateOf<kotlinx.datetime.LocalDate?>(today.minusDays(3).toKotlinLocalDate())
             val onReport = { withCurrentDate(selectedDate) { holder.reportInjury(it, "sore calf") } }
             val input = DateInputState(selectedDate.value)
             val committed =
@@ -335,7 +336,7 @@ class SuggestionsHolderTest {
                     .context
                     ?.activeInjury
             assertEquals(committed.toString(), report.startDate)
-            assertEquals(committed, activeInjury?.startDate?.toJavaLocalDate())
+            assertEquals(committed, activeInjury?.startDate)
         }
 
     @Test
@@ -498,7 +499,7 @@ class SuggestionsHolderTest {
     fun `AC 80 rule 1 never holds the applied plan to the athlete's highest past week`() =
         runTest {
             // 4 completed weeks of 22 km, below the plan's 24 km week, with a 16 km longest run.
-            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY.toJavaDayOfWeek()))
             activitiesJson =
                 (1L..4L)
                     .flatMap { w ->
@@ -1025,8 +1026,8 @@ class SuggestionsHolderTest {
             assertFalse(holder.state.value.stale)
 
             away.startAdd()
-            away.setFirst(LocalDate.parse(limitedOverEmptyWeek.first))
-            away.setLast(LocalDate.parse(limitedOverEmptyWeek.last))
+            away.setFirst(LocalDate.parse(limitedOverEmptyWeek.first).toKotlinLocalDate())
+            away.setLast(LocalDate.parse(limitedOverEmptyWeek.last).toKotlinLocalDate())
             away.setAvailability(Availability.LIMITED)
             away.save().join()
 

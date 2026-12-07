@@ -6,8 +6,7 @@ import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SafeBuildWarning
 import com.runningcoach.domain.formatDecimal
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /** One row of the plan preview's Checks card: whether [name] holds, and [detail] saying why not (empty when it does). */
 data class CheckRow(
@@ -49,7 +48,7 @@ fun checkRows(
             )
         }
     val rules =
-        RulesEngine.planChecks(plan, today.toKotlinLocalDate()).map {
+        RulesEngine.planChecks(plan, today).map {
             CheckRow(it.name, it.finding == null, it.finding?.reason.orEmpty())
         }
     return listOf(safeBuild) + newTerritory + rules

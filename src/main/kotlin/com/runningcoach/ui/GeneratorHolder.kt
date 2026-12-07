@@ -47,9 +47,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
-import java.time.DayOfWeek
-import java.time.LocalDate
 
 /**
  * Builds a plan for the selected athlete from the form, anchors and volume ceiling. Loading and previewing only read
@@ -247,17 +248,17 @@ class GeneratorHolder(
         return loads.launch {
             val athleteId = session.selectedAthleteId.value
             val planDto = session.trainingPlan()
-            val day = session.today(planDto)
+            val day = session.today(planDto).toKotlinLocalDate()
             val prefs = readPrefs()
             val stored = prefs.settings(athleteId)
             val applied = planDto.trainingPlanId?.let { prefs.plans[it.toString()] }
-            val window = session.windowActivities(athleteId, day, stored.hardEffortActivityIds)
-            val history = window.listed + session.activitiesBefore(window.from, day)
+            val window = session.windowActivities(athleteId, day.toJavaLocalDate(), stored.hardEffortActivityIds)
+            val history = window.listed + session.activitiesBefore(window.from, day.toJavaLocalDate())
             // Through the plan's last day as the form stands, when that is past the longest plan from the default start.
             val through = GeneratorDefaults.eventsThrough(day, GeneratorRequest.lastDay(state.value, day))
             val events =
                 try {
-                    session.eventsOverlapping(GeneratorDefaults.eventsFrom(day), through)
+                    session.eventsOverlapping(GeneratorDefaults.eventsFrom(day).toJavaLocalDate(), through.toJavaLocalDate())
                 } catch (e: IntervalsApiException) {
                     null
                 }
@@ -271,7 +272,7 @@ class GeneratorHolder(
             val inputs = LoadedInputs.of(day, stored, history, events, through, applied, weekdays).copy(athleteFirstName = coached)
             loaded = inputs
             val runs = window.runs.sortedByDescending { it.startDateLocal }
-            val candidates = anchorCandidates(runs, stored, day.toKotlinLocalDate())
+            val candidates = anchorCandidates(runs, stored, day)
             inputVersion++
             // The anchors and ceiling may have changed, so an open replace prompt for the old preview is void.
             planWrite.clear()
@@ -294,8 +295,8 @@ class GeneratorHolder(
                         // With no race, effort or result, paces are estimated from the easy runs (QA-1), runs at
                         // threshold heart rate left out (batch A COR-3).
                         selectedAnchor =
-                            AnchorSelector.defaultAnchor(candidates, day.toKotlinLocalDate())
-                                ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day.toKotlinLocalDate(), hrFloor),
+                            AnchorSelector.defaultAnchor(candidates, day)
+                                ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day, hrFloor),
                         ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
                     )
                 withNameErrors(GeneratorDefaults.apply(form, inputs, touched))
@@ -556,10 +557,10 @@ class GeneratorHolder(
             // Another athlete's anchors are on screen now; they reload their own candidates.
             if (athleteId != session.selectedAthleteId.value) return@launch
             val day = state.value.today ?: return@launch
-            val candidates = anchorCandidates(state.value.recentRuns, loaded.settings, day.toKotlinLocalDate())
+            val candidates = anchorCandidates(state.value.recentRuns, loaded.settings, day)
             // A first real anchor replaces an estimate from the easy runs (QA-1).
             val chosen = state.value.selectedAnchor?.takeUnless { it.source == AnchorSource.EASY_RUNS }
-            val anchor = chosen ?: AnchorSelector.defaultAnchor(candidates, day.toKotlinLocalDate()) ?: state.value.selectedAnchor
+            val anchor = chosen ?: AnchorSelector.defaultAnchor(candidates, day) ?: state.value.selectedAnchor
             // A first anchor is an input change: the preview is stale and the default ceiling can now be computed.
             if (anchor != state.value.selectedAnchor) {
                 edit { it.copy(candidates = candidates, selectedAnchor = anchor) }

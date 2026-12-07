@@ -24,18 +24,18 @@ import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.DayOfWeek.MONDAY
+import kotlinx.datetime.DayOfWeek.SUNDAY
+import kotlinx.datetime.DayOfWeek.THURSDAY
+import kotlinx.datetime.DayOfWeek.TUESDAY
+import kotlinx.datetime.DayOfWeek.WEDNESDAY
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
-import java.time.DayOfWeek
-import java.time.DayOfWeek.MONDAY
-import java.time.DayOfWeek.SUNDAY
-import java.time.DayOfWeek.THURSDAY
-import java.time.DayOfWeek.TUESDAY
-import java.time.DayOfWeek.WEDNESDAY
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -76,7 +76,7 @@ class GeneratorDefaultsTest {
         choice: RaceDistanceChoiceRecord? = null,
         applied: PlanRecord? = null,
     ) = LoadedInputs(
-        today = today,
+        today = today.toKotlinLocalDate(),
         settings = AthleteSettings(raceDistanceChoice = choice),
         readiness = readiness,
         weekdays = weekdays,
@@ -87,7 +87,7 @@ class GeneratorDefaultsTest {
 
     private fun apply(
         loaded: LoadedInputs,
-        form: GeneratorState = GeneratorState(today = today),
+        form: GeneratorState = GeneratorState(today = today.toKotlinLocalDate()),
         touched: Set<Prefill> = emptySet(),
     ) = GeneratorDefaults.apply(form, loaded, touched)
 
@@ -116,18 +116,22 @@ class GeneratorDefaultsTest {
                 run("half", today.minusDays(6), 21_180.0, true),
                 run("shake", today.minusDays(2), 4_800.0, false),
             )
-        val loaded = LoadedInputs(today = today, historyRuns = history)
-        val form = GeneratorState(planType = PlanType.POST_RACE, startDate = today.plusDays(2))
+        val loaded = LoadedInputs(today = today.toKotlinLocalDate(), historyRuns = history)
+        val form = GeneratorState(planType = PlanType.POST_RACE, startDate = today.plusDays(2).toKotlinLocalDate())
 
         val filled = GeneratorDefaults.withRecentRace(form, loaded)
 
-        assertEquals(today.minusDays(6), filled.postRaceDate)
+        assertEquals(today.minusDays(6).toKotlinLocalDate(), filled.postRaceDate)
         assertEquals(HALF_MARATHON_M, filled.postRaceDistanceM)
-        assertEquals(today.plusDays(2), filled.startDate, "a start after the race stays")
-        val early = GeneratorDefaults.withRecentRace(form.copy(startDate = today.minusDays(7)), loaded)
-        assertEquals(today.plusDays(1), early.startDate, "a start before the race moves to the day after it, or tomorrow")
+        assertEquals(today.plusDays(2).toKotlinLocalDate(), filled.startDate, "a start after the race stays")
+        val early = GeneratorDefaults.withRecentRace(form.copy(startDate = today.minusDays(7).toKotlinLocalDate()), loaded)
+        assertEquals(
+            today.plusDays(1).toKotlinLocalDate(),
+            early.startDate,
+            "a start before the race moves to the day after it, or tomorrow",
+        )
         // A race day already set, another plan type, or no race on record leave the form as it is.
-        val set = form.copy(postRaceDate = today.minusDays(20), postRaceDistanceM = TEN_K_M)
+        val set = form.copy(postRaceDate = today.minusDays(20).toKotlinLocalDate(), postRaceDistanceM = TEN_K_M)
         assertEquals(set, GeneratorDefaults.withRecentRace(set, loaded))
         assertEquals(form.copy(planType = PlanType.RACE), GeneratorDefaults.withRecentRace(form.copy(planType = PlanType.RACE), loaded))
         assertEquals(form, GeneratorDefaults.withRecentRace(form, loaded.copy(historyRuns = history.filter { !it.race })))
@@ -164,7 +168,7 @@ class GeneratorDefaultsTest {
 
     @Test
     fun `AC 56 with no weekday available the days are all off and the long-run day keeps its value`() {
-        val form = GeneratorState(today = today, longRunDay = MONDAY)
+        val form = GeneratorState(today = today.toKotlinLocalDate(), longRunDay = MONDAY)
 
         val state = apply(loaded(weekdays(*DayOfWeek.entries.map { it to off }.toTypedArray())), form)
 
@@ -182,7 +186,11 @@ class GeneratorDefaultsTest {
             )
             assertTrue(Prefill.RUN_PATTERN in state.prefilled)
         }
-        assertEquals(GeneratorState(today = today).pattern(), apply(loaded(pattern = null)).pattern(), "no source: as it is")
+        assertEquals(
+            GeneratorState(today = today.toKotlinLocalDate()).pattern(),
+            apply(loaded(pattern = null)).pattern(),
+            "no source: as it is",
+        )
     }
 
     @Test
@@ -190,7 +198,7 @@ class GeneratorDefaultsTest {
         assertEquals(HALF_MARATHON_M, RaceReadiness.suggest(HALF_SIGNALS), "the fixture")
 
         for ((signals, suggested) in listOf(FIVE_K_SIGNALS to FIVE_K_M, HALF_SIGNALS to HALF_MARATHON_M)) {
-            val state = apply(loaded(readiness = signals), GeneratorState(today = today, raceDistanceM = MARATHON_M))
+            val state = apply(loaded(readiness = signals), GeneratorState(today = today.toKotlinLocalDate(), raceDistanceM = MARATHON_M))
 
             assertEquals(suggested, state.raceDistanceM)
             assertEquals(null to "", state.raceDate to state.name)
@@ -203,9 +211,12 @@ class GeneratorDefaultsTest {
         val calendar = loaded(upcoming = race(CALENDAR_ID, TEN_K_M), readiness = HALF_SIGNALS)
 
         val blank = apply(calendar)
-        val named = apply(calendar, GeneratorState(today = today, name = "Mine"))
+        val named = apply(calendar, GeneratorState(today = today.toKotlinLocalDate(), name = "Mine"))
 
-        assertEquals(listOf(TEN_K_M, RACE_DATE, "Harbour race"), listOf(blank.raceDistanceM, blank.raceDate, blank.name))
+        assertEquals(
+            listOf(TEN_K_M, RACE_DATE.toKotlinLocalDate(), "Harbour race"),
+            listOf(blank.raceDistanceM, blank.raceDate, blank.name),
+        )
         val calendarFields = listOf(Prefill.RACE_DISTANCE, Prefill.RACE_DATE, Prefill.NAME)
         assertTrue(blank.prefilled.containsAll(calendarFields))
         assertFalse(blank.autoNamed, "the calendar's name, not the default")
@@ -223,7 +234,7 @@ class GeneratorDefaultsTest {
                 ),
             )
 
-        assertEquals(TEN_K_M to RACE_DATE, state.raceDistanceM to state.raceDate)
+        assertEquals(TEN_K_M to RACE_DATE.toKotlinLocalDate(), state.raceDistanceM to state.raceDate)
         assertFalse(Prefill.RACE_DISTANCE in state.prefilled, "the distance is the choice, not the calendar's")
         assertTrue(Prefill.RACE_DATE in state.prefilled)
         val unremembered = apply(loaded(upcoming = race(CALENDAR_ID, null), readiness = HALF_SIGNALS))
@@ -258,13 +269,13 @@ class GeneratorDefaultsTest {
         // Every field set to something no prefill gives.
         val form =
             GeneratorState(
-                today = today,
-                startDate = start,
+                today = today.toKotlinLocalDate(),
+                startDate = start.toKotlinLocalDate(),
                 selectedAnchor = PlanFixtures.FIVE_K_ANCHOR,
                 runsPerWeek = 6,
                 downWeekEvery = 5,
                 raceDistanceM = MARATHON_M,
-                raceDate = RACE_DATE.plusWeeks(1),
+                raceDate = RACE_DATE.plusWeeks(1).toKotlinLocalDate(),
                 goalTime = "3:30:00",
                 prefilled = setOf(field),
             )
@@ -301,11 +312,11 @@ class GeneratorDefaultsTest {
 
         assertEquals(expected, state.planType)
         if (expected == PlanType.POST_RACE) {
-            assertEquals(today.minusDays(daysAgo) to TEN_K_M, state.postRaceDate to state.postRaceDistanceM)
-            assertEquals(today.plusDays(1), state.startDate)
+            assertEquals(today.minusDays(daysAgo).toKotlinLocalDate() to TEN_K_M, state.postRaceDate to state.postRaceDistanceM)
+            assertEquals(today.plusDays(1).toKotlinLocalDate(), state.startDate)
             assertTrue(Prefill.PLAN_TYPE in state.prefilled)
         } else {
-            assertEquals(start to false, state.startDate to (Prefill.PLAN_TYPE in state.prefilled))
+            assertEquals(start.toKotlinLocalDate() to false, state.startDate to (Prefill.PLAN_TYPE in state.prefilled))
         }
     }
 
@@ -314,7 +325,7 @@ class GeneratorDefaultsTest {
         val race = loaded(applied = appliedRace(OFFER_DAYS))
         val recovery = loaded(applied = appliedRecovery(0, null))
 
-        assertEquals(PlanType.BASE, apply(race, GeneratorState(today = today, planType = PlanType.BASE)).planType)
+        assertEquals(PlanType.BASE, apply(race, GeneratorState(today = today.toKotlinLocalDate(), planType = PlanType.BASE)).planType)
         assertEquals(PlanType.RACE, apply(race, touched = setOf(Prefill.PLAN_TYPE)).planType)
         assertNull(apply(recovery, touched = setOf(Prefill.PLAN_TYPE)).handOff)
         assertNotNull(apply(recovery).handOff)
@@ -348,7 +359,15 @@ class GeneratorDefaultsTest {
 
         val notice = apply(loaded(applied = appliedRecovery(lastDayFromToday, MethodId.SINGLES))).handOff
 
-        val expected = HandOffNotice(last, maxOf(last, today).plusDays(1), V_RACE_SEC, MethodId.SINGLES).takeIf { offered }
+        val expected =
+            HandOffNotice(
+                last.toKotlinLocalDate(),
+                maxOf(last, today).plusDays(1).toKotlinLocalDate(),
+                V_RACE_SEC,
+                MethodId.SINGLES,
+            ).takeIf {
+                offered
+            }
         assertEquals(expected, notice)
         // A record without its method hands off in the form's.
         assertEquals(MethodId.DANIELS.takeIf { offered }, apply(loaded(applied = appliedRecovery(lastDayFromToday, null))).handOff?.method)
@@ -365,12 +384,15 @@ class GeneratorDefaultsTest {
                 raceDate = "${today.minusDays(2)}",
                 basis = ProgressionBasisRecord(RECORD_VOLUME_M),
             )
-        val noRuns = LoadedInputs(today = today, appliedRecord = record)
+        val noRuns = LoadedInputs(today = today.toKotlinLocalDate(), appliedRecord = record)
 
-        assertEquals(RECORD_VOLUME_M, GeneratorDefaults.vRace(today.minusDays(2), VolumeUnit.DISTANCE_M, noRuns))
-        assertNull(GeneratorDefaults.vRace(today.minusDays(2), VolumeUnit.TIME_SEC, noRuns), "a distance record has no time V_race")
+        assertEquals(RECORD_VOLUME_M, GeneratorDefaults.vRace(today.minusDays(2).toKotlinLocalDate(), VolumeUnit.DISTANCE_M, noRuns))
+        assertNull(
+            GeneratorDefaults.vRace(today.minusDays(2).toKotlinLocalDate(), VolumeUnit.TIME_SEC, noRuns),
+            "a distance record has no time V_race",
+        )
         val recovery = noRuns.copy(appliedRecord = record.copy(planType = PlanType.POST_RACE.name))
-        assertNull(GeneratorDefaults.vRace(today.minusDays(2), VolumeUnit.DISTANCE_M, recovery), "only a Race plan's")
+        assertNull(GeneratorDefaults.vRace(today.minusDays(2).toKotlinLocalDate(), VolumeUnit.DISTANCE_M, recovery), "only a Race plan's")
     }
 
     @Test

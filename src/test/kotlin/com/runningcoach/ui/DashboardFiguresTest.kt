@@ -35,20 +35,20 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.BarKind
 import com.runningcoach.ui.theme.Spacing
-import kotlinx.datetime.toKotlinLocalDate
-import kotlinx.datetime.toKotlinLocalDateTime
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.atTime
 import org.junit.jupiter.api.Test
-import java.time.Instant
-import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 class DashboardFiguresTest {
-    private val today = LocalDate.of(2027, 3, 3)
-    private val monday = LocalDate.of(2027, 3, 1)
+    private val today = LocalDate(2027, 3, 3)
+    private val monday = LocalDate(2027, 3, 1)
 
     private fun entry(
         date: LocalDate,
@@ -63,7 +63,7 @@ class DashboardFiguresTest {
         plannedM,
         null,
         CalendarEvent(
-            date.toEpochDay(),
+            date.toEpochDays(),
             if (state ==
                 EntryState.NOTE
             ) {
@@ -71,7 +71,7 @@ class DashboardFiguresTest {
             } else {
                 CalendarEvent.WORKOUT
             },
-            date.toKotlinLocalDate(),
+            date,
             "",
             null,
             null,
@@ -87,9 +87,9 @@ class DashboardFiguresTest {
 
     @Test
     fun `a wellness tile's baseline is the mean of the 21 days before the latest value and the change reads in the field's terms`() {
-        val points = (0..30L).map { today.minusDays(30 - it).toKotlinLocalDate() to 50.0 } + (today.plusDays(1).toKotlinLocalDate() to 60.0)
+        val points = (0..30L).map { today.minusDays(30 - it) to 50.0 } + (today.plusDays(1) to 60.0)
         val sleep =
-            (0..5L).map { today.minusDays(5 - it).toKotlinLocalDate() to 27000.0 } + (today.plusDays(1).toKotlinLocalDate() to 26280.0)
+            (0..5L).map { today.minusDays(5 - it) to 27000.0 } + (today.plusDays(1) to 26280.0)
         val tiles =
             wellnessSummaries(
                 listOf(WellnessSeries("restingHR", points), WellnessSeries("sleepSecs", sleep), WellnessSeries("hrv", emptyList())),
@@ -108,7 +108,7 @@ class DashboardFiguresTest {
 
     @Test
     fun `a tile with one value has no baseline`() {
-        val tile = wellnessSummaries(listOf(WellnessSeries("hrv", listOf(today.toKotlinLocalDate() to 55.0)))).single()
+        val tile = wellnessSummaries(listOf(WellnessSeries("hrv", listOf(today to 55.0)))).single()
 
         assertNull(tile.baseline)
         assertNull(tile.changeText)
@@ -139,9 +139,9 @@ class DashboardFiguresTest {
 
     @Test
     fun `an injury or illness covering today leads the week sentence with its kind and first day (§0b AC 39)`() {
-        val first = LocalDate.of(2026, 11, 23)
+        val first = LocalDate(2026, 11, 23)
         val injured = CalendarSpan(70, SpanKind.INJURED, first, first.plusDays(10), "Calf strain", null)
-        val sick = injured.copy(kind = SpanKind.SICK, first = first.plusDays(2).toKotlinLocalDate())
+        val sick = injured.copy(kind = SpanKind.SICK, first = first.plusDays(2))
 
         assertEquals(
             "Injured since Mon 23 Nov. 1 of 4 planned runs done.",
@@ -258,7 +258,7 @@ class DashboardFiguresTest {
 
     @Test
     fun `a plan asked to start mid-week has a lead-in week, then full weeks numbered from 1 out of the full weeks`() {
-        val monday = LocalDate.of(2026, 11, 30)
+        val monday = LocalDate(2026, 11, 30)
         val thursday = monday.plusDays(3)
         // Lead-in week then 11 full weeks: the last workout falls in week index 11.
         val lastDay = 11 * 7 + 6
@@ -434,7 +434,7 @@ class DashboardFiguresTest {
     @Test
     fun `below the Medium width the recent runs table drops Time and keeps Avg HR, cells following the columns (DB-8)`() {
         val run =
-            RunActivity("a1", today.atTime(7, 0).toKotlinLocalDateTime(), "Run", 8046.72, 2400, 2460, false, null, averageHeartrate = 150.0)
+            RunActivity("a1", today.atTime(7, 0), "Run", 8046.72, 2400, 2460, false, null, averageHeartrate = 150.0)
         val cells = runCells(run, Units.MILES)
 
         val narrow = recentRunColumns(Breakpoints.Medium - 1.dp)
@@ -448,15 +448,15 @@ class DashboardFiguresTest {
 
     @Test
     fun `the header names the plan's week, and the stamp how long ago the dashboard loaded (DB-5)`() {
-        val start = LocalDate.of(2026, 11, 30)
+        val start = LocalDate(2026, 11, 30)
 
-        assertEquals("week 2 of 16", planWeek(start, 16 * 7 - 1, LocalDate.of(2026, 12, 9)))
-        assertNull(planWeek(start, 6, LocalDate.of(2026, 12, 9)))
+        assertEquals("week 2 of 16", planWeek(start, 16 * 7 - 1, LocalDate(2026, 12, 9)))
+        assertNull(planWeek(start, 6, LocalDate(2026, 12, 9)))
         assertNull(planWeek(start, 6, start.minusDays(1)))
         val loaded = Instant.parse("2026-12-09T12:00:00Z")
-        assertEquals("Updated just now", updatedText(loaded, loaded.plusSeconds(59)))
-        assertEquals("Updated 5 min ago", updatedText(loaded, loaded.plusSeconds(300)))
-        assertEquals("Updated 2 h ago", updatedText(loaded, loaded.plusSeconds(7300)))
+        assertEquals("Updated just now", updatedText(loaded, loaded + 59.seconds))
+        assertEquals("Updated 5 min ago", updatedText(loaded, loaded + 300.seconds))
+        assertEquals("Updated 2 h ago", updatedText(loaded, loaded + 7300.seconds))
     }
 
     @Test
@@ -476,10 +476,10 @@ class DashboardFiguresTest {
 
     @Test
     fun `the season strip counts down to the race, marks this week and labels each phase where it starts`() {
-        val start = LocalDate.of(2026, 11, 30)
+        val start = LocalDate(2026, 11, 30)
         val volumes = listOf(20.0, 20.0, 22.0, 24.0, 20.0, 26.0, 28.0, 30.0, 30.0, 24.0, 18.0, 15.0)
         val race = SeasonRace(start.plusWeeks(11).plusDays(6), HALF_MARATHON_M, 6300)
-        val today = LocalDate.of(2026, 12, 9)
+        val today = LocalDate(2026, 12, 9)
 
         val season = assertNotNull(season("Spring Half", start, volumes, today, race, downWeeks = setOf(4)))
 
@@ -508,9 +508,9 @@ class DashboardFiguresTest {
 
     @Test
     fun `a season without a race has no countdown, numbers weeks after a lead-in, and says when the plan starts or ended`() {
-        val start = LocalDate.of(2026, 11, 30)
+        val start = LocalDate(2026, 11, 30)
         val volumes = List(8) { 20.0 }
-        val today = LocalDate.of(2026, 12, 9)
+        val today = LocalDate(2026, 12, 9)
 
         val base = assertNotNull(season("Base block", start, volumes, today))
         assertNull(base.race)
@@ -536,7 +536,7 @@ class DashboardFiguresTest {
         zones: Map<Zone, Double>,
     ) = ClassifiedWorkout(
         PlanWorkout(1, 7, 0, "W", null, null),
-        today.toKotlinLocalDate(),
+        today,
         0,
         kind,
         zones,
@@ -560,7 +560,7 @@ class DashboardFiguresTest {
             id: String,
             date: LocalDate,
             m: Double,
-        ) = RunActivity(id, date.atTime(7, 0).toKotlinLocalDateTime(), "Run", m, 3000, 3000, false, null)
+        ) = RunActivity(id, date.atTime(7, 0), "Run", m, 3000, 3000, false, null)
         val runs =
             listOf(
                 run("t", monday, 10000.0),

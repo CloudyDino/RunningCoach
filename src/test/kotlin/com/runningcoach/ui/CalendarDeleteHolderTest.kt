@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -283,7 +284,7 @@ class CalendarDeleteHolderTest {
             )
             holder.refresh().join()
             assertEquals(
-                listOf(UnfinishedDelete(81, "Easy 4 mi", calendar.date(3), pending = true)),
+                listOf(UnfinishedDelete(81, "Easy 4 mi", calendar.date(3).toKotlinLocalDate(), pending = true)),
                 holder.state.value.unfinishedDeletes,
             )
             // Still offline, Check again cannot tell either.
@@ -424,7 +425,7 @@ class CalendarDeleteHolderTest {
                 holder.state
                     .first { s -> !s.loading && s.weeks.isNotEmpty() }
                     .weeks
-                    .single { it.monday == calendar.date(0) }
+                    .single { it.monday == calendar.date(0).toKotlinLocalDate() }
             assertEquals(0, week.missed)
             assertTrue(week.days.flatMap { it.entries }.none { it.workout?.id == 86L })
             assertTrue(holder.entries().none { it.workout?.id == 86L })

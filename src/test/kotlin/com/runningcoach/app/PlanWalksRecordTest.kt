@@ -259,7 +259,7 @@ class PlanWalksRecordTest {
                     events,
                     emptyList(),
                     read.workouts.associate { it.workout.id to it.workout },
-                    PlanFixtures.TODAY,
+                    PlanFixtures.TODAY.toKotlinLocalDate(),
                     walksCounted = walksCounted,
                 ).single { it.workout?.id == strides.workout.id }
                 .plannedDistanceM!!

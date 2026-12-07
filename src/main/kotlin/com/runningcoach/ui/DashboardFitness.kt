@@ -1,8 +1,8 @@
 package com.runningcoach.ui
 
 import com.runningcoach.domain.WellnessRecord
-import kotlinx.datetime.toJavaLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
 import kotlin.math.roundToLong
 
 /** Weeks before today the Fitness card shows. */
@@ -50,12 +50,12 @@ fun fitnessView(
     val window = fitnessWindow(today)
     val days =
         records
-            .filter { it.date.toJavaLocalDate() in window }
+            .filter { it.date in window }
             .sortedBy { it.date }
             .mapNotNull { r ->
                 val fitness = r.values[FITNESS_KEY] ?: return@mapNotNull null
                 val fatigue = r.values[FATIGUE_KEY] ?: return@mapNotNull null
-                FitnessDay(r.date.toJavaLocalDate(), fitness, fatigue)
+                FitnessDay(r.date, fitness, fatigue)
             }
     return FitnessView(today, days)
 }

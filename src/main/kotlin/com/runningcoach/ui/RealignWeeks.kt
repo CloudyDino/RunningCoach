@@ -15,9 +15,8 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wholeMinutes
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
 import kotlin.math.abs
 
 /** A workout as a chip shows it: its [title] in [zone]'s colour, the race's when [race], a neutral one with neither. */
@@ -103,7 +102,7 @@ internal fun realignWeeks(
         .takeWhile { it <= last }
         .map { monday ->
             val realigned = inWeek(proposed, monday)
-            val covered = (0L..6L).count { d -> awayStretches.any { monday.plusDays(d).toKotlinLocalDate() in it.first..it.last } }
+            val covered = (0L..6L).count { d -> awayStretches.any { monday.plusDays(d) in it.first..it.last } }
             RealignWeek(
                 monday,
                 inWeek(current, monday),
@@ -177,8 +176,8 @@ internal fun realignChart(
     proposal: RealignProposal,
 ): RealignChart? {
     val applied = input.plan ?: return null
-    val first = input.firstChangeableDay.toJavaLocalDate()
-    val current = applied.workouts.filter { it.date >= first.toKotlinLocalDate() }.map(::dated)
+    val first = input.firstChangeableDay
+    val current = applied.workouts.filter { it.date >= first }.map(::dated)
     val generated = proposal.plan
     val proposed =
         generated?.workouts?.map(::dated) ?: proposal.shifted
@@ -191,7 +190,6 @@ internal fun realignChart(
                 plan.weeks.associate {
                     mondayOnOrBefore(
                         plan.spec.folderStart
-                            .toJavaLocalDate()
                             .plusWeeks(it.index.toLong()),
                     ) to
                         it.phase
@@ -201,15 +199,15 @@ internal fun realignChart(
         input.calendarSpans
             .filter { it.kind == SpanKind.AWAY || it.effectiveAvailability == Availability.UNAVAILABLE }
             .map { DateStretch(it.first, it.last) }
-    val from = if (first == input.today.toJavaLocalDate()) "today" else "tomorrow"
+    val from = if (first == input.today) "today" else "tomorrow"
     return RealignChart(
         title = "Realign ${applied.folder.name} from $from",
         weeks = realignWeeks(current, proposed, first, { phases[it] }, away),
         unit = applied.method.volumeUnit,
         ceiling = input.realignInput?.peakCeiling ?: input.volumeCeiling,
         firstDay = first,
-        raceDate = proposal.raceDate?.toJavaLocalDate(),
-        raceBefore = input.raceDate?.toJavaLocalDate(),
+        raceDate = proposal.raceDate,
+        raceBefore = input.raceDate,
         goalBefore = input.goalTimeSec,
         goalAfter = proposal.goal?.goalSec ?: input.goalTimeSec,
     )
@@ -217,7 +215,7 @@ internal fun realignChart(
 
 private fun dated(w: ClassifiedWorkout) =
     DatedWorkout(
-        w.date.toJavaLocalDate(),
+        w.date,
         chip(
             w.workout.name,
             w.kind,
@@ -232,7 +230,7 @@ private fun dated(w: ClassifiedWorkout) =
     )
 
 private fun dated(w: PlannedWorkout) =
-    DatedWorkout(w.date.toJavaLocalDate(), chip(w.name, w.kind, WorkoutClassifier.mainZone(w.steps)), w.volume, w.description)
+    DatedWorkout(w.date, chip(w.name, w.kind, WorkoutClassifier.mainZone(w.steps)), w.volume, w.description)
 
 private fun chip(
     title: String,

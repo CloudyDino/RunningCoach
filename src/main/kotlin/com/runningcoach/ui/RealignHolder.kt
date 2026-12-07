@@ -26,9 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /**
  * The Realign card (SPEC AC 133, 139–147, 226, 227): [enabled] while the selected athlete's applied plan can be
@@ -180,7 +178,7 @@ class RealignHolder(
             input,
             proposal,
             ->
-            Realigner.propose(input, date.toKotlinLocalDate(), proposal.option, proposal.tooHard, proposal.tooHardReason)
+            Realigner.propose(input, date, proposal.option, proposal.tooHard, proposal.tooHardReason)
         }
 
     /** The card realigned by [option] instead (SPEC AC 141). */
@@ -194,7 +192,7 @@ class RealignHolder(
      * today's run is done) and 6 to 30 plan weeks from it, as the plan builder's race date (SPEC AC 139, 140; REQUEST 14).
      */
     fun raceDateSelectable(date: LocalDate): Boolean {
-        val first = (context ?: return false).input.firstChangeableDay.toJavaLocalDate()
+        val first = (context ?: return false).input.firstChangeableDay
         val weeks = PlanRequestValidator.PLAN_WEEKS
         return date > first && PlanRequestValidator.weeksBetween(first, date) in weeks.first.toLong()..weeks.last.toLong()
     }

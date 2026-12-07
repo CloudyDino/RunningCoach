@@ -39,11 +39,9 @@ import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.fullWeeks
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
 import kotlin.math.abs
 import kotlin.math.ln
 
@@ -114,21 +112,21 @@ data class LoadedInputs(
             val spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(settings.awayPeriods)
             val runs = history.filter { it.type in RUN_TYPES }
             val reports = settings.injuryReports.map(DtoMapping::injuryReport)
-            val bases = VolumeUnit.entries.associateWith { Analytics.volumeBasis(runs, today.toKotlinLocalDate(), it, reports, spans) }
-            val pattern = Analytics.recentRunPattern(runs, today.toKotlinLocalDate(), spans)
+            val bases = VolumeUnit.entries.associateWith { Analytics.volumeBasis(runs, today, it, reports, spans) }
+            val pattern = Analytics.recentRunPattern(runs, today, spans)
             val readiness =
                 ReadinessSignals(
                     weeklyDistanceM = bases[VolumeUnit.DISTANCE_M]?.currentVolume,
                     longestRunM =
                         Analytics.longestRun(
                             runs,
-                            today.toKotlinLocalDate(),
+                            today,
                             Analytics.READINESS_LONGEST_RUN_WEEKS,
                             VolumeUnit.DISTANCE_M,
                         ),
                     runsPerWeek = pattern?.runsPerWeek,
                     weeklyTimeSec = bases[VolumeUnit.TIME_SEC]?.currentVolume,
-                    weeksWithRuns = Analytics.weeksWithRuns(runs, today.toKotlinLocalDate(), RaceReadiness.HISTORY_WEEKS.toLong()),
+                    weeksWithRuns = Analytics.weeksWithRuns(runs, today, RaceReadiness.HISTORY_WEEKS.toLong()),
                 )
             return LoadedInputs(
                 today = today,
@@ -139,7 +137,7 @@ data class LoadedInputs(
                 historyRuns = runs,
                 reports = reports,
                 appliedRecord = appliedRecord,
-                upcomingRace = UpcomingRace.find(events.orEmpty(), today.toKotlinLocalDate()),
+                upcomingRace = UpcomingRace.find(events.orEmpty(), today),
                 readiness = readiness,
                 weekdays = weekdays,
                 pattern = pattern,
@@ -202,9 +200,9 @@ internal object GeneratorDefaults {
         if (form.planType != PlanType.POST_RACE || form.postRaceDate != null) return form
         val race =
             loaded.historyRuns
-                .filter { it.race && it.startDateLocal.date.toJavaLocalDate() < today && (it.distanceM ?: 0.0) > 0.0 }
+                .filter { it.race && it.startDateLocal.date < today && (it.distanceM ?: 0.0) > 0.0 }
                 .maxByOrNull { it.startDateLocal } ?: return form
-        val date = race.startDateLocal.date.toJavaLocalDate()
+        val date = race.startDateLocal.date
         val distance = checkNotNull(race.distanceM)
         val raceRun = AnchorSelector.STANDARD_DISTANCES_M.minBy { abs(ln(distance / it)) }
         // The start, shared by every plan type, moves only when it would fall before the day after the race.
@@ -324,7 +322,7 @@ internal object GeneratorDefaults {
         val upcoming = loaded.upcomingRace
         var next = withRaceDistance(form, loaded, touched)
         if (upcoming != null && Prefill.RACE_DATE !in touched) {
-            next = next.copy(raceDate = upcoming.date.toJavaLocalDate()).withPrefilled(Prefill.RACE_DATE, true)
+            next = next.copy(raceDate = upcoming.date).withPrefilled(Prefill.RACE_DATE, true)
         }
         if (upcoming != null && Prefill.NAME !in touched && (form.name.isBlank() || form.autoNamed)) {
             next = next.copy(name = upcoming.name, autoNamed = false).withPrefilled(Prefill.NAME, true)
@@ -375,9 +373,9 @@ internal object GeneratorDefaults {
                 form
                     .copy(
                         planType = PlanType.POST_RACE,
-                        postRaceDate = race.raceDate.toJavaLocalDate(),
+                        postRaceDate = race.raceDate,
                         postRaceDistanceM = race.raceDistanceM,
-                        startDate = dayAfter(race.raceDate.toJavaLocalDate(), day),
+                        startDate = dayAfter(race.raceDate, day),
                     ).withPrefilled(Prefill.PLAN_TYPE, true)
             } ?: form
         return offered.copy(
@@ -393,8 +391,8 @@ internal object GeneratorDefaults {
     ): RecoveryRace? {
         if (record?.planType != PlanType.RACE.name) return null
         val raceDate = record.raceDate?.let(LocalDate::parse) ?: return null
-        val race = RecoveryRace(raceDate.toKotlinLocalDate(), record.raceDistanceMeters ?: FIVE_K_M)
-        return race.takeIf { ChronoUnit.DAYS.between(raceDate, day) in 1 until PostRace.recoveryDays(race.raceDistanceM) }
+        val race = RecoveryRace(raceDate, record.raceDistanceMeters ?: FIVE_K_M)
+        return race.takeIf { raceDate.daysTo(day) in 1 until PostRace.recoveryDays(race.raceDistanceM) }
     }
 
     /**
@@ -408,8 +406,8 @@ internal object GeneratorDefaults {
     ): HandOffNotice? {
         if (record?.planType != PlanType.POST_RACE.name) return null
         val raceDate = record.raceDate?.let(LocalDate::parse) ?: return null
-        val last = PostRace.lastRecoveryDay(raceDate.toKotlinLocalDate(), record.raceDistanceMeters ?: FIVE_K_M).toJavaLocalDate()
-        if (abs(ChronoUnit.DAYS.between(last, day)) > HAND_OFF_DAYS) return null
+        val last = PostRace.lastRecoveryDay(raceDate, record.raceDistanceMeters ?: FIVE_K_M)
+        if (abs(last.daysTo(day)) > HAND_OFF_DAYS) return null
         return HandOffNotice(last, dayAfter(last, day), record.postRaceVolume, record.methodId ?: method)
     }
 
@@ -431,15 +429,15 @@ internal object GeneratorDefaults {
         val raceDate = start?.let { form.raceDate?.takeIf { it > start } }
         val goalSet = Prefill.GOAL in touched && parseGoalTime(form.goalTime) != null
         return form.copy(
-            raceDayNote = form.raceDate?.let { PlanNotes.raceDayNote(loaded.spans, it.toKotlinLocalDate()) },
+            raceDayNote = form.raceDate?.let { PlanNotes.raceDayNote(loaded.spans, it) },
             readinessNote =
                 if (signals != null && start != null && raceDate != null) {
                     RaceReadiness.note(
                         form.raceDistanceM,
                         signals,
                         form.method,
-                        start.toKotlinLocalDate(),
-                        raceDate.toKotlinLocalDate(),
+                        start,
+                        raceDate,
                         goalSet,
                     )
                 } else {
@@ -484,9 +482,11 @@ internal object GeneratorDefaults {
         val predicted = GoalPrediction.predict(vdot, form.raceDistanceM, fullWeeks) ?: return blank
         val weeksAway =
             raceDate
-                ?.let { availability(PlanGoalInput.Race(it.toKotlinLocalDate(), form.raceDistanceM), start, loaded).awayStretches() }
-                .orEmpty()
-                .filter { it.days >= GradedReturn.LAYOFF_MIN_DAYS && it.first.toJavaLocalDate() < raceDate }
+                ?.let { race ->
+                    availability(PlanGoalInput.Race(race, form.raceDistanceM), start, loaded)
+                        .awayStretches()
+                        .filter { it.days >= GradedReturn.LAYOFF_MIN_DAYS && it.first < race }
+                }.orEmpty()
                 .sumOf { it.days / DAYS_PER_WEEK }
         return form
             .copy(goalTime = formatDuration(GoalPrediction.withAway(predicted.timeSec, weeksAway).toLong()), goalNote = null)
@@ -514,9 +514,9 @@ internal object GeneratorDefaults {
         val last = goal.goal()?.let { planLastDay(it, start) } ?: return PlanAvailability.NONE
         return PlanAvailability.around(
             loaded.spans,
-            eventsFrom(day).toKotlinLocalDate(),
-            start.toKotlinLocalDate(),
-            last.toKotlinLocalDate(),
+            eventsFrom(day),
+            start,
+            last,
         )
     }
 
@@ -529,9 +529,8 @@ internal object GeneratorDefaults {
         start: LocalDate,
     ): LocalDate? =
         goal
-            .lastDay(start.toKotlinLocalDate())
-            .toJavaLocalDate()
-            .takeIf { goal.weeks(start.toKotlinLocalDate()) in 1..PlanRequestValidator.LONGEST_PLAN_WEEKS }
+            .lastDay(start)
+            .takeIf { goal.weeks(start) in 1..PlanRequestValidator.LONGEST_PLAN_WEEKS }
 
     /**
      * V_race in [unit] (SPEC AC 127): the current volume as of race day [raceDate] from the [loaded] runs, else the
@@ -542,7 +541,7 @@ internal object GeneratorDefaults {
         unit: VolumeUnit,
         loaded: LoadedInputs,
     ): Double? =
-        Analytics.currentVolume(loaded.historyRuns, raceDate.toKotlinLocalDate(), unit, loaded.spans, loaded.reports)
+        Analytics.currentVolume(loaded.historyRuns, raceDate, unit, loaded.spans, loaded.reports)
             ?: loaded.appliedRecord
                 ?.takeIf { it.planType == PlanType.RACE.name && it.methodId?.let(::methodFor)?.volumeUnit == unit }
                 ?.basis

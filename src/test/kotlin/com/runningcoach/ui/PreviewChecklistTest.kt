@@ -8,19 +8,18 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.testing.PlanFixtures
-import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /** The empty preview's checklist and the line saying why Create is disabled (DESIGN "Plan builder"). */
 class PreviewChecklistTest {
-    private val anchor = AnchorCandidate(AnchorSource.RACE, LocalDate.of(2026, 10, 18).toKotlinLocalDate(), HALF_MARATHON_M, 5900.0, "r1")
+    private val anchor = AnchorCandidate(AnchorSource.RACE, LocalDate(2026, 10, 18), HALF_MARATHON_M, 5900.0, "r1")
     private val form =
         GeneratorState(
             raceDistanceM = HALF_MARATHON_M,
-            startDate = LocalDate.of(2026, 12, 14),
+            startDate = LocalDate(2026, 12, 14),
             selectedAnchor = anchor,
             computedCurrentVolume = 40000.0,
         )
@@ -46,7 +45,7 @@ class PreviewChecklistTest {
 
     @Test
     fun `without an anchor or a current volume both are still needed, and a post-race plan needs its race day`() {
-        val bare = form.copy(selectedAnchor = null, computedCurrentVolume = null, raceDate = LocalDate.of(2027, 3, 21))
+        val bare = form.copy(selectedAnchor = null, computedCurrentVolume = null, raceDate = LocalDate(2027, 3, 21))
         assertEquals(listOf("· Fitness anchor", "· Current weekly volume"), lines(bare).filter { it.startsWith("·") })
         assertEquals(
             "Add a race result or a hard effort to create the plan.",
@@ -62,13 +61,13 @@ class PreviewChecklistTest {
         assertNull(createBlockedReason(form.copy(writing = true), emptyList()))
         assertEquals(
             "The preview is building.",
-            createBlockedReason(form.copy(raceDate = LocalDate.of(2027, 3, 21)), previewChecklist(form, names).filter { it.done }),
+            createBlockedReason(form.copy(raceDate = LocalDate(2027, 3, 21)), previewChecklist(form, names).filter { it.done }),
         )
     }
 
     @Test
     fun `with every item done the reason is the first field error but the name's, else why the plan is blocked`() {
-        val complete = form.copy(raceDate = LocalDate.of(2027, 3, 21))
+        val complete = form.copy(raceDate = LocalDate(2027, 3, 21))
         val done = previewChecklist(complete, names)
         val errors =
             linkedMapOf(GeneratorHolder.FIELD_NAME to "Enter a plan name.", PlanRequestValidator.FIELD_RUNS_PER_WEEK to "Too many runs.")
@@ -90,7 +89,7 @@ class PreviewChecklistTest {
     @Test
     fun `with a preview the only reason left is a missing plan name`() {
         val preview = PlanFixtures.generate(PlanFixtures.request(DanielsMethod()))
-        val built = form.copy(raceDate = LocalDate.of(2027, 3, 21), preview = preview)
+        val built = form.copy(raceDate = LocalDate(2027, 3, 21), preview = preview)
         assertEquals("Add a plan name to create the plan.", createBlockedReason(built.copy(name = " "), emptyList()))
         assertNull(createBlockedReason(built.copy(name = "Spring Half"), emptyList()))
     }

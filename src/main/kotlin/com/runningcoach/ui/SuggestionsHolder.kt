@@ -27,9 +27,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.datetime.toJavaLocalDate
-import java.time.LocalDate
-import java.time.LocalTime
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.toKotlinLocalTime
 
 /** A threshold card's [write] awaiting the user's confirmation, for [athleteId], the athlete it was analysed for. */
 data class PendingThreshold(
@@ -324,8 +324,8 @@ class SuggestionsHolder(
      */
     fun injuryDateSelectable(date: LocalDate): Boolean {
         val context = state.value.context ?: return true
-        val began = context.activeInjury?.startDate?.toJavaLocalDate()
-        return date <= context.today.toJavaLocalDate() && (began == null || date >= began)
+        val began = context.activeInjury?.startDate
+        return date <= context.today && (began == null || date >= began)
     }
 
     /** Dismisses the threshold confirmation without sending anything. */
@@ -380,7 +380,10 @@ class SuggestionsHolder(
             val ctx = context.accept
             val revising = context.suggestions.any { it.writable && it.action is SuggestionAction.ReviseForAway }
             val replace = if (ctx != null && revising) revisions.replaceRead(ctx, athleteId) else null
-            val at = LocalTime.now(session.services.clock)
+            val at =
+                java.time.LocalTime
+                    .now(session.services.clock)
+                    .toKotlinLocalTime()
             // After a write that applied another plan meanwhile ([followApplied]), the next analysis reads what it chose.
             mutableState.update {
                 it.copy(

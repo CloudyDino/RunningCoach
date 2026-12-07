@@ -64,9 +64,8 @@ import com.runningcoach.ui.theme.figure
 import com.runningcoach.ui.theme.headlineUnit
 import com.runningcoach.ui.theme.tileUnit
 import kotlinx.coroutines.delay
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toJavaLocalDateTime
-import java.time.Instant
+import kotlinx.datetime.format
+import kotlin.time.Instant
 
 /** How often the "Updated … ago" stamp is read again. */
 private const val STAMP_TICK_MS = 60_000L
@@ -169,7 +168,7 @@ private fun Headline(state: DashboardState) {
         Modifier.fillMaxSize().padding(vertical = Spacing.s),
         verticalArrangement = Arrangement.spacedBy(Spacing.l, Alignment.CenterVertically),
     ) {
-        val monday = thisWeek?.weekStart?.toJavaLocalDate()
+        val monday = thisWeek?.weekStart
         Cap(
             if (monday != null) {
                 "This week · ${monday.format(Dates.dayMonth)} – ${monday.plusDays(6).format(Dates.dayMonthYear)}"
@@ -376,9 +375,9 @@ private fun RecentRuns(recent: List<RunActivity>) {
         PanelHeader(
             "Recent runs",
             runs.takeIf { it.isNotEmpty() }?.let {
-                "Last ${it.size} · ${it.last().startDateLocal.toJavaLocalDateTime().format(
+                "Last ${it.size} · ${it.last().startDateLocal.date.format(
                     Dates.dayMonth,
-                )} – ${it.first().startDateLocal.toJavaLocalDateTime().format(Dates.dayMonthYear)}"
+                )} – ${it.first().startDateLocal.date.format(Dates.dayMonthYear)}"
             },
         )
         if (runs.isEmpty()) {

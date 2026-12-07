@@ -3,7 +3,6 @@ package com.runningcoach.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.runningcoach.domain.DAY_MONTH
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.Rule
@@ -14,7 +13,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volume
-import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.format
 
 /** The kind a Realign card is grouped under, and an Away card's. */
 internal const val REALIGN_KIND = "Realign"
@@ -198,12 +197,12 @@ internal fun rowTag(s: Suggestion): String? {
         return if (first.month ==
             last.month
         ) {
-            "${first.dayOfMonth}–${last.toJavaLocalDate().format(DAY_MONTH)}"
+            "${first.day}–${last.format(Dates.dayMonth)}"
         } else {
-            "${first.toJavaLocalDate().format(DAY_MONTH)} – ${last.toJavaLocalDate().format(DAY_MONTH)}"
+            "${first.format(Dates.dayMonth)} – ${last.format(Dates.dayMonth)}"
         }
     }
-    return s.targetDate?.toJavaLocalDate()?.format(Dates.weekdayDayMonth)
+    return s.targetDate?.format(Dates.weekdayDayMonth)
 }
 
 /**

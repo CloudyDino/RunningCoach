@@ -24,11 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.formatDisplayDate
-import com.runningcoach.domain.parseDisplayDate
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
-import java.util.Locale
+import com.runningcoach.domain.parseDisplayDateText
+import kotlinx.datetime.LocalDate
 
 /** What an empty date field says; the picker or a typed date such as `Mon 14 Dec 2026` fills it. */
 internal const val DATE_PLACEHOLDER = "Choose a date"
@@ -63,7 +60,7 @@ internal fun commitDateInput(
     refusal: (LocalDate) -> String = { UNAVAILABLE_DATE_MESSAGE },
 ): DateCommit {
     if (text.isBlank()) return DateCommit.Keep
-    val date = parseDisplayDate(text) ?: return DateCommit.Error(INVALID_DATE_MESSAGE)
+    val date = parseDisplayDateText(text) ?: return DateCommit.Error(INVALID_DATE_MESSAGE)
     return when {
         date == value -> DateCommit.Keep
         !selectable(date) -> DateCommit.Error(refusal(date))
@@ -207,7 +204,7 @@ private fun DatePickerPopup(
     val state =
         remember {
             DatePickerState(
-                Locale.UK,
+                mondayFirstLocale(),
                 initialSelectedDateMillis = value?.let(::pickerMillis),
                 selectableDates =
                     object : SelectableDates {
@@ -237,8 +234,10 @@ private fun DatePickerPopup(
     }
 }
 
+private const val MILLIS_PER_DAY = 86_400_000L
+
 /** [date] as the picker counts it: its UTC midnight, whatever the system zone (reading it in another can shift a day). */
-internal fun pickerMillis(date: LocalDate): Long = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+internal fun pickerMillis(date: LocalDate): Long = date.toEpochDays() * MILLIS_PER_DAY
 
 /** The date of the picker's [millis], read in UTC as [pickerMillis] writes it. */
-internal fun pickerDate(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+internal fun pickerDate(millis: Long): LocalDate = LocalDate.fromEpochDays(millis.floorDiv(MILLIS_PER_DAY))

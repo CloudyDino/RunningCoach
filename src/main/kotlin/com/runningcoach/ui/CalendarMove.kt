@@ -41,9 +41,8 @@ import com.runningcoach.ui.components.Receipt
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
 
 /** The drawer's action that opens the move's date picker (move SPEC AC 1). */
 internal const val MOVE_TO = "Move to…"
@@ -68,9 +67,9 @@ internal const val MOVED_AND_VERIFIED = "Moved and verified."
 
 /** [change] as a preview lists it: the session's title and its dates, `Easy 5 mi: Thu 10 Dec → Sat 12 Dec` (move SPEC AC 22, 23). */
 internal fun moveLine(change: MoveChange): String =
-    "${change.title}: ${change.from.toJavaLocalDate().format(
+    "${change.title}: ${change.from.format(
         Dates.weekdayDayMonth,
-    )} → ${change.to.toJavaLocalDate().format(Dates.weekdayDayMonth)}"
+    )} → ${change.to.format(Dates.weekdayDayMonth)}"
 
 /** [week]'s planned volume before and after the move, in [unit], distances in [units] (move SPEC AC 24). */
 internal fun weekVolumeLine(
@@ -79,7 +78,7 @@ internal fun weekVolumeLine(
     units: Units,
 ): String {
     val volume = { v: Double -> if (unit == VolumeUnit.DISTANCE_M) units.distanceWithUnit(v) else formatMinutes(v) }
-    return "Week of ${week.monday.toJavaLocalDate().format(Dates.weekdayDayMonth)}: ${volume(week.before)} → ${volume(week.after)}"
+    return "Week of ${week.monday.format(Dates.weekdayDayMonth)}: ${volume(week.before)} → ${volume(week.after)}"
 }
 
 /** The drawer's line for a deviation stored for its workout (move SPEC AC 114). */
@@ -171,9 +170,9 @@ internal fun previewWeeks(
     if (changes.isEmpty()) return weeks
     val delta = mutableMapOf<LocalDate, Double>()
     changes.forEach { change ->
-        val distance = chipOf(weeks, change.from.toJavaLocalDate(), change.workoutId)?.plannedDistanceM ?: return@forEach
-        delta.merge(mondayOnOrBefore(change.from.toJavaLocalDate()), -distance, Double::plus)
-        delta.merge(mondayOnOrBefore(change.to.toJavaLocalDate()), distance, Double::plus)
+        val distance = chipOf(weeks, change.from, change.workoutId)?.plannedDistanceM ?: return@forEach
+        delta.merge(mondayOnOrBefore(change.from), -distance, Double::plus)
+        delta.merge(mondayOnOrBefore(change.to), distance, Double::plus)
     }
     return weeks.map { week ->
         delta[week.monday]?.let { week.copy(plannedDistanceM = (week.plannedDistanceM + it).coerceAtLeast(0.0)) } ?: week
@@ -195,10 +194,10 @@ internal fun guessedMove(
     val partner = swapPartner(weeks, to, entry, movable)
     val partnerId =
         partner?.workout?.id
-            ?: return listOf(MoveChange(workoutId, workoutId, entry.title, from.toKotlinLocalDate(), to.toKotlinLocalDate()))
+            ?: return listOf(MoveChange(workoutId, workoutId, entry.title, from, to))
     return listOf(
-        MoveChange(workoutId, partnerId, entry.title, from.toKotlinLocalDate(), to.toKotlinLocalDate()),
-        MoveChange(partnerId, workoutId, partner.title, to.toKotlinLocalDate(), from.toKotlinLocalDate()),
+        MoveChange(workoutId, partnerId, entry.title, from, to),
+        MoveChange(partnerId, workoutId, partner.title, to, from),
     )
 }
 
@@ -268,13 +267,13 @@ internal fun swapFlights(
     slots: Map<LocalDate, Offset> = emptyMap(),
 ): List<SwapFlight> =
     changes.map { change ->
-        val entry = chipOf(weeks, change.from.toJavaLocalDate(), change.workoutId)
-        val from = chips[change.from.toJavaLocalDate() to change.workoutId]
+        val entry = chipOf(weeks, change.from, change.workoutId)
+        val from = chips[change.from to change.workoutId]
         val to =
             if (changes.size > 1) {
-                chips[change.to.toJavaLocalDate() to change.receivingWorkoutId]
+                chips[change.to to change.receivingWorkoutId]
             } else {
-                slots[change.to.toJavaLocalDate()]?.let { at -> from?.let { Rect(at, it.size) } }
+                slots[change.to]?.let { at -> from?.let { Rect(at, it.size) } }
             }
         if (entry == null || from == null || to == null) return emptyList()
         SwapFlight(entry, from, to)

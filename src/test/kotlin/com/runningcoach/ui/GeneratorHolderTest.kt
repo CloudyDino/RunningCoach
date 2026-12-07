@@ -61,6 +61,9 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.format
+import kotlinx.datetime.toJavaDayOfWeek
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
@@ -70,7 +73,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Path
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
@@ -95,12 +97,17 @@ enum class PickerSetter(
         h,
         day,
         ->
-        h.setRaceDate(PlanRequestValidator.defaultStartDate(day).plusWeeks(12))
+        h.setRaceDate(PlanRequestValidator.defaultStartDate(day).plusWeeks(12).toKotlinLocalDate())
     }),
-    START_DATE(setOf(PlanRequestValidator.FIELD_START_DATE), { h, day -> h.setStartDate(PlanRequestValidator.defaultStartDate(day)) }),
+    START_DATE(setOf(PlanRequestValidator.FIELD_START_DATE), {
+        h,
+        day,
+        ->
+        h.setStartDate(PlanRequestValidator.defaultStartDate(day).toKotlinLocalDate())
+    }),
     RACE_DISTANCE(setOf(PlanRequestValidator.FIELD_RACE_DISTANCE), { h, _ -> h.setRaceDistance(TEN_K_M) }),
     DOWN_WEEKS(setOf(PlanRequestValidator.FIELD_DOWN_WEEKS), { h, _ -> h.setDownWeeks(null) }),
-    POST_RACE_DATE(setOf(PlanRequestValidator.FIELD_RACE_DAY), { h, day -> h.setPostRaceDate(day.minusDays(2)) }),
+    POST_RACE_DATE(setOf(PlanRequestValidator.FIELD_RACE_DAY), { h, day -> h.setPostRaceDate(day.minusDays(2).toKotlinLocalDate()) }),
     RUNS_PER_WEEK(RUN_PATTERN_FIELDS, { h, _ -> h.setRunsPerWeek(4) }),
     LONG_RUN_DAY(RUN_PATTERN_FIELDS, { h, _ -> h.setLongRunDay(DayOfWeek.SATURDAY) }),
     UNAVAILABLE_DAY(RUN_PATTERN_FIELDS, { h, _ -> h.toggleUnavailableDay(DayOfWeek.MONDAY) }),
@@ -162,7 +169,7 @@ class GeneratorHolderTest {
     private fun GeneratorHolder.fillValidForm() {
         val start = PlanRequestValidator.defaultStartDate(today)
         setName("Spring 10K")
-        setRaceDate(start.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
+        setRaceDate(start.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY.toJavaDayOfWeek())).toKotlinLocalDate())
         setRaceDistance(TEN_K_M)
     }
 
@@ -269,7 +276,7 @@ class GeneratorHolderTest {
             ownerActivities()
             val (session, holder) = holder()
             holder.load().join()
-            val selectedDate = mutableStateOf<LocalDate?>(today.minusDays(2))
+            val selectedDate = mutableStateOf<kotlinx.datetime.LocalDate?>(today.minusDays(2).toKotlinLocalDate())
             val onAdd = { withCurrentDate(selectedDate) { holder.addManualRace(it, TEN_K_M, 1800.0) } }
             val input = DateInputState(selectedDate.value)
             val committed =
@@ -978,7 +985,7 @@ class GeneratorHolderTest {
 
             holder.load().join()
 
-            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY.toJavaDayOfWeek()))
             val oldest =
                 bed.server.requests
                     .first { it.path == "/athlete/$OWNER/activities" }
@@ -1061,11 +1068,16 @@ class GeneratorHolderTest {
                 respondJson("""{"id":$WORKOUT_ID_BASE}""")
             }
             ownerWrites()
-            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+            val race =
+                PlanRequestValidator
+                    .defaultStartDate(
+                        today,
+                    ).plusWeeks(11)
+                    .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY.toJavaDayOfWeek()))
             val (session, holder) = holder()
             holder.load().join()
             holder.setRaceDistance(TEN_K_M)
-            holder.setRaceDate(race)
+            holder.setRaceDate(race.toKotlinLocalDate())
             holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
             waitForPreview()
             val ownerName = holder.state.value.name
@@ -1077,7 +1089,7 @@ class GeneratorHolderTest {
             testScheduler.runCurrent()
             holder.load().join()
             holder.setRaceDistance(HALF_MARATHON_M)
-            holder.setRaceDate(race)
+            holder.setRaceDate(race.toKotlinLocalDate())
             holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
             waitForPreview()
             val coachedName = holder.state.value.name
@@ -1099,8 +1111,13 @@ class GeneratorHolderTest {
     fun `RR-3 the library's names never hold up the load or the preview, and when unread Create says to choose another name`() =
         runTest {
             ownerActivities()
-            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
-            val name = "10K · ${race.format(Dates.shortMonthYear)}"
+            val race =
+                PlanRequestValidator
+                    .defaultStartDate(
+                        today,
+                    ).plusWeeks(11)
+                    .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY.toJavaDayOfWeek()))
+            val name = "10K · ${race.toKotlinLocalDate().format(Dates.shortMonthYear)}"
             // The load's read of the library is held, then refused.
             val reached = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
@@ -1116,7 +1133,7 @@ class GeneratorHolderTest {
             holder.load().join()
             reached.await()
             holder.setRaceDistance(TEN_K_M)
-            holder.setRaceDate(race)
+            holder.setRaceDate(race.toKotlinLocalDate())
             holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
             waitForPreview()
             assertNotNull(holder.state.value.preview, "the preview builds while the library is still being read")
@@ -1135,8 +1152,13 @@ class GeneratorHolderTest {
     fun `QA-8 a create that failed leaving a partial folder takes the next free default name, so Create works again`() =
         runTest {
             ownerActivities()
-            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
-            val name = "10K · ${race.format(Dates.shortMonthYear)}"
+            val race =
+                PlanRequestValidator
+                    .defaultStartDate(
+                        today,
+                    ).plusWeeks(11)
+                    .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY.toJavaDayOfWeek()))
+            val name = "10K · ${race.toKotlinLocalDate().format(Dates.shortMonthYear)}"
             val folders = mutableListOf<String>()
             bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
             bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
@@ -1159,7 +1181,7 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.setRaceDistance(TEN_K_M)
-            holder.setRaceDate(race)
+            holder.setRaceDate(race.toKotlinLocalDate())
             holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
             waitForPreview()
             assertEquals(name, holder.state.value.name)
@@ -1477,7 +1499,7 @@ class GeneratorHolderTest {
         emptyWeek: Int? = null,
         olderWeeks: Map<Long, Double> = emptyMap(),
     ) {
-        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY.toJavaDayOfWeek()))
 
         fun run(
             id: String,
@@ -1757,7 +1779,7 @@ class GeneratorHolderTest {
             assertNull(holder.state.value.selectedAnchor)
             assertNull(holder.state.value.ceilingHint(METERS_PER_MILE))
 
-            holder.addManualRace(today.minusDays(3), TEN_K_M, 2700.0).join()
+            holder.addManualRace(today.minusDays(3).toKotlinLocalDate(), TEN_K_M, 2700.0).join()
             testScheduler.runCurrent()
 
             val default = assertNotNull(holder.state.value.defaultCeiling)
@@ -1883,7 +1905,7 @@ class GeneratorHolderTest {
     fun `AC 70 clearing the ceiling removes the override, so the analysis holds the applied plan to its stored peak`() =
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)
-            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY.toJavaDayOfWeek()))
             bed.server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/folders",
@@ -1985,8 +2007,8 @@ class GeneratorHolderTest {
             val runWeek = mondayOnOrBefore(today).minusWeeks(1)
 
             away.startAdd()
-            away.setFirst(runWeek.plusDays(2))
-            away.setLast(runWeek.plusDays(3))
+            away.setFirst(runWeek.plusDays(2).toKotlinLocalDate())
+            away.setLast(runWeek.plusDays(3).toKotlinLocalDate())
             away.setAvailability(Availability.LIMITED)
             away.save().join()
 
@@ -2023,8 +2045,8 @@ class GeneratorHolderTest {
             testScheduler.runCurrent()
             away.load().join()
             away.startAdd()
-            away.setFirst(today.plusDays(7))
-            away.setLast(today.plusDays(9))
+            away.setFirst(today.plusDays(7).toKotlinLocalDate())
+            away.setLast(today.plusDays(9).toKotlinLocalDate())
             away.save().join()
 
             val loading = holder.state.first { it.loading }
@@ -2075,7 +2097,9 @@ class GeneratorHolderTest {
             assertNull(holder.state.value.warning)
 
             val start = PlanRequestValidator.defaultStartDate(today)
-            holder.setRaceDate(start.plusWeeks(15).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
+            holder.setRaceDate(
+                start.plusWeeks(15).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY.toJavaDayOfWeek())).toKotlinLocalDate(),
+            )
             waitForPreview()
             val longer = assertNotNull(holder.state.value.preview).spec
             assertEquals(PlanGenerator.safeRampPeak(longer), longer.volumeCeiling)
@@ -2148,22 +2172,22 @@ class GeneratorHolderTest {
             holder.load().join()
             holder.fillValidForm()
             holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
-            val wednesday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.WEDNESDAY))
-            val race = wednesday.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+            val wednesday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.WEDNESDAY.toJavaDayOfWeek()))
+            val race = wednesday.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY.toJavaDayOfWeek()))
 
-            assertTrue(holder.startSelectable(today))
-            assertFalse(holder.startSelectable(today.minusDays(1)))
-            assertTrue(holder.manualRaceSelectable(today))
-            assertFalse(holder.manualRaceSelectable(today.plusDays(1)))
+            assertTrue(holder.startSelectable(today.toKotlinLocalDate()))
+            assertFalse(holder.startSelectable(today.minusDays(1).toKotlinLocalDate()))
+            assertTrue(holder.manualRaceSelectable(today.toKotlinLocalDate()))
+            assertFalse(holder.manualRaceSelectable(today.plusDays(1).toKotlinLocalDate()))
             // As the date fields pass them on: the start picked, the race typed and never blurred before Preview.
-            holder.setStartDate(assertNotNull(DateInputState(holder.state.value.startDate).pick(wednesday)))
+            holder.setStartDate(assertNotNull(DateInputState(holder.state.value.startDate).pick(wednesday.toKotlinLocalDate())))
             holder.setRaceDate(assertNotNull(DateInputState(holder.state.value.raceDate).type(race.toString(), holder::raceSelectable)))
-            assertFalse(holder.raceSelectable(wednesday))
-            assertFalse(holder.raceSelectable(wednesday.plusDays(1)))
-            assertTrue(holder.raceSelectable(race))
+            assertFalse(holder.raceSelectable(wednesday.toKotlinLocalDate()))
+            assertFalse(holder.raceSelectable(wednesday.plusDays(1).toKotlinLocalDate()))
+            assertTrue(holder.raceSelectable(race.toKotlinLocalDate()))
 
-            assertEquals(wednesday, holder.state.value.startDate)
-            assertEquals(race, holder.state.value.raceDate)
+            assertEquals(wednesday.toKotlinLocalDate(), holder.state.value.startDate)
+            assertEquals(race.toKotlinLocalDate(), holder.state.value.raceDate)
             waitForPreview()
             val state = holder.state.value
             assertEquals(emptyMap(), state.fieldErrors)
@@ -2193,14 +2217,15 @@ class GeneratorHolderTest {
     fun `§0g AC 128 the weeks help counts full weeks, plus the days of a partial first week`() {
         val race = LocalDate.of(2027, 5, 22)
 
-        fun help(start: LocalDate?) = GeneratorState(startDate = start, raceDate = race).weeksHelp()
+        fun help(start: LocalDate?) =
+            GeneratorState(startDate = start?.toKotlinLocalDate(), raceDate = race.toKotlinLocalDate()).weeksHelp()
         assertEquals("11 weeks", help(LocalDate.of(2027, 3, 8)))
         assertEquals("11 weeks + 5 days", help(LocalDate.of(2027, 3, 3)))
         assertEquals("11 weeks + 3 days", help(LocalDate.of(2027, 3, 5)))
         assertEquals("11 weeks + 1 day", help(LocalDate.of(2027, 3, 7)))
         assertNull(help(race))
         assertNull(help(null))
-        assertNull(GeneratorState(startDate = LocalDate.of(2027, 3, 8)).weeksHelp())
+        assertNull(GeneratorState(startDate = LocalDate.of(2027, 3, 8).toKotlinLocalDate()).weeksHelp())
     }
 
     @ParameterizedTest(name = "{0} to {1}: {2}")
@@ -2221,7 +2246,13 @@ class GeneratorHolderTest {
         race: String,
         expected: String,
     ) {
-        assertEquals(expected, GeneratorState(startDate = LocalDate.parse(start), raceDate = LocalDate.parse(race)).weeksHelp())
+        assertEquals(
+            expected,
+            GeneratorState(
+                startDate = LocalDate.parse(start).toKotlinLocalDate(),
+                raceDate = LocalDate.parse(race).toKotlinLocalDate(),
+            ).weeksHelp(),
+        )
     }
 
     @Test
@@ -2230,13 +2261,13 @@ class GeneratorHolderTest {
             ownerActivities()
             val (session, holder) = holder()
             holder.load().join()
-            val wednesday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.WEDNESDAY))
-            holder.setStartDate(wednesday)
+            val wednesday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.WEDNESDAY.toJavaDayOfWeek()))
+            holder.setStartDate(wednesday.toKotlinLocalDate())
             val shortest = mondayOnOrBefore(wednesday).plusWeeks(PlanRequestValidator.PLAN_WEEKS.first - 1L)
 
-            assertFalse(holder.raceSelectable(wednesday.plusDays(3)))
-            assertFalse(holder.raceSelectable(shortest.minusDays(1)))
-            assertTrue(holder.raceSelectable(shortest))
+            assertFalse(holder.raceSelectable(wednesday.plusDays(3).toKotlinLocalDate()))
+            assertFalse(holder.raceSelectable(shortest.minusDays(1).toKotlinLocalDate()))
+            assertTrue(holder.raceSelectable(shortest.toKotlinLocalDate()))
             assertEquals(PlanRequestValidator.PLAN_WEEKS.first, PlanRequestValidator.planWeeks(wednesday, shortest))
             val typed = DateInputState(null)
             assertNull(typed.type(wednesday.plusDays(3).toString(), holder::raceSelectable))
@@ -2306,7 +2337,7 @@ class GeneratorHolderTest {
         val olderEasy = run("olderEasy", daysAgo = 90, secPerMile = 700.0)
         val state =
             GeneratorState(
-                today = today,
+                today = today.toKotlinLocalDate(),
                 recentRuns = listOf(recentEasy, recentTempo, hot, oldRace, oldMarked, oldFast, olderEasy),
                 hardEffortIds = setOf("oldMarked"),
                 selectedAnchor = anchor,
@@ -2399,7 +2430,9 @@ class GeneratorHolderTest {
 
             holder.setName("Spring 10K")
             testScheduler.advanceTimeBy(EDIT_GAP_MS)
-            holder.setRaceDate(start.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
+            holder.setRaceDate(
+                start.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY.toJavaDayOfWeek())).toKotlinLocalDate(),
+            )
             testScheduler.advanceTimeBy(EDIT_GAP_MS)
             holder.setRaceDistance(TEN_K_M)
             testScheduler.advanceTimeBy(GeneratorHolder.AUTO_PREVIEW_DELAY_MS - 1)
@@ -2493,7 +2526,7 @@ class GeneratorHolderTest {
             ownerActivities()
             val (session, holder) = holder()
             holder.load().join()
-            holder.setRaceDate(PlanRequestValidator.defaultStartDate(today).plusWeeks(12))
+            holder.setRaceDate(PlanRequestValidator.defaultStartDate(today).plusWeeks(12).toKotlinLocalDate())
             DayOfWeek.entries.filter { it !in holder.state.value.unavailableDays }.forEach(holder::toggleUnavailableDay)
             waitForPreview()
             assertNotNull(holder.state.value.shownErrors[PlanRequestValidator.FIELD_RUNS_PER_WEEK])
@@ -2508,10 +2541,15 @@ class GeneratorHolderTest {
             holder.load().join()
             assertEquals("", holder.state.value.name)
 
-            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(12).with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+            val race =
+                PlanRequestValidator
+                    .defaultStartDate(
+                        today,
+                    ).plusWeeks(12)
+                    .with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY.toJavaDayOfWeek()))
             holder.setRaceDistance(HALF_MARATHON_M)
-            holder.setRaceDate(race)
-            val month = race.format(Dates.shortMonthYear)
+            holder.setRaceDate(race.toKotlinLocalDate())
+            val month = race.toKotlinLocalDate().format(Dates.shortMonthYear)
             assertEquals("Half marathon · $month", holder.state.value.name)
             assertTrue(holder.state.value.autoNamed && Prefill.NAME in holder.state.value.prefilled)
             holder.setRaceDistance(TEN_K_M)
@@ -2528,7 +2566,7 @@ class GeneratorHolderTest {
 
             // A name the user cleared stays blank, whatever they set next.
             holder.setName("")
-            holder.setRaceDate(race.plusWeeks(1))
+            holder.setRaceDate(race.plusWeeks(1).toKotlinLocalDate())
             assertEquals("", holder.state.value.name)
             session.close()
         }
@@ -2561,7 +2599,12 @@ class GeneratorHolderTest {
         runTest {
             ownerActivities()
             // The first load reads no calendar race; the next one reads this one.
-            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(10).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+            val race =
+                PlanRequestValidator
+                    .defaultStartDate(
+                        today,
+                    ).plusWeeks(10)
+                    .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY.toJavaDayOfWeek()))
             bed.server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/events",
@@ -2599,8 +2642,13 @@ class GeneratorHolderTest {
             ownerActivities()
             coachedActivities()
             bed.server.onJson(HttpMethod.Get, "/athlete/$COACHED", body = """{"id":"$COACHED","name":"Sam Taylor"}""")
-            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(12).with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
-            val month = race.format(Dates.shortMonthYear)
+            val race =
+                PlanRequestValidator
+                    .defaultStartDate(
+                        today,
+                    ).plusWeeks(12)
+                    .with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY.toJavaDayOfWeek()))
+            val month = race.toKotlinLocalDate().format(Dates.shortMonthYear)
             bed.server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/folders",
@@ -2609,14 +2657,14 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.setRaceDistance(HALF_MARATHON_M)
-            holder.setRaceDate(race)
+            holder.setRaceDate(race.toKotlinLocalDate())
             assertEquals("Half marathon · $month (2)", holder.state.value.name, "the owner's own plan, numbered")
 
             session.select(COACHED)
             testScheduler.runCurrent()
             holder.load().join()
             holder.setRaceDistance(HALF_MARATHON_M)
-            holder.setRaceDate(race)
+            holder.setRaceDate(race.toKotlinLocalDate())
             assertEquals("Sam · Half marathon · $month (2)", holder.state.value.name)
             assertTrue(holder.state.value.autoNamed && Prefill.NAME in holder.state.value.prefilled)
             session.close()
@@ -2684,7 +2732,7 @@ class GeneratorHolderTest {
                         ),
                 )
 
-            val hold = checkRows(shortHeld, valid.warning, today)[2]
+            val hold = checkRows(shortHeld, valid.warning, today.toKotlinLocalDate())[2]
 
             assertFalse(hold.passed)
             assertEquals(
@@ -2710,7 +2758,7 @@ class GeneratorHolderTest {
         val plan = PlanFixtures.generate(request)
         val safePeak = PlanGenerator.safeRampPeak(plan.spec)
         val warning = PlanRequestValidator.safeBuildWarning(plan, safePeak)
-        val capRow = checkRows(plan, warning, PlanFixtures.TODAY)[1]
+        val capRow = checkRows(plan, warning, PlanFixtures.TODAY.toKotlinLocalDate())[1]
 
         assertTrue(plan.spec.volumeCeiling > 1.5 * 18.0 * mile)
         assertTrue(safePeak < 1.5 * 18.0 * mile)
@@ -2787,7 +2835,9 @@ class GeneratorHolderTest {
             holder.selectWeek(weeks - 1)
 
             val start = PlanRequestValidator.defaultStartDate(today)
-            holder.setRaceDate(start.plusWeeks(8).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
+            holder.setRaceDate(
+                start.plusWeeks(8).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY.toJavaDayOfWeek())).toKotlinLocalDate(),
+            )
             waitForPreview()
 
             val shorter = assertNotNull(holder.state.value.preview)

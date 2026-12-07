@@ -7,6 +7,7 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.format
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
@@ -34,7 +35,7 @@ class PlanPreviewTest {
 
         assertEquals(emptyList(), plan.workouts.filter { it.weekIndex == 0 })
         assertEquals(DayOfWeek.MONDAY, monday.dayOfWeek)
-        assertEquals("Lead-in: rest, plan starts Monday ${monday.format(Dates.dayMonth)}", emptyLeadInLabel(plan))
+        assertEquals("Lead-in: rest, plan starts Monday ${monday.toKotlinLocalDate().format(Dates.dayMonth)}", emptyLeadInLabel(plan))
     }
 
     @Test
@@ -70,10 +71,10 @@ class PlanPreviewTest {
                 intent = limited.intent.copy(runCaps = emptyMap()),
             )
 
-        assertEquals("Away", timeOffDayLabel(away, awayDate) { "$it mi" })
-        assertEquals("Limited · ≤ 2.5 mi", timeOffDayLabel(limited, limitedDate) { "$it mi" })
-        assertEquals("Limited", timeOffDayLabel(uncappedLimited, limitedDate) { "$it mi" })
-        assertNull(timeOffDayLabel(generated, awayDate) { "$it mi" })
+        assertEquals("Away", timeOffDayLabel(away, awayDate.toKotlinLocalDate()) { "$it mi" })
+        assertEquals("Limited · ≤ 2.5 mi", timeOffDayLabel(limited, limitedDate.toKotlinLocalDate()) { "$it mi" })
+        assertEquals("Limited", timeOffDayLabel(uncappedLimited, limitedDate.toKotlinLocalDate()) { "$it mi" })
+        assertNull(timeOffDayLabel(generated, awayDate.toKotlinLocalDate()) { "$it mi" })
     }
 
     private companion object {

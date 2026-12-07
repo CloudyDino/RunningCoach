@@ -10,12 +10,12 @@ import com.runningcoach.ui.components.UNAVAILABLE_DATE_MESSAGE
 import com.runningcoach.ui.components.commitDateInput
 import com.runningcoach.ui.components.pickerDate
 import com.runningcoach.ui.components.pickerMillis
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
-import java.time.LocalDate
 import java.util.TimeZone
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -44,10 +44,10 @@ class DateFieldTest {
             input.type(prefix, ::onOrAfterToday)?.let(passedOn::add)
         }
 
-        assertEquals(listOf(LocalDate.of(2026, 12, 9)), passedOn)
+        assertEquals(listOf(LocalDate(2026, 12, 9)), passedOn)
         assertEquals("2026-12-09", input.text)
         assertNull(input.error)
-        input.sync(LocalDate.of(2026, 12, 9))
+        input.sync(LocalDate(2026, 12, 9))
         assertEquals("2026-12-09", input.text)
         input.settle()
         assertEquals("Wed 9 Dec 2026", input.text)
@@ -131,7 +131,7 @@ class DateFieldTest {
             // Leap day, year start, and the 2026 US daylight-saving changes.
             for (date in listOf("2026-12-01", "2026-01-01", "2024-02-29", "2026-03-08", "2026-11-01").map(LocalDate::parse)) {
                 val midnight = pickerMillis(date)
-                assertEquals(date.toEpochDay() * MILLIS_PER_DAY, midnight, "$date in $zone")
+                assertEquals(date.toEpochDays() * MILLIS_PER_DAY, midnight, "$date in $zone")
                 assertEquals(date, pickerDate(midnight), "$date in $zone")
                 assertEquals(date, pickerDate(midnight + MILLIS_PER_DAY - 1), "$date in $zone")
                 assertEquals(date.minusDays(1), pickerDate(midnight - 1), "$date in $zone")
@@ -142,8 +142,8 @@ class DateFieldTest {
     }
 
     private companion object {
-        val TODAY: LocalDate = LocalDate.of(2026, 12, 3)
-        val VALUE: LocalDate = LocalDate.of(2026, 12, 7)
+        val TODAY: LocalDate = LocalDate(2026, 12, 3)
+        val VALUE: LocalDate = LocalDate(2026, 12, 7)
         const val MILLIS_PER_DAY = 86_400_000L
 
         fun onOrAfterToday(date: LocalDate) = date >= TODAY
@@ -158,7 +158,7 @@ class DateFieldTest {
                 Arguments.of("next Tuesday", DateCommit.Error(INVALID_DATE_MESSAGE)),
                 Arguments.of("2026-12-1", DateCommit.Error(INVALID_DATE_MESSAGE)),
                 Arguments.of(TODAY.minusDays(1).toString(), DateCommit.Error(UNAVAILABLE_DATE_MESSAGE)),
-                Arguments.of("Fri 1 Jan 2027", DateCommit.Change(LocalDate.of(2027, 1, 1))),
+                Arguments.of("Fri 1 Jan 2027", DateCommit.Change(LocalDate(2027, 1, 1))),
                 Arguments.of(TODAY.toString(), DateCommit.Change(TODAY)),
             )
     }

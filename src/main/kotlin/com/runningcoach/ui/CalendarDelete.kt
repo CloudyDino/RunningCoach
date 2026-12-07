@@ -20,7 +20,7 @@ import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Receipt
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
-import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.format
 
 /** The drawer's action that opens a workout's delete check (availability SPEC AC 78). */
 internal const val DELETE_WORKOUT = "Delete workout"
@@ -101,7 +101,7 @@ private fun DeleteCheckView(
 ) {
     val check = preview.check
     Cap("Delete")
-    Text("${preview.title}, ${preview.date.toJavaLocalDate().format(Dates.weekdayDayMonth)}", style = MaterialTheme.typography.bodyMedium)
+    Text("${preview.title}, ${preview.date.format(Dates.weekdayDayMonth)}", style = MaterialTheme.typography.bodyMedium)
     Muted(DELETE_EFFECT)
     check.weekVolume?.let { Muted(weekVolumeLine(it, check.volumeUnit, LocalUnits.current)) }
     check.hardBlocks.forEach { Notice(it, tone = Tone.DANGER, icon = AppIcons.Warning) }

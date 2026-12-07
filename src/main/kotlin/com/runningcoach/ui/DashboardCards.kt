@@ -45,6 +45,7 @@ import com.runningcoach.ui.theme.StripSize
 import com.runningcoach.ui.theme.cardTitle
 import com.runningcoach.ui.theme.countdown
 import com.runningcoach.ui.theme.ext
+import kotlinx.datetime.format
 
 /** How strongly the ribbon draws a week before this one, and a down week. */
 private const val PAST_WEEK_ALPHA = 0.55f

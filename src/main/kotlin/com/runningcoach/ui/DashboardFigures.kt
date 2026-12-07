@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.ClassifiedWorkout
+import com.runningcoach.domain.DAYS_PER_WEEK
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.MethodBands
 import com.runningcoach.domain.MethodId
@@ -29,14 +30,12 @@ import com.runningcoach.ui.components.BarKind
 import com.runningcoach.ui.components.CellKind
 import com.runningcoach.ui.components.ChartBar
 import com.runningcoach.ui.theme.Spacing
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
-import kotlinx.datetime.toJavaLocalDate
-import java.time.Duration
-import java.time.Instant
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import kotlinx.datetime.format
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlin.time.Instant
 
 /** Days before the latest wellness value whose mean is its baseline. */
 const val BASELINE_DAYS = 21L
@@ -110,8 +109,8 @@ fun wellnessSummaries(series: List<WellnessSeries>): List<WellnessSummary> =
         val points = series.firstOrNull { it.field == field.key }?.points?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
         val (lastDate, last) = points.last()
         val before = points.filter { (d, _) -> d < lastDate && d.daysUntil(lastDate) <= BASELINE_DAYS }
-        val spark = points.takeLast(SPARK_DAYS).map { (date, value) -> date.toJavaLocalDate() to value }
-        WellnessSummary(field, lastDate.toJavaLocalDate(), last, before.takeIf { it.isNotEmpty() }?.map { it.second }?.average(), spark)
+        val spark = points.takeLast(SPARK_DAYS).map { (date, value) -> date to value }
+        WellnessSummary(field, lastDate, last, before.takeIf { it.isNotEmpty() }?.map { it.second }?.average(), spark)
     }
 
 /**
@@ -187,7 +186,7 @@ fun othersFlagged(
 
 /** The headline sentence under this week's distance, in [units], led by any injury or illness covering today (AC 39). */
 fun WeekProgress.sentence(units: Units): String {
-    val since = activeSpan?.let { "${it.kind.displayName} since ${it.first.toJavaLocalDate().format(Dates.weekdayDayMonth)}. " }.orEmpty()
+    val since = activeSpan?.let { "${it.kind.displayName} since ${it.first.format(Dates.weekdayDayMonth)}. " }.orEmpty()
     if (planned == 0) {
         return since + if (runs == 0) "No runs yet this week." else "${countOf(runs, "run")} so far this week."
     }
@@ -262,11 +261,11 @@ fun DashboardState.volumeChart(units: Units): VolumeChart {
     val plan = plan
     val ahead = plan?.plannedWeeks.orEmpty().filter { it.second > 0 }
     val splits = plan?.weekSplits.orEmpty()
-    val split = weeks.any { (splits[it.weekStart.toJavaLocalDate()]?.matchedM ?: 0.0) > 0 }
+    val split = weeks.any { (splits[it.weekStart]?.matchedM ?: 0.0) > 0 }
     val bars =
         weeks.mapIndexed { i, w ->
             val now = i == weeks.lastIndex
-            val s = splits[w.weekStart.toJavaLocalDate()] ?: WeekSplit()
+            val s = splits[w.weekStart] ?: WeekSplit()
             ChartBar(
                 label = wholeNumber(units.of(w.distanceM)),
                 value = units.of(w.distanceM),
@@ -275,8 +274,8 @@ fun DashboardState.volumeChart(units: Units): VolumeChart {
                 stack = if (split) listOf((w.distanceM - s.matchedM).coerceAtLeast(0.0), s.easyM, s.hardM).map(units::of) else null,
             )
         } + ahead.map { (_, m) -> ChartBar(wholeNumber(units.of(m)), units.of(m), BarKind.PLANNED) }
-    val first = weeks.firstOrNull()?.weekStart?.toJavaLocalDate()
-    val last = (ahead.lastOrNull()?.first ?: weeks.lastOrNull()?.weekStart?.toJavaLocalDate())?.plusDays(6)
+    val first = weeks.firstOrNull()?.weekStart
+    val last = (ahead.lastOrNull()?.first ?: weeks.lastOrNull()?.weekStart)?.plusDays(6)
     val notInPlan = split && bars.any { (it.stack?.get(VolumeStack.NOT_IN_PLAN.ordinal) ?: 0.0) > NOT_IN_PLAN_EPSILON }
     return VolumeChart(bars, first, last, ahead.size, ceilingM?.let(units::of), split, notInPlan)
 }
@@ -324,7 +323,7 @@ fun weekSplits(
         .mapNotNull { a ->
             val share = matched(a)?.let(::hardShare) ?: return@mapNotNull null
             val distance = a.distanceM ?: 0.0
-            mondayOnOrBefore(a.startDateLocal.date.toJavaLocalDate()) to WeekSplit(distance * (1 - share), distance * share)
+            mondayOnOrBefore(a.startDateLocal.date) to WeekSplit(distance * (1 - share), distance * share)
         }.groupBy({ it.first }, { it.second })
         .mapValues { (_, parts) -> parts.reduce(WeekSplit::plus) }
 
@@ -339,7 +338,7 @@ val DashboardState.easyShare: Double?
     get() {
         val splits = plan?.weekSplits ?: return null
         val recent = weeks.dropLast(1).takeLast(EASY_SHARE_WEEKS)
-        val split = recent.mapNotNull { splits[it.weekStart.toJavaLocalDate()] }.fold(WeekSplit(), WeekSplit::plus)
+        val split = recent.mapNotNull { splits[it.weekStart] }.fold(WeekSplit(), WeekSplit::plus)
         if (split.matchedM <= 0 || split.matchedM < recent.sumOf { it.distanceM } / 2) return null
         return split.easyM / split.matchedM
     }
@@ -480,8 +479,8 @@ fun planWeek(
     requestedStart: LocalDate? = null,
 ): String? {
     if (today < start) return null
-    val index = ChronoUnit.WEEKS.between(start, today)
-    val weeks = ChronoUnit.WEEKS.between(start, start.plusDays(lastDay.toLong())) + 1
+    val index = start.daysTo(today) / DAYS_PER_WEEK
+    val weeks = start.daysTo(start.plusDays(lastDay)) / DAYS_PER_WEEK + 1
     if (index >= weeks) return null
     val leadIn = leadInWeeks(start, requestedStart)
     val fullWeek = index + 1 - leadIn
@@ -493,10 +492,10 @@ fun updatedText(
     loadedAt: Instant,
     now: Instant,
 ): String {
-    val elapsed = Duration.between(loadedAt, now)
+    val elapsed = now - loadedAt
     return when {
-        elapsed.toMinutes() < 1 -> "Updated just now"
-        elapsed.toHours() < 1 -> "Updated ${elapsed.toMinutes()} min ago"
-        else -> "Updated ${elapsed.toHours()} h ago"
+        elapsed.inWholeMinutes < 1 -> "Updated just now"
+        elapsed.inWholeHours < 1 -> "Updated ${elapsed.inWholeMinutes} min ago"
+        else -> "Updated ${elapsed.inWholeHours} h ago"
     }
 }

@@ -17,10 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import kotlinx.datetime.LocalDate
 import kotlin.math.roundToInt
 
 /** What a span editor's notice says when an identical entry is on the calendar already (availability SPEC AC 26). */
@@ -161,8 +158,8 @@ class SpanEditorHolder(
                 session.selectionEpoch,
                 span,
                 span.kind,
-                span.first.toJavaLocalDate(),
-                span.last.toJavaLocalDate(),
+                span.first,
+                span.last,
                 span.availability,
             ).loaded(span),
         )
@@ -275,7 +272,7 @@ class SpanEditorHolder(
             buildMap {
                 when {
                     editor.last < editor.first -> put(AwayPeriodsHolder.FIELD_DATES, AwayPeriodsHolder.DATES_ORDER_MESSAGE)
-                    ChronoUnit.DAYS.between(editor.first, editor.last) >= MAX_SPAN_DAYS -> put(AwayPeriodsHolder.FIELD_DATES, TOO_MANY_DAYS)
+                    editor.first.daysTo(editor.last) >= MAX_SPAN_DAYS -> put(AwayPeriodsHolder.FIELD_DATES, TOO_MANY_DAYS)
                 }
                 if (minutes != null && minutes.toIntOrNull() !in AwayPeriodsHolder.MAX_MINUTES) {
                     put(AwayPeriodsHolder.FIELD_MAX_MINUTES, AwayPeriodsHolder.MAX_MINUTES_MESSAGE)
@@ -291,8 +288,8 @@ class SpanEditorHolder(
             }
         return SpanFields(
             categoryOf(editor.kind),
-            editor.first.toKotlinLocalDate(),
-            editor.last.toKotlinLocalDate(),
+            editor.first,
+            editor.last,
             editor.availability,
             if (keptCap) shown.capSec else minutes?.let { it.toInt() * SECONDS_PER_MINUTE },
             name,
@@ -339,7 +336,7 @@ class SpanEditorHolder(
                 val dates =
                     read
                         ?.takeIf {
-                            it.first != first.toKotlinLocalDate() || it.last != last.toKotlinLocalDate()
+                            it.first != first || it.last != last
                         }?.let { " intervals.icu shows ${spanDates(it)}." }
                 val pending = if (read == null && shown == null) sent else null
                 copy(shown = read ?: shown, error = result.message + dates.orEmpty(), unconfirmed = pending)
@@ -348,8 +345,8 @@ class SpanEditorHolder(
             is SpanWriteResult.Changed ->
                 copy(
                     kind = result.fresh.kind,
-                    first = result.fresh.first.toJavaLocalDate(),
-                    last = result.fresh.last.toJavaLocalDate(),
+                    first = result.fresh.first,
+                    last = result.fresh.last,
                     availability = result.fresh.availability,
                 ).loaded(result.fresh)
                     .copy(notice = SPAN_CHANGED)
@@ -404,8 +401,8 @@ class SpanEditorHolder(
         val others =
             (known() + read)
                 .distinctBy { it.eventId }
-                .filter { it.eventId != shown?.eventId && it.first <= last.toKotlinLocalDate() && it.last >= first.toKotlinLocalDate() }
-        val line = others.joinToString("; ") { "${SpanEntry(it, it.first.toJavaLocalDate()).label}, ${spanDates(it)}" }
+                .filter { it.eventId != shown?.eventId && it.first <= last && it.last >= first }
+        val line = others.joinToString("; ") { "${SpanEntry(it, it.first).label}, ${spanDates(it)}" }
         return copy(overlaps = line.takeIf { others.isNotEmpty() }?.let { "$OVERLAPS$it" })
     }
 
@@ -423,7 +420,7 @@ internal val SpanWriteResult.mayHaveWritten: Boolean
             this is SpanWriteResult.Failure
 
 /** [span]'s covered days as the calendar's span detail shows them. */
-internal fun spanDates(span: CalendarSpan): String = SpanEntry(span, span.first.toJavaLocalDate()).dates
+internal fun spanDates(span: CalendarSpan): String = SpanEntry(span, span.first).dates
 
 /**
  * The event category the editor writes for [kind]. Mapped explicitly rather than by `valueOf`, whose reflective lookup

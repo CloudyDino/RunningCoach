@@ -29,9 +29,9 @@ import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.Strokes
 import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.ext
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
 
 /** A series line's stroke and the dot on today's value; a projected day's dash intervals (px) and alpha. */
 internal val SeriesStroke = 2.dp
@@ -101,12 +101,12 @@ internal fun FitnessChart(
         val right = size.width - endLabelsWidth(ends.map { it.second }, measurer, labelStyle) - Spacing.s.toPx()
         val plot = Rect(left, labelHeight + Spacing.xs.toPx(), right, size.height - labelHeight - Spacing.s.toPx())
         val first = days.first().date
-        val span = ChronoUnit.DAYS.between(first, end.date).toFloat()
+        val span = first.daysTo(end.date).toFloat()
         val low = days.minOf { minOf(it.fitness, it.fatigue) }
         val high = days.maxOf { maxOf(it.fitness, it.fatigue) }
         val pad = (high - low).takeIf { it > 0 }?.times(RANGE_PAD) ?: 1.0
 
-        fun x(date: LocalDate): Float = left + (right - left) * ChronoUnit.DAYS.between(first, date) / span
+        fun x(date: LocalDate): Float = left + (right - left) * first.daysTo(date) / span
 
         fun y(value: Double): Float = plot.bottom - plot.height * ((value - low + pad) / (high - low + 2 * pad)).toFloat()
 

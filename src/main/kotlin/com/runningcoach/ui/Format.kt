@@ -1,9 +1,6 @@
 package com.runningcoach.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.runningcoach.domain.DATE_LOCALE
-import com.runningcoach.domain.DAY_MONTH
-import com.runningcoach.domain.DAY_MONTH_YEAR
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MISSING
@@ -11,14 +8,20 @@ import com.runningcoach.domain.ReadinessSignal
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SECONDS_PER_HOUR
 import com.runningcoach.domain.VolumeUnit
-import com.runningcoach.domain.WEEKDAY_DAY_MONTH
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.paceSecPerMi
-import kotlinx.datetime.toJavaLocalDateTime
-import java.time.format.DateTimeFormatter
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.format
+import kotlinx.datetime.format.DateTimeFormat
+import kotlinx.datetime.format.DayOfWeekNames
+import kotlinx.datetime.format.MonthNames
+import kotlinx.datetime.format.Padding
+import kotlinx.datetime.format.char
 import kotlin.math.roundToLong
 
 /** The unit distances and paces are shown in, and a new plan is written in ([distanceUnit], QA-6). */
@@ -96,31 +99,71 @@ fun Units.readinessThreshold(
         ReadinessSignal.RUNS_PER_WEEK, ReadinessSignal.HISTORY_WEEKS -> formatDecimal(value)
     }
 
-/** The date patterns every screen shows dates in, all in [DATE_LOCALE]; date fields use [formatDisplayDate]. */
+/** The date patterns every screen shows dates in, all with English names; date fields use [formatDisplayDate]. */
 object Dates {
     /** `9 Dec` */
-    val dayMonth: DateTimeFormatter = DAY_MONTH
+    val dayMonth: DateTimeFormat<LocalDate> =
+        LocalDate.Format {
+            day(Padding.NONE)
+            char(' ')
+            monthName(MonthNames.ENGLISH_ABBREVIATED)
+        }
 
     /** `9 Dec 2026` */
-    val dayMonthYear: DateTimeFormatter = DAY_MONTH_YEAR
+    val dayMonthYear: DateTimeFormat<LocalDate> =
+        LocalDate.Format {
+            date(dayMonth)
+            char(' ')
+            year()
+        }
 
     /** `Wed 9` */
-    val weekdayDay: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d", DATE_LOCALE)
+    val weekdayDay: DateTimeFormat<LocalDate> =
+        LocalDate.Format {
+            dayOfWeek(DayOfWeekNames.ENGLISH_ABBREVIATED)
+            char(' ')
+            day(Padding.NONE)
+        }
 
     /** `Wed 9 Dec` */
-    val weekdayDayMonth: DateTimeFormatter = WEEKDAY_DAY_MONTH
+    val weekdayDayMonth: DateTimeFormat<LocalDate> =
+        LocalDate.Format {
+            dayOfWeek(DayOfWeekNames.ENGLISH_ABBREVIATED)
+            char(' ')
+            date(dayMonth)
+        }
 
     /** `Sun 21 Mar 2027` */
-    val weekdayDayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM yyyy", DATE_LOCALE)
+    val weekdayDayMonthYear: DateTimeFormat<LocalDate> =
+        LocalDate.Format {
+            dayOfWeek(DayOfWeekNames.ENGLISH_ABBREVIATED)
+            char(' ')
+            date(dayMonthYear)
+        }
 
     /** `14:05` */
-    val time: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", DATE_LOCALE)
+    val time: DateTimeFormat<LocalTime> =
+        LocalTime.Format {
+            hour()
+            char(':')
+            minute()
+        }
 
     /** `December 2026` */
-    val monthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", DATE_LOCALE)
+    val monthYear: DateTimeFormat<YearMonth> =
+        YearMonth.Format {
+            monthName(MonthNames.ENGLISH_FULL)
+            char(' ')
+            year()
+        }
 
     /** `Dec 2026` */
-    val shortMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yyyy", DATE_LOCALE)
+    val shortMonthYear: DateTimeFormat<LocalDate> =
+        LocalDate.Format {
+            monthName(MonthNames.ENGLISH_ABBREVIATED)
+            char(' ')
+            year()
+        }
 }
 
 /** How a run's elapsed time is labelled beside its moving pace: the Recent runs head, the drawer's "1:10:00 elapsed" (COR-3). */
@@ -148,7 +191,7 @@ fun runCells(
     units: Units,
 ): RunCells =
     RunCells(
-        date = run.startDateLocal.toJavaLocalDateTime().format(Dates.dayMonth),
+        date = run.startDateLocal.date.format(Dates.dayMonth),
         name = run.name ?: run.type ?: "Run",
         distance = run.distanceM?.let(units::distanceWithUnit) ?: MISSING,
         time = (run.elapsedTimeSec ?: run.movingTimeSec)?.let { formatDuration(it.toLong()) } ?: MISSING,

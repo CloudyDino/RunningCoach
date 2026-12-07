@@ -26,10 +26,8 @@ import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.domain.parseRaceTime
 import com.runningcoach.domain.planWeeks
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 
 /** A volume as the user typed it, in a display unit of [perUnit] metres or seconds. */
 data class TypedVolume(
@@ -199,7 +197,7 @@ data class GeneratorState(
 
     /** The athlete's typical recent easy pace in sec/mi ([AnchorSelector.typicalEasyPace]), null without one (QA-1). */
     val typicalEasyPace: Double? by lazy {
-        today?.let { AnchorSelector.typicalEasyPace(recentRuns, hardEffortIds, it.toKotlinLocalDate(), thresholdHrFloor) }
+        today?.let { AnchorSelector.typicalEasyPace(recentRuns, hardEffortIds, it, thresholdHrFloor) }
     }
 
     /** Whether the selected anchor is estimated from the athlete's easy runs, with no race or hard effort (QA-1). */
@@ -263,7 +261,7 @@ fun GeneratorState.weeksHelp(): String? {
     }
     if (start.dayOfWeek == DayOfWeek.MONDAY) return countOf(weeks, "week")
     // The partial week runs from the start to the next Monday, where full week 1 begins.
-    val leadInDays = ChronoUnit.DAYS.between(start, mondayOnOrBefore(start).plusWeeks(1))
+    val leadInDays = start.daysTo(mondayOnOrBefore(start).plusWeeks(1))
     return "${countOf(weeks - 1, "week")} + ${countOf(leadInDays, "day")}"
 }
 

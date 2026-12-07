@@ -24,10 +24,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.toJavaDayOfWeek
+import kotlinx.datetime.toKotlinLocalDate
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
@@ -49,7 +51,7 @@ internal class GeneratorTestbed(
     val start: LocalDate = PlanRequestValidator.defaultStartDate(today)
 
     /** A 12-week plan's race day: the Saturday of the default start's 12th week. */
-    val raceDate: LocalDate = start.plusWeeks(RACE_WEEKS - 1L).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+    val raceDate: LocalDate = start.plusWeeks(RACE_WEEKS - 1L).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY.toJavaDayOfWeek()))
 
     /**
      * A holder whose coroutines and preference I/O run on [scope]'s scheduler, and generation there too unless on
@@ -165,7 +167,7 @@ internal class GeneratorTestbed(
         distanceM: Double = TEN_K_M,
     ) {
         holder.setName("Spring race")
-        holder.setRaceDate(raceDate)
+        holder.setRaceDate(raceDate.toKotlinLocalDate())
         holder.setRaceDistance(distanceM)
         holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0)
     }

@@ -20,12 +20,10 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.PlanFixtures
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import kotlinx.datetime.toKotlinLocalDateTime
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.atTime
 import org.junit.jupiter.api.Test
-import java.time.DayOfWeek
-import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -33,8 +31,8 @@ import kotlin.test.assertNull
 /** The Realign card's chart, verdict and review sheet, and the Away card's review sheet, as RealignWeeks.kt derives them. */
 class RealignWeeksTest {
     // Thursday 10 Dec 2026 and the Monday of its week.
-    private val thursday = LocalDate.of(2026, 12, 10)
-    private val monday = LocalDate.of(2026, 12, 7)
+    private val thursday = LocalDate(2026, 12, 10)
+    private val monday = LocalDate(2026, 12, 7)
 
     private fun workout(
         date: LocalDate,
@@ -106,8 +104,8 @@ class RealignWeeksTest {
                 unit = VolumeUnit.DISTANCE_M,
                 ceiling = null,
                 firstDay = thursday,
-                raceDate = LocalDate.of(2027, 3, 21),
-                raceBefore = LocalDate.of(2027, 3, 21),
+                raceDate = LocalDate(2027, 3, 21),
+                raceBefore = LocalDate(2027, 3, 21),
                 goalBefore = 6300,
                 goalAfter = 6363,
             )
@@ -118,7 +116,7 @@ class RealignWeeksTest {
         )
         assertEquals(
             "Race" to "Sun 28 Mar, moved from Sun 21 Mar",
-            realignVerdict(chart.copy(raceDate = LocalDate.of(2027, 3, 28)), Units.MILES)[1],
+            realignVerdict(chart.copy(raceDate = LocalDate(2027, 3, 28)), Units.MILES)[1],
         )
     }
 
@@ -134,12 +132,9 @@ class RealignWeeksTest {
     /** The applied plan, a Daniels 10K plan from the default start; the realigned one starts on [today], a Thursday. */
     private val applied: GeneratedPlan = PlanFixtures.generate(PlanFixtures.request(DanielsMethod(), weeks = 14))
     private val today: LocalDate =
-        applied.spec.startDate
-            .toJavaLocalDate()
-            .plusWeeks(3)
-            .with(DayOfWeek.THURSDAY)
+        mondayOnOrBefore(applied.spec.startDate.plusWeeks(3)).plusDays(DayOfWeek.THURSDAY.ordinal)
     private val realigned: GeneratedPlan =
-        PlanFixtures.generate(PlanFixtures.request(DanielsMethod(), weeks = 14).copy(startDate = today.toKotlinLocalDate()))
+        PlanFixtures.generate(PlanFixtures.request(DanielsMethod(), weeks = 14).copy(startDate = today))
 
     /** The analysis of [applied] on [today], with the athlete's calendar [spans], the [ran] runs and their [realign] record. */
     private fun input(
@@ -147,7 +142,7 @@ class RealignWeeksTest {
         ran: List<RunActivity> = emptyList(),
         realign: RealignInput? = null,
     ) = AnalysisInput(
-        today = today.toKotlinLocalDate(),
+        today = today,
         plan =
             WorkoutClassifier.classify(
                 applied.previewFolder,
@@ -160,7 +155,7 @@ class RealignWeeksTest {
         runsPerWeek = applied.spec.runsPerWeek,
         volumeCeiling = VOLUME_CEILING,
         activities = ran,
-        activitiesFrom = today.minusWeeks(4).toKotlinLocalDate(),
+        activitiesFrom = today.minusWeeks(4),
         wellness = emptyList(),
         injuryReports = emptyList(),
         anchorVdot = null,
@@ -194,7 +189,6 @@ class RealignWeeksTest {
         assertEquals(
             DayOfWeek.THURSDAY,
             realigned.spec.startDate
-                .toJavaLocalDate()
                 .dayOfWeek,
             "the realigned plan has a lead-in week",
         )
@@ -207,11 +201,11 @@ class RealignWeeksTest {
         // Every realigned workout sits in a chart week of its own plan week's phase.
         val phases = realigned.weeks.associate { it.index to (it.phase ?: PlanPhaseName.BASE) }
         for (w in realigned.workouts) {
-            val week = chart.weeks.single { it.monday == mondayOnOrBefore(w.date.toJavaLocalDate()) }
+            val week = chart.weeks.single { it.monday == mondayOnOrBefore(w.date) }
             assertEquals(phases.getValue(w.weekIndex), week.phase, "${w.date}")
         }
         assertEquals(realigned.workouts.size, chart.weeks.sumOf { it.proposed.size })
-        assertEquals(applied.workouts.count { it.date.toJavaLocalDate() >= today }, chart.weeks.sumOf { it.now.size })
+        assertEquals(applied.workouts.count { it.date >= today }, chart.weeks.sumOf { it.now.size })
         assertEquals(VOLUME_CEILING, chart.ceiling)
         assertEquals(GOAL_SEC, chart.goalBefore)
         assertEquals(GOAL_SEC, chart.goalAfter)
@@ -219,7 +213,7 @@ class RealignWeeksTest {
 
     @Test
     fun `once today's run is done the chart starts tomorrow, and the record's peak ceiling wins over the volume ceiling`() {
-        val run = RunActivity("a1", today.atTime(7, 0).toKotlinLocalDateTime(), "Run", 5 * METERS_PER_MILE, 2700, 2700, false, null)
+        val run = RunActivity("a1", today.atTime(7, 0), "Run", 5 * METERS_PER_MILE, 2700, 2700, false, null)
         val record = RealignInput(null, setOf(kotlinx.datetime.DayOfWeek.TUESDAY), kotlinx.datetime.DayOfWeek.SUNDAY, PEAK_CEILING, null)
 
         val chart = assertNotNull(realignChart(input(ran = listOf(run), realign = record), proposal()))
@@ -246,7 +240,7 @@ class RealignWeeksTest {
         val chart = assertNotNull(realignChart(input(spans), proposal(plan = null, shifted = shifted)))
 
         assertEquals(
-            shifted?.workouts?.count { it.date >= mondayOnOrBefore(today).toKotlinLocalDate() },
+            shifted?.workouts?.count { it.date >= mondayOnOrBefore(today) },
             chart.weeks.sumOf { it.proposed.size },
         )
         assertEquals(

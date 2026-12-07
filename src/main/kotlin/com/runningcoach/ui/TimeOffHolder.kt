@@ -18,8 +18,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
 import kotlinx.datetime.toJavaLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.toKotlinLocalDate
 
 /** What a Settings "Time off and injuries" row is, and what its Edit and Delete act on (availability SPEC AC 59–72). */
 sealed interface TimeOffEntry {
@@ -151,8 +153,13 @@ class TimeOffHolder(
             }
             val (today, events) =
                 try {
-                    val today = session.today()
-                    today to session.eventsOverlapping(today.minusDays(DAYS_BACK), today.plusDays(DAYS_AHEAD), athleteId)
+                    val today = session.today().toKotlinLocalDate()
+                    today to
+                        session.eventsOverlapping(
+                            today.minusDays(DAYS_BACK).toJavaLocalDate(),
+                            today.plusDays(DAYS_AHEAD).toJavaLocalDate(),
+                            athleteId,
+                        )
                 } catch (e: IntervalsApiException) {
                     if (athleteId == session.selectedAthleteId.value) {
                         val detail = loadErrorText(e, session)
@@ -236,7 +243,7 @@ class TimeOffHolder(
      */
     fun saveReport(): Job {
         val draft = state.value.report ?: return completedJob()
-        val today = state.value.today ?: todayFor(null, session.services.clock)
+        val today = state.value.today ?: todayFor(null, session.services.clock).toKotlinLocalDate()
         val resolved = draft.resolvedOn
         val errors =
             buildMap {
@@ -367,7 +374,7 @@ internal fun timeOffRows(
             val status = span.effectiveAvailability.label(span.capSec, separator = " · ")
             TimeOffRow(
                 span.kind.displayName,
-                span.first.toJavaLocalDate(),
+                span.first,
                 AwayPeriodsHolder.dates(span),
                 FROM_INTERVALS,
                 status,
@@ -379,7 +386,7 @@ internal fun timeOffRows(
         away.map { row ->
             TimeOffRow(
                 SpanKind.AWAY.displayName,
-                row.span.first.toJavaLocalDate(),
+                row.span.first,
                 row.dates,
                 FROM_APP,
                 row.label,

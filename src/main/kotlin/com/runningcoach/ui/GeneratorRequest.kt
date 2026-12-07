@@ -9,9 +9,7 @@ import com.runningcoach.domain.RecoveryRace
 import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /** The plan request a plan-builder form describes, read before validation. */
 internal object GeneratorRequest {
@@ -33,7 +31,7 @@ internal object GeneratorRequest {
     ): Pair<PlanRequest?, Map<String, String>> {
         val errors = mutableMapOf<String, String>()
         val method = methodFor(form.method)
-        val goal = goal(form, errors) { GeneratorDefaults.vRace(it.raceDate.toJavaLocalDate(), method.volumeUnit, loaded) }
+        val goal = goal(form, errors) { GeneratorDefaults.vRace(it.raceDate, method.volumeUnit, loaded) }
         val hasCeiling = form.planType != PlanType.POST_RACE
 
         fun number(
@@ -61,12 +59,12 @@ internal object GeneratorRequest {
                 method = method,
                 anchor = form.selectedAnchor,
                 goal = goal,
-                startDate = form.startDate?.toKotlinLocalDate(),
+                startDate = form.startDate,
                 runsPerWeek = form.runsPerWeek,
                 unavailableDays = form.unavailableDays.map { kotlinx.datetime.DayOfWeek.valueOf(it.name) }.toSet(),
                 longRunDay = kotlinx.datetime.DayOfWeek.valueOf(form.longRunDay.name),
                 volumeCeiling = ceiling,
-                today = day.toKotlinLocalDate(),
+                today = day,
                 basis = basis.copy(currentVolume = currentVolume, currentVolumeEdited = form.currentVolume.text.isNotBlank()),
                 goalTimeSec = if (goal is PlanGoalInput.Race) parseGoalTime(form.goalTime) else null,
                 downWeekEvery = form.downWeekEvery.takeIf { goal.type.hasDownWeeks },
@@ -92,7 +90,7 @@ internal object GeneratorRequest {
             PlanType.RACE -> {
                 goalTimeError(form.goalTime)?.let { errors[GeneratorHolder.FIELD_GOAL_TIME] = it }
                 if (form.raceDate == null) errors[PlanRequestValidator.FIELD_RACE_DATE] = PlanRequestValidator.RACE_DATE_MISSING
-                form.raceDate?.let { PlanGoalInput.Race(it.toKotlinLocalDate(), form.raceDistanceM) }
+                form.raceDate?.let { PlanGoalInput.Race(it, form.raceDistanceM) }
             }
             PlanType.BASE -> {
                 val text = form.baseWeeks.trim()
@@ -116,7 +114,7 @@ internal object GeneratorRequest {
             PlanType.POST_RACE -> {
                 if (form.postRaceDate == null) errors[PlanRequestValidator.FIELD_RACE_DAY] = PlanRequestValidator.RACE_DAY_MISSING
                 form.postRaceDate?.let { date ->
-                    RecoveryRace(date.toKotlinLocalDate(), form.postRaceDistanceM).let { PlanGoalInput.PostRace(it, vRace(it)) }
+                    RecoveryRace(date, form.postRaceDistanceM).let { PlanGoalInput.PostRace(it, vRace(it)) }
                 }
             }
         }

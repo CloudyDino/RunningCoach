@@ -14,6 +14,7 @@ import com.runningcoach.testing.testClient
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonArray
@@ -133,8 +134,8 @@ class AwayPeriodsHolderTest {
         minutes: String = "",
         note: String = "",
     ) {
-        setFirst(first)
-        setLast(last)
+        setFirst(first.toKotlinLocalDate())
+        setLast(last.toKotlinLocalDate())
         setAvailability(availability)
         setMaxMinutes(minutes)
         setNote(note)
@@ -173,7 +174,13 @@ class AwayPeriodsHolderTest {
             )
             // The form opens on the stored period as it was entered.
             assertEquals(
-                AwayPeriodDraft(0, LocalDate.of(2027, 4, 5), LocalDate.of(2027, 4, 9), Availability.LIMITED, "30"),
+                AwayPeriodDraft(
+                    0,
+                    LocalDate.of(2027, 4, 5).toKotlinLocalDate(),
+                    LocalDate.of(2027, 4, 9).toKotlinLocalDate(),
+                    Availability.LIMITED,
+                    "30",
+                ),
                 holder.state.value.draft,
             )
             holder.fill(mar(20), mar(22), Availability.NORMAL, note = "Moved")
@@ -241,7 +248,7 @@ class AwayPeriodsHolderTest {
             assertNotNull(holder.state.value.draft)
             assertTrue(Files.notExists(file))
             // A one-day period is valid.
-            holder.setLast(mar(12))
+            holder.setLast(mar(12).toKotlinLocalDate())
             holder.save().join()
             assertEquals(listOf(AwayPeriodRecord("2027-03-12", "2027-03-12")), stored(OWNER))
             session.close()
@@ -255,7 +262,7 @@ class AwayPeriodsHolderTest {
             holder.startAdd()
             holder.save().join()
             assertEquals(AwayPeriodsHolder.DATES_MISSING_MESSAGE, holder.state.value.fieldErrors[AwayPeriodsHolder.FIELD_DATES])
-            holder.setFirst(mar(10))
+            holder.setFirst(mar(10).toKotlinLocalDate())
             holder.save().join()
             assertEquals(AwayPeriodsHolder.DATES_MISSING_MESSAGE, holder.state.value.fieldErrors[AwayPeriodsHolder.FIELD_DATES])
             assertTrue(Files.notExists(file))

@@ -28,6 +28,7 @@ import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.TriageSize
 import com.runningcoach.ui.theme.ext
+import kotlinx.datetime.format
 
 /** Above this many weeks, the chart labels every other week. */
 private const val LABEL_EVERY_WEEK_UP_TO = 10

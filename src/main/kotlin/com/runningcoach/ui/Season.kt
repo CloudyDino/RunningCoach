@@ -3,8 +3,8 @@ package com.runningcoach.ui
 import com.runningcoach.domain.PlanPhaseName
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
 
 /** The goal race a season strip counts down to: its [date], [distanceM] and [goalSec], each of the last two when known. */
 data class SeasonRace(
@@ -141,7 +141,7 @@ fun season(
         weekNumber = current?.let { it + 1 - leadIn }?.takeIf { it >= 1 },
         fullWeeks = volumes.size - leadIn,
         race = ahead,
-        daysToGo = ahead?.let { ChronoUnit.DAYS.between(today, it.date) },
+        daysToGo = ahead?.let { today.daysTo(it.date) },
         weeksLeft = (volumes.size - todayIndex.coerceAtLeast(0)).coerceAtLeast(0),
     )
 }
@@ -150,6 +150,6 @@ fun season(
 private fun weekIndex(
     start: LocalDate,
     date: LocalDate,
-): Int = Math.floorDiv(ChronoUnit.DAYS.between(start, date), DAYS_PER_WEEK).toInt()
+): Int = start.daysTo(date).floorDiv(DAYS_PER_WEEK).toInt()
 
 private const val DAYS_PER_WEEK = 7L

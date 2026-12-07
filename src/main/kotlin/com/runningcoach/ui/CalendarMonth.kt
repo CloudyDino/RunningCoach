@@ -20,12 +20,11 @@ import com.runningcoach.domain.leaves
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volume
 import com.runningcoach.domain.volumeOf
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.YearMonth
-import java.time.temporal.TemporalAdjusters
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.format
+import kotlinx.datetime.yearMonth
 import kotlin.math.abs
 
 /**
@@ -137,9 +136,9 @@ data class SpanEntry(
 
     val hatched: Boolean get() = span.kind == SpanKind.AWAY
 
-    val starts: Boolean get() = date.toKotlinLocalDate() == span.first
+    val starts: Boolean get() = date == span.first
 
-    val ends: Boolean get() = date.toKotlinLocalDate() == span.last
+    val ends: Boolean get() = date == span.last
 
     val showsLabel: Boolean get() = starts || date.dayOfWeek == DayOfWeek.MONDAY
 
@@ -153,11 +152,11 @@ data class SpanEntry(
     val dates: String
         get() =
             if (span.first == span.last) {
-                span.first.toJavaLocalDate().format(Dates.weekdayDayMonth)
+                span.first.format(Dates.weekdayDayMonth)
             } else {
-                "${span.first.toJavaLocalDate().format(
+                "${span.first.format(
                     Dates.weekdayDayMonth,
-                )} – ${span.last.toJavaLocalDate().format(Dates.weekdayDayMonth)}"
+                )} – ${span.last.format(Dates.weekdayDayMonth)}"
             }
 }
 
@@ -193,9 +192,7 @@ object MonthGrid {
     const val PAIRING_MARGIN_DAYS = 7L
 
     /** The first Monday on or before [month]'s first day through the last Sunday on or after its last day. */
-    fun span(month: YearMonth): Pair<LocalDate, LocalDate> =
-        mondayOnOrBefore(month.atDay(1)) to
-            month.atEndOfMonth().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+    fun span(month: YearMonth): Pair<LocalDate, LocalDate> = mondayOnOrBefore(month.firstDay) to sundayOnOrAfter(month.lastDay)
 
     /** The dates to read events and runs over for [month]'s grid: its [span] widened by [PAIRING_MARGIN_DAYS] each side. */
     fun readSpan(month: YearMonth): Pair<LocalDate, LocalDate> =
@@ -262,7 +259,7 @@ object MonthGrid {
         val runDistance =
             activities
                 .filter { it.type in RUN_TYPES }
-                .groupBy { it.startDateLocal.date.toJavaLocalDate() }
+                .groupBy { it.startDateLocal.date }
                 .mapValues { (_, runs) -> runs.sumOf { it.distanceM ?: 0.0 } }
         return generateSequence(first) { it.plusWeeks(1) }
             .takeWhile { it <= last }
@@ -270,14 +267,14 @@ object MonthGrid {
                 val days =
                     (0L until DayOfWeek.entries.size).map { offset ->
                         val date = monday.plusDays(offset)
-                        val covering = EventSpans.covering(spans, date.toKotlinLocalDate())
+                        val covering = EventSpans.covering(spans, date)
                         val ill = covering.any { it.dimsPlannedWork }
                         val entries =
                             byDate[date].orEmpty().map { entry ->
                                 val dims = entry.state.planned || entry.state == EntryState.EXCUSED
                                 if (ill && dims) entry.copy(deEmphasised = true) else entry
                             }
-                        CalendarDay(date, YearMonth.from(date) == month, date == today, entries, covering.map { SpanEntry(it, date) })
+                        CalendarDay(date, date.yearMonth == month, date == today, entries, covering.map { SpanEntry(it, date) })
                     }
                 val scheduled = days.flatMap { it.entries }.filter { it.state.planned }
                 CalendarWeek(
@@ -313,11 +310,11 @@ object MonthGrid {
         val spans = EventSpans.spans(events)
         val spanIds = spans.map { it.eventId }.toSet()
         val planned =
-            eventStatuses(events.filter { it.id !in spanIds }, activities, today.toKotlinLocalDate()).map { status ->
+            eventStatuses(events.filter { it.id !in spanIds }, activities, today).map { status ->
                 val event = status.event
                 val workout = (event.planWorkoutId ?: moved[event.id])?.let(workouts::get)
                 workoutEntry(
-                    date = event.date.toJavaLocalDate(),
+                    date = event.date,
                     title = event.name.ifBlank { workout?.name ?: if (event.category == CalendarEvent.WORKOUT) "Workout" else "Note" },
                     state =
                         when {
@@ -337,7 +334,7 @@ object MonthGrid {
                 .filter { it.type in RUN_TYPES && (it.pairedEventId == null || it.pairedEventId !in pairedIds) }
                 .map { run ->
                     DayEntry(
-                        date = run.startDateLocal.date.toJavaLocalDate(),
+                        date = run.startDateLocal.date,
                         title = run.name?.takeIf { it.isNotBlank() } ?: "Run",
                         state = EntryState.UNPLANNED,
                         zone = null,
@@ -354,7 +351,7 @@ object MonthGrid {
                 .filter { it.type == null }
                 .map { activity ->
                     DayEntry(
-                        date = activity.startDateLocal.date.toJavaLocalDate(),
+                        date = activity.startDateLocal.date,
                         title = UNSHARED_TITLE,
                         state = EntryState.UNSHARED,
                         zone = null,
@@ -381,7 +378,7 @@ object MonthGrid {
         appliedFolderId: Long?,
     ): List<DayEntry> =
         entries.map { entry ->
-            val ill = EventSpans.covering(spans, entry.date.toKotlinLocalDate()).any { it.dimsPlannedWork }
+            val ill = EventSpans.covering(spans, entry.date).any { it.dimsPlannedWork }
             if (ill && entry.state == EntryState.MISSED && entry.ofReplacedPlan(moved, appliedFolderId)) {
                 entry.copy(state = EntryState.EXCUSED)
             } else {

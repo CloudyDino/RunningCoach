@@ -5,7 +5,7 @@ import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.Labelled
 import com.runningcoach.ui.components.Split
 import com.runningcoach.ui.theme.Spacing
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /** Two fields side by side, or stacked below the Compact width so nothing overflows. */
 @Composable

@@ -5,8 +5,7 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.PlanPhaseName
 import com.runningcoach.domain.PlannedWeek
 import com.runningcoach.ui.theme.ExtendedColors
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /** Each of [plan]'s weeks' phase as the preview's bars show it (SPEC AC 116): the generator's own, a lead-in's Base. */
 fun phasesFor(plan: GeneratedPlan): List<PlanPhaseName> = plan.weeks.map { it.phase ?: PlanPhaseName.BASE }
@@ -27,11 +26,11 @@ internal fun timeOffDayLabel(
     volume: (Double) -> String,
 ): String? {
     val intent = plan.intent
-    if (intent.awayStretches.any { date.toKotlinLocalDate() in it.first..it.last }) return "Away"
-    if (intent.limitedWeekdays.containsKey(date.toKotlinLocalDate().dayOfWeek) ||
-        intent.limitedStretches.any { date.toKotlinLocalDate() in it.first..it.last }
+    if (intent.awayStretches.any { date in it.first..it.last }) return "Away"
+    if (intent.limitedWeekdays.containsKey(date.dayOfWeek) ||
+        intent.limitedStretches.any { date in it.first..it.last }
     ) {
-        return intent.runCaps?.get(date.toKotlinLocalDate())?.let { "Limited · ≤ ${volume(it)}" } ?: "Limited"
+        return intent.runCaps?.get(date)?.let { "Limited · ≤ ${volume(it)}" } ?: "Limited"
     }
     return null
 }

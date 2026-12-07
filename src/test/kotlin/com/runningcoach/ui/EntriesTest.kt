@@ -13,19 +13,18 @@ import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.ChipLook
-import kotlinx.datetime.toKotlinLocalDate
-import kotlinx.datetime.toKotlinLocalDateTime
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.atTime
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class EntriesTest {
-    private val date = LocalDate.of(2027, 3, 1)
+    private val date = LocalDate(2027, 3, 1)
     private val run =
         RunActivity(
             "a1",
-            date.atTime(7, 0).toKotlinLocalDateTime(),
+            date.atTime(7, 0),
             "Run",
             8046.72,
             2700,
@@ -51,7 +50,7 @@ class EntriesTest {
         false,
         distanceM,
         timeSec,
-        CalendarEvent(501, CalendarEvent.WORKOUT, date.toKotlinLocalDate(), "", null, null),
+        CalendarEvent(501, CalendarEvent.WORKOUT, date, "", null, null),
         workout,
         activity,
     )
@@ -139,7 +138,7 @@ class EntriesTest {
         assertEquals("45:00", runCells(run.copy(elapsedTimeSec = null), Units.MILES).time, "no elapsed time: the moving time")
         val bare =
             runCells(
-                RunActivity("a2", date.atTime(7, 0).toKotlinLocalDateTime(), "TrailRun", null, null, null, false, null),
+                RunActivity("a2", date.atTime(7, 0), "TrailRun", null, null, null, false, null),
                 Units.KILOMETRES,
             )
         assertEquals(RunCells("1 Mar", "TrailRun", "–", "–", "–", "–"), bare)

@@ -21,16 +21,18 @@ import com.runningcoach.ui.GeneratorTestbed.Companion.event
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.DayOfWeek.MONDAY
+import kotlinx.datetime.DayOfWeek.SUNDAY
+import kotlinx.datetime.DayOfWeek.THURSDAY
+import kotlinx.datetime.DayOfWeek.TUESDAY
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Path
-import java.time.DayOfWeek
-import java.time.DayOfWeek.MONDAY
-import java.time.DayOfWeek.SUNDAY
-import java.time.DayOfWeek.THURSDAY
-import java.time.DayOfWeek.TUESDAY
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -55,7 +57,7 @@ class GeneratorPrefillTest {
     private fun profile(vararg days: Pair<DayOfWeek, String>): String =
         days.joinToString(",", """{"id":"$OWNER","training_availability":[""", "]}") { (day, value) ->
             val (availability, cap) = value.split(":").let { it[0] to it.getOrNull(1) }
-            """{"day_of_week":${day.value},"training_availability":"$availability"""" + (
+            """{"day_of_week":${day.isoDayNumber},"training_availability":"$availability"""" + (
                 cap?.let {
                     ""","max_training_time":$it"""
                 } ?: ""
@@ -312,7 +314,7 @@ class GeneratorPrefillTest {
                 listOf(ReadinessSignal.WEEKLY_DISTANCE, ReadinessSignal.LONGEST_RUN),
                 assertNotNull(undated.readinessBaseNote).failures.map { it.signal },
             )
-            holder.setRaceDate(bed.raceDate)
+            holder.setRaceDate(bed.raceDate.toKotlinLocalDate())
             assertNull(holder.state.value.readinessBaseNote)
             assertNotNull(holder.state.value.readinessNote)
             session.close()
@@ -357,7 +359,11 @@ class GeneratorPrefillTest {
             Prefill.PLAN_TYPE -> holder.setPlanType(PlanType.RACE).let { PlanType.RACE }
             Prefill.DOWN_WEEKS -> holder.setDownWeeks(PICKED_DOWN).let { PICKED_DOWN }
             Prefill.RACE_DISTANCE -> holder.setRaceDistance(TEN_K_M).let { TEN_K_M }
-            Prefill.RACE_DATE -> bed.raceDate.plusWeeks(1).also(holder::setRaceDate)
+            Prefill.RACE_DATE ->
+                bed.raceDate
+                    .plusWeeks(1)
+                    .toKotlinLocalDate()
+                    .also(holder::setRaceDate)
             Prefill.NAME -> holder.setName("").let { "" }
             Prefill.GOAL -> holder.setGoalTime(TYPED_GOAL).let { TYPED_GOAL }
         }

@@ -49,10 +49,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.plus
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
-import java.time.YearMonth
+import kotlinx.datetime.toKotlinYearMonth
+import kotlinx.datetime.yearMonth
 
 /**
  * The owner's plan folders and the selected one on the calendar. [appliedPlanId] is the selected athlete's applied
@@ -319,7 +323,13 @@ class CalendarHolder(
             scope,
             known = { EventSpans.spans(monthEvents) + awaySpans },
             onResult = ::spanWritten,
-            readKnown = { athleteId, first, last -> EventSpans.spans(session.eventsOverlapping(first, last, athleteId)) },
+            readKnown = {
+                athleteId,
+                first,
+                last,
+                ->
+                EventSpans.spans(session.eventsOverlapping(first.toJavaLocalDate(), last.toJavaLocalDate(), athleteId))
+            },
         )
 
     init {
@@ -374,7 +384,7 @@ class CalendarHolder(
         this@CalendarHolder.records = records.associateBy { it.folderId }
         applyAway(prefs?.settings(athleteId)?.awayPeriods)
         val appliedPlanId = plan.trainingPlanId
-        val today = session.today(plan)
+        val today = session.today(plan).toKotlinLocalDate()
         var selected: Long? = null
         var switched = false
         mutableState.update {
@@ -391,7 +401,7 @@ class CalendarHolder(
                 appliedPlanId = appliedPlanId,
                 selectedFolderId = selected,
                 today = today,
-                month = it.month ?: YearMonth.from(today),
+                month = it.month ?: today.yearMonth,
                 move = it.move.takeUnless { switched },
                 delete = it.delete.takeUnless { switched },
             )
@@ -465,14 +475,21 @@ class CalendarHolder(
     }
 
     /** Shows the month after or before the current one. */
-    fun stepMonth(by: Long): Job = showMonth((state.value.month ?: YearMonth.now(session.services.clock)).plusMonths(by))
+    fun stepMonth(by: Long): Job =
+        showMonth(
+            (
+                state.value.month ?: java.time.YearMonth
+                    .now(session.services.clock)
+                    .toKotlinYearMonth()
+            ).plus(by, DateTimeUnit.MONTH),
+        )
 
     /** Shows the month holding today. */
     fun showToday(): Job =
-        state.value.today?.let { showMonth(YearMonth.from(it)) }
+        state.value.today?.let { showMonth(it.yearMonth) }
             ?: monthLoads.launch {
                 val today = today()
-                mutableState.update { it.copy(month = YearMonth.from(today)) }
+                mutableState.update { it.copy(month = today.yearMonth) }
                 loadMonth()
             }
 
@@ -592,7 +609,7 @@ class CalendarHolder(
         val record = records[folder.id]
         val plan = AnalysisService.classify(folder, dated.map { it.first }, record)
         val range = MoveCheck.planRange(plan, record?.goalRaceDate?.let(kotlinx.datetime.LocalDate::parse))
-        return maxOf(today, range.start.toJavaLocalDate())..range.endInclusive.toJavaLocalDate()
+        return maxOf(today, range.start)..range.endInclusive
     }
 
     /** [transform]s the move of workout [workoutId], if it is still the one shown. */
@@ -639,7 +656,7 @@ class CalendarHolder(
         }
         return scope
             .launch {
-                val result = moves.preview(move.folderId, move.workoutId, date)
+                val result = moves.preview(move.folderId, move.workoutId, date.toJavaLocalDate())
                 updateMove(move.workoutId) {
                     when (result) {
                         is MovePreviewResult.Ready -> it.copy(checking = false, preview = result.preview)
@@ -758,7 +775,7 @@ class CalendarHolder(
                         .orEmpty()
                         .takeIf { rereadSeen < landingAfter }
                         .orEmpty()
-                done.copy(verified = true, date = moved?.to?.toJavaLocalDate() ?: date, landing = landing)
+                done.copy(verified = true, date = moved?.to ?: date, landing = landing)
             }
             is MoveSaveResult.VerificationFailed -> done.copy(report = result.report)
             is MoveSaveResult.Failure -> done.copy(error = result.message)
@@ -1027,7 +1044,7 @@ class CalendarHolder(
     private fun spanWritten(result: SpanWriteResult) {
         when (result) {
             is SpanWriteResult.Saved -> {
-                select(CalendarSelection.Span(SpanEntry(result.span, result.span.first.toJavaLocalDate())))
+                select(CalendarSelection.Span(SpanEntry(result.span, result.span.first)))
                 mutableState.update { it.copy(spanReceipt = SPAN_SAVED) }
             }
             SpanWriteResult.Removed -> clearSelection()
@@ -1048,7 +1065,8 @@ class CalendarHolder(
 
     /** Today in the athlete's timezone, read once and kept, so every load can build the grid. */
     private suspend fun today(): LocalDate =
-        state.value.today ?: session.today().also { today -> mutableState.update { it.copy(today = it.today ?: today) } }
+        state.value.today
+            ?: session.today().toKotlinLocalDate().also { today -> mutableState.update { it.copy(today = it.today ?: today) } }
 
     /**
      * Reads the events and runs around the month on the grid now and builds it, with the away periods last read; as a
@@ -1060,14 +1078,14 @@ class CalendarHolder(
         val (from, to) = MonthGrid.readSpan(month)
         // The read span's own events, and in a read of their own those that began up to a year before the grid and may
         // still cover it (AC 148).
-        val earlier = session.eventsWithLookback(MonthGrid.span(month).first, from.minusDays(1))
+        val earlier = session.eventsWithLookback(MonthGrid.span(month).first.toJavaLocalDate(), from.minusDays(1).toJavaLocalDate())
         val events =
             CalendarEventRanges.overlapping(
-                (earlier + session.events(from, to)).distinctBy { it.id },
-                from.toKotlinLocalDate(),
-                to.toKotlinLocalDate(),
+                (earlier + session.events(from.toJavaLocalDate(), to.toJavaLocalDate())).distinctBy { it.id },
+                from,
+                to,
             )
-        val listed = if (from <= today) session.activities(from, minOf(to, today)) else emptyList()
+        val listed = if (from <= today) session.activities(from.toJavaLocalDate(), minOf(to, today).toJavaLocalDate()) else emptyList()
         val activities = withWorkIntervals(listed, events)
         if (state.value.month != month) return
         monthEvents = events
@@ -1119,7 +1137,7 @@ class CalendarHolder(
                         // Dated before today, Retry would refuse it (RR-3).
                         val past =
                             !pending &&
-                                (Triple(athleteId, folderId, w.id) in pastLeftovers || state.value.today?.let(date::isBefore) == true)
+                                (Triple(athleteId, folderId, w.id) in pastLeftovers || state.value.today?.let { date < it } == true)
                         UnfinishedDelete(w.id, w.name, date, pending, past)
                     }
             }
@@ -1158,7 +1176,7 @@ class CalendarHolder(
                     UnappliedPlan(
                         checkNotNull(folderId),
                         it.dated.map { (w, d) ->
-                            w to d.toJavaLocalDate()
+                            w to d
                         },
                         st.appliedPlanId,
                         movedOf(st.appliedPlanId).keys,

@@ -71,9 +71,9 @@ import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.FormSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ext
-import kotlinx.datetime.toJavaLocalDate
-import java.time.DayOfWeek
-import java.time.LocalDate
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
 import kotlin.math.roundToLong
 
 internal val RACE_DISTANCE_LABELS =
@@ -144,7 +144,7 @@ internal fun FormCard(
                 "${distanceLabel(c.distanceM, units)} · ${formatDuration(c.timeSec.roundToLong())}",
                 c == state.selectedAnchor,
                 { holder.selectAnchor(c) },
-                detail = "${c.source.label} · ${c.date.toJavaLocalDate().format(Dates.dayMonthYear)}",
+                detail = "${c.source.label} · ${c.date.format(Dates.dayMonthYear)}",
                 trailing = "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(c))}",
             )
             // A ticked run as slow as the athlete's easy running would set every pace too slow (QA-1).
