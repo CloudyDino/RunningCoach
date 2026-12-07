@@ -1,7 +1,9 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.DesktopPreferencesAccess
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.PreferencesAccess
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.SecretStore
 import io.ktor.client.engine.HttpClientEngine
@@ -27,6 +29,8 @@ class AppServices(
     val logger: (String) -> Unit,
     val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    val preferences: PreferencesAccess = DesktopPreferencesAccess(prefs, ioDispatcher)
+
     /** A new intervals.icu client on a fresh engine; the caller owns and closes it. */
     fun clientFor(
         apiKey: String,

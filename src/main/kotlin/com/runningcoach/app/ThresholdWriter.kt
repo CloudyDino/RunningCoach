@@ -6,7 +6,6 @@ import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VerificationReport
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.toKotlinLocalDate
 import java.util.Locale
 import kotlin.math.abs
@@ -88,7 +87,7 @@ class ThresholdWriter(
             }
         if (!unchanged) return false
         val today = session.today(session.trainingPlan(athleteId))
-        val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
+        val prefs = session.services.preferences.load()
         val athleteSettings = prefs.settings(athleteId)
         val window = session.windowActivities(athleteId, today, athleteSettings.hardEffortActivityIds)
         return currentAnchor(window.runs, athleteSettings, today.toKotlinLocalDate()) == write.anchor

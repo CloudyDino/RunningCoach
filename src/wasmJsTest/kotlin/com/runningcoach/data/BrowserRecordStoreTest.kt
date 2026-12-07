@@ -38,6 +38,26 @@ class BrowserRecordStoreTest {
         )
 
     @Test
+    fun preferencesAccessRefusesMissingHistoryAndPreservesExistingRecords() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val access: PreferencesAccess = BrowserPreferencesAccess(store, "i1")
+                assertFails { access.load() }
+                assertFails { access.update { it } }
+                assertNull(store.load("i1"))
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                val updated = access.update { it.copy(display = DisplayPrefs(theme = "DARK")) }
+                assertEquals(preferences.plans, updated.plans)
+                assertEquals(updated, access.load())
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
     fun backupRestoresEmptyBrowserAfterReviewAndRejectsUnauthorizedAthletes() =
         runTest {
             installIndexedDb(indexedDB, IDBObjectStore)
