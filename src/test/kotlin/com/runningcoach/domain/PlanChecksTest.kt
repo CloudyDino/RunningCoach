@@ -43,7 +43,7 @@ class PlanChecksTest {
     ) {
         val plan = planAtDefault(method(methodName), raceDistanceM, weeks)
 
-        val checks = RulesEngine.planChecks(plan, PlanFixtures.TODAY)
+        val checks = RulesEngine.planChecks(plan, PlanFixtures.TODAY.toKotlinLocalDate())
 
         assertTrue(checks.isNotEmpty())
         assertTrue(
@@ -59,7 +59,7 @@ class PlanChecksTest {
     ) {
         val plan = planAtDefault(method(methodName), HALF_MARATHON_M)
 
-        val rules = RulesEngine.planChecks(plan, PlanFixtures.TODAY).map { it.rule }
+        val rules = RulesEngine.planChecks(plan, PlanFixtures.TODAY.toKotlinLocalDate()).map { it.rule }
 
         val expected =
             if (methodName == "DANIELS") {
@@ -97,7 +97,7 @@ class PlanChecksTest {
                     },
             )
 
-        val checks = RulesEngine.planChecks(heavier, PlanFixtures.TODAY)
+        val checks = RulesEngine.planChecks(heavier, PlanFixtures.TODAY.toKotlinLocalDate())
 
         val failing = checks.filter { it.finding != null }
         assertEquals(listOf(Rule.R3), failing.map { it.rule }, failing.joinToString { "${it.rule}: ${it.finding?.reason}" })
@@ -113,9 +113,9 @@ class PlanChecksTest {
         val week = plan.spec.weekIndex(2)
         val raised = lengthenedEasyRun(plan, week, 3 * ProgressionRule.roundingTolerance(unit))
 
-        val flagged = RulesEngine.planChecks(raised, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
+        val flagged = RulesEngine.planChecks(raised, PlanFixtures.TODAY.toKotlinLocalDate()).filter { it.finding != null }.map { it.rule }
         val intended = raised.copy(intent = raised.intent.copy(downWeekIndexes = setOf(week - 1)))
-        val exempt = RulesEngine.planChecks(intended, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
+        val exempt = RulesEngine.planChecks(intended, PlanFixtures.TODAY.toKotlinLocalDate()).filter { it.finding != null }.map { it.rule }
 
         assertEquals(listOf(Rule.R1), flagged)
         assertEquals(emptyList(), exempt)
@@ -145,9 +145,9 @@ class PlanChecksTest {
         val raised = easy.fold(plan) { p, run -> PlanFixtures.withRun(p, run.date.toJavaLocalDate(), run.volume + raise / easy.size) }
         val away = DateStretch(day, day)
 
-        val flagged = RulesEngine.planChecks(raised, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
+        val flagged = RulesEngine.planChecks(raised, PlanFixtures.TODAY.toKotlinLocalDate()).filter { it.finding != null }.map { it.rule }
         val intended = raised.copy(intent = raised.intent.copy(awayStretches = listOf(away)))
-        val exempt = RulesEngine.planChecks(intended, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
+        val exempt = RulesEngine.planChecks(intended, PlanFixtures.TODAY.toKotlinLocalDate()).filter { it.finding != null }.map { it.rule }
 
         assertTrue(training(raised, week) < peak, "${training(raised, week)} under $peak")
         assertEquals(listOf(Rule.R5), flagged)
@@ -167,7 +167,9 @@ class PlanChecksTest {
                 )
             PlanFixtures.planAt(request, PlanFixtures.GENEROUS_CEILING)
         }
-        val name = { p: GeneratedPlan -> RulesEngine.planChecks(p, PlanFixtures.TODAY).single { it.rule == Rule.R5 }.name }
+        val name = { p: GeneratedPlan ->
+            RulesEngine.planChecks(p, PlanFixtures.TODAY.toKotlinLocalDate()).single { it.rule == Rule.R5 }.name
+        }
         val saturday = DayOfWeek.SATURDAY
         val tenK = plan(TEN_K_M, saturday)
 
@@ -223,7 +225,12 @@ class PlanChecksTest {
         }
         // Cut easy running also puts the sessions over their share caps (rule 3), which is not what is judged here.
         val r5 = { p: GeneratedPlan ->
-            RulesEngine.planChecks(p, PlanFixtures.TODAY).filter { it.rule == Rule.R5 && it.finding != null }.map { it.rule }
+            RulesEngine
+                .planChecks(
+                    p,
+                    PlanFixtures.TODAY.toKotlinLocalDate(),
+                ).filter { it.rule == Rule.R5 && it.finding != null }
+                .map { it.rule }
         }
         // The half's taper week F-1 cut below race week's training, which its share less the half keeps short: race week
         // no longer falls from the week before, unless F-1 is left out as the week compared against.
@@ -253,7 +260,17 @@ class PlanChecksTest {
             )
         val start = RuleFixtures.START
 
-        val findings = RulesEngine.planFindings(plan, start, 5, null, null, ProgressionBasis(), null, PlanIntent(PlanType.BASE))
+        val findings =
+            RulesEngine.planFindings(
+                plan,
+                start.toKotlinLocalDate(),
+                5,
+                null,
+                null,
+                ProgressionBasis(),
+                null,
+                PlanIntent(PlanType.BASE),
+            )
 
         assertTrue(RulesEngine.analyse(RuleFixtures.input(plan)).any { it.ruleId == RuleIds.rule(3) && it.targetWorkoutId == null })
         assertEquals(listOf(PlanFinding(Rule.R3, start.plusWeeks(1).toKotlinLocalDate())), findings.filter { it.rule == Rule.R3 })

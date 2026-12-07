@@ -111,10 +111,10 @@ class PlanWalksRecordTest {
         return RulesEngine
             .planChecks(
                 read,
-                PlanFixtures.TODAY,
+                PlanFixtures.TODAY.toKotlinLocalDate(),
                 spec.runsPerWeek,
                 spec.volumeCeiling,
-                spec.raceDate?.toJavaLocalDate(),
+                spec.raceDate,
                 spec.basis,
                 DtoMapping.planIntent(record),
             ).mapNotNull { check -> check.finding?.let { "${check.rule.id}: ${it.reason}" } }

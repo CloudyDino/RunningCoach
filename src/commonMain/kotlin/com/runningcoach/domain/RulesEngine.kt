@@ -9,9 +9,9 @@ import com.runningcoach.domain.rules.RealignRule
 import com.runningcoach.domain.rules.RuleDraft
 import com.runningcoach.domain.rules.VolumeRules
 import com.runningcoach.domain.rules.runningVolume
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /**
  * A workout edit as `RulesEngine.editedWorkout` builds it: its [name], the [text] a card shows, the workout's own
@@ -62,7 +62,7 @@ object RulesEngine {
                 requestedStartDate = spec.startDate,
                 distanceUnit = spec.distanceUnit,
             )
-        return planChecks(analysed, today, spec.runsPerWeek, spec.volumeCeiling, spec.raceDate?.toJavaLocalDate(), spec.basis, plan.intent)
+        return planChecks(analysed, today, spec.runsPerWeek, spec.volumeCeiling, spec.raceDate, spec.basis, plan.intent)
     }
 
     /**
@@ -118,12 +118,12 @@ object RulesEngine {
         downWeeksExempt: Boolean = true,
     ): Map<PlanFinding, FindingDetail> {
         val checked = Rule.entries.filter { it.checks(plan.method.id, intent.planType) }.toSet()
-        val targets = linkedMapOf<PlanFinding, MutableMap<Long, kotlinx.datetime.LocalDate>>()
+        val targets = linkedMapOf<PlanFinding, MutableMap<Long, LocalDate>>()
         val problems = mutableMapOf<PlanFinding, MutableSet<String>>()
         val reasons = mutableMapOf<PlanFinding, MutableSet<String>>()
         val input = planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, planBasis, intent).copy(downWeeksExempt = downWeeksExempt)
         drafts(input)
-            .filter { draft -> draft.target.let { it == null || it.date >= today.toKotlinLocalDate() } }
+            .filter { draft -> draft.target.let { it == null || it.date >= today } }
             .forEach { draft ->
                 val rule = Rule.of(draft.ruleId)?.takeIf { it in checked } ?: return@forEach
                 val finding = PlanFinding(rule, (draft.target?.date ?: draft.date)?.let(::mondayOnOrBefore))
@@ -149,18 +149,18 @@ object RulesEngine {
         intent: PlanIntent,
     ): AnalysisInput =
         AnalysisInput(
-            today = today.toKotlinLocalDate(),
+            today = today,
             plan = plan,
             methodKnown = true,
             runsPerWeek = runsPerWeek,
             volumeCeiling = ceiling,
             activities = emptyList(),
-            activitiesFrom = today.toKotlinLocalDate(),
+            activitiesFrom = today,
             wellness = emptyList(),
             injuryReports = emptyList(),
             anchorVdot = null,
             thresholdPaceSetting = null,
-            raceDate = raceDate?.toKotlinLocalDate(),
+            raceDate = raceDate,
             completedWorkouts = emptyList(),
             rejectedFingerprints = emptySet(),
             athleteBasis = basis,
@@ -308,15 +308,15 @@ object RulesEngine {
                     target?.workout?.id,
                 )
             is SuggestionAction.ReviseForAway -> {
-                val first = input.firstChangeableDay.toJavaLocalDate()
+                val first = input.firstChangeableDay
                 val revised =
                     PlanRevision.workouts(
                         plan.workouts.map { it.workout to it.date },
                         action.ops,
-                        first.minusDays(1).toKotlinLocalDate(),
-                        mondayOnOrBefore(first).toKotlinLocalDate(),
+                        first.minus(1, DateTimeUnit.DAY),
+                        mondayOnOrBefore(first),
                     )
-                PlanDeviations.carry(input.acceptedDeviations, plan, revised).dropped.filter { it.date >= first.toKotlinLocalDate() }
+                PlanDeviations.carry(input.acceptedDeviations, plan, revised).dropped.filter { it.date >= first }
             }
             else -> emptyList()
         }

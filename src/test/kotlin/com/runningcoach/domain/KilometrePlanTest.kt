@@ -195,7 +195,7 @@ class KilometrePlanTest {
         val method = if (methodName == "DANIELS") DanielsMethod() else SinglesMethod()
         val plan = plan(method, DistanceUnit.KM, raceDistanceM, weeks)
 
-        val checks = RulesEngine.planChecks(plan, PlanFixtures.TODAY)
+        val checks = RulesEngine.planChecks(plan, PlanFixtures.TODAY.toKotlinLocalDate())
         assertTrue(
             checks.all { it.finding == null },
             checks.filter { it.finding != null }.joinToString { "${it.rule}: ${it.finding?.reason}" },
@@ -247,7 +247,7 @@ class KilometrePlanTest {
             assertEquals(b.volume, r.volume, b.volume * 0.002, r.workout.name)
             assertEquals(b.zoneDistanceM.keys, r.zoneDistanceM.keys, r.workout.name)
         }
-        val checks = RulesEngine.planChecks(plan, PlanFixtures.TODAY)
+        val checks = RulesEngine.planChecks(plan, PlanFixtures.TODAY.toKotlinLocalDate())
         assertTrue(checks.all { it.finding == null })
     }
 

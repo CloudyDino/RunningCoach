@@ -76,7 +76,7 @@ later, a run arriving late) never moves the goal twice for the same days. Past f
 instead. With no goal set there is no goal card: the rule's other cards say nothing of a goal, and a goal can be set
 or changed at any time from the plan view on the Suggestions page. A goal is at most 24 hours.
 
-Source: [LayoffRule.kt](/src/main/kotlin/com/runningcoach/domain/rules/LayoffRule.kt),
+Source: [LayoffRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/LayoffRule.kt),
 [CalendarMonth.kt](/src/main/kotlin/com/runningcoach/ui/CalendarMonth.kt),
 [DashboardHolder.kt](/src/main/kotlin/com/runningcoach/ui/DashboardHolder.kt)
 Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffRuleTest.kt),
@@ -122,7 +122,7 @@ per-run step allows, from the same basis, gets an advisory only; without a curre
 bound it. A down week counts as the week it replaced, and a week an accepted Away card changed as running at least the
 longest run it held before, which the revised plan's record keeps: the weeks the card left were built from it.
 
-Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
+Source: [VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
 
 ### §6 rule 2: Long-run share
@@ -135,7 +135,7 @@ strictly largest easy run as its long run; the race week of a plan RunningCoach 
 known easy runs and shakeouts, while an external plan's race week does, so a real unlabelled long run there is judged
 (here and by rule 8).
 
-Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
+Source: [VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Source: [WorkoutClassifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutClassifier.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt),
 [WorkoutClassifierTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutClassifierTest.kt)
@@ -146,7 +146,7 @@ For the distance-based method, a single session's threshold, interval and repeti
 of that week's distance, and threshold work also has a time cap per session. An over-cap session loses repetitions
 until it fits; when no repetition count fits, an advisory is given instead (Daniels ch. 4; Copeland ch. 4).
 
-Source: [QualityRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/QualityRules.kt)
+Source: [QualityRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/QualityRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
 
 ### §6 rule 4: Phase order before the race
@@ -156,7 +156,7 @@ planned in the last few weeks before race week is re-paced to the plan's own thr
 peak right before the taper (Daniels ch. 13). Only a Race plan's Checks card shows this check, as no other plan type
 has a race week.
 
-Source: [QualityRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/QualityRules.kt)
+Source: [QualityRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/QualityRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
 
 ### §6 rule 5: Peak then taper
@@ -169,7 +169,7 @@ only when it is longer than the athlete's current week (see Low-volume race week
 weeks; a record written before tapers followed the race distance is judged by the peak 3 weeks out that every plan then
 had. Only a Race plan's Checks card shows this check.
 
-Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
+Source: [VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
 
 ### §6 rule 6: Quality days per week
@@ -178,7 +178,7 @@ Hard days need easy days between them. The distance-based method allows one qual
 method allows two, or three for athletes running six or more days. Extra quality sessions become easy running of the
 same duration; races do not count (Daniels ch. 13; Copeland ch. 3).
 
-Source: [QualityRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/QualityRules.kt)
+Source: [QualityRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/QualityRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
 
 ### §6 rule 7: Hill sprints and niggles
@@ -187,7 +187,7 @@ When the morning after a recent hill-sprint workout shows a raised injury score,
 sprints and keep their strides: hill sprints are the first thing an injury-prone runner gives up (Hudson &
 Fitzgerald, Run Faster; Copeland ch. 7).
 
-Source: [InjuryRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/InjuryRules.kt)
+Source: [InjuryRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/InjuryRules.kt)
 Test: [InjuryRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/InjuryRulesTest.kt)
 
 ### §6 rule 8: Train around an injury
@@ -203,8 +203,8 @@ it counts as resolved. A span that an open in-app report starts within gives way
 gives two sets of suggestions; a resolved in-app report does not stop a span that still covers today. HOLIDAY spans
 never count.
 
-Source: [InjuryRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/InjuryRules.kt)
-Source: [RulesEngine.kt](/src/main/kotlin/com/runningcoach/domain/RulesEngine.kt)
+Source: [InjuryRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/InjuryRules.kt)
+Source: [RulesEngine.kt](/src/commonMain/kotlin/com/runningcoach/domain/RulesEngine.kt)
 Test: [InjuryRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/InjuryRulesTest.kt)
 
 ## Pace maths
@@ -329,7 +329,7 @@ reported as written but failing verification, like any other write. `threshold_p
 Sources: the intervals.icu OpenAPI at https://intervals.icu/api/v1/docs (`updateSportSettings`, `listSportSettings`,
 `SportSettings.threshold_pace`); forum.intervals.icu "API access to Intervals.icu" (t/609, the partial-body PUT by id
 or type), "[Not a bug] Run threshold_pace units" (t/123710, m/s) and t/130706 (a `{"threshold_pace": …}` PUT sets it).
-See [QualityRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/QualityRules.kt),
+See [QualityRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/QualityRules.kt),
 [ThresholdWriter.kt](/src/main/kotlin/com/runningcoach/app/ThresholdWriter.kt),
 [RulesEngineTest.kt](/src/test/kotlin/com/runningcoach/domain/RulesEngineTest.kt) and
 [ThresholdWriterTest.kt](/src/test/kotlin/com/runningcoach/app/ThresholdWriterTest.kt).
@@ -742,8 +742,8 @@ Source: [Availabilities.kt](/src/commonMain/kotlin/com/runningcoach/domain/Avail
 [HeldDays.kt](/src/commonMain/kotlin/com/runningcoach/domain/HeldDays.kt),
 [PostRace.kt](/src/commonMain/kotlin/com/runningcoach/domain/PostRace.kt),
 [PlanGoal.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanGoal.kt),
-[Realigner.kt](/src/main/kotlin/com/runningcoach/domain/Realigner.kt),
-[RealignRule.kt](/src/main/kotlin/com/runningcoach/domain/rules/RealignRule.kt),
+[Realigner.kt](/src/commonMain/kotlin/com/runningcoach/domain/Realigner.kt),
+[RealignRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/RealignRule.kt),
 [RaceReadiness.kt](/src/main/kotlin/com/runningcoach/domain/RaceReadiness.kt),
 [GoalPrediction.kt](/src/main/kotlin/com/runningcoach/domain/GoalPrediction.kt),
 [UpcomingRace.kt](/src/commonMain/kotlin/com/runningcoach/domain/UpcomingRace.kt),

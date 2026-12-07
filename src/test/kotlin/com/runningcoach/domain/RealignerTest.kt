@@ -248,7 +248,7 @@ class RealignerTest {
     fun `AC 136 the realigned 10K peaks at F - 1 and any I week comes with at least three T weeks`(weeks: Int) {
         val race = mondayOnOrBefore(tomorrow).plusWeeks(weeks - 1L).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
 
-        val proposal = Realigner.propose(input(plan()), raceDate = race)
+        val proposal = Realigner.propose(input(plan()), raceDate = race.toKotlinLocalDate())
 
         val realigned = assertNotNull(proposal.plan, "$weeks: ${proposal.failingChecks} ${proposal.notes}")
         val spec = realigned.spec
@@ -292,7 +292,7 @@ class RealignerTest {
         val basis = todaysBasis(history)
         assertNull(basis.currentVolume)
 
-        val proposal = Realigner.propose(input(plan(), history, basis = basis), raceDate = race)
+        val proposal = Realigner.propose(input(plan(), history, basis = basis), raceDate = race.toKotlinLocalDate())
 
         val realigned = assertNotNull(proposal.plan, "${proposal.failingChecks}")
         // Built from the graded return's first level, a third of rule 0's pre-break mean, and judged and stored by it.
@@ -310,7 +310,7 @@ class RealignerTest {
     fun `AC 139 a moved race date regenerates the plan to it`() {
         val race = LocalDate.of(2027, 7, 3)
 
-        val proposal = Realigner.propose(input(plan()), raceDate = race)
+        val proposal = Realigner.propose(input(plan()), raceDate = race.toKotlinLocalDate())
 
         val realigned = assertNotNull(proposal.plan)
         assertEquals(race, realigned.spec.raceDate?.toJavaLocalDate())
@@ -328,7 +328,7 @@ class RealignerTest {
     fun `AC 140 a race fewer than 6 plan weeks away gives the note, no preview and no Accept, the date kept to edit`() {
         val race = mondayOnOrBefore(tomorrow).plusWeeks(4).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
 
-        val proposal = Realigner.propose(input(plan()), raceDate = race)
+        val proposal = Realigner.propose(input(plan()), raceDate = race.toKotlinLocalDate())
 
         assertEquals(listOf(Realigner.TOO_CLOSE), proposal.notes)
         assertNull(proposal.plan)
@@ -336,7 +336,7 @@ class RealignerTest {
         assertEquals(emptyList(), proposal.diff)
         assertFalse(proposal.acceptable)
         assertEquals(race.toKotlinLocalDate(), proposal.raceDate)
-        assertFalse(Realigner.propose(input(plan()), raceDate = today).acceptable, "a race today or past is too close")
+        assertFalse(Realigner.propose(input(plan()), raceDate = today.toKotlinLocalDate()).acceptable, "a race today or past is too close")
     }
 
     @Test
@@ -576,7 +576,7 @@ class RealignerTest {
         val input = input(plan)
         val race = checkNotNull(plan.spec.raceDate?.toJavaLocalDate()).plusWeeks(2)
 
-        val proposal = Realigner.propose(input, raceDate = race)
+        val proposal = Realigner.propose(input, raceDate = race.toKotlinLocalDate())
 
         val weeks = generateSequence(mondayOnOrBefore(tomorrow)) { it.plusWeeks(1) }.takeWhile { it <= mondayOnOrBefore(race) }.toList()
         assertEquals(weeks.map { it.format(DAY_MONTH) }, proposal.diff.map { it.label })
@@ -831,7 +831,11 @@ class RealignerTest {
     fun `AC 137 the new-race advice comes only past 28 days, and never keeps Accept from a plan that passes its gate`(days: Int) {
         val history = history(layoff(days))
 
-        val proposal = Realigner.propose(input(plan(), history, basis = todaysBasis(history)), raceDate = LocalDate.of(2027, 5, 29))
+        val proposal =
+            Realigner.propose(
+                input(plan(), history, basis = todaysBasis(history)),
+                raceDate = LocalDate.of(2027, 5, 29).toKotlinLocalDate(),
+            )
 
         assertEquals(days > GoalMove.NEW_RACE_AFTER_DAYS, LayoffRule.NEW_RACE_ADVICE in proposal.notes, "${proposal.notes}")
         assertNotNull(proposal.plan, "${proposal.failingChecks} ${todaysBasis(history)}")
@@ -1033,7 +1037,8 @@ class RealignerTest {
         val far = mondayOnOrBefore(tomorrow).plusWeeks(30).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
 
         for (race in listOf(far, LocalDate.of(999_999_999, 12, 31))) {
-            val proposal = assertTimeoutPreemptively(Duration.ofSeconds(5)) { Realigner.propose(input(plan()), raceDate = race) }
+            val proposal =
+                assertTimeoutPreemptively(Duration.ofSeconds(5)) { Realigner.propose(input(plan()), raceDate = race.toKotlinLocalDate()) }
 
             assertNull(proposal.plan)
             assertEquals(race.toKotlinLocalDate(), proposal.raceDate, "kept to edit")
@@ -1050,10 +1055,10 @@ class RealignerTest {
     fun `AC 140 a race moved from too close to 10 weeks out previews and can be accepted`() {
         val close = mondayOnOrBefore(tomorrow).plusWeeks(4).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
         val input = input(plan())
-        val tooClose = Realigner.propose(input, raceDate = close)
+        val tooClose = Realigner.propose(input, raceDate = close.toKotlinLocalDate())
         assertFalse(tooClose.acceptable)
 
-        val later = Realigner.propose(input, raceDate = close.plusWeeks(6), option = tooClose.option)
+        val later = Realigner.propose(input, raceDate = close.plusWeeks(6).toKotlinLocalDate(), option = tooClose.option)
 
         assertNotNull(later.plan)
         assertTrue(later.acceptable, "${later.failingChecks}")

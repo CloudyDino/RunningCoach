@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanFixtures.spec
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -177,7 +178,9 @@ class NewTerritoryTest {
     @Test
     fun `Base, Maintenance and Post-race plans show no race-only check, a Race plan shows both`() {
         val raceOnly = setOf(Rule.R4, Rule.R5)
-        val rules = { request: PlanRequest -> RulesEngine.planChecks(planAt(request), PlanFixtures.TODAY).map { it.rule }.toSet() }
+        val rules = { request: PlanRequest ->
+            RulesEngine.planChecks(planAt(request), PlanFixtures.TODAY.toKotlinLocalDate()).map { it.rule }.toSet()
+        }
 
         assertEquals(raceOnly, raceOnly intersect rules(base(type = PlanType.RACE)))
         assertEquals(emptySet(), raceOnly intersect rules(base()))

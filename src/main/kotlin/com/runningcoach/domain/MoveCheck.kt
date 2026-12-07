@@ -455,10 +455,10 @@ object MoveCheck {
         fun findings(plan: AnalysedPlan) =
             RulesEngine.planFindingTargets(
                 plan,
-                input.today,
+                input.today.toKotlinLocalDate(),
                 input.runsPerWeek,
                 input.effectiveCeiling,
-                input.raceDate,
+                input.raceDate?.toKotlinLocalDate(),
                 input.basis,
                 planBasis,
                 input.intent,

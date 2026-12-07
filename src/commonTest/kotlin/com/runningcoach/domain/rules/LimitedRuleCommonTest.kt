@@ -9,6 +9,8 @@ import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
@@ -68,6 +70,9 @@ class LimitedRuleCommonTest {
         val draft = LimitedRule.drafts(input).single()
         assertEquals(2L, draft.target?.workout?.id)
         assertEquals(4.0 * METERS_PER_MILE, (assertNotNull(draft.afterSteps).single() as LeafStep).distanceM)
+        val suggestion = RulesEngine.analyse(input).single { it.ruleId == RuleIds.LIMITED }
+        assertEquals(2L, suggestion.targetWorkoutId)
+        assertTrue(!suggestion.writable, "A workout without a description must remain advisory")
         assertTrue(LimitedRule.drafts(input.copy(today = LocalDate(2027, 3, 3))).isEmpty())
     }
 }

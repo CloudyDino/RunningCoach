@@ -1982,7 +1982,7 @@ class RevisionServiceTest {
                 holder.setRaceDate(race).join()
                 testScheduler.advanceUntilIdle()
 
-                assertEquals(Realigner.propose(input, race, tooHard = true), holder.state.value.proposal)
+                assertEquals(Realigner.propose(input, race.toKotlinLocalDate(), tooHard = true), holder.state.value.proposal)
                 assertTrue(server.writes().isEmpty())
             }
 

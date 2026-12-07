@@ -8,9 +8,6 @@ import com.runningcoach.domain.rules.plannedVPre
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate as JavaLocalDate
 
 /**
  * Realigns an applied plan to the athlete as of today (SPEC AC 133–148, 228–230). A Race plan is generated again from
@@ -45,7 +42,7 @@ object Realigner {
      */
     fun propose(
         input: AnalysisInput,
-        raceDate: JavaLocalDate? = null,
+        raceDate: LocalDate? = null,
         option: RealignOption? = null,
         tooHard: Boolean = false,
         tooHardReason: String? = null,
@@ -56,7 +53,7 @@ object Realigner {
         val layoff = LayoffRule.layoff(input)
         val race =
             if (type.hasRace) {
-                raceDate?.toKotlinLocalDate() ?: checkNotNull(
+                raceDate ?: checkNotNull(
                     input.raceDate,
                 ) { "A Race plan has a race date" }
             } else {
@@ -312,7 +309,7 @@ object Realigner {
                 val generated = PlanGenerator.generate(validation.spec)
                 val realigned = generated.copy(intent = generated.intent.copy(realignedLayoff = realigned(layoff, today)))
                 val checks =
-                    RulesEngine.planChecks(realigned, today.toJavaLocalDate()).failing() +
+                    RulesEngine.planChecks(realigned, today).failing() +
                         PlanVerifier.preWrite(realigned, today).failing.map { it.name }
                 Built(
                     RealignedPlan.Rebuilt(realigned),
@@ -432,7 +429,7 @@ object Realigner {
             )
         val ceiling = realign.peakCeiling ?: input.volumeCeiling
         val checks =
-            RulesEngine.planChecks(shifted, today.toJavaLocalDate(), input.runsPerWeek, ceiling, null, basis, intent).failing() +
+            RulesEngine.planChecks(shifted, today, input.runsPerWeek, ceiling, null, basis, intent).failing() +
                 PlanVerifier.preWrite(shifted, null, intent, today).failing.map { it.name }
         return Built(
             RealignedPlan.Shifted(shifted),

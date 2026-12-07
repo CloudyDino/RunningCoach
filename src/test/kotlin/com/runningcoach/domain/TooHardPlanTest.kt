@@ -550,7 +550,7 @@ class TooHardPlanTest {
         )
         assertTrue(card.writable, "${proposal.failingChecks}")
         // The same race date asked for again on the card keeps the lowered target.
-        val again = Realigner.propose(input(plan, history), longRaceDay, tooHard = true)
+        val again = Realigner.propose(input(plan, history), longRaceDay.toKotlinLocalDate(), tooHard = true)
         assertEquals(safe, assertNotNull(again.plan).spec.volumeCeiling, 1e-6)
         // Realigned outside the too-hard card, the typed target stays.
         assertEquals(45 * mile, assertNotNull(Realigner.propose(input(plan, history)).plan).spec.volumeCeiling, 1e-6)

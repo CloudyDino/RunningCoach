@@ -267,12 +267,17 @@ class PlanRecordMappingTest {
             // The edit in week 8, which its limited days hold, is left unjudged only through the recorded intent.
             for (plan in listOf(built, edited(built), edited(built, raisedWeek = 8))) {
                 val written = writtenChecks(plan, DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE))
-                val preview = RulesEngine.planChecks(plan, PlanFixtures.TODAY).associate { it.rule to it.finding?.reason }
+                val preview =
+                    RulesEngine
+                        .planChecks(
+                            plan,
+                            PlanFixtures.TODAY.toKotlinLocalDate(),
+                        ).associate { it.rule to it.finding?.reason }
 
                 assertEquals(preview, written, "${method.id}")
             }
             assertTrue(
-                RulesEngine.planChecks(edited(built), PlanFixtures.TODAY).any { it.finding != null },
+                RulesEngine.planChecks(edited(built), PlanFixtures.TODAY.toKotlinLocalDate()).any { it.finding != null },
                 "${method.id} the edit is judged",
             )
         }
