@@ -3,8 +3,6 @@ package com.runningcoach.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.TooltipArea
-import androidx.compose.foundation.TooltipPlacement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,7 +46,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Motion
@@ -168,32 +165,28 @@ fun IconAction(
     }
 }
 
-/** Shows [text] in a small popup while the pointer rests on [content]. */
-@OptIn(ExperimentalFoundationApi::class)
+/** Shows [text] in a small popup ([TooltipBubble]) while the pointer rests on [content]. */
 @Composable
-fun WithTooltip(
+expect fun WithTooltip(
     text: String,
     content: @Composable () -> Unit,
-) {
-    TooltipArea(
-        tooltip = {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.background,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                shadowElevation = 6.dp,
-            ) {
-                Text(
-                    text,
-                    Modifier.padding(horizontal = Spacing.ml, vertical = Spacing.m).widthIn(max = 260.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        },
-        delayMillis = 400,
-        tooltipPlacement = TooltipPlacement.CursorPoint(offset = DpOffset(8.dp, 16.dp)),
-        content = content,
-    )
+)
+
+/** The popup [WithTooltip] shows. */
+@Composable
+internal fun TooltipBubble(text: String) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.background,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shadowElevation = 6.dp,
+    ) {
+        Text(
+            text,
+            Modifier.padding(horizontal = Spacing.ml, vertical = Spacing.m).widthIn(max = 260.dp),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
 }
 
 /**
