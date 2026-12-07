@@ -16,14 +16,14 @@ internal class AnalysedRead(
  * included), the athlete's settings (all but the rejected fingerprints, [forAccept]) or the folder's record changed since
  * the analysis. Every Accept path calls it under the athlete's write lock, so nothing it checked changes before it writes.
  */
-internal suspend fun AthleteSession.analysedFolder(
+internal suspend fun VerificationSession.analysedFolder(
     ctx: AcceptContext,
     athleteId: String,
 ): AnalysedRead? {
     val folder = ownerFolders().firstOrNull { it.id == ctx.folderId } ?: return null
     val workouts = folderWorkouts(folder.id)
     if (folder.startDate != ctx.preEditStartDate || workouts != ctx.analysedWorkouts) return null
-    val prefs = services.preferencesIo("read") { it.load() }
+    val prefs = verificationPreferences.preferencesIo("read") { it.load() }
     val record = prefs.plans[ctx.folderId.toString()]
     if (prefs.settings(athleteId).forAccept() != ctx.analysedSettings || record != ctx.analysedRecord) return null
     return AnalysedRead(folder, workouts, record)
