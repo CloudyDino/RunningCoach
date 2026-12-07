@@ -7,7 +7,6 @@ import com.runningcoach.data.WorkoutCreateDto
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.VerificationScope
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.plus
 import kotlinx.datetime.toJavaLocalDate
@@ -190,9 +189,7 @@ class PlanWriter(
                 DtoMapping.acceptedDeviationRecord(d.copy(workoutId = createdIds.getValue(i), targets = targets))
             }
         val record = folder.record(folderId).copy(acceptedDeviations = deviations)
-        withContext(session.services.ioDispatcher) {
-            session.services.prefs.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
-        }
+        session.services.preferences.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
         val deleteFailure = if (applying && applied != null) deleteReplaced(athleteId, applied, planDto, confirmed) else null
         val report =
             verifier.run(
@@ -311,7 +308,7 @@ class PlanWriter(
         today: LocalDate,
     ): Replaced {
         val future = session.futureEvents(today, athleteId)
-        val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
+        val prefs = session.services.preferences.load()
         // A record kept for another account's folder of the same id maps nothing of this one, nor any event linked elsewhere.
         val mapped = MovedEvents.of(prefs.plans[planId.toString()], planId, session.ownerId, athleteId, future)
         val events =

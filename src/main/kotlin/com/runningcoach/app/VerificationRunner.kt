@@ -10,7 +10,6 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VerificationInput
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
@@ -39,7 +38,7 @@ class VerificationRunner(
         val applied = AppliedPlanRef(planDto.trainingPlanId, planDto.trainingPlanStartDate?.let(kotlinx.datetime.LocalDate::parse))
         val futureEvents =
             if (applied.trainingPlanId == folderId) session.futureEvents(today, athleteId) else null
-        val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
+        val prefs = session.services.preferences.load()
         val record = prefs.plans[folderId.toString()]
         return PlanVerifier.verify(
             VerificationInput(
