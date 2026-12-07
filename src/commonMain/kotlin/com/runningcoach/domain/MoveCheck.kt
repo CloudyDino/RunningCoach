@@ -1,10 +1,9 @@
 package com.runningcoach.domain
 
 import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /**
  * What moving plan workout [sourceWorkoutId] of [plan] to [destination] is checked against (move SPEC AC 30–64): the
@@ -100,7 +99,7 @@ object MoveCheck {
     internal fun violationLine(
         monday: LocalDate?,
         reasons: List<String>,
-    ): String = moveViolationLine(monday?.toKotlinLocalDate(), reasons)
+    ): String = moveViolationLine(monday, reasons)
 
     private const val CROWDED = "That day has more than one workout; choose another day."
     internal const val NOT_IN_PLAN = "That workout is not in this plan."
@@ -119,16 +118,14 @@ object MoveCheck {
     fun check(input: MoveCheckInput): MoveCheckResult {
         // Without the athlete's own date, neither today nor the past is known.
         if (!input.timeZoneValid) return blocked(NO_TIME_ZONE)
-        val start =
-            input.plan.folder.startDate
-                ?.toJavaLocalDate() ?: return blocked(NO_START)
+        val start = input.plan.folder.startDate ?: return blocked(NO_START)
         // Both plans are classified alike, so only the move separates their findings.
         val current = reclassify(input.plan, input.plan.workouts.map { it.workout }, input.raceDate, input.external)
         val source = current.workouts.firstOrNull { it.workout.id == input.sourceWorkoutId } ?: return blocked(NOT_IN_PLAN)
         val destination = input.destination
-        if (destination.toKotlinLocalDate() == source.date) return blocked(SAME_DAY)
+        if (destination == source.date) return blocked(SAME_DAY)
         val raceDay = input.raceDate?.takeIf { input.intent.planType.hasRace }
-        val holders = current.workouts.filter { it.date == destination.toKotlinLocalDate() }
+        val holders = current.workouts.filter { it.date == destination }
         val blocks = hardBlocks(input, current, source, holders, raceDay)
         if (holders.size > 1) return MoveCheckResult(null, emptyList(), blocks, emptyList(), emptyList())
         val partner = holders.singleOrNull()
@@ -167,15 +164,15 @@ object MoveCheck {
         raceDay: LocalDate?,
     ): ClosedRange<LocalDate> =
         (
-            plan.requestedStartDate?.toJavaLocalDate() ?: plan.workouts
+            plan.requestedStartDate ?: plan.workouts
                 .minOf {
                     it.date
-                }.toJavaLocalDate()
-        )..(raceDay ?: plan.workouts.maxOf { it.date }.toJavaLocalDate())
+                }
+        )..(raceDay ?: plan.workouts.maxOf { it.date })
 
     /** The planned volume of the Monday–Sunday week starting [monday]. */
     internal fun AnalysedPlan.volumeInWeekOf(monday: LocalDate): Double =
-        workouts.filter { mondayOnOrBefore(it.date) == monday.toKotlinLocalDate() }.sumOf { it.volume }
+        workouts.filter { mondayOnOrBefore(it.date) == monday }.sumOf { it.volume }
 
     private fun blocked(block: String) = MoveCheckResult(null, emptyList(), listOf(block), emptyList(), emptyList())
 
@@ -196,13 +193,13 @@ object MoveCheck {
         val first = range.start
         val last = range.endInclusive
         return buildList {
-            if (source.date < today.toKotlinLocalDate() || destination < today) add(PAST)
+            if (source.date < today || destination < today) add(PAST)
             if (destination < first) add("Before the plan's start (${formatDisplayDate(first)})")
             if (destination > last) add("After the plan's end (${formatDisplayDate(last)})")
             if (destination == raceDay || (holders + source).any { it.kind == WorkoutKind.RACE }) add(RACE_FIXED)
-            input.raceEvents.filter { destination.toKotlinLocalDate() in it.date..it.lastDate }.forEach { add("Race day (${it.name})") }
+            input.raceEvents.filter { destination in it.date..it.lastDate }.forEach { add("Race day (${it.name})") }
             if (holders.size > 1) add(CROWDED)
-            if (input.completedRunToday && (source.date == today.toKotlinLocalDate() || destination == today)) add(RAN_TODAY)
+            if (input.completedRunToday && (source.date == today || destination == today)) add(RAN_TODAY)
         }
     }
 
@@ -218,9 +215,9 @@ object MoveCheck {
     ): Pair<List<PlanWorkout>, List<MoveChange>> {
         val s = source.workout
         if (partner == null) {
-            val day = s.day + ChronoUnit.DAYS.between(source.date.toJavaLocalDate(), destination).toInt()
+            val day = s.day + daysBetweenLong(source.date, destination).toInt()
             return plan.workouts.map { if (it === source) s.copy(day = day) else it.workout } to
-                listOf(MoveChange(s.id, s.id, s.name, source.date.toJavaLocalDate(), destination))
+                listOf(MoveChange(s.id, s.id, s.name, source.date, destination))
         }
         val p = partner.workout
         val workouts =
@@ -233,8 +230,8 @@ object MoveCheck {
             }
         return workouts to
             listOf(
-                MoveChange(s.id, p.id, s.name, source.date.toJavaLocalDate(), destination),
-                MoveChange(p.id, s.id, p.name, destination, source.date.toJavaLocalDate()),
+                MoveChange(s.id, p.id, s.name, source.date, destination),
+                MoveChange(p.id, s.id, p.name, destination, source.date),
             )
     }
 
@@ -259,7 +256,7 @@ object MoveCheck {
                 workouts,
                 plan.method,
                 bands,
-                raceDate?.toKotlinLocalDate(),
+                raceDate,
                 plan.requestedStartDate,
                 external,
                 plan.distanceUnit,
@@ -270,7 +267,7 @@ object MoveCheck {
                 plan.folder,
                 workouts,
                 plan.method,
-                raceDate?.toKotlinLocalDate(),
+                raceDate,
                 plan.paces,
                 plan.requestedStartDate,
                 external,
@@ -290,12 +287,12 @@ object MoveCheck {
         plan: AnalysedPlan,
         session: ClassifiedWorkout,
     ): List<MoveViolation> {
-        val date = session.date.toJavaLocalDate()
+        val date = session.date
         val title = session.workout.name
-        val day = Availabilities.resolve(input.calendarSpans, date.toKotlinLocalDate())
+        val day = Availabilities.resolve(input.calendarSpans, date)
         if (day.availability == Availability.UNAVAILABLE) {
             val span =
-                EventSpans.covering(input.calendarSpans, date.toKotlinLocalDate()).first {
+                EventSpans.covering(input.calendarSpans, date).first {
                     it.effectiveAvailability ==
                         Availability.UNAVAILABLE
                 }
@@ -305,9 +302,9 @@ object MoveCheck {
             )
         }
         val weekdays = if (input.external) emptyMap() else input.intent.limitedWeekdays
-        val weekdayLimited = date.toKotlinLocalDate().dayOfWeek in weekdays
+        val weekdayLimited = date.dayOfWeek in weekdays
         if (day.availability != Availability.LIMITED && !weekdayLimited) return emptyList()
-        val capSec = listOfNotNull(day.capSec, weekdays[date.toKotlinLocalDate().dayOfWeek]).minOrNull()
+        val capSec = listOfNotNull(day.capSec, weekdays[date.dayOfWeek]).minOrNull()
         val reason =
             when (session.kind) {
                 WorkoutKind.QUALITY, WorkoutKind.LONG -> "$title on ${formatDisplayDate(date)}, a limited day"
@@ -347,7 +344,7 @@ object MoveCheck {
         session: ClassifiedWorkout,
     ): List<MoveViolation> {
         if (input.external || session.kind != WorkoutKind.QUALITY || session.weekIndex !in input.intent.downWeekIndexes) return emptyList()
-        val monday = start.plusWeeks(session.weekIndex.toLong())
+        val monday = start.plus(session.weekIndex, DateTimeUnit.WEEK)
         return listOf(
             MoveViolation(
                 DOWN_WEEK,
@@ -370,18 +367,18 @@ object MoveCheck {
                 method,
                 session.kind,
                 session.date,
-                race.toKotlinLocalDate(),
+                race,
                 raceWeek,
             )
         ) {
             return emptyList()
         }
-        val days = ChronoUnit.DAYS.between(session.date.toJavaLocalDate(), race)
+        val days = daysBetweenLong(session.date, race)
         return listOf(
             MoveViolation(
                 RACE_TAPER,
                 "${session.workout.name} on ${formatDisplayDate(
-                    session.date.toJavaLocalDate(),
+                    session.date,
                 )}, ${countOf(days, "day")} before the race " +
                     "(none within ${countOf(window, "day")})",
                 workoutIds = setOf(session.workout.id),
@@ -409,8 +406,8 @@ object MoveCheck {
                 MoveViolation(
                     BACK_TO_BACK,
                     "${a.workout.name} on ${formatDisplayDate(
-                        a.date.toJavaLocalDate(),
-                    )} and ${b.workout.name} on ${formatDisplayDate(b.date.toJavaLocalDate())}",
+                        a.date,
+                    )} and ${b.workout.name} on ${formatDisplayDate(b.date)}",
                     workoutIds = ids intersect sessions.map { it.workout.id }.toSet(),
                 )
             }
@@ -455,10 +452,10 @@ object MoveCheck {
         fun findings(plan: AnalysedPlan) =
             RulesEngine.planFindingTargets(
                 plan,
-                input.today.toKotlinLocalDate(),
+                input.today,
                 input.runsPerWeek,
                 input.effectiveCeiling,
-                input.raceDate?.toKotlinLocalDate(),
+                input.raceDate,
                 input.basis,
                 planBasis,
                 input.intent,
@@ -471,14 +468,14 @@ object MoveCheck {
             .filter { it !in before }
             .sortedWith(compareBy<PlanFinding> { it.rule.ordinal }.thenBy(nullsFirst()) { it.weekMonday })
             .map { finding ->
-                val monday = finding.weekMonday?.toJavaLocalDate()
+                val monday = finding.weekMonday
                 val detail = after.getValue(finding)
                 MoveViolation(
                     checkNotNull(finding.rule.checkName(input.intent)),
                     violationLine(monday, detail.reasons),
                     monday,
                     concerns(finding, detail),
-                    detail.workouts.mapValues { it.value.toJavaLocalDate() },
+                    detail.workouts,
                     // One sentence of the limits broken: "Weekly volume above the ceiling; run above the safe build rate".
                     detail.problems
                         .mapIndexed { i, problem -> if (i == 0) problem else problem.replaceFirstChar(Char::lowercase) }

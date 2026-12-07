@@ -584,12 +584,9 @@ class WorkoutDeleteService(
                             id,
                             date,
                             v.label,
-                            v.weekMonday?.toKotlinLocalDate(),
+                            v.weekMonday,
                             PlanDeviations.DELETION_REASON,
-                            v.targets
-                                .mapValues {
-                                    it.value.toKotlinLocalDate()
-                                },
+                            v.targets,
                         ),
                     )
                 }
@@ -647,9 +644,9 @@ class WorkoutDeleteService(
             DeleteCheckInput(
                 plan = plan,
                 workoutId = workoutId,
-                today = today,
+                today = today.toKotlinLocalDate(),
                 completedRunToday = date == today && session.ranToday(today, athleteId),
-                raceDate = record.goalRaceDate?.let(LocalDate::parse),
+                raceDate = record.goalRaceDate?.let(kotlinx.datetime.LocalDate::parse),
                 intent = record.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,
                 external = record.external,
                 runsPerWeek = runsPerWeek(record, plan),

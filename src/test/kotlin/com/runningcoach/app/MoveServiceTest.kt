@@ -28,6 +28,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -754,7 +755,7 @@ class MoveServiceTest {
 
     private val ceilingRule = "Weekly volume within the ceiling and the safe build rate"
 
-    private fun MovePreview.ceilingWeeks() = check.violations.filter { it.label == ceilingRule }.map { it.weekMonday }
+    private fun MovePreview.ceilingWeeks() = check.violations.filter { it.label == ceilingRule }.map { it.weekMonday?.toJavaLocalDate() }
 
     @Test
     fun `AC 56 and 60 a generated plan is held to its stored ceiling, unapplied or under a higher athlete override`() =

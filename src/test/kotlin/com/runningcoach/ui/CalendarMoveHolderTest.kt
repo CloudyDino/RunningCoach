@@ -25,6 +25,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -211,7 +213,7 @@ class CalendarMoveHolderTest {
                     .move()
                     .preview!!
                     .check.changes
-                    .map { it.workoutId to it.to },
+                    .map { it.workoutId to it.to.toJavaLocalDate() },
             )
             holder.chooseMoveDate(mar(5))!!.join()
             assertEquals(
@@ -696,7 +698,7 @@ class CalendarMoveHolderTest {
         runTest {
             val holder = loaded()
             holder.opened(81)
-            val oneMove = listOf(MoveChange(81, 81, "Easy 4 mi", mar(4), mar(6)))
+            val oneMove = listOf(MoveChange(81, 81, "Easy 4 mi", mar(4).toKotlinLocalDate(), mar(6).toKotlinLocalDate()))
 
             val check = holder.chooseMoveDate(mar(6))!!
             assertEquals(oneMove, holder.shown(), "while the move is checked")

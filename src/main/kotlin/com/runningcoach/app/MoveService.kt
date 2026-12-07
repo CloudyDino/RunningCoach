@@ -330,16 +330,11 @@ class MoveService(
                     DtoMapping.acceptedDeviationRecord(
                         AcceptedDeviation(
                             id,
-                            dates
-                                .getValue(
-                                    id,
-                                ).toKotlinLocalDate(),
+                            dates.getValue(id),
                             v.label,
-                            v.weekMonday?.toKotlinLocalDate(),
+                            v.weekMonday,
                             stored,
-                            v.targets.mapValues {
-                                it.value.toKotlinLocalDate()
-                            },
+                            v.targets,
                         ),
                     )
                 }
@@ -424,7 +419,12 @@ class MoveService(
             try {
                 val workouts = session.folderWorkouts(read.folder.id)
                 call = "GET /athlete/$athleteId/events"
-                workouts to if (read.applied) session.client.getEvents(athleteId, dates.min(), dates.max()) else emptyList()
+                workouts to
+                    if (read.applied) {
+                        session.client.getEvents(athleteId, dates.min().toJavaLocalDate(), dates.max().toJavaLocalDate())
+                    } else {
+                        emptyList()
+                    }
             } catch (e: IntervalsApiException) {
                 val unmapped = mapMoved(read.folder.id, athleteId, everyMoved)
                 return MoveSaveResult.Failure(
@@ -451,8 +451,8 @@ class MoveService(
                 scope =
                     VerificationScope.AfterMove(
                         WorkoutClassifier.longRunShareViolations(read.plan, intent).size,
-                        dates.min().toKotlinLocalDate()..dates.max().toKotlinLocalDate(),
-                        dates.map { it.toKotlinLocalDate() }.toSet(),
+                        dates.min()..dates.max(),
+                        dates.toSet(),
                     ),
                 external = recorded.external,
                 intent = intent,
@@ -471,7 +471,7 @@ class MoveService(
                     m.change.receivingWorkoutId,
                     sent.planFolderId,
                     sent.planWorkoutId,
-                    m.change.to.toKotlinLocalDate(),
+                    m.change.to,
                     (if (swap) from.name else sent.name).orEmpty(),
                     if (swap) from.description else sent.description,
                 )
@@ -493,7 +493,7 @@ class MoveService(
                     beforeEvents =
                         before
                             .filter {
-                                it.date in dates.min().toKotlinLocalDate()..dates.max().toKotlinLocalDate()
+                                it.date in dates.min()..dates.max()
                             }.takeIf { read.applied },
                 ),
             )
@@ -548,7 +548,7 @@ class MoveService(
         val slot: PlanWorkout,
         folderStart: LocalDate,
     ) {
-        val toDay: Int = ChronoUnit.DAYS.between(folderStart, change.to).toInt()
+        val toDay: Int = ChronoUnit.DAYS.between(folderStart, change.to.toJavaLocalDate()).toInt()
     }
 
     /** One PUT of the sequence: how it is [send]t, restored, and read back to tell whether it [landed]. */
@@ -619,7 +619,7 @@ class MoveService(
         from: EventDto,
         swap: Boolean,
     ): Write {
-        val shift = ChronoUnit.DAYS.between(move.change.from, move.change.to)
+        val shift = ChronoUnit.DAYS.between(move.change.from.toJavaLocalDate(), move.change.to.toJavaLocalDate())
         val folderId = event.planFolderId
         val workoutId = event.planWorkoutId
         val body =
@@ -650,9 +650,14 @@ class MoveService(
             send = { session.client.updateEvent(athleteId, event.id, body) },
             restore = { session.client.updateEvent(athleteId, event.id, original) },
             landed = {
-                session.client.getEvents(athleteId, dates.min(), dates.max()).firstOrNull { it.id == event.id }?.let {
-                    if (swap) it.name == body.name && it.description == body.description else it.startDateLocal == body.startDateLocal
-                } == true
+                session.client
+                    .getEvents(athleteId, dates.min().toJavaLocalDate(), dates.max().toJavaLocalDate())
+                    .firstOrNull {
+                        it.id ==
+                            event.id
+                    }?.let {
+                        if (swap) it.name == body.name && it.description == body.description else it.startDateLocal == body.startDateLocal
+                    } == true
             },
         )
     }
@@ -753,13 +758,13 @@ class MoveService(
             MoveCheckInput(
                 plan = plan,
                 sourceWorkoutId = sourceWorkoutId,
-                destination = destination,
-                today = today,
+                destination = destination.toKotlinLocalDate(),
+                today = today.toKotlinLocalDate(),
                 timeZoneValid = true,
                 completedRunToday = today in dates && session.ranToday(today, athleteId),
                 calendarSpans = spans,
                 raceEvents = races,
-                raceDate = record.goalRaceDate?.let(LocalDate::parse),
+                raceDate = record.goalRaceDate?.let(kotlinx.datetime.LocalDate::parse),
                 intent = record.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,
                 external = record.external,
                 runsPerWeek = runsPerWeek(record, plan),

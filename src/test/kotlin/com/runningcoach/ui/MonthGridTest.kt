@@ -164,7 +164,14 @@ class MonthGridTest {
         val easyEvent = event(12, LocalDate.of(2026, 12, 10), easy.id)
         val weeks = MonthGrid.build(YearMonth.of(2026, 12), listOf(easyEvent), emptyList(), mapOf(easy.id to easy), today)
         val before = weeks.associate { it.monday to it.plannedDistanceM }
-        val move = MoveChange(easy.id, easy.id, "Easy", LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 14))
+        val move =
+            MoveChange(
+                easy.id,
+                easy.id,
+                "Easy",
+                LocalDate.of(2026, 12, 10).toKotlinLocalDate(),
+                LocalDate.of(2026, 12, 14).toKotlinLocalDate(),
+            )
 
         val shown = previewWeeks(weeks, listOf(move)).associate { it.monday to it.plannedDistanceM }
 

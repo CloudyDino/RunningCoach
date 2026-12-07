@@ -1,9 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.domain.MoveCheck.volumeInWeekOf
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /**
  * What deleting plan workout [workoutId] of [plan] is checked against (availability SPEC AC 80, 81, 87–90): the
@@ -48,9 +46,9 @@ object DeleteCheck {
                 ?: return DeleteCheckResult(listOf(MoveCheck.NOT_IN_PLAN), null, emptyList(), unit)
         val blocks =
             buildList {
-                if (target.date < input.today.toKotlinLocalDate()) add(MoveCheck.PAST)
+                if (target.date < input.today) add(MoveCheck.PAST)
                 if (target.kind == WorkoutKind.RACE) add(MoveCheck.RACE_FIXED)
-                if (input.completedRunToday && target.date == input.today.toKotlinLocalDate()) add(MoveCheck.RAN_TODAY)
+                if (input.completedRunToday && target.date == input.today) add(MoveCheck.RAN_TODAY)
             }
         val without =
             MoveCheck.reclassify(
@@ -81,7 +79,7 @@ object DeleteCheck {
                         ?: without.workouts.lastOrNull()
                 setOfNotNull(detail.workouts.keys.minOrNull() ?: slot?.workout?.id)
             }
-        val monday = mondayOnOrBefore(target.date).toJavaLocalDate()
+        val monday = mondayOnOrBefore(target.date)
         return DeleteCheckResult(
             blocks,
             MoveWeekVolume(monday, current.volumeInWeekOf(monday), without.volumeInWeekOf(monday)),

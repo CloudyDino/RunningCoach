@@ -111,13 +111,13 @@ class MoveCheckTest {
     ) = MoveCheckInput(
         plan = plan,
         sourceWorkoutId = id(source),
-        destination = destination,
-        today = today,
+        destination = destination.toKotlinLocalDate(),
+        today = today.toKotlinLocalDate(),
         timeZoneValid = true,
         completedRunToday = false,
         calendarSpans = emptyList(),
         raceEvents = emptyList(),
-        raceDate = race,
+        raceDate = race.toKotlinLocalDate(),
         intent = intent,
         external = false,
         runsPerWeek = 5,
@@ -291,7 +291,7 @@ class MoveCheckTest {
         val violation = check(input(racePlan(), dec(22), dec(17))).violations.filterNot { it.label.startsWith("Volume peaks") }.single()
 
         assertEquals("No more quality sessions than the week allows", violation.label)
-        assertEquals(dec(14), violation.weekMonday)
+        assertEquals(dec(14), violation.weekMonday?.toJavaLocalDate())
         assertTrue("Mon 14 Dec 2026" in violation.reason, violation.reason)
     }
 
@@ -300,12 +300,12 @@ class MoveCheckTest {
         val violation = check(input(racePlan(), dec(22), dec(17))).violations.filterNot { it.label.startsWith("Volume peaks") }.single()
         assertTrue(Regex("""\d""").containsMatchIn(violation.reason.removePrefix("In the week of Mon 14 Dec 2026")), violation.reason)
 
-        assertEquals("In the week of Mon 14 Dec 2026", MoveCheck.violationLine(dec(14), emptyList()))
+        assertEquals("In the week of Mon 14 Dec 2026", MoveCheck.violationLine(dec(14).toKotlinLocalDate(), emptyList()))
         assertEquals("Across the plan's weeks", MoveCheck.violationLine(null, emptyList()))
         assertEquals(
             "Week of Mon 8 Feb plans 48.2 mi, over the 37.5 mi ceiling",
             MoveCheck.violationLine(
-                dec(14),
+                dec(14).toKotlinLocalDate(),
                 listOf("Week of Mon 8 Feb plans 48.2 mi, over the 37.5 mi ceiling: the easy runs share the cut"),
             ),
         )
@@ -326,7 +326,7 @@ class MoveCheckTest {
 
         val result = check(input(racePlan(extra = listOf(second)), dec(29), dec(24)))
 
-        assertEquals(listOf(dec(21)), result.violations.filter { it.label == quality }.map { it.weekMonday })
+        assertEquals(listOf(dec(21)), result.violations.filter { it.label == quality }.map { it.weekMonday?.toJavaLocalDate() })
     }
 
     @Test
@@ -340,7 +340,7 @@ class MoveCheckTest {
         val move = { runs: Int -> check(base.copy(runsPerWeek = runs)) }
         val quality = Rule.R6.checkName
 
-        assertEquals(listOf(dec(7)), move(5).violations.filter { it.label == quality }.map { it.weekMonday })
+        assertEquals(listOf(dec(7)), move(5).violations.filter { it.label == quality }.map { it.weekMonday?.toJavaLocalDate() })
         assertEquals(emptyList(), move(6).violations.filter { it.label == quality })
     }
 
@@ -353,7 +353,7 @@ class MoveCheckTest {
 
         val result = check(input(racePlan(week = week), dec(16), dec(24)))
 
-        assertEquals(listOf(dec(14)), result.violations.filter { it.label == Rule.R3.checkName }.map { it.weekMonday })
+        assertEquals(listOf(dec(14)), result.violations.filter { it.label == Rule.R3.checkName }.map { it.weekMonday?.toJavaLocalDate() })
     }
 
     @Test
@@ -363,7 +363,7 @@ class MoveCheckTest {
 
         val result = check(input(racePlan(extra = listOf(intervals)), LocalDate.of(2027, 2, 25), mar(4)))
 
-        assertEquals(listOf(mar(1)), result.violations.filter { it.label == Rule.R4.checkName }.map { it.weekMonday })
+        assertEquals(listOf(mar(1)), result.violations.filter { it.label == Rule.R4.checkName }.map { it.weekMonday?.toJavaLocalDate() })
     }
 
     @Test
@@ -396,12 +396,12 @@ class MoveCheckTest {
         val result = check(move)
 
         // Mon 14 to Sun 20 Dec holds 19 mi, then 24; Mon 21 to Sun 27 Dec 5 mi, then none.
-        assertEquals(listOf(dec(14), dec(21)), result.weekVolumes.map { it.monday })
+        assertEquals(listOf(dec(14), dec(21)), result.weekVolumes.map { it.monday.toJavaLocalDate() })
         val expected = listOf(mi(19.0), mi(24.0), mi(5.0), 0.0)
         expected.zip(result.weekVolumes.flatMap { listOf(it.before, it.after) }).forEach { (e, a) -> assertEquals(e, a, 1e-6) }
-        val ceiling = result.violations.filter { it.label == Rule.R1.checkName }.map { it.weekMonday }
+        val ceiling = result.violations.filter { it.label == Rule.R1.checkName }.map { it.weekMonday?.toJavaLocalDate() }
         assertEquals(listOf(dec(14)), ceiling)
-        assertTrue(ceiling.all { monday -> result.weekVolumes.any { it.monday == monday } })
+        assertTrue(ceiling.all { monday -> result.weekVolumes.any { it.monday.toJavaLocalDate() == monday } })
     }
 
     @Test
@@ -479,7 +479,7 @@ class MoveCheckTest {
         // Fri 1 Jan's 6 mi run into Thu 7 Jan's week.
         val share = check(baseInput(plan, jan(1), jan(7))).violations.filter { it.label == longRunShare }
 
-        assertEquals(listOf(dec(28)), share.map { it.weekMonday })
+        assertEquals(listOf(dec(28)), share.map { it.weekMonday?.toJavaLocalDate() })
     }
 
     @Test
@@ -489,7 +489,7 @@ class MoveCheckTest {
         // Tue 29 Dec's 5 mi easy run swaps with Tue 5 Jan's 4 mi one.
         val share = check(baseInput(plan, dec(29), jan(5))).violations.filter { it.label == longRunShare }
 
-        assertEquals(listOf(dec(28)), share.map { it.weekMonday })
+        assertEquals(listOf(dec(28)), share.map { it.weekMonday?.toJavaLocalDate() })
     }
 
     /** The deletion of [date]'s workout from [plan], checked as [baseInput] checks a move. */
@@ -499,7 +499,7 @@ class MoveCheckTest {
         today: LocalDate = start,
     ): DeleteCheckInput {
         val move = baseInput(plan, date, date)
-        return DeleteCheckInput(plan, id(date), today, false, null, move.intent, false, 5, null, ProgressionBasis())
+        return DeleteCheckInput(plan, id(date), today.toKotlinLocalDate(), false, null, move.intent, false, 5, null, ProgressionBasis())
     }
 
     @Test
@@ -510,15 +510,18 @@ class MoveCheckTest {
         val result = DeleteCheck.check(deletion(plan, jan(1)))
 
         assertEquals(emptyList(), result.hardBlocks)
-        assertEquals(MoveWeekVolume(dec(28), mi(30.0), mi(24.0)), result.weekVolume)
+        assertEquals(MoveWeekVolume(dec(28).toKotlinLocalDate(), mi(30.0), mi(24.0)), result.weekVolume)
         val share = result.violations.single { it.label == longRunShare }
-        assertEquals(dec(28), share.weekMonday)
+        assertEquals(dec(28), share.weekMonday?.toJavaLocalDate())
         assertEquals(Rule.R2.violation, share.problem)
         // Stored once accepted for a workout the finding is about, which stays in the plan.
         assertEquals(1, share.workoutIds.size)
         assertTrue(share.workoutIds.single() in share.targets && share.workoutIds.single() != id(jan(1)))
         // Week 0 already breaks the share, so leaving its 3 mi run out adds no finding there.
-        assertEquals(emptyList(), DeleteCheck.check(deletion(plan, dec(8))).violations.filter { it.weekMonday == dec(7) })
+        assertEquals(
+            emptyList(),
+            DeleteCheck.check(deletion(plan, dec(8))).violations.filter { it.weekMonday == dec(7).toKotlinLocalDate() },
+        )
     }
 
     @Test
@@ -528,7 +531,7 @@ class MoveCheckTest {
         val share = DeleteCheck.check(deletion(plan, jan(1))).violations.single { it.label == longRunShare }
         // As WorkoutDeleteService stores it: for its slot, on its date, with the reason "Deleted workout".
         val without = classify(plan.workouts.map { it.workout }.filterNot { it.id == deleted }, raceDate = null)
-        val dates = without.workouts.associate { it.workout.id to it.date.toJavaLocalDate() }
+        val dates = without.workouts.associate { it.workout.id to it.date }
         val accepted =
             share.workoutIds.map { slot ->
                 AcceptedDeviation(slot, dates.getValue(slot), share.label, share.weekMonday, PlanDeviations.DELETION_REASON, share.targets)
@@ -565,7 +568,10 @@ class MoveCheckTest {
     fun `availability AC 80, 81 and 97 the race, a past workout and today's after today's run are blocked`() {
         val plan = racePlan()
 
-        assertEquals(listOf(MoveCheck.RACE_FIXED), DeleteCheck.check(deletion(plan, race).copy(raceDate = race)).hardBlocks)
+        assertEquals(
+            listOf(MoveCheck.RACE_FIXED),
+            DeleteCheck.check(deletion(plan, race).copy(raceDate = race.toKotlinLocalDate())).hardBlocks,
+        )
         assertEquals(listOf(MoveCheck.PAST), DeleteCheck.check(deletion(plan, dec(9), today = dec(10))).hardBlocks)
         val today = deletion(plan, dec(9), today = dec(9))
         assertEquals(emptyList(), DeleteCheck.check(today).hardBlocks)
@@ -580,9 +586,9 @@ class MoveCheckTest {
         // Fri 18 Dec's 4 mi run into Thu 10 Dec's week, which plans 28 mi under a 30 mi ceiling.
         val move = baseInput(plan, dec(18), dec(10)).copy(effectiveCeiling = mi(30.0))
 
-        assertEquals(listOf(dec(7)), check(move).violations.filter { it.label == ceilingRule }.map { it.weekMonday })
+        assertEquals(listOf(dec(7)), check(move).violations.filter { it.label == ceilingRule }.map { it.weekMonday?.toJavaLocalDate() })
         val external = move.copy(external = true, intent = PlanIntent.NONE, basis = ProgressionBasis(mi(40.0), recentLongestRun = mi(12.0)))
-        assertEquals(listOf(dec(7)), check(external).violations.filter { it.label == ceilingRule }.map { it.weekMonday })
+        assertEquals(listOf(dec(7)), check(external).violations.filter { it.label == ceilingRule }.map { it.weekMonday?.toJavaLocalDate() })
         assertEquals(emptyList(), check(move.copy(effectiveCeiling = mi(33.0))).violations.filter { it.label == ceilingRule })
     }
 
@@ -632,8 +638,8 @@ class MoveCheckTest {
 
         assertEquals(
             listOf(
-                MoveChange(id(dec(15)), id(dec(19)), "Threshold", dec(15), dec(19)),
-                MoveChange(id(dec(19)), id(dec(15)), "Easy 4 mi", dec(19), dec(15)),
+                MoveChange(id(dec(15)), id(dec(19)), "Threshold", dec(15).toKotlinLocalDate(), dec(19).toKotlinLocalDate()),
+                MoveChange(id(dec(19)), id(dec(15)), "Easy 4 mi", dec(19).toKotlinLocalDate(), dec(15).toKotlinLocalDate()),
             ),
             result.changes,
         )
@@ -665,7 +671,7 @@ class MoveCheckTest {
         // Fri 1 Jan's 6 mi run leaves the week of Mon 28 Dec, whose Sun 3 Jan long run is then over its share.
         val share = check(baseInput(plan, jan(1), jan(7))).violations.single { it.label == longRunShare }
 
-        assertEquals(mapOf(id(jan(3)) to jan(3)), share.targets)
+        assertEquals(mapOf(id(jan(3)) to jan(3).toKotlinLocalDate()), share.targets)
         // An availability violation targets nothing beyond its moved session.
         val away = listOf(span(SpanKind.AWAY, jan(7), note = "Work trip"))
         val unavailable = check(baseInput(plan, jan(1), jan(7)).copy(calendarSpans = away)).violations.first()
@@ -688,12 +694,15 @@ class MoveCheckTest {
         val result = check(input(plan, dec(22), dec(17)))
 
         val session = plan.workouts.single { it.workout.id == id(dec(22)) }.volume
-        assertEquals(listOf(dec(14), dec(21)), result.weekVolumes.map { it.monday })
+        assertEquals(listOf(dec(14), dec(21)), result.weekVolumes.map { it.monday.toJavaLocalDate() })
         val (into, from) = result.weekVolumes
         assertEquals(plan.weekVolume(1), into.before, 1e-9)
         assertEquals(plan.weekVolume(1) + session, into.after, 1e-9)
         assertEquals(plan.weekVolume(2) - session, from.after, 1e-9)
-        assertEquals(listOf(MoveChange(id(dec(22)), id(dec(22)), "Threshold", dec(22), dec(17))), result.changes)
+        assertEquals(
+            listOf(MoveChange(id(dec(22)), id(dec(22)), "Threshold", dec(22).toKotlinLocalDate(), dec(17).toKotlinLocalDate())),
+            result.changes,
+        )
     }
 
     @Test
@@ -711,7 +720,7 @@ class MoveCheckTest {
         val taper = DANIELS.taperShape(HALF_MARATHON_M, mi(24.0))
         val stored = PlanIntent(taperWeeks = taper.weeks, levels = noRise)
         // Wed 23 Dec's 6 mi run into Thu 31 Dec's week, after the peak.
-        val move = input(plan, dec(23), dec(31)).copy(raceDate = half, intent = stored)
+        val move = input(plan, dec(23), dec(31)).copy(raceDate = half.toKotlinLocalDate(), intent = stored)
 
         val peak = check(move).violations.filter { it.label.startsWith("Volume peaks") }
 
@@ -736,7 +745,21 @@ class MoveCheckTest {
         // Sun 27 Dec's 8 mi long run: its week falls below the weeks either side of it.
         val deleted = id(dec(27))
 
-        val result = DeleteCheck.check(DeleteCheckInput(plan, deleted, start, false, half, stored, false, 5, null, ProgressionBasis()))
+        val result =
+            DeleteCheck.check(
+                DeleteCheckInput(
+                    plan,
+                    deleted,
+                    start.toKotlinLocalDate(),
+                    false,
+                    half.toKotlinLocalDate(),
+                    stored,
+                    false,
+                    5,
+                    null,
+                    ProgressionBasis(),
+                ),
+            )
 
         val peak = result.violations.single { Rule.namesPeakCheck(it.label) }
         assertNull(peak.weekMonday)
@@ -817,13 +840,13 @@ class MoveCheckTest {
                 MoveCheckInput(
                     plan = plan,
                     sourceWorkoutId = source.workout.id,
-                    destination = destination,
-                    today = PlanFixtures.TODAY,
+                    destination = destination.toKotlinLocalDate(),
+                    today = PlanFixtures.TODAY.toKotlinLocalDate(),
                     timeZoneValid = true,
                     completedRunToday = false,
                     calendarSpans = emptyList(),
                     raceEvents = emptyList(),
-                    raceDate = raceDate,
+                    raceDate = raceDate.toKotlinLocalDate(),
                     intent = generated.intent,
                     external = false,
                     runsPerWeek = spec.runsPerWeek,
@@ -891,13 +914,17 @@ class MoveCheckTest {
             MoveCheckInput(
                 plan = plan,
                 sourceWorkoutId = long.workout.id,
-                destination = spec.folderStart.toJavaLocalDate().plusWeeks(from + 1L),
-                today = spec.folderStart.toJavaLocalDate(),
+                destination =
+                    spec.folderStart
+                        .toJavaLocalDate()
+                        .plusWeeks(from + 1L)
+                        .toKotlinLocalDate(),
+                today = spec.folderStart,
                 timeZoneValid = true,
                 completedRunToday = false,
                 calendarSpans = emptyList(),
                 raceEvents = emptyList(),
-                raceDate = raceDate,
+                raceDate = raceDate.toKotlinLocalDate(),
                 intent = generated.intent,
                 external = false,
                 runsPerWeek = spec.runsPerWeek,
@@ -920,7 +947,7 @@ class MoveCheckTest {
             generated.spec.folderStart
                 .toJavaLocalDate()
                 .plusWeeks(peak + 1L),
-            volume.weekMonday,
+            volume.weekMonday?.toJavaLocalDate(),
         )
         assertTrue("ceiling" in volume.problem, volume.problem)
     }
@@ -937,7 +964,7 @@ class MoveCheckTest {
             generated.spec.folderStart
                 .toJavaLocalDate()
                 .plusWeeks(down.toLong()),
-            volume.weekMonday,
+            volume.weekMonday?.toJavaLocalDate(),
         )
         assertEquals("Weekly volume above the safe build rate", volume.problem)
     }

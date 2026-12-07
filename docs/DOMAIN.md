@@ -839,7 +839,7 @@ to the watch shows km and min/km; (3) the app's post-write verification passes (
 Note the `units` intervals.icu returns in the workout's `workout_doc` pace target. Until M4 has passed, verify a km
 plan this way before relying on it.
 
-Source: [MoveCheck.kt](/src/main/kotlin/com/runningcoach/domain/MoveCheck.kt),
+Source: [MoveCheck.kt](/src/commonMain/kotlin/com/runningcoach/domain/MoveCheck.kt),
 [MoveService.kt](/src/main/kotlin/com/runningcoach/app/MoveService.kt),
 [PlanDeviation.kt](/src/main/kotlin/com/runningcoach/domain/PlanDeviation.kt),
 [PlanVerifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanVerifier.kt)
@@ -910,7 +910,7 @@ plan and confirm only that folder workout and its event change, the event keepin
 the deleted workout stays gone. Accept never re-applies a plan, so this item no longer gates it.
 
 Source: [WorkoutDeleteService.kt](/src/main/kotlin/com/runningcoach/app/WorkoutDeleteService.kt),
-[DeleteCheck.kt](/src/main/kotlin/com/runningcoach/domain/DeleteCheck.kt),
+[DeleteCheck.kt](/src/commonMain/kotlin/com/runningcoach/domain/DeleteCheck.kt),
 [AnalysisService.kt](/src/main/kotlin/com/runningcoach/app/AnalysisService.kt)
 Test: [WorkoutDeleteServiceTest.kt](/src/test/kotlin/com/runningcoach/app/WorkoutDeleteServiceTest.kt),
 [PlanDeletionRecordTest.kt](/src/test/kotlin/com/runningcoach/app/PlanDeletionRecordTest.kt),

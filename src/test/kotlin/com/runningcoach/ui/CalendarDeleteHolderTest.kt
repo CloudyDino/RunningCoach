@@ -19,6 +19,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -120,7 +121,12 @@ class CalendarDeleteHolderTest {
             val check = holder.checked(81)
             val preview = assertNotNull(check.preview)
             assertEquals(calendar.date(3), preview.date)
-            assertEquals(calendar.date(0), preview.check.weekVolume?.monday)
+            assertEquals(
+                calendar.date(0),
+                preview.check.weekVolume
+                    ?.monday
+                    ?.toJavaLocalDate(),
+            )
             assertTrue(check.open)
             holder.cancelDelete()
             assertNull(

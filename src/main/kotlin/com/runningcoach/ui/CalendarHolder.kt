@@ -591,8 +591,8 @@ class CalendarHolder(
         val dated = (st.calendar as? FolderCalendar.Aligned)?.dated?.takeIf { it.isNotEmpty() } ?: return null
         val record = records[folder.id]
         val plan = AnalysisService.classify(folder, dated.map { it.first }, record)
-        val range = MoveCheck.planRange(plan, record?.goalRaceDate?.let(LocalDate::parse))
-        return maxOf(today, range.start)..range.endInclusive
+        val range = MoveCheck.planRange(plan, record?.goalRaceDate?.let(kotlinx.datetime.LocalDate::parse))
+        return maxOf(today, range.start.toJavaLocalDate())..range.endInclusive.toJavaLocalDate()
     }
 
     /** [transform]s the move of workout [workoutId], if it is still the one shown. */
@@ -758,7 +758,7 @@ class CalendarHolder(
                         .orEmpty()
                         .takeIf { rereadSeen < landingAfter }
                         .orEmpty()
-                done.copy(verified = true, date = moved?.to ?: date, landing = landing)
+                done.copy(verified = true, date = moved?.to?.toJavaLocalDate() ?: date, landing = landing)
             }
             is MoveSaveResult.VerificationFailed -> done.copy(report = result.report)
             is MoveSaveResult.Failure -> done.copy(error = result.message)
