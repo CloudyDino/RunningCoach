@@ -51,17 +51,16 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
 - Offer intervals.icu OAuth sign-in using a public client with PKCE and no
   client secret, alongside API-key sign-in using Basic `API_KEY:<key>`.
   Reuse the shared OAuth flow when it lands, with a browser redirect and
-  Bearer access to the API. Provider registration, approval, redirect URI,
-  token endpoint CORS and the complete flow must be verified before release;
+  Bearer access to the API. The redirect URI, token endpoint CORS and the
+  complete flow must be verified before release;
   do not infer a working flow from preflight responses.
 - Use unpredictable per-attempt state and PKCE verifier values, reject
   mismatched callbacks and remove callback parameters from browser history
   promptly. Never put tokens, API keys or the verifier into URLs, logs,
-  exports or the public bundle. Default browser credential storage to the
-  tab/session; persistent remembering must be opt-in with a clear warning.
-- A browser has no OS keyring. Browser storage and memory are accessible to
-  same-origin scripts; persistent browser credentials are weaker than desktop keychain
-  storage. A compromised deployment, XSS, malicious extension or shared device
+  exports or the public bundle. Keep API keys and OAuth tokens in memory only;
+  do not save credentials in browser storage, even with opt-in.
+- A browser has no OS keyring. Same-origin scripts can access application
+  data and credentials in memory. A compromised deployment, XSS, malicious extension or shared device
   can expose credentials and training/health data. Use a restrictive CSP,
   dependency pinning, HTTPS, no third-party scripts or telemetry by default,
   explicit forget controls and clear risk disclosure; browser-side encryption
@@ -173,7 +172,7 @@ by the lock.
 | Plan | Daniels/Singles; Race, Base, Maintenance, Recovery; preview/apply/replace | Same inputs, plan output, safety checks, review and receipt |
 | Suggestions | Rule-based review, reject/accept, Away, Limited and Realign | Same content, selection, stale-review safeguards and write behavior |
 | Settings | Athlete/coach, units, theme, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
-| Persistence | File and OS keyring | IndexedDB plus explicitly chosen credential storage, export/import and failure recovery |
+| Persistence | File and OS keyring | IndexedDB safety records, memory-only credentials, export/import and failure recovery |
 | Access | API key and OAuth; coached athletes | API key and OAuth; authorized coached athletes |
 | Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |
 
@@ -217,8 +216,8 @@ Wasm.
    plan outputs, reviews, write ordering, read-back and explicit error states.
    Never write simply because a screen loaded.
 3. API keys, OAuth tokens and PKCE verifiers are never in source, URLs, logs,
-   exported files or build artifacts; persistent storage is opt-in with
-   disclosure. Forget removes browser copies. OAuth callbacks reject invalid
+   exported files, build artifacts or browser storage. Forget removes in-memory
+   credentials. OAuth callbacks reject invalid
    state and are cleaned from browser history.
 4. Durable safety records survive refresh and browser restart, import/export
    round trips preserve all safety fields, and storage failure or ambiguous

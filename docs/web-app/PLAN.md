@@ -89,8 +89,8 @@ Desktop effect: shared UI changes must remain equivalent on desktop.
 
 1. Add direct browser HTTP with API-key Basic and OAuth Bearer sign-in.
    Reuse the shared public-client PKCE flow when available, adapting its
-   redirect callback for the browser and validating state. Default credentials
-   to session-only, with opt-in persistence and explicit security warnings.
+   redirect callback for the browser and validating state. Keep credentials
+   in memory only; never persist them in browser storage.
    Use fake upstream responses in automated tests; retain status/error and
    retry semantics.
 2. Port Compose resources, shell, navigation, settings, athlete/coach selection
@@ -123,7 +123,7 @@ Pages remains the landing page pending phase 4.
    endpoint CORS, and coach permissions with disposable test accounts where
    available, without using real credentials in automated tests.
 4. Document storage eviction, backup/restore, single-writer limits, account
-   removal and the risk of browser-stored credentials.
+   removal and the risks to credentials held in browser memory.
 5. Only after parity and explicit release approval, publish the full Wasm
    distribution at https://cloudydino.github.io/RunningCoach/. Replace the
    landing page, preserve the desktop release workflow, and verify deployed
