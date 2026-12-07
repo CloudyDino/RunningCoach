@@ -17,6 +17,7 @@ import com.runningcoach.domain.ReturnKind
 import com.runningcoach.domain.ReturnWindow
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.desktopSchedule
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.schedule
 import com.runningcoach.domain.volume
@@ -53,7 +54,7 @@ object AwayChecks {
         val spec = plan.spec
         val method = spec.method
         val unit = method.volumeUnit
-        val schedule = schedule(spec)
+        val schedule = desktopSchedule(spec)
         val availability = spec.availability
         val unavailable =
             availability.days

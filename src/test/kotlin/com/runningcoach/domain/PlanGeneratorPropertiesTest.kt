@@ -932,7 +932,7 @@ class PlanGeneratorPropertiesTest {
         val plan = PlanGenerator.generate(spec)
         val leadIn = plan.workouts.filter { it.weekIndex == 0 }
 
-        assertEquals(listOf(DayOfWeek.SATURDAY), schedule(spec).runDays.filter { it >= DayOfWeek.FRIDAY })
+        assertEquals(listOf(DayOfWeek.SATURDAY), desktopSchedule(spec).runDays.filter { it >= DayOfWeek.FRIDAY })
         assertEquals(listOf(WorkoutKind.EASY to DayOfWeek.SATURDAY), leadIn.map { it.kind to it.date.toJavaLocalDate().dayOfWeek })
         assertEquals(METERS_PER_MILE, PlanFixtures.stepVolume(leadIn.single(), spec.method.volumeUnit), 1e-6)
     }
@@ -992,7 +992,7 @@ class PlanGeneratorPropertiesTest {
         val request = PlanFixtures.requestAtMiles(SinglesMethod(), 9, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M)
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
         val plan = PlanGenerator.generate(spec)
-        val sessionDays = schedule(spec).qualityDays.size
+        val sessionDays = desktopSchedule(spec).qualityDays.size
         val sessions =
             (spec.weekIndex(1)..spec.peakWeekIndex).map { week ->
                 plan.workouts.count {
@@ -1061,7 +1061,7 @@ class PlanGeneratorPropertiesTest {
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
         val plan = PlanGenerator.generate(spec)
         val easy = plan.workouts.filter { it.weekIndex == spec.weeks - 1 && it.kind == WorkoutKind.EASY }
-        val scheduled = schedule(spec).raceWeekEasyDays
+        val scheduled = desktopSchedule(spec).raceWeekEasyDays
 
         assertEquals(4, scheduled.size)
         assertTrue(easy.size in 1 until scheduled.size, "$easy")

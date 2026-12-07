@@ -17,8 +17,8 @@ import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.desktopSchedule
 import com.runningcoach.domain.hasLabel
-import com.runningcoach.domain.schedule
 import com.runningcoach.domain.volume
 import kotlinx.datetime.toJavaLocalDate
 import java.time.temporal.ChronoUnit
@@ -90,7 +90,7 @@ object PostRaceChecks {
         val days = RECOVERY_DAYS.getValue(distance)
         val lastDay = raceDate.plusDays(days.toLong())
         val dayOf = { w: PlannedWorkout -> ChronoUnit.DAYS.between(raceDate, w.date.toJavaLocalDate()).toInt() }
-        val runDays = schedule(spec).runDays
+        val runDays = desktopSchedule(spec).runDays
         val guards = PlanFixtures.perRunGuards(plan)
         val floorToStep = { v: Double -> floor(v / step + FLOOR_SLACK) * step }
 

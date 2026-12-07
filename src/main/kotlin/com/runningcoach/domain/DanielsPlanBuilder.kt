@@ -1,6 +1,6 @@
 package com.runningcoach.domain
 
-import java.time.DayOfWeek
+import kotlinx.datetime.DayOfWeek
 import kotlin.math.min
 
 /**
@@ -97,7 +97,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
             }
         if (firstWeek != null && (fullWeek ?: 0) < firstWeek) return null
         val schedule = plan.schedule
-        val fixed = setOf(DayOfWeek.valueOf(plan.spec.longRunDay.name)) + schedule.qualityDays
+        val fixed = setOf(plan.spec.longRunDay) + schedule.qualityDays
         return pickSpaced(schedule.runDays - fixed, 1, fixed).single() to strides(plan.bands)
     }
 

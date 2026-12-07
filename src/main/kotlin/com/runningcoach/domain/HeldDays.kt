@@ -1,8 +1,7 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.DayOfWeek
-import java.time.LocalDate
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 
 /**
  * How a run on a held day is kept (SPEC AC 32–37, 50–52, 58): one easy run of at most [capUnits] whole units (null: no
@@ -54,8 +53,7 @@ internal class HeldDays(
     private val volumeUnit = spec.method.volumeUnit
 
     /** Whether [date] holds no run: an away day other than race day, as the race is exempt (SPEC AC 25, 208). */
-    fun away(date: LocalDate): Boolean =
-        date.toKotlinLocalDate() != spec.raceDate && spec.availability.at(date.toKotlinLocalDate()).availability == Availability.UNAVAILABLE
+    fun away(date: LocalDate): Boolean = date != spec.raceDate && spec.availability.at(date).availability == Availability.UNAVAILABLE
 
     /**
      * How a run on [date] is held, or null when it is not (SPEC AC 32–37, 50–52, 58): on a limited day, a weekday-limited
@@ -65,18 +63,18 @@ internal class HeldDays(
      * race is exempt (AC 208) and an away day holds nothing.
      */
     fun hold(date: LocalDate): Hold? {
-        val day = spec.availability.at(date.toKotlinLocalDate())
-        if (date.toKotlinLocalDate() == spec.raceDate || day.availability == Availability.UNAVAILABLE) return null
+        val day = spec.availability.at(date)
+        if (date == spec.raceDate || day.availability == Availability.UNAVAILABLE) return null
         val weekday = weekdayHold(date.dayOfWeek)
         val datedLimited = day.availability == Availability.LIMITED
-        val windows = returnWindows.filter { it.covers(date.toKotlinLocalDate()) }
+        val windows = returnWindows.filter { it.covers(date) }
         if (!datedLimited && weekday == null && windows.isEmpty()) return null
         val caps =
             listOfNotNull(day.capSec?.let(::capUnits), weekday?.capUnits) +
                 windows.mapNotNull {
                     GradedReturn.cap(
                         it,
-                        date.toKotlinLocalDate(),
+                        date,
                         vPre(it),
                         spec.runsPerWeek,
                         volumeUnit,
@@ -85,20 +83,18 @@ internal class HeldDays(
                 }
         return Hold(
             caps.minOrNull(),
-            extra = !datedLimited && weekday == null && windows.all { GradedReturn.stridesAllowed(it, date.toKotlinLocalDate()) },
+            extra = !datedLimited && weekday == null && windows.all { GradedReturn.stridesAllowed(it, date) },
             dated = datedLimited || windows.isNotEmpty(),
         )
     }
 
     /** How the run pattern's limited weekday [day] holds its run every week, or null when [day] is not one (SPEC AC 58). */
-    private fun weekdayHold(day: DayOfWeek): Hold? {
-        val weekday = kotlinx.datetime.DayOfWeek.valueOf(day.name)
-        return if (weekday in spec.limitedWeekdays) {
-            Hold(spec.limitedWeekdays[weekday]?.let(::capUnits), extra = false, dated = false)
+    private fun weekdayHold(day: DayOfWeek): Hold? =
+        if (day in spec.limitedWeekdays) {
+            Hold(spec.limitedWeekdays[day]?.let(::capUnits), extra = false, dated = false)
         } else {
             null
         }
-    }
 
     /** Week [index]'s [days], dated by [dateIn], around time away and limited days ([Held]). */
     fun held(

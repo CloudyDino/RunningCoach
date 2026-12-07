@@ -70,7 +70,7 @@ class AwayPlanTest {
         val (plan, noAway) = plans(athleteRequest(method, unavailable = setOf(WEDNESDAY, FRIDAY), availability = away))
         val week = plan.workouts.filter { it.weekIndex == 4 }
 
-        assertEquals(listOf(MONDAY, TUESDAY, THURSDAY, SATURDAY, SUNDAY), schedule(plan.spec).runDays)
+        assertEquals(listOf(MONDAY, TUESDAY, THURSDAY, SATURDAY, SUNDAY), desktopSchedule(plan.spec).runDays)
         assertEquals(listOf(MONDAY, TUESDAY, THURSDAY), week.map { it.date.toJavaLocalDate().dayOfWeek })
         assertTrue(volume(week) <= 0.6 * volume(noAway.workouts.filter { it.weekIndex == 4 }) + 1e-6, "AC 29 ${volume(week)}")
         assertEquals(
@@ -88,7 +88,7 @@ class AwayPlanTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a 3-run week with one away day splits its two runs evenly within every cap (AC 39)`(method: TrainingMethod) {
-        val noAwaySchedule = schedule(spec(athleteRequest(method, runs = 3)))
+        val noAwaySchedule = desktopSchedule(spec(athleteRequest(method, runs = 3)))
         val awayDay = noAwaySchedule.runDays.first { it != SUNDAY }
         val (plan, noAway) = plans(athleteRequest(method, runs = 3, availability = PlanFixtures.away(day(5, awayDay)..day(5, awayDay))))
         val week = plan.workouts.filter { it.weekIndex == 5 }
@@ -103,7 +103,7 @@ class AwayPlanTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a week left one run holds one easy run, and a week with every run day away holds none (AC 40)`(method: TrainingMethod) {
-        val runDays = schedule(spec(athleteRequest(method, runs = 3))).runDays
+        val runDays = desktopSchedule(spec(athleteRequest(method, runs = 3))).runDays
         val (first, second) = runDays.take(2)
         val away = PlanFixtures.away(day(3, first)..day(3, first), day(3, second)..day(3, second), day(6, MONDAY)..day(6, SUNDAY))
         val (plan, noAway) = plans(athleteRequest(method, runs = 3, availability = away))
@@ -117,10 +117,10 @@ class AwayPlanTest {
     @Test
     fun `an away quality day moves the session to another free run day, and a week without room drops it (AC 42)`() {
         val method = SinglesMethod()
-        val sessionDays = schedule(spec(athleteRequest(method))).qualityDays
+        val sessionDays = desktopSchedule(spec(athleteRequest(method))).qualityDays
         // Week 5 loses one session day; week 6 keeps two run days, the long run and an easy run, so no session.
-        val keep = schedule(spec(athleteRequest(method))).runDays.filter { it == SUNDAY || it == sessionDays.first() }
-        val week6 = schedule(spec(athleteRequest(method))).runDays - keep.toSet()
+        val keep = desktopSchedule(spec(athleteRequest(method))).runDays.filter { it == SUNDAY || it == sessionDays.first() }
+        val week6 = desktopSchedule(spec(athleteRequest(method))).runDays - keep.toSet()
         val away =
             PlanFixtures.away(
                 day(5, sessionDays.first())..day(5, sessionDays.first()),
@@ -132,8 +132,11 @@ class AwayPlanTest {
         assertEquals(sessions(noAway, 5).size, sessions(plan, 5).size, "${sessions(plan, 5)}")
         assertTrue(sessions(plan, 5).none { it.date.toJavaLocalDate().dayOfWeek == sessionDays.first() })
         // The moved sessions are spaced as the schedule spaces them, round the long run, on the days left.
-        val open = schedule(plan.spec).runDays - setOf(sessionDays.first(), SUNDAY)
-        assertEquals(pickSpaced(open, sessions(plan, 5).size, setOf(SUNDAY)), sessions(plan, 5).map { it.date.toJavaLocalDate().dayOfWeek })
+        val open = desktopSchedule(plan.spec).runDays - setOf(sessionDays.first(), SUNDAY)
+        assertEquals(
+            desktopPickSpaced(open, sessions(plan, 5).size, setOf(SUNDAY)),
+            sessions(plan, 5).map { it.date.toJavaLocalDate().dayOfWeek },
+        )
         assertEquals(emptyList(), sessions(plan, 6))
         assertEquals(
             setOf(WorkoutKind.LONG, WorkoutKind.EASY),
@@ -188,7 +191,7 @@ class AwayPlanTest {
     ) {
         val noAwaySpec = spec(athleteRequest(method, raceDay = MONDAY))
         val f1 = noAwaySpec.weeks - 2
-        val sessionDay = schedule(noAwaySpec).qualityDays.first()
+        val sessionDay = desktopSchedule(noAwaySpec).qualityDays.first()
         // The long-run day and a session day away: both move to days 1 to 5 before the race, inside their windows.
         val away = PlanFixtures.away(day(f1, SUNDAY)..day(f1, SUNDAY), day(f1, sessionDay)..day(f1, sessionDay))
         val (plan, noAway) = plans(athleteRequest(method, raceDay = MONDAY, availability = away))
@@ -211,7 +214,7 @@ class AwayPlanTest {
                 athleteRequest(method, unavailable = setOf(SATURDAY, SUNDAY), longRunDay = WEDNESDAY, availability = away),
             )
 
-        assertEquals(listOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), schedule(plan.spec).runDays)
+        assertEquals(listOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), desktopSchedule(plan.spec).runDays)
         val long = plan.workouts.single { it.weekIndex == 4 && it.kind == WorkoutKind.LONG }
         assertEquals(TUESDAY, long.date.toJavaLocalDate().dayOfWeek)
         AwayChecks.assertAwayPlan(plan, noAway)
@@ -226,7 +229,7 @@ class AwayPlanTest {
         val current = if (method.volumeUnit == VolumeUnit.TIME_SEC) 45.0 * SECONDS_PER_MINUTE else 2.5 * METERS_PER_MILE
         val plain = PlanFixtures.request(method, runsPerWeek = 3, raceDistanceM = FIVE_K_M, ceiling = null, currentVolume = current)
         val ceiling = PlanRequestValidator.defaultCeiling(plain)
-        val awayDay = schedule(spec(plain.copy(volumeCeiling = ceiling))).runDays.first { it != SUNDAY }
+        val awayDay = desktopSchedule(spec(plain.copy(volumeCeiling = ceiling))).runDays.first { it != SUNDAY }
         val away = PlanFixtures.away(*(0..3).map { day(it, awayDay)..day(it, awayDay) }.toTypedArray())
 
         val spec = spec(plain.copy(volumeCeiling = ceiling, availability = away))

@@ -1,13 +1,10 @@
 package com.runningcoach.domain
 
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
-import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -92,7 +89,7 @@ object PlanGenerator {
                 replacedLongestRuns = layout.plan.builtLongestRuns.filterKeys { it in downWeeks },
                 replacedVolumes = layout.plan.builtVolumes.filterKeys { it in downWeeks },
                 limitedWeekdays = spec.limitedWeekdays,
-                runCaps = layout.plan.runCaps().mapKeys { it.key.toKotlinLocalDate() },
+                runCaps = layout.plan.runCaps(),
                 levels = WeekLevels(spec.currentVolume, levels),
                 builtOn = spec.builtOn,
                 recoveryFrom = (spec.goal as? PlanGoal.PostRace)?.race?.raceDate,
@@ -394,7 +391,7 @@ internal class PlanContext(
     private val fullWeekRoles =
         if (spec.limitedWeekdays.isEmpty()) {
             Roles(
-                DayOfWeek.valueOf(spec.longRunDay.name),
+                spec.longRunDay,
                 schedule.qualityDays,
             )
         } else {
@@ -581,7 +578,7 @@ internal class PlanContext(
         val open = runDays - held.blocked
         val long =
             open
-                .minWithOrNull(compareBy({ abs(it.value - (spec.longRunDay.ordinal + 1)) }, { it.value }))
+                .minWithOrNull(compareBy({ abs(it.ordinal - spec.longRunDay.ordinal) }, { it.ordinal }))
                 ?.takeIf { runDays.size >= MIN_NON_QUALITY_RUNS }
         val quality = qualityOn(open - setOfNotNull(long), runDays.size, long)
         return Roles(long, quality, held = held)
@@ -682,7 +679,7 @@ internal class PlanContext(
         if (spec.leadInWeeks == 0) return null
         val roles =
             Roles(
-                DayOfWeek.valueOf(spec.longRunDay.name).takeIf { started(0, it) },
+                spec.longRunDay.takeIf { started(0, it) },
                 quality = emptyList(),
                 runCap = wholeUnits(perRunLimit(emptyList())),
             )
@@ -727,7 +724,7 @@ internal class PlanContext(
     private fun started(
         weekIndex: Int,
         day: DayOfWeek,
-    ): Boolean = !dateIn(weekIndex, day).isBefore(spec.startDate.toJavaLocalDate())
+    ): Boolean = dateIn(weekIndex, day) >= spec.startDate
 
     /** Whole units in [volume], such as a run limit, an exact multiple kept whole ([VolumeMath.wholeUnits]). */
     private fun wholeUnits(volume: Double): Int = VolumeMath.wholeUnits(volume, unit)
@@ -766,7 +763,7 @@ internal class PlanContext(
         weeks: List<Week>,
         goal: PlanGoal.Race,
     ): Layout {
-        val raceDate = goal.date.toJavaLocalDate()
+        val raceDate = goal.date
         val training = weeks.dropLast(1) + taper(weeks.last(), raceDate)
         val last = training.last()
         builtVolumes[last.index] = last.volume
@@ -841,10 +838,10 @@ internal class PlanContext(
         private val days =
             schedule.raceWeekEasyDays.let { all ->
                 val day = long?.date?.dayOfWeek ?: return@let all
-                all - (if (day in all) day else all.minWith(compareBy({ abs(it.value - day.value) }, { it.value })))
+                all - (if (day in all) day else all.minWith(compareBy({ abs(it.ordinal - day.ordinal) }, { it.ordinal })))
             }
 
-        private fun daysBefore(day: DayOfWeek): Int = raceDate.dayOfWeek.value - day.value
+        private fun daysBefore(day: DayOfWeek): Int = raceDate.dayOfWeek.ordinal - day.ordinal
 
         /**
          * The [peak] week's long run as it was built, on its weekday of race week when that is at least
@@ -872,7 +869,7 @@ internal class PlanContext(
             val taken = listOfNotNull(sharpener?.date?.dayOfWeek, long?.date?.dayOfWeek)
             for (day in days.filter { it !in taken && daysBefore(it) >= spec.method.qualityMinDaysBeforeRace }.sortedBy(::daysBefore)) {
                 if (sessionDays.size == count) break
-                if ((taken + sessionDays).all { abs(it.value - day.value) > 1 }) sessionDays += day
+                if ((taken + sessionDays).all { abs(it.ordinal - day.ordinal) > 1 }) sessionDays += day
             }
             val fixed = listOfNotNull(sharpener, long)
             val easyDays = days - taken.toSet() - sessionDays.toSet()
@@ -982,18 +979,18 @@ internal class PlanContext(
      */
     private fun recoveryWeeks(postRace: RecoveryRace): List<Week> {
         val distance = postRace.raceDistanceM
-        val raceDate = postRace.raceDate.toJavaLocalDate()
+        val raceDate = postRace.raceDate
         val formula =
             (1..PostRace.recoveryDays(distance) / DAYS_PER_WEEK)
                 .flatMap { r ->
                     val scheduled =
                         (DAYS_PER_WEEK * (r - 1) + 1..DAYS_PER_WEEK * r)
-                            .map { it to raceDate.plusDays(it.toLong()) }
+                            .map { it to raceDate.plus(it, DateTimeUnit.DAY) }
                             .filter { (_, date) -> date.dayOfWeek in schedule.runDays }
                     val kept = scheduled.takeLast(PostRace.maxRuns(distance, r) ?: scheduled.size)
                     kept.mapNotNull { (day, date) ->
                         val share =
-                            PostRace.share(distance, day)?.takeIf { date >= spec.startDate.toJavaLocalDate() } ?: return@mapNotNull null
+                            PostRace.share(distance, day)?.takeIf { date >= spec.startDate } ?: return@mapNotNull null
                         date to GradedReturn.cap(share, spec.currentVolume, kept.size, volumeUnit, spec.distanceUnit)
                     }
                 }.toMap()
@@ -1003,7 +1000,7 @@ internal class PlanContext(
                 val limit = wholeUnits(perRunLimit(earlier))
                 val guarded =
                     formula
-                        .filterKeys { weekIndexFrom(spec.folderStart, it.toKotlinLocalDate()) == index }
+                        .filterKeys { weekIndexFrom(spec.folderStart, it) == index }
                         .map { (date, units) -> date to minOf(units, limit) }
                         .filter { it.second >= shakeoutUnits }
                 // The week's own run days, without time away: a held day caps its run, one capped under the minimum holds none.
@@ -1029,7 +1026,7 @@ internal class PlanContext(
         val strides = builder.strides(bands)
         val stridesOn =
             strides?.let { step ->
-                val lastWeek = postRace.lastRecoveryDay.toJavaLocalDate().minusDays(DAYS_PER_WEEK - 1L)
+                val lastWeek = postRace.lastRecoveryDay.minus(DAYS_PER_WEEK - 1, DateTimeUnit.DAY)
                 weeks
                     .flatten()
                     .lastOrNull { (date, units) ->
@@ -1299,10 +1296,8 @@ internal class PlanContext(
 
     /** Each plan day's run cap in the method's unit, as [PlanIntent.runCaps] records it ([HeldDays.hold]). */
     fun runCaps(): Map<LocalDate, Double> =
-        spec.startDate
-            .toJavaLocalDate()
-            .datesUntil(spec.endDate.toJavaLocalDate().plusDays(1))
-            .toList()
+        generateSequence(spec.startDate) { it.plus(1, DateTimeUnit.DAY) }
+            .takeWhile { it <= spec.endDate }
             .mapNotNull { date -> heldDays.hold(date)?.capUnits?.let { date to it * unit } }
             .toMap()
 
@@ -1452,7 +1447,7 @@ internal class PlanContext(
         bound: Double,
         raceDate: LocalDate,
     ): Week {
-        fun daysBefore(day: DayOfWeek) = ChronoUnit.DAYS.between(dateIn(week.index, day), raceDate)
+        fun daysBefore(day: DayOfWeek) = daysBetweenLong(dateIn(week.index, day), raceDate)
         val longOut = roles.long?.takeIf { daysBefore(it) < HardDays.longRunWindow(spec.method, taper.raceWeek) }
         val qualityOut = week.qualityDays.filter { daysBefore(it) < spec.method.qualityMinDaysBeforeRace }
         val out = listOfNotNull(longOut) + qualityOut
@@ -1482,11 +1477,7 @@ internal class PlanContext(
     fun dateIn(
         weekIndex: Int,
         day: DayOfWeek,
-    ): LocalDate =
-        spec.folderStart
-            .toJavaLocalDate()
-            .plusWeeks(weekIndex.toLong())
-            .with(TemporalAdjusters.nextOrSame(day))
+    ): LocalDate = spec.folderStart.plus(weekIndex, DateTimeUnit.WEEK).plus(day.ordinal, DateTimeUnit.DAY)
 
     private fun draft(
         date: LocalDate,
@@ -1499,9 +1490,9 @@ internal class PlanContext(
     fun planned(draft: Draft): PlannedWorkout {
         val encoded = WorkoutEncoder.encode(draft.steps, spec.distanceUnit)
         return PlannedWorkout(
-            day = ChronoUnit.DAYS.between(spec.folderStart.toJavaLocalDate(), draft.date).toInt(),
-            date = draft.date.toKotlinLocalDate(),
-            weekIndex = ChronoUnit.WEEKS.between(spec.folderStart.toJavaLocalDate(), draft.date).toInt(),
+            day = daysBetweenLong(spec.folderStart, draft.date).toInt(),
+            date = draft.date,
+            weekIndex = (daysBetweenLong(spec.folderStart, draft.date) / DAYS_PER_WEEK).toInt(),
             kind = draft.kind,
             steps = draft.steps,
             name = TitleDeriver.derive(WorkoutDoc(draft.steps), null, spec.method.titleStyle, spec.distanceUnit),
@@ -1532,7 +1523,7 @@ internal class PlanContext(
             training.map { it.volume } +
                 shapeVolume(
                     raceWeek.sumOf { it.volume },
-                    raceWeek.filter { it.kind == WorkoutKind.RACE }.map { it.volume to (it.date.toKotlinLocalDate() == spec.raceDate) },
+                    raceWeek.filter { it.kind == WorkoutKind.RACE }.map { it.volume to (it.date == spec.raceDate) },
                     spec.currentVolume,
                 )
         // Full-week positions of the weeks built around time away, race week included.
@@ -1589,8 +1580,8 @@ internal class Layout(
 }
 
 internal fun schedule(spec: PlanSpec): Schedule {
-    val available = DayOfWeek.entries - spec.unavailableDays.map { DayOfWeek.valueOf(it.name) }.toSet()
-    val longRunDay = DayOfWeek.valueOf(spec.longRunDay.name)
+    val available = DayOfWeek.entries - spec.unavailableDays
+    val longRunDay = spec.longRunDay
     val long = setOf(longRunDay)
     val otherRunDays = pickSpaced(available - long, spec.runsPerWeek - 1, long)
     val qualityCount =
@@ -1601,7 +1592,7 @@ internal fun schedule(spec: PlanSpec): Schedule {
     // The race itself is exempt from unavailability; the runs before it are not. A plan without a race has no race week.
     val raceWeekEasyDays =
         spec.raceDate?.dayOfWeek?.let { day ->
-            val raceDay = DayOfWeek.valueOf(day.name)
+            val raceDay = day
             val beforeRace = available.filter { it < raceDay }
             pickSpaced(beforeRace, minOf(spec.runsPerWeek - 1, beforeRace.size), setOf(raceDay))
         }
@@ -1628,7 +1619,7 @@ private val GAPS_ORDER = Comparator<List<Int>> { a, b -> a.zip(b).map { (x, y) -
 private fun gaps(days: Collection<DayOfWeek>): List<Int> {
     // A lead-in with neither a long run nor a session may keep none of its easy days.
     if (days.isEmpty()) return emptyList()
-    val sorted = days.map { it.value }.sorted()
+    val sorted = days.map { it.ordinal }.sorted()
     return (sorted.zipWithNext { a, b -> b - a } + (DAYS_PER_WEEK - sorted.last() + sorted.first())).sorted()
 }
 

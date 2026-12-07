@@ -72,7 +72,7 @@ class PostRacePlanTest {
                 it.date.toJavaLocalDate().dayOfWeek to
                     PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) / METERS_PER_MILE
             }
-        val runDays = schedule(plan.spec).runDays
+        val runDays = desktopSchedule(plan.spec).runDays
 
         assertEquals(runDays, miles.map { it.first })
         miles.forEach { (day, volume) ->
@@ -126,7 +126,7 @@ class PostRacePlanTest {
         val fiveK = plan(FIVE_K_M)
         val marathon = plan(MARATHON_M)
 
-        assertEquals(listOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SUNDAY), schedule(half.spec).runDays)
+        assertEquals(listOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SUNDAY), desktopSchedule(half.spec).runDays)
         val expected = mapOf(9L to 6.6, 11L to 6.6, 14L to 10.0, 16L to 10.0, 18L to 10.0, 21L to 13.3)
         expected.forEach { (day, miles) -> assertEquals(miles, milesOn(half, day), 1e-9, "half day $day") }
         assertEquals(10.0, milesOn(fiveK, 7), 0.1, "the strides run")

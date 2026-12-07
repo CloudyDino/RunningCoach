@@ -361,7 +361,7 @@ class ReturnLimitedPlanTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a limited day capped under the method minimum holds no run (AC 52)`(method: TrainingMethod) {
-        val runDay = schedule(spec(athleteRequest(method))).runDays.first { it != SUNDAY }
+        val runDay = desktopSchedule(spec(athleteRequest(method))).runDays.first { it != SUNDAY }
         val limited = PlanFixtures.away(day(4, runDay)..day(4, runDay), availability = Availability.LIMITED, capSec = TEN_MINUTES)
         val (plan, plain) = plans(athleteRequest(method, availability = limited))
 
@@ -376,7 +376,7 @@ class ReturnLimitedPlanTest {
         method: TrainingMethod,
         capSec: Int?,
     ) {
-        val runDays = schedule(spec(athleteRequest(method))).runDays.filter { it != SUNDAY }.take(2)
+        val runDays = desktopSchedule(spec(athleteRequest(method))).runDays.filter { it != SUNDAY }.take(2)
         val limited =
             PlanAvailability(runDays.associate { day(4, it).toKotlinLocalDate() to DayAvailability(Availability.LIMITED, capSec) })
         val (plan, plain) = plans(athleteRequest(method, availability = limited))
@@ -478,7 +478,7 @@ class ReturnLimitedPlanTest {
                 ProgressionRule.roundingUnit(method.volumeUnit, DistanceUnit.MI)
         val build = plan.spec.leadInWeeks..plan.spec.peakWeekIndex
 
-        assertEquals(listOf(TUESDAY, THURSDAY, SUNDAY), schedule(plan.spec).runDays)
+        assertEquals(listOf(TUESDAY, THURSDAY, SUNDAY), desktopSchedule(plan.spec).runDays)
         for (week in build) {
             val thursday = week(plan, week).single { it.date.toJavaLocalDate().dayOfWeek == THURSDAY }
             assertEquals(WorkoutKind.EASY, thursday.kind, "week $week $thursday")
@@ -640,7 +640,7 @@ class ReturnLimitedPlanTest {
                 ProgressionRule.roundingUnit(method.volumeUnit, DistanceUnit.MI)
         val runs = week(plan, 4)
 
-        assertEquals(listOf(TUESDAY, THURSDAY, SUNDAY), schedule(plan.spec).runDays)
+        assertEquals(listOf(TUESDAY, THURSDAY, SUNDAY), desktopSchedule(plan.spec).runDays)
         assertEquals(listOf(WorkoutKind.EASY, WorkoutKind.LONG), runs.map { it.kind })
         val volumes = runs.map { PlanFixtures.stepVolume(it, method.volumeUnit) }
         assertEquals(volumes.first(), volumes.last(), EPSILON, "an even split")
