@@ -2,6 +2,8 @@ package com.runningcoach.web
 
 import com.runningcoach.app.BrowserCalendarEdits
 import com.runningcoach.app.BrowserWriteCoordinator
+import com.runningcoach.app.DeletePreviewResult
+import com.runningcoach.app.DeleteResult
 import com.runningcoach.app.MovePreviewResult
 import com.runningcoach.app.MoveSaveResult
 import com.runningcoach.data.ApiCredentials
@@ -27,6 +29,36 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class BrowserCalendarRecoveryTest {
+    @Test
+    fun pendingDeletionNamesAthleteWorkoutAndDate() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(calendarEditPreferences())
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), BrowserPreferencesAccess(store, COACH))
+                    val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
+                    val recovery = BrowserCalendarRecovery(COACH, store, edits, session)
+                    val preview = assertIs<DeletePreviewResult.Ready>(edits.deletes.check(PLAN_FOLDER, EDITED_WORKOUT, RUNNER)).preview
+                    upstream.script(ANY_WRITE, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
+                    assertTrue(assertIs<DeleteResult.Failure>(edits.deletes.confirm(preview, RUNNER)).uncertain)
+                    upstream.clearScripts()
+                    val writes = upstream.writes().size
+
+                    recovery.refresh()
+                    val pending = recovery.state.value.pending.single()
+                    assertTrue(pending.deletion)
+                    assertEquals(RUNNER, pending.athleteId)
+                    assertTrue(pending.label.contains("2026-12-08"), pending.label)
+                    assertTrue(!pending.label.startsWith("Workout $EDITED_WORKOUT"), pending.label)
+                    assertEquals(writes, upstream.writes().size)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun partialMoveRemainsVisibleUntilExplicitRelease() =
         runHarnessTest {
