@@ -340,15 +340,15 @@ object PlanRequestValidator {
                 PlanType.POST_RACE -> vRace ?: req.basis.currentVolume?.takeIf { req.basis.currentVolumeEdited }
                 PlanType.RACE, PlanType.BASE, PlanType.MAINTENANCE -> req.basis.currentVolume
             } ?: return PlanValidation.Blocked(NO_CURRENT_VOLUME_MESSAGE)
-        val today = req.today.toJavaLocalDate()
-        val start = req.startDate?.toJavaLocalDate() ?: defaultStartDate(today)
+        val today = req.today
+        val start = req.startDate ?: defaultPlanStart(today)
         val availableDays = DayOfWeek.entries.size - req.unavailableDays.size
         val race = req.goal as? PlanGoalInput.Race
         // Maintenance and Post-race plans have no down weeks, so they ignore the setting (SPEC AC 118, 126).
         val downWeeks = req.goal.type.hasDownWeeks
         // Null while a race date or race day is still to be chosen.
         val goal = req.goal.goal()
-        val weeks = goal?.weeks(start.toKotlinLocalDate())
+        val weeks = goal?.weeks(start)
         val anchorVdot = AnchorSelector.anchorVdot(anchor)
         val errors =
             buildList {
@@ -367,11 +367,11 @@ object PlanRequestValidator {
                         ),
                     )
                 }
-                if (start.isBefore(today)) {
+                if (start < today) {
                     add(
                         ValidationError(
                             FIELD_START_DATE,
-                            "The start date ${formatDisplayDate(start)} is before today (${formatDisplayDate(today)}).",
+                            "The start date ${formatEnglishWeekdayDate(start)} is before today (${formatEnglishWeekdayDate(today)}).",
                         ),
                     )
                 }
@@ -388,9 +388,9 @@ object PlanRequestValidator {
                     is PlanGoalInput.PostRace ->
                         when {
                             input.race == null -> add(ValidationError(FIELD_RACE_DAY, RACE_DAY_MISSING))
-                            input.race.raceDate.toJavaLocalDate() > start ->
+                            input.race.raceDate > start ->
                                 add(ValidationError(FIELD_RACE_DAY, "The race day is after the start date."))
-                            start > input.race.lastRecoveryDay.toJavaLocalDate() ->
+                            start > input.race.lastRecoveryDay ->
                                 add(
                                     ValidationError(FIELD_START_DATE, RECOVERY_OVER_MESSAGE),
                                 )
@@ -440,7 +440,7 @@ object PlanRequestValidator {
             PlanSpec(
                 name = req.name,
                 method = req.method,
-                startDate = start.toKotlinLocalDate(),
+                startDate = start,
                 goal = checkNotNull(goal),
                 weeks = checkNotNull(weeks),
                 runsPerWeek = req.runsPerWeek,
