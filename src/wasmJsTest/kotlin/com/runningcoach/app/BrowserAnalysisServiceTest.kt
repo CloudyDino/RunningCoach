@@ -101,6 +101,7 @@ class BrowserAnalysisServiceTest {
                     assertEquals(PLAN_FOLDER, result.folderId)
                     assertTrue(result.methodKnown)
                     assertNotNull(result.accept)
+                    assertEquals("a15", session.analysisCurrentThresholdAnchor(RUNNER)?.activityId)
                     val read = assertNotNull(session.sharedPlanRead(PLAN_FOLDER, RUNNER))
                     assertEquals(TODAY, read.today)
                     assertTrue(read.applied)

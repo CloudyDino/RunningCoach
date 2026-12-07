@@ -3,6 +3,7 @@ package com.runningcoach.app
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.RUN_TYPES
@@ -73,4 +74,11 @@ internal suspend fun AnalysisSession.analysisBasisActivities(
 ): List<RunActivity> {
     val weeks = maxOf(LOOKBACK_WEEKS.toLong(), Analytics.ESTABLISHED_LOOKBACK_WEEKS)
     return analysisActivities(mondayOnOrBefore(today).minus(weeks, DateTimeUnit.WEEK), today, athleteId = athleteId)
+}
+
+internal suspend fun AnalysisSession.analysisCurrentThresholdAnchor(athleteId: String): AnchorCandidate? {
+    val today = verificationToday(verificationTrainingPlan(athleteId))
+    val settings = verificationPreferences.preferencesIo("read") { it.load() }.settings(athleteId)
+    val window = analysisWindowActivities(athleteId, today, settings.hardEffortActivityIds)
+    return currentAnchor(window.runs, settings, today)
 }

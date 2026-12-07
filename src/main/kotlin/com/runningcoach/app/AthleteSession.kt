@@ -105,12 +105,7 @@ class AthleteSession(
 
     override fun analysisAthleteToday(plan: TrainingPlanDto): kotlinx.datetime.LocalDate? = athleteToday(plan)?.toKotlinLocalDate()
 
-    override suspend fun currentThresholdAnchor(athleteId: String): AnchorCandidate? {
-        val today = today(trainingPlan(athleteId))
-        val settings = services.preferencesIo("read") { it.load() }.settings(athleteId)
-        val window = windowActivities(athleteId, today, settings.hardEffortActivityIds)
-        return currentAnchor(window.runs, settings, today.toKotlinLocalDate())
-    }
+    override suspend fun currentThresholdAnchor(athleteId: String): AnchorCandidate? = analysisCurrentThresholdAnchor(athleteId)
 
     /**
      * The first day [athleteId]'s plan may be changed on [today], their own today: [today], or tomorrow once they have a
