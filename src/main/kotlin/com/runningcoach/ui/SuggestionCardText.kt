@@ -53,7 +53,7 @@ internal fun cardButton(s: Suggestion): CardButton =
     when (s.action) {
         null -> CardButton.NONE
         SuggestionAction.WorkoutEdit, is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold,
-        is SuggestionAction.ReviseForAway, is SuggestionAction.Realign,
+        is SuggestionAction.ReviseForAway, is SuggestionAction.Realign, SuggestionAction.CalendarEdit,
         -> CardButton.ACCEPT
     }
 
@@ -87,6 +87,7 @@ internal fun cardTitle(
             ProposedChange.RUN_AT_T -> "run $workout at T pace"
             ProposedChange.RUN_EASY -> "run $workout easy"
             ProposedChange.DROP_HILLS -> "drop the hill sprints from $workout"
+            ProposedChange.REPACE -> "run $workout at your current paces"
             null -> "change $workout to ${after.name}"
         }
     return title.replaceFirstChar { it.uppercase() }

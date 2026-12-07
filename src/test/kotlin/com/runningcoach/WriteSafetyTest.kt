@@ -340,7 +340,10 @@ class WriteSafetyTest {
         assertEquals(
             listOf(
                 "app/AcceptService.kt: Restore.of { session.client.updateEvent(edit.athleteId, edit.event.id, original) }",
+                // A calendar workout's Accept and its restore (DOMAIN "Calendar workouts").
+                "app/AcceptService.kt: Restore.of { session.client.updateEvent(edit.athleteId, edit.eventId, edit.body(edit.before)) }",
                 "app/AcceptService.kt: session.client.updateEvent(athleteId, edit.event.id, body)",
+                "app/AcceptService.kt: session.client.updateEvent(athleteId, edit.eventId, edit.body(edit.after))",
                 "app/MoveService.kt: restore = { session.client.updateEvent(athleteId, event.id, original) },",
                 "app/MoveService.kt: send = { session.client.updateEvent(athleteId, event.id, body) },",
                 "data/IntervalsClient.kt: suspend fun updateEvent(",

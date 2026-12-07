@@ -6,7 +6,8 @@ import java.util.HexFormat
 
 /**
  * Rule ids a suggestion carries: `R/AGENTS.md` §6 rules 0–8, the injury-confirm advisory, the threshold advisory,
- * the Away and Limited cards on time away and limited days (SPEC AC 61, 80) and the Realign card (AC 133).
+ * the Away and Limited cards on time away and limited days (SPEC AC 61, 80), the Realign card (AC 133), and the calendar
+ * workout checks of back-to-back hard days and of paces for current fitness (DOMAIN "Calendar workouts").
  */
 object RuleIds {
     fun rule(n: Int): String = "§6 rule $n"
@@ -16,6 +17,8 @@ object RuleIds {
     const val AWAY = "away"
     const val LIMITED = "limited"
     const val REALIGN = "realign"
+    const val HARD_DAYS = "hard days"
+    const val PACE = "pace"
 }
 
 /** Wellness `injury` at or above this, on intervals.icu's 1–4 scale, counts as a niggle worth reporting. */
@@ -151,6 +154,12 @@ sealed interface SuggestionAction {
     data class Realign(
         val proposal: RealignProposal,
     ) : SuggestionAction
+
+    /**
+     * Writes the suggestion's after text to its target, a calendar workout that is not part of a plan, in that calendar
+     * event alone: no plan folder or workout is created or changed (`AcceptService.acceptCalendar`).
+     */
+    data object CalendarEdit : SuggestionAction
 }
 
 /**
@@ -210,6 +219,11 @@ data class AnalysisInput(
      * shape; false when it judges a user's move, which a down week does not excuse (QA-4).
      */
     val downWeeksExempt: Boolean = true,
+    /**
+     * The workouts of [plan] the rules count but never edit: on a calendar schedule (`CalendarSchedule`), every workout
+     * but the loose calendar ones, such as the applied plan's beside them.
+     */
+    val fixedWorkoutIds: Set<Long> = emptySet(),
 ) {
     /**
      * The first day an Away or Realign card's plan changes: today, or tomorrow once [activities] hold today's run
@@ -351,7 +365,8 @@ private fun nonEmpty(range: IntRange): List<IntRange> = if (range.isEmpty()) emp
  * rule has one. [planDiff] lists each workout
  * a plan revision changes and [notes] what else the card says, such as its goal line (SPEC AC 62, 214).
  * [advisoryReason] says why an advisory card cannot be accepted when the rule's usual notice does not (an Away card on a
- * plan RunningCoach does not revise, SPEC AC 61, 75).
+ * plan RunningCoach does not revise, SPEC AC 61, 75). [calendarWorkout] marks a suggestion about the athlete's calendar
+ * workouts that are not part of a plan, whose target is a calendar event (DOMAIN "Calendar workouts").
  */
 data class Suggestion(
     val ruleId: String,
@@ -377,6 +392,7 @@ data class Suggestion(
     val advisoryReason: String? = null,
     val walksCounted: Boolean = false,
     val problem: String? = null,
+    val calendarWorkout: Boolean = false,
 ) {
     /** Line diff of title plus workout text as shown ([WorkoutSnapshot.shown]), before against after; empty without both (AC 64). */
     fun diff(): List<DiffLine> {

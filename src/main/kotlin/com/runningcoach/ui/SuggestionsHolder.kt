@@ -206,7 +206,8 @@ class SuggestionsHolder(
      * plan's record, with no request to intervals.icu and no pace band touched (SPEC AC 85); a threshold card only asks
      * for confirmation ([confirmThreshold]); an Away card's revised plan is written through [RevisionService] in the place
      * of what its card shows it replaces ([SuggestionsState.replace], SPEC AC 69), nothing while that is unread or was
-     * read for another athlete; anything else is written through
+     * read for another athlete; a calendar workout's edit is written to that calendar event alone
+     * ([AcceptService.acceptCalendar]); anything else is written through
      * [AcceptService]. Each write is analysed again after anything that may have written or a Stale refusal. Does nothing
      * while the athlete has a write in flight; a thrown failure drops the listed edits.
      */
@@ -224,6 +225,7 @@ class SuggestionsHolder(
                 completedJob()
             }
             SuggestionAction.WorkoutEdit, null -> acceptEdit(s)
+            SuggestionAction.CalendarEdit -> acceptCalendar(s)
             is SuggestionAction.ReviseForAway -> {
                 val athleteId = session.selectedAthleteId.value
                 val ctx = state.value.context?.accept
@@ -263,6 +265,19 @@ class SuggestionsHolder(
             athleteId,
             CHECK_INTERVALS_MESSAGE,
             { if (ctx == null) AcceptResult.NotWritable(METHOD_UNKNOWN_REASON) else accept.accept(s, ctx, athleteId) },
+            ::showAccepted,
+        )
+    }
+
+    /** Writes [s], an edit of a calendar workout that is not part of a plan, as the last analysis read that calendar. */
+    private fun acceptCalendar(s: Suggestion): Job {
+        if (state.value.writing) return completedJob()
+        val athleteId = session.selectedAthleteId.value
+        val check = state.value.context?.calendar
+        return launchWrite(
+            athleteId,
+            CHECK_CALENDAR_MESSAGE,
+            { if (check == null) AcceptResult.Stale else accept.acceptCalendar(s, check, athleteId) },
             ::showAccepted,
         )
     }
@@ -435,5 +450,7 @@ class SuggestionsHolder(
         private const val CHECK_INTERVALS_MESSAGE = "Check intervals.icu for the workout and the applied plan."
 
         private const val CHECK_THRESHOLD_MESSAGE = "Check the Run threshold pace in intervals.icu."
+
+        private const val CHECK_CALENDAR_MESSAGE = "Check the workout on the calendar in intervals.icu."
     }
 }

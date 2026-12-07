@@ -10,6 +10,8 @@ import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarSchedule
+import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DistanceUnit
@@ -44,6 +46,9 @@ import java.time.LocalDate
  */
 internal const val ANALYSIS_EVENTS_BACK_DAYS = 28L
 
+/** The display units setting that shows distances in kilometres. */
+private const val KILOMETRES = "KILOMETRES"
+
 /** Days of calendar events read after today. */
 private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 
@@ -77,6 +82,8 @@ fun AthleteSettings.forAccept(): AthleteSettings = copy(rejectedFingerprints = e
  * therefore has nowhere to keep a goal. [today] is the athlete's today the analysis ran on. [realignableInput] is what
  * the analysis read, from which the Realign card realigns the plan (SPEC AC 133, 139), set only when the plan can be
  * realigned ([Realigner.realignable]). [appliedFolderId] is the athlete's applied plan as the analysis read it, null for none.
+ * [calendar] is what it read of the athlete's calendar workouts that are not part of a plan, null with none from today;
+ * their suggestions are among [suggestions] ([Suggestion.calendarWorkout]).
  */
 data class AnalysisContext(
     val folders: List<FolderSnapshot>,
@@ -90,6 +97,20 @@ data class AnalysisContext(
     val today: LocalDate,
     val realignableInput: AnalysisInput? = null,
     val appliedFolderId: Long? = null,
+    val calendar: CalendarCheck? = null,
+)
+
+/**
+ * What an analysis read of the athlete's calendar workouts that are not part of a plan (DOMAIN "Calendar workouts"):
+ * [upcoming] of them from today, of which [unreadable] could not be read and were skipped, whether a plan is applied
+ * beside them ([withPlan]), and the settings their suggestions rest on ([analysedSettings], [forAccept]), which an
+ * Accept must find unchanged.
+ */
+data class CalendarCheck(
+    val upcoming: Int,
+    val unreadable: List<CalendarEvent>,
+    val withPlan: Boolean,
+    val analysedSettings: AthleteSettings,
 )
 
 /**
@@ -400,7 +421,21 @@ class AnalysisService(
                 realignInput = realignInput(generated, applied, athleteId, session.ownerId),
                 acceptedDeviations = record?.let(DtoMapping::acceptedDeviations).orEmpty(),
             )
-        val suggestions = RulesEngine.analyse(input)
+        // Loose calendar workouts are judged beside the applied plan, or with none; another folder picked is judged alone.
+        val schedule =
+            if (folder == null || applied) {
+                val distanceUnit = record?.planUnit ?: if (prefs.display.units == KILOMETRES) DistanceUnit.KM else DistanceUnit.MI
+                CalendarWorkouts.schedule(events, today, eventsTo, moved.keys, method, currentVdot?.let(method::bands), distanceUnit)
+            } else {
+                null
+            }
+        val withPlan = planDto.trainingPlanId != null
+        val calendarCeiling = if (applied) ceiling else settings.ceiling(unit)
+        val calendarSuggestions =
+            schedule?.let { RulesEngine.analyseCalendar(calendarInput(input, it, calendarCeiling), withPlan) }.orEmpty()
+        val planSuggestions = RulesEngine.analyse(input)
+        val merged = planSuggestions + calendarSuggestions
+        val suggestions = if (calendarSuggestions.isEmpty()) planSuggestions else merged.sortedWith(RulesEngine.displayOrder)
         val accept =
             if (folder == null || plan == null || methodId == null) {
                 null
@@ -432,8 +467,38 @@ class AnalysisService(
             today = today,
             realignableInput = input.takeIf { it.realignInput != null },
             appliedFolderId = planDto.trainingPlanId,
+            calendar = schedule?.let { CalendarCheck(it.upcoming, it.unreadable, withPlan, settings.forAccept()) },
         )
     }
+
+    /**
+     * The analysis [input] for the calendar [schedule] (DOMAIN "Calendar workouts"): the athlete's history and spans as
+     * the plan's analysis read them, the schedule in the plan's place with no plan intent, record, goal or race, held to
+     * [ceiling], at the runs per week of its busiest week, as an external plan is; its workouts but the loose ones are
+     * load the rules never edit.
+     */
+    private fun calendarInput(
+        input: AnalysisInput,
+        schedule: CalendarSchedule,
+        ceiling: Double?,
+    ): AnalysisInput =
+        input.copy(
+            plan = schedule.plan,
+            methodKnown = true,
+            runsPerWeek = runsPerWeek(null, schedule.plan),
+            volumeCeiling = ceiling,
+            raceDate = null,
+            completedWorkouts = emptyList(),
+            fullyLabelled = true,
+            planBasis = null,
+            goalTimeSec = null,
+            goalBeforeLayoff = null,
+            planIntent = PlanIntent.NONE,
+            revisable = Revisable.NOT_BUILT_HERE,
+            realignInput = null,
+            acceptedDeviations = emptyList(),
+            fixedWorkoutIds = schedule.fixed,
+        )
 
     /**
      * Whether the selected athlete [athleteId]'s applied plan can be realigned, as an analysis of it finds ([realignInput]):
