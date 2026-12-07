@@ -50,17 +50,10 @@ internal class BrowserPlanWriteRecovery(
     private fun record(pending: PendingPlanWrite): BrowserScopedWriteIntent {
         require(pending.id.isNotBlank() && pending.athleteId.isNotBlank() && pending.ownerId.isNotBlank())
         require(pending.workoutIds.size <= pending.workouts.size && pending.removed.all { it in pending.toRemove.orEmpty() })
-        val resources =
-            listOf(WriteReservations.eventIntent(pending.athleteId, pending.id)) +
-                listOfNotNull(pending.confirmedPlan?.let { WriteReservations.plan(pending.ownerId, it) }) +
-                pending.confirmedEvents.map { WriteReservations.calendarEvent(pending.athleteId, it) } +
-                listOfNotNull(pending.folderId).flatMap {
-                    listOf(WriteReservations.plan(pending.ownerId, it), BrowserPreferenceResources.plan(it.toString()))
-                }
         return BrowserScopedWriteIntent(
             id = pending.id,
             operation = OPERATION,
-            resources = resources,
+            resources = resources(pending),
             details = Json.encodeToString(PendingPlanWrite.serializer(), pending),
         )
     }
@@ -76,7 +69,19 @@ internal class BrowserPlanWriteRecovery(
             throw PlanWriteRecoveryException("Browser safety history is invalid; the plan write cannot continue.", e)
         }
 
-    private companion object {
+    companion object {
         const val OPERATION = "plan-write"
+
+        /**
+         * What [pending] reserves: its create intent, the plan it replaces and each event that plan's confirmed prompt
+         * counted and, once its folder exists, the whole new plan and that folder's record.
+         */
+        fun resources(pending: PendingPlanWrite): List<String> =
+            listOf(WriteReservations.eventIntent(pending.athleteId, pending.id)) +
+                listOfNotNull(pending.confirmedPlan?.let { WriteReservations.plan(pending.ownerId, it) }) +
+                pending.confirmedEvents.map { WriteReservations.calendarEvent(pending.athleteId, it) } +
+                listOfNotNull(pending.folderId).flatMap {
+                    listOf(WriteReservations.plan(pending.ownerId, it), BrowserPreferenceResources.plan(it.toString()))
+                }
     }
 }

@@ -26,8 +26,14 @@ internal class BrowserPlanWriting(
 internal fun browserPlanWriting(
     session: PlanWriteSession,
     databaseName: String,
+): BrowserPlanWriting = browserPlanWriting(session, BrowserPlanWriteRecovery(BrowserWriteJournal(databaseName, session.analysisOwnerId)))
+
+/** [browserPlanWriting] on [recovery], with [matching] in place of the production one only in tests. */
+internal fun browserPlanWriting(
+    session: PlanWriteSession,
+    recovery: PlanWriteRecovery,
+    matching: PlanWriteMatching = SafePlanWriteMatching,
 ): BrowserPlanWriting {
-    val recovery = BrowserPlanWriteRecovery(BrowserWriteJournal(databaseName, session.analysisOwnerId))
-    val writer = PlanWriter(session, VerificationRunner(session), recovery)
+    val writer = PlanWriter(session, VerificationRunner(session), recovery, matching)
     return BrowserPlanWriting(writer, RevisionService(session, writer))
 }
