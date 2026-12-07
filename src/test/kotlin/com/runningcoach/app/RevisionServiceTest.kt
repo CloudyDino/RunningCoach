@@ -64,6 +64,7 @@ import com.runningcoach.domain.weekIndexFrom
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.RealignHolder
@@ -227,8 +228,8 @@ class RevisionServiceTest {
 
         init {
             server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(json(folders.toList())) }
-            server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
-                val body = lastBody()
+            server.on(HttpMethod.Post, "/athlete/$OWNER/folders") { request ->
+                val body = Json.parseToJsonElement(request.bodyText()).jsonObject
                 val folder =
                     FolderDto(
                         nextFolderId++,
@@ -241,9 +242,9 @@ class RevisionServiceTest {
                 respondJson(json(folder))
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { respondJson(json(workouts.toList())) }
-            server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") {
+            server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { request ->
                 onWorkoutPost()
-                val body = IntervalsJson.decodeFromString(WorkoutCreateDto.serializer(), server.requests.last().body)
+                val body = IntervalsJson.decodeFromString(WorkoutCreateDto.serializer(), request.bodyText())
                 val workout =
                     WorkoutDto(nextWorkoutId++, body.folderId, body.day, body.name, body.description, "Run", parsed(body.description))
                 workouts += workout
@@ -273,22 +274,23 @@ class RevisionServiceTest {
                     request.url.encodedPath
                         .substringAfterLast('/')
                         .toLong()
-                val body = IntervalsJson.decodeFromString(WorkoutUpdateDto.serializer(), server.requests.last().body)
+                val body = IntervalsJson.decodeFromString(WorkoutUpdateDto.serializer(), request.bodyText())
                 val i = workouts.indexOfFirst { it.id == id }
                 val old = workouts[i]
                 val doc = runCatching { parsed(checkNotNull(body.description)) }.getOrDefault(old.workoutDoc)
                 workouts[i] = old.copy(name = body.name, description = body.description, workoutDoc = doc)
                 respondJson(json(workouts[i]))
             }
-            server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") {
-                val body = lastBody()
+            server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") { request ->
+                val text = request.bodyText()
+                val body = Json.parseToJsonElement(text).jsonObject
                 applied =
                     body
                         .getValue("training_plan_id")
                         .jsonPrimitive.content
                         .toLong()
                 appliedStart = LocalDate.parse(body.getValue("training_plan_start_date").jsonPrimitive.content)
-                respondJson(server.requests.last().body)
+                respondJson(text)
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/events") { request ->
                 val newest = LocalDate.parse(request.url.parameters["newest"])
@@ -335,8 +337,6 @@ class RevisionServiceTest {
                     EventDto(EVENT_BASE + w.id, "WORKOUT", "${date}T00:00:00", w.name, w.folderId, w.id, description = w.description)
                 }.filter { it.id !in deletedEvents }
         }
-
-        private fun lastBody() = Json.parseToJsonElement(server.requests.last().body).jsonObject
     }
 
     private inline fun <reified T> json(value: T): String = IntervalsJson.encodeToString(value)

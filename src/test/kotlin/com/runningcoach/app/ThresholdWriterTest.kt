@@ -17,6 +17,7 @@ import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
@@ -105,8 +106,8 @@ class ThresholdWriterTest {
 
     /** A PUT that stores the threshold pace it was sent, as intervals.icu does, with [stored] in place of it when given. */
     private fun putStores(stored: Double? = null) =
-        server.on(HttpMethod.Put, putPath) {
-            runPaceMps = stored ?: sentThresholdPace(server.requests.last().body)
+        server.on(HttpMethod.Put, putPath) { request ->
+            runPaceMps = stored ?: sentThresholdPace(request.bodyText())
             respondJson("""{"id":$SETTINGS_ID,"threshold_pace":$runPaceMps}""")
         }
 
@@ -253,8 +254,8 @@ class ThresholdWriterTest {
     fun `a PUT answering 2xx with an unreadable body is checked by the read-back like any other`() =
         runTest {
             athleteReads()
-            server.on(HttpMethod.Put, putPath) {
-                runPaceMps = sentThresholdPace(server.requests.last().body)
+            server.on(HttpMethod.Put, putPath) { request ->
+                runPaceMps = sentThresholdPace(request.bodyText())
                 respondJson("not json")
             }
 

@@ -30,6 +30,9 @@ data class RecordedRequest(
     val headers: Map<String, String>,
 )
 
+/** Reads the body belonging to this request, even when other requests arrive concurrently. */
+suspend fun HttpRequestData.bodyText(): String = String(body.toByteArray())
+
 private typealias Handler = suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData
 
 /**

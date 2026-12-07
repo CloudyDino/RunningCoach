@@ -8,6 +8,7 @@ import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
@@ -92,24 +93,25 @@ class AvailabilityServiceTest {
                 val listed = stored.values.filter { it.start in oldest..newest }
                 respondJson(listed.joinToString(",", "[", "]"))
             }
-            server.on(HttpMethod.Post, "/athlete/$athlete/events") {
+            server.on(HttpMethod.Post, "/athlete/$athlete/events") { request ->
                 if (refusePost) return@on respondJson("{}", HttpStatusCode.BadRequest)
+                val body = Json.parseToJsonElement(request.bodyText()).jsonObject
                 if (postUnavailable > 0) {
                     postUnavailable--
-                    if (postLandsAnyway) nextId++.let { stored[it] = stored(it, lastBody()) }
+                    if (postLandsAnyway) nextId++.let { stored[it] = stored(it, body) }
                     return@on respondJson("{}", HttpStatusCode.ServiceUnavailable)
                 }
                 val id = nextId++
                 val kept = if (answerOtherId) id + OTHER_ID_OFFSET else id
-                stored[kept] = stored(kept, lastBody())
-                respondJson("${stored(id, lastBody())}")
+                stored[kept] = stored(kept, body)
+                respondJson("${stored(id, body)}")
             }
             server.on(HttpMethod.Put, "/athlete/$athlete/events/\\d+") { request ->
                 val id =
                     request.url.encodedPath
                         .substringAfterLast('/')
                         .toLong()
-                val event = JsonObject(stored.getValue(id) + stored(id, lastBody()))
+                val event = JsonObject(stored.getValue(id) + stored(id, Json.parseToJsonElement(request.bodyText()).jsonObject))
                 stored[id] = event
                 respondJson("$event")
             }
@@ -127,8 +129,6 @@ class AvailabilityServiceTest {
             }
         }
     }
-
-    private fun lastBody(): JsonObject = Json.parseToJsonElement(server.requests.last().body).jsonObject
 
     /** [body] stored as event [id]: with its end moved on a day when [storeEndPlusOne]. */
     private fun stored(

@@ -42,6 +42,7 @@ import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.planWeeks
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.withBasis
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
@@ -464,8 +465,8 @@ class GeneratorHolderTest {
      */
     private fun ownerWrites(
         existing: List<String> = emptyList(),
-        onApply: () -> Unit = {},
         onFolderPost: suspend () -> Unit = {},
+        onApply: () -> Unit = {},
     ) {
         val folders = existing.toMutableList()
         var nextFolderId = FOLDER_ID
@@ -480,13 +481,9 @@ class GeneratorHolderTest {
         }
         bed.server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { respondJson("""{"id":${nextWorkoutId++}}""") }
         bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
-        bed.server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") {
+        bed.server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") { request ->
             onApply()
-            respondJson(
-                bed.server.requests
-                    .last()
-                    .body,
-            )
+            respondJson(request.bodyText())
         }
         bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
     }
@@ -1169,22 +1166,13 @@ class GeneratorHolderTest {
             val name = "10K · ${race.toKotlinLocalDate().format(Dates.shortMonthYear)}"
             val folders = mutableListOf<String>()
             bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
-            bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
+            bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") { request ->
+                val requestBody = request.bodyText()
                 val written =
                     Regex("\"name\":\"([^\"]*)\"")
-                        .find(
-                            bed.server.requests
-                                .last()
-                                .body,
-                        )!!
+                        .find(requestBody)!!
                         .groupValues[1]
-                val description =
-                    Json
-                        .parseToJsonElement(
-                            bed.server.requests
-                                .last()
-                                .body,
-                        ).jsonObject["description"]
+                val description = Json.parseToJsonElement(requestBody).jsonObject["description"]
                 folders += """{"id":${FOLDER_ID + folders.size},"name":"$written","description":$description}"""
                 respondJson("""{"id":${FOLDER_ID + folders.size - 1},"name":"$written"}""")
             }
