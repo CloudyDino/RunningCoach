@@ -19,6 +19,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.leaves
@@ -193,7 +194,7 @@ internal object CalendarRules {
                     ruleId = RuleIds.PACE,
                     reason =
                         "${workout.workout.name} on ${formatShortDate(workout.date)} asks for ${pace(checkNotNull(leaf.pace), unit)}, " +
-                            "faster than your current ${zoneName(zone)} pace of ${band.wireText(unit)} (VDOT ${formatDecimal(vdot)}" +
+                            "faster than your current ${zoneName(zone)} pace of ${band.wireText(unit)} (VDOT ${formatOneDecimal(vdot)}" +
                             "${input.anchorName?.let { " from $it" }.orEmpty()}): run it at your current paces.",
                     citation = PACE_CITATION,
                     target = workout,

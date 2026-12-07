@@ -5,7 +5,7 @@ import java.time.temporal.ChronoUnit
 
 /**
  * The athlete's run workouts on the calendar from this week's Monday, read as one ad-hoc schedule ([plan], dated from
- * that Monday, each workout keeping its event's id): the [loose] ones, calendar workouts no plan placed, which the
+ * the Monday of the first of them, each workout keeping its event's id): the [loose] ones, calendar workouts no plan placed, which the
  * calendar checks may edit, and every other one, such as the applied plan's, counted as load beside them and never
  * edited ([fixed]). [upcoming] is the loose workouts from today on, read or not; [unreadable] those of them whose steps
  * could not be read, which are left out rather than guessed at (DOMAIN "Calendar workouts").
@@ -43,7 +43,8 @@ object CalendarWorkouts {
     }
 
     /**
-     * The [CalendarSchedule] of [events], from the Monday on or before [today] to [last], classified under [method] at
+     * The [CalendarSchedule] of [events], from the Monday on or before [today] to [last] and dated from the week of the
+     * first run among them, classified under [method] at
      * [bands] (the athlete's current fitness, null without one) in [unit]; null when no loose workout is dated from
      * [today] to [last]. [planned] are the events a plan record maps to its moved workouts. A loose workout named or
      * labelled a race is counted, as a race is, and never edited.
@@ -57,11 +58,12 @@ object CalendarWorkouts {
         bands: MethodBands?,
         unit: DistanceUnit,
     ): CalendarSchedule? {
-        val start = mondayOnOrBefore(today)
-        val runs = events.filter { isRun(it) && it.date in start..last }
+        val runs = events.filter { isRun(it) && it.date in mondayOnOrBefore(today)..last }
         val loose = runs.filter { isLoose(it, planned) }
         val upcoming = loose.filter { it.date >= today }
         if (upcoming.isEmpty()) return null
+        // From the week of the first run, so a week with none before it never stands as the level rule 1 rises from.
+        val start = mondayOnOrBefore(runs.minOf { it.date })
         val workouts =
             runs
                 .filter { isReadable(it.doc) }

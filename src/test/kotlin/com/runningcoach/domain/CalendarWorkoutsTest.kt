@@ -58,6 +58,21 @@ class CalendarWorkoutsTest {
     }
 
     @Test
+    fun `an easy run with no pace target, as by heart rate, is never rewritten, so its trim is advisory`() {
+        val week =
+            reasonableWeek() +
+                listOf(
+                    event(20, day(DayOfWeek.MONDAY), "Easy Run", "- Easy 10km"),
+                    event(21, day(DayOfWeek.FRIDAY), "Easy Run", easy(8.0)),
+                )
+
+        val trims = analyse(week).second.filter { it.ruleId == RuleIds.rule(1) && it.change == ProposedChange.TRIM }
+
+        assertTrue(trims.any { it.targetWorkoutId == 20L && !it.writable }, "$trims")
+        assertTrue(trims.any { it.targetWorkoutId == 21L && it.writable }, "$trims")
+    }
+
+    @Test
     fun `back-to-back hard days turn the later session into easy running of the same duration`() {
         val week = reasonableWeek().filterNot { it.id == 3L } + event(3, day(DayOfWeek.THURSDAY), "Threshold Run", session(4.0))
 
