@@ -11,7 +11,6 @@ import com.runningcoach.data.FolderDto
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.ManualRaceRecord
-import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.SportSettingsDto
@@ -27,14 +26,12 @@ import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.DayAvailability
-import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.ManualRaceResult
-import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
@@ -42,7 +39,6 @@ import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
-import com.runningcoach.domain.schedule
 import java.time.DayOfWeek
 
 /** Maps intervals.icu DTOs and stored preference records to the plain domain types the rules, classifier and verifier read. */
@@ -127,42 +123,7 @@ object DtoMapping {
         ownerId: String,
         athleteId: String,
         revisedFrom: Long? = null,
-    ): PlanRecord {
-        val spec = plan.spec
-        val intent = plan.intent
-        val (raceDate, raceDistanceM) =
-            when (val goal = spec.goal) {
-                is PlanGoal.Race -> goal.date to goal.distanceM
-                is PlanGoal.PostRace -> goal.race.raceDate to goal.race.raceDistanceM
-                is PlanGoal.Base, PlanGoal.Maintenance -> null to null
-            }
-        return PlanRecord(
-            folderId = folderId,
-            ownerId = ownerId,
-            athleteId = athleteId,
-            method = spec.method.id.name,
-            raceDate = raceDate?.toString(),
-            raceDistanceMeters = raceDistanceM,
-            requestedStartDate = spec.startDate.toString(),
-            runsPerWeek = spec.runsPerWeek,
-            peakCeiling = spec.volumeCeiling,
-            basis = progressionBasisRecord(spec.basis),
-            goalTimeSec = spec.goalTimeSec,
-            origin = PlanOrigin.GENERATED,
-            downWeekEvery = spec.downWeekEvery,
-            runDays = schedule(spec).runDays.map { it.name },
-            longRunDay = spec.longRunDay.name,
-            revisedFrom = revisedFrom,
-            postRaceVolume = spec.currentVolume.takeIf { spec.goal is PlanGoal.PostRace },
-            // 0.0 for no past-year peak, so the record still says it was stored (too-hard COR-1).
-            buildPeakWeek = spec.basis.peakWeek ?: 0.0,
-            pacesEstimated = spec.anchorEstimated,
-            // Miles stay unstated, as in every record written before units were stored (QA-6).
-            distanceUnit = spec.distanceUnit.takeIf { it != DistanceUnit.MI }?.name,
-            // Generated in running distance, walks counting none (QA-24); a record without it predates that (COR-1).
-            walksCounted = false,
-        ).withIntent(intent, spec.availability.limitedSpans())
-    }
+    ): PlanRecord = GeneratedPlanRecordMapping.planRecord(plan, folderId, ownerId, athleteId, revisedFrom)
 
     /**
      * This record storing [intent], [planIntent]'s inverse (SPEC AC 185, 224): its plan type, taper weeks, down weeks, the volumes
