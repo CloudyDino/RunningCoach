@@ -253,7 +253,7 @@ object DtoMapping {
 
     /** An injury report as stored in the preferences; it is active while `resolvedOn` is unset. */
     fun injuryReport(r: InjuryReportRecord): InjuryReport =
-        InjuryReport(LocalDate.parse(r.startDate), r.note, r.resolvedOn?.let(LocalDate::parse))
+        InjuryReport(LocalDate.parse(r.startDate).toKotlinLocalDate(), r.note, r.resolvedOn?.let(LocalDate::parse)?.toKotlinLocalDate())
 
     /**
      * The record of [plan] written to folder [folderId] for [athleteId] under [ownerId] (SPEC AC 131, 185): its spec's

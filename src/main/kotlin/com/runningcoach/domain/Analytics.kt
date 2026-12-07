@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -142,7 +143,10 @@ object Analytics {
         today: LocalDate,
     ): Boolean =
         restricted(spans, week.weekStart) ||
-            (week.volume(unit) == 0.0 && reports.any { overlapsWeek(it.startDate, it.resolvedOn ?: today, week.weekStart) })
+            (
+                week.volume(unit) == 0.0 &&
+                    reports.any { overlapsWeek(it.startDate.toJavaLocalDate(), it.resolvedOn?.toJavaLocalDate() ?: today, week.weekStart) }
+            )
 
     /**
      * Established prior volume in [unit]: over the [ESTABLISHED_LOOKBACK_WEEKS] completed weeks before [today]'s week,
@@ -185,15 +189,7 @@ object Analytics {
         reports: List<InjuryReport>,
         spans: List<CalendarSpan>,
         today: LocalDate,
-    ): Boolean {
-        val from = today.minusWeeks(RECENT_INJURY_WEEKS)
-        val injuries =
-            reports.map { it.startDate to (it.resolvedOn ?: today) } +
-                spans
-                    .filter { it.kind == SpanKind.INJURED && it.restricts }
-                    .map { it.first.toJavaLocalDate() to it.last.toJavaLocalDate() }
-        return injuries.any { (first, last) -> first <= today && last >= from }
-    }
+    ): Boolean = recentInjury(reports, spans, today.toKotlinLocalDate(), RECENT_INJURY_WEEKS.toInt())
 
     /**
      * The longest single counted run in [unit] (distance or moving time) of the [CURRENT_VOLUME_WEEKS] completed weeks

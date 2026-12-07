@@ -69,6 +69,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -295,7 +296,8 @@ class SuggestionsHolderTest {
                 began,
                 holder.state.value.context
                     ?.activeInjury
-                    ?.startDate,
+                    ?.startDate
+                    ?.toJavaLocalDate(),
                 "${holder.state.value}",
             )
             assertTrue(holder.injuryDateSelectable(began))
@@ -333,7 +335,7 @@ class SuggestionsHolderTest {
                     .context
                     ?.activeInjury
             assertEquals(committed.toString(), report.startDate)
-            assertEquals(committed, activeInjury?.startDate)
+            assertEquals(committed, activeInjury?.startDate?.toJavaLocalDate())
         }
 
     @Test

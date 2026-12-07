@@ -96,14 +96,15 @@ internal object InjuryRules {
         report: InjuryReport,
     ): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
-        val from = maxOf(input.today, report.startDate)
-        val to = report.startDate.plusDays(REPORT_WINDOW_DAYS)
+        val reportStart = report.startDate.toJavaLocalDate()
+        val from = maxOf(input.today, reportStart)
+        val to = reportStart.plusDays(REPORT_WINDOW_DAYS)
         // An accepted cut leaves a step marked with this report's start in the plan, so the report never cuts a long
         // run twice, even when the cut run stops being the week's long run and another one takes its place.
         val marker = cutLabel(report)
         val alreadyCut =
             plan.workouts.any { w ->
-                w.date >= report.startDate &&
+                w.date >= reportStart &&
                     w.workout.doc
                         ?.leaves()
                         .orEmpty()
@@ -156,7 +157,7 @@ internal object InjuryRules {
                     reason =
                         sourced(
                             report,
-                            "Injury reported from ${formatShortDate(report.startDate)}: " +
+                            "Injury reported from ${formatShortDate(report.startDate.toJavaLocalDate())}: " +
                                 "${actions.joinToString("; ")}. Do not train through symptoms.",
                         ),
                     citation = SYMPTOMS_CITATION,
@@ -189,7 +190,7 @@ internal object InjuryRules {
             reason =
                 sourced(
                     report,
-                    "Injury reported from ${formatShortDate(report.startDate)}: the long run on " +
+                    "Injury reported from ${formatShortDate(report.startDate.toJavaLocalDate())}: the long run on " +
                         "${formatShortDate(long.date)} should be ${formatVolume(method, cut, plan.distanceUnit)} shorter, but $why: " +
                         "shorten it by hand, repeats included. Do not train through symptoms.",
                 ),
@@ -272,11 +273,11 @@ internal object InjuryRules {
         val injuryByDate = input.wellness.mapNotNull { r -> r.values[INJURY_FIELD]?.let { r.date.toJavaLocalDate() to it } }.toMap()
         val trigger =
             input.completedWorkouts
-                .filter { it.date in input.today.minusDays(HILL_LOOKBACK_DAYS)..input.today }
+                .filter { it.date.toJavaLocalDate() in input.today.minusDays(HILL_LOOKBACK_DAYS)..input.today }
                 .filter { byId[it.workoutId]?.hasHillSprints == true }
-                .filter { (injuryByDate[it.date.plusDays(1)] ?: 0.0) >= INJURY_NIGGLE_THRESHOLD }
+                .filter { (injuryByDate[it.date.toJavaLocalDate().plusDays(1)] ?: 0.0) >= INJURY_NIGGLE_THRESHOLD }
                 .maxWithOrNull(compareBy({ it.date }, { it.workoutId })) ?: return emptyList()
-        val score = formatDecimal(injuryByDate.getValue(trigger.date.plusDays(1)))
+        val score = formatDecimal(injuryByDate.getValue(trigger.date.toJavaLocalDate().plusDays(1)))
         return plan.workouts
             .filter { it.date >= input.today && it.hasHillSprints }
             .mapNotNull { workout ->
@@ -284,7 +285,7 @@ internal object InjuryRules {
                 RuleDraft(
                     ruleId = RuleIds.rule(7),
                     reason =
-                        "Injury scored $score the morning after hill sprints on ${formatShortDate(trigger.date)}: " +
+                        "Injury scored $score the morning after hill sprints on ${formatShortDate(trigger.date.toJavaLocalDate())}: " +
                             "drop the hill sprints and keep the strides.",
                     citation = HILLS_CITATION,
                     target = workout,
@@ -324,7 +325,9 @@ internal object InjuryRules {
     /** The marker label for [report]'s long-run cut: `injury cut march first` for a report from 1 March. */
     private fun cutLabel(report: InjuryReport): String {
         val month =
-            report.startDate.month
+            report.startDate
+                .toJavaLocalDate()
+                .month
                 .getDisplayName(TextStyle.FULL, Locale.ENGLISH)
                 .lowercase(Locale.ENGLISH)
         return "${WorkoutClassifier.INJURY_CUT_LABEL} $month ${DAY_ORDINALS[report.startDate.dayOfMonth - 1]}"

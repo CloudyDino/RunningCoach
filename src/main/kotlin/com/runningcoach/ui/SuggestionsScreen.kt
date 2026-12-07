@@ -86,6 +86,7 @@ import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.TriageSize
 import com.runningcoach.ui.theme.ext
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 
 private const val REPORT_INJURY = "Report injury or illness"
@@ -572,7 +573,7 @@ private fun InjuryRow(
     if (!reporting) {
         if (active != null) {
             Notice(
-                "Injury or illness since ${formatDisplayDate(active.startDate)}: ${active.note}",
+                "Injury or illness since ${formatDisplayDate(active.startDate.toJavaLocalDate())}: ${active.note}",
                 tone = Tone.ATTENTION,
                 icon = AppIcons.Heart,
             ) {

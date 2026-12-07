@@ -376,7 +376,7 @@ class InjuryRulesTest {
     fun `a report stays active until resolved, after which other rules return (AC 68)`() {
         val base = input(overCeiling).copy(volumeCeiling = mi(20.0))
         val active = RulesEngine.analyse(base.copy(injuryReports = listOf(report)))
-        val resolved = RulesEngine.analyse(base.copy(injuryReports = listOf(report.copy(resolvedOn = START))))
+        val resolved = RulesEngine.analyse(base.copy(injuryReports = listOf(report.copy(resolvedOn = START.toKotlinLocalDate()))))
 
         assertTrue(active.isNotEmpty() && active.all { it.ruleId == RuleIds.rule(8) })
         assertTrue(resolved.ofRule(RuleIds.rule(1)).isNotEmpty())

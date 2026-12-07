@@ -365,7 +365,7 @@ class AnalysisService(
         val workoutIdByEvent = moved + events.mapNotNull { e -> e.planWorkoutId?.let { e.id to it } }
         val completed =
             activities.mapNotNull { a ->
-                a.pairedEventId?.let(workoutIdByEvent::get)?.let { CompletedWorkout(it, a.startDateLocal.date.toJavaLocalDate()) }
+                a.pairedEventId?.let(workoutIdByEvent::get)?.let { CompletedWorkout(it, a.startDateLocal.date) }
             }
 
         val injuryReports = settings.injuryReports.map(DtoMapping::injuryReport)

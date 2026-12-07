@@ -13,6 +13,7 @@ import com.runningcoach.domain.RuleFixtures.plan
 import com.runningcoach.domain.RuleFixtures.session
 import com.runningcoach.domain.RuleFixtures.tRep
 import com.runningcoach.domain.RuleFixtures.workout
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
@@ -286,7 +287,7 @@ class RulesEngineTest {
         val only = result.single()
         assertEquals(RuleIds.rule(8), only.ruleId)
         assertFalse(only.reason.endsWith(CALENDAR_SOURCE))
-        assertTrue(formatShortDate(report.startDate) in only.reason)
+        assertTrue(formatShortDate(report.startDate.toJavaLocalDate()) in only.reason)
     }
 
     @Test

@@ -2,28 +2,6 @@ package com.runningcoach.domain
 
 import java.time.LocalDate
 
-/** Wellness `injury` at or above this, on intervals.icu's 1–4 scale, counts as a niggle worth reporting. */
-const val INJURY_NIGGLE_THRESHOLD = 2.0
-
-/**
- * An injury the athlete reported in the app, or a SICK or INJURED span of their calendar when [fromCalendar]; it stays
- * active until [resolvedOn] is set (AC 68).
- */
-data class InjuryReport(
-    val startDate: LocalDate,
-    val note: String,
-    val resolvedOn: LocalDate?,
-    val fromCalendar: Boolean = false,
-) {
-    val active: Boolean get() = resolvedOn == null
-}
-
-/** A plan workout the athlete has completed on [date]. */
-data class CompletedWorkout(
-    val workoutId: Long,
-    val date: LocalDate,
-)
-
 /**
  * One row of an Away card's plan diff (SPEC AC 62): the workout's date as [label], its title [now] and the title it
  * becomes, [proposed]; null when it is removed.

@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -323,7 +324,7 @@ class SuggestionsHolder(
      */
     fun injuryDateSelectable(date: LocalDate): Boolean {
         val context = state.value.context ?: return true
-        val began = context.activeInjury?.startDate
+        val began = context.activeInjury?.startDate?.toJavaLocalDate()
         return date <= context.today && (began == null || date >= began)
     }
 
