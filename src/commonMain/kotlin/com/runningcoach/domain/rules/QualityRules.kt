@@ -5,7 +5,6 @@ import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.ClassifiedWorkout
-import com.runningcoach.domain.DAYS_PER_WEEK
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.RepeatBlock
@@ -31,7 +30,8 @@ import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.label
 import com.runningcoach.domain.weekIndexFrom
-import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -105,7 +105,7 @@ internal object QualityRules {
                     return@mapNotNull RuleDraft(
                         ruleId = RuleIds.rule(3),
                         reason =
-                            "The session on ${formatShortDate(session.date.toJavaLocalDate())}: ${problems.joinToString("; ")}. " +
+                            "The session on ${formatShortDate(session.date)}: ${problems.joinToString("; ")}. " +
                                 "Shorten its work to fit the cap.",
                         citation = capsCitation(method),
                         target = null,
@@ -144,10 +144,10 @@ internal object QualityRules {
         val plan = input.plan ?: return emptyList()
         if (!input.planIntent.planType.hasRace) return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
-        val start = plan.folder.startDate?.toJavaLocalDate() ?: return emptyList()
+        val start = plan.folder.startDate ?: return emptyList()
         if (!Rule.R4.appliesTo(plan.method.id)) return emptyList()
         val t = plan.paces[Zone.T]
-        val raceWeek = weekIndexFrom(start, raceDate.toJavaLocalDate())
+        val raceWeek = weekIndexFrom(start, raceDate)
         val weeks = raceWeek - NO_INTERVAL_WEEKS until raceWeek
 
         fun repaced(leaf: LeafStep) =
@@ -201,9 +201,7 @@ internal object QualityRules {
         val allowed = method.maxQualitySessionsPerWeek(input.runsPerWeek)
         return (0 until plan.weekCount).flatMap { i ->
             val weekStart =
-                plan.folder.startDate
-                    ?.toJavaLocalDate()
-                    ?.plusDays(DAYS_PER_WEEK * i.toLong())
+                plan.folder.startDate?.plus(i, DateTimeUnit.WEEK)
             plan
                 .week(i)
                 .filter { w -> w.kind != WorkoutKind.RACE && w.zoneDistanceM.keys.any { it in qualityZones } }
