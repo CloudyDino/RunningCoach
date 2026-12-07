@@ -19,6 +19,7 @@ import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -226,7 +227,7 @@ class WorkoutDeleteServiceTest {
             val service = service()
             val preview = service.ready(friday)
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
-            assertEquals(LocalDate.of(2027, 1, 1), preview.date)
+            assertEquals(LocalDate.of(2027, 1, 1), preview.date.toJavaLocalDate())
             assertEquals(friday + EVENT_OFFSET, preview.eventId)
 
             val result = assertIs<DeleteResult.Success>(service.confirm(preview))

@@ -668,7 +668,7 @@ class CalendarMoveUiTest {
                     listOf(finding),
                     VolumeUnit.DISTANCE_M,
                 )
-            val preview = DeletePreview(MoveCalendar.PLAN, OWNER, 0, 82, "Easy 5 mi", mar(5), 582, check, "synthetic")
+            val preview = DeletePreview(MoveCalendar.PLAN, OWNER, 0, 82, "Easy 5 mi", mar(5).toKotlinLocalDate(), 582, check, "synthetic")
             runComposeUiTest {
                 setContent {
                     RunningCoachTheme(ThemeMode.DARK) {

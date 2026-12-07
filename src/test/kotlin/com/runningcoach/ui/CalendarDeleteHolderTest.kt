@@ -120,7 +120,7 @@ class CalendarDeleteHolderTest {
 
             val check = holder.checked(81)
             val preview = assertNotNull(check.preview)
-            assertEquals(calendar.date(3), preview.date)
+            assertEquals(calendar.date(3), preview.date.toJavaLocalDate())
             assertEquals(
                 calendar.date(0),
                 preview.check.weekVolume
