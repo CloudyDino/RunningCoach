@@ -67,6 +67,8 @@ import kotlinx.datetime.toJavaDayOfWeek
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -464,11 +466,20 @@ class GeneratorHolderTest {
         onApply: () -> Unit = {},
     ) {
         val folders = existing.toMutableList()
+        var nextFolderId = FOLDER_ID
         var nextWorkoutId = WORKOUT_ID_BASE
         bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
         bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
-            folders += """{"id":$FOLDER_ID,"name":"Spring 10K"}"""
-            respondJson("""{"id":$FOLDER_ID,"name":"Spring 10K"}""")
+            val description =
+                Json
+                    .parseToJsonElement(
+                        bed.server.requests
+                            .last()
+                            .body,
+                    ).jsonObject["description"]
+            val id = nextFolderId++
+            folders += """{"id":$id,"name":"Spring 10K","description":$description}"""
+            respondJson("""{"id":$id,"name":"Spring 10K"}""")
         }
         bed.server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { respondJson("""{"id":${nextWorkoutId++}}""") }
         bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
@@ -1170,7 +1181,14 @@ class GeneratorHolderTest {
                                 .body,
                         )!!
                         .groupValues[1]
-                folders += """{"id":${FOLDER_ID + folders.size},"name":"$written"}"""
+                val description =
+                    Json
+                        .parseToJsonElement(
+                            bed.server.requests
+                                .last()
+                                .body,
+                        ).jsonObject["description"]
+                folders += """{"id":${FOLDER_ID + folders.size},"name":"$written","description":$description}"""
                 respondJson("""{"id":${FOLDER_ID + folders.size - 1},"name":"$written"}""")
             }
             // The first workout POST fails after the folder was made; the server then recovers.

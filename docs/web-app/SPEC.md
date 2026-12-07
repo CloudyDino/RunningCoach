@@ -222,8 +222,10 @@ anchor, allowing unrelated pending preference partitions to proceed.
 After an uncertain threshold PUT, the same record remains blocked until explicit
 reconciliation; a fresh read alone cannot establish that the earlier request has
 finished. The UI must warn that it can arrive after reconciliation.
-The shared plan writer currently refuses browser writes until durable recovery
-is implemented for its multi-request create and apply sequence.
+The shared plan writer records browser plan writes step by step, finishes an
+interrupted one from fresh reads, and needs explicit user reconciliation before
+sending a request that was not found again; its browser screens stay disabled
+until they are wired to that recovery.
 Accepting a suggestion has durable browser recovery too (see DOMAIN.md, the
 `day` trap). The browser service refuses to send unless built with
 `browserAcceptService`, which the web shell must give the session's

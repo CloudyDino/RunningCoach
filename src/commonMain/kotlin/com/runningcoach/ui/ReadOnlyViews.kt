@@ -7,6 +7,7 @@ import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.DeletionState
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEventRanges
@@ -170,13 +171,26 @@ internal class ReadOnlyViews(
                 ?.awayPeriods
                 ?.let(DtoMapping::awaySpans)
                 .orEmpty()
+        val unfinished =
+            workouts.mapNotNull { workout ->
+                record
+                    ?.deletedWorkouts
+                    ?.get(workout.id)
+                    ?.takeIf { it.athleteId == athleteId && it.state != DeletionState.COMPLETE }
+                    ?.let {
+                        val date = LocalDate.parse(it.date)
+                        val pending = it.state == DeletionState.PENDING
+                        UnfinishedDelete(workout.id, workout.name, date, pending, !pending && date < today)
+                    }
+            }
+        val visibleWorkouts = workouts.filterNot { it.id in record?.recordedDeletions.orEmpty() }
         val weeks =
             MonthGrid
                 .build(
                     shownMonth,
                     events,
                     activities,
-                    workouts.associateBy { it.id },
+                    visibleWorkouts.associateBy { it.id },
                     today,
                     away,
                     moved = moved,
@@ -198,6 +212,7 @@ internal class ReadOnlyViews(
                 today = today,
                 month = shownMonth,
                 weeks = weeks,
+                unfinishedDeletes = unfinished,
                 awayUnreadable = prefs == null || (planId != null && record == null),
                 error = planFailure,
             )

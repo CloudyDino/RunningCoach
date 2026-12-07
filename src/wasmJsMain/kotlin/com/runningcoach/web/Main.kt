@@ -25,9 +25,11 @@ import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.window.ComposeViewport
+import com.runningcoach.app.BrowserCalendarEdits
 import com.runningcoach.app.preferenceReadResources
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.WebStorage
 import com.runningcoach.ui.ConnectScreen
 import com.runningcoach.ui.ReadOnlyShell
@@ -103,6 +105,17 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
     if (session != null) {
         val scope = remember(session) { signIn.sessionScope(session) }
         val store = remember(session) { BrowserPreferencesStore("runningcoach.preferences.${session.ownerId}") }
+        val editSession = remember(session, store) { BrowserCalendarSession(session.client, session.reads, store) }
+        val edits =
+            remember(session, store) {
+                val journal = BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)
+                BrowserCalendarEdits(editSession, journal)
+            }
+        val recovery = remember(session, store) { BrowserCalendarRecovery(session.ownerId, store, edits) }
+        val actions =
+            remember(session, store) {
+                BrowserCalendarActions(editSession, store, edits, BrowserPlanHistory(editSession, store), scope)
+            }
         val preferences: suspend (String, Long?) -> AppPreferences? =
             remember(session, store) {
                 { athleteId, folderId ->
@@ -134,6 +147,8 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             savedUnits.first,
             savedUnits.second,
             { storage.set("runningcoach.display.units", it.name) },
+            recovery,
+            actions,
         )
         return
     }
@@ -154,7 +169,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     }
                 }
                 Muted(
-                    "Editing your plan is coming soon; use the desktop app for now",
+                    "For everyday use, the desktop app is recommended.",
                     Modifier.padding(horizontal = Spacing.l),
                 )
                 FlowRow(

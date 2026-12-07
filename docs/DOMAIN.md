@@ -5,17 +5,18 @@ the code that implements it and the test that pins it. Sources are cited by book
 
 ## Shared plan details and browser editing requirements
 
-The planned folder description block shares plan intent across devices. Moved workout dates, accepted deviations,
+The folder description block shares plan intent across devices when a plan is created, revised or realigned.
+Moved workout dates, accepted deviations,
 event-to-workout dropped-link mappings, deletion bookkeeping and the write journal stay device-local. A record
-recovered from the folder is not evidence that local history exists. These requirements do not imply that browser
-Calendar editing or folder-block writes have shipped.
+recovered from the folder is not evidence that local history exists. Updating the block on subsequent plan-detail
+edits remains necessary; until then the shared details can be stale.
 
 | Move and delete input | Required source or conservative treatment |
 | --- | --- |
 | Owner, athlete, applied folder, sharing, folder start, workouts and linked events | Fresh intervals.icu reads; verify identities and application again under the write guard. Never identify an unlinked event by date or name. If browser history cannot map it, refuse the affected edit. |
 | Athlete's today, completed runs, race events and availability events | Read from intervals.icu, using the athlete's valid time zone. Refuse when a required read or the time zone is unavailable. |
 | Training method, plan type, race date and walk counting | Read a valid identity-matched folder block; otherwise use local details or refuse web edits that need them. Do not infer missing intent. |
-| Away periods and injury reports previously kept only on the device | Read availability events from intervals.icu. An empty local list is not proof that earlier away or injury data did not exist; a check may use a conservative default only when that is established to be safe, otherwise refuse that operation. |
+| Away periods and injury reports previously kept only on the device | Read availability events from intervals.icu and local web Settings. Desktop-only away periods are unknown on web; move and delete previews explain this user-accepted difference and recommend adding them in intervals.icu or web Settings. For other locally stored inputs, an empty list is not proof they never existed; use a conservative default only when safe, otherwise refuse that operation. |
 | Runs per week, volume ceiling, progression basis and generated intent | Read from the validated folder block or local record. Unknown intent is not a generated plan's default; refuse an operation if its check cannot be made conservative without it. |
 | Moved workouts, accepted deviations, dropped-link mappings and deletion bookkeeping | Stay device-local; accepted deviations from another device may be flagged again. Missing prior mappings are not permission to guess event identity. |
 | Reviewed state, unfinished writes and verification | Recheck the preview against fresh reads, record a durable reservation before sending, then reconcile without blindly resending. If the journal is lost, a previously sent request may still arrive after a fresh read. |
@@ -83,7 +84,8 @@ unmissed, and whose last day is before that day gives no rule 0 card and no Real
 may still be running, so it still does whatever that day, as does one running on to that day or starting after it,
 and a record from before that day was stored returns from every layoff.
 
-Decision: a plan's race goal is an optional time kept in the app's plan record only; the intervals.icu race event is
+Decision: a plan's race goal is an optional time kept in the app's plan record and in shared details when a folder is
+created, revised or realigned; the intervals.icu race event is
 never changed. With a goal set, the rule's goal card moves it 1% per full week missed, rounded half-up to the whole
 second (52:00 after a 10-day layoff becomes 52:31), and Accept stores the new goal without any request to
 intervals.icu; pace bands never move. The move is always taken from the goal as it stood before that layoff: the plan
@@ -1075,6 +1077,47 @@ Source: [DashboardFitness.kt](/src/commonMain/kotlin/com/runningcoach/ui/Dashboa
 [DashboardHolder.kt](/src/main/kotlin/com/runningcoach/ui/DashboardHolder.kt)
 Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFitnessTest.kt),
 [DashboardHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardHolderTest.kt)
+
+## Plan writes in the browser
+
+Creating, applying, replacing, revising or realigning a plan is many requests: the folder, each workout, the apply,
+and the removal of each replaced workout. Desktop sends them in one go. In the browser a tab can close or crash part
+way and a request can land without its answer, so the browser records each step and finishes the plan from fresh
+reads rather than starting again. The browser's plan screens stay off until this recovery is wired into them.
+
+- **Reserve first**: under the athlete's and the owner's library write locks, before anything is read for the write,
+  the browser saves its intent, reserving a create identity for the athlete, the whole plan it replaces and every
+  calendar event the confirmed replace prompt counted, linked or not. Another operation on any of these is refused
+  until the write ends. Once the new folder exists, the reservation grows to cover it and its record. A write that
+  sent nothing is released.
+- **One step at a time**: before each request the intent records that it is being sent; once answered, the next
+  record holds its result (the folder or workout id, the apply, the removed event). The plan's record is stored after
+  the apply, as on desktop, and a write ends only when the folder, its workouts and the applied plan read back as sent.
+- **Unfinished writes**: a request with no clear answer stops the write and keeps it, and another plan write for that
+  athlete or folder name is refused. **Check again** reads intervals.icu and counts as landed: the one folder of the
+  same name and start, only while it is empty, not applied and has no plan record (the write sends no workout before
+  it records its folder, so one holding any of these is someone else's); the one new workout of the expected day and
+  name; the new plan applied; or the removed event gone. The remaining steps are then sent. Anything else, several
+  folders or another workout, leaves it unresolved. One not found may still arrive, so nothing is sent until the
+  user, having checked intervals.icu, chooses to send it again, accepting it could duplicate, or abandons the write,
+  which leaves what was created in place (a complete folder keeps its record; a partial one keeps its name taken).
+  The folder name is only a best-effort match key.
+- **Removals on a later day**: a write finished on a later run first reads today and the replaced plan's workouts
+  again, as the first run did just before its removals, and removes only those still dated today or later (today's
+  kept once run). The rest are kept, or all of them without the athlete's time zone, and the result counts every
+  workout kept over all its runs. A removal whose DELETE was sent but not answered is never kept this way: Send again
+  sends it only while its workout may still be removed, and otherwise the write stays unresolved, as the first DELETE
+  may still arrive.
+- **Scoped history**: each safety-history read and write names only its athlete, plan and folder, so a pending plan
+  write blocks only those reads that depend on what it reserves.
+
+Source: [PlanWriter.kt](/src/commonMain/kotlin/com/runningcoach/app/PlanWriter.kt),
+[PlanWriteRecovery.kt](/src/commonMain/kotlin/com/runningcoach/app/PlanWriteRecovery.kt),
+[PlanWriteMatching.kt](/src/commonMain/kotlin/com/runningcoach/app/PlanWriteMatching.kt),
+[BrowserPlanWriteRecovery.kt](/src/wasmJsMain/kotlin/com/runningcoach/app/BrowserPlanWriteRecovery.kt)
+Test: [PlanWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/PlanWritePathTest.kt),
+[PlanWriteFaultTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/PlanWriteFaultTest.kt),
+[BrowserPlanWriterTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/app/BrowserPlanWriterTest.kt)
 
 ## intervals.icu traps (§8)
 

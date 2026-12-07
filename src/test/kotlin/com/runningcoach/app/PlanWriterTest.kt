@@ -33,6 +33,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.toJavaLocalDate
@@ -68,7 +69,7 @@ class PlanWriterTest {
     @TempDir
     lateinit var dir: Path
 
-    private val server = FakeIntervalsServer()
+    private var server = FakeIntervalsServer()
     private val today = PlanFixtures.TODAY
 
     // The day the app clock reads, so a test may move it on (past midnight) mid-write.
@@ -92,6 +93,7 @@ class PlanWriterTest {
         var events: String = "[]",
         private val failingWorkoutDay: Int? = null,
         private val failApply: Boolean = false,
+        private val stripDescription: Boolean = false,
         private val failingDelete: Long? = null,
         var timezone: String? = "UTC",
         var activities: String = "[]",
@@ -114,7 +116,9 @@ class PlanWriterTest {
             }
             server.on(HttpMethod.Post, "/athlete/$OWNER/folders") { request ->
                 val body = body(request)
-                folders += """{"id":$FOLDER_ID,"name":${body["name"]},"start_date_local":${body["start_date_local"]}}"""
+                val description = if (stripDescription) "null" else body["description"].toString()
+                folders +=
+                    """{"id":$FOLDER_ID,"name":${body["name"]},"start_date_local":${body["start_date_local"]},"description":$description}"""
                 respondJson("""{"id":$FOLDER_ID,"name":${body["name"]}}""")
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { respondJson(workouts.joinToString(",", "[", "]")) }
@@ -293,6 +297,12 @@ class PlanWriterTest {
             val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY))
 
             val writes = server.writes()
+            val description =
+                Json
+                    .parseToJsonElement(writes.first().body)
+                    .jsonObject["description"]!!
+                    .jsonPrimitive.content
+            assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, OWNER, COACHED, FOLDER_ID))
             assertEquals(listOf("POST" to "/athlete/$OWNER/folders"), writes.take(1).map { it.method to it.path })
             assertEquals(List(plan.workouts.size) { "POST" to "/athlete/$OWNER/workouts" }, writes.drop(1).map { it.method to it.path })
             assertTrue(
@@ -314,6 +324,14 @@ class PlanWriterTest {
                 afterWrites.map { it.path }.containsAll(listOf("/athlete/$OWNER/folders", "/athlete/$OWNER/workouts")),
                 "$afterWrites",
             )
+        }
+
+    @Test
+    fun `a folder whose shared details were stripped is not reported as verified`() =
+        runTest {
+            Intervals(stripDescription = true)
+            val result = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY))
+            assertTrue("plan details did not read back as sent" in result.message)
         }
 
     @Test
@@ -1066,6 +1084,10 @@ class PlanWriterTest {
     @Test
     fun `AC 86 two athletes creating the same plan name at once create one folder`() =
         runTest {
+            // On the test scheduler the bounded wait below expires only once every other coroutine is idle: the other
+            // athlete has then either listed the folders (no name lock) or is suspended on the lock.
+            val scheduled = StandardTestDispatcher(testScheduler)
+            server = FakeIntervalsServer(scheduled)
             val secondCheck = CompletableDeferred<Unit>()
             server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
                 // Waits (bounded) for the other athlete's name check, which only a missing name lock lets through.
@@ -1075,7 +1097,7 @@ class PlanWriterTest {
             val intervals = Intervals()
             intervals.onFolderList = { secondCheck.complete(Unit) }
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
-            val writer = writer()
+            val writer = writer(DesktopPreferencesAccess(store, scheduled))
 
             val results =
                 listOf(COACHED, OWNER)

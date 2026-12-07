@@ -60,7 +60,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     expect(await page.evaluate(() => window.__persistenceRequests)).toBe(1);
     await expect(page.getByText("Synthetic run").first()).toBeVisible();
     expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).not.toContain("runningcoach.preferences.i900002");
-    await expect(page.getByText("Editing your plan is coming soon; use the desktop app for now")).toBeVisible();
+    await expect(page.getByText("For everyday use, the desktop app is recommended.")).toBeVisible();
 
     await page.getByRole("tab", { name: "Calendar" }).click({ force: true });
     await expect(page.getByText("Synthetic workout").first()).toBeVisible();

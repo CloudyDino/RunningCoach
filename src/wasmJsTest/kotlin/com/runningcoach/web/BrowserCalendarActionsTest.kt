@@ -1,0 +1,265 @@
+package com.runningcoach.web
+
+import com.runningcoach.app.AthleteReads
+import com.runningcoach.app.BrowserCalendarEdits
+import com.runningcoach.app.PlanDetailsBlock
+import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.testing.EDITED_EVENT
+import com.runningcoach.testing.MOVE_DESTINATION
+import com.runningcoach.testing.calendarEditPreferences
+import com.runningcoach.testing.eventually
+import com.runningcoach.testing.runHarnessTest
+import com.runningcoach.testing.upstream.FakeIntervalsUpstream
+import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
+import com.runningcoach.testing.upstream.Faults
+import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
+import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
+import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.upstream.UpstreamBehavior
+import com.runningcoach.testing.withWriteHarness
+import com.runningcoach.ui.ReadOnlyViews
+import kotlinx.datetime.TimeZone
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+
+class BrowserCalendarActionsTest {
+    @Test
+    fun unlinkedEventWithNoBrowserHistoryIsNotGuessed() =
+        runHarnessTest {
+            val scope = this
+            initializeTimeZones()
+            withWriteHarness {
+                upstream.edit { state ->
+                    state.editEvent(RUNNER, EDITED_EVENT) { it.copy(planFolderId = null, planWorkoutId = null) }
+                }
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
+                    val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
+                    val calendar = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now).calendar(RUNNER, null).second
+                    val entry =
+                        calendar.weeks
+                            .flatMap { it.days }
+                            .flatMap { it.entries }
+                            .first { it.event?.id == EDITED_EVENT }
+                    actions.select(entry, calendar)
+                    assertEquals(
+                        "This workout isn't linked to this plan, or was changed outside RunningCoach on the web.",
+                        actions.editStatus.value.error,
+                    )
+                    assertEquals(null, actions.state.value.move)
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun firstEditStartsBrowserHistoryOnlyAfterConfirmation() =
+        runHarnessTest {
+            val scope = this
+            initializeTimeZones()
+            withWriteHarness {
+                val record =
+                    PlanRecord(
+                        PLAN_FOLDER,
+                        COACH,
+                        RUNNER,
+                        "DANIELS",
+                        raceDate = "2027-03-01",
+                        raceDistanceMeters = 10000.0,
+                        requestedStartDate = "2026-12-07",
+                        runsPerWeek = 4,
+                        basis = ProgressionBasisRecord(currentVolume = 20.0),
+                        walksCounted = false,
+                    )
+                upstream.edit { state ->
+                    val folder = requireNotNull(state.folders[COACH]?.get(PLAN_FOLDER))
+                    state.withFolder(COACH, folder.copy(description = PlanDetailsBlock.descriptionFor(record, null)))
+                }
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
+                    val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
+                    val calendar = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now).calendar(RUNNER, null).second
+                    val entry =
+                        calendar.weeks
+                            .flatMap { it.days }
+                            .flatMap { it.entries }
+                            .first { it.event?.id == EDITED_EVENT }
+                    actions.select(entry, calendar)
+                    assertTrue(eventually { !actions.editStatus.value.loading })
+                    assertTrue(actions.editStatus.value.needsHistory)
+                    assertEquals(null, store.load(COACH))
+                    assertNotNull(actions.startHistory()).join()
+                    assertEquals(
+                        "2026-12-07",
+                        store
+                            .load(COACH)
+                            ?.preferences
+                            ?.plans
+                            ?.get("$PLAN_FOLDER")
+                            ?.browserHistoryStartedOn,
+                    )
+                    assertNotNull(actions.state.value.move, actions.editStatus.value.error)
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun lostMoveResponseIsReconciledWithoutResending() =
+        runHarnessTest {
+            val scope = this
+            initializeTimeZones()
+            withWriteHarness {
+                seedPreferences(calendarEditPreferences())
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
+                    val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
+                    val recovery = BrowserCalendarRecovery(COACH, store, edits)
+                    val calendar = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now).calendar(RUNNER, null).second
+                    val entry =
+                        calendar.weeks
+                            .flatMap { it.days }
+                            .flatMap { it.entries }
+                            .first { it.event?.id == EDITED_EVENT }
+                    actions.select(entry, calendar)
+                    assertTrue(eventually { !actions.editStatus.value.loading })
+                    assertNotNull(actions.chooseMoveDate(MOVE_DESTINATION)).join()
+                    assertNotNull(
+                        actions.state.value.move
+                            ?.preview,
+                    )
+                    actions.setDeviationAccepted(true)
+                    actions.setDeviationReason("Synthetic test")
+                    upstream.script(
+                        ANY_WRITE,
+                        skip = 1,
+                        behavior =
+                            UpstreamBehavior {
+                                proceed()
+                                upstream.script("GET", times = Int.MAX_VALUE, behavior = Faults.serverError(503))
+                                FakeIntervalsUpstream.error(502)
+                            },
+                    )
+                    assertNotNull(actions.saveMove()).join()
+                    upstream.clearScripts()
+                    val writes = upstream.writes().size
+                    recovery.refresh()
+                    assertTrue(
+                        recovery.state.value.pending
+                            .isEmpty(),
+                    )
+                    assertEquals(writes, upstream.writes().size)
+                    assertEquals(
+                        "$MOVE_DESTINATION",
+                        storedPreferences()
+                            ?.plans
+                            ?.values
+                            ?.single()
+                            ?.movedWorkouts
+                            ?.values
+                            ?.single(),
+                    )
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun movesAndDeletesThroughTheCalendarController() =
+        runHarnessTest {
+            val scope = this
+            initializeTimeZones()
+            withWriteHarness {
+                seedPreferences(calendarEditPreferences())
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
+                    val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
+                    val views = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now)
+
+                    suspend fun selectEvent() {
+                        val calendar = views.calendar(RUNNER, null).second
+                        val entry =
+                            calendar.weeks
+                                .flatMap { it.days }
+                                .flatMap { it.entries }
+                                .first { it.event?.id == EDITED_EVENT }
+                        actions.select(entry, calendar)
+                        assertTrue(eventually { !actions.editStatus.value.loading })
+                        assertNotNull(actions.state.value.move, actions.editStatus.value.error)
+                    }
+                    selectEvent()
+                    actions.chooseMoveDate(MOVE_DESTINATION)?.join()
+                    assertNotNull(
+                        actions.state.value.move
+                            ?.preview,
+                        actions.state.value.move
+                            ?.error,
+                    )
+                    actions.setDeviationAccepted(true)
+                    actions.setDeviationReason("Synthetic test")
+                    assertNotNull(actions.saveMove()).join()
+                    assertTrue(
+                        actions.state.value.move
+                            ?.verified == true,
+                        actions.state.value.move
+                            ?.error,
+                    )
+                    selectEvent()
+                    assertNotNull(actions.openDeleteCheck()).join()
+                    assertNotNull(
+                        actions.state.value.delete
+                            ?.preview,
+                        actions.state.value.delete
+                            ?.error,
+                    )
+                    assertNotNull(actions.confirmDelete()).join()
+                    assertTrue(
+                        actions.state.value.delete
+                            ?.verified == true,
+                        actions.state.value.delete
+                            ?.error,
+                    )
+                } finally {
+                    client.close()
+                }
+            }
+        }
+}

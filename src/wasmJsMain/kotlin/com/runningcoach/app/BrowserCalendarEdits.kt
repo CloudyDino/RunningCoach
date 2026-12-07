@@ -8,8 +8,7 @@ import com.runningcoach.data.BrowserWriteJournal
  * journal's database. When the calendar loads, call [MoveService.reconcile] and [WorkoutDeleteService.reconcile], which
  * settle every athlete's pending edits; list what stays with [MoveService.pendingMoves] and
  * [WorkoutDeleteService.pendingDeletions], and offer [MoveService.confirmCheckedMove] and
- * [WorkoutDeleteService.confirmCheckedDeletion] once the user has checked intervals.icu. The calendar keeps both
- * disabled until the web shell wires these.
+ * [WorkoutDeleteService.confirmCheckedDeletion] once the user has checked intervals.icu.
  */
 internal class BrowserCalendarEdits(
     session: CalendarEditSession,
