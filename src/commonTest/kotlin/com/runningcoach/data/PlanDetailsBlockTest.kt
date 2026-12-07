@@ -69,6 +69,26 @@ class PlanDetailsBlockTest {
     }
 
     @Test
+    fun `goal edit retains other shared intent and user text`() {
+        val local = record.copy(folderId = 42, goalTimeSec = 3300, peakCeiling = 40.0)
+        val shared = record.copy(folderId = 42, goalTimeSec = 3500, peakCeiling = 55.0)
+        val description = PlanDetailsBlock.descriptionFor(shared, "User text") + "\nMore text"
+
+        val edited = PlanDetailsBlock.descriptionForGoalEdit(local, description)
+        val result = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(edited, "i1", "i2", 42)).record
+        assertEquals(3300, result.goalTimeSec)
+        assertEquals(55.0, result.peakCeiling)
+        assertTrue(edited.startsWith("User text\n"))
+        assertTrue(edited.endsWith("\nMore text"))
+        assertFalse(edited.contains("private reason"))
+
+        val first = PlanDetailsBlock.descriptionForGoalEdit(local, "Existing notes")
+        assertEquals(40.0, assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(first, "i1", "i2", 42)).record.peakCeiling)
+        assertFailsWith<IllegalArgumentException> { PlanDetailsBlock.descriptionForGoalEdit(local, "$description\n$description") }
+        assertFailsWith<IllegalArgumentException> { PlanDetailsBlock.descriptionForGoalEdit(local.copy(athleteId = "other"), description) }
+    }
+
+    @Test
     fun `rejects invalid schema identity and values`() {
         val description = PlanDetailsBlock.descriptionFor(record, null)
         assertEquals(PlanDetailsRead.Missing, PlanDetailsBlock.read("ordinary notes", "i1", "i2", 42))

@@ -99,6 +99,27 @@ object PlanDetailsBlock {
         return text.substring(0, bounds.first) + block + text.substring(bounds.second)
     }
 
+    /**
+     * Applies a locally saved goal edit to the current shared details, preserving unrelated shared intent and user text.
+     * When no block exists, the local record supplies the remaining plan details.
+     */
+    fun descriptionForGoalEdit(
+        local: PlanRecord,
+        existingDescription: String?,
+    ): String {
+        require(local.folderId > 0) { "Invalid plan folder" }
+        val base =
+            when (val current = read(existingDescription, local.ownerId, local.athleteId, local.folderId)) {
+                is PlanDetailsRead.Found -> current.record
+                PlanDetailsRead.Missing -> local
+                PlanDetailsRead.Invalid -> throw IllegalArgumentException("Invalid plan details block in existing description")
+            }
+        return descriptionFor(
+            base.copy(goalTimeSec = local.goalTimeSec, goalBeforeLayoff = local.goalBeforeLayoff),
+            existingDescription,
+        )
+    }
+
     fun read(
         description: String?,
         ownerId: String,
