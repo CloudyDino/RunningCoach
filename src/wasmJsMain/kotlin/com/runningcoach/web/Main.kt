@@ -59,7 +59,10 @@ fun main() {
             engineFactory = { Js.create() },
             scope = scope,
             logger = {},
-            openSession = { client, ownerId, athleteIds, _ -> BrowserReadSession(client, ownerId, athleteIds) },
+            openSession = { client, ownerId, athleteIds, _ ->
+                requestPersistentStorage()
+                BrowserReadSession(client, ownerId, athleteIds)
+            },
         )
     scope.launch {
         try {
@@ -172,6 +175,22 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
 
 private fun showStartupError(): Unit =
     js("document.getElementById('app').textContent = 'Could not load the app fonts. Check your connection and reload.'")
+
+private fun requestPersistentStorage(): Unit =
+    js(
+        """
+        {
+            if (navigator.storage && navigator.storage.persist) {
+                navigator.storage.persist().then(
+                    granted => { if (!granted) console.info("Persistent browser storage was not granted."); },
+                    () => console.info("Could not request persistent browser storage.")
+                );
+            } else {
+                console.info("Persistent browser storage is unavailable.");
+            }
+        }
+        """,
+    )
 
 private object SafeBrowserUriHandler : UriHandler {
     override fun openUri(uri: String) = openSafely(uri)

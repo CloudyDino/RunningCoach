@@ -6,6 +6,12 @@ test.use({ timezoneId: "UTC" });
 for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 700 }]) {
 test(`connects a synthetic athlete and shows read-only views at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
+    await page.addInitScript(() => {
+        window.__persistenceRequests = 0;
+        Object.defineProperty(navigator.storage, "persist", {
+            value: () => { window.__persistenceRequests++; return Promise.resolve(false); },
+        });
+    });
     const calls = [];
     const today = new Date().toISOString().slice(0, 10);
     await page.route("https://intervals.icu/**", async (route) => {
@@ -51,6 +57,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await page.waitForTimeout(300);
     await page.getByRole("button", { name: "Connect", exact: true }).click({ force: true });
     await expect(page.getByText("Synthetic Runner").first()).toBeVisible();
+    expect(await page.evaluate(() => window.__persistenceRequests)).toBe(1);
     await expect(page.getByText("Synthetic run").first()).toBeVisible();
     expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).not.toContain("runningcoach.preferences.i900002");
     await expect(page.getByText("Editing your plan is coming soon; use the desktop app for now")).toBeVisible();
