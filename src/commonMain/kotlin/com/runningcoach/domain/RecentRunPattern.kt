@@ -6,7 +6,8 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlin.math.roundToInt
 
-internal data class RecentRunPattern(
+/** How the athlete has been running: weekly frequency, usual run days and usual long-run day. */
+data class RunPattern(
     val runsPerWeek: Int,
     val runDays: Set<DayOfWeek>,
     val longRunDay: DayOfWeek,
@@ -22,7 +23,7 @@ internal fun recentRunPattern(
     activities: List<RunActivity>,
     today: LocalDate,
     spans: List<CalendarSpan>,
-): RecentRunPattern? {
+): RunPattern? {
     val currentWeek = mondayOnOrBefore(today)
     val from = currentWeek.minus(RUN_PATTERN_WEEKS.toInt(), DateTimeUnit.WEEK)
     val days =
@@ -45,5 +46,5 @@ internal fun recentRunPattern(
     val weeksRunOn = weeks.flatMap { week -> week.map { it.key.dayOfWeek } }.groupingBy { it }.eachCount()
     val usual = DayOfWeek.entries.filter { (weeksRunOn[it] ?: 0) >= RUN_DAY_SHARE * weeks.size }.toSet() + longRunDay
     val topUp = DayOfWeek.entries.filter { it !in usual }.sortedByDescending { weeksRunOn[it] ?: 0 }
-    return RecentRunPattern(runsPerWeek, usual + topUp.take((runsPerWeek - usual.size).coerceAtLeast(0)), longRunDay)
+    return RunPattern(runsPerWeek, usual + topUp.take((runsPerWeek - usual.size).coerceAtLeast(0)), longRunDay)
 }

@@ -54,7 +54,12 @@ class GeneratorDefaultsTest {
     private val start = PlanRequestValidator.defaultStartDate(today)
 
     /** The recent runs: four a week, Monday to Thursday, the long run on Thursday. */
-    private val recent = RunPattern(4, setOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY), THURSDAY)
+    private val recent =
+        RunPattern(
+            4,
+            setOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY).map { kotlinx.datetime.DayOfWeek.valueOf(it.name) }.toSet(),
+            kotlinx.datetime.DayOfWeek.THURSDAY,
+        )
 
     /** A week of weekday availability, NORMAL but for [days]. */
     private fun weekdays(vararg days: Pair<DayOfWeek, DayAvailability>): Map<DayOfWeek, DayAvailability> =

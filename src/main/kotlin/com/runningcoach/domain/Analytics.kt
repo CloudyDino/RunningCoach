@@ -2,15 +2,7 @@ package com.runningcoach.domain
 
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
-import java.time.DayOfWeek
 import java.time.LocalDate
-
-/** How the athlete has been running: [runsPerWeek], the weekdays run on, [runDays], and the usual [longRunDay], one of them. */
-data class RunPattern(
-    val runsPerWeek: Int,
-    val runDays: Set<DayOfWeek>,
-    val longRunDay: DayOfWeek,
-)
 
 /** Dashboard figures computed from activities and wellness records. */
 object Analytics {
@@ -185,12 +177,5 @@ object Analytics {
         activities: List<RunActivity>,
         today: LocalDate,
         spans: List<CalendarSpan>,
-    ): RunPattern? =
-        recentRunPattern(activities, today.toKotlinLocalDate(), spans)?.let { pattern ->
-            RunPattern(
-                pattern.runsPerWeek,
-                pattern.runDays.mapTo(mutableSetOf()) { DayOfWeek.valueOf(it.name) },
-                DayOfWeek.valueOf(pattern.longRunDay.name),
-            )
-        }
+    ): RunPattern? = recentRunPattern(activities, today.toKotlinLocalDate(), spans)
 }

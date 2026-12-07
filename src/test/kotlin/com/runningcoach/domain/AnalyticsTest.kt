@@ -355,7 +355,7 @@ class AnalyticsTest {
                 run(-1, MONDAY, 5.0) + run(-1, FRIDAY, 5.0) + run(8, MONDAY, 30.0) + activity(monday, 40000.0, type = "Ride")
 
         assertEquals(
-            RunPattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
+            pattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
             Analytics.recentRunPattern(history, patternToday, emptyList()),
         )
     }
@@ -380,7 +380,7 @@ class AnalyticsTest {
             )
 
         assertEquals(
-            RunPattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
+            pattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
             Analytics.recentRunPattern(history, patternToday, spans),
         )
         assertEquals(6, Analytics.recentRunPattern(history, patternToday, emptyList())?.runsPerWeek)
@@ -396,7 +396,7 @@ class AnalyticsTest {
 
         assertEquals(6, Analytics.recentRunPattern(history, patternToday, spans(Availability.NORMAL))?.runsPerWeek)
         assertEquals(
-            RunPattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
+            pattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
             Analytics.recentRunPattern(history, patternToday, spans(Availability.LIMITED)),
         )
     }
@@ -405,7 +405,7 @@ class AnalyticsTest {
     fun `runs per week is the median rounded half-up, at least three, with the run days topped up by the most-run others`() {
         // Two runs a week, plus Friday in 1 of 8 weeks (under the 25% share) and Monday in none.
         val twice = weeksOf(0L..7L, mapOf(TUESDAY to 6.0, SUNDAY to 12.0)) + run(2, FRIDAY, 5.0)
-        assertEquals(RunPattern(3, setOf(TUESDAY, FRIDAY, SUNDAY), SUNDAY), Analytics.recentRunPattern(twice, patternToday, emptyList()))
+        assertEquals(pattern(3, setOf(TUESDAY, FRIDAY, SUNDAY), SUNDAY), Analytics.recentRunPattern(twice, patternToday, emptyList()))
 
         // Weeks of 4, 4, 5 and 5 runs: a median of 4.5 rounds up to 5.
         val mixed = weeksOf(0L..3L, fourRuns) + run(2, MONDAY, 5.0) + run(3, MONDAY, 5.0)
@@ -417,16 +417,16 @@ class AnalyticsTest {
         val saturdayFirst =
             weeksOf(0L..1L, mapOf(TUESDAY to 6.0, SATURDAY to 16.0, SUNDAY to 5.0)) +
                 weeksOf(2L..3L, mapOf(TUESDAY to 6.0, SATURDAY to 5.0, SUNDAY to 16.0))
-        assertEquals(SUNDAY, Analytics.recentRunPattern(saturdayFirst, patternToday, emptyList())?.longRunDay)
+        assertEquals(kotlinx.datetime.DayOfWeek.SUNDAY, Analytics.recentRunPattern(saturdayFirst, patternToday, emptyList())?.longRunDay)
 
         val sundayFirst =
             weeksOf(0L..1L, mapOf(TUESDAY to 6.0, SATURDAY to 5.0, SUNDAY to 16.0)) +
                 weeksOf(2L..3L, mapOf(TUESDAY to 6.0, SATURDAY to 16.0, SUNDAY to 5.0))
-        assertEquals(SATURDAY, Analytics.recentRunPattern(sundayFirst, patternToday, emptyList())?.longRunDay)
+        assertEquals(kotlinx.datetime.DayOfWeek.SATURDAY, Analytics.recentRunPattern(sundayFirst, patternToday, emptyList())?.longRunDay)
 
         // Equal longest runs in a week go to the later day.
         val even = weeksOf(0L..3L, mapOf(TUESDAY to 6.0, SATURDAY to 12.0, SUNDAY to 12.0))
-        assertEquals(SUNDAY, Analytics.recentRunPattern(even, patternToday, emptyList())?.longRunDay)
+        assertEquals(kotlinx.datetime.DayOfWeek.SUNDAY, Analytics.recentRunPattern(even, patternToday, emptyList())?.longRunDay)
     }
 
     @Test
@@ -438,8 +438,19 @@ class AnalyticsTest {
 
         val pattern = assertNotNull(Analytics.recentRunPattern(history, patternToday, emptyList()))
 
-        assertEquals(DayOfWeek.WEDNESDAY, pattern.longRunDay)
+        assertEquals(kotlinx.datetime.DayOfWeek.WEDNESDAY, pattern.longRunDay)
         assertTrue(pattern.longRunDay in pattern.runDays)
         assertEquals(3, pattern.runsPerWeek)
     }
+
+    private fun pattern(
+        runs: Int,
+        days: Set<DayOfWeek>,
+        longRunDay: DayOfWeek,
+    ): RunPattern =
+        RunPattern(
+            runs,
+            days.map { kotlinx.datetime.DayOfWeek.valueOf(it.name) }.toSet(),
+            kotlinx.datetime.DayOfWeek.valueOf(longRunDay.name),
+        )
 }

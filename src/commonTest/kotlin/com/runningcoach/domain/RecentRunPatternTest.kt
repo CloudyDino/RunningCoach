@@ -30,7 +30,7 @@ class RecentRunPatternTest {
             )
         val today = LocalDate(2027, 3, 22)
         assertEquals(
-            RecentRunPattern(3, setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.SUNDAY), DayOfWeek.SUNDAY),
+            RunPattern(3, setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.SUNDAY), DayOfWeek.SUNDAY),
             recentRunPattern(runs, today, emptyList()),
         )
         val sick = CalendarSpan(1, SpanKind.SICK, LocalDate(2027, 3, 8), LocalDate(2027, 3, 8), "Sick", null)
