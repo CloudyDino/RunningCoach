@@ -24,7 +24,9 @@ internal suspend fun VerificationSession.analysedFolder(
     val folder = ownerFolders().firstOrNull { it.id == ctx.folderId } ?: return null
     val workouts = folderWorkouts(folder.id)
     if (folder.startDate != ctx.preEditStartDate || workouts != ctx.analysedWorkouts) return null
-    val resources = preferenceReadResources(athleteId, verificationOwnerId, ctx.folderId)
+    val resources =
+        preferenceReadResources(athleteId, verificationOwnerId, ctx.folderId) +
+            analysisAvailabilityReservation(athleteId, ctx.analysedToday)
     val prefs = verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
     val record = prefs.plans[ctx.folderId.toString()]
     if (prefs.settings(athleteId).forAccept() != ctx.analysedSettings || record != ctx.analysedRecord) return null

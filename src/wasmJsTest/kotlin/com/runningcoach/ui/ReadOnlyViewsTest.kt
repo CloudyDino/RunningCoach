@@ -35,9 +35,17 @@ class ReadOnlyViewsTest {
         runHarnessTest {
             initializeTimeZones()
             withWriteHarness {
-                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                val record =
+                    PlanRecord(
+                        folderId = PLAN_FOLDER,
+                        ownerId = COACH,
+                        athleteId = RUNNER,
+                        method = "synthetic",
+                        requestedStartDate = "2026-12-07",
+                    )
+                seedPreferences(AppPreferences(ownerAthleteId = COACH, plans = mapOf("$PLAN_FOLDER" to record)))
                 val records = BrowserRecordStore(databaseName)
-                val intent = BrowserScopedWriteIntent("pending", "synthetic", listOf(PreferenceResources.athlete(RUNNER)), "synthetic")
+                val intent = BrowserScopedWriteIntent("pending", "synthetic", listOf(PreferenceResources.athlete(COACH)), "synthetic")
                 assertTrue(records.beginScoped(requireNotNull(records.load()).revision, intent))
                 val store = tab("reader").store
                 val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
@@ -56,6 +64,15 @@ class ReadOnlyViewsTest {
                             },
                             now,
                         )
+                    val independentDashboard = views.dashboard(RUNNER)
+                    assertTrue(!independentDashboard.historyMissing)
+                    assertNotNull(independentDashboard.state.plan?.planWeek)
+                    val (_, independentCalendar) = views.calendar(RUNNER, null)
+                    assertTrue(!independentCalendar.awayUnreadable)
+                    assertTrue(records.finishScoped(requireNotNull(records.load()).revision, intent))
+                    val overlapping =
+                        BrowserScopedWriteIntent("overlap", "synthetic", listOf(PreferenceResources.athlete(RUNNER)), "synthetic")
+                    assertTrue(records.beginScoped(requireNotNull(records.load()).revision, overlapping))
                     val dashboard = views.dashboard(RUNNER)
                     assertTrue(dashboard.historyMissing)
                     assertTrue(dashboard.state.recent.isNotEmpty())
