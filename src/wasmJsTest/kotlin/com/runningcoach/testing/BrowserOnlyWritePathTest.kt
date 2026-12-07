@@ -17,6 +17,13 @@ import kotlin.test.fail
  */
 class BrowserOnlyWritePathTest {
     @Test
+    fun thresholdChangeRespectsAnotherDocumentsLock() =
+        runHarnessTest {
+            requireBrowser()
+            WritePathMatrix(ThresholdWritePath()).lockHeldByAnotherBrowsingContextBlocksTheWrite()
+        }
+
+    @Test
     fun availabilityChangesRespectAnotherDocumentsLock() =
         runHarnessTest {
             requireBrowser()

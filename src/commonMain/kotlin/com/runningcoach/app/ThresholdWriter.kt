@@ -12,6 +12,7 @@ import kotlin.math.abs
 /** Writes an athlete's Run threshold pace to intervals.icu, only ever after the user confirmed it, and reads it back. */
 class ThresholdWriter(
     private val session: ThresholdSession,
+    private val recovery: ThresholdRecovery? = defaultThresholdRecovery(),
 ) {
     /**
      * Under [athleteId]'s write lock, first checks that [write] still holds: the athlete's first Run sport-settings
@@ -30,6 +31,11 @@ class ThresholdWriter(
         athleteId: String,
         write: SuggestionAction.WriteThreshold,
     ): AcceptResult {
+        try {
+            if (recovery?.find(athleteId, write.settingsId) != null) return AcceptResult.NotWritable(PENDING_CHANGE)
+        } catch (e: ThresholdRecoveryException) {
+            return AcceptResult.NotWritable(e.message.orEmpty())
+        }
         val holds =
             try {
                 stillHolds(athleteId, write)
@@ -43,9 +49,20 @@ class ThresholdWriter(
         val sentMps = METERS_PER_MILE / write.tPaceSecPerMi
         val putCall = "PUT /athlete/$athleteId/sport-settings/${write.settingsId}"
         val settings = WrittenObject(WrittenObject.SPORT_SETTINGS, write.settingsId.toString())
+        val pending =
+            try {
+                if (recovery != null) {
+                    recovery.begin(athleteId, write.settingsId, sentMps) ?: return AcceptResult.NotWritable(PENDING_CHANGE)
+                } else {
+                    null
+                }
+            } catch (e: ThresholdRecoveryException) {
+                return AcceptResult.NotWritable(e.message.orEmpty())
+            }
         try {
             session.client.updateSportSettings(athleteId, write.settingsId, sentMps)
         } catch (e: IntervalsApiException) {
+            if (pending != null) return AcceptResult.Failure(putCall, emptyList(), PENDING_CHANGE, listOf(settings))
             // A 2xx with an unreadable body most likely landed, which the read-back confirms or not.
             if (!e.answeredSuccess) return writeFailure(putCall, emptyList(), settings, e)
         }
@@ -57,7 +74,12 @@ class ThresholdWriter(
                     .firstOrNull { it.id == write.settingsId }
                     ?.thresholdPace
             } catch (e: IntervalsApiException) {
-                return AcceptResult.Failure(readCall, listOf(settings), "The threshold pace was sent, but $readCall failed (${e.message}).")
+                val warning = if (pending != null) " $PENDING_CHANGE" else ""
+                return AcceptResult.Failure(
+                    readCall,
+                    listOf(settings),
+                    "The threshold pace was sent, but $readCall failed (${e.message}).$warning",
+                )
             }
         val matches = read != null && abs(read - sentMps) <= READ_BACK_TOLERANCE_MPS
         val found = read?.let { "${mps(it)} m/s" } ?: "no threshold pace"
@@ -69,8 +91,45 @@ class ThresholdWriter(
             )
         val report = VerificationReport(listOf(check))
         val written = listOf(settings)
+        if (pending != null && matches) {
+            val finished =
+                try {
+                    recovery?.finish(pending) == true
+                } catch (_: ThresholdRecoveryException) {
+                    false
+                }
+            if (!finished) return AcceptResult.Failure(PREFERENCES_CALL, written, PENDING_CHANGE, listOf(settings))
+        }
+        if (pending != null && !matches) return AcceptResult.VerificationFailed(written, report, PENDING_CHANGE)
         return if (matches) AcceptResult.Success(written, report) else AcceptResult.VerificationFailed(written, report)
     }
+
+    /**
+     * Only after the user checks intervals.icu and accepts that the earlier request may still arrive, read the current
+     * value and release its recovery marker. This does not send another write.
+     */
+    suspend fun confirmCheckedChange(
+        athleteId: String,
+        settingsId: Long,
+    ): ThresholdReconcileResult =
+        session.writes.runOrBusy(athleteId, ThresholdReconcileResult.Busy) {
+            try {
+                val pending = recovery?.find(athleteId, settingsId) ?: return@runOrBusy ThresholdReconcileResult.NotPending
+                val current =
+                    session.client
+                        .getSportSettings(athleteId)
+                        .firstOrNull { it.id == settingsId }
+                if (recovery.finish(pending)) {
+                    ThresholdReconcileResult.Checked(current?.thresholdPace, current != null)
+                } else {
+                    ThresholdReconcileResult.Failure(PENDING_CHANGE)
+                }
+            } catch (e: IntervalsApiException) {
+                ThresholdReconcileResult.Failure("Couldn't read intervals.icu: ${e.message}")
+            } catch (e: ThresholdRecoveryException) {
+                ThresholdReconcileResult.Failure(e.message.orEmpty())
+            }
+        }
 
     /** Whether [write]'s settings record, setting and anchor are as they were when its card was analysed. */
     private suspend fun stillHolds(
@@ -93,6 +152,8 @@ class ThresholdWriter(
     private fun mps(value: Double): String = formatThreeDecimal(value)
 
     companion object {
+        const val PENDING_CHANGE = "An earlier change may still arrive. Check intervals.icu and reconcile it before retrying."
+
         /** How far, in m/s, the read-back threshold pace may be from the sent one and still count as written. */
         const val READ_BACK_TOLERANCE_MPS = 0.001
 

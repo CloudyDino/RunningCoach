@@ -149,6 +149,10 @@ their event and affected date targets; an unresolved request remains blocked
 even if a read appears to show its result. Only an explicit user reconciliation
 after checking intervals.icu may release it, with a warning that the original
 request could still arrive later.
+Threshold-pace writes likewise reserve their athlete and sport-settings record.
+After an uncertain threshold PUT, the same record remains blocked until explicit
+reconciliation; a fresh read alone cannot establish that the earlier request has
+finished. The UI must warn that it can arrive after reconciliation.
 
 Before any destructive action re-read relevant data under the guard, compare
 the reviewed snapshot and refuse stale changes; retain the desktop preview,
