@@ -73,6 +73,17 @@ internal class BrowserRecordStore(
         intent: BrowserScopedWriteIntent,
     ): Boolean = execute("finishScoped", revision, Uuid.random().toString(), intent.encode()) == "true"
 
+    /** Atomically expands an active reservation without dropping any of its existing resources. */
+    suspend fun expandScoped(
+        revision: String,
+        previous: BrowserScopedWriteIntent,
+        next: BrowserScopedWriteIntent,
+    ): Boolean {
+        require(previous.id == next.id && previous.operation == next.operation)
+        require(next.resources.containsAll(previous.resources))
+        return execute("expandScoped", revision, Uuid.random().toString(), next.encode(), previous.encode()) == "true"
+    }
+
     /** Replaces safety history while preserving every pending scoped intent. */
     suspend fun replaceScoped(
         revision: String,
@@ -236,6 +247,20 @@ private fun transact(
                                 records.put({version: 3, revision, payload: current.payload, pending: null,
                                              scoped: scoped.filter(item => item !== payload)}, "preferences");
                                 result = "true";
+                            } else if (operation === "expandScoped" && current !== undefined &&
+                                       current.revision === expected && pending === null && scoped.includes(intent)) {
+                                const previous = validateIntent(intent);
+                                const next = validateIntent(payload);
+                                if (previous.id !== next.id || previous.operation !== next.operation ||
+                                    previous.resources.some(resource => !next.resources.includes(resource))) {
+                                    throw new Error("Cannot replace or shrink a scoped intent");
+                                }
+                                if (!scoped.filter(item => item !== intent).map(validateIntent).some(existing =>
+                                    existing.id === next.id || conflicts(existing.resources, next.resources))) {
+                                    records.put({version: 3, revision, payload: current.payload, pending: null,
+                                                 scoped: scoped.map(item => item === intent ? payload : item)}, "preferences");
+                                    result = "true";
+                                }
                             } else if (operation === "replaceScoped" && current !== undefined &&
                                        current.revision === expected && pending === null && scoped.includes(intent)) {
                                 records.put({version: 3, revision, payload, pending: null, scoped}, "preferences");

@@ -77,6 +77,14 @@ journal checks this same overlap function atomically; opaque preference
 partitions conflict by exact key. Existing availability and threshold keys
 retain their encoding so pending records remain recoverable.
 
+When further targets are discovered under the write guard, use
+`BrowserWriteJournal.expand(previous, next)` before sending requests. Expansion
+keeps the operation ID and every previous resource, and atomically refuses
+conflicting reservations. It can replace intent details to record progress.
+After cancellation or a crash, reload the journal: the old or the expanded
+record may have committed; never assume which one without reading it back.
+Use the exact current intent in `BrowserPendingWriteContext` and to finish it.
+
 `src/wasmJsTest/.../testing/` provides `withWriteHarness { }`. It gives each
 scenario a fresh IndexedDB database, the fake served through `fetch`, and
 `tab(name)` browsing contexts. All tabs share the origin's storage and Web

@@ -88,6 +88,67 @@ class BrowserRecordStoreTest {
         }
 
     @Test
+    fun scopedReservationExpansionIsAtomicAndNeverDropsResources() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val records = BrowserRecordStore(name)
+                val journal = BrowserWriteJournal(name, "i1")
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                val workout = WriteReservations.libraryWorkout("i1", 700, 10)
+                val event = WriteReservations.calendarEvent("i2", 9)
+                val first = BrowserScopedWriteIntent("one", "accept", listOf(workout), "before")
+                val expanded = first.copy(resources = listOf(workout, event), details = "after")
+                val other = BrowserScopedWriteIntent("two", "event", listOf(event), "pending")
+                assertTrue(journal.begin(first))
+                val staleRevision = requireNotNull(records.load()).revision
+                assertTrue(journal.begin(other))
+                assertFalse(records.expandScoped(staleRevision, first, expanded))
+                assertFalse(journal.expand(first, expanded))
+                assertEquals(setOf(first, other), journal.pending().toSet())
+                assertTrue(journal.finish(other))
+                assertFailsWith<IllegalArgumentException> { journal.expand(first, first.copy(resources = listOf(event))) }
+                assertFailsWith<IllegalArgumentException> { journal.expand(first, expanded.copy(id = "changed")) }
+                assertTrue(journal.expand(first, expanded))
+                assertEquals(listOf(expanded), BrowserWriteJournal(name, "i1").pending())
+                assertFalse(journal.finish(first))
+                assertTrue(journal.finish(expanded))
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun recoveredReservationCanExpandAfterRestartAndRemainsRecoverable() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                assertTrue(BrowserPreferencesStore(name).createAfterHistoryVerified(preferences))
+                val workout = WriteReservations.libraryWorkout("i1", 700, 10)
+                val event = WriteReservations.calendarEvent("i2", 9)
+                val initial = BrowserScopedWriteIntent("one", "accept", listOf(workout), "before")
+                assertTrue(BrowserWriteJournal(name, "i1").begin(initial))
+
+                val recovered = BrowserWriteJournal(name, "i1").pending().single()
+                val expanded = recovered.copy(resources = recovered.resources + event, details = "after")
+                assertTrue(BrowserWriteJournal(name, "i1").expand(recovered, expanded))
+
+                val afterRestart = BrowserWriteJournal(name, "i1")
+                val pending = afterRestart.pending().single()
+                assertEquals(expanded, pending)
+                assertFalse(afterRestart.begin(BrowserScopedWriteIntent("other", "event", listOf(event), "pending")))
+                assertFalse(afterRestart.begin(BrowserScopedWriteIntent("other", "workout", listOf(workout), "pending")))
+                assertTrue(afterRestart.finish(pending))
+                assertTrue(afterRestart.pending().isEmpty())
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
     fun preferencesAccessRefusesMissingHistoryAndPreservesExistingRecords() =
         runTest {
             installIndexedDb(indexedDB, IDBObjectStore)

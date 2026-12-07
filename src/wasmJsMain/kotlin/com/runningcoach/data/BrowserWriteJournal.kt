@@ -36,6 +36,14 @@ internal class BrowserWriteJournal(
         return records.finishScoped(snapshot.revision, intent)
     }
 
+    suspend fun expand(
+        previous: BrowserScopedWriteIntent,
+        next: BrowserScopedWriteIntent,
+    ): Boolean {
+        val snapshot = checkedSnapshot()
+        return records.expandScoped(snapshot.revision, previous, next)
+    }
+
     private suspend fun checkedSnapshot(): BrowserRecordStore.Snapshot {
         val snapshot = records.load() ?: throw BrowserPendingWriteException()
         BrowserPreferencesCodec.decode(snapshot.payload, ownerId)
