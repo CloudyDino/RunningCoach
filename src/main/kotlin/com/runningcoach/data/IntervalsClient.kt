@@ -70,15 +70,6 @@ private class OAuthForm(
     val text: String,
 )
 
-/** A failed intervals.icu call; [status] is the last HTTP status, or null when the last attempt failed in transport. */
-class IntervalsApiException(
-    val method: String,
-    val path: String,
-    val status: Int?,
-    message: String,
-    cause: Throwable? = null,
-) : Exception(message, cause)
-
 /** How the client's last request went, for the sidebar's connection line. */
 enum class ConnectionStatus {
     /** No request has finished yet. */
