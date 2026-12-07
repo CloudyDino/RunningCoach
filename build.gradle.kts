@@ -34,15 +34,16 @@ kotlin {
             implementation(compose.runtime)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
+            implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlincrypto.hash.sha2)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
         }
         getByName("wasmJsMain") {
             dependencies {
                 implementation(libs.kotlincrypto.hash.md)
-                implementation(libs.kotlinx.coroutines.core)
                 implementation(
                     npm(
                         "@js-joda/timezone",
@@ -54,7 +55,6 @@ kotlin {
         }
         getByName("wasmJsTest") {
             dependencies {
-                implementation(libs.kotlinx.coroutines.test)
                 implementation(
                     npm(
                         "fake-indexeddb",
@@ -70,7 +70,6 @@ kotlin {
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.compose.material3)
-                implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.ktor.client.core)
                 implementation(libs.ktor.client.cio)
@@ -87,7 +86,6 @@ kotlin {
                 implementation(libs.junit.jupiter)
                 runtimeOnly(libs.junit.platform.launcher)
                 implementation(libs.ktor.client.mock)
-                implementation(libs.kotlinx.coroutines.test)
                 implementation(compose.desktop.uiTestJUnit4)
             }
         }
