@@ -41,7 +41,7 @@ internal object VolumeRules {
     private const val ABOVE_CEILING = "Weekly volume above the ceiling"
     private const val ABOVE_RISE = "Weekly volume above the safe build rate"
     private const val ABOVE_BOTH = "Weekly volume above the ceiling and the safe build rate"
-    private const val RUN_ABOVE_RISE = "Run above the safe build rate"
+    internal const val RUN_ABOVE_RISE = "Run above the safe build rate"
 
     private const val PEAK_CITATION =
         "Daniels' Running Formula ch. 13 (peak, then cut volume each week and keep the intensity); Pfitzinger, Faster Road " +
