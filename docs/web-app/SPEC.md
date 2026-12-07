@@ -204,7 +204,9 @@ fresh read settles it or the user confirms after checking intervals.icu (see
 DOMAIN.md). The browser services refuse to send unless built with
 `BrowserCalendarEdits`, which the web shell wires with the session's
 `BrowserWriteCoordinator` and `BrowserPreferencesAccess` on the same journal
-database; the calendar keeps both actions disabled until then.
+database; the calendar keeps both actions disabled until then. The shell must
+reconcile every athlete's pending moves and deletions when the calendar loads,
+as any pending browser write currently blocks plain preference reads.
 
 Before any destructive action re-read relevant data under the guard, compare
 the reviewed snapshot and refuse stale changes; retain the desktop preview,
