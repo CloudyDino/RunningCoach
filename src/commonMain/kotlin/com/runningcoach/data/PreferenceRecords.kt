@@ -224,6 +224,9 @@ data class PlanRecord(
      */
     val walksCounted: Boolean? = null,
     val deletedWorkouts: Map<Long, DeletedWorkoutRecord> = emptyMap(),
+    /** The first date this browser tracked this plan; earlier local change history is not known. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val browserHistoryStartedOn: String? = null,
 ) {
     /**
      * [athleteId]'s [movedEvents] among [eventIds], the ids of that athlete's own event read: event id to workout id. A

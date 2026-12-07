@@ -44,6 +44,7 @@ object PlanDetailsBlock {
     private const val FIRST_LINE = "Created by RunningCoach."
     private val json = Json { encodeDefaults = true }
     private val localOnly = setOf("movedEvents", "movedWorkouts", "acceptedDeviations", "deletedWorkouts")
+    private val optionalLocal = setOf("browserHistoryStartedOn")
     private val details =
         setOf(
             "ownerId",
@@ -145,7 +146,9 @@ object PlanDetailsBlock {
 
     private fun payload(record: PlanRecord): String {
         val fields = json.encodeToJsonElement(PlanRecord.serializer(), record).jsonObject
-        require(fields.keys == details + localOnly + "folderId") { "Plan record fields require an explicit sharing decision" }
+        require(fields.keys - optionalLocal == details + localOnly + "folderId") {
+            "Plan record fields require an explicit sharing decision"
+        }
         return json.encodeToString(JsonObject.serializer(), JsonObject(fields.filterKeys { it in details }))
     }
 

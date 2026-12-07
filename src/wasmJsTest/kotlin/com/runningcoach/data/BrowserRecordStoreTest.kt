@@ -44,6 +44,18 @@ class BrowserRecordStoreTest {
         )
 
     @Test
+    fun historyStartKeepsOldCanonicalRecordsReadableAndStaysLocal() {
+        val old = BrowserPreferencesCodec.encode(preferences)
+        assertFalse(old.contains("browserHistoryStartedOn"))
+        assertEquals(preferences, BrowserPreferencesCodec.decode(old, "i1"))
+        val record = preferences.plans.getValue("700").copy(browserHistoryStartedOn = "2026-02-01")
+        val withStart = preferences.copy(plans = mapOf("700" to record))
+        assertEquals(withStart, BrowserPreferencesCodec.decode(BrowserPreferencesCodec.encode(withStart), "i1"))
+        val invalid = withStart.copy(plans = mapOf("700" to record.copy(browserHistoryStartedOn = "2026-02-30")))
+        assertFailsWith<IllegalArgumentException> { BrowserPreferencesCodec.encode(invalid) }
+    }
+
+    @Test
     fun scopedReadsAndUpdatesRespectPendingResources() =
         runTest {
             installIndexedDb(indexedDB, IDBObjectStore)
