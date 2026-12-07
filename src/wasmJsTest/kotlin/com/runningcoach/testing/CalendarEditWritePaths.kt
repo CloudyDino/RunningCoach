@@ -212,7 +212,17 @@ internal abstract class CalendarEditPath<P>(
                 null
             }
         return withClient(tab) { client ->
-            CalendarEditReview.Checked(preview(calendarEditSession(client, tab.coordinator, ReviewPreferences(stored ?: calendarEditPreferences()))))
+            CalendarEditReview.Checked(
+                preview(
+                    calendarEditSession(
+                        client,
+                        tab.coordinator,
+                        ReviewPreferences(
+                            stored ?: calendarEditPreferences(),
+                        ),
+                    ),
+                ),
+            )
         }
     }
 
@@ -222,7 +232,14 @@ internal abstract class CalendarEditPath<P>(
     ): WriteOutcome =
         withClient(tab) { client ->
             try {
-                val writes = if (mutant == CalendarEditMutant.IN_TAB_LOCK_ONLY) tab.coordinator else BrowserWriteCoordinator(COACH, tab.coordinator, tab.guard)
+                val writes =
+                    if (mutant ==
+                        CalendarEditMutant.IN_TAB_LOCK_ONLY
+                    ) {
+                        tab.coordinator
+                    } else {
+                        BrowserWriteCoordinator(COACH, tab.coordinator, tab.guard)
+                    }
                 val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(tab.harness.databaseName), COACH)
                 write(tab, calendarEditSession(client, writes, preferences), reviewed)
             } catch (e: CancellationException) {
@@ -278,7 +295,10 @@ internal class MoveWritePath(
     ): WriteOutcome {
         val service = MoveService(session, recovery(tab.harness))
         return when (reviewed) {
-            is CalendarEditReview.Checked -> outcome(service.save(reviewed.preview, accepted = true, reason = "Synthetic reason", athleteId = RUNNER))
+            is CalendarEditReview.Checked ->
+                outcome(
+                    service.save(reviewed.preview, accepted = true, reason = "Synthetic reason", athleteId = RUNNER),
+                )
             CalendarEditReview.Pending -> {
                 if (busy(tab)) return WriteOutcome.BUSY
                 val results =
@@ -386,7 +406,12 @@ internal class WorkoutDeleteWritePath(
 
     override suspend fun preview(session: CalendarEditSession): DeletePreview =
         when (val result = WorkoutDeleteService(session, null).check(PLAN_FOLDER, EDITED_WORKOUT, RUNNER)) {
-            is DeletePreviewResult.Ready -> result.preview.also { check(it.check.hardBlocks.isEmpty()) { "Blocked: ${it.check.hardBlocks}" } }
+            is DeletePreviewResult.Ready ->
+                result.preview.also {
+                    check(
+                        it.check.hardBlocks.isEmpty(),
+                    ) { "Blocked: ${it.check.hardBlocks}" }
+                }
             else -> fail("The synthetic deletion could not be reviewed: $result")
         }
 
@@ -461,7 +486,12 @@ internal class WorkoutDeleteWritePath(
     }
 
     private suspend fun deletion(harness: WriteHarness): DeletedWorkoutRecord? =
-        harness.storedPreferences()?.plans?.get("$PLAN_FOLDER")?.deletedWorkouts?.get(EDITED_WORKOUT)
+        harness
+            .storedPreferences()
+            ?.plans
+            ?.get("$PLAN_FOLDER")
+            ?.deletedWorkouts
+            ?.get(EDITED_WORKOUT)
 
     override fun makeStale(
         state: UpstreamState,

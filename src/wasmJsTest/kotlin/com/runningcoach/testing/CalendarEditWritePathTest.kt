@@ -9,7 +9,8 @@ import kotlin.test.assertFailsWith
 
 class CalendarEditWritePathTest {
     @Test
-    fun movesPassTheWritePathFaultMatrix() = runHarnessTest(timeout = HARNESS_TIMEOUT) { WritePathMatrix(MoveWritePath(swap = false)).all() }
+    fun movesPassTheWritePathFaultMatrix() =
+        runHarnessTest(timeout = HARNESS_TIMEOUT) { WritePathMatrix(MoveWritePath(swap = false)).all() }
 
     @Test
     fun swapsPassTheWritePathFaultMatrix() = runHarnessTest(timeout = HARNESS_TIMEOUT) { WritePathMatrix(MoveWritePath(swap = true)).all() }

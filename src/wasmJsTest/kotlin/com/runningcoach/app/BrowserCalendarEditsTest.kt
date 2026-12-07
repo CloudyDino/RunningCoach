@@ -34,7 +34,10 @@ class BrowserCalendarEditsTest {
         runHarnessTest {
             withEdits { session, _ ->
                 val moves = MoveService(session)
-                val preview = assertIs<MovePreviewResult.Ready>(moves.preview(PLAN_FOLDER, EDITED_WORKOUT, MOVE_DESTINATION, RUNNER)).preview
+                val preview =
+                    assertIs<MovePreviewResult.Ready>(
+                        moves.preview(PLAN_FOLDER, EDITED_WORKOUT, MOVE_DESTINATION, RUNNER),
+                    ).preview
                 val deletes = WorkoutDeleteService(session)
                 val check = assertIs<DeletePreviewResult.Ready>(deletes.check(PLAN_FOLDER, EDITED_WORKOUT, RUNNER)).preview
                 assertEquals(MoveSaveResult.NotWritable(NOT_CONFIGURED), moves.save(preview, true, "Synthetic reason", RUNNER))
@@ -82,7 +85,13 @@ class BrowserCalendarEditsTest {
                 val writes = upstream.writes().size
 
                 edits.deletes.reconcile(RUNNER)
-                assertEquals(WorkoutDeletePhase.EVENT, edits.deletes.pendingDeletions(RUNNER).single().phase)
+                assertEquals(
+                    WorkoutDeletePhase.EVENT,
+                    edits.deletes
+                        .pendingDeletions(RUNNER)
+                        .single()
+                        .phase,
+                )
                 assertIs<DeleteResult.NotWritable>(edits.deletes.retry(PLAN_FOLDER, EDITED_WORKOUT, RUNNER))
 
                 assertIs<PendingEditResult.Checked>(edits.deletes.confirmCheckedDeletion(EDITED_WORKOUT, RUNNER))

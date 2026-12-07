@@ -49,7 +49,10 @@ internal class BrowserMoveRecovery(
     ): PendingMove? =
         calendarEditChecked {
             require(!pending.sending && next.sending)
-            require(next.copy(swap = false, workoutPuts = emptyList(), eventPuts = emptyList(), recordBefore = null, recordAfter = null) == pending)
+            require(
+                next.copy(swap = false, workoutPuts = emptyList(), eventPuts = emptyList(), recordBefore = null, recordAfter = null) ==
+                    pending,
+            )
             next.takeIf { journal.expand(record(pending), record(it)) }
         }
 

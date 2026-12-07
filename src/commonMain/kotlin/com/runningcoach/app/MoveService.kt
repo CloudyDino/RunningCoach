@@ -272,7 +272,10 @@ class MoveService(
         athleteId: String,
         selection: Long,
     ): MoveSaveResult {
-        val slots = preview.check.changes.flatMap { listOf(it.workoutId, it.receivingWorkoutId) }.distinct()
+        val slots =
+            preview.check.changes
+                .flatMap { listOf(it.workoutId, it.receivingWorkoutId) }
+                .distinct()
         val pending =
             try {
                 recovery.begin(athleteId, session.ownerId, preview.folderId, preview.sourceWorkoutId, preview.destination, slots)
@@ -295,7 +298,11 @@ class MoveService(
             }
         val first = ready.writes.first()
         if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != selection) {
-            return released(recovery, pending, MoveSaveResult.Failure(first.call, "${first.call} was not sent: $SWITCHED Nothing was written."))
+            return released(
+                recovery,
+                pending,
+                MoveSaveResult.Failure(first.call, "${first.call} was not sent: $SWITCHED Nothing was written."),
+            )
         }
         val record = checkNotNull(ready.read.record)
         val next =
@@ -333,9 +340,24 @@ class MoveService(
             }
         }
         if (!recordSettled(pending)) {
-            return MoveSaveResult.Failure(PREFERENCES_CALL, "The move was written, but its plan record could not be stored. $PENDING_CALENDAR_EDIT", uncertain = true)
+            return MoveSaveResult.Failure(
+                PREFERENCES_CALL,
+                "The move was written, but its plan record could not be stored. $PENDING_CALENDAR_EDIT",
+                uncertain = true,
+            )
         }
-        return when (val result = readBack(ready.read, athleteId, ready.moves, ready.events, ready.swap, ready.recorded, ready.fresh.events)) {
+        return when (
+            val result =
+                readBack(
+                    ready.read,
+                    athleteId,
+                    ready.moves,
+                    ready.events,
+                    ready.swap,
+                    ready.recorded,
+                    ready.fresh.events,
+                )
+        ) {
             is MoveSaveResult.Success ->
                 if (finish(recovery, pending)) {
                     result
@@ -827,7 +849,12 @@ class MoveService(
             after = if (swap) "workout ${slot.id} holding ${source.name}" else "workout ${slot.id} on ${formatDisplayDate(date)}",
             send = { session.client.updateWorkout(ownerId, slot.id, body) },
             restore = { session.client.updateWorkout(ownerId, slot.id, original) },
-            landed = { session.client.getWorkouts(ownerId, folderId).firstOrNull { it.id == slot.id }?.holds(body) == true },
+            landed = {
+                session.client
+                    .getWorkouts(ownerId, folderId)
+                    .firstOrNull { it.id == slot.id }
+                    ?.holds(body) == true
+            },
             workoutPut = PendingWorkoutPut(slot.id, body, original),
         )
     }

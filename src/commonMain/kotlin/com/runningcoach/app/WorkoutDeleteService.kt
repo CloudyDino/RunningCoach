@@ -497,15 +497,16 @@ class WorkoutDeleteService(
         pending: PendingWorkoutDelete,
         checked: Boolean,
     ): PendingEditResult {
-        val released = suspend { result: PendingEditResult ->
-            val finished =
-                try {
-                    recovery.finish(pending)
-                } catch (e: CalendarEditRecoveryException) {
-                    false
-                }
-            if (finished) result else PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
-        }
+        val released =
+            suspend { result: PendingEditResult ->
+                val finished =
+                    try {
+                        recovery.finish(pending)
+                    } catch (e: CalendarEditRecoveryException) {
+                        false
+                    }
+                if (finished) result else PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
+            }
         if (pending.phase == WorkoutDeletePhase.CHECKING) return released(PendingEditResult.Released)
         val folderId = pending.folderId
         val workoutId = pending.workoutId
