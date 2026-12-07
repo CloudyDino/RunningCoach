@@ -99,7 +99,7 @@ class SuggestionCardTextTest {
 
     @Test
     fun `an Away card running into the taper says so with its earliest race date (SPEC AC 77)`() {
-        val note = LaterRaceNote(LocalDate.of(2027, 6, 5))
+        val note = LaterRaceNote(LocalDate.of(2027, 6, 5).toKotlinLocalDate())
 
         assertEquals(
             listOf("Your return from time away runs into the peak and taper; consider a later race, on or after Sat 5 Jun 2027."),

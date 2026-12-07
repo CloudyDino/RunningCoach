@@ -17,6 +17,10 @@ class LaterRaceDateTest {
             LocalDate(2027, 5, 2),
             laterRaceDate(LocalDate(2027, 4, 11), LocalDate(2027, 3, 22), windows),
         )
+        assertEquals(
+            "Your return from time away runs into the peak and taper; consider a later race, on or after Sun 2 May 2027.",
+            LaterRaceNote.forRace(LocalDate(2027, 4, 11), 2, windows)?.message(),
+        )
     }
 
     @Test

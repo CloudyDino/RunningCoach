@@ -1,5 +1,7 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
@@ -123,7 +125,14 @@ object PlanGenerator {
                 builtOn = spec.builtOn,
                 recoveryFrom = (spec.goal as? PlanGoal.PostRace)?.race?.raceDate,
             )
-        val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate))
+        val laterRaceNote =
+            raceDate?.let {
+                LaterRaceNote.forPeak(
+                    it.toKotlinLocalDate(),
+                    spec.folderStart.plus(spec.peakWeekIndex, DateTimeUnit.WEEK),
+                    intent.returnWindows(spec.startDate),
+                )
+            }
         return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run, intent, laterRaceNote)
     }
 

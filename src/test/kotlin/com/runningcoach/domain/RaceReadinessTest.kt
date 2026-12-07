@@ -19,7 +19,8 @@ class RaceReadinessTest {
             for (month in 1..12) {
                 for (day in listOf(1, 20)) {
                     val date = LocalDate.of(year, month, day)
-                    assertEquals(date.format(DAY_MONTH_YEAR), formatReadinessDate(date.toKotlinLocalDate()))
+                    assertEquals(date.format(DAY_MONTH_YEAR), formatEnglishDate(date.toKotlinLocalDate()))
+                    assertEquals(formatDisplayDate(date), formatEnglishWeekdayDate(date.toKotlinLocalDate()))
                 }
             }
         }

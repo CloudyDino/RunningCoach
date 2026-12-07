@@ -161,7 +161,7 @@ data class ReadinessNote(
         raceName: (Double) -> String,
     ): String {
         val shorter = listOfNotNull(instead.suggestedM?.let { "a ${raceName(it)}" })
-        return (shorter + "a race on or after ${formatReadinessDate(instead.earliestRaceDate)}").joinToString(", or ")
+        return (shorter + "a race on or after ${formatEnglishDate(instead.earliestRaceDate)}").joinToString(", or ")
     }
 }
 

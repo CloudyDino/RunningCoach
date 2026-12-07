@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -154,7 +155,7 @@ class RealignActionsUiTest {
                     stretch,
                     emptyList(),
                     null,
-                    LaterRaceNote(LocalDate.of(2027, 7, 3)),
+                    LaterRaceNote(LocalDate.of(2027, 7, 3).toKotlinLocalDate()),
                     realignOffered = realignOffered,
                 ),
             planDiff = listOf(PlanDiffLine("Mon 5 Apr", "Easy 5.0 mi", null)),

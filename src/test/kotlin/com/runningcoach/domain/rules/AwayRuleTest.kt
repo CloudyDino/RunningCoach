@@ -681,7 +681,7 @@ class AwayRuleTest {
         ) = analyse(steady, on) { configure(it.copy(raceDate = raceDate)) }.away().single().revise
 
         // The peak week must start after the window's last day: Monday 03-22 plus a week, then the race's three weeks on.
-        val note = LaterRaceNote(LocalDate.of(2027, 4, 18))
+        val note = LaterRaceNote(LocalDate.of(2027, 4, 18).toKotlinLocalDate())
         assertEquals(note, card().laterRace)
         assertFalse(card().realignOffered, "an external plan is not realigned")
         // The analysis sets what a plan is realigned from only for a plan that is realigned (COR-6).
@@ -710,11 +710,11 @@ class AwayRuleTest {
                 .revise.laterRace
 
         // A half's one taper week: its peak week of 03-08, two weeks out, must start after 03-15, so it races on 04-11.
-        assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 11)), note(1))
+        assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 11).toKotlinLocalDate()), note(1))
         // A 10K's taper in race week alone: its peak week of 03-15, the week before race week, races on 04-04.
-        assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 4)), note(0))
+        assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 4).toKotlinLocalDate()), note(0))
         // A record from before tapers were stored: the peak 3 weeks out.
-        assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 18)), note(null))
+        assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 18).toKotlinLocalDate()), note(null))
     }
 
     @Test

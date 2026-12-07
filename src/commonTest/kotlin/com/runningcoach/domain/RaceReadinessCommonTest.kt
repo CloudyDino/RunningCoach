@@ -26,9 +26,9 @@ class RaceReadinessCommonTest {
 
     @Test
     fun `readiness date matches desktop English presentation`() {
-        assertEquals("9 Dec 2026", formatReadinessDate(LocalDate(2026, 12, 9)))
-        assertEquals("1 Jan 0001", formatReadinessDate(LocalDate(0, 1, 1)))
-        assertEquals("1 Jan 0002", formatReadinessDate(LocalDate(-1, 1, 1)))
-        assertEquals("1 Jan +10000", formatReadinessDate(LocalDate(10000, 1, 1)))
+        assertEquals("9 Dec 2026", formatEnglishDate(LocalDate(2026, 12, 9)))
+        assertEquals("1 Jan 0001", formatEnglishDate(LocalDate(0, 1, 1)))
+        assertEquals("1 Jan 0002", formatEnglishDate(LocalDate(-1, 1, 1)))
+        assertEquals("1 Jan +10000", formatEnglishDate(LocalDate(10000, 1, 1)))
     }
 }

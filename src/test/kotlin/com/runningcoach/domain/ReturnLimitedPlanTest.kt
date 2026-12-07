@@ -255,7 +255,7 @@ class ReturnLimitedPlanTest {
                 .toJavaLocalDate(),
         )
         // The 10K peaks the week before race week, so the peak week of 7 Jun, after the window, races on 19 Jun.
-        assertEquals(LaterRaceNote(LocalDate.of(2027, 6, 19)), plan.laterRaceNote)
+        assertEquals(LaterRaceNote(LocalDate.of(2027, 6, 19).toKotlinLocalDate()), plan.laterRaceNote)
         assertEquals(
             "Your return from time away runs into the peak and taper; consider a later race, on or after Sat 19 Jun 2027.",
             plan.laterRaceNote?.message(),

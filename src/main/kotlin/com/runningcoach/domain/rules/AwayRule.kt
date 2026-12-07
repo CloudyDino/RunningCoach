@@ -178,7 +178,7 @@ private class Away(
         // the plan is realigned at all (the analysis sets its realign input only then).
         val laterRace =
             input.raceDate?.takeIf { input.planIntent.planType.hasRace }?.let {
-                LaterRaceNote.forRace(it, input.planIntent.peakWeeksBeforeRace, listOfNotNull(window))
+                LaterRaceNote.forRace(it.toKotlinLocalDate(), input.planIntent.peakWeeksBeforeRace, listOfNotNull(window))
             }
         return RuleDraft(
             ruleId = RuleIds.AWAY,
