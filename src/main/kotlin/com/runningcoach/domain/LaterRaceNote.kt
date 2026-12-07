@@ -3,8 +3,6 @@ package com.runningcoach.domain
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
-import java.time.temporal.TemporalAdjusters
 
 /**
  * A race plan's non-blocking note that a return from time away runs into its peak and taper (SPEC AC 46), naming
@@ -44,15 +42,8 @@ data class LaterRaceNote(
             peakMonday: LocalDate,
             windows: List<ReturnWindow>,
         ): LaterRaceNote? {
-            val raceMonday = mondayOnOrBefore(raceDate)
-            val lastDay =
-                windows
-                    .filter { it.last >= peakMonday.toKotlinLocalDate() && it.first < raceMonday.plusWeeks(1).toKotlinLocalDate() }
-                    .maxOfOrNull { it.last } ?: return null
-            // The race keeps its distance from its peak week, which must start after the return's last day.
-            val weeksFromPeak = ChronoUnit.WEEKS.between(peakMonday, raceMonday)
-            val earliestRaceMonday = mondayOnOrBefore(lastDay.toJavaLocalDate()).plusWeeks(1 + weeksFromPeak)
-            return LaterRaceNote(earliestRaceMonday.with(TemporalAdjusters.nextOrSame(raceDate.dayOfWeek)))
+            val date = laterRaceDate(raceDate.toKotlinLocalDate(), peakMonday.toKotlinLocalDate(), windows) ?: return null
+            return LaterRaceNote(date.toJavaLocalDate())
         }
     }
 }
