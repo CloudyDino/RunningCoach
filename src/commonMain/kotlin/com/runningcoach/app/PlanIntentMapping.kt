@@ -10,6 +10,7 @@ import com.runningcoach.domain.Availability
 import com.runningcoach.domain.AvailabilityRules
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalBeforeLayoff
+import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
@@ -101,4 +102,10 @@ internal object PlanIntentMapping {
 
     fun goalBeforeLayoffRecord(goal: GoalBeforeLayoff): GoalBeforeLayoffRecord =
         GoalBeforeLayoffRecord(goal.layoffStart.toString(), goal.goalSec, goal.layoffLast.toString())
+
+    fun withGoal(
+        record: PlanRecord,
+        update: GoalUpdate?,
+    ): PlanRecord =
+        if (update == null) record else record.copy(goalTimeSec = update.goalSec, goalBeforeLayoff = goalBeforeLayoffRecord(update.from))
 }

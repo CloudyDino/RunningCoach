@@ -4,6 +4,7 @@ import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.WeekLevels
@@ -45,6 +46,11 @@ class PlanIntentMappingTest {
         val goal = PlanIntentMapping.goalBeforeLayoff(record)
         assertEquals(LocalDate(2026, 3, 1), goal.layoffLast)
         assertEquals("2026-03-01", PlanIntentMapping.goalBeforeLayoffRecord(goal).layoffLast)
+        val plan = PlanRecord(folderId = 10, ownerId = "owner", athleteId = "athlete", method = "synthetic", goalTimeSec = 1200)
+        assertEquals(plan, PlanIntentMapping.withGoal(plan, null))
+        val updated = PlanIntentMapping.withGoal(plan, GoalUpdate(1300, goal))
+        assertEquals(1300, updated.goalTimeSec)
+        assertEquals("2026-03-01", updated.goalBeforeLayoff?.layoffLast)
         val basis = ProgressionBasisRecord(20.0, 30.0, recentInjury = true, recentLongestRun = 8.0)
         assertEquals(basis, PlanIntentMapping.progressionBasisRecord(PlanIntentMapping.progressionBasis(basis)))
     }

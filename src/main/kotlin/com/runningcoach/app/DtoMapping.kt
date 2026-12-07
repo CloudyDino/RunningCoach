@@ -44,13 +44,9 @@ import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.schedule
 import java.time.DayOfWeek
-import java.time.LocalDate
 
 /** Maps intervals.icu DTOs and stored preference records to the plain domain types the rules, classifier and verifier read. */
 object DtoMapping {
-    /** `YYYY-MM-DD` prefix of a `start_date_local` timestamp. */
-    private const val DATE_LENGTH = 10
-
     /** [dto] with the recorded intervals of [detail]; an interval without `elapsed_time` is dropped. */
     fun activity(
         dto: ActivityDto,
@@ -182,8 +178,7 @@ object DtoMapping {
      * This record with the goal [update] moves, its goal before the layoff the goal before the stretches it moved for
      * (SPEC AC 215, 148); without one, the goal it stores already.
      */
-    fun PlanRecord.withGoal(update: GoalUpdate?): PlanRecord =
-        if (update == null) this else copy(goalTimeSec = update.goalSec, goalBeforeLayoff = goalBeforeLayoffRecord(update.from))
+    fun PlanRecord.withGoal(update: GoalUpdate?): PlanRecord = PlanIntentMapping.withGoal(this, update)
 
     /**
      * The intent [record] stores (SPEC AC 185–187): every field as [planRecord] wrote it, its limited spans merged back
@@ -230,6 +225,4 @@ object DtoMapping {
      * units that name no distance this reads (a percentage of threshold, say), whose target is then reported unread.
      */
     fun secondsPerMileFactor(units: String): Double? = WorkoutMapping.secondsPerMileFactor(units)
-
-    private fun date(text: String): LocalDate = LocalDate.parse(text.take(DATE_LENGTH))
 }
