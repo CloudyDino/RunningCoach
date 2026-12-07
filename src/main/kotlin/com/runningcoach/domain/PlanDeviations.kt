@@ -64,38 +64,13 @@ object PlanDeviations {
         date: LocalDate?,
         intent: PlanIntent? = null,
     ): Boolean =
-        live.any { d ->
-            answersFor(rule, d.label, intent) &&
-                when {
-                    rule == Rule.R1 ->
-                        date != null &&
-                            mondayOnOrBefore(date.toKotlinLocalDate()) == (d.weekMonday ?: mondayOnOrBefore(d.date))
-                    workoutId != null -> workoutId in d.covered
-                    else ->
-                        rule.checkName != null &&
-                            d.targets.isEmpty() &&
-                            d.weekMonday == date?.toKotlinLocalDate()?.let(::mondayOnOrBefore)
-                }
-        }
-
-    /**
-     * Whether a move violation labelled [label], once accepted, answers for [rule]'s findings: its own check (rule 5's
-     * as the plan of [intent] names it), and the move's own checks of the same kind; an unavailable day answers only for
-     * an Away card, a limited day only for a Limited one.
-     */
-    private fun answersFor(
-        rule: Rule,
-        label: String,
-        intent: PlanIntent?,
-    ): Boolean =
-        when (rule) {
-            Rule.R1, Rule.R2, Rule.R3, Rule.R6 -> label == rule.checkName
-            Rule.R4 -> label == rule.checkName || label == MoveCheck.RACE_TAPER
-            Rule.R5 -> intent != null && label == rule.checkName(intent)
-            Rule.AWAY -> label == MoveCheck.UNAVAILABLE_DAY
-            Rule.LIMITED -> label == MoveCheck.LIMITED_DAY
-            else -> false
-        }
+        acknowledgesDeviation(
+            live,
+            rule,
+            workoutId,
+            date?.toKotlinLocalDate(),
+            intent,
+        )
 
     /**
      * [plan]'s live [deviations] through a revision to [revised]: a deviation goes with its sessions when revised workouts
