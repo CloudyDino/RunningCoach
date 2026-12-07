@@ -3,7 +3,6 @@ package com.runningcoach.domain
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 
 /**
  * One workout of a plan folder to write, generated or revised: its [day] offset from the folder's Monday start, its
@@ -123,17 +122,14 @@ object PlanRevision {
         revisedWeek1: LocalDate,
         revisedWeeks: Int,
         leadIn: Boolean = false,
-    ): WeekLevels {
-        val offset = ChronoUnit.WEEKS.between(replacedWeek1, revisedWeek1).toInt()
-        val last = replaced.weeks.lastOrNull() ?: replaced.beforeWeek1
-        val level = { week: Int -> if (week < 0) replaced.beforeWeek1 else replaced.weeks.getOrElse(week) { last } }
-        return WeekLevels(
-            level(offset - 1),
-            List(revisedWeeks) { level(offset + it) },
-            level(offset - 1).takeIf { leadIn },
-            level(offset - 2).takeIf { leadIn },
+    ): WeekLevels =
+        com.runningcoach.domain.rebaseLevels(
+            replaced,
+            replacedWeek1.toKotlinLocalDate(),
+            revisedWeek1.toKotlinLocalDate(),
+            revisedWeeks,
+            leadIn,
         )
-    }
 
     /**
      * The weeks of [plan], judged by [intent] and, without stored levels, by [basis], moved [shiftDays] later onto a
