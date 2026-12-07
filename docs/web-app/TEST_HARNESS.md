@@ -211,15 +211,17 @@ The production Accept runs the matrix through `AcceptWritePath`
 `CalendarEditScenarios`; their checks use `assertNoUnsafeResend` unchanged, as
 no matrix scenario writes one path twice. Its review is a real analysis and a
 synthetic suggestion that shortens one workout of the applied plan. Index 0 of
-the storage scenario also shows the event PUT needs no journal write after the
-workout's. `AcceptScenarios` adds: the event changed elsewhere between the PUTs,
+the storage scenario shows an event PUT needs no journal write after the
+workout's; the one journal write this path can make between them, recording an
+event that already holds the edit, has its own storage scenario.
+`AcceptScenarios` adds: the event changed elsewhere between the PUTs,
 which puts the workout back; a crash while that restore is in flight (recorded,
 held until it lands, then released with no write); a workout changed since,
 which is not put back; a restore whose answer is lost (read, not resent); a
 refused restore and an unreadable workout, both left pending; a workout PUT
 answered with an error before it lands late, which stays pending throughout;
-storage failing while the restore is recorded, after it lands and right after
-the reservation; and an event found through the plan record, reserved by its
+storage failing while the restore is recorded, after it lands, right after
+the reservation, while a skipped event PUT is recorded and at release; and an event found through the plan record, reserved by its
 workout. Each scenario keeps the workout's deviations unless the edit was
 written. A spy notes for every write whether a restore was recorded when it was
 sent, and `assertNoUnsafeAcceptResend` keeps `assertNoUnsafeResend`'s rule
@@ -233,8 +235,8 @@ first PUT, progress in memory only, auto-confirmation while a write is in
 flight, a journal that records another event than the one written, releasing a
 workout PUT that may still land, a restore that overwrites a workout changed
 since, dropping deviations before the read-back, settling without reading,
-releasing a restore in flight, and not reserving an event found through the
-plan record. `BrowserAcceptServiceTest` covers another tab's review and
+releasing a restore in flight, not reserving an event found through the plan
+record, and sending an event PUT once recording that it needs none fails. `BrowserAcceptServiceTest` covers another tab's review and
 confirmation refused while a PUT is in flight, the user's confirmation, an
 event that already holds the edit, a confirmation that keeps the deviations of
 an Accept being undone, and the ready browser service.

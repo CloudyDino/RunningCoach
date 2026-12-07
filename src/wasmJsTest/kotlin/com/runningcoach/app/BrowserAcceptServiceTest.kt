@@ -107,20 +107,21 @@ class BrowserAcceptServiceTest {
                             state.editEvent(RUNNER, EDITED_EVENT) { it.copy(name = ACCEPT_AFTER.name, description = ACCEPT_AFTER.text) }
                         },
                 )
-                val events = mutableListOf<Boolean>()
+                // What the journal holds whenever the athlete's calendar is read, the read-back included.
+                val skips = mutableListOf<Boolean?>()
                 upstream.script(
-                    ANY_WRITE,
-                    skip = 1,
+                    "GET",
+                    route = "/athlete/$RUNNER/events",
                     times = Int.MAX_VALUE,
                     behavior =
                         UpstreamBehavior {
-                            events += BrowserAcceptRecovery(journal).pending(RUNNER).single().eventSkipped
+                            skips += BrowserAcceptRecovery(journal).pending(RUNNER).singleOrNull()?.eventSkipped
                             proceed()
                         },
                 )
                 assertIs<AcceptResult.Success>(service.accept(review.suggestion, review.ctx, RUNNER))
                 assertEquals(listOf("/athlete/$COACH/workouts/$EDITED_WORKOUT"), upstream.writes().map { it.route })
-                assertTrue(events.isEmpty(), "The event was written although it held the edit")
+                assertTrue(true in skips, "The event's skipped PUT was not recorded before the read-back: $skips")
                 assertTrue(journal.pending().isEmpty())
                 assertEquals(listOf(KEPT_DEVIATION), checkNotNull(storedPreferences()).plans.getValue("$PLAN_FOLDER").acceptedDeviations)
             }

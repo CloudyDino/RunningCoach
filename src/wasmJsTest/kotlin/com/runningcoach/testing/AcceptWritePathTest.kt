@@ -11,6 +11,7 @@ import com.runningcoach.testing.AcceptMutant.OVERWRITES_CHANGED_WORKOUT
 import com.runningcoach.testing.AcceptMutant.RELEASES_RESTORE_IN_FLIGHT
 import com.runningcoach.testing.AcceptMutant.RELEASES_UNLANDED_PUT
 import com.runningcoach.testing.AcceptMutant.RESTORE_WITHOUT_JOURNAL
+import com.runningcoach.testing.AcceptMutant.SENDS_EVENT_WHEN_SKIP_UNRECORDED
 import com.runningcoach.testing.AcceptMutant.SETTLES_WITHOUT_READING
 import com.runningcoach.testing.AcceptMutant.WRONG_EVENT
 import kotlin.test.Test
@@ -27,7 +28,10 @@ class AcceptWritePathTest {
             WritePathMatrix(AcceptWritePath()).runAll(createPath = false)
         }
 
-    /** Index 0 of the storage scenario also shows that the event PUT needs no journal write after the workout's. */
+    /**
+     * Index 0 of the storage scenario shows that an event PUT needs no journal write after the workout's; the one this
+     * path can make between them, recording an event that needs no PUT, has its own scenario.
+     */
     @Test
     fun acceptsPassTheCalendarEditScenarios() = runHarnessTest(timeout = 10.minutes) { CalendarEditScenarios(AcceptWritePath()).runAll() }
 
@@ -62,6 +66,14 @@ class AcceptWritePathTest {
 
     @Test
     fun storageFailingRightAfterBeginSendsNothing() = runHarnessTest { scenarios().storageFailingRightAfterBeginSendsNothing() }
+
+    @Test
+    fun storageFailingWhileRecordingASkippedEventSendsNoEventPut() =
+        runHarnessTest { scenarios().storageFailingWhileRecordingASkippedEventSendsNoEventPut() }
+
+    @Test
+    fun storageFailingAtReleaseLeavesItPendingUntilReviewed() =
+        runHarnessTest { scenarios().storageFailingAtReleaseLeavesItPendingUntilReviewed() }
 
     @Test
     fun aMappedEventIsReservedByItsWorkout() = runHarnessTest { scenarios().aMappedEventIsReservedByItsWorkout() }
@@ -167,6 +179,14 @@ class AcceptMutantTest {
             catches(
                 "An in-flight restore was released",
             ) { scenarios(RELEASES_RESTORE_IN_FLIGHT).aCrashWhileRestoringIsRecordedThenReleased() }
+        }
+
+    @Test
+    fun sendingAnEventPutWhenItsSkipIsUnrecordedIsCaught() =
+        runHarnessTest {
+            catches("An event PUT was sent while its skip was unrecorded") {
+                scenarios(SENDS_EVENT_WHEN_SKIP_UNRECORDED).storageFailingWhileRecordingASkippedEventSendsNoEventPut()
+            }
         }
 
     @Test

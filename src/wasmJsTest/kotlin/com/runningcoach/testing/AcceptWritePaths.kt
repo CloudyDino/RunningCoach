@@ -21,6 +21,7 @@ import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.data.EventUpdateDto
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PaceTargetDto
@@ -108,6 +109,9 @@ internal enum class AcceptMutant {
 
     /** An event found through the plan record's moved-event map is not the one reserved. */
     MAPPED_EVENT_UNRESERVED,
+
+    /** An event that already holds the edit is written anyway once recording that it needs no PUT fails. */
+    SENDS_EVENT_WHEN_SKIP_UNRECORDED,
 }
 
 /** What the user reviewed: the suggestion for [EDITED_WORKOUT] and the analysis it came from. */
@@ -190,6 +194,9 @@ internal class AcceptWritePath(
 
     /** Run once the Accept's reservation is stored, before its first read; for storage faults at that point. */
     var afterBegin: (suspend () -> Unit)? = null
+
+    /** Run just before the Accept is released; for storage faults at that point. */
+    var beforeFinish: (suspend () -> Unit)? = null
 
     override fun upstream() = acceptUpstream()
 
@@ -298,6 +305,11 @@ internal class AcceptWritePath(
                     workoutId: Long,
                     analysedToday: LocalDate?,
                 ): PendingAccept? = browser.begin(athleteId, ownerId, folderId, workoutId, analysedToday)?.also { afterBegin?.invoke() }
+
+                override suspend fun finish(pending: PendingAccept): Boolean {
+                    beforeFinish?.invoke()
+                    return browser.finish(pending)
+                }
             }
         return when (accept) {
             AcceptMutant.DESKTOP_SEMANTICS -> null
@@ -332,6 +344,21 @@ internal class AcceptWritePath(
                         val mapped = event?.before?.planFolderId == null
                         val wrong = event?.takeIf { accept == AcceptMutant.WRONG_EVENT || mapped }?.copy(eventId = SWAPPED_EVENT)
                         return browser.expand(pending, if (wrong == null) next else next.copy(event = wrong))
+                    }
+                }
+            AcceptMutant.SENDS_EVENT_WHEN_SKIP_UNRECORDED ->
+                object : AcceptRecovery by started {
+                    override suspend fun expand(
+                        pending: PendingAccept,
+                        next: PendingAccept,
+                    ): PendingAccept? {
+                        val stored = runCatching { browser.expand(pending, next) }.getOrNull()
+                        val event = pending.event
+                        if (stored == null && next.eventSkipped && event != null) {
+                            val body = IntervalsJson.encodeToString(EventUpdateDto.serializer(), event.after)
+                            fetchUpstream("PUT", "/athlete/$RUNNER/events/${event.eventId}", SyntheticIntervals.apiKeyCredential, body)
+                        }
+                        return stored
                     }
                 }
             AcceptMutant.DROPS_DEVIATIONS_EARLY ->
@@ -674,6 +701,70 @@ internal class AcceptScenarios(
             path.verifySucceeded(this, reviewed)
         }
 
+    /**
+     * The event follows its workout before the Accept reads it again, and storage then fails as that is to be recorded:
+     * no event PUT is sent, the Accept stays pending, and the next review settles it from reads alone.
+     */
+    suspend fun storageFailingWhileRecordingASkippedEventSendsNoEventPut() =
+        scenario {
+            val tab = tab("A")
+            val reviewed = path.review(tab)
+            var restore: (() -> Unit)? = null
+            upstream.script(
+                ANY_WRITE,
+                behavior =
+                    UpstreamBehavior {
+                        val response = proceed()
+                        upstream.edit(::eventFollowsItsWorkout)
+                        restore = exceedQuota()
+                        response
+                    },
+            )
+            val outcome =
+                try {
+                    path.write(tab, reviewed)
+                } finally {
+                    restore?.invoke()
+                }
+            assertEquals(listOf(WORKOUT_ROUTE), upstream.writes().map { it.route }, "An event PUT was sent while its skip was unrecorded")
+            assertEquals(WriteOutcome.UNCERTAIN, outcome)
+            assertTrue(!BrowserAcceptRecovery(journal()).pending(RUNNER).single().eventSkipped, "An unrecorded skip was recorded")
+            path.verifyRecorded(this, journalled)
+            upstream.clearScripts()
+            val writes = upstream.writes().size
+            val recovery = tab("Recovery")
+            assertEquals(WriteOutcome.SUCCEEDED, retryWhileBusy { path.write(recovery, path.review(recovery)) })
+            assertEquals(writes, upstream.writes().size, "Settling the Accept sent a write")
+            path.verifySucceeded(this, reviewed)
+        }
+
+    /** Storage fails just after the plan record is stored, as the Accept is released: it stays pending, then settles. */
+    suspend fun storageFailingAtReleaseLeavesItPendingUntilReviewed() =
+        scenario {
+            val tab = tab("A")
+            val reviewed = path.review(tab)
+            var restore: (() -> Unit)? = null
+            path.beforeFinish = {
+                if (restore == null && EDITED_DEVIATION !in storedDeviations(this)) restore = exceedQuota()
+            }
+            val outcome =
+                try {
+                    path.write(tab, reviewed)
+                } finally {
+                    path.beforeFinish = null
+                    restore?.invoke()
+                }
+            assertTrue(restore != null, "Storage never failed at release")
+            assertEquals(WriteOutcome.UNCERTAIN, outcome, "An Accept that could not be released was reported as done")
+            path.verifyRecorded(this, journalled)
+            upstream.clearScripts()
+            val writes = upstream.writes().size
+            val recovery = tab("Recovery")
+            assertEquals(WriteOutcome.SUCCEEDED, retryWhileBusy { path.write(recovery, path.review(recovery)) })
+            assertEquals(writes, upstream.writes().size, "Settling the Accept sent a write")
+            path.verifySucceeded(this, reviewed)
+        }
+
     /** An event without its plan link, found through the plan record, is reserved by its workout and edited in place. */
     suspend fun aMappedEventIsReservedByItsWorkout() =
         withWriteHarness(acceptUpstream { it.editEvent(RUNNER, EDITED_EVENT) { e -> e.copy(planFolderId = null, planWorkoutId = null) } }) {
@@ -708,6 +799,9 @@ internal class AcceptScenarios(
 
     private fun editEventElsewhere(state: UpstreamState): UpstreamState =
         state.editEvent(RUNNER, EDITED_EVENT) { it.copy(name = "Changed elsewhere") }
+
+    private fun eventFollowsItsWorkout(state: UpstreamState): UpstreamState =
+        state.editEvent(RUNNER, EDITED_EVENT) { it.copy(name = ACCEPT_AFTER.name, description = ACCEPT_AFTER.text) }
 
     private fun editWorkoutElsewhere(state: UpstreamState): UpstreamState =
         state.editWorkout(COACH, EDITED_WORKOUT) { it.copy(name = "Changed elsewhere") }

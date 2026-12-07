@@ -22,7 +22,9 @@ data class PendingAcceptEvent(
  * [workoutPut] and, for the applied plan, [event], both before the first PUT. [restoring] is recorded before the workout
  * is put back, which happens only once its PUT is known to have landed and before the event PUT is sent.
  * [eventSkipped] is recorded instead of sending the event PUT when the event already holds the edit, so every event PUT
- * sent starts from the event as before. Without [workoutPut] nothing was sent.
+ * sent starts from the event as before. Settling does not read it, as a skipped event reads as written whether or not
+ * it was recorded; it records that no event PUT was sent, and the journal refuses to drop it. Without [workoutPut]
+ * nothing was sent.
  */
 @Serializable
 data class PendingAccept(
