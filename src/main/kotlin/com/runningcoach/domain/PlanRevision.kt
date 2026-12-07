@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -68,14 +69,9 @@ object PlanRevision {
         today: LocalDate,
         activities: List<RunActivity>,
     ): LocalDate =
-        if (activities.any {
-                it.type in RUN_TYPES && it.startDateLocal.date.toJavaLocalDate() == today
-            }
-        ) {
-            today.plusDays(1)
-        } else {
-            today
-        }
+        com.runningcoach.domain
+            .firstChangeableDay(today.toKotlinLocalDate(), activities)
+            .toJavaLocalDate()
 
     /**
      * The workouts of [dated], each with its date, that fall after [after], the day before the revision's first day
@@ -87,20 +83,13 @@ object PlanRevision {
         ops: List<RevisionOp>,
         after: LocalDate,
         folderStart: LocalDate,
-    ): List<FolderWorkout> {
-        val byId = ops.associateBy { it.workoutId }
-        return dated
-            .filter { (_, date) -> date > after }
-            .sortedBy { (_, date) -> date }
-            .mapNotNull { (workout, date) ->
-                val day = ChronoUnit.DAYS.between(folderStart, date).toInt()
-                when (val op = byId[workout.id]) {
-                    null -> FolderWorkout(day, date, workout.name, workout.description.orEmpty())
-                    is RevisionOp.Remove -> null
-                    is RevisionOp.Replace -> FolderWorkout(day, date, op.name, op.description)
-                }
-            }
-    }
+    ): List<FolderWorkout> =
+        revisionWorkouts(
+            dated.map { (workout, date) -> workout to date.toKotlinLocalDate() },
+            ops,
+            after.toKotlinLocalDate(),
+            folderStart.toKotlinLocalDate(),
+        ).map { FolderWorkout(it.day, it.date.toJavaLocalDate(), it.name, it.description) }
 
     /**
      * [rebased], a revised plan's down weeks' longest runs, with, for each week from the Monday [start] that an Away
