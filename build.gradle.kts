@@ -200,3 +200,9 @@ tasks.register<Exec>("installReleaseApp") {
             .asFile.absolutePath,
     )
 }
+
+// Tests that need a second real document fail without a browser, so Node skips them; Chrome runs them when
+// -PenableBrowserTests=true enables wasmJsBrowserTest.
+tasks.named<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>("wasmJsNodeTest") {
+    filter.excludeTestsMatching("com.runningcoach.testing.BrowserOnly*")
+}

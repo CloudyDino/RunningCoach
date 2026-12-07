@@ -1,0 +1,160 @@
+# Web test harness
+
+Test-only support for the phase-3 write paths ([PLAN.md](PLAN.md), phase 3
+item 6). Everything uses synthetic data; no test can reach the network or
+needs credentials.
+
+## Fake intervals.icu upstream
+
+`src/commonTest/.../testing/upstream/` holds a stateful, in-memory
+`FakeIntervalsUpstream` with the routes the client uses: athlete profile,
+activities (with paging and intervals), wellness, events, training plan,
+sport settings, folders, workouts, OAuth token exchange and disconnect. PUTs
+change only the fields sent, and JSON null clears a field, as on the real API.
+`SyntheticIntervals` seeds a coach, a coached runner with a plan applied, a
+coached runner who has not allowed coach apps (OAuth gets 403), and an
+uncoached athlete (403).
+
+The fake records every request in `exchanges`, with three things for each:
+the response the caller saw, what the stateful handler itself served, and
+whether the write landed. `landedWrites()` lists the writes that changed
+state, even when a fault hid the response from the caller.
+
+`overlappingWrites` lists writes that were in flight together and conflict
+the way `BrowserWriteGuard` locks them: the same athlete, or the same
+credential owner (whose owner library every guarded write also locks).
+
+`edit { }` changes state as another client would. `script(...)` places a
+`Faults` behaviour in front of the matching requests. A script that answers
+without proceeding hides the request from later scripts. The `skip`/`times`
+arguments target the nth write, and `ANY_WRITE` matches every non-GET request.
+The available faults are:
+
+- status codes: 401/403/404/429 with `Retry-After`, 5xx, and Cloudflare HTML
+- `delay`, `hang` and `pause`
+- `transportFailure`
+- writes that land and then lose their response: `landThenFail`,
+  `landThenCloudflare` and `landThenDisconnect`
+- `unreadableBody`
+- `dropWrite`, which undoes only its own request
+- `externalEditBefore` and `externalEditAfter`, for concurrent edits and
+  read-back mismatches
+- `rewriteJson`
+
+The fake decodes and encodes through the production DTOs, so it checks routes,
+authentication and state changes, not field names by itself. To catch a wrong
+`@SerialName`, `WireFields` lists the intervals.icu field names literally. Write
+body fields outside those lists are recorded in `unknownWriteFields()`, and
+`FakeIntervalsUpstreamTest` pins response keys against the same lists.
+
+Adapters:
+
+- Desktop: `upstream.client(credential)` builds the production
+  `IntervalsClient` on a `MockEngine` (`src/test/.../testing/UpstreamMockEngine.kt`).
+  The adapter records the body's `Content-Type` too. `FakeUpstreamClientTest`
+  drives every client route through it and checks the write fields.
+- Browser: `upstream.serveFetch { }` replaces `globalThis.fetch` in Node and
+  Chrome. Any other origin is refused with a `TypeError` and never reaches the
+  real `fetch`. As with a real cross-origin response, the caller can read only
+  CORS-safelisted response headers plus those passed in `exposedHeaders`. That
+  defaults to none, because which headers intervals.icu exposes (for example
+  `Retry-After`) has not been verified. `fetchUpstream(...)` calls the fake
+  through `fetch`.
+
+## Write-path matrix
+
+`src/wasmJsTest/.../testing/` provides `withWriteHarness { }`. It gives each
+scenario a fresh IndexedDB database, the fake served through `fetch`, and
+`tab(name)` browsing contexts. All tabs share the origin's storage and Web
+Locks, but each has its own `WriteCoordinator`, `BrowserWriteGuard` and
+`BrowserPreferencesStore`. The harness refuses to start if an earlier test
+leaked a write lock.
+
+The available fault switches are `withQuotaExceeded`, `withStorageUnavailable`,
+`corruptStoredRecord` and `withoutWebLocks`. In Chrome only,
+`holdInOtherBrowsingContext` holds a real lock from a separate iframe document.
+
+To add a write service:
+
+1. Implement `WritePathUnderTest`: seed, review, a guarded write, an external
+   edit that makes the review stale, `verifySucceeded`, and
+   `verifyUncertainRecorded`.
+2. Copy `WritePathMatrixTest`, with one `@Test` per scenario.
+
+The adapter must map every expected failure to a `WriteOutcome`; an exception
+that escapes fails the matrix.
+
+Fault scenarios judge each outcome by what actually landed upstream:
+
+- After any landed write, only SUCCEEDED (checked with `verifySucceeded`) or
+  UNCERTAIN is allowed.
+- With nothing landed, only FAILED, BLOCKED or UNCERTAIN is allowed.
+- An UNCERTAIN outcome must be durably recorded. A fresh review in a new tab
+  must then reconcile it to SUCCEEDED without replaying a POST that has not
+  been checked.
+- A POST counts as clear only when the caller got a 2xx with a readable JSON
+  object or array. After any other answer (an error status, a transport
+  failure, cancellation, an unreadable body, or a response the caller never saw
+  because its tab crashed), the next POST to that collection must follow a
+  successful GET of the same collection.
+- Every write body may use only the fields `WireFields` lists.
+- BUSY or STALE means the fault was never reached, so it fails. Each scenario
+  also checks that its fault fired.
+
+The scenarios are:
+
+- success with read-back
+- two tabs, and a lock held by another document
+- stale review, and read-back mismatch
+- each write rejected (5xx and 4xx)
+- each write landing with its response lost: disconnect, 502, 504, Cloudflare
+  524, or an unreadable body
+- a crash after commit, and a crash before commit. Coroutine cancellation runs
+  cleanup code that a real tab crash would not, so the record is checked while
+  the write is still paused, before cancelling.
+- quota failure, unavailable storage, corrupt or missing safety history, and
+  missing Web Locks
+
+Two test-only reference paths are built from the existing primitives; neither
+is production code. `ReferenceSwapWrite` swaps two events with two PUTs, so
+partial failure is real. `ReferenceCreateWrite` creates an away event with a
+POST and checks for a duplicate after any unclear answer.
+`WritePathMatrixSelfTest` runs thirteen deliberately unsafe variants of them
+and checks that the scenario meant to catch each one fails.
+`BlindPostReplayCheckTest` tests the POST replay rule directly.
+
+## Running
+
+```sh
+./gradlew build                                         # JVM + Wasm/Node; no Chrome needed
+./gradlew wasmJsBrowserTest -PenableBrowserTests=true   # the same Wasm tests in ChromeHeadless
+```
+
+Node uses fake-indexeddb and an in-memory Web Locks stand-in. Chrome uses its
+real IndexedDB and Web Locks. Test classes named `BrowserOnly*` need a second
+real document: `wasmJsNodeTest` excludes them, and they fail rather than pass
+when no browser is present, whichever task runs them.
+
+`.github/workflows/browser-tests.yml` runs the Chrome tests on `ubuntu-latest`
+for pushes to `main`, pull requests and manual runs. If Chrome's sandbox cannot
+start on the runner, switch Karma to `useChromeHeadlessNoSandbox()` for CI
+only.
+
+Use `runHarnessTest` for harness tests, not plain `runTest`. Under `runTest`,
+virtual time jumps ahead while the test waits on IndexedDB, Web Locks or
+`fetch`, so a `withTimeout` or `delay` in the code under test can fire
+spuriously. `runHarnessTest` runs the body in real time.
+
+## Known gaps
+
+- The fake does not parse workout descriptions into `workout_doc`. To test
+  read-back verification that depends on it, pass
+  `UpstreamOptions(workoutDoc = ...)`.
+- Plan application adds one event per folder workout. The real server's
+  handling of existing and past events is not modelled.
+- The CORS-exposed response headers of intervals.icu are unverified. Code that
+  depends on `Retry-After` must also work when it is absent.
+- A real second tab cannot run Kotlin code. Tab-to-tab tests share one Wasm
+  instance, and only lock ownership is checked across real documents.
+- Tests cannot model external writers on other devices or desktop at the same
+  time, beyond scripted edits.
