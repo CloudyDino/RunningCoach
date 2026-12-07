@@ -121,8 +121,9 @@ fun ConnectScreen(
 /** What remembering a sign-in in this browser risks; shown whenever the choice is offered. */
 const val REMEMBER_WARNING =
     "Remembering keeps your intervals.icu API key or sign-in token in this browser's storage until you disconnect. " +
-        "Browser storage is not a keychain: anyone using this browser profile, a malicious extension or a script " +
-        "injected into this site could read it and your training data. Only remember on a private device you trust."
+        "Browser storage is not a keychain: anyone using this browser profile, a malicious extension, or any script " +
+        "running on this site's address, including other pages published there, could read it and your training data. " +
+        "Only remember on a private device you trust."
 
 /** Off by default: credentials then last only until the tab closes. */
 @Composable

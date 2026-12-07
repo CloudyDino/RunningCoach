@@ -157,6 +157,18 @@ virtual time jumps ahead while the test waits on IndexedDB, Web Locks or
 `fetch`, so a `withTimeout` or `delay` in the code under test can fire
 spuriously. `runHarnessTest` runs the body in real time.
 
+## Browser sign-in
+
+`src/wasmJsTest/.../web/` tests sign-in with in-memory Web Storage
+(`FakeStorage`) and address (`FakeLocation`), and the production client on the
+fake upstream through `serveFetchWithClientEngine`. `BrowserSignInTest` runs
+the shared holder end to end: API-key and OAuth sign-in, the redirect round
+trip and its URL cleanup, replayed and mismatched callbacks, denial, an
+exchange timeout (virtual time), revocation of an unusable or cancelled token,
+401/403/404 wording, the remember opt-in and opt-out across tabs, disconnect
+and blocked storage. `BrowserOnlySignInWindowTest` checks the real
+`sessionStorage`, `localStorage`, `location` and `history` glue in Chrome.
+
 ## Known gaps
 
 - The fake does not parse workout descriptions into `workout_doc`. To test
@@ -170,3 +182,6 @@ spuriously. `runHarnessTest` runs the body in real time.
   instance, and only lock ownership is checked across real documents.
 - Tests cannot model external writers on other devices or desktop at the same
   time, beyond scripted edits.
+- Sign-in against the real intervals.icu (redirect URI registration, token
+  endpoint CORS, scopes granted, revocation and coach permissions) can only be
+  checked on the deployed Pages URL with a disposable account.

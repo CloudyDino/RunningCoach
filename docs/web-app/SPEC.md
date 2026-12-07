@@ -75,6 +75,23 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   required endpoints and coach permissions remain release tests, not
   conclusions from preflight alone. Never test with real credentials in
   automated tests.
+- Implemented sign-in (not yet wired into a web shell): the desktop and
+  browser share `SignInHolder` (`ui/ConnectHolder.kt`) and the connect form,
+  so the token exchange (client id, code and verifier only, 30 s timeout),
+  scope check, revocation of an unusable or late token, disconnect and the
+  401/403 wording are one implementation. The browser keeps a single-use
+  state and verifier in `sessionStorage`, redirects to this page's directory
+  (`https://cloudydino.github.io/RunningCoach/` on Pages), removes the
+  callback with `history.replaceState` before checking state, age (10
+  minutes) and page, and only then exchanges the code. Credentials and the
+  account's ids live in `sessionStorage`; "Remember me on this browser" also
+  copies them to `localStorage` and turning it off, or disconnecting with
+  local data removed, deletes every remembered copy.
+- Every GitHub Pages project of `cloudydino.github.io` shares one origin, so
+  any page published there can read this app's `sessionStorage` (in the same
+  tab) and `localStorage`. The remember warning covers same-origin scripts;
+  publishing no other script-bearing project on that origin, or moving to a
+  dedicated origin, is a release decision.
 - Handle 429 and `Retry-After`, Cloudflare errors and unavailable data
   explicitly. The API does not expose Strava-sourced data and its Garmin
   policy can change; see the provider's API guide.
