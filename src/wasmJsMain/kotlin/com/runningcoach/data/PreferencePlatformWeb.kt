@@ -4,7 +4,7 @@ import com.runningcoach.desktopCompatibleUtf8
 import org.kotlincrypto.hash.md.MD5
 import kotlin.uuid.Uuid
 
-internal actual fun legacyAwayPeriodId(seed: String): String {
+internal actual fun nameBasedUuid(seed: String): String {
     val bytes = MD5().digest(desktopCompatibleUtf8(seed))
     bytes[6] = ((bytes[6].toInt() and 0x0f) or 0x30).toByte()
     bytes[8] = ((bytes[8].toInt() and 0x3f) or 0x80).toByte()

@@ -2,7 +2,7 @@ package com.runningcoach.data
 
 import kotlinx.datetime.LocalDate
 
-internal expect fun legacyAwayPeriodId(seed: String): String
+internal expect fun nameBasedUuid(seed: String): String
 
 internal expect fun newAwayPeriodId(): String
 

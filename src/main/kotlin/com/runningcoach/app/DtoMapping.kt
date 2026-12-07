@@ -41,8 +41,6 @@ import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RunActivity
-import com.runningcoach.domain.SECONDS_PER_MINUTE
-import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
@@ -50,7 +48,6 @@ import com.runningcoach.domain.schedule
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.util.UUID
 
 /** Maps intervals.icu DTOs and stored preference records to the plain domain types the rules, classifier and verifier read. */
 object DtoMapping {
@@ -287,22 +284,7 @@ object DtoMapping {
      * has, taken from the period's stable id ([AwayPeriodRecord.stableId]), so it stays put through edits and other
      * periods' adds and deletes; a period's max minutes become its cap.
      */
-    fun awaySpans(periods: List<AwayPeriodRecord>): List<CalendarSpan> =
-        periods.mapIndexed { i, period ->
-            CalendarSpan(
-                eventId = awaySpanId(period.stableId(i)),
-                kind = SpanKind.AWAY,
-                first = LocalDate.parse(period.first).toKotlinLocalDate(),
-                last = LocalDate.parse(period.last).toKotlinLocalDate(),
-                name = "",
-                note = period.note,
-                availability = AvailabilityRules.parse(period.availability),
-                capSec = period.maxMinutes?.let { it * SECONDS_PER_MINUTE },
-            )
-        }
-
-    /** A negative span id for the away period whose stable id is [id]. */
-    private fun awaySpanId(id: String): Long = -1 - (UUID.nameUUIDFromBytes(id.toByteArray()).mostSignificantBits and Long.MAX_VALUE)
+    fun awaySpans(periods: List<AwayPeriodRecord>): List<CalendarSpan> = AwayPeriodMapping.awaySpans(periods)
 
     /**
      * What a pace in [units] is multiplied by to give seconds per mile: `secs/km` × 1.609, `secs/500m` × 3.219; null for

@@ -110,7 +110,7 @@ data class AwayPeriodRecord(
      * [id], or for a record without one, an id derived from its place [index] in the stored list and its fields: the
      * same on every load of an unchanged file, and stored by the next write ([AppPreferences.withAwayPeriodIds]).
      */
-    fun stableId(index: Int): String = id ?: legacyAwayPeriodId("away-period:$index:$first:$last:$availability:$maxMinutes:$note")
+    fun stableId(index: Int): String = id ?: nameBasedUuid("away-period:$index:$first:$last:$availability:$maxMinutes:$note")
 
     companion object {
         /** A fresh id for a period being added. */
