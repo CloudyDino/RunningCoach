@@ -3,7 +3,6 @@ package com.runningcoach.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,11 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import com.runningcoach.app.AvailabilityService
 import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
-import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -37,13 +34,11 @@ import com.runningcoach.ui.components.CellKind
 import com.runningcoach.ui.components.DataTable
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
-import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
-import com.runningcoach.ui.components.Receipt
 import com.runningcoach.ui.components.TableColumn
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
@@ -51,7 +46,6 @@ import com.runningcoach.ui.components.WorkoutProfile
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.detailTitle
-import com.runningcoach.ui.theme.ext
 import kotlinx.datetime.format
 
 /**
@@ -96,7 +90,16 @@ fun CalendarScreen(
             selection is CalendarSelection.Span -> {
                 {
                     val removal = editing.removal?.takeIf { it.span.eventId == selection.entry.span.eventId }
-                    SpanDetail(selection.entry, holder, removal, state.spanReceipt, onManageAway)
+                    SpanDetail(
+                        selection.entry,
+                        holder.spans,
+                        removal,
+                        state.spanReceipt,
+                        holder::clearSelection,
+                        holder::editSpan,
+                        holder::deleteSpan,
+                        onManageAway,
+                    )
                 }
             }
             else -> null
@@ -259,49 +262,5 @@ private fun WorkoutDetail(
         }
         deviations.forEach { Muted(deviationLine(it)) }
         move()
-    }
-}
-
-/**
- * A span's category, name, covered days, training availability with a Limited span's cap, and note (AC 22, 30), with
- * the [receipt] of its save; then, for a span event, Edit (not for one with sport limits, SPEC-3) and Delete, or its
- * delete confirmation, [removal], and for an away period "Manage in Settings", [onManageAway] (availability SPEC AC
- * 27, 31, 32, 44).
- */
-@Composable
-private fun SpanDetail(
-    entry: SpanEntry,
-    holder: CalendarHolder,
-    removal: SpanRemoval?,
-    receipt: String?,
-    onManageAway: () -> Unit,
-) {
-    val span = entry.span
-    val kind = span.kind
-    Panel(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Cap(kind.displayName, color = ext.span(kind))
-                Text(entry.title, style = MaterialTheme.typography.detailTitle)
-            }
-            IconAction(AppIcons.Close, "Close", holder::clearSelection, bordered = false)
-        }
-        Text(entry.dates, style = DataStyles.table)
-        Text(entry.availability, style = DataStyles.table)
-        entry.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        receipt?.let { Receipt(it, null) }
-        Hairline()
-        val sportLimits = !span.canTrainSports.isNullOrEmpty()
-        when {
-            kind == SpanKind.AWAY -> AppButton(MANAGE_IN_SETTINGS, onManageAway, kind = ButtonKind.GHOST)
-            removal != null -> SpanRemovalSection(removal, holder.spans)
-            else -> {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                    AppButton("Edit", { holder.editSpan(span) }, enabled = !sportLimits)
-                    AppButton("Delete", { holder.deleteSpan(span) }, kind = ButtonKind.DANGER)
-                }
-                if (sportLimits) Muted(AvailabilityService.SPORT_LIMITS)
-            }
-        }
     }
 }
