@@ -3,7 +3,7 @@ import { PRODUCTION_URL, waitForCompose } from "./support.mjs";
 
 test.use({ timezoneId: "UTC" });
 
-for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 700 }]) {
 test(`connects a synthetic athlete and shows read-only views at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     const calls = [];
@@ -58,6 +58,25 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await page.getByRole("tab", { name: "Calendar" }).click({ force: true });
     await expect(page.getByText("Synthetic workout").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Previous month" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const loadedRequests = calls.length;
+    await page.getByRole("tab", { name: "Dashboard" }).click({ force: true });
+    await expect(page.getByText("Synthetic run").first()).toBeVisible();
+    await page.getByRole("tab", { name: "Calendar" }).click({ force: true });
+    await expect(page.getByText("Synthetic workout").first()).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(calls.length).toBe(loadedRequests);
+    await page.getByRole("button", { name: "Previous month" }).click({ force: true });
+    await expect.poll(() => calls.length).toBeGreaterThan(loadedRequests);
+    await expect(page.getByRole("button", { name: "Next month" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    const monthRequests = calls.length;
+    await page.getByRole("button", { name: "Refresh" }).click({ force: true });
+    await expect.poll(() => calls.length).toBeGreaterThan(monthRequests);
+    await page.getByRole("tab", { name: "Plan", exact: true }).click({ force: true });
+    await expect(page.getByText("Coming soon to the web; use the desktop app.")).toBeVisible();
+    await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
+    await expect(page.getByText("Coming soon to the web; use the desktop app.")).toBeVisible();
     await page.getByRole("tab", { name: "Settings" }).click({ force: true });
     if (viewport.width === 1280) {
         await expect(page.getByRole("tab", { name: "km", selected: true })).toBeVisible();

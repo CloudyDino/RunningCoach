@@ -127,19 +127,28 @@ internal fun Headline(state: DashboardState) {
 }
 
 @Composable
-internal fun VolumeCard(state: DashboardState) {
+internal fun VolumeCard(
+    state: DashboardState,
+    compactHeader: Boolean = false,
+) {
     val units = LocalUnits.current
     val chart = state.volumeChart(units)
+    val period =
+        if (chart.first != null && chart.last != null) {
+            "${chart.first.format(Dates.dayMonth)} – ${chart.last.format(Dates.dayMonthYear)}" +
+                if (chart.weeksAhead > 0) " · ${chart.weeksAhead} weeks planned" else ""
+        } else {
+            null
+        }
     Panel(Modifier.fillMaxWidth().fillMaxHeight()) {
-        PanelHeader(
-            "Running distance by week",
-            if (chart.first != null && chart.last != null) {
-                "${chart.first.format(Dates.dayMonth)} – ${chart.last.format(Dates.dayMonthYear)}" +
-                    if (chart.weeksAhead > 0) " · ${chart.weeksAhead} weeks planned" else ""
-            } else {
-                null
-            },
-        )
+        if (compactHeader) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text("Running distance by week", style = MaterialTheme.typography.titleMedium)
+                period?.let { Muted(it) }
+            }
+        } else {
+            PanelHeader("Running distance by week", period)
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xxl)) {
             if (chart.split) {
                 LegendItem("Easy", ext.zoneE)

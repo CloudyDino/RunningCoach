@@ -118,7 +118,7 @@ fun ConnectScreen(
 
 /** Off by default: credentials then last only until the tab closes. */
 @Composable
-private fun RememberChoice(
+internal fun RememberChoice(
     remember: Boolean,
     enabled: Boolean,
     onChange: (Boolean) -> Unit,

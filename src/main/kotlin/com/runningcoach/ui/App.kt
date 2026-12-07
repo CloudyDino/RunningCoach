@@ -1,28 +1,19 @@
 package com.runningcoach.ui
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,10 +39,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptService
@@ -70,21 +58,15 @@ import com.runningcoach.ui.components.LocalTextFocus
 import com.runningcoach.ui.components.OpenDialogs
 import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.TextFocus
-import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.components.firstName
-import com.runningcoach.ui.theme.Motion
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ShortcutSize
 import com.runningcoach.ui.theme.Spacing
-import com.runningcoach.ui.theme.badge
 import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.ext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-
-private val SidebarWidth = 236.dp
-private val RailWidth = 64.dp
 
 /**
  * The root composable: a neutral launch screen while the stored connection is checked, then Connect or the app shell
@@ -321,18 +303,8 @@ private fun Sidebar(
     suggestionCount: Int,
     lockHint: String?,
 ) {
-    val width: Dp = if (rail) RailWidth else SidebarWidth
     val status by session.client.status.collectAsState()
-    Column(
-        Modifier
-            .width(width)
-            .fillMaxHeight()
-            .background(ext.sidebar)
-            .padding(horizontal = if (rail) Spacing.m else Spacing.ml, vertical = Spacing.xl),
-        horizontalAlignment = if (rail) Alignment.CenterHorizontally else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        Box(Modifier.padding(start = if (rail) 0.dp else Spacing.ml, top = Spacing.xs, bottom = Spacing.xl)) { Brand(showName = !rail) }
+    AppSidebar(tab, onTab, rail, suggestionCount, status) {
         AthleteSwitcher(
             session,
             connect,
@@ -342,83 +314,7 @@ private fun Sidebar(
             locked = lockHint != null,
             lockedHint = lockHint ?: CalendarHolder.SAVING_MOVE,
         )
-        Spacer(Modifier.height(Spacing.ml))
-        AppTab.entries.filter { it != AppTab.SETTINGS }.forEach { entry ->
-            NavItem(entry, tab == entry, rail, if (entry == AppTab.SUGGESTIONS) suggestionCount else 0) { onTab(entry) }
-        }
-        Spacer(Modifier.weight(1f))
-        NavItem(AppTab.SETTINGS, tab == AppTab.SETTINGS, rail, 0) { onTab(AppTab.SETTINGS) }
-        ConnectionFooter(status, rail)
     }
-}
-
-@Composable
-private fun NavItem(
-    entry: AppTab,
-    selected: Boolean,
-    rail: Boolean,
-    count: Int,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val background by animateColorAsState(
-        when {
-            selected -> colors.primaryContainer
-            hovered -> colors.surfaceVariant
-            else -> colors.surfaceVariant.copy(alpha = 0f)
-        },
-        Motion.short(),
-    )
-    val content = if (selected || hovered) colors.onSurface else colors.onSurfaceVariant
-    val item: @Composable () -> Unit = {
-        Row(
-            Modifier
-                .then(if (rail) Modifier.size(44.dp) else Modifier.fillMaxWidth().height(40.dp))
-                .clip(MaterialTheme.shapes.small)
-                .background(background)
-                .clickable(interaction, null, role = Role.Tab, onClick = onClick)
-                .semantics { this.selected = selected }
-                .padding(horizontal = if (rail) 0.dp else Spacing.ml),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (rail) Arrangement.Center else Arrangement.spacedBy(Spacing.l),
-        ) {
-            Box {
-                Icon(entry.icon, entry.title, Modifier.size(18.dp), tint = if (selected) colors.primary else content)
-                if (rail && count > 0) {
-                    Text(
-                        "$count",
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(start = Spacing.xl)
-                            .clip(CircleShape)
-                            .background(colors.surfaceVariant)
-                            .padding(horizontal = Spacing.xs),
-                        style = MaterialTheme.typography.badge,
-                    )
-                }
-            }
-            if (!rail) {
-                Text(
-                    entry.title,
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal),
-                    color = content,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (count > 0) {
-                    Text(
-                        "$count",
-                        Modifier.clip(CircleShape).background(colors.surfaceVariant).padding(horizontal = Spacing.m, vertical = 1.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-            }
-        }
-    }
-    if (rail) WithTooltip(entry.title, item) else item()
 }
 
 /**

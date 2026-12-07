@@ -31,14 +31,12 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.OptionCard
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Segmented
-import com.runningcoach.ui.components.Split
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.theme.DataStyle
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
 import com.runningcoach.ui.theme.ext
-import com.runningcoach.ui.theme.sectionTitle
 import java.nio.file.Path
 
 /**
@@ -128,32 +126,6 @@ fun SettingsScreen(
         }
     }
 }
-
-/** A titled settings section: the title and description in a fixed column beside the controls, or above them when [stacked]. */
-@Composable
-private fun Section(
-    title: String,
-    description: String?,
-    stacked: Boolean,
-    content: @Composable () -> Unit,
-) = Split(
-    stacked,
-    1f,
-    1f,
-    {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            Text(title, style = MaterialTheme.typography.sectionTitle)
-            description?.let { Muted(it) }
-        }
-    },
-    { Column(verticalArrangement = Arrangement.spacedBy(Spacing.l)) { content() } },
-    gap = Spacing.pane,
-    stackedGap = Spacing.l,
-    equalHeight = false,
-    firstWidth = SectionTitleWidth,
-)
-
-private val SectionTitleWidth = 220.dp
 
 /** [path] with the user's home directory shown as `~`, so the About line names no user. */
 private fun homeRelative(path: Path): String {

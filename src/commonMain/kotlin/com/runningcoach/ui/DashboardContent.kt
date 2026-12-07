@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Hairline
@@ -19,6 +20,8 @@ import com.runningcoach.ui.components.Panes
 import com.runningcoach.ui.components.Split
 import com.runningcoach.ui.theme.Spacing
 import kotlin.time.Instant
+
+private val WebCompactHeaderWidth = 400.dp
 
 /**
  * The season strip, one headline figure and sentence, the weekly chart, today's workout, readiness and the suggestions
@@ -55,7 +58,7 @@ fun DashboardContent(
     ) {
         state.error?.let { ErrorText(it) }
         plan?.season?.let { SeasonCard(it, compact = width < Breakpoints.Medium) }
-        Split(stack, 4f, 7f, { Headline(state) }, { VolumeCard(state) })
+        Split(stack, 4f, 7f, { Headline(state) }, { VolumeCard(state, compactHeader = !showSuggestions && width < WebCompactHeaderWidth) })
         val readiness = state.readiness
         val cards =
             listOfNotNull<@Composable (Modifier) -> Unit>(
