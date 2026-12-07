@@ -136,6 +136,16 @@ in-flight request is safe. Verify authentication, writeability and read-back
 of the selected identity and its concurrency behavior before relying on it;
 retain the fail-closed and explicit reconciliation policy meanwhile.
 
+The browser availability-create path reserves both a stable editor intent ID
+and its athlete/date target before sending, and retains them across cancellation.
+The web editor must retain its intent ID across edits and expose stored pending
+intents after reload. It sends a generated `external_id` as a best-effort match
+key, not as permission to retry; if the provider does not return that identity,
+the result stays unresolved. The explicit missing-result action must warn that
+the original request can still land and a later retry can create a duplicate.
+Other write services and the user-facing recovery flow must be wired and tested
+before the web app can be released.
+
 Before any destructive action re-read relevant data under the guard, compare
 the reviewed snapshot and refuse stale changes; retain the desktop preview,
 consent, precise counts, rollback/reconciliation, receipts, known deletion

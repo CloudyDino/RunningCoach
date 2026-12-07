@@ -1,9 +1,18 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AvailabilityCategory
+import com.runningcoach.data.BrowserPendingWriteContext
+import com.runningcoach.data.BrowserPreferenceResources
+import com.runningcoach.data.BrowserPreferencesAccess
+import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.BrowserScopedWriteIntent
+import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.domain.Availability
+import com.runningcoach.testing.eventually
 import com.runningcoach.testing.runHarnessTest
 import com.runningcoach.testing.serveFetchWithClientEngine
 import com.runningcoach.testing.upstream.Faults
@@ -11,12 +20,16 @@ import com.runningcoach.testing.upstream.SyntheticIntervals
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.withWriteHarness
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -41,7 +54,7 @@ class BrowserAvailabilityServiceTest {
                 val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 try {
                     val session = session(client)
-                    val service = AvailabilityService(session)
+                    val service = AvailabilityService(session, null)
                     val saved = assertIs<SpanWriteResult.Saved>(service.create(fields, RUNNER, 0))
                     assertEquals(fields.first, saved.span.first)
                     assertEquals(fields.last, saved.span.last)
@@ -63,7 +76,7 @@ class BrowserAvailabilityServiceTest {
                 val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 try {
                     val session = session(client)
-                    val service = AvailabilityService(session)
+                    val service = AvailabilityService(session, null)
                     assertIs<SpanWriteResult.NotWritable>(service.create(fields, RUNNER, 1))
                     val entered = CompletableDeferred<Unit>()
                     val release = CompletableDeferred<Unit>()
@@ -99,12 +112,147 @@ class BrowserAvailabilityServiceTest {
             upstream.serveFetchWithClientEngine { engine ->
                 val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 try {
-                    val result = assertIs<SpanWriteResult.Unconfirmed>(AvailabilityService(session(client)).create(fields, RUNNER, 0))
+                    val result =
+                        assertIs<SpanWriteResult.Unconfirmed>(AvailabilityService(session(client), null).create(fields, RUNNER, 0))
                     assertTrue(result.message.contains("uncertain outcome"))
                     assertEquals(1, upstream.landedWrites().size)
                     assertEquals(listOf("GET", "POST"), upstream.requests.map { it.method })
                 } finally {
                     client.close()
+                }
+            }
+        }
+
+    @Test
+    fun browserServiceFailsClosedWithoutRecoveryConfiguration() =
+        runHarnessTest {
+            installFakeLocksIfNeeded()
+            val upstream = SyntheticIntervals.upstream()
+            upstream.serveFetchWithClientEngine { engine ->
+                val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val result = AvailabilityService(session(client)).create(fields, RUNNER, 0, "intent-1")
+                    assertIs<SpanWriteResult.NotWritable>(result)
+                    assertTrue(upstream.requests.isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun cancelledCreateBlocksItsTargetButNotAnUnrelatedWriteAndReconcilesByIdentity() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                val entered = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                upstream.script(method = "POST", route = "/athlete/$RUNNER/events", behavior = Faults.pause(entered, release))
+                upstream.serveFetchWithClientEngine { engine ->
+                    val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                    val recovery = BrowserSpanCreateRecovery(BrowserWriteJournal(databaseName, COACH))
+                    val service = AvailabilityService(session(client), recovery)
+                    try {
+                        val request = async { service.create(fields, RUNNER, 0, "intent-1") }
+                        entered.await()
+                        request.cancel()
+                        assertFailsWith<CancellationException> { request.await() }
+                        val afterReload = BrowserSpanCreateRecovery(BrowserWriteJournal(databaseName, COACH))
+                        assertEquals(fields, afterReload.pending(RUNNER).single().fields)
+                        assertEquals("intent-1", afterReload.pending(RUNNER).single().intentId)
+                        assertTrue(afterReload.pending(COACH).isEmpty())
+
+                        var retry: SpanWriteResult = SpanWriteResult.Busy
+                        assertTrue(
+                            eventually {
+                                retry = service.create(fields.copy(note = "Changed synthetic note"), RUNNER, 0, "intent-1")
+                                retry != SpanWriteResult.Busy
+                            },
+                        )
+                        assertIs<SpanWriteResult.Unconfirmed>(retry)
+                        assertEquals(1, upstream.writes().size)
+                        val changedDates = fields.copy(first = LocalDate(2027, 3, 1), last = LocalDate(2027, 3, 2))
+                        assertIs<SpanWriteResult.Unconfirmed>(service.create(changedDates, RUNNER, 0, "intent-1"))
+                        assertIs<SpanWriteResult.Unconfirmed>(service.recheck(fields, RUNNER, 0, "intent-1"))
+                        assertEquals(1, upstream.writes().size)
+
+                        val journal = BrowserWriteJournal(databaseName, COACH)
+                        val preferenceIntent =
+                            BrowserScopedWriteIntent("prefs-1", "update-display", listOf(BrowserPreferenceResources.DISPLAY), "theme")
+                        assertTrue(journal.begin(preferenceIntent))
+                        val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
+                        withContext(BrowserPendingWriteContext(preferenceIntent)) {
+                            assertEquals("DARK", preferences.update { it.copy(display = DisplayPrefs(theme = "DARK")) }.display.theme)
+                        }
+                        assertTrue(journal.finish(preferenceIntent))
+                        assertEquals(1, journal.pending().size)
+
+                        val other = fields.copy(first = LocalDate(2027, 2, 1), last = LocalDate(2027, 2, 2))
+                        assertIs<SpanWriteResult.Saved>(service.create(other, RUNNER, 0, "intent-2"))
+                        assertEquals(2, upstream.writes().size)
+                        release.complete(Unit)
+                        assertTrue(eventually { upstream.landedWrites().size == 2 })
+                        assertIs<SpanWriteResult.Saved>(service.recheck(fields, RUNNER, 0, "intent-1"))
+                        assertTrue(BrowserWriteJournal(databaseName, COACH).pending().isEmpty())
+                        assertEquals(2, upstream.writes().size)
+                    } finally {
+                        release.complete(Unit)
+                        client.close()
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun lookalikeEventDoesNotReconcileAnUncertainCreate() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                upstream.script(method = "POST", route = "/athlete/$RUNNER/events", behavior = Faults.landThenFail(422))
+                upstream.serveFetchWithClientEngine { engine ->
+                    val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                    val journal = BrowserWriteJournal(databaseName, COACH)
+                    val service = AvailabilityService(session(client), BrowserSpanCreateRecovery(journal))
+                    try {
+                        assertIs<SpanWriteResult.Unconfirmed>(service.create(fields, RUNNER, 0, "intent-1"))
+                        val event = upstream.state.eventsOf(RUNNER).single { it.externalId != null }
+                        upstream.edit { it.withEvent(RUNNER, event.copy(externalId = "different-intent")) }
+                        assertIs<SpanWriteResult.Unconfirmed>(service.recheck(fields, RUNNER, 0, "intent-1"))
+                        assertIs<SpanWriteResult.Unconfirmed>(service.create(fields, RUNNER, 0, "intent-1"))
+                        assertEquals(1, upstream.writes().size)
+                        assertEquals(1, journal.pending().size)
+                        upstream.edit { it.withEvent(RUNNER, event) }
+                        assertIs<SpanWriteResult.Saved>(service.recheck(fields, RUNNER, 0, "intent-1"))
+                        assertTrue(journal.pending().isEmpty())
+                    } finally {
+                        client.close()
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun missingCreateRemainsBlockedUntilExplicitlyAcknowledged() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                upstream.script(method = "POST", route = "/athlete/$RUNNER/events", behavior = Faults.status(422))
+                upstream.serveFetchWithClientEngine { engine ->
+                    val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                    val recovery = BrowserSpanCreateRecovery(BrowserWriteJournal(databaseName, COACH))
+                    val service = AvailabilityService(session(client), recovery)
+                    try {
+                        assertIs<SpanWriteResult.Unconfirmed>(service.create(fields, RUNNER, 0, "intent-1"))
+                        assertIs<SpanWriteResult.Unconfirmed>(service.recheck(fields, RUNNER, 0, "intent-1"))
+                        assertIs<SpanWriteResult.Unconfirmed>(service.create(fields, RUNNER, 0, "intent-1"))
+                        assertEquals(1, upstream.writes().size)
+                        assertEquals(SpanWriteResult.NotThere, service.confirmCheckedMissingCreate(fields, RUNNER, 0, "intent-1"))
+                        assertEquals(1, upstream.writes().size)
+                        assertIs<SpanWriteResult.Saved>(service.create(fields, RUNNER, 0, "intent-1"))
+                        assertEquals(2, upstream.writes().size)
+                    } finally {
+                        client.close()
+                    }
                 }
             }
         }

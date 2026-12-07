@@ -133,6 +133,7 @@ data class EventDto(
     val distance: Double? = null,
     /** Metres. */
     @SerialName("distance_target") val distanceTarget: Double? = null,
+    @SerialName("external_id") val externalId: String? = null,
 )
 
 /** The plan currently applied to an athlete, from `GET|PUT /athlete/{id}/training-plan`. */
@@ -261,6 +262,7 @@ data class AvailabilityEventDto(
     @SerialName("training_availability") val trainingAvailability: String,
     @SerialName("max_training_time") val maxTrainingTime: JsonPrimitive? = null,
     val description: String? = null,
+    @SerialName("external_id") val externalId: String? = null,
 )
 
 /** Body of `PUT /athlete/{id}/training-plan`; `trainingPlanStartDate` has the form `YYYY-MM-DD`. */

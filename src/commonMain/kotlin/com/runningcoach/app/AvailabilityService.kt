@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 class AvailabilityService(
     private val session: SelectedAthleteSession,
+    private val createRecovery: SpanCreateRecovery? = defaultSpanCreateRecovery(),
 ) {
     /**
      * Adds [fields] to [athleteId]'s calendar, as selected at selection epoch [selection] (AC 19–30): a GET of the events
@@ -32,20 +33,41 @@ class AvailabilityService(
         fields: SpanFields,
         athleteId: String,
         selection: Long,
+        intentId: String? = null,
     ): SpanWriteResult =
         locked(athleteId, selection) {
+            if (createRecovery != null && intentId.isNullOrBlank()) return@locked SpanWriteResult.NotWritable(MISSING_INTENT)
+            if (createRecovery?.find(athleteId, fields.first, fields.last, intentId) != null) {
+                return@locked SpanWriteResult.Unconfirmed(PENDING_CREATE, null)
+            }
             val events = session.client.getEvents(athleteId, fields.first, fields.last)
             if (identical(events, fields) != null) return@locked SpanWriteResult.AlreadyThere
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
+            val pending =
+                if (createRecovery != null) {
+                    createRecovery.begin(athleteId, requireNotNull(intentId), fields)
+                        ?: return@locked SpanWriteResult.NotWritable(PENDING_CREATE)
+                } else {
+                    null
+                }
             val written =
                 try {
                     // Every event read before the POST is not the one it creates (SEC-1).
-                    session.client.createAvailabilityEvent(athleteId, body(fields, update = false), events.map { it.id }.toSet())
+                    session.client.createAvailabilityEvent(
+                        athleteId,
+                        body(fields, update = false).copy(externalId = pending?.externalId),
+                        events.map { it.id }.toSet(),
+                    )
                 } catch (e: IntervalsApiException) {
+                    if (pending != null) return@locked SpanWriteResult.Unconfirmed("$PENDING_CREATE ${e.message.orEmpty()}", null)
                     if (e.writeOutcomeUncertain) return@locked SpanWriteResult.Unconfirmed(e.message.orEmpty(), null)
                     return@locked SpanWriteResult.Failure("$COULD_NOT_SAVE${e.message}")
                 }
-            readBack(athleteId, written, fields, fields.first, fields.last)
+            val result = readBack(athleteId, written, fields, fields.first, fields.last)
+            if (pending != null && result is SpanWriteResult.Saved && !finish(pending)) {
+                return@locked SpanWriteResult.Unconfirmed(PENDING_CREATE, result.span)
+            }
+            result
         }
 
     /**
@@ -56,11 +78,60 @@ class AvailabilityService(
         fields: SpanFields,
         athleteId: String,
         selection: Long,
+        intentId: String? = null,
     ): SpanWriteResult =
         locked(athleteId, selection) {
+            if (createRecovery != null && intentId.isNullOrBlank()) return@locked SpanWriteResult.NotWritable(MISSING_INTENT)
+            val pending = createRecovery?.find(athleteId, fields.first, fields.last, intentId)
+            if (pending != null) {
+                if (pending.fields != fields) return@locked SpanWriteResult.NotWritable(PENDING_CREATE)
+                return@locked reconcile(pending, selection, allowMissing = false)
+            }
             val (from, to) = around(fields.first, fields.last)
             identical(session.client.getEvents(athleteId, from, to), fields)
                 ?.let { SpanWriteResult.Saved(it) } ?: SpanWriteResult.NotThere
+        }
+
+    /**
+     * Only call after the user checks intervals.icu and explicitly accepts that the original request might still land.
+     * A missing result permits a later retry; this method itself never sends another create.
+     */
+    suspend fun confirmCheckedMissingCreate(
+        fields: SpanFields,
+        athleteId: String,
+        selection: Long,
+        intentId: String,
+    ): SpanWriteResult =
+        locked(athleteId, selection) {
+            if (intentId.isBlank()) return@locked SpanWriteResult.NotWritable(MISSING_INTENT)
+            val pending =
+                createRecovery?.find(athleteId, fields.first, fields.last, intentId)
+                    ?: return@locked SpanWriteResult.NotWritable(NO_PENDING_CREATE)
+            if (pending.fields != fields) return@locked SpanWriteResult.NotWritable(PENDING_CREATE)
+            reconcile(pending, selection, allowMissing = true)
+        }
+
+    private suspend fun reconcile(
+        pending: PendingSpanCreate,
+        selection: Long,
+        allowMissing: Boolean,
+    ): SpanWriteResult {
+        val (from, to) = around(pending.fields.first, pending.fields.last)
+        val matches = session.client.getEvents(pending.athleteId, from, to).filter { it.externalId == pending.externalId }
+        if (!selected(pending.athleteId, selection)) return SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
+        val span = matches.singleOrNull()?.let { identical(listOf(it), pending.fields) }
+        if (span != null) {
+            return if (finish(pending)) SpanWriteResult.Saved(span) else SpanWriteResult.Unconfirmed(PENDING_CREATE, span)
+        }
+        if (matches.isNotEmpty() || !allowMissing) return SpanWriteResult.Unconfirmed(PENDING_CREATE, null)
+        return if (finish(pending)) SpanWriteResult.NotThere else SpanWriteResult.Unconfirmed(PENDING_CREATE, null)
+    }
+
+    private suspend fun finish(pending: PendingSpanCreate): Boolean =
+        try {
+            createRecovery?.finish(pending) == true
+        } catch (_: SpanRecoveryException) {
+            false
         }
 
     /**
@@ -80,6 +151,11 @@ class AvailabilityService(
         val last = maxOf(shown.last, fields.last)
         val (from, to) = around(first, last)
         return locked(athleteId, selection) {
+            if (createRecovery?.find(athleteId, shown.first, shown.last, null) != null ||
+                createRecovery?.find(athleteId, fields.first, fields.last, null) != null
+            ) {
+                return@locked SpanWriteResult.NotWritable(PENDING_CREATE)
+            }
             val events = session.client.getEvents(athleteId, from, to)
             unchanged(events, shown, editing = true)?.let { return@locked it }
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
@@ -105,6 +181,9 @@ class AvailabilityService(
         selection: Long,
     ): SpanWriteResult =
         locked(athleteId, selection) {
+            if (createRecovery?.find(athleteId, shown.first, shown.last, null) != null) {
+                return@locked SpanWriteResult.NotWritable(PENDING_CREATE)
+            }
             val (from, to) = around(shown.first, shown.last)
             val events = session.client.getEvents(athleteId, from, to)
             unchanged(events, shown, editing = false)?.let { return@locked it }
@@ -146,6 +225,8 @@ class AvailabilityService(
                 block()
             } catch (e: IntervalsApiException) {
                 SpanWriteResult.Failure("$COULD_NOT_READ${e.message}")
+            } catch (e: SpanRecoveryException) {
+                SpanWriteResult.NotWritable(e.message.orEmpty())
             }
         }
     }
@@ -267,6 +348,10 @@ class AvailabilityService(
         const val DIFFERS = "Saved, but intervals.icu shows it differently: "
         const val NOT_A_SPAN = "Only sick, injured and holiday entries can be changed here."
         const val SPORT_LIMITS = "Has sport limits; edit it in intervals.icu."
+        const val PENDING_CREATE =
+            "An earlier create may still arrive. Check intervals.icu and reconcile it before retrying."
+        const val NO_PENDING_CREATE = "There is no pending create to reconcile."
+        const val MISSING_INTENT = "This browser write needs a stable recovery identity; no change was sent."
 
         /**
          * How many days before and after an event's own days a read for it by id reaches (SEC-2): an event moved or stored

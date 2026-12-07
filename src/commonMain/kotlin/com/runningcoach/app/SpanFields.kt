@@ -3,12 +3,14 @@ package com.runningcoach.app
 import com.runningcoach.data.AvailabilityCategory
 import com.runningcoach.domain.Availability
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.Serializable
 
 /**
  * A sick, injured or holiday entry as the editor saves it (availability SPEC D12): its [category], covered days [first]
  * through [last], [availability], a LIMITED day's cap in seconds [capSec], its event [name] and its [note], null when
  * blank.
  */
+@Serializable
 data class SpanFields(
     val category: AvailabilityCategory,
     val first: LocalDate,
