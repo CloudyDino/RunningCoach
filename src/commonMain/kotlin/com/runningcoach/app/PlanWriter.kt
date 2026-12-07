@@ -848,30 +848,29 @@ class PlanWriter internal constructor(
          * [record] would work them out now: a write resumed on a later day removes nothing that has since passed.
          */
         private suspend fun recheckRemovals(p: PendingPlanWrite): Next {
-            val replaced = checkNotNull(p.confirmedPlan)
             val toRemove = checkNotNull(p.toRemove)
             return try {
-                val today = session.analysisAthleteToday(session.verificationTrainingPlan(athleteId))
-                val eligible =
-                    if (today == null) {
-                        emptyList()
-                    } else {
-                        recovery.withPending(stored) { replacedWorkouts(athleteId, replaced, today) }.events.map { it.id }
-                    }
-                val kept = toRemove.filter { it !in p.removed && it !in eligible }
+                val (today, eligible) = eligibleRemovals(p)
+                val kept = matching.kept(p, toRemove.filter { it !in p.removed }, eligible)
                 removalsChecked = true
-                val notice =
-                    when {
-                        today == null -> TIMEZONE_UNKNOWN
-                        kept.isEmpty() -> p.keptNotice
-                        else -> keptReplaced(kept.size)
-                    }
-                Found(p.copy(toRemove = toRemove.filter { it !in kept }, removeFrom = today ?: p.removeFrom, keptNotice = notice))
+                val next =
+                    if (today == null) p.copy(keptNoZone = p.keptNoZone + kept) else p.copy(keptPassed = p.keptPassed + kept)
+                Found(next.copy(toRemove = toRemove.filter { it !in kept }, removeFrom = today ?: p.removeFrom))
             } catch (e: IntervalsApiException) {
                 Stop(unresolved(p, "${e.method} ${e.path}", "failed, so nothing more was removed (${e.message})"))
             } catch (e: PreferencesException) {
                 Stop(unresolved(p, PREFERENCES_CALL, "failed, so nothing more was removed (${e.message})"))
             }
+        }
+
+        /**
+         * The athlete's today and the replaced workouts that may be removed now, today's left out once run; both null
+         * without the athlete's time zone. A failed read throws.
+         */
+        private suspend fun eligibleRemovals(p: PendingPlanWrite): Pair<LocalDate?, List<Long>?> {
+            val today = session.analysisAthleteToday(session.verificationTrainingPlan(athleteId)) ?: return null to null
+            val replaced = checkNotNull(p.confirmedPlan)
+            return today to recovery.withPending(stored) { replacedWorkouts(athleteId, replaced, today) }.events.map { it.id }
         }
 
         /** Reads [p]'s writes back, verifies the folder and, when every write reads back as sent, releases its intent. */
@@ -896,7 +895,7 @@ class PlanWriter internal constructor(
                     return unresolved(p, "${e.method} ${e.path}", "failed to verify (${e.message})")
                 }
             if (!finishQuietly(recovery, stored)) return unresolved(p, PREFERENCES_CALL, "was not cleared from safety history")
-            return CreateResult.Success(folderId, p.workoutIds, p.apply, report, p.keptNotice, p.folderName)
+            return CreateResult.Success(folderId, p.workoutIds, p.apply, report, p.removalNotice, p.folderName)
         }
 
         /** Why [p]'s folder, workouts and apply don't read back as they were sent, or null. */
@@ -956,16 +955,21 @@ class PlanWriter internal constructor(
                     PlanWriteStep.REMOVE -> {
                         val id = checkNotNull(p.toRemove).first { it !in p.removed }
                         val events = session.verificationFutureEvents(checkNotNull(p.removeFrom), athleteId)
-                        if (events.none { it.id == id }) {
-                            Found(p.copy(removed = p.removed + id, sent = false))
-                        } else {
-                            again ?: Stop(unresolved(p, "remove event $id", NOT_FOUND))
+                        when {
+                            events.none { it.id == id } -> Found(p.copy(removed = p.removed + id, sent = false))
+                            again == null -> Stop(unresolved(p, "remove event $id", NOT_FOUND))
+                            // Sent again only while it may still be removed; meanwhile the first removal request keeps it reserved.
+                            eligibleRemovals(p).second?.contains(id) != true ->
+                                Stop(unresolved(p, "remove event $id", NOT_SENT_AGAIN_PASSED))
+                            else -> again
                         }
                     }
                     PlanWriteStep.RECORD, PlanWriteStep.VERIFY -> Found(p.copy(sent = false))
                 }
             } catch (e: IntervalsApiException) {
                 Stop(unresolved(p, "${e.method} ${e.path}", "failed, so the last request can't be checked (${e.message})"))
+            } catch (e: PreferencesException) {
+                Stop(unresolved(p, PREFERENCES_CALL, "failed, so the last request can't be checked (${e.message})"))
             }
         }
 
@@ -1097,6 +1101,14 @@ class PlanWriter internal constructor(
 
         /** The last sentence of a failure message once a folder was created (AC 93). */
         const val PARTIAL_FOLDER_NOTICE = "The partial folder remains in intervals.icu."
+
+        /** Why a removal is not sent again: the user allowed it, but its workout may no longer be removed. */
+        const val NOT_SENT_AGAIN_PASSED =
+            "was not sent again: its day has passed, it was run, or the athlete's time zone is unknown; the first may still arrive"
+
+        /** [CreateResult.Success.deleteFailure] when a resumed browser write kept [kept] replaced workouts, their zone unknown. */
+        fun keptNoTimeZone(kept: Int) =
+            "$kept old workouts weren't deleted because the athlete's time zone is unknown; remove them in intervals.icu."
 
         /** [CreateResult.Success.deleteFailure] when a resumed browser write kept [kept] replaced workouts that have passed since. */
         fun keptReplaced(kept: Int) =

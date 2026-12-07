@@ -42,6 +42,16 @@ internal interface PlanWriteMatching {
         extra: List<PlanWorkout>,
     ): PlanWriteMatch
 
+    /**
+     * Which of [left], the removals not yet made, are kept: those not among [eligible], the replaced workouts that may be
+     * removed now, or all of them when the athlete's time zone is unknown ([eligible] null).
+     */
+    fun kept(
+        pending: PendingPlanWrite,
+        left: List<Long>,
+        eligible: List<Long>?,
+    ): List<Long>
+
     /** Which of [replaced], the replaced plan's workouts that may be removed now, the write removes. */
     fun removals(
         pending: PendingPlanWrite,
@@ -77,6 +87,12 @@ internal object SafePlanWriteMatching : PlanWriteMatching {
             else -> PlanWriteMatch.Unclear("folder ${pending.folderId} holds other workouts")
         }
     }
+
+    override fun kept(
+        pending: PendingPlanWrite,
+        left: List<Long>,
+        eligible: List<Long>?,
+    ): List<Long> = if (eligible == null) left else left.filter { it !in eligible }
 
     override fun removals(
         pending: PendingPlanWrite,

@@ -23,8 +23,9 @@ data class PendingPlanWorkout(
  * [workouts], whether to [apply] it, the plan the user confirmed replacing ([confirmedPlan]) and the events that prompt
  * counted ([confirmedEvents]), the [record] to store (its folder id a placeholder) and its [deviations] (workout ids
  * are positions in [workouts]). Progress so far: the created [folderId] and [workoutIds], whether it was [applied],
- * the replaced events to remove ([toRemove], judged on [removeFrom] once the record is stored) and those [removed], and a
- * [keptNotice] for the user. [sent] means the next request was sent and its outcome is not known.
+ * the replaced events to remove ([toRemove], judged on [removeFrom] once the record is stored) and those [removed], those
+ * a later run kept because their day had passed or they were run ([keptPassed]) or the athlete's time zone was unknown
+ * ([keptNoZone]), and a [keptNotice] for the user. [sent] means the next request was sent and its outcome is not known.
  */
 @Serializable
 data class PendingPlanWrite(
@@ -50,6 +51,8 @@ data class PendingPlanWrite(
     val toRemove: List<Long>? = null,
     val removeFrom: LocalDate? = null,
     val removed: List<Long> = emptyList(),
+    val keptPassed: List<Long> = emptyList(),
+    val keptNoZone: List<Long> = emptyList(),
     val keptNotice: String? = null,
     val sent: Boolean = false,
 ) {
@@ -64,6 +67,19 @@ data class PendingPlanWrite(
                 toRemove.any { it !in removed } -> PlanWriteStep.REMOVE
                 else -> PlanWriteStep.VERIFY
             }
+
+    /** What the user is told about replaced workouts left on the calendar, over every run of the write, or null. */
+    val removalNotice: String?
+        get() {
+            val zone =
+                when {
+                    keptNoZone.isEmpty() -> null
+                    removed.isEmpty() && keptPassed.isEmpty() -> PlanWriter.TIMEZONE_UNKNOWN
+                    else -> PlanWriter.keptNoTimeZone(keptNoZone.size)
+                }
+            val passed = keptPassed.takeIf { it.isNotEmpty() }?.let { PlanWriter.keptReplaced(it.size) }
+            return listOfNotNull(keptNotice, passed, zone).joinToString(" ").ifEmpty { null }
+        }
 
     /** Whether nothing was ever sent, so dropping it can lose nothing. */
     val neverSent: Boolean get() = folderId == null && !sent
