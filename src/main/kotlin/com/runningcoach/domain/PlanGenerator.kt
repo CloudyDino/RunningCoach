@@ -23,22 +23,6 @@ data class PlannedWorkout(
     val volume: Double,
 )
 
-/** Where a week sits on the plan's volume curve (SPEC AC 144). */
-enum class PlanPhaseName { BASE, BUILD, PEAK, TAPER }
-
-/**
- * One plan week: [index] is its offset in weeks from [PlanSpec.folderStart], [fullWeek] its full-week number (week 1
- * is the first; null with a null [phase] for the partial lead-in week), [volume] its total in the method's unit, race
- * included. [downWeek] marks a placed down week (SPEC AC 100).
- */
-data class PlannedWeek(
-    val index: Int,
-    val fullWeek: Int?,
-    val phase: PlanPhaseName?,
-    val downWeek: Boolean = false,
-    val volume: Double,
-)
-
 /**
  * A generated plan, workouts in day order; every pace is from [bands] except the race's [TrainingMethod.raceBand].
  * [weeks] lists every week through race week; [longestWeek1Run] is full week 1's longest run when the per-run guard
