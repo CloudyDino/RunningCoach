@@ -128,12 +128,18 @@ past the method's non-consecutive exceptions, or a calendar week of 4 or more ru
 of the limit. Then the easy runs, in proportion to their size, none below 2 mi in a mile plan or 3 km in a kilometre
 plan (app default (no book source); never below the method's shortest run, which is a time plan's floor); an easy run
 already at or below it is left alone, and one that stops at its floor leaves the rest to the others. Then the long run.
-Then the sessions, each keeping its work and at least the method's shortest run of warm-up and cool-down (a step's
-zone read as the schedule was classified, by its pace on a calendar schedule, so an unlabelled tempo is never cut).
+Then the sessions, each keeping its work and at least the method's shortest run of warm-up and cool-down. Decision
+(review RR-1): a step's zone is read exactly as the schedule was classified, its label first: a T, I, R or sub-T step
+is work at any pace, and an easy, long, warm-up or cool-down step is easy running at any pace, so an easy run paced
+like a marathon is still an easy run and is trimmed as one (its pace card says the pace is too fast); on a calendar
+schedule only an unlabelled step is read by its pace, so an unlabelled tempo is work and is never cut.
 No cut leaves the week's longest run shorter than a later week's run, within its per-run limit now, steps up from: the
 week's own runs, cut by the same card, never stand in for it. A long run is never left over its share of the week as
 cut: when the cuts so far leave it over, it gives up more, and the other runs get back what the week then no longer
-needs to lose. A plan week rule 2 excuses (an exception or a recorded away week) is held only to its long run's share
+needs to lose; the card says the long run is cut alongside the easy runs for its share. When the long run can't get
+there (its floor, steps that never shrink, or a later week's step-up), the card says so and rule 2's own card on it
+still shows. Its figures add up as shown: each row's cut is its before less its after, each to a tenth, the card's cut
+their sum, and the week it comes to the scheduled week less that cut. A plan week rule 2 excuses (an exception or a recorded away week) is held only to its long run's share
 now, so the cut never makes it worse but need not fix what rule 2 allows; a lead-in, a plan type without long runs or
 a week of too few runs is held to no share. Every run loses only its top-level easy running; races and the workouts
 the rules never edit are left alone. A rule 1 or rule 2 card about a run a week card still shown changes is dropped, as
@@ -1207,7 +1213,8 @@ Accept checks every workout it changes this way before writing any, then writes 
 restored too, the last first, under `NonCancellable`, by the same rules, and the read-back verifies all of them, failing
 if any written workout is missing from the folder. A read-back GET that fails restores nothing, as for one workout and
 for a calendar week card: the workouts before it, already read back, and that one stay written, the last unverified,
-and the ones after it are not sent; the receipt says which.
+and the ones after it are not sent; the receipt says which. The accepted deviations of every workout it wrote, the
+unverified one too, are dropped as after a full Accept, as for a single Accept whose read-back GET fails.
 Decision (user, 2026-12-07): the in-place pattern was chosen over a Realign-style new plan version, as a week's trims
 change no dates or structure, an external plan has no revision, and a revision would delete and re-create every
 planned workout from today. See
