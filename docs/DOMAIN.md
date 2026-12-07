@@ -364,10 +364,11 @@ reported as written but failing verification, like any other write. `threshold_p
 Sources: the intervals.icu OpenAPI at https://intervals.icu/api/v1/docs (`updateSportSettings`, `listSportSettings`,
 `SportSettings.threshold_pace`); forum.intervals.icu "API access to Intervals.icu" (t/609, the partial-body PUT by id
 or type), "[Not a bug] Run threshold_pace units" (t/123710, m/s) and t/130706 (a `{"threshold_pace": …}` PUT sets it).
-In the browser the same write runs through `WebThreshold.write`, after the same confirmation. It reserves the
-athlete's sport-settings record and preference partition, and records the change before the PUT. A lost answer or a
-read-back that differs keeps it pending. Suggestions lists every athlete's pending threshold changes with Check again
-and the explicit release, and the record is not written again until it is released.
+In the browser the threshold card is not wired yet; `WebThreshold.write` is the write it will use, after the same
+confirmation. It reserves the athlete's sport-settings record and preference partition, and records the change before
+the PUT. A lost answer or a read-back that differs keeps it pending. Suggestions lists every athlete's pending
+threshold changes with Check again and the explicit release, for the selected athlete only, and the record is not
+written again until it is released.
 See [QualityRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/QualityRules.kt),
 [ThresholdWriter.kt](/src/commonMain/kotlin/com/runningcoach/app/ThresholdWriter.kt),
 [RulesEngineTest.kt](/src/test/kotlin/com/runningcoach/domain/RulesEngineTest.kt) and
@@ -1162,9 +1163,12 @@ read-back difference.
 entry's editor keeps one create identity from opening to closing, sent as `external_id`. Each create, edit and delete
 is recorded in the browser's write journal before it is sent. An answer that is lost keeps it pending, and the Time off
 list and the calendar list every pending entry, by athlete, on load and on Refresh. Each has Check again, and
-"I've checked intervals.icu — release" with the warning that the earlier request could still arrive. A create found
-with its own `external_id` exactly as sent settles on any read. Otherwise nothing settles without that release, and
-nothing is sent again before it. Away periods and injury reports are kept in the browser's own record, in the
+"I've checked intervals.icu — release" with the warning that the earlier request could still arrive; both act for the
+selected athlete only. A create found by its own `external_id` settles on any read: as sent, it is saved; changed in
+intervals.icu since, it is shown for review with a note that it changed outside RunningCoach. The editor keeps that
+match key, so its Check again finds the event even after the create settled elsewhere. Otherwise nothing settles
+without that release, and nothing is sent again before it. A new entry or edit over days that another pending change
+holds is refused with "A change on these days is still pending; check it first." Away periods and injury reports are kept in the browser's own record, in the
 athlete's partition, never in desktop's file. The list says that those kept only in the desktop app aren't known
 there. The browser creates its record for them when it has none. A pending write that reserves the athlete's
 partition, such as a threshold change, refuses their saves until it is settled. app default (no book source)

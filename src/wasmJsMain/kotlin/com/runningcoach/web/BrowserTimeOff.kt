@@ -157,28 +157,25 @@ internal class BrowserSpanRecovery(
     private var creates = emptyMap<String, PendingSpanCreate>()
     private var changes = emptyMap<String, PendingSpanChange>()
 
-    // What the last check or release said for the athlete selected then, which the refresh it sets off keeps in view.
-    private var said: String? = null
-    private var saidFor: String? = null
+    // What a check or release said, for the athlete selected then, when it set off a refresh: that one refresh shows it.
+    private var carried: Pair<String, String>? = null
 
     override suspend fun refresh() =
         operation {
             val selected = session.selectedAthleteId.value
-            if (saidFor != selected) said = null
-            saidFor = selected
+            val kept = carried?.takeIf { it.first == selected }?.second
+            carried = null
             val settled =
                 session.creates.pending(selected).mapNotNull { pending ->
-                    message(recheck(pending), released = false)?.takeIf { it != PENDING }
+                    message(recheck(pending), released = false, create = true)?.takeIf { it != PENDING }
                 }
-            settled.firstOrNull()?.let { said = it }
-            list(said)
+            list(settled.firstOrNull() ?: kept)
         }
 
     override suspend fun check(write: PendingWrite) =
         operation {
-            saidFor = session.selectedAthleteId.value
-            said =
-                creates[write.id]?.let { message(recheck(it), released = false) }
+            val said =
+                creates[write.id]?.let { message(recheck(it), released = false, create = true) }
                     ?: STILL_PENDING.takeIf { write.id in changes }
             list(said)
         }
@@ -190,16 +187,21 @@ internal class BrowserSpanRecovery(
             val result =
                 creates[write.id]?.let { service.confirmCheckedMissingCreate(it.fields, it.athleteId, epoch, it.intentId) }
                     ?: changes[write.id]?.let { service.confirmCheckedChange(it.athleteId, it.shown.eventId, epoch) }
-            saidFor = session.selectedAthleteId.value
-            said = result?.let { message(it, released = true) } ?: "This change is no longer pending."
+            val said = result?.let { message(it, released = true, create = write.id in creates) } ?: "This change is no longer pending."
             list(said)
-            if (result != null) onChanged()
+            if (result != null) changed(said)
         }
 
+    /** Reads [pending] again; one found arrived, as sent or changed since, has settled and the others read again. */
     private suspend fun recheck(pending: PendingSpanCreate): SpanWriteResult =
         session.availability
             .recheck(pending.fields, pending.athleteId, session.selectionEpoch, pending.intentId)
-            .also { if (it is SpanWriteResult.Saved) onChanged() }
+            .also { if (it is SpanWriteResult.Saved || it is SpanWriteResult.Changed) changed(message(it, false, create = true)) }
+
+    private fun changed(said: String?) {
+        carried = said?.let { session.selectedAthleteId.value to it }
+        onChanged()
+    }
 
     private suspend fun list(message: String?) {
         val pendingCreates = session.athleteIds.flatMap { session.creates.pending(it) }
@@ -239,6 +241,7 @@ internal class BrowserSpanRecovery(
     private fun message(
         result: SpanWriteResult,
         released: Boolean,
+        create: Boolean,
     ): String? {
         val after = if (released) " The earlier request could still arrive; check intervals.icu again later." else ""
         return when (result) {
@@ -246,7 +249,8 @@ internal class BrowserSpanRecovery(
             SpanWriteResult.NotThere -> "Released. It isn't in intervals.icu, so you can add it again.$after"
             SpanWriteResult.Removed -> "Released. The entry is gone from intervals.icu.$after"
             SpanWriteResult.Gone -> "Released. The entry is no longer in intervals.icu.$after"
-            is SpanWriteResult.Changed -> "Released. intervals.icu shows it differently; check it before changing it again.$after"
+            is SpanWriteResult.Changed ->
+                if (create) FOUND_CHANGED else "Released. intervals.icu shows it differently; check it before changing it again.$after"
             is SpanWriteResult.Unconfirmed -> PENDING.takeIf { result.message == AvailabilityService.PENDING_CREATE } ?: result.message
             is SpanWriteResult.NotWritable -> result.reason
             is SpanWriteResult.Failure -> result.message
@@ -269,6 +273,8 @@ internal class BrowserSpanRecovery(
 
     private companion object {
         const val FOUND = "Found in intervals.icu as sent; it's settled."
+        const val FOUND_CHANGED =
+            "Found in intervals.icu, but it was changed outside RunningCoach since it was sent; it's settled. Check it before changing it again."
         const val PENDING = "An earlier change may still arrive. Check intervals.icu, then check again or release it."
         const val STILL_PENDING =
             "A read can't show whether this change has finished. Check intervals.icu, then release it."
@@ -277,11 +283,13 @@ internal class BrowserSpanRecovery(
 
 /**
  * The browser's threshold pace writes through [ThresholdWriter] with durable recovery on [journal], and every athlete's
- * changes left in doubt. [check] lists them again; only [release], after the user checked intervals.icu, frees one.
+ * changes left in doubt. [check] lists them again; only [release], after the user checked intervals.icu, frees one, and
+ * only for the athlete selected, as the span lists act.
  */
 internal class BrowserThreshold(
     session: ThresholdSession,
     private val athleteIds: () -> List<String>,
+    private val selectedAthleteId: () -> String,
     journal: BrowserWriteJournal,
     record: BrowserRecordPresence,
 ) : WebThreshold {
@@ -301,12 +309,23 @@ internal class BrowserThreshold(
 
     override suspend fun check(write: PendingWrite) =
         operation {
-            list(if (write.id in pending) STILL_PENDING else "This change is no longer pending.")
+            val change = pending[write.id]
+            list(
+                when {
+                    change == null -> "This change is no longer pending."
+                    change.athleteId != selectedAthleteId() -> OTHER_ATHLETE
+                    else -> STILL_PENDING
+                },
+            )
         }
 
     override suspend fun release(write: PendingWrite) =
         operation {
             val change = pending[write.id]
+            if (change != null && change.athleteId != selectedAthleteId()) {
+                list(OTHER_ATHLETE)
+                return@operation
+            }
             val said =
                 when (val result = change?.let { writer.confirmCheckedChange(it.athleteId, it.settingsId) }) {
                     null, ThresholdReconcileResult.NotPending -> "This change is no longer pending."
@@ -348,6 +367,7 @@ internal class BrowserThreshold(
     private companion object {
         const val STILL_PENDING =
             "A read can't show whether this change has finished. Check intervals.icu, then release it."
+        const val OTHER_ATHLETE = "Switch to this athlete to check it."
     }
 }
 

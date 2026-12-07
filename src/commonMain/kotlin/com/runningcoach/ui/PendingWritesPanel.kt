@@ -62,7 +62,10 @@ internal const val PENDING_SPAN_WRITES =
 internal const val PENDING_THRESHOLD_WRITES =
     "These threshold pace changes may not have reached intervals.icu. RunningCoach won't change the threshold pace again until each is checked."
 
-/** Threshold pace changes still in doubt, at the top of Suggestions, with their checks and releases run in [scope]. */
+/**
+ * Threshold pace changes still in doubt, at the top of Suggestions, with their checks and releases run in [scope], for
+ * [selected] only.
+ */
 @Composable
 internal fun ThresholdRecoveryPanel(
     state: PendingWritesState,
@@ -70,6 +73,7 @@ internal fun ThresholdRecoveryPanel(
     athleteName: (String) -> String,
     threshold: WebThreshold,
     scope: CoroutineScope,
+    selected: String,
 ) = PendingWritesPanel(
     PENDING_THRESHOLD_WRITES,
     state,
@@ -77,4 +81,6 @@ internal fun ThresholdRecoveryPanel(
     athleteName,
     { scope.launch { threshold.check(it) } },
     { scope.launch { threshold.release(it) } },
+    selected,
+    selectedOnly = true,
 )

@@ -231,9 +231,9 @@ They also reserve the athlete's preference partition before checking the
 anchor, allowing unrelated pending preference partitions to proceed.
 After an uncertain threshold PUT, the same record remains blocked until explicit
 reconciliation; a fresh read alone cannot establish that the earlier request has
-finished. The UI must warn that it can arrive after reconciliation. Suggestions lists pending threshold changes the same way.
-The threshold card's Accept calls `WebThreshold.write` only after the shared confirmation; the card itself is wired
-with Suggestions.
+finished. The UI must warn that it can arrive after reconciliation. Suggestions lists pending threshold changes the same way,
+with checks and releases for the selected athlete only. The browser threshold card is not wired yet; once it is, its
+Accept must call `WebThreshold.write` only after the shared confirmation.
 The shared plan writer records browser plan writes step by step, finishes an
 interrupted one from fresh reads, and needs explicit user reconciliation before
 sending a request that was not found again; its browser screens stay disabled

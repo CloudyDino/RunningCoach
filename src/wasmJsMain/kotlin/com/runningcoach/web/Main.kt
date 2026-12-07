@@ -176,7 +176,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                         changed()
                         holder.load()
                     },
-                    BrowserThreshold(editSession, { session.reads.athleteIds }, journal, record),
+                    BrowserThreshold(editSession, { session.reads.athleteIds }, { session.reads.selectedAthleteId.value }, journal, record),
                     changes,
                 )
             }

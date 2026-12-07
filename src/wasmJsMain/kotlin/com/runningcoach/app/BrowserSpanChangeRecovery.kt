@@ -29,7 +29,7 @@ internal class BrowserSpanChangeRecovery(
             val intent =
                 journal.pending().singleOrNull { it.resources.any { reserved -> WriteReservations.conflicts(reserved, resource) } }
                     ?: return@browserRecoveryChecked null
-            require(intent.operation == OPERATION) { "A conflicting operation must be reconciled first" }
+            if (intent.operation != OPERATION) throw SpanRecoveryException(PENDING_ON_THESE_DAYS)
             decode(intent)
         }
 

@@ -331,6 +331,7 @@ internal fun ReadOnlyShell(
                                                 signInState::nameOf,
                                                 timeOff.threshold,
                                                 sessionScope,
+                                                athlete,
                                             )
                                             Muted("Coming soon to the web; use the desktop app.")
                                             AppButton("Download desktop app", { uri.openUri(DESKTOP_DOWNLOAD) })

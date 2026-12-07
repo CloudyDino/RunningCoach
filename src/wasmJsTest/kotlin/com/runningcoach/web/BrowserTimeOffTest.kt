@@ -3,6 +3,7 @@ package com.runningcoach.web
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.BrowserWriteCoordinator
+import com.runningcoach.app.PENDING_ON_THESE_DAYS
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.ThresholdSession
 import com.runningcoach.app.WriteAccess
@@ -31,6 +32,7 @@ import com.runningcoach.testing.withWriteHarness
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.CalendarState
 import com.runningcoach.ui.PendingWritesState
+import com.runningcoach.ui.SPAN_CHANGED
 import com.runningcoach.ui.SPAN_NOT_THERE
 import com.runningcoach.ui.TimeOffEntry
 import com.runningcoach.ui.TimeOffHolder
@@ -145,6 +147,76 @@ class BrowserTimeOffTest {
         }
 
     @Test
+    fun createFoundChangedOutsideRunningCoachSettlesForReview() =
+        timeOffTest {
+            val first = tab()
+            val spans = CalendarSpans(first.session, first.scope) {}
+            spans.calendarLoaded(CalendarState(today = TODAY))
+            spans.clickDay(day)
+            upstream.script(method = "POST", behavior = Faults.landThenDisconnect())
+            spans.spans.save()!!.join()
+            assertNotNull(
+                spans.spans.state.value.editor
+                    ?.unconfirmed,
+            )
+            assertNotNull(
+                spans.spans.state.value.editor
+                    ?.externalId,
+            )
+            val eventId =
+                upstream.state
+                    .eventsOf(RUNNER)
+                    .single { it.externalId != null }
+                    .id
+            upstream.edit { it.editEvent(RUNNER, eventId) { event -> event.copy(name = "Renamed elsewhere") } }
+
+            val second = tab()
+            second.recovery.refresh()
+            assertTrue(
+                second.recovery.state.value.pending
+                    .isEmpty(),
+            )
+            assertEquals(1, second.changes)
+            assertTrue(
+                second.recovery.state.value.message
+                    .orEmpty()
+                    .startsWith("Found in intervals.icu, but it was changed outside RunningCoach"),
+                second.recovery.state.value.message,
+            )
+
+            spans.spans.checkAgain()!!.join()
+            val editor = assertNotNull(spans.spans.state.value.editor)
+            assertNull(editor.unconfirmed)
+            assertEquals(SPAN_CHANGED, editor.notice)
+            assertEquals(eventId, editor.shown?.eventId)
+            assertEquals("Renamed elsewhere", editor.shown?.name)
+            assertEquals(listOf("POST"), upstream.writes().map { it.method })
+        }
+
+    @Test
+    fun aCreateOverAPendingChangeSaysTheChangeIsPending() =
+        timeOffTest {
+            val first = tab()
+            val holder = first.holder()
+            holder.load().join()
+            holder.edit(holder.row { it is TimeOffEntry.Event && it.span.eventId == HOLIDAY_EVENT })
+            holder.spans.setNote("Synthetic change")
+            upstream.script(method = "PUT", behavior = Faults.landThenFail(502))
+            holder.spans.save()!!.join()
+
+            val spans = CalendarSpans(first.session, first.scope) {}
+            spans.calendarLoaded(CalendarState(today = TODAY))
+            spans.clickDay(LocalDate(2026, 12, 25))
+            spans.spans.save()!!.join()
+            assertEquals(
+                PENDING_ON_THESE_DAYS,
+                spans.spans.state.value.editor
+                    ?.error,
+            )
+            assertEquals(listOf("PUT"), upstream.writes().map { it.method })
+        }
+
+    @Test
     fun aBrowserWithNoRecordListsNothingPendingAndRecordsItsFirstWrite() =
         timeOffTest(null) {
             val first = tab()
@@ -211,6 +283,8 @@ class BrowserTimeOffTest {
                     .contains("could still arrive"),
                 "The refresh a release sets off keeps its warning",
             )
+            second.recovery.refresh()
+            assertNull(second.recovery.state.value.message, "Later refreshes don't repeat it")
             assertEquals(1, upstream.writes().size)
         }
 
@@ -331,6 +405,12 @@ class BrowserTimeOffTest {
             assertEquals(1, reloaded.state.value.pending.size)
             assertEquals(1, upstream.writes().size)
 
+            second.select(COACH)
+            reloaded.release(pending)
+            assertEquals(1, reloaded.state.value.pending.size, "Another athlete's change is released only once selected")
+            assertEquals("Switch to this athlete to check it.", reloaded.state.value.message)
+            second.select(RUNNER)
+
             reloaded.release(pending)
             assertTrue(
                 reloaded.state.value.pending
@@ -359,6 +439,9 @@ class BrowserTimeOffTest {
     ) {
         private val now = { Instant.parse("2026-12-07T18:00:00Z") }
         val client = IntervalsClient(harness.engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+
+        fun select(athleteId: String) = reads.select(athleteId)
+
         private val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC }).also { it.select(RUNNER) }
         private val store = BrowserPreferencesStore(harness.databaseName)
         private val calendar = BrowserCalendarSession(client, reads, store, now)
@@ -379,6 +462,7 @@ class BrowserTimeOffTest {
                     override suspend fun currentThresholdAnchor(athleteId: String) = thresholdAction.anchor
                 },
                 { listOf(COACH, RUNNER) },
+                { reads.selectedAthleteId.value },
                 journal,
                 record,
             )
