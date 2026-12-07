@@ -25,7 +25,7 @@ internal fun formatVolume(
     }
 
 /** [value] rounded half-up to at most two decimal places, without trailing zeros (`5`, `0.4`, `2.25`). */
-fun formatDecimal(value: Double): String =
+actual fun formatDecimal(value: Double): String =
     BigDecimal
         .valueOf(value)
         .setScale(AMOUNT_MAX_DECIMALS, RoundingMode.HALF_UP)
@@ -90,7 +90,7 @@ fun parseDisplayDate(text: String): LocalDate? {
  * [metres] in [unit] as a title states a run's distance: to one decimal place in miles (`4.0`, `4.5`); to 0.1 km in
  * kilometres, a whole kilometre without its decimal (`7.2`, `16`), as the plan's steps write them (QA-6).
  */
-fun distanceFigure(
+actual fun distanceFigure(
     metres: Double,
     unit: DistanceUnit,
 ): String =
@@ -100,4 +100,4 @@ fun distanceFigure(
     }
 
 /** [value] with exactly one decimal place (`3.0`, `2.2`). */
-fun formatOneDecimal(value: Double): String = String.format(Locale.ROOT, "%.1f", value)
+actual fun formatOneDecimal(value: Double): String = String.format(Locale.ROOT, "%.1f", value)
