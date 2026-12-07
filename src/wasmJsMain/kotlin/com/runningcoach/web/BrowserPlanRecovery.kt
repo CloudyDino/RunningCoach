@@ -9,6 +9,7 @@ import com.runningcoach.data.BrowserStorageException
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.ui.WebPlanRecovery
 import com.runningcoach.ui.WebPlanRecoveryState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -40,7 +41,7 @@ internal class BrowserPlanRecovery(
         athleteId: String,
         retry: Boolean,
     ) = mutex.withLock {
-        runOperation(athleteId) {
+        runOperation(mutable.value.athleteId ?: athleteId) {
             if (writing.pending(athleteId).none { it.id == id }) {
                 mutable.update { it.copy(message = "This plan write is no longer pending.") }
             } else {
@@ -54,7 +55,7 @@ internal class BrowserPlanRecovery(
         id: String,
         athleteId: String,
     ) = mutex.withLock {
-        runOperation(athleteId) {
+        runOperation(mutable.value.athleteId ?: athleteId) {
             val result =
                 if (writing.pending(athleteId).none { it.id == id }) {
                     PlanAbandonResult.NotPending
@@ -97,6 +98,17 @@ internal class BrowserPlanRecovery(
             mutable.update { it.copy(message = "Browser safety history is unavailable; try again.") }
         } catch (e: BrowserPendingWriteException) {
             mutable.update { it.copy(message = e.message) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            println("Plan recovery failed: ${e::class.simpleName}")
+            val message =
+                if (e.message == "Set your time zone in intervals.icu before editing.") {
+                    e.message
+                } else {
+                    "Could not check the unfinished plan write. Check intervals.icu and try again."
+                }
+            mutable.update { it.copy(message = message) }
         } finally {
             mutable.update { it.copy(busy = false) }
         }

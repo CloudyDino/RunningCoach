@@ -25,6 +25,45 @@ import kotlin.time.Instant
 
 class BrowserPlanRecoveryTest {
     @Test
+    fun recoveryKeepsPanelVisibleAndReportsTimeZoneFailure() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                val path = PlanReplacePath()
+                path.seed(this)
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val writing = browserPlanWriting(BrowserCalendarSession(client, reads, store, now), databaseName)
+                    val recovery = BrowserPlanRecovery(writing, store, COACH)
+                    upstream.script(ANY_WRITE, behavior = Faults.landThenFail())
+                    val failure =
+                        assertIs<CreateResult.Failure>(
+                            writing.writer.write(PlanReplacePath.folder(), CreateMode.CREATE_AND_APPLY, RUNNER, path.review(tab("A"))),
+                        )
+                    val id = assertNotNull(failure.pendingWriteId)
+                    upstream.clearScripts()
+                    upstream.edit { state -> state.withAthlete(state.athletes.getValue(RUNNER).copy(timezone = null)) }
+                    recovery.refresh(COACH)
+                    recovery.check(id, RUNNER)
+                    assertEquals(COACH, recovery.state.value.athleteId)
+                    assertEquals(
+                        id,
+                        recovery.state.value.pending
+                            .single()
+                            .id,
+                    )
+                    assertEquals("Set your time zone in intervals.icu before editing.", recovery.state.value.message)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
     fun emptyStorageListsNoPendingWrites() =
         runHarnessTest {
             initializeTimeZones()
