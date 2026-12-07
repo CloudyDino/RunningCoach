@@ -4,17 +4,20 @@ import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CalendarWorkoutEditService
 import com.runningcoach.app.MoveEntryStatus
-import com.runningcoach.data.DisplayPrefs
+import com.runningcoach.data.MovedEventRecord
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.LooseEdits
-import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.MoveWeekVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.LooseCalendar
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.testClient
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -47,23 +50,22 @@ class CalendarLooseHolderTest {
     private var moved = 0
     private var deleted = 0
 
+    private lateinit var session: AthleteSession
+
     private suspend fun TestScope.loaded(
-        units: String = "MILES",
         edits: Boolean = true,
+        plan: LooseCalendar.Plan? = null,
+        plans: Map<String, PlanRecord> = emptyMap(),
+        prepare: (LooseCalendar) -> Unit = {},
     ): CalendarHolder {
-        calendar = LooseCalendar(server, OWNER, today)
+        calendar = LooseCalendar(server, OWNER, today, plan = plan)
         calendar.event.distanceM = 8000.0
+        prepare(calendar)
         val store = PreferencesStore(dir.resolve("preferences.json"))
-        store.update {
-            it.copy(
-                ownerAthleteId = OWNER,
-                athletes = mapOf(OWNER to calendar.settings),
-                display = DisplayPrefs(units = units),
-            )
-        }
+        store.update { it.copy(ownerAthleteId = OWNER, athletes = mapOf(OWNER to calendar.settings), plans = plans) }
         val services =
             AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler), edits)
-        val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+        session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
         val holder = CalendarHolder(session, backgroundScope, onDeleted = { deleted++ }, onMoved = { moved++ })
         holder.refresh().join()
         return holder
@@ -144,6 +146,13 @@ class CalendarLooseHolderTest {
                 holder.state.value.loose
                     ?.outcome,
             )
+            // Gone, it offers no more move or deletion.
+            assertTrue(
+                holder.state.value.loose
+                    ?.deleted == true,
+            )
+            assertNull(holder.openLooseDelete())
+            assertNull(holder.chooseLooseDate(wednesday))
             assertTrue(calendar.events.none { it.id == LooseCalendar.EVENT_ID })
             assertEquals(1, deleted)
             assertEquals(0, moved)
@@ -207,26 +216,99 @@ class CalendarLooseHolderTest {
         }
 
     @Test
-    fun `the week's planned distance reads in the athlete's unit`() =
+    fun `T4 T10 the week lines follow the chips' planned distance for a move, a swap and a deletion`() =
         runTest {
-            val holder = loaded(units = "KILOMETRES")
+            val nextTuesday = tuesday.plusWeeks(1)
+            val holder =
+                loaded {
+                    it.events +=
+                        LooseCalendar.Event(61, nextTuesday, "Tempo", "- T 5km 4:05/km-4:15/km Pace", distanceM = 6000.0)
+                }
+            val (week, next) = mondayOnOrBefore(tuesday) to mondayOnOrBefore(nextTuesday)
             holder.opened()
-            holder.chooseLooseDate(tuesday.plusWeeks(1))!!.join()
-            val preview =
-                assertNotNull(
-                    holder.state.value.loose
-                        ?.preview,
+            val volumes = {
+                looseWeekVolumes(
+                    holder.state.value.weeks,
+                    assertNotNull(
+                        holder.state.value.loose
+                            ?.preview,
+                    ),
                 )
-            val weeks = looseWeekVolumes(holder.state.value.weeks, preview)
+            }
 
+            holder.chooseLooseDate(nextTuesday.plusDays(1))!!.join()
+            assertEquals(listOf(MoveWeekVolume(week, 8000.0, 0.0), MoveWeekVolume(next, 6000.0, 14000.0)), volumes())
+
+            holder.chooseLooseDate(nextTuesday)!!.join()
             assertEquals(
-                listOf("Week of Mon 8 Mar: 8.0 km → 0.0 km", "Week of Mon 15 Mar: 0.0 km → 8.0 km"),
-                weeks.map { weekVolumeLine(it, VolumeUnit.DISTANCE_M, Units.KILOMETRES) },
+                2,
+                holder.state.value.loose
+                    ?.preview
+                    ?.changes
+                    ?.size,
             )
-            assertEquals(
-                listOf("Week of Mon 8 Mar: 5.0 mi → 0.0 mi", "Week of Mon 15 Mar: 0.0 mi → 5.0 mi"),
-                weeks.map { weekVolumeLine(it, VolumeUnit.DISTANCE_M, Units.MILES) },
-            )
+            assertEquals(listOf(MoveWeekVolume(week, 8000.0, 6000.0), MoveWeekVolume(next, 6000.0, 8000.0)), volumes())
+
+            holder.cancelLoose()
+            holder.openLooseDelete()!!.join()
+            assertEquals(listOf(MoveWeekVolume(week, 8000.0, 0.0)), volumes())
+        }
+
+    @Test
+    fun `T3 a plan workout whose link a move dropped is not a calendar workout in the drawer`() =
+        runTest {
+            val plan = LooseCalendar.Plan(40, mondayOnOrBefore(today), listOf(Triple(12, "Long Run", "- Long 14km")))
+            val record = PlanRecord(40, OWNER, OWNER, "DANIELS", movedEvents = mapOf(MAPPED to MovedEventRecord(plan.workoutId(0), OWNER)))
+            val holder =
+                loaded(plan = plan, plans = mapOf("40" to record)) { cal ->
+                    cal.events.single { it.id == MAPPED }.apply {
+                        planFolderId = null
+                        planWorkoutId = null
+                    }
+                }
+            val entry =
+                holder.state.value.weeks
+                    .flatMap { w -> w.days.flatMap { it.entries } }
+                    .single { it.event?.id == MAPPED }
+
+            assertTrue(!holder.looseWorkout(entry))
+            holder.select(entry)
+            assertNull(holder.state.value.loose)
+            // The loose workout beside it is still one.
+            assertTrue(holder.looseWorkout(holder.loose()))
+        }
+
+    @Test
+    fun `T11 a failed save shows its message and marks the analysis out of date, a refused or busy one neither`() =
+        runTest {
+            var holder = loaded()
+            holder.opened()
+            holder.chooseLooseDate(wednesday)!!.join()
+            calendar.failEveryAttempt(LooseCalendar.Put.FAIL_APPLIED)
+            holder.saveLoose()!!.join()
+            var loose = assertNotNull(holder.state.value.loose)
+            assertTrue(loose.error.orEmpty().contains("Restored"), loose.error)
+            assertTrue(!loose.saving && loose.preview == null && !loose.verified)
+            assertEquals(1, moved)
+
+            holder.chooseLooseDate(wednesday)!!.join()
+            calendar.events += LooseCalendar.Event(50, wednesday, "Spring 10K", null, category = "RACE_A")
+            holder.saveLoose()!!.join()
+            loose = assertNotNull(holder.state.value.loose)
+            assertEquals("Race day (Spring 10K)", loose.error)
+            assertEquals(1, moved)
+
+            calendar.events.removeAll { it.id == 50L }
+            holder.chooseLooseDate(wednesday)!!.join()
+            val gate = CompletableDeferred<Unit>()
+            backgroundScope.launch { session.writes.runOrBusy(OWNER, Unit) { gate.await() } }
+            testScheduler.runCurrent()
+            holder.saveLoose()!!.join()
+            loose = assertNotNull(holder.state.value.loose)
+            assertEquals(CHANGE_BUSY, loose.error)
+            assertTrue(!loose.saving && loose.preview != null)
+            assertEquals(1, moved)
+            gate.complete(Unit)
         }
 
     @Test
@@ -247,5 +329,8 @@ class CalendarLooseHolderTest {
 
     private companion object {
         const val OWNER = "i10"
+
+        /** The applied plan's first event, as LooseCalendar numbers it. */
+        const val MAPPED = 9200L
     }
 }

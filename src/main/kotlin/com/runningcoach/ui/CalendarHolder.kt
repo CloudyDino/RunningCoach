@@ -44,6 +44,7 @@ import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.VerificationReport
+import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.formatShortDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -241,7 +242,7 @@ data class DeleteState(
  * ([status], null while it is checked); the open date picker ([picking]) offering [first] through [last]; the preview of
  * a move or deletion while it is read ([checking]) and once shown ([preview]); a [saving] write; and what the last
  * preview or save said: the [notice] of a stale preview, an [error], or the [outcome], [verified] when it read back as
- * written.
+ * written, and [deleted] once the workout was read back gone, which then offers nothing more.
  */
 data class LooseState(
     val eventId: Long,
@@ -258,6 +259,7 @@ data class LooseState(
     val error: String? = null,
     val outcome: String? = null,
     val verified: Boolean = false,
+    val deleted: Boolean = false,
 ) {
     /** Whether the picker offers [date]. */
     fun selectable(date: LocalDate): Boolean = date in first..last
@@ -267,7 +269,12 @@ data class LooseState(
         date: LocalDate,
         today: LocalDate?,
     ): String =
-        if (today != null && date < today) MoveCheck.PAST else "Choose a date from ${formatShortDate(first)} to ${formatShortDate(last)}."
+        if (today != null && date < today) {
+            MoveCheck.PAST
+        } else {
+            // A year apart, so both carry the year.
+            "Choose a date from ${formatDisplayDate(first)} to ${formatDisplayDate(last)}."
+        }
 
     /** Whether the picker, a preview or a save is open. */
     val open: Boolean get() = picking || checking || preview != null || saving
@@ -1094,14 +1101,14 @@ class CalendarHolder(
     /** Opens the loose workout's date picker when its actions are enabled. */
     fun openLoosePicker() {
         val loose = state.value.loose ?: return
-        if (loose.status != MoveEntryStatus.Enabled || loose.open) return
+        if (loose.status != MoveEntryStatus.Enabled || loose.open || loose.deleted) return
         updateLoose(loose.eventId) { it.copy(picking = true, notice = null, error = null, outcome = null, verified = false) }
     }
 
     /** Previews the loose workout's move to [date]: its own date closes the picker; any other is checked, offered or not. */
     fun chooseLooseDate(date: LocalDate): Job? {
         val loose = state.value.loose ?: return null
-        if (loose.saving) return null
+        if (loose.saving || loose.deleted) return null
         if (date == loose.date) {
             updateLoose(loose.eventId) { it.copy(picking = false) }
             return null
@@ -1112,7 +1119,7 @@ class CalendarHolder(
     /** Previews the loose workout's deletion when its actions are enabled. */
     fun openLooseDelete(): Job? {
         val loose = state.value.loose ?: return null
-        if (loose.status != MoveEntryStatus.Enabled || loose.open) return null
+        if (loose.status != MoveEntryStatus.Enabled || loose.open || loose.deleted) return null
         return checkLoose(loose, null)
     }
 
@@ -1191,7 +1198,7 @@ class CalendarHolder(
         return when (result) {
             is LooseSaveResult.Success ->
                 if (preview?.delete == true) {
-                    done.copy(outcome = WORKOUT_DELETED, verified = true)
+                    done.copy(outcome = WORKOUT_DELETED, verified = true, deleted = true)
                 } else {
                     done.copy(outcome = MOVED_AND_VERIFIED, verified = true, date = preview?.destination ?: date)
                 }

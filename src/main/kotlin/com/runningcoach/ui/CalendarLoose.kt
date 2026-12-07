@@ -85,6 +85,8 @@ internal fun LooseWorkoutSection(
     when {
         preview != null -> LoosePreviewView(loose, preview, looseWeekVolumes(weeks, preview), holder)
         loose.checking -> Muted("Checking…")
+        // Deleted, the workout has nothing left to move or delete; the receipt says so.
+        loose.deleted -> Unit
         loose.picking ->
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 DateField(
@@ -92,7 +94,8 @@ internal fun LooseWorkoutSection(
                     null,
                     { holder.chooseLooseDate(it) },
                     loose::selectable,
-                    help = "${loose.first.format(Dates.weekdayDayMonth)} to ${loose.last.format(Dates.weekdayDayMonth)}",
+                    // Its last day is a year on, so both carry the year.
+                    help = "${loose.first.format(Dates.weekdayDayMonthYear)} to ${loose.last.format(Dates.weekdayDayMonthYear)}",
                     refusal = { loose.refusal(it, holder.state.value.today) },
                 )
                 AppButton("Cancel", holder::cancelLoose, kind = ButtonKind.GHOST)

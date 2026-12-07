@@ -82,6 +82,7 @@ import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.TEST_API_KEY
+import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.AcceptResultView
 import com.runningcoach.ui.AddedWorkouts
@@ -100,6 +101,7 @@ import com.runningcoach.ui.NEW_PLAN_REPLACES
 import com.runningcoach.ui.PlanPreview
 import com.runningcoach.ui.ReplaceReview
 import com.runningcoach.ui.ReplaceReviewSheet
+import com.runningcoach.ui.STALE_DELETE
 import com.runningcoach.ui.ShortcutRouter
 import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.components.AppMenu
@@ -115,6 +117,8 @@ import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
 import com.runningcoach.ui.theme.ext
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -1048,7 +1052,7 @@ class ScreenshotsTest {
     fun `render the calendar drawer's move and deletion of a calendar workout`() {
         val friday = today.plusDays(2)
         val monday = today.plusDays(12)
-        val events = listOf(looseRun(8501, friday, "Easy 5 mi", 5.0), looseRun(8502, monday, "Hill repeats", 6.0, hills = true))
+        val events = { mutableListOf(looseRun(8501, friday, "Easy 5 mi", 5.0), looseRun(8502, monday, "Hill repeats", 6.0, hills = true)) }
         val shots =
             listOf<Triple<String, Boolean, suspend (CalendarHolder) -> Unit>>(
                 Triple("dark-1440-calendar-loose", true) { it.selectLoose(8501) },
@@ -1104,7 +1108,55 @@ class ScreenshotsTest {
                     )
                 },
             )
-        for ((name, edits, steps) in shots) renderCalendar(name, emptyMap(), events, edits, steps)
+        for ((name, edits, steps) in shots) renderCalendar(name, emptyMap(), events(), edits, steps)
+        renderCalendar("dark-1440-calendar-loose-picker", emptyMap(), events()) { holder ->
+            holder.selectLoose(8501)
+            holder.openLoosePicker()
+            assertTrue(
+                holder.state.value.loose
+                    ?.picking == true,
+            )
+        }
+        renderCalendar("dark-1440-calendar-loose-checking", emptyMap(), events()) { holder ->
+            holder.selectLoose(8501)
+            eventsGate = CompletableDeferred()
+            holder.chooseLooseDate(friday.plusDays(7))
+            holder.state.first { it.loose?.checking == true }
+        }
+        for ((name, delete) in listOf("dark-1440-calendar-loose-moved" to false, "dark-1440-calendar-loose-deleted" to true)) {
+            renderCalendar(name, emptyMap(), events()) { holder ->
+                holder.selectLoose(8501)
+                if (delete) holder.openLooseDelete()?.join() else holder.chooseLooseDate(friday.plusDays(7))?.join()
+                holder.saveLoose()?.join()
+                val loose = holder.state.value.loose
+                assertTrue(loose?.verified == true, "$loose")
+            }
+        }
+        // The preview read again at Save: renamed since, it is shown checked again with its note; a race added since refuses it.
+        val held = events()
+        renderCalendar("dark-1440-calendar-loose-stale", emptyMap(), held) { holder ->
+            holder.selectLoose(8501)
+            holder.chooseLooseDate(friday.plusDays(7))?.join()
+            synchronized(held) { held[0] = held[0].copy(name = "Easy 5 mi (edited)") }
+            holder.saveLoose()?.join()
+            assertEquals(
+                STALE_DELETE,
+                holder.state.value.loose
+                    ?.notice,
+            )
+        }
+        val raced = events()
+        renderCalendar("dark-1440-calendar-loose-error", emptyMap(), raced) { holder ->
+            holder.selectLoose(8501)
+            holder.chooseLooseDate(friday.plusDays(7))?.join()
+            synchronized(raced) { raced += EventDto(8503, "RACE_C", "${friday.plusDays(7)}T00:00:00", "Club 5K", type = "Run") }
+            holder.saveLoose()?.join()
+            assertEquals(
+                "Race day (Club 5K)",
+                holder.state.value.loose
+                    ?.error,
+            )
+        }
     }
 
     /** Opens the drawer of the calendar workout [eventId] and waits until its actions are checked. */
@@ -1144,6 +1196,10 @@ class ScreenshotsTest {
         )
     }
 
+    /** While set, the synthetic athletes' event reads wait for it, so a drawer can be rendered while it checks. */
+    @Volatile
+    private var eventsGate: CompletableDeferred<Unit>? = null
+
     /**
      * Renders the owner's calendar alone, 1440 wide with the drawer docked, its [plans] stored and [events] added to it,
      * once [steps] have run on its loaded holder and every request they sent has been answered; [edits] is whether this
@@ -1159,6 +1215,30 @@ class ScreenshotsTest {
         val prefs = PreferencesStore(Files.createTempDirectory(temp, name).resolve("preferences.json"))
         prefs.save(AppPreferences(ownerAthleteId = OWNER, athleteNames = NAMES, plans = plans))
         val server = syntheticServer(events)
+        // A date PUT or a removal of one of [events] changes it, as intervals.icu would; the plan's own events stay.
+        (events as? MutableList<EventDto>)?.let { held ->
+            server.on(HttpMethod.Put, "/athlete/$OWNER/events/\\d+") { request ->
+                val id =
+                    request.url.encodedPath
+                        .substringAfterLast('/')
+                        .toLong()
+                val start = Regex(""""start_date_local":"([^"]+)"""").find(server.requests.last().body)?.groupValues?.get(1)
+                synchronized(held) {
+                    val i = held.indexOfFirst { it.id == id }
+                    if (i < 0) return@on respondJson("{}", HttpStatusCode.NotFound)
+                    start?.let { held[i] = held[i].copy(startDateLocal = it) }
+                    respondJson(json(held[i]))
+                }
+            }
+            server.on(HttpMethod.Delete, "/athlete/$OWNER/events/\\d+") { request ->
+                val id =
+                    request.url.encodedPath
+                        .substringAfterLast('/')
+                        .toLong()
+                synchronized(held) { held.removeAll { it.id == id } }
+                respondJson("{}")
+            }
+        }
         runBlocking {
             val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
             val services = AppServices({ server.engine }, InMemorySecretStore(), prefs, clock, {}, {}, dispatcher, edits)
@@ -1184,10 +1264,12 @@ class ScreenshotsTest {
                     delay(FRAME_MS)
                     image = scene.render(frame * FRAME_MS * 1_000_000)
                 }
-                check(server.inFlight == 0) { "$name still waits for intervals.icu" }
+                check(eventsGate != null || server.inFlight == 0) { "$name still waits for intervals.icu" }
                 val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
                 Files.write(out.resolve("$name.png"), png.bytes)
             } finally {
+                eventsGate?.complete(Unit)
+                eventsGate = null
                 scene.close()
                 scope.cancel()
                 session.close()
@@ -1462,7 +1544,11 @@ class ScreenshotsTest {
                 "/athlete/$id/training-plan",
                 body = json(if (applied) plan else TrainingPlanDto(timezone = "UTC")),
             )
-            server.onJson(HttpMethod.Get, "/athlete/$id/events", body = json(calendar + extraEvents))
+            // Read at each request, so a test may change [extraEvents] (a mutable list) between reads.
+            server.on(HttpMethod.Get, "/athlete/$id/events") {
+                eventsGate?.await()
+                respondJson(json(calendar + synchronized(extraEvents) { extraEvents.toList() }))
+            }
             server.onJson(HttpMethod.Get, "/athlete/$id/activities", body = json(activities()))
             server.onJson(HttpMethod.Get, "/athlete/$id/activities/.+", body = json(activityDetails()))
             server.onJson(HttpMethod.Get, "/athlete/$id/wellness", body = wellnessJson())
