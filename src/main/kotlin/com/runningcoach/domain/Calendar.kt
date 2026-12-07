@@ -20,20 +20,6 @@ fun weekIndexFrom(
 ): Int = Math.floorDiv(ChronoUnit.DAYS.between(folderStart, date), DAYS_PER_WEEK.toLong()).toInt()
 
 /**
- * A multi-day calendar category; an [illness] span is SICK or INJURED, and whether it stops training is its
- * availability ([CalendarSpan.stopsTraining]). AWAY is an away period kept in the app's preferences, never an
- * intervals.icu category.
- */
-enum class SpanKind(
-    val illness: Boolean,
-) {
-    SICK(true),
-    INJURED(true),
-    HOLIDAY(false),
-    AWAY(false),
-}
-
-/**
  * A SICK, INJURED or HOLIDAY event's covered days, or a preferences away period's, [first] through [last] inclusive;
  * [note] is its description. [availability], [capSec] and [canTrainSports] are its training availability (SPEC D12).
  */
