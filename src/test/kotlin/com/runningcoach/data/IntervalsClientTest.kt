@@ -76,6 +76,40 @@ class IntervalsClientTest {
         }
 
     @Test
+    fun `a failed full folder update is not replayed`() =
+        runTest {
+            val path = "/athlete/$ATHLETE/folders/42"
+            server.onJson(HttpMethod.Put, path, HttpStatusCode.BadGateway, "{}")
+            server.onJson(HttpMethod.Put, path, body = """{"id":42}""")
+
+            val error =
+                assertFailsWith<IntervalsApiException> {
+                    client.updateFolderDocument(ATHLETE, 42, IntervalsJson.parseToJsonElement("""{"id":42}""").jsonObject)
+                }
+
+            assertTrue(error.writeOutcomeUncertain)
+            assertEquals(1, server.writes().size)
+            assertTrue(delays.isEmpty())
+        }
+
+    @Test
+    fun `a full folder update with a lost response is not replayed`() =
+        runTest {
+            val path = "/athlete/$ATHLETE/folders/42"
+            server.on(HttpMethod.Put, path) { throw IOException("connection reset") }
+            server.onJson(HttpMethod.Put, path, body = """{"id":42}""")
+
+            val error =
+                assertFailsWith<IntervalsApiException> {
+                    client.updateFolderDocument(ATHLETE, 42, IntervalsJson.parseToJsonElement("""{"id":42}""").jsonObject)
+                }
+
+            assertTrue(error.writeOutcomeUncertain)
+            assertEquals(1, server.writes().size)
+            assertTrue(delays.isEmpty())
+        }
+
+    @Test
     fun `every request carries basic auth and the app user agent`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = athleteJson)

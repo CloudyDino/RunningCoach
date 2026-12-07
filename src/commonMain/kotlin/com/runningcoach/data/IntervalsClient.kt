@@ -197,12 +197,12 @@ class IntervalsClient(
             getFolders(ownerId).firstOrNull { it.name == body.name }
         }
 
-    /** Writes a complete folder document; callers must retain and verify its unedited fields. */
+    /** Writes a complete folder document once; callers must retain and verify its unedited fields. */
     internal suspend fun updateFolderDocument(
         ownerId: String,
         folderId: Long,
         body: JsonObject,
-    ): JsonObject = put("/athlete/${segment(ownerId)}/folders/$folderId", body)
+    ): JsonObject = put("/athlete/${segment(ownerId)}/folders/$folderId", body, allowReplay = false)
 
     /**
      * Creates a workout under [ownerId]; a transiently failed POST is re-sent only if the folder holds no workout
@@ -316,8 +316,16 @@ class IntervalsClient(
         path: String,
         body: B,
         query: Map<String, String> = emptyMap(),
+        allowReplay: Boolean = true,
     ): T =
-        withRetry(HttpMethod.Put, path, query, JsonBody { IntervalsJson.encodeToString(body) }, { IntervalsJson.decodeFromString<T>(it) })
+        withRetry(
+            HttpMethod.Put,
+            path,
+            query,
+            JsonBody { IntervalsJson.encodeToString(body) },
+            { IntervalsJson.decodeFromString<T>(it) },
+            allowReplay = allowReplay,
+        )
 
     /**
      * On desktop, POSTs [body] up to [MAX_ATTEMPTS] times, re-listing after every retryable failure. In a browser an
@@ -354,7 +362,8 @@ class IntervalsClient(
      * Sends a request up to [MAX_ATTEMPTS] times, retrying 429/5xx statuses and transport failures with a linear
      * backoff, and returns [parse] applied to the first successful response body. On desktop [findExisting] runs after
      * each create's backoff and may prevent a replay. On the browser, a failed or unreadable write is reported as
-     * uncertain without a duplicate check or retry. Every response sets CONNECTED, each retry wait RECONNECTING, and
+     * uncertain without a duplicate check or retry. A caller can also disable replay for a whole-document PUT, whose
+     * stale contents could overwrite an outside edit. Every response sets CONNECTED, each retry wait RECONNECTING, and
      * a network failure with no retry left OFFLINE.
      */
     private suspend fun <R : Any> withRetry(
@@ -363,9 +372,10 @@ class IntervalsClient(
         query: Map<String, String>,
         body: RequestBody?,
         parse: (String) -> R,
+        allowReplay: Boolean = true,
         findExisting: (suspend (Outcome.Failure) -> R?)? = null,
     ): R {
-        val uncertainBrowserWrite = !replayUncertainWrites && method != HttpMethod.Get
+        val uncertainWrite = (!replayUncertainWrites || !allowReplay) && method != HttpMethod.Get
         var attempt = 1
         while (true) {
             val outcome = send(method, path, query, body)
@@ -376,7 +386,7 @@ class IntervalsClient(
                         try {
                             return parseOrThrow(method, path, outcome, parse)
                         } catch (e: IntervalsApiException) {
-                            if (!uncertainBrowserWrite) throw e
+                            if (!uncertainWrite) throw e
                             throw IntervalsApiException(
                                 method.value,
                                 path,
@@ -389,7 +399,7 @@ class IntervalsClient(
                     }
                     is Outcome.Failure -> outcome
                 }
-            if (uncertainBrowserWrite) {
+            if (uncertainWrite) {
                 if (failure.cause != null) mutableStatus.value = ConnectionStatus.OFFLINE
                 throw IntervalsApiException(
                     method.value,
