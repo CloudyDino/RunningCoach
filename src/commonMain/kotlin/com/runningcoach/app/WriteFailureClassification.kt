@@ -8,9 +8,9 @@ import com.runningcoach.data.IntervalsApiException
  */
 internal val IntervalsApiException.answeredSuccess: Boolean get() = status != null && status in SUCCESS_STATUSES
 
-/** Whether the write may have landed: it answered 2xx, failed in transport, or answered a server error. */
+/** Whether the write may have landed, including platform-reported uncertain outcomes. */
 internal val IntervalsApiException.mayHaveLanded: Boolean
-    get() = answeredSuccess || status == null || status >= FIRST_SERVER_ERROR
+    get() = writeOutcomeUncertain || answeredSuccess || status == null || status >= FIRST_SERVER_ERROR
 
 /** [block]'s value, or null when its request failed. */
 internal suspend fun <T> runCatchingApi(block: suspend () -> T): T? =

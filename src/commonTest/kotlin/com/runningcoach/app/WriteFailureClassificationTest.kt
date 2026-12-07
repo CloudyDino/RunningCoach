@@ -3,6 +3,7 @@ package com.runningcoach.app
 import com.runningcoach.data.IntervalsApiException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class WriteFailureClassificationTest {
     @Test
@@ -24,5 +25,11 @@ class WriteFailureClassificationTest {
             assertEquals(success, error.answeredSuccess, "status $status")
             assertEquals(uncertain, error.mayHaveLanded, "status $status")
         }
+    }
+
+    @Test
+    fun explicitUncertaintyIsNotOverriddenByAClientErrorStatus() {
+        val error = IntervalsApiException("POST", "/synthetic", 422, "synthetic failure", writeOutcomeUncertain = true)
+        assertTrue(error.mayHaveLanded)
     }
 }

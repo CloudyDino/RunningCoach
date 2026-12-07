@@ -6,6 +6,7 @@ import com.runningcoach.data.IntervalsClient
 import com.runningcoach.domain.Availability
 import com.runningcoach.testing.runHarnessTest
 import com.runningcoach.testing.serveFetchWithClientEngine
+import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
@@ -83,6 +84,25 @@ class BrowserAvailabilityServiceTest {
                         assertTrue(held.await())
                     }
                     assertTrue(upstream.requests.isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun rejectedResponseAfterACommittedCreateIsUnconfirmed() =
+        runHarnessTest {
+            installFakeLocksIfNeeded()
+            val upstream = SyntheticIntervals.upstream()
+            upstream.script(method = "POST", route = "/athlete/$RUNNER/events", behavior = Faults.landThenFail(422))
+            upstream.serveFetchWithClientEngine { engine ->
+                val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val result = assertIs<SpanWriteResult.Unconfirmed>(AvailabilityService(session(client)).create(fields, RUNNER, 0))
+                    assertTrue(result.message.contains("uncertain outcome"))
+                    assertEquals(1, upstream.landedWrites().size)
+                    assertEquals(listOf("GET", "POST"), upstream.requests.map { it.method })
                 } finally {
                     client.close()
                 }

@@ -42,6 +42,7 @@ class AvailabilityService(
                     // Every event read before the POST is not the one it creates (SEC-1).
                     session.client.createAvailabilityEvent(athleteId, body(fields, update = false), events.map { it.id }.toSet())
                 } catch (e: IntervalsApiException) {
+                    if (e.writeOutcomeUncertain) return@locked SpanWriteResult.Unconfirmed(e.message.orEmpty(), null)
                     return@locked SpanWriteResult.Failure("$COULD_NOT_SAVE${e.message}")
                 }
             readBack(athleteId, written, fields, fields.first, fields.last)

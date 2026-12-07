@@ -104,6 +104,7 @@ class BrowserIntervalsClientTest {
                             )
                         }
                     assertTrue(failure.message.orEmpty().contains("uncertain outcome"))
+                    assertTrue(failure.writeOutcomeUncertain)
                 } finally {
                     client.close()
                 }
@@ -139,6 +140,7 @@ class BrowserIntervalsClientTest {
                                 )
                             }
                         assertTrue(failure.message.orEmpty().contains("uncertain outcome"))
+                        assertTrue(failure.writeOutcomeUncertain)
                     } finally {
                         client.close()
                     }

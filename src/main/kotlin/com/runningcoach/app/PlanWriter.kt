@@ -186,7 +186,7 @@ class PlanWriter(
                 }
                 id
             } catch (e: IntervalsApiException) {
-                val uncertain = callWrites && (e.answeredSuccess || e.cause is IntervalsApiException)
+                val uncertain = callWrites && (e.writeOutcomeUncertain || e.answeredSuccess || e.cause is IntervalsApiException)
                 return failure(call, createdFolderId, workoutIds, "failed (${e.message})", uncertain)
             } catch (e: IllegalArgumentException) {
                 return failure(call, createdFolderId, workoutIds, "failed (${e.message})")

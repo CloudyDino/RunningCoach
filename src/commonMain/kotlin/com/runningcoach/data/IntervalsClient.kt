@@ -372,6 +372,7 @@ class IntervalsClient(
                                 outcome.status,
                                 "POST $path has an uncertain outcome because its response was unreadable; check intervals.icu before retrying",
                                 e,
+                                writeOutcomeUncertain = true,
                             )
                         }
                     }
@@ -385,6 +386,7 @@ class IntervalsClient(
                     failure.status,
                     "POST $path has an uncertain outcome (${failure.summary}); check intervals.icu before retrying",
                     failure.cause,
+                    writeOutcomeUncertain = true,
                 )
             }
             if (!failure.retryable) {

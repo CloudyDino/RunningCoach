@@ -9,8 +9,8 @@ sealed interface SpanWriteResult {
     ) : SpanWriteResult
 
     /**
-     * Written, but not read back as sent (AC 28, 29, SPEC-2): [message] says how; [span] is the event as last known, read
-     * back or as the write answered, null when it is not known.
+     * The write may have landed, but was not confirmed as sent (AC 28, 29, SPEC-2): [message] says how; [span] is the
+     * event as last known, read back or as the write answered, null when it is not known.
      */
     data class Unconfirmed(
         val message: String,
