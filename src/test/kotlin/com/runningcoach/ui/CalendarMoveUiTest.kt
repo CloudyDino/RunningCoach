@@ -284,6 +284,9 @@ class CalendarMoveUiTest {
                                 editStatus,
                                 false,
                                 { it },
+                                webTimeOff(session, scope),
+                                {},
+                                {},
                             )
                         }
                     }
@@ -1018,5 +1021,28 @@ class CalendarMoveUiTest {
                 MoveChange(82, 81, "Easy 5 mi", LocalDate(2027, 3, 5), LocalDate(2027, 3, 4)),
                 MoveChange(81, 82, "Easy 4 mi", LocalDate(2027, 3, 4), LocalDate(2027, 3, 5)),
             )
+    }
+
+    private fun webTimeOff(
+        session: com.runningcoach.app.AthleteSession,
+        scope: CoroutineScope,
+    ): WebTimeOff {
+        val timeOff = DesktopTimeOffSession(session)
+        val none =
+            object : WebThreshold {
+                override val state = MutableStateFlow(PendingWritesState())
+
+                override suspend fun refresh() = Unit
+
+                override suspend fun check(write: PendingWrite) = Unit
+
+                override suspend fun release(write: PendingWrite) = Unit
+
+                override suspend fun write(
+                    athleteId: String,
+                    action: com.runningcoach.domain.SuggestionAction.WriteThreshold,
+                ) = error("Not used")
+            }
+        return WebTimeOff(TimeOffHolder(timeOff, scope), CalendarSpans(timeOff, scope) {}, none, none, MutableStateFlow(0))
     }
 }
