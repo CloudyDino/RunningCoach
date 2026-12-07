@@ -58,7 +58,8 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   mismatched callbacks and remove callback parameters from browser history
   promptly. Never put tokens, API keys or the verifier into URLs, logs,
   exports or the public bundle. Default browser credential storage to the
-  tab/session; persistent remembering must be opt-in with a clear warning.
+  tab/session; persistent remembering is a plain "Remember me on this
+  device" opt-in checkbox, off by default, with no warning.
 - A browser has no OS keyring. Browser storage and memory are accessible to
   same-origin scripts; persistent browser credentials are weaker than desktop keychain
   storage. A compromised deployment, XSS, malicious extension or shared device
@@ -74,9 +75,9 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   worker that controls the app. Mitigation: Pages is switched off for the
   account's other project sites. The account's own user site is the only
   other site on the origin and stays trusted and script-free. Credentials
-  are session-only unless the user opts in to "Remember me on this device",
-  with a warning. The app refuses to start when a service worker controls
-  it (it registers none), or when it is framed. Residual risk: anything that
+  are session-only unless the user ticks "Remember me on this device" (off
+  by default, no warning). The app refuses to start when a service worker
+  controls it (it registers none), or when it is framed. Residual risk: anything that
   does run on the origin can read opt-in credentials and safety state.
   Serving the app from a dedicated custom domain would remove this risk.
 - [API documentation](https://forum.intervals.icu/t/api-access-to-intervals-icu/609)
@@ -220,8 +221,8 @@ Wasm.
    plan outputs, reviews, write ordering, read-back and explicit error states.
    Never write simply because a screen loaded.
 3. API keys, OAuth tokens and PKCE verifiers are never in source, URLs, logs,
-   exported files or build artifacts; persistent storage is opt-in with
-   disclosure. Forget removes browser copies. OAuth callbacks reject invalid
+   exported files or build artifacts; persistent storage is an opt-in
+   checkbox, off by default. Forget removes browser copies. OAuth callbacks reject invalid
    state and are cleaned from browser history.
 4. Durable safety records survive refresh and browser restart, import/export
    round trips preserve all safety fields, and storage failure or ambiguous

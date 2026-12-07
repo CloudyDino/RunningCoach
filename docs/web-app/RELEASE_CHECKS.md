@@ -100,8 +100,8 @@ base-uri 'none'; form-action 'none'; object-src 'none'
   account shares, not just `/RunningCoach/`. Storage and service-worker
   scope are shared the same way. The mitigation is to keep Pages off for the
   account's other project sites and keep its user site trusted and
-  script-free. Credentials are session-only unless the user opts in to
-  "Remember me on this device", with a warning. `main()` refuses to start
+  script-free. Credentials are session-only unless the user ticks
+  "Remember me on this device", a plain checkbox that is off by default. `main()` refuses to start
   when a service worker controls the page, because RunningCoach registers
   none. Residual risk: anything that does run on the origin can read opt-in
   credentials and IndexedDB safety state. A custom domain would remove it

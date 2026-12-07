@@ -90,7 +90,8 @@ Desktop effect: shared UI changes must remain equivalent on desktop.
 1. Add direct browser HTTP with API-key Basic and OAuth Bearer sign-in.
    Reuse the shared public-client PKCE flow when available, adapting its
    redirect callback for the browser and validating state. Default credentials
-   to session-only, with opt-in persistence and explicit security warnings.
+   to session-only, with a "Remember me on this device" opt-in checkbox,
+   off by default and with no warning.
    Use fake upstream responses in automated tests; retain status/error and
    retry semantics.
 2. Port Compose resources, shell, navigation, settings, athlete/coach selection
@@ -185,11 +186,11 @@ mitigation:
 
 - Pages is off for the account's other project sites, and the user site,
   the only other site on the origin, is kept script-free and trusted.
-- Credentials are session-only unless the user opts in to "Remember me on
-  this device", with a warning.
+- Credentials are session-only unless the user ticks "Remember me on this
+  device", a plain opt-in checkbox that is off by default.
 - The app refuses to start under a service worker or in a frame.
 
 The residual risk is that anything on the origin can read opt-in credentials
-and IndexedDB safety state; a custom domain would remove it. The opt-in
-warning and session-only default belong to the sign-in work. Dependency,
+and IndexedDB safety state; a custom domain would remove it. The checkbox
+and session-only default belong to the sign-in work. Dependency,
 credential and log/export review remain, along with items 3–6.
