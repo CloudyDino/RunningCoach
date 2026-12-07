@@ -50,7 +50,7 @@ class AvailabilityChangeWritePathTest {
         }
 }
 
-private class AvailabilityChangePath(
+internal class AvailabilityChangePath(
     private val delete: Boolean,
 ) : WritePathUnderTest<CalendarSpan> {
     override val athleteId: String = RUNNER
