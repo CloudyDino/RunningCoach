@@ -114,6 +114,28 @@ crash can leave an uncertain upstream write: record progress durably, check
 the remote state before retrying and never blindly replay an uncertain POST or
 DELETE. Browser data writes and remote writes are not one transaction.
 
+For an unresolved create, releasing the tab and cross-tab locks must not
+permit the same intent to send another POST: the first request can still land
+after a fresh read finds nothing. Preserve the durable intent, allow unrelated
+writes to proceed, and reconcile a matching result without a new POST. If no
+result is found, only an explicit user reconciliation, clearly asking them to
+check intervals.icu, may authorize a retry. Never infer that a missing result
+proves that an abandoned request cannot still arrive.
+
+The provider's [event upload guide](https://forum.intervals.icu/t/uploading-planned-workouts-to-intervals-icu/63624)
+and [OpenAPI](https://intervals.icu/api/v1/docs) document bulk event upserts:
+`upsert=true` matches `external_id` and the same OAuth application;
+`upsertOnUid` matches `uid` and is ignored when `upsert=true`. The event schema
+contains both fields. The documentation does not establish API-key
+`external_id` scope, atomic deduplication of overlapping in-flight requests,
+or protection against overwriting external edits. Folder and library-workout
+creation have no documented idempotency key. A keyed event create should use
+a stable client-generated identity recorded in the intent where supported,
+but the upsert documentation alone is not evidence that replaying a still
+in-flight request is safe. Verify authentication, writeability and read-back
+of the selected identity and its concurrency behavior before relying on it;
+retain the fail-closed and explicit reconciliation policy meanwhile.
+
 Before any destructive action re-read relevant data under the guard, compare
 the reviewed snapshot and refuse stale changes; retain the desktop preview,
 consent, precise counts, rollback/reconciliation, receipts, known deletion

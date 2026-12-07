@@ -70,8 +70,15 @@ Desktop effect: same preferences format and keyring, with platform adapters.
    validate ownership and history, reject conflicting/ambiguous state, and
    block writes if safety history cannot be trusted.
 6. Add in-tab coordinator and same-origin Web Locks guard, failing closed when
-   unavailable; cover owner-library and athlete resources. Test two tabs,
-   cancellation, stale reviews, crash recovery and uncertain outcomes.
+   unavailable; cover owner-library and athlete resources. Persist individual
+   operation intents before requests; keep an unresolved create blocked while
+   allowing unrelated writes. Reconcile a matching result without another
+   POST; require explicit user reconciliation after checking intervals.icu
+   before retrying a missing result. Test two tabs, cancellation before and
+   after a request lands, stale reviews, crash recovery and uncertain outcomes.
+   See SPEC for documented event upsert identities and their unverified
+   concurrency and authentication guarantees; do not treat a fresh GET or
+   undocumented atomicity as proof that an in-flight POST cannot land later.
 
 Gate: common tests run on JVM and Wasm, storage and locks fail safely, desktop
 behavior and safety scans are preserved. No public Pages cutover.

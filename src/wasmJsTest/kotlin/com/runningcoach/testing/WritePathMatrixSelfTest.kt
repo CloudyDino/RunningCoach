@@ -61,6 +61,13 @@ class WritePathMatrixSelfTest {
         }
 
     @Test
+    fun retriesWhileTheOriginalCreateIsStillInFlight() =
+        runHarnessTest {
+            val unsafe = ReferenceCreateWrite(ReferenceCreateWrite.Unsafe.RETRIES_IN_FLIGHT)
+            catches { WritePathMatrix(unsafe).cancelledWriteReleasesItsGuards() }
+        }
+
+    @Test
     fun recordsOnlyAfterWriting() =
         runHarnessTest {
             catches { matrix(Unsafe.RECORDS_ONLY_AFTER_WRITING).crashAfterCommitIsRecordedAndReconciled() }

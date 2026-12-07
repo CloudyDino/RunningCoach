@@ -91,13 +91,16 @@ Fault scenarios judge each outcome by what actually landed upstream:
   UNCERTAIN is allowed.
 - With nothing landed, only FAILED, BLOCKED or UNCERTAIN is allowed.
 - An UNCERTAIN outcome must be durably recorded. A fresh review in a new tab
-  must then reconcile it to SUCCEEDED without replaying a POST that has not
-  been checked.
+  reconciles a matching landed change to SUCCEEDED without another POST. When
+  nothing is found, it remains UNCERTAIN or BLOCKED: a GET cannot prove an
+  abandoned POST is no longer in flight. Only explicit user reconciliation
+  after checking intervals.icu can authorize a retry.
 - A POST counts as clear only when the caller got a 2xx with a readable JSON
   object or array. After any other answer (an error status, a transport
   failure, cancellation, an unreadable body, or a response the caller never saw
   because its tab crashed), the next POST to that collection must follow a
-  successful GET of the same collection.
+  successful GET of the same collection. This is necessary but not sufficient
+  for safe replay: a pending identical intent must also be resolved.
 - Every write body may use only the fields `WireFields` lists.
 - BUSY or STALE means the fault was never reached, so it fails. Each scenario
   also checks that its fault fired.
@@ -119,9 +122,14 @@ The scenarios are:
 Two test-only reference paths are built from the existing primitives; neither
 is production code. `ReferenceSwapWrite` swaps two events with two PUTs, so
 partial failure is real. `ReferenceCreateWrite` creates an away event with a
-POST and checks for a duplicate after any unclear answer.
-`WritePathMatrixSelfTest` runs thirteen deliberately unsafe variants of them
-and checks that the scenario meant to catch each one fails.
+synthetic identity, persists its intent before the POST and refuses replay
+while its outcome is unresolved. The cancellation scenario verifies lock
+release, no second POST before the original lands, and reconciliation after
+it lands. It checks lock availability for an unrelated operation, not yet
+whether the production preference store permits that operation to write.
+`WritePathMatrixSelfTest` runs deliberately unsafe variants, including
+premature replay while the first POST is paused, and checks that the scenario
+meant to catch each one fails.
 `BlindPostReplayCheckTest` tests the POST replay rule directly.
 
 ## Running

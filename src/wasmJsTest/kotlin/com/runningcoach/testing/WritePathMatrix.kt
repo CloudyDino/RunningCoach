@@ -96,8 +96,8 @@ internal interface WritePathUnderTest<R> {
  *
  * - if any write landed, only SUCCEEDED (then [WritePathUnderTest.verifySucceeded]) or UNCERTAIN is allowed;
  * - if none did, only FAILED, BLOCKED or UNCERTAIN is allowed;
- * - UNCERTAIN must be recorded ([WritePathUnderTest.verifyUncertainRecorded]) and a fresh review in a new tab must
- *   then reconcile to SUCCEEDED without blindly replaying a POST;
+ * - UNCERTAIN must be recorded ([WritePathUnderTest.verifyUncertainRecorded]); a fresh review must reconcile a
+ *   landed write without blindly replaying a POST, or remain blocked when its outcome cannot be established;
  * - BUSY or STALE in a fault scenario means the fault was never reached, and fails.
  */
 internal class WritePathMatrix<R>(
@@ -272,28 +272,44 @@ internal class WritePathMatrix<R>(
         blocksWithoutWriting { tab, reviewed -> withoutWebLocks { path.write(tab, reviewed) } }
 
     /**
-     * A tab dies before its write lands. Its guards are released, and a fresh review in another tab writes successfully.
-     * The abandoned request stays in flight upstream, as after a real crash; overlaps with it alone are expected.
+     * A create request remains in flight after its tab dies. The guards release, but a fresh attempt of the same
+     * intent must not send another request. Once the original lands, a fresh review reconciles it without a POST.
      */
     suspend fun cancelledWriteReleasesItsGuards() =
         scenario {
             val first = tab("A")
             val reviewed = path.review(first)
             val entered = CompletableDeferred<Unit>()
-            upstream.script(ANY_WRITE, behavior = Faults.pause(entered, CompletableDeferred<Unit>()))
+            val release = CompletableDeferred<Unit>()
+            upstream.script(ANY_WRITE, behavior = Faults.pause(entered, release))
             var abandoned = -1
-            coroutineScope {
-                val crashed = launch { path.write(first, reviewed) }
-                entered.await()
-                abandoned = upstream.exchanges.last { it.request.isWrite }.sequence
-                crashed.cancelAndJoin()
+            try {
+                coroutineScope {
+                    val crashed = launch { path.write(first, reviewed) }
+                    entered.await()
+                    abandoned = upstream.exchanges.last { it.request.isWrite }.sequence
+                    assertEquals("POST", upstream.exchanges[abandoned].request.method, "This scenario requires a create path")
+                    path.verifyUncertainRecorded(this@scenario, reviewed)
+                    crashed.cancelAndJoin()
+                }
+                val second = tab("B")
+                val acquired = retryWhileBusy {
+                    second.guarded("unrelated-synthetic-athlete", WriteOutcome.BUSY) { WriteOutcome.SUCCEEDED }
+                }
+                assertEquals(WriteOutcome.SUCCEEDED, acquired, "Locks were not released for an unrelated operation")
+                val before = upstream.writes().size
+                val retry = retryWhileBusy { path.write(second, path.review(second)) }
+                assertTrue(retry in setOf(WriteOutcome.UNCERTAIN, WriteOutcome.BLOCKED), "Unresolved create returned $retry")
+                assertEquals(before, upstream.writes().size, "An unresolved create sent a second write")
+                release.complete(Unit)
+                assertTrue(eventually { upstream.exchanges[abandoned].landed }, "The abandoned request did not land")
+                val reconciled = retryWhileBusy { path.write(second, path.review(second)) }
+                assertEquals(WriteOutcome.SUCCEEDED, reconciled, "The landed create was not reconciled")
+                assertEquals(before, upstream.writes().size, "Reconciliation sent another write")
+                path.verifySucceeded(this, reviewed)
+            } finally {
+                release.complete(Unit)
             }
-            val second = tab("B")
-            val reviewedAgain = path.review(second)
-            assertEquals(WriteOutcome.SUCCEEDED, retryWhileBusy { path.write(second, reviewedAgain) }, "Locks were not released")
-            path.verifySucceeded(this, reviewedAgain)
-            val unexpected = upstream.overlappingWrites.filter { abandoned !in it.toList() }
-            assertTrue(unexpected.isEmpty(), "Writes overlapped other than with the abandoned request: $unexpected")
         }
 
     /** Every scenario that runs without a second real document, in order; for paths without a per-scenario test class. */
@@ -354,14 +370,20 @@ internal class WritePathMatrix<R>(
         }
     }
 
-    /** With faults cleared, a fresh review in a new tab must reconcile to SUCCEEDED without a blind POST replay. */
+    /** A landed result reconciles; an unresolved result may remain uncertain instead of being replayed. */
     private suspend fun WriteHarness.reconcile(
         reviewed: R,
         unclear: Set<Int> = emptySet(),
     ) {
         upstream.clearScripts()
         val tab = tab("Recovery")
+        val writesBefore = upstream.writes().size
         val outcome = retryWhileBusy { path.write(tab, path.review(tab)) }
+        if (outcome in setOf(WriteOutcome.UNCERTAIN, WriteOutcome.BLOCKED)) {
+            assertEquals(writesBefore, upstream.writes().size, "An unresolved write was replayed")
+            path.verifyUncertainRecorded(this, reviewed)
+            return
+        }
         assertEquals(WriteOutcome.SUCCEEDED, outcome, "A fresh attempt did not reconcile the uncertain write")
         assertNoBlindPostReplay(upstream.exchanges, unclear)
         assertNoUnknownWriteFields()

@@ -6,6 +6,8 @@ import com.runningcoach.data.AvailabilityCategory
 import com.runningcoach.data.AvailabilityEventDto
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.BrowserPreferencesCodec
+import com.runningcoach.data.BrowserRecordStore
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.testing.upstream.SyntheticIntervals
@@ -20,10 +22,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Test-only reference for POST-based write paths. It creates one away-period HOLIDAY event and records the away period
- * before posting. After any POST whose outcome it cannot know, it lists the events to check whether the POST landed
- * instead of posting again. A later attempt that finds the event already there does not post it again. It is not the
- * production Away flow.
+ * Test-only reference for POST-based write paths. It creates one away-period HOLIDAY event, with a synthetic identity
+ * in its description, and records the intent before posting. A later attempt reconciles the matching event or remains
+ * uncertain without posting again. It is not the production Away flow or a claim about provider idempotency.
  *
  * [unsafe] switches on one deliberately unsafe re-POST; [WritePathMatrixSelfTest] proves the matrix catches each.
  */
@@ -36,14 +37,25 @@ internal class ReferenceCreateWrite(
 
         /** Posts again even when a fresh read shows the event already exists. */
         IGNORES_EXISTING,
+
+        /** Treats an absent event as proof that an abandoned request cannot still land. */
+        RETRIES_IN_FLIGHT,
     }
 
     override val athleteId = RUNNER
     private val credential = SyntheticIntervals.apiKeyCredential
-    private val span =
-        AvailabilityEventDto(AvailabilityCategory.HOLIDAY, "2027-01-10T00:00:00", "2027-01-13T00:00:00", "Synthetic away", "UNAVAILABLE")
     private val away = AwayPeriodRecord("2027-01-10", "2027-01-12", id = "synthetic-away-period")
+    private val span =
+        AvailabilityEventDto(
+            AvailabilityCategory.HOLIDAY,
+            "2027-01-10T00:00:00",
+            "2027-01-13T00:00:00",
+            "Synthetic away",
+            "UNAVAILABLE",
+            description = "Synthetic intent: ${away.id}",
+        )
     private val eventsRoute = "/athlete/$RUNNER/events"
+    private val intent = "create:${away.id}"
 
     override suspend fun seed(harness: WriteHarness) =
         harness.seedPreferences(
@@ -81,10 +93,28 @@ internal class ReferenceCreateWrite(
         tab: HarnessTab,
         reviewed: List<EventDto>,
     ): WriteOutcome {
+        val records = BrowserRecordStore(tab.harness.databaseName)
+        val stored = attemptOrNull { records.load() } ?: return WriteOutcome.BLOCKED
+        if (stored.pending != null) {
+            if (stored.pending != intent) return WriteOutcome.BLOCKED
+            val fresh = attemptOrNull { readSpan() } ?: return WriteOutcome.UNCERTAIN
+            if (fresh != reviewed) return WriteOutcome.STALE
+            val matches = fresh.count(::matches)
+            if (matches == 1 && unsafe != Unsafe.IGNORES_EXISTING) {
+                return if (attemptOrNull { records.finishPending(stored.revision, intent) } == true) {
+                    WriteOutcome.SUCCEEDED
+                } else {
+                    WriteOutcome.UNCERTAIN
+                }
+            }
+            if (unsafe != Unsafe.RETRIES_IN_FLIGHT && unsafe != Unsafe.IGNORES_EXISTING) return WriteOutcome.UNCERTAIN
+            if (attemptOrNull { records.finishPending(stored.revision, intent) } != true) return WriteOutcome.UNCERTAIN
+        }
         val snapshot = attemptOrNull { tab.store.load(COACH) } ?: return WriteOutcome.BLOCKED
         val fresh = attemptOrNull { readSpan() } ?: return WriteOutcome.FAILED
         if (fresh != reviewed) return WriteOutcome.STALE
-        if (record(tab, snapshot) == null) return WriteOutcome.FAILED
+        val recorded = record(tab, snapshot) ?: return WriteOutcome.FAILED
+        if (attemptOrNull { records.beginPending(recorded.revision, intent) } != true) return WriteOutcome.UNCERTAIN
 
         if (fresh.none(::matches) || unsafe == Unsafe.IGNORES_EXISTING) {
             val response = post()
@@ -92,6 +122,8 @@ internal class ReferenceCreateWrite(
                 if (response != null &&
                     response.status in 400..499
                 ) {
+                    val pending = attemptOrNull { records.load() } ?: return WriteOutcome.UNCERTAIN
+                    if (attemptOrNull { records.finishPending(pending.revision, intent) } != true) return WriteOutcome.UNCERTAIN
                     return if (unrecord(tab)) WriteOutcome.FAILED else WriteOutcome.UNCERTAIN
                 }
                 val landed =
@@ -105,7 +137,13 @@ internal class ReferenceCreateWrite(
             }
         }
         val readBack = attemptOrNull { readSpan() } ?: return WriteOutcome.UNCERTAIN
-        return if (readBack.count(::matches) == 1) WriteOutcome.SUCCEEDED else WriteOutcome.UNCERTAIN
+        if (readBack.count(::matches) != 1) return WriteOutcome.UNCERTAIN
+        val pending = attemptOrNull { records.load() } ?: return WriteOutcome.UNCERTAIN
+        return if (attemptOrNull { records.finishPending(pending.revision, intent) } == true) {
+            WriteOutcome.SUCCEEDED
+        } else {
+            WriteOutcome.UNCERTAIN
+        }
     }
 
     private suspend fun post(): UpstreamResponse? =
@@ -178,7 +216,8 @@ internal class ReferenceCreateWrite(
         harness: WriteHarness,
         reviewed: List<EventDto>,
     ) {
-        val stored = checkNotNull(harness.storedPreferences()) { "No stored safety history" }
+        val raw = checkNotNull(BrowserRecordStore(harness.databaseName).load()) { "No stored safety history" }
+        val stored = BrowserPreferencesCodec.decode(raw.payload, COACH)
         assertTrue(stored.settings(RUNNER).awayPeriods.any { it.id == away.id }, "The away period is not recorded")
     }
 
@@ -186,7 +225,8 @@ internal class ReferenceCreateWrite(
         event.category == span.category.name &&
             event.startDateLocal == span.startDateLocal &&
             event.endDateLocal == span.endDateLocal &&
-            event.name == span.name
+            event.name == span.name &&
+            event.description == span.description
 
     private suspend fun readSpan(): List<EventDto> {
         val response = fetchUpstream("GET", "$eventsRoute?oldest=2027-01-10&newest=2027-01-12", credential)
