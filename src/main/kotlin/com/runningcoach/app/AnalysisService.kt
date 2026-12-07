@@ -10,7 +10,6 @@ import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CalendarEvent
-import com.runningcoach.domain.CalendarSchedule
 import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.DanielsMethod
@@ -431,8 +430,10 @@ class AnalysisService(
             }
         val withPlan = planDto.trainingPlanId != null
         val calendarCeiling = if (applied) ceiling else settings.ceiling(unit)
+        // Beside the applied plan its weeks are held to the plan's own rule 1 limits, never to a history walk.
+        val planLimits = if (applied && plan != null) RulesEngine.planWeekLimits(input) else emptyMap()
         val calendarSuggestions =
-            schedule?.let { RulesEngine.analyseCalendar(calendarInput(input, it, calendarCeiling), withPlan) }.orEmpty()
+            schedule?.let { RulesEngine.analyseCalendar(it.analysisInput(input, calendarCeiling, planLimits), withPlan) }.orEmpty()
         val planSuggestions = RulesEngine.analyse(input)
         val merged = planSuggestions + calendarSuggestions
         val suggestions = if (calendarSuggestions.isEmpty()) planSuggestions else merged.sortedWith(RulesEngine.displayOrder)
@@ -470,35 +471,6 @@ class AnalysisService(
             calendar = schedule?.let { CalendarCheck(it.upcoming, it.unreadable, withPlan, settings.forAccept()) },
         )
     }
-
-    /**
-     * The analysis [input] for the calendar [schedule] (DOMAIN "Calendar workouts"): the athlete's history and spans as
-     * the plan's analysis read them, the schedule in the plan's place with no plan intent, record, goal or race, held to
-     * [ceiling], at the runs per week of its busiest week, as an external plan is; its workouts but the loose ones are
-     * load the rules never edit.
-     */
-    private fun calendarInput(
-        input: AnalysisInput,
-        schedule: CalendarSchedule,
-        ceiling: Double?,
-    ): AnalysisInput =
-        input.copy(
-            plan = schedule.plan,
-            methodKnown = true,
-            runsPerWeek = runsPerWeek(null, schedule.plan),
-            volumeCeiling = ceiling,
-            raceDate = null,
-            completedWorkouts = emptyList(),
-            fullyLabelled = true,
-            planBasis = null,
-            goalTimeSec = null,
-            goalBeforeLayoff = null,
-            planIntent = PlanIntent.NONE,
-            revisable = Revisable.NOT_BUILT_HERE,
-            realignInput = null,
-            acceptedDeviations = emptyList(),
-            fixedWorkoutIds = schedule.fixed,
-        )
 
     /**
      * Whether the selected athlete [athleteId]'s applied plan can be realigned, as an analysis of it finds ([realignInput]):

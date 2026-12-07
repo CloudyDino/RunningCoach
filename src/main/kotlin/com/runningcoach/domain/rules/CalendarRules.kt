@@ -24,6 +24,8 @@ import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.wireText
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 /**
  * The checks only calendar workouts that are not part of a plan get (DOMAIN "Calendar workouts"), beside the plan rules
@@ -49,51 +51,67 @@ internal object CalendarRules {
         "Daniels' Running Formula ch. 5 (train at the paces your current VDOT gives, not those of a fitness you hope to reach)"
 
     /**
-     * Hard days: walking the schedule's long runs and sessions in date order, one the day after the last one kept
-     * ([HardDays.nextTo]) makes a pair; a loose session of the pair from today, the later one when both are, becomes easy
-     * running of the same duration, as rule 6 makes an extra session. A pair whose only loose workout from today is a
-     * long run, which easy running would not change, gets an advisory to move it. A pair in which nothing can change
-     * is left to its own plan.
+     * Hard days: walking the schedule's long runs, sessions and races in date order (a race being a race-named workout
+     * or one of the athlete's calendar races, [AnalysisInput.raceDays], which count as hard days but never as load), one
+     * the day after the last one kept ([HardDays.nextTo]) makes a pair; a loose session of the pair from today, the later
+     * one when both are, becomes easy running of the same duration, as rule 6 makes an extra session. A pair whose only
+     * loose workout from today is a long run, which easy running would not change, gets an advisory to move it. A pair in
+     * which nothing can change is left to its own plan.
      */
     fun hardDays(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
-        val editable = { w: ClassifiedWorkout -> w.date >= input.today && w.workout.id !in input.fixedWorkoutIds }
-        val hard = plan.workouts.filter { HardDays.isHard(it.kind) }.sortedWith(compareBy({ it.date }, { it.workout.id }))
-        var kept: ClassifiedWorkout? = null
+        val editable = { h: Hard -> h.workout != null && h.date >= input.today && h.workout.workout.id !in input.fixedWorkoutIds }
+        val workouts =
+            plan.workouts
+                .filter { HardDays.isHard(it.kind) || it.kind == WorkoutKind.RACE }
+                .map { Hard(it.date, it.workout.id, describe(it), it) }
+        val races = input.raceDays.map { (date, name) -> Hard(date, Long.MIN_VALUE, "the race $name on ${formatShortDate(date)}", null) }
+        val hard = (workouts + races).sortedWith(compareBy({ it.date }, { it.id }))
+        var kept: Hard? = null
         val drafts = mutableListOf<RuleDraft>()
-        for (workout in hard) {
+        for (h in hard) {
             val before = kept
-            if (before == null || !HardDays.nextTo(workout, before)) {
-                kept = workout
+            if (before == null || ChronoUnit.DAYS.between(before.date, h.date) != 1L) {
+                kept = h
                 continue
             }
+            val pair = listOf(h, before)
             val target =
-                listOf(workout, before).firstOrNull { it.kind == WorkoutKind.QUALITY && editable(it) }
-                    ?: listOf(workout, before).firstOrNull(editable)
+                pair.firstOrNull { it.workout?.kind == WorkoutKind.QUALITY && editable(it) }
+                    ?: pair.firstOrNull { it.workout?.kind == WorkoutKind.LONG && editable(it) }
+            val other = if (target === h) before else h
             when {
-                target == null -> kept = workout
-                target.kind == WorkoutKind.QUALITY -> {
-                    drafts += easedSession(plan, target, if (target === workout) before else workout)
-                    if (target === before) kept = workout
+                target == null -> kept = h
+                target.workout?.kind == WorkoutKind.QUALITY -> {
+                    drafts += easedSession(plan, checkNotNull(target.workout), other)
+                    if (target === before) kept = h
                 }
                 else -> {
-                    drafts += moveAdvisory(plan, target, if (target === workout) before else workout)
-                    kept = workout
+                    drafts += moveAdvisory(plan, checkNotNull(target.workout), other)
+                    kept = h
                 }
             }
         }
         return drafts
     }
 
+    /** A hard day: a long run, session or race on [date], [describe]d, with its [workout] when it is one of the schedule's. */
+    private class Hard(
+        val date: LocalDate,
+        val id: Long,
+        val describe: String,
+        val workout: ClassifiedWorkout?,
+    )
+
     private fun easedSession(
         plan: AnalysedPlan,
         session: ClassifiedWorkout,
-        other: ClassifiedWorkout,
+        other: Hard,
     ): RuleDraft =
         RuleDraft(
             ruleId = RuleIds.HARD_DAYS,
             reason =
-                "${session.workout.name} on ${formatShortDate(session.date)} is a hard day next to ${describe(other)}: " +
+                "${session.workout.name} on ${formatShortDate(session.date)} is a hard day next to ${other.describe}: " +
                     "run it as easy running of the same duration, so an easy day sits between them.",
             citation = HARD_DAYS_CITATION,
             target = session,
@@ -101,23 +119,23 @@ internal object CalendarRules {
             currentValue = null,
             proposedValue = null,
             groupKey = null,
-            comparedValues = listOf(other.date.toString(), other.kind.name),
+            comparedValues = listOf(other.date.toString(), other.describe),
         )
 
     private fun moveAdvisory(
         plan: AnalysedPlan,
         long: ClassifiedWorkout,
-        other: ClassifiedWorkout,
+        other: Hard,
     ): RuleDraft =
         RuleDraft(
             ruleId = RuleIds.HARD_DAYS,
             reason =
-                "${long.workout.name} on ${formatShortDate(long.date)} is a long run next to ${describe(other)}: move one of " +
+                "${long.workout.name} on ${formatShortDate(long.date)} is a long run next to ${other.describe}: move one of " +
                     "them so an easy day sits between them.",
             citation = HARD_DAYS_CITATION,
             target = null,
             afterSteps = null,
-            currentValue = "${describe(long)} next to ${describe(other)}",
+            currentValue = "${describe(long)} next to ${other.describe}",
             proposedValue = "an easy day between them",
             groupKey = null,
             comparedValues = listOf(long.workout.id.toString(), long.date.toString(), other.date.toString(), plan.folder.id.toString()),
@@ -125,8 +143,15 @@ internal object CalendarRules {
             subject = long,
         )
 
-    private fun describe(w: ClassifiedWorkout): String =
-        "${if (w.kind == WorkoutKind.LONG) "the long run" else "the session"} ${w.workout.name} on ${formatShortDate(w.date)}"
+    private fun describe(w: ClassifiedWorkout): String {
+        val kind =
+            when (w.kind) {
+                WorkoutKind.LONG -> "the long run"
+                WorkoutKind.RACE -> "the race"
+                else -> "the session"
+            }
+        return "$kind ${w.workout.name} on ${formatShortDate(w.date)}"
+    }
 
     /**
      * Each loose workout from today on a day the athlete's spans make UNAVAILABLE (an away period, or a sick, injured or

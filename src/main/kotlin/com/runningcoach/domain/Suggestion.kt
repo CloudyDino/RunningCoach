@@ -224,7 +224,27 @@ data class AnalysisInput(
      * but the loose calendar ones, such as the applied plan's beside them.
      */
     val fixedWorkoutIds: Set<Long> = emptySet(),
+    /**
+     * The week indexes of [plan] whose volume and long-run share are judged; null for every week. A calendar schedule
+     * judges only the weeks its list wholly covers with every workout read (`CalendarSchedule.wholeWeeks`).
+     */
+    val judgedWeeks: Set<Int>? = null,
+    /**
+     * By Monday, the volume the applied plan's own rule 1 holds each of its weeks to (`RulesEngine.planWeekLimits`): loose
+     * calendar workouts beside it are held to these instead of the athlete's history.
+     */
+    val planWeekLimits: Map<LocalDate, Double> = emptyMap(),
+    /**
+     * Whether rule 1's per-run walk counts a run over the limit as cut to it: on a calendar schedule, whose over-long runs
+     * the rules shorten, so later weeks step up from the shortened runs.
+     */
+    val chainsPerRun: Boolean = false,
+    /** Races of the athlete's calendar by date (RACE_A/B/C events): hard days the hard-day check spaces workouts from. */
+    val raceDays: Map<LocalDate, String> = emptyMap(),
 ) {
+    /** Whether rule 1's weekly volume and rule 2's long-run share judge week [i] of [plan] ([judgedWeeks]). */
+    fun judgesWeek(i: Int): Boolean = judgedWeeks?.contains(i) ?: true
+
     /**
      * The first day an Away or Realign card's plan changes: today, or tomorrow once [activities] hold today's run
      * ([PlanRevision.firstChangeableDay], REQUEST 14).

@@ -65,6 +65,13 @@ object RulesEngine {
             .sortedWith(displayOrder)
 
     /**
+     * By Monday, the volume the plan of [input] is held to each week ending today or later by its own rule 1
+     * (`VolumeRules.weekLimits`): loose calendar workouts beside the applied plan are held to these (DOMAIN "Calendar
+     * workouts").
+     */
+    fun planWeekLimits(input: AnalysisInput): Map<LocalDate, Double> = VolumeRules.weekLimits(input)
+
+    /**
      * The calendar workout checks' drafts: rule 8 alone while an injury report is open, as for a plan (AC 31); else rule 0,
      * time away, limited days, rule 1's weekly volume and per-run length, rule 2's long-run share, hard days and paces.
      */
