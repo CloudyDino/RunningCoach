@@ -33,6 +33,18 @@ class SharedWrittenCutTest {
     }
 
     @Test
+    fun `a repeated reference mapped to a zero cut is removed at every occurrence`() {
+        val short = LeafStep(StepLabels.EASY, null, 0.01 * METERS_PER_MILE, DistanceUnit.MI, null, StepIntensity.ACTIVE)
+        val long = short.copy(distanceM = 10.0 * METERS_PER_MILE)
+        val steps = listOf(short, short, long)
+        val workout = PlanWorkout(7, 10, 0, "Easy", null, WorkoutDoc(steps))
+        val plan = WorkoutClassifier.classify(FolderSnapshot(10, "Plan", LocalDate(2027, 3, 1)), listOf(workout), DanielsMethod(), null)
+        val cut = assertNotNull(shortened(plan, plan.workouts.single(), steps, 9.92 * METERS_PER_MILE))
+        assertEquals(1, cut.size)
+        assertEquals(0.1, kotlin.math.round((cut.single() as LeafStep).distanceM!! / METERS_PER_MILE * 100) / 100)
+    }
+
+    @Test
     fun `multiple easy steps are cut without exceeding the requested volume`() {
         val steps =
             listOf(
