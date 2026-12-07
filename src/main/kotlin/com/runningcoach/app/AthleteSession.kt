@@ -27,9 +27,6 @@ import kotlin.time.toKotlinInstant
 /** Weeks of activity history the dashboard shows, ending today. */
 const val DASHBOARD_WEEKS = 12
 
-/** Years of calendar events read from today when looking at an applied plan's future workouts (AC 91, 92). */
-const val FUTURE_EVENT_YEARS = 10L
-
 /** Today's date in [timezone] (the athlete's `/training-plan` zone), or in [clock]'s zone when it is absent or invalid (AC 79). */
 fun todayFor(
     timezone: String?,
@@ -52,7 +49,8 @@ class AthleteSession(
     val athleteName: (String) -> String = { it },
 ) : Closeable,
     ThresholdSession,
-    PlanWriteSession {
+    PlanWriteSession,
+    AcceptSession {
     private val selection = AthleteSelection(ownerId, athleteIds)
 
     /** The owner then the coached athletes, as they change. */
@@ -66,6 +64,8 @@ class AthleteSession(
     override val analysisOwnerId: String get() = ownerId
     override val analysisSelectedAthleteId: StateFlow<String> get() = selectedAthleteId
     override val analysisAthleteIds: List<String> get() = athleteIds
+
+    override fun acceptLog(message: String) = services.logger(message)
 
     /**
      * Counts the changes of the selected athlete, so a write that captured it sees a switch away and back (A→B→A) that

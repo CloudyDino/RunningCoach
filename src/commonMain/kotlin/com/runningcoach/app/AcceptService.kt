@@ -15,13 +15,13 @@ import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.leaves
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /** Writes an accepted suggestion back to its plan workout in the owner's library and verifies the folder afterwards. */
 class AcceptService(
-    private val session: AthleteSession,
+    private val session: AcceptSession,
     private val verifier: VerificationRunner,
 ) {
     /**
@@ -38,6 +38,7 @@ class AcceptService(
         ctx: AcceptContext,
         athleteId: String = session.selectedAthleteId.value,
     ): AcceptResult {
+        if (!acceptRecoveryAvailable()) return AcceptResult.NotWritable(BROWSER_WRITE_RECOVERY)
         if (!suggestion.writable) return AcceptResult.NotWritable("the suggestion is advisory only")
         val after = suggestion.after
         val workoutId = suggestion.targetWorkoutId
@@ -52,11 +53,11 @@ class AcceptService(
         ctx: AcceptContext,
         athleteId: String,
     ): AcceptResult {
-        val ownerId = session.ownerId
-        val pre = session.trainingPlan(athleteId)
+        val ownerId = session.analysisOwnerId
+        val pre = session.verificationTrainingPlan(athleteId)
         // Checked under the lock, so a Busy accept sends nothing; today reuses the pre-edit read.
-        val date = suggestion.targetDate?.toJavaLocalDate()
-        val today = session.today(pre)
+        val date = suggestion.targetDate
+        val today = session.verificationToday(pre)
         if (date == null || date < today) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
         // An edit built from inputs that changed since [ctx]'s analysis (any workout, notes included, the athlete's settings
         // or the folder's record) must not be written, nor one whose workout no longer reads as the suggestion saw it.
@@ -69,9 +70,7 @@ class AcceptService(
         val current = read.workouts.firstOrNull { it.id == workoutId } ?: return AcceptResult.Stale
         val before = RulesEngine.snapshot(current)
         val unchanged =
-            read.folder.startDate
-                ?.toJavaLocalDate()
-                ?.plusDays(current.day.toLong()) == date &&
+            read.folder.startDate?.plus(current.day.toLong(), DateTimeUnit.DAY) == date &&
                 before.name == suggestion.before?.name &&
                 before.text == suggestion.before?.text
         if (!unchanged) return AcceptResult.Stale
@@ -112,7 +111,7 @@ class AcceptService(
                 dropDeviations(ctx, workoutId)
                 true
             } catch (e: PreferencesException) {
-                session.services.logger("Accepted deviations of workout $workoutId not dropped: ${e.message}")
+                session.acceptLog("Accepted deviations of workout $workoutId not dropped: ${e.message}")
                 false
             }
         // Once the workout is written, every later failure is reported with it rather than thrown past it.
@@ -147,8 +146,8 @@ class AcceptService(
         today: LocalDate,
         athleteId: String,
     ): List<EventDto> {
-        val raw = session.client.getEvents(athleteId, today.toKotlinLocalDate(), today.plusYears(FUTURE_EVENT_YEARS).toKotlinLocalDate())
-        val mapped = MovedEvents.of(read.record, read.folder.id, session.ownerId, athleteId, raw.map(DtoMapping::event))
+        val raw = session.client.getEvents(athleteId, today, today.plus(FUTURE_EVENT_YEARS, DateTimeUnit.YEAR))
+        val mapped = MovedEvents.of(read.record, read.folder.id, session.analysisOwnerId, athleteId, raw.map(DtoMapping::event))
         return raw.filter {
             it.category == CalendarEvent.WORKOUT &&
                 ((it.planFolderId == read.folder.id && it.planWorkoutId == workoutId) || mapped[it.id] == workoutId)
@@ -165,13 +164,13 @@ class AcceptService(
      */
     private suspend fun writeInPlace(edit: InPlaceEdit): AcceptResult.Failure? {
         val athleteId = edit.athleteId
-        val workoutCall = "PUT /athlete/${session.ownerId}/workouts/${edit.workout.id}"
+        val workoutCall = "PUT /athlete/${session.analysisOwnerId}/workouts/${edit.workout.id}"
         val eventCall = "PUT /athlete/$athleteId/events/${edit.event.id}"
         var eventSent = false
         try {
             try {
                 session.client.updateWorkout(
-                    session.ownerId,
+                    session.analysisOwnerId,
                     edit.workout.id,
                     WorkoutUpdateDto(name = edit.after.name, description = edit.after.text),
                 )
@@ -185,7 +184,7 @@ class AcceptService(
             val planCall = "GET /athlete/$athleteId/training-plan"
             val plan =
                 try {
-                    session.trainingPlan(athleteId)
+                    session.verificationTrainingPlan(athleteId)
                 } catch (e: IntervalsApiException) {
                     return restored(edit, false, planCall, "$planCall failed (${e.message}), so the calendar event was not written.")
                 }
@@ -239,7 +238,7 @@ class AcceptService(
             // Cancelled, or stopped by anything but a failed call, it restores what it wrote before the lock is released.
             val call = if (eventSent) eventCall else workoutCall
             val failure = restored(edit, eventSent, call, "The Accept stopped (${e::class.simpleName}).")
-            session.services.logger("Accept stopped: ${failure.message}")
+            session.acceptLog("Accept stopped: ${failure.message}")
             throw e
         }
     }
@@ -249,7 +248,7 @@ class AcceptService(
         val (workout, after, event) = Triple(edit.workout, edit.after, edit.event)
         val back = session.folderWorkouts(workout.folderId).firstOrNull { it.id == workout.id }
         if (back?.name != after.name || back.description != after.text) {
-            return "GET /athlete/${session.ownerId}/workouts" to "workout ${workout.id}"
+            return "GET /athlete/${session.analysisOwnerId}/workouts" to "workout ${workout.id}"
         }
         val read = eventNow(edit)
         val kept =
@@ -266,8 +265,8 @@ class AcceptService(
 
     /** [edit]'s event as [edit]'s athlete's calendar holds it now on its date, or null when it is not there. */
     private suspend fun eventNow(edit: InPlaceEdit): EventDto? {
-        val date = DtoMapping.event(edit.event).date.toJavaLocalDate()
-        return session.client.getEvents(edit.athleteId, date.toKotlinLocalDate(), date.toKotlinLocalDate()).firstOrNull {
+        val date = DtoMapping.event(edit.event).date
+        return session.client.getEvents(edit.athleteId, date, date).firstOrNull {
             it.id ==
                 edit.event.id
         }
@@ -323,7 +322,7 @@ class AcceptService(
             workout != null && workout.name == edit.after.name && workout.description == edit.after.text -> {
                 // Its description, or its steps encoded as the app writes them, from which intervals.icu rebuilds them.
                 val original = WorkoutUpdateDto(name = edit.before.name, description = edit.before.text)
-                Restore.of { session.client.updateWorkout(session.ownerId, edit.workout.id, original) }
+                Restore.of { session.client.updateWorkout(session.analysisOwnerId, edit.workout.id, original) }
             }
             workout != null && RulesEngine.snapshot(workout).let { it.name == edit.before.name && it.text == edit.before.text } ->
                 Restore.UNCHANGED
@@ -445,7 +444,7 @@ class AcceptService(
             return
         }
         val key = ctx.folderId.toString()
-        session.services.preferencesIo("write") { store ->
+        session.verificationPreferences.preferencesIo("write") { store ->
             store.update { p ->
                 val record = p.plans[key] ?: return@update p
                 p.copy(plans = p.plans + (key to record.copy(acceptedDeviations = record.acceptedDeviations.filterNot(involves))))
@@ -454,6 +453,8 @@ class AcceptService(
     }
 
     companion object {
+        const val BROWSER_WRITE_RECOVERY = "Accept is unavailable until browser write recovery is configured."
+
         /**
          * [AcceptResult.NotWritable.reason] for the applied plan's workout of steps alone that its encoded text would not
          * restore exactly.

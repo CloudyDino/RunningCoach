@@ -1068,7 +1068,7 @@ rebuilds them), its name always sent, only while it still holds what the Accept 
 and plan links alike; one changed since is left and reported as not restored. A read-back GET that fails restores
 nothing: both objects are reported as written but unverified, in a Failure naming that GET. An Accept on a plan that is
 not applied edits the folder workout only, and its receipt names the folder, not the calendar. See
-[AcceptService.kt](/src/main/kotlin/com/runningcoach/app/AcceptService.kt) and
+[AcceptService.kt](/src/commonMain/kotlin/com/runningcoach/app/AcceptService.kt) and
 [AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
 
 Source: [Calendar.kt](/src/main/kotlin/com/runningcoach/domain/Calendar.kt), [FolderCalendar.kt](/src/commonMain/kotlin/com/runningcoach/domain/FolderCalendar.kt), [CalendarEvent.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarEvent.kt), [CalendarSpan.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarSpan.kt), [CalendarMath.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarMath.kt), [DateStretch.kt](/src/commonMain/kotlin/com/runningcoach/domain/DateStretch.kt), [EventStatus.kt](/src/commonMain/kotlin/com/runningcoach/domain/EventStatus.kt)

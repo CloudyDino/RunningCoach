@@ -14,7 +14,9 @@ import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.runHarnessTest
@@ -45,7 +47,7 @@ class BrowserAnalysisServiceTest {
                 val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
                 val session =
-                    object : PlanWriteSession, ThresholdSession {
+                    object : PlanWriteSession, ThresholdSession, AcceptSession {
                         override val client = client
                         override val writes: WriteAccess = BrowserWriteCoordinator(COACH)
                         override val planOwnerFolderNames = Mutex()
@@ -54,6 +56,9 @@ class BrowserAnalysisServiceTest {
                         override val selectedAthleteId = analysisSelectedAthleteId
                         override val selectionEpoch = 0L
                         override val analysisAthleteIds = listOf(COACH, RUNNER)
+
+                        override fun acceptLog(message: String) = Unit
+
                         override val verificationPreferences =
                             object : PreferencesServices {
                                 override val preferences = preferences
@@ -170,6 +175,27 @@ class BrowserAnalysisServiceTest {
                     assertEquals(PlanWriter.BROWSER_WRITE_RECOVERY, refused.message)
                     assertEquals(before, upstream.requests.size)
                     assertTrue(!preflightCalled)
+                    val suggestion =
+                        Suggestion(
+                            ruleId = "synthetic",
+                            reason = "Synthetic suggestion",
+                            citation = "Synthetic",
+                            targetWorkoutId = 1,
+                            targetDate = TODAY,
+                            groupId = null,
+                            writable = true,
+                            before = WorkoutSnapshot("Before", null, "Before"),
+                            after = WorkoutSnapshot("After", null, "After"),
+                            currentValue = null,
+                            proposedValue = null,
+                            fingerprint = "synthetic",
+                        )
+                    val accept =
+                        assertIs<AcceptResult.NotWritable>(
+                            AcceptService(session, VerificationRunner(session)).accept(suggestion, assertNotNull(result.accept), RUNNER),
+                        )
+                    assertEquals(AcceptService.BROWSER_WRITE_RECOVERY, accept.reason)
+                    assertEquals(before, upstream.requests.size)
                 } finally {
                     client.close()
                 }
