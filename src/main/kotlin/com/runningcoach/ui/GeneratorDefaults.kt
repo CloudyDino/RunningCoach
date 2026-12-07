@@ -425,7 +425,14 @@ internal object GeneratorDefaults {
             raceDayNote = form.raceDate?.let { PlanNotes.raceDayNote(loaded.spans, it) },
             readinessNote =
                 if (signals != null && start != null && raceDate != null) {
-                    RaceReadiness.note(form.raceDistanceM, signals, form.method, start, raceDate, goalSet)
+                    RaceReadiness.note(
+                        form.raceDistanceM,
+                        signals,
+                        form.method,
+                        start.toKotlinLocalDate(),
+                        raceDate.toKotlinLocalDate(),
+                        goalSet,
+                    )
                 } else {
                     null
                 },

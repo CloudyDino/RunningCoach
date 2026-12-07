@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -11,6 +12,18 @@ import kotlin.test.assertTrue
 /** Race readiness, its completion and performance tiers (SPEC AC 153–160, 165), called directly with plain values. */
 class RaceReadinessTest {
     private fun miles(value: Double) = value * METERS_PER_MILE
+
+    @Test
+    fun `shared date presentation matches desktop for each month and extended years`() {
+        for (year in listOf(-10000, -1, 0, 1, 999, 2027, 9999, 10000)) {
+            for (month in 1..12) {
+                for (day in listOf(1, 20)) {
+                    val date = LocalDate.of(year, month, day)
+                    assertEquals(date.format(DAY_MONTH_YEAR), formatReadinessDate(date.toKotlinLocalDate()))
+                }
+            }
+        }
+    }
 
     private fun signals(
         weeklyMiles: Double?,
@@ -224,7 +237,7 @@ class RaceReadinessTest {
     fun `C completion falls short, offering a shorter race or the earliest date, and with no goal shows no performance line`() {
         val note = note(HALF_MARATHON_M, USER_SIGNALS, ELEVEN_WEEKS)
 
-        assertEquals(CompletionCheck(18, RaceAlternative(TEN_K_M, LocalDate.of(2027, 7, 11))), note.completion)
+        assertEquals(CompletionCheck(18, RaceAlternative(TEN_K_M, LocalDate.of(2027, 7, 11).toKotlinLocalDate())), note.completion)
         assertNull(note.performance)
         assertEquals(
             listOf(
@@ -241,12 +254,12 @@ class RaceReadinessTest {
         assertEquals(18, note(HALF_MARATHON_M, USER_SIGNALS, LocalDate.of(2027, 7, 11)).fullWeeks)
         assertNull(note(HALF_MARATHON_M, USER_SIGNALS, LocalDate.of(2027, 7, 11)).completion.instead)
         assertEquals(
-            RaceAlternative(null, LocalDate.of(2027, 7, 11)),
+            RaceAlternative(null, LocalDate.of(2027, 7, 11).toKotlinLocalDate()),
             note(HALF_MARATHON_M, USER_SIGNALS, LocalDate.of(2027, 4, 11)).completion.instead,
         )
         // A 5K needing 4 weeks in a 3-week plan: the earliest date still gives the shortest plan, 6 weeks.
         val close = note(FIVE_K_M, signals(21.0, 6.0, 4), LocalDate.of(2027, 3, 28))
-        assertEquals(CompletionCheck(4, RaceAlternative(null, LocalDate.of(2027, 4, 18))), close.completion)
+        assertEquals(CompletionCheck(4, RaceAlternative(null, LocalDate.of(2027, 4, 18).toKotlinLocalDate())), close.completion)
     }
 
     @Test
@@ -255,7 +268,10 @@ class RaceReadinessTest {
         val note = note(TEN_K_M, READY, LocalDate.of(2027, 4, 25), goalSet = true)
 
         assertNull(note.completion.instead)
-        assertEquals(PerformanceCheck(emptyList(), 8, RaceAlternative(FIVE_K_M, LocalDate.of(2027, 5, 2))), note.performance)
+        assertEquals(
+            PerformanceCheck(emptyList(), 8, RaceAlternative(FIVE_K_M, LocalDate.of(2027, 5, 2).toKotlinLocalDate())),
+            note.performance,
+        )
         assertEquals(
             ReadinessLine(
                 "You have the base to race a 10K for time, but 7 weeks is short of the 8 a performance plan needs: consider a " +
@@ -322,7 +338,7 @@ class RaceReadinessTest {
         val base = signals(26.0, 6.0, 4)
 
         assertEquals(
-            RaceAlternative(null, LocalDate.of(2027, 5, 9)),
+            RaceAlternative(null, LocalDate.of(2027, 5, 9).toKotlinLocalDate()),
             note(TEN_K_M, base, LocalDate.of(2027, 3, 28)).completion.instead,
             "3 weeks: no plan fits",
         )
@@ -432,7 +448,15 @@ class RaceReadinessTest {
     @Test
     fun `Singles reads the same finishing plans, and its performance tier needs Copeland's 4 h a week`() {
         val underHours = signals(40.0, 13.0, 5, hours = 3.5)
-        val singles = RaceReadiness.note(TEN_K_M, underHours, MethodId.SINGLES, START, ELEVEN_WEEKS, goalSet = true)
+        val singles =
+            RaceReadiness.note(
+                TEN_K_M,
+                underHours,
+                MethodId.SINGLES,
+                START.toKotlinLocalDate(),
+                ELEVEN_WEEKS.toKotlinLocalDate(),
+                goalSet = true,
+            )
 
         assertEquals(note(TEN_K_M, underHours, ELEVEN_WEEKS).completion, singles.completion)
         assertEquals(
@@ -440,7 +464,15 @@ class RaceReadinessTest {
                 "this distance.",
             singles.lines(::value, ::threshold, ::raceName).last().text,
         )
-        val enough = RaceReadiness.note(TEN_K_M, underHours.copy(weeklyTimeSec = 4 * HOUR_SEC), MethodId.SINGLES, START, ELEVEN_WEEKS, true)
+        val enough =
+            RaceReadiness.note(
+                TEN_K_M,
+                underHours.copy(weeklyTimeSec = 4 * HOUR_SEC),
+                MethodId.SINGLES,
+                START.toKotlinLocalDate(),
+                ELEVEN_WEEKS.toKotlinLocalDate(),
+                true,
+            )
         assertEquals("You're ready to train to improve your 10K time.", enough.lines(::value, ::threshold, ::raceName).last().text)
     }
 
@@ -455,10 +487,18 @@ class RaceReadinessTest {
     @Test
     fun `a lead-in leaves the weeks to the race at full weeks and moves the earliest date with them`() {
         // From Wednesday 10 Mar the lead-in is no full week, so Sunday 23 May is 10 full weeks out and 18 end on 18 Jul.
-        val leadIn = RaceReadiness.note(HALF_MARATHON_M, USER_SIGNALS, MethodId.DANIELS, START.plusDays(2), ELEVEN_WEEKS, false)
+        val leadIn =
+            RaceReadiness.note(
+                HALF_MARATHON_M,
+                USER_SIGNALS,
+                MethodId.DANIELS,
+                START.plusDays(2).toKotlinLocalDate(),
+                ELEVEN_WEEKS.toKotlinLocalDate(),
+                false,
+            )
 
         assertEquals(10, leadIn.fullWeeks)
-        assertEquals(LocalDate.of(2027, 7, 18), leadIn.completion.instead?.earliestRaceDate)
+        assertEquals(LocalDate.of(2027, 7, 18).toKotlinLocalDate(), leadIn.completion.instead?.earliestRaceDate)
     }
 
     private fun note(
@@ -466,7 +506,7 @@ class RaceReadinessTest {
         signals: ReadinessSignals,
         raceDate: LocalDate,
         goalSet: Boolean = false,
-    ) = RaceReadiness.note(distanceM, signals, MethodId.DANIELS, START, raceDate, goalSet)
+    ) = RaceReadiness.note(distanceM, signals, MethodId.DANIELS, START.toKotlinLocalDate(), raceDate.toKotlinLocalDate(), goalSet)
 
     private fun lines(note: ReadinessNote) = note.lines(::value, ::threshold, ::raceName)
 

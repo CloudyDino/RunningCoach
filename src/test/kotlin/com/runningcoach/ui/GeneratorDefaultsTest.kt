@@ -370,7 +370,15 @@ class GeneratorDefaultsTest {
     @Test
     fun `AC 160 the note's figures read in the display unit, one decimal for the athlete and whole thresholds`() {
         val signals = ReadinessSignals(15 * METERS_PER_MILE, 6 * METERS_PER_MILE, 4, null, RaceReadiness.HISTORY_WEEKS)
-        val note: ReadinessNote = RaceReadiness.note(MARATHON_M, signals, MethodId.DANIELS, AC_160_START, AC_160_RACE, goalSet = true)
+        val note: ReadinessNote =
+            RaceReadiness.note(
+                MARATHON_M,
+                signals,
+                MethodId.DANIELS,
+                AC_160_START.toKotlinLocalDate(),
+                AC_160_RACE.toKotlinLocalDate(),
+                goalSet = true,
+            )
         val units = Units.MILES
 
         val message =

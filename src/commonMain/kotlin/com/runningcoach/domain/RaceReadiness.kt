@@ -1,7 +1,8 @@
 package com.runningcoach.domain
 
-import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /**
  * The athlete's readiness signals as of today (SPEC AC 153), each null when there is none: current volume by distance
@@ -160,7 +161,7 @@ data class ReadinessNote(
         raceName: (Double) -> String,
     ): String {
         val shorter = listOfNotNull(instead.suggestedM?.let { "a ${raceName(it)}" })
-        return (shorter + "a race on or after ${instead.earliestRaceDate.format(DAY_MONTH_YEAR)}").joinToString(", or ")
+        return (shorter + "a race on or after ${formatReadinessDate(instead.earliestRaceDate)}").joinToString(", or ")
     }
 }
 
@@ -267,7 +268,7 @@ object RaceReadiness {
     // Advanced Marathoning ch. 9; Faster Road Racing ch. 9–12; the shortest plan the builder makes.
     private const val MARATHON_MIN_WEEKS = 12
     private const val MIDDLE_MIN_WEEKS = 8
-    private val SHORT_MIN_WEEKS = PlanRequestValidator.PLAN_WEEKS.first
+    private val SHORT_MIN_WEEKS = PLAN_WEEKS.first
 
     // App default (no book source): the plan a suggestion, made before a race date is set, must fit, the length of
     // Faster Road Racing ch. 9–12's schedules.
@@ -510,7 +511,7 @@ object RaceReadiness {
         raceDate: LocalDate,
         goalSet: Boolean,
     ): ReadinessNote {
-        val fullWeeks = PlanRequestValidator.fullWeeks(startDate, raceDate)
+        val fullWeeks = planWeeks(startDate, raceDate) - leadInWeeks(mondayOnOrBefore(startDate), startDate)
 
         fun instead(
             weeks: Int,
@@ -518,11 +519,11 @@ object RaceReadiness {
         ): RaceAlternative? {
             if (fullWeeks >= weeks) return null
             val folderStart = mondayOnOrBefore(startDate)
-            val planWeeks = maxOf(weeks, PlanRequestValidator.PLAN_WEEKS.first)
+            val planWeeks = maxOf(weeks, PLAN_WEEKS.first)
             val earliest =
                 folderStart
-                    .plusWeeks(leadInWeeks(folderStart, startDate) + planWeeks - 1L)
-                    .with(TemporalAdjusters.nextOrSame(raceDate.dayOfWeek))
+                    .plus(leadInWeeks(folderStart, startDate) + planWeeks - 1, DateTimeUnit.WEEK)
+                    .plus(raceDate.dayOfWeek.ordinal, DateTimeUnit.DAY)
             // No plan is shorter than the shortest, so fewer weeks fit no shorter race either.
             val shorter = SUGGESTIONS.firstOrNull { it < distanceM && fullWeeks >= SHORT_MIN_WEEKS && fits(it) }
             return RaceAlternative(shorter, earliest)
