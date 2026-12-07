@@ -1,11 +1,14 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.DisplayPrefs
+import com.runningcoach.data.EventDto
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.WeekLevelsRecord
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.ProposedChange
@@ -13,6 +16,7 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.leaves
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -113,6 +117,26 @@ class CalendarWorkoutsServiceTest {
             assertTrue("asks for 4:30/km" in km.reason && "/km-" in km.reason, km.reason)
             // The athlete wrote kilometres: whatever the display unit, the edit keeps them.
             assertTrue(checkNotNull(miles.after).text.contains("8km") && "/km-" in miles.after!!.text, miles.after!!.text)
+        }
+
+    @Test
+    fun `RR2-1 a calendar event's single pace target, decoded as intervals icu sends it, is read and quoted as stated`() =
+        runTest {
+            val json =
+                """{"id":1,"category":"WORKOUT","type":"Run","start_date_local":"2027-03-09T00:00:00","name":"Easy Run",""" +
+                    """"workout_doc":{"steps":[{"text":"Easy","distance":8000.0,"pace":{"value":300,"units":"secs/km"}}]}}"""
+            val step =
+                DtoMapping
+                    .event(IntervalsJson.decodeFromString<EventDto>(json))
+                    .doc
+                    ?.leaves()
+                    ?.single()
+            assertEquals(300 * METERS_PER_MILE / 1000, checkNotNull(step?.statedPace), 1e-9)
+
+            // The fake calendar serves the same shape for a single pace, so the analysis reads it through DtoMapping.event.
+            val cal = fresh().apply { event.description = "- Easy 8km 4:30/km Pace" }
+            val fix = pace(analyse(cal, units = "KILOMETRES"))
+            assertTrue("asks for 4:30/km," in fix.reason, fix.reason)
         }
 
     @Test
