@@ -43,9 +43,13 @@ sealed interface DeleteResult {
         val report: VerificationReport,
     ) : DeleteResult
 
-    /** Both removals answered, but the read-back found one still there. */
+    /**
+     * Both removals answered, but the read-back found one still there. A browser deletion with a [warning] stays pending
+     * until it is reconciled.
+     */
     data class VerificationFailed(
         val report: VerificationReport,
+        val warning: String? = null,
     ) : DeleteResult
 
     /** The calendar event is gone and the deletion recorded, but the folder still holds the workout; it may be retried. */
@@ -53,9 +57,13 @@ sealed interface DeleteResult {
         val message: String,
     ) : DeleteResult
 
-    /** [message] says what failed and what, if anything, was removed. */
+    /**
+     * [message] says what failed and what, if anything, was removed. An [uncertain] browser deletion may still arrive and
+     * stays pending until it is reconciled.
+     */
     data class Failure(
         val message: String,
+        val uncertain: Boolean = false,
     ) : DeleteResult
 
     /** An input changed since the check: nothing was sent, and [refreshedPreview] is the deletion checked again. */

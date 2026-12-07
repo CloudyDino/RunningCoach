@@ -43,15 +43,23 @@ sealed interface MoveSaveResult {
         val report: VerificationReport,
     ) : MoveSaveResult
 
-    /** Written, but the read-back failed a check; nothing was written after it. */
+    /**
+     * Written, but the read-back failed a check; nothing was written after it. A browser move with a [warning] stays
+     * pending until it is reconciled.
+     */
     data class VerificationFailed(
         val report: VerificationReport,
+        val warning: String? = null,
     ) : MoveSaveResult
 
-    /** [failedCall] failed; [message] says what was written, restored or left disagreeing. */
+    /**
+     * [failedCall] failed; [message] says what was written, restored or left disagreeing. An [uncertain] browser move may
+     * still arrive and stays pending until it is reconciled.
+     */
     data class Failure(
         val failedCall: String,
         val message: String,
+        val uncertain: Boolean = false,
     ) : MoveSaveResult
 
     /** An input changed since the preview: nothing was written, and [refreshedPreview] is the move checked again. */

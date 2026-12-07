@@ -37,6 +37,7 @@ import kotlinx.datetime.plus
  */
 class WorkoutDeleteService(
     private val session: CalendarEditSession,
+    private val recovery: WorkoutDeleteRecovery? = defaultWorkoutDeleteRecovery(),
 ) {
     /** Whether [athleteId] may delete folder [folderId]'s workout [workoutId] (AC 80–85). */
     suspend fun entryStatus(
@@ -105,12 +106,14 @@ class WorkoutDeleteService(
             .firstOrNull()
             ?.let { return DeleteResult.NotWritable(it) }
         return session.writes.runOrBusy(athleteId, DeleteResult.Busy) {
-            try {
-                confirmExclusive(preview, athleteId)
-            } catch (e: IntervalsApiException) {
-                DeleteResult.Failure("${e.message} $NOTHING_REMOVED")
-            } catch (e: PreferencesException) {
-                DeleteResult.Failure("${e.message} $NOTHING_REMOVED")
+            tracked(athleteId, preview.folderId, preview.workoutId, preview.eventId) { progress ->
+                try {
+                    confirmExclusive(preview, athleteId, progress)
+                } catch (e: IntervalsApiException) {
+                    progress.settled(DeleteResult.Failure("${e.message} $NOTHING_REMOVED"))
+                } catch (e: PreferencesException) {
+                    progress.settled(DeleteResult.Failure("${e.message} $NOTHING_REMOVED"))
+                }
             }
         }
     }
@@ -122,25 +125,31 @@ class WorkoutDeleteService(
     private suspend fun confirmExclusive(
         preview: DeletePreview,
         athleteId: String,
+        progress: Progress?,
     ): DeleteResult {
-        val read = session.readPlan(preview.folderId, athleteId) ?: return DeleteResult.NotWritable(NOT_FOUND)
-        read.refusal?.let { return DeleteResult.NotWritable(it) }
-        val fresh = checked(read, preview.workoutId, session.selectionEpoch) ?: return DeleteResult.NotWritable(NOT_FOUND)
+        val read = session.readPlan(preview.folderId, athleteId) ?: return progress.settled(DeleteResult.NotWritable(NOT_FOUND))
+        read.refusal?.let { return progress.settled(DeleteResult.NotWritable(it)) }
+        val fresh =
+            checked(read, preview.workoutId, session.selectionEpoch) ?: return progress.settled(DeleteResult.NotWritable(NOT_FOUND))
         fresh.preview.check.hardBlocks
             .firstOrNull()
-            ?.let { return DeleteResult.NotWritable(it) }
-        val event = fresh.event ?: return DeleteResult.NotWritable(NO_EVENT)
-        if (fresh.preview != preview) return DeleteResult.Stale(fresh.preview)
+            ?.let { return progress.settled(DeleteResult.NotWritable(it)) }
+        val event = fresh.event ?: return progress.settled(DeleteResult.NotWritable(NO_EVENT))
+        if (fresh.preview != preview) return progress.settled(DeleteResult.Stale(fresh.preview))
         val folderId = read.folder.id
         val workoutId = preview.workoutId
         // Stored before the first removal, with what the check accepts, so one that lands without the app learning it is
         // settled, its bookkeeping done, by the next read that finds the event gone (SPEC-5, COR-3).
         val pending = deletion(preview, event, DeletionState.PENDING, accepted(preview, read))
-        record(folderId) { it.copy(deletedWorkouts = it.deletedWorkouts + (workoutId to pending)) }
-        val today = checkNotNull(read.today) { "A plan with no refusal has the athlete's today" }
-        val record = checkNotNull(read.record) { "A plan with no refusal has a record" }
-        // Once the event is removed it cannot be put back, so the sequence then finishes, even once cancelled (D17).
-        return withContext(NonCancellable) { remove(folderId, fresh.preview, event, pending, Proof(record, today), athleteId) }
+        return progress.advance(WorkoutDeletePhase.EVENT, pending, DeleteResult.Failure(NOT_RECORDED)) {
+            record(folderId) { it.copy(deletedWorkouts = it.deletedWorkouts + (workoutId to pending)) }
+            val today = checkNotNull(read.today) { "A plan with no refusal has the athlete's today" }
+            val record = checkNotNull(read.record) { "A plan with no refusal has a record" }
+            val removal = suspend { remove(folderId, fresh.preview, event, pending, Proof(record, today), athleteId, progress) }
+            // Once the event is removed it cannot be put back, so the sequence then finishes, even once cancelled (D17). In a
+            // browser the recorded progress covers a cancellation or crash instead.
+            if (progress == null) withContext(NonCancellable) { removal() } else removal()
+        }
     }
 
     /**
@@ -158,6 +167,7 @@ class WorkoutDeleteService(
         pending: DeletedWorkoutRecord,
         proof: Proof,
         athleteId: String,
+        progress: Progress?,
     ): DeleteResult {
         val workoutId = preview.workoutId
         val dropPending =
@@ -166,7 +176,7 @@ class WorkoutDeleteService(
             }
         if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != preview.selection) {
             dropPending()
-            return DeleteResult.NotWritable(OTHER_ATHLETE)
+            return progress.settled(DeleteResult.NotWritable(OTHER_ATHLETE))
         }
         val failed =
             try {
@@ -182,19 +192,23 @@ class WorkoutDeleteService(
                 eventsOf(proof.record, folderId, workoutId, pending, athleteId, proof.today)
             } catch (e: IntervalsApiException) {
                 // Unread, the pending deletion stays, and the calendar offers to check again (SPEC-5, COR-1).
-                return DeleteResult.Failure("$NOT_KNOWN${(failed ?: e).message}")
+                return progress.unresolved(DeleteResult.Failure("$NOT_KNOWN${(failed ?: e).message}"))
             }
         if (left.any { it.id == event.id }) {
+            // In a browser a removal that failed may still land, so its pending deletion stays until it is reconciled.
+            if (progress != null && failed != null) return progress.unresolved(DeleteResult.Failure("$COULD_NOT_REMOVE${failed.message}"))
             dropPending()
-            return DeleteResult.Failure(failed?.let { "$COULD_NOT_REMOVE${it.message}" } ?: EVENT_STILL_THERE)
+            return progress.settled(DeleteResult.Failure(failed?.let { "$COULD_NOT_REMOVE${it.message}" } ?: EVENT_STILL_THERE))
         }
         recordQuietly(folderId) { r ->
             val held = if (workoutId in r.deletedWorkouts) r else r.copy(deletedWorkouts = r.deletedWorkouts + (workoutId to pending))
             held.settled(workoutId, DeletionState.EVENT_REMOVED)
         }
         // Another event of the workout is there: its folder workout stays until a retry finds none.
-        if (left.isNotEmpty()) return DeleteResult.FolderFailed(EVENT_STILL_THERE)
-        return removeFromFolder(folderId, workoutId, athleteId, pending, proof)
+        if (left.isNotEmpty()) return progress.settled(DeleteResult.FolderFailed(EVENT_STILL_THERE))
+        return progress.advance(WorkoutDeletePhase.WORKOUT, pending, DeleteResult.FolderFailed(NOT_RECORDED)) {
+            removeFromFolder(folderId, workoutId, athleteId, pending, proof, progress)
+        }
     }
 
     /** What proves a deletion's events gone: the plan [record] and the athlete's [today] its event read spans (RR-1). */
@@ -214,13 +228,16 @@ class WorkoutDeleteService(
         athleteId: String,
         deletion: DeletedWorkoutRecord,
         proof: Proof,
+        progress: Progress?,
     ): DeleteResult {
         try {
             session.client.deleteWorkout(session.ownerId, workoutId)
         } catch (e: IntervalsApiException) {
-            if (runCatchingApi { inFolder(folderId, workoutId) } != false) return DeleteResult.FolderFailed("$NOT_FROM_FOLDER${e.message}")
+            if (runCatchingApi { inFolder(folderId, workoutId) } != false) {
+                return progress.unresolved(DeleteResult.FolderFailed("$NOT_FROM_FOLDER${e.message}"))
+            }
         }
-        return verified(folderId, workoutId, athleteId, deletion, proof)
+        return verified(folderId, workoutId, athleteId, deletion, proof, progress)
     }
 
     /**
@@ -234,6 +251,7 @@ class WorkoutDeleteService(
         athleteId: String,
         deletion: DeletedWorkoutRecord,
         proof: Proof,
+        progress: Progress?,
     ): DeleteResult {
         val eventId = deletion.eventId
         val report =
@@ -246,11 +264,11 @@ class WorkoutDeleteService(
                     ),
                 )
             } catch (e: IntervalsApiException) {
-                return DeleteResult.Failure("$NOT_CHECKED${e.message}")
+                return progress.unresolved(DeleteResult.Failure("$NOT_CHECKED${e.message}"))
             }
-        if (!report.passed) return DeleteResult.VerificationFailed(report)
+        if (!report.passed) return progress.unresolved(DeleteResult.VerificationFailed(report))
         recordQuietly(folderId) { it.settled(workoutId, DeletionState.COMPLETE) }
-        return DeleteResult.Success(report)
+        return progress.settled(DeleteResult.Success(report))
     }
 
     private fun gone(
@@ -273,12 +291,14 @@ class WorkoutDeleteService(
         athleteId: String = session.selectedAthleteId.value,
     ): DeleteResult =
         session.writes.runOrBusy(athleteId, DeleteResult.Busy) {
-            try {
-                retryExclusive(folderId, workoutId, athleteId)
-            } catch (e: IntervalsApiException) {
-                DeleteResult.Failure("${e.message} $NOTHING_REMOVED")
-            } catch (e: PreferencesException) {
-                DeleteResult.Failure("${e.message} $NOTHING_REMOVED")
+            tracked(athleteId, folderId, workoutId, null) { progress ->
+                try {
+                    retryExclusive(folderId, workoutId, athleteId, progress)
+                } catch (e: IntervalsApiException) {
+                    progress.settled(DeleteResult.Failure("${e.message} $NOTHING_REMOVED"))
+                } catch (e: PreferencesException) {
+                    progress.settled(DeleteResult.Failure("${e.message} $NOTHING_REMOVED"))
+                }
             }
         }
 
@@ -287,15 +307,16 @@ class WorkoutDeleteService(
         folderId: Long,
         workoutId: Long,
         athleteId: String,
+        progress: Progress?,
     ): DeleteResult {
-        val read = session.readPlan(folderId, athleteId) ?: return DeleteResult.NotWritable(NOT_FOUND)
-        read.refusal?.let { return DeleteResult.NotWritable(it) }
+        val read = session.readPlan(folderId, athleteId) ?: return progress.settled(DeleteResult.NotWritable(NOT_FOUND))
+        read.refusal?.let { return progress.settled(DeleteResult.NotWritable(it)) }
         val record = checkNotNull(read.record) { "A plan with no refusal has a record" }
         val today = checkNotNull(read.today) { "A plan with no refusal has the athlete's today" }
         val deletion =
             record.deletedWorkouts[workoutId]
                 ?.takeIf { it.state == DeletionState.EVENT_REMOVED && it.athleteId == athleteId }
-                ?: return DeleteResult.NotWritable(NOT_FOUND)
+                ?: return progress.settled(DeleteResult.NotWritable(NOT_FOUND))
         val listed = read.workouts.any { it.id == workoutId }
         if (listed) {
             // The workout as the plan held it before its deletion was recorded, to judge it as a check would.
@@ -304,16 +325,16 @@ class WorkoutDeleteService(
                     .classify(read.folder, read.workouts, record.copy(deletedWorkouts = record.deletedWorkouts - workoutId))
                     .workouts
                     .firstOrNull { it.workout.id == workoutId }
-                    ?: return DeleteResult.NotWritable(NOT_FOUND)
+                    ?: return progress.settled(DeleteResult.NotWritable(NOT_FOUND))
             when {
                 // The app changes no past workout: the leftover is the user's to remove in intervals.icu (RR-3).
-                workout.date < today -> return DeleteResult.NotWritable(LEFTOVER_PAST)
-                workout.kind == WorkoutKind.RACE -> return DeleteResult.NotWritable(MoveCheck.RACE_FIXED)
+                workout.date < today -> return progress.settled(DeleteResult.NotWritable(LEFTOVER_PAST))
+                workout.kind == WorkoutKind.RACE -> return progress.settled(DeleteResult.NotWritable(MoveCheck.RACE_FIXED))
                 workout.date == today &&
                     session.ranToday(
                         today,
                         athleteId,
-                    ) -> return DeleteResult.NotWritable(MoveCheck.RAN_TODAY)
+                    ) -> return progress.settled(DeleteResult.NotWritable(MoveCheck.RAN_TODAY))
             }
         }
         if (eventsOf(
@@ -325,17 +346,258 @@ class WorkoutDeleteService(
                 today,
             ).isNotEmpty()
         ) {
-            return DeleteResult.NotWritable(EVENT_STILL_THERE)
+            return progress.settled(DeleteResult.NotWritable(EVENT_STILL_THERE))
         }
         val proof = Proof(record, today)
-        return withContext(NonCancellable) {
-            if (listed) {
-                removeFromFolder(folderId, workoutId, athleteId, deletion, proof)
-            } else {
-                verified(folderId, workoutId, athleteId, deletion, proof)
+        val finishing =
+            suspend {
+                if (listed) {
+                    progress.advance(WorkoutDeletePhase.WORKOUT, deletion, DeleteResult.FolderFailed(NOT_RECORDED)) {
+                        removeFromFolder(folderId, workoutId, athleteId, deletion, proof, progress)
+                    }
+                } else {
+                    verified(folderId, workoutId, athleteId, deletion, proof, progress)
+                }
             }
+        return if (progress == null) withContext(NonCancellable) { finishing() } else finishing()
+    }
+
+    /**
+     * A browser deletion's recorded progress: [pending] as last stored, which the writes run under. Desktop has none, and
+     * each helper below then returns its result unchanged.
+     */
+    private class Progress(
+        val recovery: WorkoutDeleteRecovery,
+        var pending: PendingWorkoutDelete,
+    )
+
+    /**
+     * [block] with the browser's deletion of folder [folderId]'s workout [workoutId] reserved, with its event [eventId] if
+     * known, from before the first read; on desktop with none.
+     */
+    private suspend fun tracked(
+        athleteId: String,
+        folderId: Long,
+        workoutId: Long,
+        eventId: Long?,
+        block: suspend (Progress?) -> DeleteResult,
+    ): DeleteResult {
+        val recovery = recovery ?: return block(null)
+        val pending =
+            try {
+                recovery.begin(athleteId, session.ownerId, folderId, workoutId, eventId)
+                    ?: return DeleteResult.NotWritable(PENDING_CALENDAR_EDIT)
+            } catch (e: CalendarEditRecoveryException) {
+                return DeleteResult.NotWritable(e.message.orEmpty())
+            }
+        return recovery.withPending(pending) { block(Progress(recovery, pending)) }
+    }
+
+    /** [result] of a deletion whose outcome is established, once its browser record is released. */
+    private suspend fun Progress?.settled(result: DeleteResult): DeleteResult {
+        if (this == null) return result
+        val released =
+            try {
+                recovery.finish(pending)
+            } catch (e: CalendarEditRecoveryException) {
+                false
+            }
+        return if (released) result else result.stillPending()
+    }
+
+    /**
+     * [result] of a deletion whose last request may still land: in a browser it stays pending, unless nothing has been
+     * sent yet.
+     */
+    private suspend fun Progress?.unresolved(result: DeleteResult): DeleteResult {
+        if (this == null) return result
+        if (pending.phase == WorkoutDeletePhase.CHECKING) return settled(result)
+        return result.stillPending()
+    }
+
+    /**
+     * [block], which sends [phase]'s removal, once a browser deletion records that it is about to, with [deletion] as the
+     * plan record stores it; [refused] when that cannot be recorded.
+     */
+    private suspend fun Progress?.advance(
+        phase: String,
+        deletion: DeletedWorkoutRecord,
+        refused: DeleteResult,
+        block: suspend () -> DeleteResult,
+    ): DeleteResult {
+        if (this == null) return block()
+        val next =
+            try {
+                recovery.advance(pending, phase, deletion) ?: return settled(refused)
+            } catch (e: CalendarEditRecoveryException) {
+                // Either record may have been stored; a later reconcile reads which.
+                return refused.stillPending()
+            }
+        pending = next
+        return recovery.withPending(next) { block() }
+    }
+
+    /** This result for a browser deletion that stays pending until it is reconciled. */
+    private fun DeleteResult.stillPending(): DeleteResult =
+        when (this) {
+            is DeleteResult.Failure -> copy(message = "$message $PENDING_CALENDAR_EDIT", uncertain = true)
+            is DeleteResult.FolderFailed -> DeleteResult.Failure("$message $PENDING_CALENDAR_EDIT", uncertain = true)
+            is DeleteResult.VerificationFailed -> copy(warning = PENDING_CALENDAR_EDIT)
+            is DeleteResult.Success -> DeleteResult.Failure("$REMOVED_UNRELEASED $PENDING_CALENDAR_EDIT", uncertain = true)
+            else -> this
+        }
+
+    /** [athleteId]'s browser deletions whose outcome is not yet established; none on desktop. */
+    suspend fun pendingDeletions(athleteId: String = session.selectedAthleteId.value): List<PendingWorkoutDelete> =
+        recovery?.pending(athleteId).orEmpty()
+
+    /**
+     * Only after the user has checked intervals.icu and accepts that the request could still arrive: releases [athleteId]'s
+     * pending deletion of workout [workoutId] with no write. A removal read back as landed is recorded; an event still
+     * there drops the pending deletion, and a folder workout still there is left for Retry.
+     */
+    suspend fun confirmCheckedDeletion(
+        workoutId: Long,
+        athleteId: String = session.selectedAthleteId.value,
+    ): PendingEditResult {
+        val recovery = recovery ?: return PendingEditResult.NotPending
+        return session.writes.runOrBusy(athleteId, PendingEditResult.Busy) {
+            val pending =
+                try {
+                    recovery.pending(athleteId).firstOrNull { it.workoutId == workoutId }
+                } catch (e: CalendarEditRecoveryException) {
+                    return@runOrBusy PendingEditResult.Failure(e.message.orEmpty())
+                }
+            pending?.let { settlePending(recovery, it, checked = true) } ?: PendingEditResult.NotPending
         }
     }
+
+    /**
+     * Settles browser deletion [pending] from fresh reads, with no request but GETs: one that sent nothing is released;
+     * one whose removal reads back as landed is recorded as a confirmed one is, and released. Any other stays pending
+     * unless the user [checked] intervals.icu.
+     */
+    private suspend fun settlePending(
+        recovery: WorkoutDeleteRecovery,
+        pending: PendingWorkoutDelete,
+        checked: Boolean,
+    ): PendingEditResult =
+        recovery.withPending(pending) {
+            try {
+                settlePendingExclusive(recovery, pending, checked)
+            } catch (e: IntervalsApiException) {
+                PendingEditResult.Failure("$COULD_NOT_READ${e.message}")
+            } catch (e: PreferencesException) {
+                PendingEditResult.Failure(e.message.orEmpty())
+            }
+        }
+
+    private suspend fun settlePendingExclusive(
+        recovery: WorkoutDeleteRecovery,
+        pending: PendingWorkoutDelete,
+        checked: Boolean,
+    ): PendingEditResult {
+        val released = suspend { result: PendingEditResult ->
+            val finished =
+                try {
+                    recovery.finish(pending)
+                } catch (e: CalendarEditRecoveryException) {
+                    false
+                }
+            if (finished) result else PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
+        }
+        if (pending.phase == WorkoutDeletePhase.CHECKING) return released(PendingEditResult.Released)
+        val folderId = pending.folderId
+        val workoutId = pending.workoutId
+        val read = session.readPlan(folderId, pending.athleteId) ?: return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT)
+        val record = read.record ?: return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT)
+        // The event removal is sent only once its pending deletion is stored, so without one nothing was sent.
+        val deletion =
+            record.deletedWorkouts[workoutId]?.takeIf { it.athleteId == pending.athleteId }
+                ?: return released(PendingEditResult.Released)
+        val today = read.today ?: LocalDate.parse(deletion.date)
+        val left = eventsOf(record, folderId, workoutId, deletion, pending.athleteId, today)
+        val inFolder = read.workouts.any { it.id == workoutId }
+        if (pending.phase == WorkoutDeletePhase.EVENT && deletion.state == DeletionState.PENDING) {
+            if (left.isNotEmpty()) {
+                if (!checked) return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT)
+                record(folderId) { it.copy(deletedWorkouts = it.deletedWorkouts - workoutId) }
+                return released(PendingEditResult.Checked("$EVENT_STILL_THERE $CHECKED_CALENDAR_EDIT"))
+            }
+            record(folderId) { it.settled(workoutId, if (inFolder) DeletionState.EVENT_REMOVED else DeletionState.COMPLETE) }
+            session.calendarEditLog("Workout $workoutId's pending browser deletion in plan $folderId settled: its calendar event is gone")
+            return released(PendingEditResult.Settled)
+        }
+        // A folder removal not read back done, or an event of the workout found again, is the user's to check.
+        if (pending.phase == WorkoutDeletePhase.WORKOUT && (inFolder || left.isNotEmpty())) {
+            if (!checked) return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT)
+            val found = if (inFolder) "$NOT_FROM_FOLDER$STILL_IN_FOLDER" else EVENT_STILL_THERE
+            return released(PendingEditResult.Checked("$found $CHECKED_CALENDAR_EDIT"))
+        }
+        // The removal this phase sent is read back done, or was never sent: nothing of it is still in flight.
+        if (!inFolder && left.isEmpty() && deletion.state != DeletionState.COMPLETE) {
+            record(folderId) { it.settled(workoutId, DeletionState.COMPLETE) }
+        }
+        return released(PendingEditResult.Settled)
+    }
+
+    /**
+     * The browser's [reconcile]: [athleteId]'s pending deletions settled under their write lock ([settlePending]), then
+     * the unfinished ones the plan records hold, as on desktop, each reserved while it is settled. The plan records can
+     * be read only once no browser write is pending.
+     */
+    private suspend fun reconcileRecovered(
+        recovery: WorkoutDeleteRecovery,
+        athleteId: String,
+    ): Boolean =
+        session.writes.runOrBusy(athleteId, false) {
+            val pending =
+                try {
+                    recovery.pending(athleteId)
+                } catch (e: CalendarEditRecoveryException) {
+                    session.calendarEditLog("Workout deletions not settled: ${e.message}")
+                    return@runOrBusy false
+                }
+            var changed = false
+            for (p in pending) {
+                when (val result = settlePending(recovery, p, checked = false)) {
+                    PendingEditResult.Settled -> changed = true
+                    is PendingEditResult.Unresolved, is PendingEditResult.Failure ->
+                        session.calendarEditLog("Workout ${p.workoutId}'s browser deletion in plan ${p.folderId} not settled: $result")
+                    else -> Unit
+                }
+            }
+            val prefs =
+                try {
+                    session.verificationPreferences.preferencesIo("read") { it.load() }
+                } catch (e: PreferencesException) {
+                    session.calendarEditLog("Workout deletions not settled: ${e.message}")
+                    return@runOrBusy changed
+                }
+            for ((folderId, workoutId) in unfinished(prefs.plans.values, athleteId)) {
+                try {
+                    val held = recovery.begin(athleteId, session.ownerId, folderId, workoutId, null) ?: continue
+                    if (recovery.withPending(held) { settle(folderId, workoutId, athleteId) }) changed = true
+                    if (!recovery.finish(held)) session.calendarEditLog("Workout $workoutId's deletion check stays reserved")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    session.calendarEditLog("Workout $workoutId's deletion in plan $folderId not settled: ${e.message ?: e}")
+                }
+            }
+            changed
+        }
+
+    /** [athleteId]'s unfinished deletions of the owner's [records], as folder and workout ids. */
+    private fun unfinished(
+        records: Collection<PlanRecord>,
+        athleteId: String,
+    ): List<Pair<Long, Long>> =
+        records
+            .filter { it.ownerId == session.ownerId }
+            .flatMap { r -> r.deletedWorkouts.map { (id, d) -> Triple(r.folderId, id, d) } }
+            .filter { (_, _, d) -> d.athleteId == athleteId && d.state != DeletionState.COMPLETE }
+            .map { (folderId, workoutId) -> folderId to workoutId }
 
     /**
      * Settles [athleteId]'s unfinished deletions in every plan record, each under their write lock and from GET reads
@@ -346,6 +608,7 @@ class WorkoutDeleteService(
      * the preferences cannot be read. Returns whether any deletion changed, so the plan read now differs (COR-6).
      */
     suspend fun reconcile(athleteId: String = session.selectedAthleteId.value): Boolean {
+        recovery?.let { return reconcileRecovered(it, athleteId) }
         val prefs =
             try {
                 session.verificationPreferences.preferencesIo("read") { it.load() }
@@ -621,6 +884,10 @@ class WorkoutDeleteService(
         const val NOT_FROM_FOLDER = "Removed from the calendar, but not from the plan folder: "
         const val NOT_CHECKED = "Deleted, but it couldn't be read back: "
         const val NOTHING_REMOVED = "Nothing was deleted."
+        const val COULD_NOT_READ = "Couldn't read intervals.icu: "
+        const val NOT_RECORDED = "Browser safety history could not record the deletion. Nothing more was sent."
+        const val STILL_IN_FOLDER = "it is still there; use Retry."
+        const val REMOVED_UNRELEASED = "Deleted and read back, but its browser safety record could not be released."
 
         /** Why Retry leaves a deleted workout's folder workout whose date has passed (RR-3). */
         const val LEFTOVER_PAST = "This workout's date has passed; remove it in intervals.icu."
