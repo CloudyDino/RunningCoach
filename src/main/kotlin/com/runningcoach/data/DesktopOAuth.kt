@@ -85,7 +85,7 @@ internal class OAuthLoopback(
                 }
             }
         } catch (e: SocketTimeoutException) {
-            throw IllegalStateException("Sign-in timed out. If the app is pending approval, use an API key until it is approved.", e)
+            throw IllegalStateException("Sign-in timed out. Try again, or use an API key.", e)
         } finally {
             close()
         }

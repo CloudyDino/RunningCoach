@@ -190,7 +190,7 @@ class ConnectHolder(
                 } catch (e: IntervalsApiException) {
                     fail(
                         if (e.path == "/oauth/token" && e.status != null) {
-                            "Sign-in failed. The app may be awaiting intervals.icu approval; use an API key in the meantime."
+                            "Sign-in failed. Try again, or use an API key."
                         } else {
                             "Could not complete sign-in: ${e.message}"
                         },

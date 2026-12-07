@@ -114,7 +114,7 @@ class OAuthTest {
     fun `loopback times out`() {
         OAuthLoopback(30).use { listener ->
             val error = assertFailsWith<IllegalStateException> { listener.receive("state") }
-            assertTrue(error.message.orEmpty().contains("pending approval"))
+            assertTrue(error.message.orEmpty().contains("Sign-in timed out"))
         }
     }
 

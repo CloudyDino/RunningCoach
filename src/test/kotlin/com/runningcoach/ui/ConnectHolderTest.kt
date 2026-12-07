@@ -179,7 +179,7 @@ class ConnectHolderTest {
             assertTrue(
                 holder.state.value.error
                     .orEmpty()
-                    .contains("awaiting intervals.icu approval"),
+                    .contains("Sign-in failed. Try again, or use an API key."),
             )
             assertFalse(holder.state.value.oauthConnecting)
             assertNull(holder.state.value.session)
