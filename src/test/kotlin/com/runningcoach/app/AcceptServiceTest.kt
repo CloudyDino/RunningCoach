@@ -20,6 +20,7 @@ import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RuleIds
@@ -28,6 +29,7 @@ import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.TitleDeriver
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutSnapshot
+import com.runningcoach.domain.leaves
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.InMemorySecretStore
@@ -53,6 +55,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.time.Clock
@@ -72,9 +75,8 @@ class AcceptServiceTest {
     private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
     private val method = DanielsMethod()
 
-    // One paced, timed easy step, so the read-back passes every step check.
-    private val doc =
-        WorkoutDocDto(steps = listOf(StepDto(text = "Easy", duration = EASY_SEC, pace = PaceTargetDto(EASY_FAST, EASY_SLOW, "secs/mi"))))
+    // One paced, timed easy step, so the read-back passes every step check; with the distance intervals.icu derives for it.
+    private val doc = WorkoutDocDto(steps = listOf(pacedStep("Easy")))
     private val derivedTitle = TitleDeriver.derive(checkNotNull(DtoMapping.doc(doc)), null, method.titleStyle)
     private val workoutDate = FOLDER_START.plusDays(WORKOUT_DAY.toLong())
 
@@ -160,7 +162,7 @@ class AcceptServiceTest {
                     workoutName = body["name"]!!.jsonPrimitive.content
                     body["description"]?.let {
                         description = it.jsonPrimitive.content
-                        this@Intervals.workoutDoc = IcuText.docDto(it.jsonPrimitive.content)
+                        this@Intervals.workoutDoc = IcuText.docDto(it.jsonPrimitive.content, bothAmounts = true)
                     }
                 }
                 // Held once applied, as a request that landed before its answer came back.
@@ -178,7 +180,7 @@ class AcceptServiceTest {
                 if (eventPutStatus == null && !eventPutIgnored) {
                     eventName = body["name"]!!.jsonPrimitive.content
                     eventDescription = body["description"]!!.jsonPrimitive.content
-                    eventDoc = IcuText.docDto(body["description"]!!.jsonPrimitive.content)
+                    eventDoc = IcuText.docDto(body["description"]!!.jsonPrimitive.content, bothAmounts = true)
                 }
                 releaseEventPut?.let {
                     releaseEventPut = null
@@ -258,10 +260,7 @@ class AcceptServiceTest {
     ) = listOf(PlanWorkout(WORKOUT_ID, FOLDER_ID, day, derivedTitle, description, DtoMapping.doc(workoutDoc)))
 
     // As an outside builder writes it: the step's label names no zone, so the folder is not labelled as the app writes it.
-    private val externalDoc =
-        WorkoutDocDto(
-            steps = listOf(StepDto(text = "Goal Pace", duration = EASY_SEC, pace = PaceTargetDto(EASY_FAST, EASY_SLOW, "secs/mi"))),
-        )
+    private val externalDoc = WorkoutDocDto(steps = listOf(pacedStep("Goal Pace")))
 
     /** Accepts a renamed edit on a folder served with [externalDoc], so the read-back title differs from the derived one. */
     private suspend fun acceptRenamedOnExternalDoc(record: PlanRecord? = null): AcceptResult {
@@ -639,19 +638,19 @@ class AcceptServiceTest {
         }
 
     /**
-     * That [name], [description] and [steps] are the served workout's as an analysis read it, steps alone: its name and its
-     * steps encoded as the app writes them, from which intervals.icu rebuilt the same step, label, time and pace.
+     * That [name], [description] and [steps] are the served workout's as an analysis read it, steps alone ([served]): its
+     * name and its steps encoded as the app writes them, from which intervals.icu rebuilt the same steps, every label,
+     * intensity, time, distance and pace as the app reads them.
      */
     private fun assertStepsRestored(
         name: String?,
         description: String?,
         steps: WorkoutDocDto,
+        served: WorkoutDocDto = doc,
     ) {
-        val before = RulesEngine.snapshot(analysed().single())
+        val before = RulesEngine.snapshot(analysed(workoutDoc = served).single())
         assertEquals(before.name to before.text, name to description)
-        val original = doc.steps.single()
-        val rebuilt = steps.steps.single()
-        assertEquals(listOf(original.text, original.duration, original.pace), listOf(rebuilt.text, rebuilt.duration, rebuilt.pace))
+        assertEquals(DtoMapping.doc(served), DtoMapping.doc(steps))
     }
 
     @Test
@@ -923,6 +922,86 @@ class AcceptServiceTest {
             assertEquals("- Easy 30m 9:00/mi-10:00/mi Pace", intervals.eventDescription)
             assertStepsRestored(intervals.workoutName, intervals.description, intervals.workoutDoc)
         }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["km distance, three decimals", "km distance alone", "sub-second pace", "per-km pace", "sub-second repeat"])
+    fun `RR-2 an applied plan's workout of steps alone its encoded text would not restore exactly is refused before any write`(
+        case: String,
+    ) = runTest {
+        val lossy =
+            when (case) {
+                // intervals.icu's read of these, which writes back as a rounded time, or a distance to two decimals.
+                "km distance, three decimals" -> IcuText.docDto("- Easy 5.005km 9:00/mi-10:00/mi Pace", bothAmounts = true)
+                "km distance alone" -> IcuText.docDto("- Easy 5.005km 9:00/mi-10:00/mi Pace")
+                "sub-second pace" -> WorkoutDocDto(steps = listOf(pacedStep("Easy", fast = 540.4)))
+                "per-km pace" -> IcuText.docDto("- Easy 30m 5:35/km-6:13/km Pace", bothAmounts = true)
+                else ->
+                    WorkoutDocDto(
+                        steps =
+                            listOf(
+                                StepDto(
+                                    reps = 4,
+                                    steps = listOf(pacedStep("I", 390.0, 405.0, 180.0), pacedStep("walk", 1080.0, 1440.6, 90.0)),
+                                ),
+                            ),
+                    )
+            }
+        Intervals(workoutDoc = lossy)
+        val workouts = analysed(workoutDoc = lossy)
+        val edit = suggestion().copy(before = RulesEngine.snapshot(workouts.single()))
+
+        val result = service().accept(edit, context.copy(analysedWorkouts = workouts))
+
+        assertEquals(AcceptResult.NotWritable(AcceptService.UNRESTORABLE_REASON), result)
+        assertTrue(server.writes().isEmpty(), "${server.writes()}")
+    }
+
+    @Test
+    fun `RR-2 a workout of steps alone with repeats, strides and walks is edited and restored step for step`() =
+        runTest {
+            val served = IcuText.docDto(EncodedStepsTest.SESSION, bothAmounts = true)
+            val intervals = Intervals(workoutDoc = served).apply { eventPutUnreadable = true }
+            val workouts = analysed(workoutDoc = served)
+            val edit = suggestion().copy(before = RulesEngine.snapshot(workouts.single()))
+
+            val result = assertIs<AcceptResult.Failure>(service().accept(edit, context.copy(analysedWorkouts = workouts)))
+
+            assertTrue("Restored calendar event $EVENT_ID and workout $WORKOUT_ID" in result.message, result.message)
+            assertStepsRestored(intervals.workoutName, intervals.description, intervals.workoutDoc, served)
+            assertStepsRestored(intervals.eventName, intervals.eventDescription, intervals.eventDoc, served)
+        }
+
+    @ParameterizedTest
+    @CsvSource("DANIELS, MI", "DANIELS, KM", "SINGLES, MI", "SINGLES, KM")
+    fun `RR-2 a workout the app generated is still edited in place, for each method in mi and km`(
+        id: MethodId,
+        unit: DistanceUnit,
+    ) = runTest {
+        val method = PlanFixtures.methods().single { it.id == id }
+        val request = PlanFixtures.requestAtMiles(method, miles = 30, weeks = 12, runsPerWeek = 5, raceDistanceM = 10000.0)
+        val plan = PlanFixtures.planAt(request.copy(distanceUnit = unit), checkNotNull(request.volumeCeiling))
+        // Its session with the most steps, as intervals.icu lists it once written: its description and the steps read from it.
+        val generated =
+            plan.written().maxBy {
+                it.doc
+                    ?.leaves()
+                    .orEmpty()
+                    .size
+            }
+        val text = checkNotNull(generated.description)
+        val served = IcuText.docDto(text, bothAmounts = true)
+        Intervals(workoutDoc = served).description = text
+        val workouts = analysed(description = text, workoutDoc = served)
+        val edit = suggestion().copy(before = RulesEngine.snapshot(workouts.single()))
+
+        val result = service().accept(edit, context.copy(analysedWorkouts = workouts))
+
+        assertTrue(result is AcceptResult.Success || result is AcceptResult.VerificationFailed, "$result")
+        assertEquals(
+            listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
+            server.writes().map { "${it.method} ${it.path}" },
+        )
+    }
 
     @ParameterizedTest
     @ValueSource(strings = ["MI", "KM"])
@@ -1505,6 +1584,22 @@ class AcceptServiceTest {
             assertEquals(listOf(CheckNames.TITLE, CheckNames.PACE_TARGET), info)
             assertTrue(result.report.checks.none { it.status == CheckStatus.FAIL }, "${result.report}")
         }
+
+    /**
+     * A [label]led step of [sec] at [fast]-[slow] seconds per mile, as intervals.icu reports a paced step: its time and the
+     * distance it derives at the band's middle pace.
+     */
+    private fun pacedStep(
+        label: String,
+        fast: Double = EASY_FAST,
+        slow: Double = EASY_SLOW,
+        sec: Double = EASY_SEC,
+    ) = StepDto(
+        text = label,
+        distance = sec / ((fast + slow) / 2 / METERS_PER_MILE),
+        duration = sec,
+        pace = PaceTargetDto(fast, slow, "secs/mi"),
+    )
 
     private companion object {
         const val OWNER = "i900001"

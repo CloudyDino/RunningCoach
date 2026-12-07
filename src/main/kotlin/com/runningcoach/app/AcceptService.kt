@@ -12,7 +12,6 @@ import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
-import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.leaves
 import kotlinx.coroutines.NonCancellable
@@ -109,11 +108,11 @@ class AcceptService(
                 before.text == suggestion.before?.text
         if (!unchanged) return AcceptResult.Stale
         // The applied plan's calendar is edited in the workout's own event, found before anything is written. Both are
-        // restored to [before] on failure, so a workout whose steps it cannot write as text is refused, and so is an
-        // event changed apart from its workout, whose own edit the Accept would overwrite unseen.
+        // restored to [before] on failure, so a workout of steps alone whose text would not read back as the same steps is
+        // refused, and so is an event changed apart from its workout, whose own edit the Accept would overwrite unseen.
         val event =
             if (pre.trainingPlanId == ctx.folderId) {
-                if (!restorable(current)) return AcceptResult.NotWritable(UNRESTORABLE_REASON)
+                if (!restorable(current, before)) return AcceptResult.NotWritable(UNRESTORABLE_REASON)
                 val events =
                     try {
                         workoutEvents(read, workoutId, today, athleteId)
@@ -427,13 +426,6 @@ class AcceptService(
     }
 
     /**
-     * Whether [workout] can be restored to the exact text it was read with: it has a description, no steps, or steps the
-     * encoder writes as text from which intervals.icu rebuilds the same steps ([RulesEngine.snapshot]).
-     */
-    private fun restorable(workout: PlanWorkout): Boolean =
-        !workout.description.isNullOrBlank() || workout.doc?.leaves().isNullOrEmpty() || WorkoutClassifier.isFullyEncodable(workout.doc)
-
-    /**
      * Whether this event holds [workout]'s name and text, read as [before]: its own description, or none when the workout
      * has none either, as a plan applies a workout of steps alone.
      */
@@ -489,11 +481,30 @@ class AcceptService(
     }
 
     companion object {
-        /** [AcceptResult.NotWritable.reason] for the applied plan's workout of steps alone that the encoder cannot write. */
-        const val UNRESTORABLE_REASON = "this workout's steps couldn't be restored exactly if the edit failed"
+        /**
+         * [AcceptResult.NotWritable.reason] for the applied plan's workout of steps alone that its encoded text would not
+         * restore exactly.
+         */
+        const val UNRESTORABLE_REASON = "this workout can't be edited safely from RunningCoach; edit it in intervals.icu"
 
         /** [AcceptResult.NotWritable.reason] for the applied plan's workout whose calendar event no longer matches it. */
         const val EVENT_CHANGED_REASON = "this workout was changed in intervals.icu; analyse again"
+
+        /**
+         * Whether [workout], read as [before], can be restored exactly: it has a description, no steps, or steps whose text
+         * [before] ([RulesEngine.snapshot]: the steps as the encoder writes them) reads back as the very same steps, every
+         * amount, pace, label and repeat, nothing rounded ([EncodedSteps.reproduces]).
+         */
+        internal fun restorable(
+            workout: PlanWorkout,
+            before: WorkoutSnapshot = RulesEngine.snapshot(workout),
+        ): Boolean {
+            val doc = workout.doc
+            return !workout.description.isNullOrBlank() ||
+                doc == null ||
+                doc.leaves().isEmpty() ||
+                EncodedSteps.reproduces(doc, before.text)
+        }
 
         /** [AcceptResult.NotWritable.reason] for a workout dated before today, or undated (AC 104). */
         const val PAST_WORKOUT_REASON = "workout is dated before today"

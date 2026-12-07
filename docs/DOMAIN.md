@@ -1046,8 +1046,12 @@ which could also add a moved workout's event again or bring a deleted one back: 
 the athlete's events from today on and finds the workout's one WORKOUT event, linked to the folder and workout or, with
 no link of its own, mapped to it by the plan record. With none, two or more, or an unreadable calendar, it is refused
 before anything is written; so is an event whose name or description no longer matches the workout the user previewed
-("this workout was changed in intervals.icu; analyse again"), and a workout of steps alone that the encoder cannot write
-exactly, as it could not be restored. It PUTs the folder workout, re-reads the applied plan, reads the event again, then
+("this workout was changed in intervals.icu; analyse again"). So is a workout of steps alone whose encoded text would
+not read back, as the app reads intervals.icu's steps, as the very same steps: every time and distance (a paced step's
+derived one too), pace band, label, intensity and repeat ("this workout can't be edited safely from RunningCoach; edit
+it in intervals.icu"), as it could not be restored exactly. A km distance to three decimals, a pace with a fraction of a
+second, or a pace per km (the restore text is written per mile) is refused; a workout with a description, as every
+workout the app writes has, is not. It PUTs the folder workout, re-reads the applied plan, reads the event again, then
 PUTs that event in place with the new name and description, its id, date and category kept and its plan links sent as it
 holds them, and reads both back. An event whose name, description or plan links changed since the first read, other than
 to the edit itself, or that cannot be read again, is not written: the workout is restored ("This workout was changed in
