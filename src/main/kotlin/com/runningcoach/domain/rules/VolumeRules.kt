@@ -83,7 +83,8 @@ internal object VolumeRules {
             WeekTrims(
                 calendar = !perRun,
                 mustCut = { run -> perRunLimits[run.workout.id]?.let { run.volume - it } ?: 0.0 },
-                longFloor = { i, run -> longRunFloor(input, plan, chain, i, run, step) },
+                chainNeed = { i -> chainNeed(input, plan, chain, i, step) },
+                judged = if (perRun) WorkoutClassifier.judgedLongRunWeeks(plan, input.planIntent).toSet() else emptySet(),
             )
         val cuts =
             (0 until plan.weekCount)
@@ -357,20 +358,58 @@ internal object VolumeRules {
                 overCeiling -> ABOVE_CEILING
                 else -> ABOVE_RISE
             }
-        val runs = plan.week(i).count { it.kind != WorkoutKind.RACE }
-        // A week the long-run share holds keeps its long run within it after the cut (rule 2): the cut never breaks it.
-        val shareBinds = method.longRunShareBinds(runs) && (!trims.calendar || runs >= CALENDAR_SHARE_MIN_RUNS)
-        val spread =
-            WeekSpreads.spread(input, plan, i, volume - limit, limit, shareBinds, trims.mustCut) { trims.longFloor(i, it) }
+        val spread = WeekSpreads.spread(input, plan, i, limit, spreadLimits(input, plan, i, trims))
         return listOf(weekDraft(plan, weekStart, volume, limit, bound, problem, spread))
     }
 
-    /** How rule 1 spreads a week's cut on [calendar] workouts or a plan: what a run [mustCut] lose, and a long run's floor. */
+    /**
+     * How rule 1 spreads a week's cut on [calendar] workouts or a plan: what a run [mustCut] lose, the length a week's
+     * longest run must keep for later weeks ([chainNeed]), and, on a plan, the weeks rule 2 flags ([judged]).
+     */
     private class WeekTrims(
         val calendar: Boolean,
         val mustCut: (ClassifiedWorkout) -> Double,
-        val longFloor: (Int, ClassifiedWorkout) -> Double,
+        val chainNeed: (Int) -> Double,
+        val judged: Set<Int>,
     )
+
+    /**
+     * What holds week [i]'s spread beside its limit: a long run's share of the week after the cuts as rule 2 judges it, so
+     * the card never leaves a share violation behind. On a calendar schedule a week of [CALENDAR_SHARE_MIN_RUNS] runs or
+     * more is held to the method's share, its long run cut to it first when it is over now, as calendar rule 2 would cut
+     * it. On a plan, a week rule 2 flags ([WeekTrims.judged]) is held to the share and cut to it first; any other week, an
+     * exception, an away week or one within the share, is held to the larger of the share and its long run's share now,
+     * so the cut never makes it worse; a lead-in, a plan type without long runs, or a week of too few runs, capped runs
+     * counted as runs fewer, to none.
+     */
+    private fun spreadLimits(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        i: Int,
+        trims: WeekTrims,
+    ): SpreadLimits {
+        val method = plan.method
+        val week = plan.week(i)
+        val runs = week.count { it.kind != WorkoutKind.RACE }
+        val longs = week.filter { it.kind == WorkoutKind.LONG }
+        val volumes = week.map { it.volume }
+        val base = SpreadLimits(trims.mustCut, trims.chainNeed(i))
+        val cap = method.longRunMaxShare
+        if (longs.isEmpty()) return base
+        if (trims.calendar) {
+            if (runs < CALENDAR_SHARE_MIN_RUNS || !method.longRunShareBinds(runs)) return base
+            val over = longs.any { !method.longRunPassesShare(it.volume, volumes) }
+            return SpreadLimits(trims.mustCut, base.chainNeed, cap, 0, shareFirst = over)
+        }
+        if (!input.planIntent.planType.hasLongRuns || i < plan.leadInWeeks) return base
+        val unit = method.volumeUnit
+        val capped =
+            week.count { it.kind == WorkoutKind.EASY && input.planIntent.capsRun(it.date, it.volume, plan.requestedStartDate, unit) }
+        if (!method.longRunShareBinds(runs - capped)) return base
+        if (i in trims.judged) return SpreadLimits(trims.mustCut, base.chainNeed, cap, capped, shareFirst = true)
+        val now = longs.maxOf { it.volume } / plan.weekVolume(i)
+        return SpreadLimits(trims.mustCut, base.chainNeed, maxOf(cap, now), capped)
+    }
 
     /**
      * Rule 1's one card for the over-limit week [weekStart] of [plan] (DOMAIN "§6 rule 1"): its [volume] over [limit]
@@ -390,37 +429,49 @@ internal object VolumeRules {
         val v = { x: Double -> formatVolume(method, x, plan.distanceUnit) }
         val shown = { x: Double -> shownVolume(method, plan.distanceUnit, x) }
         val n = spread.cuts.size
-        // Each figure as shown, the cut as its rows show it, so the week less its cuts and any excess left is the limit.
+        // The cut as its rows show it, summed, and the week as it will be, each rounded as shown: the week less its cuts
+        // and any excess left is the limit within that rounding, also when a run's text is in another unit than the plan.
         val cut = spread.cuts.sumOf { shown(it.run.volume) - shown(it.run.volume - it.cut) }
-        val after = shown(volume) - cut
+        val after = shown(volume - spread.cuts.sumOf { it.cut })
         val leftOver = (after - shown(limit)).takeIf { spread.left > 0.0 && it > VOLUME_EPSILON }
+        val floor = v(spread.easyFloor)
         val changes =
             if (n > 0) {
                 val what = if (n == 1) "The change below takes" else "The $n changes below take"
+                val share = "the long run is cut to ${wholePercent(method.longRunMaxShare)}% of the week"
+                val perRun = "runs over the single-run limit are cut to it"
                 val first =
-                    listOfNotNull(
-                        "the long run is cut to stay within ${wholePercent(method.longRunMaxShare)}% of the week"
-                            .takeIf { FirstCut.SHARE in spread.first },
-                        "a run longer than one run may be is cut to that limit".takeIf { FirstCut.PER_RUN in spread.first },
-                    ).joinToString(" and ")
-                val order = "easy runs first, none below ${v(spread.easyFloor)}, then the long run, then sessions"
-                val how =
-                    if (first.isEmpty()) {
-                        "Easy runs are cut first, none below ${v(spread.easyFloor)}, then the long run, then sessions."
-                    } else {
-                        "${first.replaceFirstChar { it.uppercase() }}; any more comes from $order."
+                    when {
+                        FirstCut.SHARE in spread.first && FirstCut.PER_RUN in spread.first -> "First $share, and $perRun."
+                        FirstCut.SHARE in spread.first -> "First $share."
+                        FirstCut.PER_RUN in spread.first -> "First $perRun."
+                        else -> null
                     }
-                "$what ${v(cut)} off, bringing the week to ${v(after)}. $how"
+                val order =
+                    if (first == null) {
+                        "Easy runs are cut first, none below $floor, then the long run, then sessions."
+                    } else {
+                        "After that, easy runs are cut, none below $floor, then the long run, then sessions."
+                    }
+                listOfNotNull("$what ${v(cut)} off, bringing the week to ${v(after)}.", first, order).joinToString(" ")
             } else {
                 null
             }
-        val stuck =
-            listOfNotNull(
-                "every run left is as short as it can go: easy runs stay at ${v(spread.easyFloor)} or more, and long runs and " +
-                    "sessions only lose easy running",
-                "the long run keeps the length a later week's long run steps up from".takeIf { spread.chainHeld },
-                spread.unreadable.takeIf { it > 0 }?.let { "${countOf(it, "run")} can't be read or edited here" },
-            ).joinToString(", and ")
+        val why =
+            if (!spread.anyRun) {
+                listOf("No run is left to cut this week.")
+            } else {
+                listOfNotNull(
+                    when {
+                        spread.editable == 0 -> null
+                        spread.chainHeld ->
+                            "Its easy runs are at $floor or less, and its longest run keeps the length a later week's long " +
+                                "run steps up from."
+                        else -> "Its easy runs are at $floor or less, and its long runs and sessions have no more easy running to cut."
+                    },
+                    spread.unreadable.takeIf { it > 0 }?.let { "${countOf(it, "run")} can't be read or edited here." },
+                )
+            }.joinToString(" ")
         val problemText =
             listOfNotNull(
                 "Week of ${formatShortDate(weekStart)} has ${v(volume)} scheduled, ${v(shown(volume) - shown(limit))} over ${bound.text}.",
@@ -428,10 +479,8 @@ internal object VolumeRules {
             ).joinToString(" ")
         val left =
             when {
-                n == 0 -> "None of its runs can be shortened: $stuck. To fix it, drop a run or shorten a session yourself."
-                leftOver != null ->
-                    "That still leaves ${v(leftOver)} over, because $stuck. To fix the rest, drop a run or shorten a session " +
-                        "yourself."
+                n == 0 -> "None of its runs can be shortened. $why To fix it, drop a run or shorten a session yourself."
+                leftOver != null -> "That still leaves ${v(leftOver)} over. $why To fix the rest, drop a run or shorten a session yourself."
                 else -> null
             }
         return RuleDraft(
@@ -573,25 +622,21 @@ internal object VolumeRules {
     )
 
     /**
-     * The shortest long run [run] of week [i] may be cut to without making a later week's run, from today and within its
-     * limit now, longer than the per-run limit [chain] would give it once [run] is shorter: the limit chains from the
-     * longest earlier run, so a long run may lose only what a later week's runs do not need of it. 0 when nothing later
-     * leans on it, or in a down week, whose own runs never count.
+     * The length week [i]'s longest run must keep so that no later week's run, from today and within its per-run limit
+     * now, goes past the limit [chain] would give it once week [i]'s runs are shorter: the limit chains from the longest
+     * earlier run, so the week may lose only what a later week's runs do not need of it. 0 when nothing later leans on it
+     * (the baseline, another earlier week or the longest run the plan's intent records for week [i] covers it), or in a
+     * down week, whose own runs never count.
      */
-    private fun longRunFloor(
+    private fun chainNeed(
         input: AnalysisInput,
         plan: AnalysedPlan,
         chain: PerRunChain,
         i: Int,
-        run: ClassifiedWorkout,
         step: Double,
     ): Double {
         if (i in input.planIntent.downWeekIndexes) return 0.0
-        val ownOthers =
-            listOfNotNull(
-                plan.week(i).filter { it.kind != WorkoutKind.RACE && it !== run }.maxOfOrNull { it.volume },
-                input.planIntent.replacedLongestRuns[i],
-            ).maxOrNull()
+        val recorded = input.planIntent.replacedLongestRuns[i]
         return (i + 1 until plan.weekCount).maxOfOrNull { j ->
             val limit = chain.limits[j] ?: return@maxOfOrNull 0.0
             val needed =
@@ -600,7 +645,7 @@ internal object VolumeRules {
                     .filter { it.kind != WorkoutKind.RACE && it.date >= input.today && it.volume <= limit + VOLUME_EPSILON }
                     .maxOfOrNull { it.volume } ?: return@maxOfOrNull 0.0
             val others =
-                listOfNotNull(chain.baseline, ownOthers, (0 until j).filter { it != i }.mapNotNull { chain.longest[it] }.maxOrNull())
+                listOfNotNull(chain.baseline, recorded, (0 until j).filter { it != i }.mapNotNull { chain.longest[it] }.maxOrNull())
             if ((others.maxOrNull() ?: 0.0) + step >= needed - VOLUME_EPSILON) 0.0 else needed - step
         } ?: 0.0
     }

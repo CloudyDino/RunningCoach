@@ -4,6 +4,7 @@ import com.runningcoach.app.DtoMapping
 import com.runningcoach.domain.rules.CalendarRules
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.afterLeaves
 import com.runningcoach.testing.weekCards
 import com.runningcoach.testing.weekEditIds
 import com.runningcoach.testing.weekEdits
@@ -74,7 +75,7 @@ class CalendarWorkoutsTest {
         val card = suggestions.weekCards().single()
         val cut = card.weekEdits.single { it.workoutId == 5L }
         assertTrue(cut.writable && card.writable, card.reason)
-        assertTrue("a run longer than one run may be is cut to that limit" in card.reason, card.reason)
+        assertTrue("First runs over the single-run limit are cut to it." in card.reason, card.reason)
         // The 12 km recent longest run plus one mile, rounded down to a tenth of a kilometre.
         val limit = RECENT_LONGEST_KM * 1000 + METERS_PER_MILE
         assertTrue(cut.volumeAfter in (limit - ROUNDING_M)..limit, "${cut.volumeAfter}")
@@ -569,7 +570,15 @@ class CalendarWorkoutsTest {
         }
         assertEquals(41L, suggestions.single { it.ruleId == RuleIds.HARD_DAYS }.targetWorkoutId)
         val edited = suggestions.weekEditIds()
-        assertTrue(40L in edited && schedule.loose.containsAll(edited), "$edited")
+        assertEquals(listOf(40L, 41L), edited)
+        val byId = suggestions.weekEdits().associateBy { it.workoutId }
+        // The loose easy run goes to its 3 km floor first; the session gives the rest, keeping its 5 km of tempo and at
+        // least a mile of warm-up and cool-down.
+        assertEquals(3000.0, byId.getValue(40L).volumeAfter, 1e-6)
+        val session = byId.getValue(41L)
+        assertEquals(6700.0, session.volumeAfter, 1e-6)
+        assertTrue(session.afterLeaves().filter { it.label != "Tempo" }.sumOf { checkNotNull(it.distanceM) } >= METERS_PER_MILE)
+        assertEquals(5000.0, session.afterLeaves().single { it.label == "Tempo" }.distanceM)
     }
 
     @Test

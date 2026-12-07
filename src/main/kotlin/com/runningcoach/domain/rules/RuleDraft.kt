@@ -274,10 +274,18 @@ internal fun easyVolume(
     steps: List<StepNode>,
 ): Double = easyLeaves(plan, steps).sumOf { it.copy(pace = it.pace ?: plan.paces[Zone.E]).volume(plan.method.volumeUnit) }
 
+/**
+ * [steps]' top-level easy-running steps, each step's zone read as [plan] was classified: by its pace against the plan's
+ * bands when it has them, as a calendar schedule's are, so an unlabelled tempo step is never taken for easy running.
+ */
 private fun easyLeaves(
     plan: AnalysedPlan,
     steps: List<StepNode>,
-): List<LeafStep> = steps.filterIsInstance<LeafStep>().filter { !it.isWalk && WorkoutClassifier.leafZone(it) == Zone.E }
+): List<LeafStep> =
+    steps.filterIsInstance<LeafStep>().filter {
+        val zone = plan.bands?.let { bands -> WorkoutClassifier.leafZone(it, bands) } ?: WorkoutClassifier.leafZone(it)
+        !it.isWalk && zone == Zone.E
+    }
 
 private const val HUNDREDTHS = 100
 

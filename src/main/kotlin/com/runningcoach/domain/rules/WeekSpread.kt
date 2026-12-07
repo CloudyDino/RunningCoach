@@ -8,6 +8,7 @@ import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.TrainingMethod
+import com.runningcoach.domain.VolumeMath
 import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutKind
@@ -23,10 +24,26 @@ internal class WeekCut(
 internal enum class FirstCut { SHARE, PER_RUN }
 
 /**
- * How rule 1 spreads an over-limit week's excess over its runs ([WeekSpreads.spread]): the [cuts] it makes, what they
- * [left] over (0 once within the rounding tolerance), how many of the week's runs from today have no steps to edit
- * ([unreadable]), the [easyFloor] no easy run is cut below, why any run was cut before the easy runs ([first]), and
- * whether a long run kept more than its easy floor because a later week's run steps up from it ([chainHeld]).
+ * What else holds a week's spread ([WeekSpreads.spread]): how much a run must lose anyway, [mustCut] (a calendar run over
+ * its per-run limit); the length the week's longest run must keep, [chainNeed], as a later week's run steps up from it;
+ * the most of the week a long run may be afterwards, [shareCap] (none when rule 2 does not hold the week), judged with
+ * [capped] runs counted as runs fewer, and whether rule 2 flags the week now, so its long run is cut to it first
+ * ([shareFirst]).
+ */
+internal class SpreadLimits(
+    val mustCut: (ClassifiedWorkout) -> Double = { 0.0 },
+    val chainNeed: Double = 0.0,
+    val shareCap: Double? = null,
+    val capped: Int = 0,
+    val shareFirst: Boolean = false,
+)
+
+/**
+ * How rule 1 spreads an over-limit week's excess over its runs ([WeekSpreads.spread]): the [cuts] it makes, what is
+ * [left] over the limit after them (0 when none), how many of the week's runs from today have no steps to edit
+ * ([unreadable]), how many do ([editable]) and whether it has any run from today to cut at all ([anyRun]), the [easyFloor] no easy run is cut
+ * below, why any run was cut before the easy runs ([first]), and whether a run kept length a later week's long run steps
+ * up from ([chainHeld]).
  */
 internal class WeekSpread(
     val cuts: List<WeekCut>,
@@ -35,6 +52,8 @@ internal class WeekSpread(
     val easyFloor: Double,
     val first: Set<FirstCut>,
     val chainHeld: Boolean = false,
+    val anyRun: Boolean = true,
+    val editable: Int = cuts.size,
 )
 
 /**
@@ -76,124 +95,178 @@ internal object WeekSpreads {
         }
 
     /**
-     * [excess] spread over week [i] of [plan], held to [limit], from today and never on a workout the rules do not edit:
-     * first what a run must lose anyway ([mustCut], and a long run over the method's share of [limit] when [shareBinds]),
-     * then the easy runs, in proportion to their size and none below [easyFloor]; then the long runs, none below
-     * [longFloor]; then the sessions, each keeping its non-easy steps and the method's shortest run of easy running. Each
-     * run loses only its top-level easy running ([shortened]); so a run with none, or whose steps cannot be read, is
-     * never cut. Races are never cut.
+     * Week [i] of [plan] brought down to [limit] by cutting its runs from today, never a race or a workout the rules do
+     * not edit, one rounding unit of easy running at a time ([shortened]), so the week lands on the limit, never above it
+     * and less than one unit under: first what a run must lose anyway ([SpreadLimits.mustCut]), and, when rule 2 flags
+     * the week, its long run to the share of [limit]; then the easy runs, in proportion to their size and none below
+     * [easyFloor]; then the long runs; then the sessions, each keeping its non-easy steps and the method's shortest run of
+     * easy running. A run that would land under its floor stops above it and the next run or kind takes the rest. No cut
+     * leaves the week's longest run under [SpreadLimits.chainNeed] or a long run over [SpreadLimits.shareCap] of the
+     * week after the cuts: when the cuts so far break the share, the long run gives up more and the other runs are given
+     * back what the week then no longer needs to lose.
      */
     fun spread(
         input: AnalysisInput,
         plan: AnalysedPlan,
         i: Int,
-        excess: Double,
         limit: Double,
-        shareBinds: Boolean,
-        mustCut: (ClassifiedWorkout) -> Double,
-        longFloor: (ClassifiedWorkout) -> Double,
+        limits: SpreadLimits,
     ): WeekSpread {
         val method = plan.method
-        val runs =
-            plan.week(i).filter { it.kind != WorkoutKind.RACE && it.date >= input.today && it.workout.id !in input.fixedWorkoutIds }
-        val editable = runs.filter { it.workout.doc != null }
-        val steps = { r: ClassifiedWorkout -> checkNotNull(r.workout.doc).steps }
+        val week = plan.week(i)
+        val runs = week.filter { it.kind != WorkoutKind.RACE && it.date >= input.today && it.workout.id !in input.fixedWorkoutIds }
         val easyFloor = easyFloor(method, plan.distanceUnit)
-        val floors =
-            editable.associateWith { r ->
-                val easy = easyVolume(plan, steps(r))
-                val kept = r.volume - easy
-                when (r.kind) {
-                    WorkoutKind.EASY -> maxOf(easyFloor, kept)
-                    WorkoutKind.LONG -> maxOf(easyFloor, kept, longFloor(r))
-                    else -> kept + minOf(easy, method.easyRunMinimum)
+        val lanes = runs.filter { it.workout.doc != null }.map { Lane(plan, it, easyFloor) }
+        val byRun = lanes.associateBy { it.run.workout.id }
+        val volumeOf = { w: ClassifiedWorkout -> byRun[w.workout.id]?.volume ?: w.volume }
+        val total = { week.sumOf(volumeOf) }
+        val longest = { week.filter { it.kind != WorkoutKind.RACE }.maxOfOrNull(volumeOf) ?: 0.0 }
+        val longs = lanes.filter { it.run.kind == WorkoutKind.LONG }
+        val shareOk = {
+            val cap = limits.shareCap
+            cap == null ||
+                longs.all { long ->
+                    long.volume <= cap * total() + VOLUME_EPSILON ||
+                        (cap <= method.longRunMaxShare && method.longRunPassesShare(long.volume, week.map(volumeOf), limits.capped))
+                }
+        }
+        // How far the long runs are over their share: a give-back may not make it worse.
+        val overShare = { limits.shareCap?.let { cap -> longs.maxOfOrNull { it.volume - cap * total() } } ?: 0.0 }
+        val first = mutableSetOf<FirstCut>()
+        var chainBlocked = false
+        // A step down that keeps the week's longest run at the length a later week steps up from, or no shorter than now.
+        val down = { lane: Lane ->
+            lane.down()?.takeIf { next ->
+                val before = longest()
+                val after = week.filter { it.kind != WorkoutKind.RACE }.maxOf { if (it === lane.run) lane.volumeAt(next) else volumeOf(it) }
+                (after >= minOf(limits.chainNeed, before) - VOLUME_EPSILON).also { if (!it) chainBlocked = true }
+            }
+        }
+        lanes.forEach { lane ->
+            val most = lane.run.volume - limits.mustCut(lane.run)
+            while (lane.volume > most + VOLUME_EPSILON) {
+                lane.state = lane.down() ?: break
+                first += FirstCut.PER_RUN
+            }
+        }
+        if (limits.shareFirst) {
+            val cap = checkNotNull(limits.shareCap)
+            lanes.filter { it.run.kind == WorkoutKind.LONG }.forEach { long ->
+                while (long.volume > cap * limit + VOLUME_EPSILON) {
+                    long.state = down(long) ?: break
+                    first += FirstCut.SHARE
                 }
             }
-        val targets = editable.associateWith { it.volume }.toMutableMap()
-        var remaining = excess
-        val first = mutableSetOf<FirstCut>()
-        editable.forEach { r ->
-            val share = if (shareBinds && r.kind == WorkoutKind.LONG) r.volume - method.longRunMaxShare * limit else 0.0
-            val perRun = mustCut(r)
-            val take = minOf(maxOf(perRun, share), r.volume - floors.getValue(r))
-            if (take > VOLUME_EPSILON) {
-                targets[r] = r.volume - take
-                remaining -= take
-                if (share > VOLUME_EPSILON) first += FirstCut.SHARE
-                if (perRun > VOLUME_EPSILON) first += FirstCut.PER_RUN
-            }
         }
-        for (kind in listOf(WorkoutKind.EASY, WorkoutKind.LONG, WorkoutKind.QUALITY)) {
-            if (remaining <= VOLUME_EPSILON) break
-            val group = editable.filter { it.kind == kind }
-            val filled = waterFill(group, targets, remaining, floors)
-            remaining -= group.sumOf { targets.getValue(it) - filled.getValue(it) }
-            targets.putAll(filled)
+        // Then a unit at a time from the run of the earliest kind that can give one, the least cut so far first.
+        val order = listOf(WorkoutKind.EASY, WorkoutKind.LONG, WorkoutKind.QUALITY)
+        val kinds = { lane: Lane -> order.indexOf(lane.run.kind).takeIf { it >= 0 } ?: order.size }
+        while (total() > limit + VOLUME_EPSILON) {
+            val next =
+                lanes
+                    .sortedWith(compareBy<Lane> { kinds(it) }.thenByDescending { it.volume / it.run.volume }.thenByDescending { it.volume })
+                    .firstNotNullOfOrNull { lane -> down(lane)?.let { lane to it } } ?: break
+            next.first.state = next.second
         }
-        val unit = ProgressionRule.roundingUnit(method.volumeUnit, plan.distanceUnit)
-        val cuts =
-            editable.mapNotNull { r ->
-                val reduction = r.volume - targets.getValue(r)
-                if (reduction <= VOLUME_EPSILON) return@mapNotNull null
-                // The edit rounds what a run keeps down to a whole unit; a run that would land under its floor so gives up a
-                // unit less.
-                val edited =
-                    listOf(reduction, reduction - unit)
-                        .filter { it > VOLUME_EPSILON }
-                        .firstNotNullOfOrNull { cut ->
-                            shortened(plan, r, steps(r), cut)?.takeIf {
-                                workoutVolume(plan, r, it) >= floors.getValue(r) - VOLUME_EPSILON || cut < reduction
-                            }
-                        } ?: return@mapNotNull null
-                val cut = r.volume - workoutVolume(plan, r, edited)
-                if (cut > VOLUME_EPSILON) WeekCut(r, edited, cut) else null
-            }
-        val left = excess - cuts.sumOf { it.cut }
-        val chainHeld =
-            editable.any { r ->
-                r.kind == WorkoutKind.LONG &&
-                    longFloor(r) > maxOf(easyFloor, r.volume - easyVolume(plan, steps(r))) + VOLUME_EPSILON &&
-                    targets.getValue(r) <= floors.getValue(r) + VOLUME_EPSILON
-            }
-        val tolerance = ProgressionRule.roundingTolerance(method.volumeUnit)
+        while (!shareOk()) {
+            val long = longs.maxByOrNull { it.volume / total() }?.takeIf { down(it) != null } ?: break
+            long.state = checkNotNull(down(long))
+        }
+        // Each unit the week no longer needs to lose goes back, sessions first, then the long run, then the most cut easy run.
+        while (true) {
+            val back =
+                lanes
+                    .filter { it.state != UNCHANGED }
+                    .sortedWith(compareByDescending<Lane> { kinds(it) }.thenBy { it.volume / it.run.volume })
+                    .firstNotNullOfOrNull { lane ->
+                        val up = lane.up() ?: return@firstNotNullOfOrNull null
+                        val was = lane.state
+                        val ok = shareOk()
+                        val over = overShare()
+                        lane.state = up
+                        val fits =
+                            total() <= limit + VOLUME_EPSILON &&
+                                lane.volume <= lane.run.volume - limits.mustCut(lane.run) + VOLUME_EPSILON &&
+                                (shareOk() || (!ok && overShare() <= over + VOLUME_EPSILON))
+                        lane.state = was
+                        (lane to up).takeIf { fits }
+                    } ?: break
+            back.first.state = back.second
+        }
+        val left = total() - limit
         return WeekSpread(
-            cuts = cuts,
-            left = if (left > tolerance + VOLUME_EPSILON) left else 0.0,
-            unreadable = runs.size - editable.size,
+            cuts = lanes.mapNotNull { it.cut() },
+            left = if (left > VOLUME_EPSILON) left else 0.0,
+            unreadable = runs.size - lanes.size,
             easyFloor = easyFloor,
             first = first,
-            chainHeld = chainHeld,
+            chainHeld = chainBlocked && left > VOLUME_EPSILON,
+            anyRun = runs.isNotEmpty(),
+            editable = lanes.size,
         )
     }
 
+    /** A lane's state while its run is as planned. */
+    private const val UNCHANGED = Int.MAX_VALUE
+
     /**
-     * Each of [runs]' volume after taking [excess] off them from [start] in proportion to their size, a run that would
-     * fall below its floor in [floors] stopping there and the rest sharing what it could not take.
+     * One run of a week the spread may cut, [run] of [plan], in states of whole rounding units of easy running kept
+     * ([shortened]), or [UNCHANGED]; never below its floor: an easy or long run's [easyFloor], a session's work and the
+     * method's shortest run of easy running, and for any run what is not easy running.
      */
-    private fun waterFill(
-        runs: List<ClassifiedWorkout>,
-        start: Map<ClassifiedWorkout, Double>,
-        excess: Double,
-        floors: Map<ClassifiedWorkout, Double>,
-    ): Map<ClassifiedWorkout, Double> {
-        val targets = runs.associateWith { start.getValue(it) }.toMutableMap()
-        var remaining = excess
-        var active = runs.filter { targets.getValue(it) > floors.getValue(it) + VOLUME_EPSILON }
-        while (remaining > VOLUME_EPSILON && active.isNotEmpty()) {
-            val total = active.sumOf { targets.getValue(it) }
-            val share = remaining / total
-            val floored = active.filter { targets.getValue(it) * (1 - share) < floors.getValue(it) }
-            if (floored.isEmpty()) {
-                active.forEach { targets[it] = targets.getValue(it) * (1 - share) }
-                remaining = 0.0
-            } else {
-                floored.forEach {
-                    remaining -= targets.getValue(it) - floors.getValue(it)
-                    targets[it] = floors.getValue(it)
+    private class Lane(
+        private val plan: AnalysedPlan,
+        val run: ClassifiedWorkout,
+        easyFloor: Double,
+    ) {
+        private val steps = checkNotNull(run.workout.doc).steps
+        private val easy = easyVolume(plan, steps)
+        private val unit = ProgressionRule.roundingUnit(plan.method.volumeUnit, plan.distanceUnit)
+        private val top = VolumeMath.wholeUnits(easy - VOLUME_EPSILON, unit)
+        private val floor =
+            (run.volume - easy).let { kept ->
+                when (run.kind) {
+                    WorkoutKind.EASY, WorkoutKind.LONG -> maxOf(easyFloor, kept)
+                    else -> kept + minOf(easy, plan.method.easyRunMinimum)
                 }
-                active = active - floored.toSet()
             }
+        private val memo = HashMap<Int, Pair<List<StepNode>, Double>?>()
+        var state = UNCHANGED
+
+        private fun at(k: Int): Pair<List<StepNode>, Double>? =
+            memo.getOrPut(k) { shortened(plan, run, steps, easy - k * unit)?.let { it to workoutVolume(plan, run, it) } }
+
+        fun volumeAt(k: Int): Double = if (k == UNCHANGED) run.volume else checkNotNull(at(k)).second
+
+        val volume: Double get() = volumeAt(state)
+
+        /** The next state down whose volume is less and still at its floor, or null. */
+        fun down(): Int? {
+            var k = minOf(state, top + 1) - 1
+            while (k >= 0) {
+                val next = at(k)?.second ?: return null
+                if (next < volume - VOLUME_EPSILON) return k.takeIf { next >= floor - VOLUME_EPSILON }
+                k--
+            }
+            return null
         }
-        return targets
+
+        /** The next state up whose volume is more, [UNCHANGED] past the last; null while unchanged. */
+        fun up(): Int? {
+            if (state == UNCHANGED) return null
+            var k = state + 1
+            while (k <= top) {
+                val next = at(k)?.second
+                if (next != null && next > volume + VOLUME_EPSILON) return k
+                k++
+            }
+            return UNCHANGED
+        }
+
+        fun cut(): WeekCut? {
+            if (state == UNCHANGED) return null
+            val (after, volume) = checkNotNull(at(state))
+            return WeekCut(run, after, run.volume - volume).takeIf { it.cut > VOLUME_EPSILON }
+        }
     }
 }

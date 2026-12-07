@@ -166,7 +166,7 @@ class PlanRulesTest {
         assertEquals(listOf(2L, 3L), card.weekEdits.map { it.workoutId })
         card.weekEdits.forEach { assertEquals(WeekSpreads.easyFloor(DANIELS, DistanceUnit.MI), it.volumeAfter, 1e-6) }
         assertTrue("That still leaves 1.0 mi over" in card.reason, card.reason)
-        assertTrue("easy runs stay at 2.0 mi or more" in card.reason, card.reason)
+        assertTrue("Its easy runs are at 2.0 mi or less" in card.reason, card.reason)
         assertEquals("Week of 1 Mar: 8.0 mi scheduled, 5.0 mi allowed", card.title)
     }
 
@@ -263,14 +263,9 @@ class PlanRulesTest {
         plan.weekVolume(week) -
             suggestions.weekEdits().filter { e -> plan.workouts.single { it.workout.id == e.workoutId }.weekIndex == week }.sumOf { it.cut }
 
-    /**
-     * [volume] is the week cut to [limit]: never over it, and under it only by the tenths of a mile each cut run's text
-     * rounds down to (three runs here).
-     */
-    private fun assertCutTo(
-        limit: Double,
-        volume: Double,
-    ) = assertTrue(volume <= limit + 1e-6 && volume > limit - mi(0.3) - 1e-6, "${volume / mi(1.0)} mi against ${limit / mi(1.0)} mi")
+    /** Each run [suggestions]' week cards change, by id, with its volume after, in miles to a hundredth. */
+    private fun milesAfter(suggestions: List<Suggestion>): Map<Long, Double> =
+        suggestions.weekEdits().associate { it.workoutId to Math.round(it.volumeAfter / mi(1.0) * 100) / 100.0 }
 
     @Test
     fun `a rise the progression rule allows, at or under the ceiling, is no rule 1 violation (AC 76)`() {
@@ -291,16 +286,17 @@ class PlanRulesTest {
         val cuts = analyse(rampInput(plan).copy(volumeCeiling = mi(30.0)), RuleIds.rule(1))
         val card = cuts.weekCards().single()
 
-        // The long run is cut to its share of the 18 mi week first, then the easy runs share the rest.
-        assertEquals(listOf(11L, 12L, 13L), card.weekEdits.map { it.workoutId })
-        assertCutTo(mi(15.0 + 3 * 1.0), cutVolume(plan, 1, cuts))
+        // The easy runs share the cut, and the long run gives enough with them to stay within 35% of the 18 mi week.
+        assertEquals(mapOf(11L to 5.9, 12L to 5.8, 13L to 6.3), milesAfter(cuts))
+        assertEquals(mi(15.0 + 3 * 1.0), cutVolume(plan, 1, cuts), 1e-6)
         assertTrue(
             "weekly level going in is 15.0 mi, and the progression rule allows one step up of 3.0 mi" in card.reason,
             card.reason,
         )
 
         val toCeiling = analyse(rampInput(plan).copy(volumeCeiling = mi(17.0)), RuleIds.rule(1))
-        assertCutTo(mi(17.0), cutVolume(plan, 1, toCeiling))
+        assertEquals(mi(17.0), cutVolume(plan, 1, toCeiling), 1e-6)
+        assertEquals(mapOf(11L to 5.6, 12L to 5.5, 13L to 5.9), milesAfter(toCeiling))
         assertTrue("17.0 mi ceiling" in toCeiling.weekCards().single().reason, toCeiling.weekCards().single().reason)
     }
 
@@ -311,7 +307,8 @@ class PlanRulesTest {
         val cuts = analyse(rampInput(plan).copy(volumeCeiling = mi(17.0)), RuleIds.rule(1))
 
         assertEquals(1, cuts.weekCards().size, "$cuts")
-        assertCutTo(mi(17.0), cutVolume(plan, 1, cuts))
+        assertEquals(mi(17.0), cutVolume(plan, 1, cuts), 1e-6)
+        assertEquals(mapOf(11L to 5.6, 12L to 5.5, 13L to 5.9), milesAfter(cuts))
     }
 
     @Test
@@ -326,13 +323,15 @@ class PlanRulesTest {
         assertTrue(analyse(rampInput(plan, current = 12.0), RuleIds.rule(1)).isEmpty())
         // From 10 mi, the lead-in's 12 mi rate is a rise, so week 1 must hold it: cut to 12 mi.
         val afterLeadIn = analyse(rampInput(plan, current = 10.0), RuleIds.rule(1))
-        assertCutTo(mi(12.0), cutVolume(plan, 1, afterLeadIn))
+        assertEquals(mi(12.0), cutVolume(plan, 1, afterLeadIn), 1e-6)
+        assertEquals(mapOf(11L to 3.9, 12L to 3.9, 13L to 4.2), milesAfter(afterLeadIn))
         val leadInCard = afterLeadIn.weekCards().single()
         assertTrue("weekly level going in is 12.0 mi, and the progression rule holds" in leadInCard.reason, leadInCard.reason)
         // Read as a full week, the same 8 mi is under the 10 mi level, so week 1 may rise one step from it: 13 mi.
         val fullWeek = plan.copy(requestedStartDate = null)
         val afterFullWeek = analyse(rampInput(fullWeek, current = 10.0), RuleIds.rule(1))
-        assertCutTo(mi(13.0), cutVolume(fullWeek, 1, afterFullWeek))
+        assertEquals(mi(13.0), cutVolume(fullWeek, 1, afterFullWeek), 1e-6)
+        assertEquals(mapOf(11L to 4.3, 12L to 4.2, 13L to 4.5), milesAfter(afterFullWeek))
         val fullWeekCard = afterFullWeek.weekCards().single()
         assertTrue(
             "weekly level going in is 10.0 mi, and the progression rule allows one step up of 3.0 mi" in fullWeekCard.reason,
@@ -382,7 +381,8 @@ class PlanRulesTest {
 
         val cuts = analyse(rampInput(plan, current = 29.0, established = 40.0), RuleIds.rule(1))
 
-        assertCutTo(mi(30.0), cutVolume(plan, 1, cuts))
+        assertEquals(mi(30.0), cutVolume(plan, 1, cuts), 1e-6)
+        assertEquals(mapOf(11L to 9.8, 12L to 9.7, 13L to 10.5), milesAfter(cuts))
         val card = cuts.weekCards().single()
         assertTrue("weekly level going in is 29.0 mi, and the progression rule allows one step up of 1.0 mi" in card.reason, card.reason)
     }
