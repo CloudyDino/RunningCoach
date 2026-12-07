@@ -25,6 +25,11 @@ interface ThresholdRecovery {
     ): PendingThresholdChange?
 
     suspend fun finish(pending: PendingThresholdChange): Boolean
+
+    suspend fun <T> withPending(
+        pending: PendingThresholdChange,
+        block: suspend () -> T,
+    ): T
 }
 
 class ThresholdRecoveryException(

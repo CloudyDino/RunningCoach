@@ -1,9 +1,12 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.BrowserPendingWriteContext
 import com.runningcoach.data.BrowserPendingWriteException
+import com.runningcoach.data.BrowserPreferenceResources
 import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserStorageException
 import com.runningcoach.data.BrowserWriteJournal
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -45,6 +48,11 @@ internal class BrowserThresholdRecovery(
 
     override suspend fun finish(pending: PendingThresholdChange): Boolean = checked { journal.finish(record(pending)) }
 
+    override suspend fun <T> withPending(
+        pending: PendingThresholdChange,
+        block: suspend () -> T,
+    ): T = withContext(BrowserPendingWriteContext(record(pending))) { block() }
+
     private fun decode(intent: BrowserScopedWriteIntent): PendingThresholdChange {
         val pending = Json.decodeFromString(PendingThresholdChange.serializer(), intent.details)
         require(intent == record(pending)) { "The saved threshold intent is invalid" }
@@ -56,7 +64,7 @@ internal class BrowserThresholdRecovery(
         return BrowserScopedWriteIntent(
             id = pending.id,
             operation = OPERATION,
-            resources = listOf(resource(pending.athleteId, pending.settingsId)),
+            resources = listOf(resource(pending.athleteId, pending.settingsId), BrowserPreferenceResources.athlete(pending.athleteId)),
             details = Json.encodeToString(PendingThresholdChange.serializer(), pending),
         )
     }

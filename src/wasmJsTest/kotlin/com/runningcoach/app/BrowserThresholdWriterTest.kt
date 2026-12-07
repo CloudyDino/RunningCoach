@@ -151,6 +151,49 @@ class BrowserThresholdWriterTest {
             }
         }
 
+    @Test
+    fun thresholdReadsItsReservedPreferencesWhileUnrelatedWorkIsPending() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                val journal = BrowserWriteJournal(databaseName, COACH)
+                val unrelated =
+                    BrowserScopedWriteIntent("other", "display", listOf(BrowserPreferenceResources.DISPLAY), "synthetic")
+                val conflicting =
+                    BrowserScopedWriteIntent(
+                        "conflict",
+                        "athlete-settings",
+                        listOf(BrowserPreferenceResources.athlete(RUNNER)),
+                        "synthetic",
+                    )
+                val session =
+                    object : ThresholdSession {
+                        override val client = client
+                        override val writes: WriteAccess = BrowserWriteCoordinator(COACH)
+
+                        override suspend fun currentThresholdAnchor(athleteId: String): AnchorCandidate {
+                            BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH).load().settings(athleteId)
+                            return anchor
+                        }
+                    }
+                try {
+                    assertTrue(journal.begin(unrelated))
+                    val writer = ThresholdWriter(session, BrowserThresholdRecovery(journal))
+                    assertIs<AcceptResult.Success>(writer.write(RUNNER, action))
+                    assertEquals(listOf(unrelated), journal.pending())
+                    assertTrue(journal.begin(conflicting))
+                    val requests = upstream.requests.size
+                    assertIs<AcceptResult.NotWritable>(writer.write(RUNNER, action))
+                    assertEquals(requests, upstream.requests.size)
+                    assertTrue(journal.finish(conflicting))
+                    assertTrue(journal.finish(unrelated))
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     private fun session(
         client: IntervalsClient,
         anchor: AnchorCandidate?,

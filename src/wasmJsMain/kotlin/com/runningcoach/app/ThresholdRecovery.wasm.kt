@@ -19,4 +19,9 @@ internal actual fun defaultThresholdRecovery(): ThresholdRecovery? =
         ): PendingThresholdChange = unavailable()
 
         override suspend fun finish(pending: PendingThresholdChange): Boolean = unavailable()
+
+        override suspend fun <T> withPending(
+            pending: PendingThresholdChange,
+            block: suspend () -> T,
+        ): T = unavailable()
     }

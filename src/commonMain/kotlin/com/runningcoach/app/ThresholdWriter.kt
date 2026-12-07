@@ -33,32 +33,40 @@ class ThresholdWriter(
     ): AcceptResult {
         try {
             if (recovery?.find(athleteId, write.settingsId) != null) return AcceptResult.NotWritable(PENDING_CHANGE)
+            if (recovery != null) {
+                val sentMps = METERS_PER_MILE / write.tPaceSecPerMi
+                val pending = recovery.begin(athleteId, write.settingsId, sentMps) ?: return AcceptResult.NotWritable(PENDING_CHANGE)
+                return recovery.withPending(pending) { writeChecked(athleteId, write, pending) }
+            }
         } catch (e: ThresholdRecoveryException) {
             return AcceptResult.NotWritable(e.message.orEmpty())
         }
+        return writeChecked(athleteId, write, null)
+    }
+
+    private suspend fun writeChecked(
+        athleteId: String,
+        write: SuggestionAction.WriteThreshold,
+        pending: PendingThresholdChange?,
+    ): AcceptResult {
         val holds =
             try {
                 stillHolds(athleteId, write)
             } catch (e: IntervalsApiException) {
                 val call = "${e.method} ${e.path}"
+                if (pending != null && !finish(pending)) return AcceptResult.NotWritable(PENDING_CHANGE)
                 return AcceptResult.Failure(call, emptyList(), "$call failed (${e.message}); the threshold pace was not sent.")
             } catch (e: PreferencesException) {
+                if (pending != null && !finish(pending)) return AcceptResult.NotWritable(PENDING_CHANGE)
                 return AcceptResult.Failure(PREFERENCES_CALL, emptyList(), "${e.message}; the threshold pace was not sent.")
             }
-        if (!holds) return AcceptResult.Stale
+        if (!holds) {
+            if (pending != null && !finish(pending)) return AcceptResult.NotWritable(PENDING_CHANGE)
+            return AcceptResult.Stale
+        }
         val sentMps = METERS_PER_MILE / write.tPaceSecPerMi
         val putCall = "PUT /athlete/$athleteId/sport-settings/${write.settingsId}"
         val settings = WrittenObject(WrittenObject.SPORT_SETTINGS, write.settingsId.toString())
-        val pending =
-            try {
-                if (recovery != null) {
-                    recovery.begin(athleteId, write.settingsId, sentMps) ?: return AcceptResult.NotWritable(PENDING_CHANGE)
-                } else {
-                    null
-                }
-            } catch (e: ThresholdRecoveryException) {
-                return AcceptResult.NotWritable(e.message.orEmpty())
-            }
         try {
             session.client.updateSportSettings(athleteId, write.settingsId, sentMps)
         } catch (e: IntervalsApiException) {
@@ -92,17 +100,18 @@ class ThresholdWriter(
         val report = VerificationReport(listOf(check))
         val written = listOf(settings)
         if (pending != null && matches) {
-            val finished =
-                try {
-                    recovery?.finish(pending) == true
-                } catch (_: ThresholdRecoveryException) {
-                    false
-                }
-            if (!finished) return AcceptResult.Failure(PREFERENCES_CALL, written, PENDING_CHANGE, listOf(settings))
+            if (!finish(pending)) return AcceptResult.Failure(PREFERENCES_CALL, written, PENDING_CHANGE, listOf(settings))
         }
         if (pending != null && !matches) return AcceptResult.VerificationFailed(written, report, PENDING_CHANGE)
         return if (matches) AcceptResult.Success(written, report) else AcceptResult.VerificationFailed(written, report)
     }
+
+    private suspend fun finish(pending: PendingThresholdChange): Boolean =
+        try {
+            recovery?.finish(pending) == true
+        } catch (_: ThresholdRecoveryException) {
+            false
+        }
 
     /**
      * Only after the user checks intervals.icu and accepts that the earlier request may still arrive, read the current
