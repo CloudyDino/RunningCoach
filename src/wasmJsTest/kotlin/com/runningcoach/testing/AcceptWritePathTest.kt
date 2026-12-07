@@ -3,9 +3,15 @@ package com.runningcoach.testing
 import com.runningcoach.testing.AcceptMutant.AUTO_CONFIRMS_UNRESOLVED
 import com.runningcoach.testing.AcceptMutant.BLIND_RE_PUT
 import com.runningcoach.testing.AcceptMutant.DESKTOP_SEMANTICS
+import com.runningcoach.testing.AcceptMutant.DROPS_DEVIATIONS_EARLY
 import com.runningcoach.testing.AcceptMutant.EXPAND_AFTER_FIRST_PUT
 import com.runningcoach.testing.AcceptMutant.IN_MEMORY_ONLY
+import com.runningcoach.testing.AcceptMutant.MAPPED_EVENT_UNRESERVED
+import com.runningcoach.testing.AcceptMutant.OVERWRITES_CHANGED_WORKOUT
+import com.runningcoach.testing.AcceptMutant.RELEASES_RESTORE_IN_FLIGHT
+import com.runningcoach.testing.AcceptMutant.RELEASES_UNLANDED_PUT
 import com.runningcoach.testing.AcceptMutant.RESTORE_WITHOUT_JOURNAL
+import com.runningcoach.testing.AcceptMutant.SETTLES_WITHOUT_READING
 import com.runningcoach.testing.AcceptMutant.WRONG_EVENT
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
@@ -13,17 +19,52 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
 class AcceptWritePathTest {
+    private fun scenarios() = AcceptScenarios(AcceptWritePath())
+
     @Test
     fun acceptsPassTheWritePathFaultMatrix() =
         runHarnessTest(timeout = 10.minutes) {
             WritePathMatrix(AcceptWritePath()).runAll(createPath = false)
         }
 
+    /** Index 0 of the storage scenario also shows that the event PUT needs no journal write after the workout's. */
     @Test
     fun acceptsPassTheCalendarEditScenarios() = runHarnessTest(timeout = 10.minutes) { CalendarEditScenarios(AcceptWritePath()).runAll() }
 
     @Test
-    fun anEventChangedMidwayRestoresTheWorkoutThroughTheJournal() = runHarnessTest { AcceptScenarios(AcceptWritePath()).runAll() }
+    fun anEventChangedMidwayPutsTheWorkoutBack() = runHarnessTest { scenarios().anEventChangedMidwayPutsTheWorkoutBack() }
+
+    @Test
+    fun aCrashWhileRestoringIsRecordedThenReleased() = runHarnessTest { scenarios().aCrashWhileRestoringIsRecordedThenReleased() }
+
+    @Test
+    fun aWorkoutChangedSinceIsNotPutBack() = runHarnessTest { scenarios().aWorkoutChangedSinceIsNotPutBack() }
+
+    @Test
+    fun aRestoreWhoseAnswerIsLostIsReadNotResent() = runHarnessTest { scenarios().aRestoreWhoseAnswerIsLostIsReadNotResent() }
+
+    @Test
+    fun aRefusedRestoreStaysPending() = runHarnessTest { scenarios().aRefusedRestoreStaysPending() }
+
+    @Test
+    fun anUnreadableWorkoutIsNotPutBack() = runHarnessTest { scenarios().anUnreadableWorkoutIsNotPutBack() }
+
+    @Test
+    fun aWorkoutPutAnsweredBeforeItLandsStaysPending() = runHarnessTest { scenarios().aWorkoutPutAnsweredBeforeItLandsStaysPending() }
+
+    @Test
+    fun storageFailingWhileRecordingTheRestoreSendsNoRestore() =
+        runHarnessTest { scenarios().storageFailingWhileRecordingTheRestoreSendsNoRestore() }
+
+    @Test
+    fun storageFailingAfterTheRestoreLeavesItPendingUntilReviewed() =
+        runHarnessTest { scenarios().storageFailingAfterTheRestoreLeavesItPendingUntilReviewed() }
+
+    @Test
+    fun storageFailingRightAfterBeginSendsNothing() = runHarnessTest { scenarios().storageFailingRightAfterBeginSendsNothing() }
+
+    @Test
+    fun aMappedEventIsReservedByItsWorkout() = runHarnessTest { scenarios().aMappedEventIsReservedByItsWorkout() }
 }
 
 /** Each unsafe way to run the production Accept fails the scenario meant to catch it, for its reason. */
@@ -37,6 +78,8 @@ class AcceptMutantTest {
     }
 
     private fun accept(mutant: AcceptMutant) = AcceptWritePath(mutant)
+
+    private fun scenarios(mutant: AcceptMutant) = AcceptScenarios(accept(mutant))
 
     @Test
     fun desktopSemanticsReportFailedAfterAWriteThatLanded() =
@@ -53,9 +96,7 @@ class AcceptMutantTest {
     @Test
     fun restoringWithoutRecordingTheRestoreIsCaught() =
         runHarnessTest {
-            catches(
-                "does not record its restore",
-            ) { AcceptScenarios(accept(RESTORE_WITHOUT_JOURNAL)).aCrashWhileRestoringIsRecordedAndSettles() }
+            catches("does not record its restore") { scenarios(RESTORE_WITHOUT_JOURNAL).aCrashWhileRestoringIsRecordedThenReleased() }
         }
 
     @Test
@@ -86,5 +127,53 @@ class AcceptMutantTest {
             catches(
                 "does not reserve the event it writes",
             ) { WritePathMatrix(accept(WRONG_EVENT)).crashAfterCommitIsRecordedAndReconciled() }
+        }
+
+    @Test
+    fun releasingAWorkoutPutThatMayStillLandIsCaught() =
+        runHarnessTest {
+            catches("A workout PUT that may still land was released") {
+                scenarios(RELEASES_UNLANDED_PUT).aWorkoutPutAnsweredBeforeItLandsStaysPending()
+            }
+        }
+
+    @Test
+    fun overwritingAWorkoutChangedSinceIsCaught() =
+        runHarnessTest {
+            catches(
+                "The outside edit to the workout was overwritten",
+            ) { scenarios(OVERWRITES_CHANGED_WORKOUT).aWorkoutChangedSinceIsNotPutBack() }
+        }
+
+    @Test
+    fun droppingDeviationsBeforeTheReadBackIsCaught() =
+        runHarnessTest {
+            catches("dropped its deviations before the edit was written") {
+                WritePathMatrix(accept(DROPS_DEVIATIONS_EARLY)).everyRejectedWriteIsJudgedByWhatLanded()
+            }
+        }
+
+    @Test
+    fun settlingWithoutReadingIsCaught() =
+        runHarnessTest {
+            catches("The event does not hold the edit") {
+                WritePathMatrix(accept(SETTLES_WITHOUT_READING)).crashAfterCommitIsRecordedAndReconciled()
+            }
+        }
+
+    @Test
+    fun releasingARestoreInFlightIsCaught() =
+        runHarnessTest {
+            catches(
+                "An in-flight restore was released",
+            ) { scenarios(RELEASES_RESTORE_IN_FLIGHT).aCrashWhileRestoringIsRecordedThenReleased() }
+        }
+
+    @Test
+    fun notReservingAMappedEventIsCaught() =
+        runHarnessTest {
+            catches(
+                "The mapped event is not reserved by its workout",
+            ) { scenarios(MAPPED_EVENT_UNRESERVED).aMappedEventIsReservedByItsWorkout() }
         }
 }

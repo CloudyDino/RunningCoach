@@ -5,19 +5,18 @@ import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
-import com.runningcoach.data.MovedEventRecord
-import com.runningcoach.data.PlanRecord
 import com.runningcoach.testing.ACCEPT_AFTER
 import com.runningcoach.testing.AcceptReview
+import com.runningcoach.testing.EDITED_DEVIATION
 import com.runningcoach.testing.EDITED_EVENT
 import com.runningcoach.testing.EDITED_WORKOUT
+import com.runningcoach.testing.HarnessTab
 import com.runningcoach.testing.KEPT_DEVIATION
 import com.runningcoach.testing.WriteHarness
 import com.runningcoach.testing.acceptPreferences
 import com.runningcoach.testing.acceptReview
 import com.runningcoach.testing.acceptSession
 import com.runningcoach.testing.acceptUpstream
-import com.runningcoach.testing.assertNoUnsafeAcceptResend
 import com.runningcoach.testing.calendarEditSession
 import com.runningcoach.testing.runHarnessTest
 import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
@@ -26,7 +25,7 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
-import com.runningcoach.testing.upstream.UpstreamState
+import com.runningcoach.testing.upstream.UpstreamBehavior
 import com.runningcoach.testing.withWriteHarness
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -38,33 +37,35 @@ import kotlin.test.assertTrue
 
 class BrowserAcceptServiceTest {
     @Test
-    fun anEventWithoutItsPlanLinkIsFoundByTheRecordAndReservedByItsWorkout() =
+    fun anotherTabCannotSettleOrConfirmWhileAWriteIsInFlight() =
         runHarnessTest {
-            val unlinked = { state: UpstreamState ->
-                state.editEvent(RUNNER, EDITED_EVENT) { it.copy(planFolderId = null, planWorkoutId = null) }
-            }
-            val mapped = { record: PlanRecord ->
-                record.copy(movedEvents = mapOf(EDITED_EVENT to MovedEventRecord(EDITED_WORKOUT, RUNNER)))
-            }
-            withAccepts(unlinked, mapped) { service, review, journal ->
-                val entered = CompletableDeferred<Unit>()
-                val release = CompletableDeferred<Unit>()
-                upstream.script(ANY_WRITE, skip = 1, behavior = Faults.pause(entered, release))
-                coroutineScope {
-                    val running = async { service.accept(review.suggestion, review.ctx, RUNNER) }
-                    entered.await()
-                    val reserved = journal.pending().single().resources
-                    val link = WriteReservations.linkedCalendarEvent(RUNNER, EDITED_EVENT, COACH, PLAN_FOLDER, EDITED_WORKOUT)
-                    assertTrue(link in reserved, "The mapped event is not reserved by its workout: $reserved")
-                    assertTrue(reserved.any { WriteReservations.conflicts(it, WriteReservations.calendarEvent(RUNNER, EDITED_EVENT)) })
-                    release.complete(Unit)
-                    assertIs<AcceptResult.Success>(running.await())
+            for (index in 0..1) {
+                withWriteHarness(acceptUpstream()) {
+                    seedPreferences(acceptPreferences())
+                    val (first, client) = accepts(tab("A"))
+                    val (second, otherClient) = accepts(tab("B"))
+                    try {
+                        val review = acceptReview(calendarEditSession(client, BrowserWriteCoordinator(COACH), preferences()))
+                        val entered = CompletableDeferred<Unit>()
+                        val release = CompletableDeferred<Unit>()
+                        upstream.script(ANY_WRITE, skip = index, behavior = Faults.pause(entered, release))
+                        coroutineScope {
+                            val running = async { first.accept(review.suggestion, review.ctx, RUNNER) }
+                            entered.await()
+                            val writes = upstream.writes().size
+                            val pending = (second.pendingAccepts() as PendingEdits.Listed).pending.single()
+                            assertEquals(PendingEditResult.Busy, second.confirmCheckedAccept(pending.id), "write ${index + 1}")
+                            assertEquals(listOf(PendingEditResult.Busy), second.reconcile(), "write ${index + 1}")
+                            assertEquals(listOf(pending), (second.pendingAccepts() as PendingEdits.Listed).pending)
+                            assertEquals(writes, upstream.writes().size, "Another tab sent a write")
+                            release.complete(Unit)
+                            assertIs<AcceptResult.Success>(running.await())
+                        }
+                    } finally {
+                        client.close()
+                        otherClient.close()
+                    }
                 }
-                val event = upstream.state.event(RUNNER, EDITED_EVENT)
-                assertEquals(ACCEPT_AFTER.name to ACCEPT_AFTER.text, event.name to event.description)
-                assertEquals(null to null, event.planFolderId to event.planWorkoutId, "The event gained a plan link")
-                assertTrue(journal.pending().isEmpty())
-                assertNoUnsafeAcceptResend(upstream.exchanges)
             }
         }
 
@@ -95,6 +96,63 @@ class BrowserAcceptServiceTest {
         }
 
     @Test
+    fun anEventThatAlreadyHoldsTheEditIsNotWrittenAgain() =
+        runHarnessTest {
+            withAccepts { service, review, journal ->
+                // The event follows its workout before the Accept reads it again: there is nothing left to send.
+                upstream.script(
+                    ANY_WRITE,
+                    behavior =
+                        Faults.externalEditAfter { state ->
+                            state.editEvent(RUNNER, EDITED_EVENT) { it.copy(name = ACCEPT_AFTER.name, description = ACCEPT_AFTER.text) }
+                        },
+                )
+                val events = mutableListOf<Boolean>()
+                upstream.script(
+                    ANY_WRITE,
+                    skip = 1,
+                    times = Int.MAX_VALUE,
+                    behavior =
+                        UpstreamBehavior {
+                            events += BrowserAcceptRecovery(journal).pending(RUNNER).single().eventSkipped
+                            proceed()
+                        },
+                )
+                assertIs<AcceptResult.Success>(service.accept(review.suggestion, review.ctx, RUNNER))
+                assertEquals(listOf("/athlete/$COACH/workouts/$EDITED_WORKOUT"), upstream.writes().map { it.route })
+                assertTrue(events.isEmpty(), "The event was written although it held the edit")
+                assertTrue(journal.pending().isEmpty())
+                assertEquals(listOf(KEPT_DEVIATION), checkNotNull(storedPreferences()).plans.getValue("$PLAN_FOLDER").acceptedDeviations)
+            }
+        }
+
+    @Test
+    fun confirmingAnAcceptWhoseRestoreMayStillLandKeepsItsDeviations() =
+        runHarnessTest {
+            withAccepts { service, review, _ ->
+                // The event changes once the workout lands, and the workout's restore is refused but may still land.
+                upstream.script(
+                    ANY_WRITE,
+                    behavior =
+                        Faults.externalEditAfter { s ->
+                            s.editEvent(RUNNER, EDITED_EVENT) { it.copy(name = "Elsewhere") }
+                        },
+                )
+                upstream.script(ANY_WRITE, skip = 1, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
+                assertTrue(assertIs<AcceptResult.Failure>(service.accept(review.suggestion, review.ctx, RUNNER)).pending)
+                upstream.clearScripts()
+                val pending = (service.pendingAccepts() as PendingEdits.Listed).pending.single()
+                assertTrue(pending.restoring)
+                assertIs<PendingEditResult.Checked>(service.confirmCheckedAccept(pending.id))
+                assertEquals(
+                    listOf(EDITED_DEVIATION, KEPT_DEVIATION),
+                    checkNotNull(storedPreferences()).plans.getValue("$PLAN_FOLDER").acceptedDeviations,
+                    "An Accept being undone dropped its deviations",
+                )
+            }
+        }
+
+    @Test
     fun theReadyBrowserServiceAcceptsAndReleases() =
         runHarnessTest {
             withAccepts { _, review, journal ->
@@ -111,22 +169,31 @@ class BrowserAcceptServiceTest {
             }
         }
 
-    private suspend fun withAccepts(
-        edit: (UpstreamState) -> UpstreamState = { it },
-        record: (PlanRecord) -> PlanRecord = { it },
-        block: suspend WriteHarness.(AcceptService, AcceptReview, BrowserWriteJournal) -> Unit,
-    ) = withWriteHarness(acceptUpstream(edit)) {
-        val prefs = acceptPreferences()
-        seedPreferences(prefs.copy(plans = prefs.plans.mapValues { record(it.value) }))
+    /** [tab]'s browser Accept, guarded by its own coordinator and the origin's Web Locks, and the client to close. */
+    private fun WriteHarness.accepts(tab: HarnessTab): Pair<AcceptService, IntervalsClient> {
         val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
-        try {
-            val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
-            val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), preferences)
-            val journal = BrowserWriteJournal(databaseName, COACH)
-            val accepting = acceptSession(session)
-            block(AcceptService(accepting, VerificationRunner(accepting), BrowserAcceptRecovery(journal)), acceptReview(session), journal)
-        } finally {
-            client.close()
-        }
+        val session = acceptSession(calendarEditSession(client, BrowserWriteCoordinator(COACH, tab.coordinator, tab.guard), preferences()))
+        return browserAcceptService(session, BrowserWriteJournal(databaseName, COACH)) to client
     }
+
+    private fun WriteHarness.preferences() = BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
+
+    private suspend fun withAccepts(block: suspend WriteHarness.(AcceptService, AcceptReview, BrowserWriteJournal) -> Unit) =
+        withWriteHarness(acceptUpstream()) {
+            seedPreferences(acceptPreferences())
+            val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+            try {
+                val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
+                val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), preferences)
+                val journal = BrowserWriteJournal(databaseName, COACH)
+                val accepting = acceptSession(session)
+                block(
+                    AcceptService(accepting, VerificationRunner(accepting), BrowserAcceptRecovery(journal)),
+                    acceptReview(session),
+                    journal,
+                )
+            } finally {
+                client.close()
+            }
+        }
 }
