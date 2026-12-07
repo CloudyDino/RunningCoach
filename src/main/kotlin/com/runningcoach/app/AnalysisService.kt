@@ -10,6 +10,7 @@ import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarSchedule
 import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.DanielsMethod
@@ -49,7 +50,7 @@ internal const val ANALYSIS_EVENTS_BACK_DAYS = 28L
 private const val KILOMETRES = "KILOMETRES"
 
 /** Days of calendar events read after today. */
-private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
+internal const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 
 /**
  * What an Accept on the analysed folder needs: the read-back inputs (`VerificationScope.AfterAccept`), and the analysed
@@ -324,7 +325,23 @@ class AnalysisService(
     suspend fun analyse(
         folderId: Long?,
         methodOverride: MethodId?,
-    ): AnalysisContext {
+    ): AnalysisContext = analysed(folderId, methodOverride, emptyList()).first
+
+    /**
+     * The selected athlete's calendar-workout suggestions (DOMAIN "Calendar workouts"), beside their applied plan, from an
+     * analysis of it read now with GET requests only: first for the calendar as read, then for each of [edits] of its
+     * events, as a move or deletion of a calendar workout would leave it. No rejection is applied, so the lists differ only
+     * by the edits.
+     */
+    internal suspend fun calendarSuggestions(edits: List<(List<CalendarEvent>) -> List<CalendarEvent>>): List<List<Suggestion>> =
+        analysed(null, null, edits).second
+
+    /** [analyse] of [folderId], and the calendar-workout suggestions [calendarSuggestions] makes of [edits]. */
+    private suspend fun analysed(
+        folderId: Long?,
+        methodOverride: MethodId?,
+        edits: List<(List<CalendarEvent>) -> List<CalendarEvent>>,
+    ): Pair<AnalysisContext, List<List<Suggestion>>> {
         val athleteId = session.selectedAthleteId.value
         val planDto = session.trainingPlan(athleteId)
         val today = session.today(planDto)
@@ -421,19 +438,32 @@ class AnalysisService(
                 acceptedDeviations = record?.let(DtoMapping::acceptedDeviations).orEmpty(),
             )
         // Loose calendar workouts are judged beside the applied plan, or with none; another folder picked is judged alone.
-        val schedule =
-            if (folder == null || applied) {
-                val distanceUnit = record?.planUnit ?: if (prefs.display.units == KILOMETRES) DistanceUnit.KM else DistanceUnit.MI
-                CalendarWorkouts.schedule(events, today, eventsTo, moved.keys, method, currentVdot?.let(method::bands), distanceUnit)
+        val judgesCalendar = folder == null || applied
+        val distanceUnit = record?.planUnit ?: if (prefs.display.units == KILOMETRES) DistanceUnit.KM else DistanceUnit.MI
+        val scheduleOf = { evts: List<CalendarEvent> ->
+            if (judgesCalendar) {
+                CalendarWorkouts.schedule(evts, today, eventsTo, moved.keys, method, currentVdot?.let(method::bands), distanceUnit)
             } else {
                 null
             }
+        }
+        val schedule = scheduleOf(events)
         val withPlan = planDto.trainingPlanId != null
         val calendarCeiling = if (applied) ceiling else settings.ceiling(unit)
         // Beside the applied plan its weeks are held to the plan's own rule 1 limits, never to a history walk.
         val planLimits = if (applied && plan != null) RulesEngine.planWeekLimits(input) else emptyMap()
-        val calendarSuggestions =
-            schedule?.let { RulesEngine.analyseCalendar(it.analysisInput(input, calendarCeiling, planLimits), withPlan) }.orEmpty()
+        val calendarOf = { s: CalendarSchedule?, analysed: AnalysisInput ->
+            s?.let { RulesEngine.analyseCalendar(it.analysisInput(analysed, calendarCeiling, planLimits), withPlan) }.orEmpty()
+        }
+        val calendarSuggestions = calendarOf(schedule, input)
+        val unrejected = input.copy(rejectedFingerprints = emptySet())
+        val edited =
+            if (edits.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(calendarOf(schedule, unrejected)) +
+                    edits.map { calendarOf(scheduleOf(it(events)), unrejected) }
+            }
         val planSuggestions = RulesEngine.analyse(input)
         val merged = planSuggestions + calendarSuggestions
         val suggestions = if (calendarSuggestions.isEmpty()) planSuggestions else merged.sortedWith(RulesEngine.displayOrder)
@@ -456,20 +486,22 @@ class AnalysisService(
                 )
             }
         val activeInjury = injuryReports.filter { it.active }.maxByOrNull { it.startDate }
-        return AnalysisContext(
-            folders = folders,
-            folderId = folder?.id,
-            methodKnown = methodId != null,
-            suggestions = suggestions,
-            accept = accept,
-            fullyLabelled = fullyLabelled,
-            activeInjury = activeInjury,
-            record = record,
-            today = today,
-            realignableInput = input.takeIf { it.realignInput != null },
-            appliedFolderId = planDto.trainingPlanId,
-            calendar = schedule?.let { CalendarCheck(it.upcoming, it.unreadable, withPlan, settings.forAccept()) },
-        )
+        val context =
+            AnalysisContext(
+                folders = folders,
+                folderId = folder?.id,
+                methodKnown = methodId != null,
+                suggestions = suggestions,
+                accept = accept,
+                fullyLabelled = fullyLabelled,
+                activeInjury = activeInjury,
+                record = record,
+                today = today,
+                realignableInput = input.takeIf { it.realignInput != null },
+                appliedFolderId = planDto.trainingPlanId,
+                calendar = schedule?.let { CalendarCheck(it.upcoming, it.unreadable, withPlan, settings.forAccept()) },
+            )
+        return context to edited
     }
 
     /**

@@ -393,6 +393,9 @@ object RulesEngine {
             problem = draft.problem,
             calendarWorkout = calendar,
             title = draft.title,
+            subjectWorkoutId = draft.about?.workout?.id,
+            subjectDate = target?.date ?: draft.date ?: draft.subject?.date,
+            findingText = draft.finding,
         )
     }
 
@@ -491,6 +494,8 @@ object RulesEngine {
             calendarWorkout = calendar,
             title = draft.title,
             weekEdits = edits,
+            subjectDate = draft.date,
+            findingText = draft.finding,
         )
     }
 

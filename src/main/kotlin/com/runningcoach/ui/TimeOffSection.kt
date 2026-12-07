@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import com.runningcoach.app.AvailabilityService
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
+import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
@@ -30,8 +31,9 @@ import com.runningcoach.ui.theme.Spacing
 /**
  * Settings → Time off and injuries (availability SPEC AC 59–75): where entries are added, why intervals.icu's or the
  * app's could not be read, each on its own (COR-6), the line once an entry changed was gone, one row per entry with Edit
- * and Delete, and the open form or delete confirmation right under its row (COR-7). It reads the list again whenever it
- * is shown.
+ * and Delete, and the open form or delete confirmation right under its row (COR-7). Rows come current and upcoming
+ * first, then those that ended in the last [TimeOffHolder.RECENT_DAYS] days, each under a small heading; older ones sit
+ * behind "Show older (N)". It reads the list again whenever it is shown.
  */
 @Composable
 fun TimeOffSection(holder: TimeOffHolder) {
@@ -43,16 +45,36 @@ fun TimeOffSection(holder: TimeOffHolder) {
     listOfNotNull(state.eventsError, state.reportsError).forEach { Notice(it, tone = Tone.ATTENTION) }
     state.notice?.let { Notice(it, tone = Tone.ATTENTION) }
     val rows = timeOffRows(state.events, awayState.rows, state.reports)
-    val opened = rows.filter { opensAt(it, state, awayState, editing) }
+    val groups = timeOffGroups(rows, holder.today())
+    val shown = groups.current + groups.recent + if (state.showOlder) groups.older else emptyList()
+    val opened = shown.filter { opensAt(it, state, awayState, editing) }
     if (rows.isEmpty()) {
         Muted("No time off or injuries.")
     } else {
         // Rows sit flush, divided by hairlines alone.
         Column {
-            rows.forEach { row ->
-                TimeOffRowView(row, holder)
-                if (row in opened) OpenAtRow(row, holder, state, awayState, editing)
-                Hairline()
+            val list: @Composable (List<TimeOffRow>) -> Unit = { group ->
+                group.forEach { row ->
+                    TimeOffRowView(row, holder)
+                    if (row in opened) OpenAtRow(row, holder, state, awayState, editing)
+                    Hairline()
+                }
+            }
+            if (groups.current.isNotEmpty()) GroupHeading(TimeOffHolder.CURRENT_HEADING)
+            list(groups.current)
+            if (groups.recent.isNotEmpty()) GroupHeading(TimeOffHolder.RECENT_HEADING)
+            list(groups.recent)
+            if (groups.older.isNotEmpty()) {
+                AppButton(
+                    TimeOffHolder.olderToggle(groups.older.size, state.showOlder),
+                    holder::toggleOlder,
+                    Modifier.padding(vertical = Spacing.s),
+                    kind = ButtonKind.GHOST,
+                )
+                if (state.showOlder) {
+                    Hairline()
+                    list(groups.older)
+                }
             }
         }
     }
@@ -65,6 +87,10 @@ fun TimeOffSection(holder: TimeOffHolder) {
         listOfNotNull(state.error, awayState.error).forEach { ErrorText(it) }
     }
 }
+
+/** A group's small heading above its first row. */
+@Composable
+private fun GroupHeading(text: String) = Cap(text, Modifier.padding(top = Spacing.l, bottom = Spacing.xs))
 
 /** Whether [row]'s entry has the open span editor, its removal, the away or injury report form, or a delete confirmation. */
 private fun opensAt(

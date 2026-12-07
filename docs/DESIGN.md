@@ -277,6 +277,13 @@ Suggestions moves under Today and Readiness, and below the Medium width every ca
 - An activity the intervals.icu API shares without its type (a Strava import) is a "Strava activity" chip, outlined in
   the theme's `outline` with no figure or check, so it never reads as a run; its tooltip and the drawer say its details
   aren't shared through the API.
+- A calendar workout that is not part of a plan (DOMAIN "Moving and deleting calendar workouts") says so in a muted
+  line in its drawer, "Calendar workout, not part of a plan", above **Move to…** and **Delete workout** side by side, each
+  disabled with one muted reason when it can't be used (in the browser, "Coming soon in the browser…"). Its preview is
+  laid out as a plan workout's, the week lines, hard blocks as danger notices, then each warning as a `ViolationRow`
+  with one muted line saying they only warn; there is no Accept deviation or reason, so Save (or Delete) needs neither.
+  Its chip drags onto a day as a plan workout's does, opening the same preview. The picker's range carries the year at
+  both ends, as it runs a year on; once deleted, the drawer shows the receipt alone, with no action left.
 - Empty day space is for time off: a click (the day number included) opens the span editor in the drawer on that day,
   and a drag past the platform's drag slop marks the days it crosses in the drop-target tint (`DROP_TARGET_ALPHA`) and
   opens the editor on them when let go. A press on a chip or a span bar stays theirs, so chips still drag to move. The
@@ -294,6 +301,9 @@ Suggestions moves under Today and Readiness, and below the Medium width every ca
   row, one at a time, so it opens where it was asked for. The muted line above the list says entries are added from the
   Calendar; there is no add button. Why intervals.icu, or the app's own file, could not be read shows above the list,
   each on its own line, as does the line once an entry changed was no longer in intervals.icu.
+  The rows come in groups, each under a small `Cap` heading: "Current and upcoming", then "Past 90 days"; entries
+  that ended earlier sit behind a ghost "Show older (N)" button that expands them in place below it (then "Hide older
+  (N)"). The older rows collapse again on a reload or an athlete change, but not after an edit among them.
 
 ## Narrow windows
 

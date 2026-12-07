@@ -443,6 +443,15 @@ data class Suggestion(
     val calendarWorkout: Boolean = false,
     val title: String? = null,
     val weekEdits: List<WeekEdit> = emptyList(),
+    /**
+     * The workout and day the finding is about: its target's, or for an advisory with none its subject's, which
+     * [targetWorkoutId] and [targetDate] leave out. A move or deletion of a calendar workout compares findings by them
+     * (`LooseEdits.newFindings`).
+     */
+    val subjectWorkoutId: Long? = null,
+    val subjectDate: LocalDate? = null,
+    /** What a check that quotes this finding says of it, when its [reason] also describes its changes: rule 1's week card. */
+    val findingText: String? = null,
 ) {
     /** Line diff of title plus workout text as shown ([WorkoutSnapshot.shown]), before against after; empty without both (AC 64). */
     fun diff(): List<DiffLine> {
