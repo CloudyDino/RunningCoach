@@ -429,16 +429,31 @@ internal object VolumeRules {
         val v = { x: Double -> formatVolume(method, x, plan.distanceUnit) }
         val shown = { x: Double -> shownVolume(method, plan.distanceUnit, x) }
         val n = spread.cuts.size
-        // The cut as its rows show it, summed, and the week as it will be, each rounded as shown: the week less its cuts
-        // and any excess left is the limit within that rounding, also when a run's text is in another unit than the plan.
+        // The cut as its rows show it, summed, and the week less it, so the figures add up exactly as shown (review RR-4).
         val cut = spread.cuts.sumOf { shown(it.run.volume) - shown(it.run.volume - it.cut) }
-        val after = shown(volume - spread.cuts.sumOf { it.cut })
+        val after = shown(volume) - cut
         val leftOver = (after - shown(limit)).takeIf { spread.left > 0.0 && it > VOLUME_EPSILON }
         val floor = v(spread.easyFloor)
+        val held = spread.shareCap?.let { it > method.longRunMaxShare + VOLUME_EPSILON } == true
+        // What the long run is held to: the method's share, or, in a week rule 2 excuses, its share now.
+        val within =
+            if (held) {
+                "keep its share of the week no larger than now"
+            } else {
+                "stay within ${wholePercent(
+                    method.longRunMaxShare,
+                )}% of the week"
+            }
+        val short = spread.overShare.isNotEmpty()
         val changes =
             if (n > 0) {
                 val what = if (n == 1) "The change below takes" else "The $n changes below take"
-                val share = "the long run is cut to ${wholePercent(method.longRunMaxShare)}% of the week"
+                val share =
+                    if (short) {
+                        "the long run is cut toward ${wholePercent(method.longRunMaxShare)}% of the week, but can't get there"
+                    } else {
+                        "the long run is cut to ${wholePercent(method.longRunMaxShare)}% of the week"
+                    }
                 val perRun = "runs over the single-run limit are cut to it"
                 val first =
                     when {
@@ -453,7 +468,14 @@ internal object VolumeRules {
                     } else {
                         "After that, easy runs are cut, none below $floor, then the long run, then sessions."
                     }
-                listOfNotNull("$what ${v(cut)} off, bringing the week to ${v(after)}.", first, order).joinToString(" ")
+                val alongside =
+                    when {
+                        FirstCut.SHARE in spread.first -> null
+                        short -> "The long run can't be cut far enough to $within."
+                        spread.shareAlongside -> "The long run is cut alongside them to $within."
+                        else -> null
+                    }
+                listOfNotNull("$what ${v(cut)} off, bringing the week to ${v(after)}.", first, order, alongside).joinToString(" ")
             } else {
                 null
             }
@@ -505,6 +527,8 @@ internal object VolumeRules {
             problem = problem,
             title = "Week of ${weekStart.format(DAY_MONTH)}: ${v(volume)} scheduled, ${v(limit)} allowed",
             edits = spread.cuts,
+            // A long run left over its share keeps its own rule 2 card: the week card does not fix it.
+            uncovered = spread.overShare,
         )
     }
 

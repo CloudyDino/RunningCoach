@@ -114,7 +114,7 @@ object RulesEngine {
      * once the athlete dismisses it, the cards it stood in for come back.
      */
     private fun withoutWeekCovered(built: List<Pair<RuleDraft, Suggestion>>): List<Pair<RuleDraft, Suggestion>> {
-        val covered = built.flatMap { (d, _) -> d.edits.map { it.run.workout.id } }.toSet()
+        val covered = built.flatMap { (d, _) -> d.edits.map { it.run.workout.id } - d.uncovered }.toSet()
         if (covered.isEmpty()) return built
         val volumeRules = setOf(RuleIds.rule(1), RuleIds.rule(2))
         return built.filterNot { (d, _) -> d.edits.isEmpty() && d.ruleId in volumeRules && d.about?.workout?.id in covered }

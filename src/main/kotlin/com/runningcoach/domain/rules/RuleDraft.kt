@@ -46,7 +46,8 @@ import kotlin.math.roundToInt
  * deviation for that workout answers for as it does for a [target] (move SPEC AC 120, 122); it is never written.
  * [problem] names the limit it breaks where its rule's [Rule.violation] cannot say which: rule 1's. [title] is the card's
  * own title, as rule 1's week card names its week; [edits] are the workouts such a card changes, with no [target].
- * [finding] is what a plan check quotes of it when its reason also describes its changes: the problem alone.
+ * [finding] is what a plan check quotes of it when its reason also describes its changes: the problem alone. [uncovered]
+ * are the workouts among [edits] whose own cards still show, as the card does not fix their problem.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -70,6 +71,7 @@ internal data class RuleDraft(
     val title: String? = null,
     val edits: List<WeekCut> = emptyList(),
     val finding: String? = null,
+    val uncovered: Set<Long> = emptySet(),
 ) {
     /** The workout the draft is about: its [target], else its [subject]. */
     val about: ClassifiedWorkout? get() = target ?: subject
@@ -275,17 +277,15 @@ internal fun easyVolume(
 ): Double = easyLeaves(plan, steps).sumOf { it.copy(pace = it.pace ?: plan.paces[Zone.E]).volume(plan.method.volumeUnit) }
 
 /**
- * [steps]' top-level easy-running steps, each step's zone read as [plan] was classified: by its pace against the plan's
- * bands when it has them, as a calendar schedule's are, so an unlabelled tempo step is never taken for easy running.
+ * [steps]' top-level easy-running steps, each step's zone read exactly as [plan] was classified
+ * ([WorkoutClassifier.zoneIn]): on a calendar schedule its label decides, so a T, I, R or sub-T step stays work at any
+ * pace and an easy, long, warm-up or cool-down step stays easy running at any pace, and its pace only for an unlabelled
+ * step, so an unlabelled tempo is never taken for easy running.
  */
 private fun easyLeaves(
     plan: AnalysedPlan,
     steps: List<StepNode>,
-): List<LeafStep> =
-    steps.filterIsInstance<LeafStep>().filter {
-        val zone = plan.bands?.let { bands -> WorkoutClassifier.leafZone(it, bands) } ?: WorkoutClassifier.leafZone(it)
-        !it.isWalk && zone == Zone.E
-    }
+): List<LeafStep> = steps.filterIsInstance<LeafStep>().filter { !it.isWalk && WorkoutClassifier.zoneIn(plan, it) == Zone.E }
 
 private const val HUNDREDTHS = 100
 

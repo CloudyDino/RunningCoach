@@ -84,7 +84,7 @@ class WeekTrimTest {
         assertEquals(mapOf(1L to 2.0, 3L to 2.7), milesAfter(card))
         assertWeek(example, card, 6.95)
         assertTrue(
-            "The 2 changes below take 1.6 mi off, bringing the week to 7.0 mi. Easy runs are cut first, none below 2.0 mi, " +
+            "The 2 changes below take 1.6 mi off, bringing the week to 6.9 mi. Easy runs are cut first, none below 2.0 mi, " +
                 "then the long run, then sessions." in card.reason,
             card.reason,
         )
@@ -118,7 +118,11 @@ class WeekTrimTest {
         val flagged = cards[1]
         // 35% of 7.0 mi is 2.45 mi: the long run keeps 2.4 mi, which alone brings the week to 6.9 mi.
         assertEquals(mapOf(13L to 2.4), milesAfter(flagged))
-        assertTrue("First the long run is cut to 35% of the week." in flagged.reason, flagged.reason)
+        assertTrue(
+            "The change below takes 1.6 mi off, bringing the week to 6.9 mi. First the long run is cut to 35% of the week. " +
+                "After that, easy runs are cut, none below 2.0 mi, then the long run, then sessions." in flagged.reason,
+            flagged.reason,
+        )
         assertEquals(mapOf(1L to 2.0, 3L to 2.7), milesAfter(cards[0]))
         assertEquals(mapOf(21L to 2.0, 23L to 2.7), milesAfter(cards[2]))
         // The rule 2 card on week 2's long run is the week card's change, so it is not shown twice.
@@ -138,6 +142,11 @@ class WeekTrimTest {
             val card = weekCard(if (calendar) RulesEngine.analyseCalendar(athlete, withPlan = false) else RulesEngine.analyse(athlete))
 
             assertEquals(mapOf(1L to 3.5, 2L to 4.3, 3L to 5.2, 4L to 7.0), milesAfter(card), "$calendar")
+            assertTrue(
+                "Easy runs are cut first, none below 2.0 mi, then the long run, then sessions. The long run is cut alongside " +
+                    "them to stay within 35% of the week." in card.reason,
+                card.reason,
+            )
             assertWeek(week, card, 20.0)
             val applied = athlete.copy(plan = applied(week, listOf(card)))
             val again = if (calendar) RulesEngine.analyseCalendar(applied, withPlan = false) else RulesEngine.analyse(applied)
@@ -369,6 +378,113 @@ class WeekTrimTest {
         easy: List<Double> = listOf(4.0, 5.0, 6.0),
     ): AnalysedPlan = plan(easy.mapIndexed { i, m -> workout(i + 1L, 2 * i, listOf(easyMi(m))) } + workout(4, 6, listOf(longMi(long))))
 
+    @Test
+    fun `a long run rule 2 flags that can't reach its share says so, and keeps its rule 2 card`() {
+        // Week 2's long run is mostly a repeat block, which never shrinks: it stops at 3.0 mi, over 35% of the week.
+        val blocked = listOf(longMi(1.0), RepeatBlock(3, listOf(easyMi(1.0))))
+        val plan = plan(examples(3).workouts.map { if (it.workout.id == 13L) workout(13, it.workout.day, blocked) else it.workout })
+        val athlete = input(plan).copy(volumeCeiling = mi(7.0), athleteBasis = ProgressionBasis(mi(8.5), recentLongestRun = mi(4.0)))
+
+        val suggestions = RulesEngine.analyse(athlete)
+        val card = suggestions.filter { it.ruleId == RuleIds.rule(1) }[1]
+
+        assertEquals(mapOf(11L to 2.0, 13L to 3.0), milesAfter(card))
+        assertTrue("First the long run is cut toward 35% of the week, but can't get there." in card.reason, card.reason)
+        // Its rule 2 card still shows: the week card does not fix the share (review RR-2).
+        assertTrue(suggestions.any { it.ruleId == RuleIds.rule(2) && "Sun 14 Mar" in it.currentValue.orEmpty() }, "$suggestions")
+    }
+
+    @Test
+    fun `a week rule 2 excuses holds its long run to its share now, and says so when it cuts it for that`() {
+        // 8 of 20 mi is 40%, the plan's exception: cutting 5 mi of easy running alone would leave it 53% of the week.
+        val week = plan(listOf(workout(1, 0, listOf(easyMi(6.0))), workout(2, 2, listOf(easyMi(6.0))), workout(3, 6, listOf(longMi(8.0)))))
+
+        val card = weekCard(RulesEngine.analyse(input(week).copy(volumeCeiling = mi(15.0))))
+
+        assertTrue(milesAfter(card).getValue(3L) <= 0.4 * 15.0 + 1e-9, "${milesAfter(card)}")
+        assertWeek(week, card, 15.0)
+        assertTrue("The long run is cut alongside them to keep its share of the week no larger than now." in card.reason, card.reason)
+        assertFigures(card, allowed = 15.0)
+    }
+
+    @Test
+    fun `a calendar long run over both its single-run limit and its share is cut for both first, and the card says so`() {
+        val week = shareWeek(long = 9.0, easy = listOf(4.0, 4.0, 4.0))
+        val athlete = input(week).copy(volumeCeiling = mi(18.0), athleteBasis = ProgressionBasis(mi(30.0), recentLongestRun = mi(6.0)))
+
+        val card = weekCard(RulesEngine.analyseCalendar(athlete, withPlan = false))
+
+        assertEquals(6.3, milesAfter(card).getValue(4L))
+        assertTrue(
+            "First the long run is cut to 35% of the week, and runs over the single-run limit are cut to it. After that, easy " +
+                "runs are cut, none below 2.0 mi, then the long run, then sessions." in card.reason,
+            card.reason,
+        )
+        assertWeek(week, card, 18.0)
+    }
+
+    @Test
+    fun `a plan week with a run it can't read says so when the rest can't take the cut`() {
+        val unread = PlanWorkout(9, FOLDER_ID, 4, "Recovery Run", "Easy 30 minutes by feel.", null)
+        val stuck =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(2.0))),
+                    workout(2, 2, listOf(easyMi(2.0))),
+                    unread,
+                    workout(3, 6, listOf(RepeatBlock(3, listOf(easyMi(1.0))))),
+                ),
+            )
+
+        val card = weekCard(RulesEngine.analyse(input(stuck).copy(volumeCeiling = mi(5.0))))
+
+        assertTrue(
+            "None of its runs can be shortened. Its easy runs are at 2.0 mi or less, and its long runs and sessions have no " +
+                "more easy running to cut. 1 run can't be read or edited here." in card.reason,
+            card.reason,
+        )
+    }
+
+    @Test
+    fun `on a calendar schedule a step's label decides its zone and its pace only an unlabelled one's`() {
+        // An easy run at marathon pace, a session whose T step is at easy pace, one whose unlabelled tempo is at T pace,
+        // and a long run: 17 mi against 9 mi.
+        val tAtEasy = LeafStep(StepLabels.T, null, mi(2.0), DistanceUnit.MI, D_BANDS.e, StepIntensity.INTERVAL)
+        val tempo = LeafStep("Tempo", null, mi(2.0), DistanceUnit.MI, D_BANDS.t, StepIntensity.ACTIVE)
+        val workouts =
+            listOf(
+                workout(1, 0, listOf(easyMi(4.0).copy(pace = D_BANDS.m))),
+                workout(2, 2, listOf(wu.copy(distanceM = mi(1.0)), tAtEasy, cd.copy(distanceM = mi(1.0)))),
+                workout(3, 4, listOf(wu.copy(distanceM = mi(1.0)), tempo, cd.copy(distanceM = mi(1.0)))),
+                workout(4, 6, listOf(longMi(5.0))),
+            )
+        val week =
+            WorkoutClassifier.classifyCalendar(
+                FolderSnapshot(FOLDER_ID, "Spring", START),
+                workouts,
+                DANIELS,
+                D_BANDS,
+                DistanceUnit.MI,
+            )
+
+        val card = weekCard(RulesEngine.analyseCalendar(input(week).copy(volumeCeiling = mi(9.0)), withPlan = false))
+
+        // The easy run is easy by its label at any pace, so it is trimmed as one; both sessions keep their 2 mi of work
+        // and a mile of warm-up and cool-down, by its label in one and its pace in the other (review RR-1).
+        assertEquals(WorkoutKind.EASY, week.workouts.single { it.workout.id == 1L }.kind)
+        assertEquals(mapOf(1L to 2.0, 2L to 3.0, 3L to 3.0, 4L to 2.0), milesAfter(card))
+        listOf(2L to StepLabels.T, 3L to "Tempo").forEach { (id, label) ->
+            assertEquals(
+                mi(2.0),
+                card.weekEdits
+                    .single { it.workoutId == id }
+                    .afterLeaves()
+                    .single { it.label == label }
+                    .distanceM,
+            )
+        }
+    }
+
     /** The week of [plan] with [card]'s changes made is [miles] long. */
     private fun assertWeek(
         plan: AnalysedPlan,
@@ -410,9 +526,8 @@ class WeekTrimTest {
         assertEquals(week - allowed, scheduled[2].toDouble(), 1e-9, reason)
         val cut = off?.get(1)?.toDouble() ?: 0.0
         val after = off?.get(2)?.toDouble() ?: week
-        // Each figure is rounded to a tenth as shown, so they agree within one.
-        assertEquals(week - cut, after, 0.1 + 1e-9, reason)
-        if (left > 0.0) assertEquals(allowed, after - left, 1e-9, reason) else assertTrue(after in allowed - 0.1..allowed, reason)
+        assertEquals(week - cut, after, 1e-9, reason)
+        if (left > 0.0) assertEquals(allowed, after - left, 1e-9, reason) else assertTrue(after in allowed - 0.15..allowed, reason)
         val rows = card.planDiff.sumOf { Regex("""\(−$n""").find(checkNotNull(it.proposed))!!.groupValues[1].toDouble() }
         assertEquals(cut, rows, 1e-9, "${card.planDiff}")
         card.planDiff.forEach { row ->

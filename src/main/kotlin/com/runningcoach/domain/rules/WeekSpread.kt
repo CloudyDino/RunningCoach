@@ -43,7 +43,8 @@ internal class SpreadLimits(
  * [left] over the limit after them (0 when none), how many of the week's runs from today have no steps to edit
  * ([unreadable]), how many do ([editable]) and whether it has any run from today to cut at all ([anyRun]), the [easyFloor] no easy run is cut
  * below, why any run was cut before the easy runs ([first]), and whether a run kept length a later week's long run steps
- * up from ([chainHeld]).
+ * up from ([chainHeld]). [shareCap] is the share of the week its long runs were held to; [shareAlongside] says a long run
+ * was cut beside the easy runs to stay within it, and [overShare] names the long runs the cuts could not bring within it.
  */
 internal class WeekSpread(
     val cuts: List<WeekCut>,
@@ -54,6 +55,9 @@ internal class WeekSpread(
     val chainHeld: Boolean = false,
     val anyRun: Boolean = true,
     val editable: Int = cuts.size,
+    val shareCap: Double? = null,
+    val shareAlongside: Boolean = false,
+    val overShare: Set<Long> = emptySet(),
 )
 
 /**
@@ -168,9 +172,11 @@ internal object WeekSpreads {
                     .firstNotNullOfOrNull { lane -> down(lane)?.let { lane to it } } ?: break
             next.first.state = next.second
         }
+        var shareCut = false
         while (!shareOk()) {
             val long = longs.maxByOrNull { it.volume / total() }?.takeIf { down(it) != null } ?: break
             long.state = checkNotNull(down(long))
+            shareCut = true
         }
         // Each unit the week no longer needs to lose goes back, sessions first, then the long run, then the most cut easy run.
         while (true) {
@@ -203,6 +209,13 @@ internal object WeekSpreads {
             chainHeld = chainBlocked && left > VOLUME_EPSILON,
             anyRun = runs.isNotEmpty(),
             editable = lanes.size,
+            shareCap = limits.shareCap,
+            shareAlongside = shareCut && longs.any { it.state != UNCHANGED },
+            overShare =
+                limits.shareCap
+                    ?.takeIf { !shareOk() }
+                    ?.let { cap -> longs.filter { it.volume > cap * total() + VOLUME_EPSILON }.map { it.run.workout.id }.toSet() }
+                    .orEmpty(),
         )
     }
 
