@@ -10,10 +10,4 @@ internal fun planLevels(
     intent: PlanIntent,
     basis: ProgressionBasis?,
     runsPerWeek: Int,
-): WeekLevels? {
-    intent.levels?.let { return it }
-    val current = basis?.currentVolume ?: return null
-    val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
-    val fullWeeks = (plan.weekCount - plan.leadInWeeks).coerceAtLeast(1)
-    return WeekLevels(current, ProgressionRule.levels(current, basis.regainVolume, runsPerWeek, step, fullWeeks))
-}
+): WeekLevels? = planLevels(intent, basis, runsPerWeek, plan.method, plan.paces[Zone.E], plan.weekCount, plan.leadInWeeks)
