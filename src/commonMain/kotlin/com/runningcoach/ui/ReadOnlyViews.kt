@@ -3,11 +3,11 @@ package com.runningcoach.ui
 import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.MovedEvents
+import com.runningcoach.app.PlanDetailsBlock
+import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
-import com.runningcoach.data.PlanDetailsBlock
-import com.runningcoach.data.PlanDetailsRead
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.EventSpans

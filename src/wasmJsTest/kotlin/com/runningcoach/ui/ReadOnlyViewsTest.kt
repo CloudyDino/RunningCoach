@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AthleteReads
+import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.preferenceReadResources
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
@@ -8,7 +9,6 @@ import com.runningcoach.data.BrowserPendingWriteException
 import com.runningcoach.data.BrowserRecordStore
 import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.IntervalsClient
-import com.runningcoach.data.PlanDetailsBlock
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.data.StepDto
@@ -62,7 +62,12 @@ class ReadOnlyViewsTest {
                     assertTrue(plan.plannedWeeks.isEmpty())
                     assertTrue(plan.thisWeek.all { it.plannedDistanceM == null })
                     val local = record.copy(pacesEstimated = false)
-                    val localView = ReadOnlyViews(reads, { _, _ -> AppPreferences(plans = mapOf("$PLAN_FOLDER" to local)) }, now).dashboard(RUNNER)
+                    val localView =
+                        ReadOnlyViews(
+                            reads,
+                            { _, _ -> AppPreferences(plans = mapOf("$PLAN_FOLDER" to local)) },
+                            now,
+                        ).dashboard(RUNNER)
                     assertTrue(!localView.historyMissing)
                     assertTrue(localView.state.plan?.pacesEstimated == false)
                 } finally {
