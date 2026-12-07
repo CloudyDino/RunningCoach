@@ -7,6 +7,7 @@ import com.runningcoach.data.PlanOrigin
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertTimeoutPreemptively
@@ -630,7 +631,10 @@ class RealignerTest {
 
         val proposal = Realigner.propose(input(plan(), history(layoff), goal = GOAL_50_00))
 
-        assertEquals(GoalUpdate(GOAL_50_30, GoalBeforeLayoff(layoff.first, GOAL_50_00, layoff.last)), proposal.goal)
+        assertEquals(
+            GoalUpdate(GOAL_50_30, GoalBeforeLayoff(layoff.first.toKotlinLocalDate(), GOAL_50_00, layoff.last.toKotlinLocalDate())),
+            proposal.goal,
+        )
         assertTrue("Goal 50:00 → 50:30" in proposal.notes, "${proposal.notes}")
         // Rule 0's goal card already moved it for these days: it stays.
         val moved =
@@ -639,7 +643,7 @@ class RealignerTest {
                     plan(),
                     history(layoff),
                     goal = GOAL_50_30,
-                ).copy(goalBeforeLayoff = GoalBeforeLayoff(layoff.first, GOAL_50_00, layoff.last)),
+                ).copy(goalBeforeLayoff = GoalBeforeLayoff(layoff.first.toKotlinLocalDate(), GOAL_50_00, layoff.last.toKotlinLocalDate())),
             )
         assertNull(moved.goal)
         assertTrue("Goal 50:30 stays" in moved.notes, "${moved.notes}")
@@ -879,7 +883,7 @@ class RealignerTest {
         val proposal = Realigner.propose(input)
 
         // One full week each: 2%.
-        val moved = GoalUpdate(GOAL_51_00, GoalBeforeLayoff(layoff.first, GOAL_50_00, trip.last))
+        val moved = GoalUpdate(GOAL_51_00, GoalBeforeLayoff(layoff.first.toKotlinLocalDate(), GOAL_50_00, trip.last.toKotlinLocalDate()))
         assertEquals(moved, proposal.goal)
         // After Accept the record stores the moved goal and the realigned layoff; rule 0's goal card keeps it (COR-5).
         val accepted =

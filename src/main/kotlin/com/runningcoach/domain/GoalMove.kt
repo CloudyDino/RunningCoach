@@ -1,5 +1,7 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
+
 /** A goal line for time away: [text] as cards show it, and [movedSec] the moved goal, null unless the goal moves. */
 data class GoalLine(
     val text: String,
@@ -65,8 +67,8 @@ object GoalMove {
         stored: GoalBeforeLayoff?,
         stretches: List<DateStretch>,
     ): Pair<GoalLine, GoalUpdate?> {
-        val first = stretches.minOf { it.first }
-        val last = stretches.maxOf { it.last }
+        val first = stretches.minOf { it.first }.toKotlinLocalDate()
+        val last = stretches.maxOf { it.last }.toKotlinLocalDate()
         // A goal moved at once for these days and more, as a realigned plan moves it for its layoff and the stretches it
         // adds, already allows for them: moving it again for these alone would undo the others' share (SPEC AC 148).
         if (stored != null &&
@@ -76,7 +78,9 @@ object GoalMove {
         ) {
             return line(goalSec, goalSec, emptyList()) to null
         }
-        val before = stored?.takeIf { s -> stretches.any { s.overlaps(it.first, it.last) } }?.goalSec ?: goalSec
+        val before =
+            stored?.takeIf { s -> stretches.any { s.overlaps(it.first.toKotlinLocalDate(), it.last.toKotlinLocalDate()) } }?.goalSec
+                ?: goalSec
         val line = line(goalSec, before, stretches.map { it.days })
         val from = { GoalBeforeLayoff(first, before, last) }
         return line to line.movedSec?.let { GoalUpdate(it, from()) }

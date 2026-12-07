@@ -26,6 +26,7 @@ import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.leaves
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -196,14 +197,14 @@ class DtoMappingTest {
 
     @Test
     fun `the goal before a layoff keeps the layoff's last day, and a record without one stands for its first day`() {
-        val moved = GoalBeforeLayoff(LocalDate.of(2027, 3, 4), 3120, LocalDate.of(2027, 3, 13))
+        val moved = GoalBeforeLayoff(LocalDate.of(2027, 3, 4).toKotlinLocalDate(), 3120, LocalDate.of(2027, 3, 13).toKotlinLocalDate())
 
         assertEquals(GoalBeforeLayoffRecord("2027-03-04", 3120, "2027-03-13"), DtoMapping.goalBeforeLayoffRecord(moved))
         assertEquals(moved, DtoMapping.goalBeforeLayoff(DtoMapping.goalBeforeLayoffRecord(moved)))
         val legacy = DtoMapping.goalBeforeLayoff(GoalBeforeLayoffRecord("2027-03-04", 3120))
-        assertEquals(LocalDate.of(2027, 3, 4), legacy.layoffLast)
-        assertTrue(legacy.overlaps(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 4)))
-        assertTrue(!legacy.overlaps(LocalDate.of(2027, 3, 5), LocalDate.of(2027, 3, 20)))
+        assertEquals(LocalDate.of(2027, 3, 4).toKotlinLocalDate(), legacy.layoffLast)
+        assertTrue(legacy.overlaps(LocalDate.of(2027, 3, 1).toKotlinLocalDate(), LocalDate.of(2027, 3, 4).toKotlinLocalDate()))
+        assertTrue(!legacy.overlaps(LocalDate.of(2027, 3, 5).toKotlinLocalDate(), LocalDate.of(2027, 3, 20).toKotlinLocalDate()))
     }
 
     private fun events(json: String) = IntervalsJson.decodeFromString<List<EventDto>>(json).map(DtoMapping::event)

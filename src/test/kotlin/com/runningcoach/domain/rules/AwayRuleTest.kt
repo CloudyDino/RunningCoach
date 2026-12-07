@@ -57,6 +57,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
@@ -638,16 +639,19 @@ class AwayRuleTest {
 
         val fourteen = card(22)
         assertEquals(listOf("Goal 50:00 → 51:00"), fourteen.notes)
-        assertEquals(GoalUpdate(3060, GoalBeforeLayoff(date(9), GOAL_50_00, date(22))), fourteen.revise.goal)
+        assertEquals(
+            GoalUpdate(3060, GoalBeforeLayoff(date(9).toKotlinLocalDate(), GOAL_50_00, date(22).toKotlinLocalDate())),
+            fourteen.revise.goal,
+        )
 
         val six = card(14)
         assertEquals(listOf("Goal 50:00 stays"), six.notes)
         assertNull(six.revise.goal)
 
         // A goal a layoff overlapping the stretch moved is moved again from the goal before it, never twice.
-        val moved = card(22, GoalBeforeLayoff(date(10), 2950, date(20)))
+        val moved = card(22, GoalBeforeLayoff(date(10).toKotlinLocalDate(), 2950, date(20).toKotlinLocalDate()))
         assertEquals(listOf("Goal 50:00 → 50:09"), moved.notes)
-        assertEquals(GoalUpdate(3009, GoalBeforeLayoff(date(9), 2950, date(22))), moved.revise.goal)
+        assertEquals(GoalUpdate(3009, GoalBeforeLayoff(date(9).toKotlinLocalDate(), 2950, date(22).toKotlinLocalDate())), moved.revise.goal)
     }
 
     @Test

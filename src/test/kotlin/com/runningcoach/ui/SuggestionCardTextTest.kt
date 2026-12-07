@@ -88,7 +88,10 @@ class SuggestionCardTextTest {
 
         assertEquals(CardButton.NONE, cardButton(card(null)))
         assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.WorkoutEdit)))
-        assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.StoreGoal(GoalUpdate(3151, GoalBeforeLayoff(day, 3120))))))
+        assertEquals(
+            CardButton.ACCEPT,
+            cardButton(card(SuggestionAction.StoreGoal(GoalUpdate(3151, GoalBeforeLayoff(day.toKotlinLocalDate(), 3120))))),
+        )
         assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.WriteThreshold(7, 589.0, anchor, 562.0))))
         assertEquals(CardButton.ACCEPT, cardButton(card(revise)))
         assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.Realign(realign))))

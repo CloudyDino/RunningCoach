@@ -31,6 +31,7 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
@@ -239,7 +240,10 @@ class LayoffRuleTest {
         )
         assertEquals("Goal 52:00", card.currentValue)
         assertEquals("52:31", card.proposedValue)
-        assertEquals(GoalUpdate(3151, GoalBeforeLayoff(layoffStart, GOAL_52_00, gapEnd(10))), card.goalUpdate)
+        assertEquals(
+            GoalUpdate(3151, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, gapEnd(10).toKotlinLocalDate())),
+            card.goalUpdate,
+        )
         assertTrue(card.writable)
     }
 
@@ -268,19 +272,25 @@ class LayoffRuleTest {
 
         // Still out on day 14 of the same layoff: 2% of 52:00 in all, not 1% on top of 52:31.
         val longer = analyse(preBreak, lastRun.plusDays(15), goal = accepted.goalSec, goalBefore = accepted.from).goal()
-        assertEquals(GoalUpdate(3182, GoalBeforeLayoff(layoffStart, GOAL_52_00, lastRun.plusDays(14))), longer.goalUpdate)
+        assertEquals(
+            GoalUpdate(3182, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, lastRun.plusDays(14).toKotlinLocalDate())),
+            longer.goalUpdate,
+        )
         assertTrue(longer.reason.startsWith("Goal 52:31 → 53:02, 2 full weeks missed"), longer.reason)
     }
 
     @Test
     fun `a goal set for an earlier layoff moves from the goal as it stands`() {
-        val earlier = GoalBeforeLayoff(layoffStart.minusMonths(2), 3000)
+        val earlier = GoalBeforeLayoff(layoffStart.minusMonths(2).toKotlinLocalDate(), 3000)
 
         assertEquals(
-            GoalUpdate(3151, GoalBeforeLayoff(layoffStart, GOAL_52_00, gapEnd(10))),
-            goalCard(10, GOAL_52_00, earlier.copy(layoffLast = layoffStart.minusDays(1))).goalUpdate,
+            GoalUpdate(3151, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, gapEnd(10).toKotlinLocalDate())),
+            goalCard(10, GOAL_52_00, earlier.copy(layoffLast = layoffStart.minusDays(1).toKotlinLocalDate())).goalUpdate,
         )
-        assertEquals(GoalUpdate(3151, GoalBeforeLayoff(layoffStart, GOAL_52_00, gapEnd(10))), goalCard(10, GOAL_52_00, earlier).goalUpdate)
+        assertEquals(
+            GoalUpdate(3151, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, gapEnd(10).toKotlinLocalDate())),
+            goalCard(10, GOAL_52_00, earlier).goalUpdate,
+        )
     }
 
     @Test

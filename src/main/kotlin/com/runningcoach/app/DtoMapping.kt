@@ -231,7 +231,11 @@ object DtoMapping {
 
     fun goalBeforeLayoff(r: GoalBeforeLayoffRecord): GoalBeforeLayoff {
         val start = LocalDate.parse(r.layoffStart)
-        return GoalBeforeLayoff(start, r.goalTimeSec, r.layoffLast?.let(LocalDate::parse) ?: start)
+        return GoalBeforeLayoff(
+            start.toKotlinLocalDate(),
+            r.goalTimeSec,
+            (r.layoffLast?.let(LocalDate::parse) ?: start).toKotlinLocalDate(),
+        )
     }
 
     fun goalBeforeLayoffRecord(g: GoalBeforeLayoff): GoalBeforeLayoffRecord =
