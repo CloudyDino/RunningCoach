@@ -1,5 +1,6 @@
 package com.runningcoach.testing
 
+import com.runningcoach.app.BrowserWriteCoordinator
 import com.runningcoach.app.BrowserWriteGuard
 import com.runningcoach.app.BrowserWriteResources
 import com.runningcoach.app.WriteCoordinator
@@ -31,6 +32,7 @@ internal class HarnessTab(
 ) {
     val coordinator = WriteCoordinator()
     val guard = BrowserWriteGuard()
+    private val guardedCoordinator = BrowserWriteCoordinator(harness.ownerId, coordinator, guard)
     val store = BrowserPreferencesStore(harness.databaseName)
 
     /** Holds this tab's per-athlete coordinator and then the same-origin locks for [athleteId] and the owner library. */
@@ -38,14 +40,7 @@ internal class HarnessTab(
         athleteId: String,
         busy: T,
         block: suspend () -> T,
-    ): T =
-        coordinator.runOrBusy(athleteId, busy) {
-            guard.runOrBusy(
-                setOf(BrowserWriteResources.athlete(athleteId), BrowserWriteResources.ownerLibrary(harness.ownerId)),
-                busy,
-                block,
-            )
-        }
+    ): T = guardedCoordinator.runOrBusy(athleteId, busy, block)
 
     override fun toString() = "HarnessTab($name)"
 }

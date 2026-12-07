@@ -19,6 +19,30 @@ internal object BrowserWriteResources {
     }
 }
 
+/** Serializes one athlete in this tab and guards the athlete and owner's library across same-origin tabs. */
+internal class BrowserWriteCoordinator(
+    private val ownerId: String,
+    private val coordinator: WriteCoordinator = WriteCoordinator(),
+    private val guard: BrowserWriteGuard = BrowserWriteGuard(),
+) {
+    init {
+        require(ownerId.isNotBlank())
+    }
+
+    suspend fun <T> runOrBusy(
+        athleteId: String,
+        busy: T,
+        block: suspend () -> T,
+    ): T =
+        coordinator.runOrBusy(athleteId, busy) {
+            guard.runOrBusy(
+                setOf(BrowserWriteResources.athlete(athleteId), BrowserWriteResources.ownerLibrary(ownerId)),
+                busy,
+                block,
+            )
+        }
+}
+
 /**
  * Same-origin non-waiting locks. Callers must also re-read and validate the reviewed state under the guard, persist
  * write progress, and reconcile uncertain remote outcomes; locks cannot protect against external writers.
