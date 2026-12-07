@@ -662,12 +662,12 @@ internal class PlanContext(
 
     /**
      * Week [index] as a down week of [size] (SPEC AC 91–99): easy running under the week's per-run guard [runLimit], no
-     * session, its long run capped at [DownWeeks.Size.longCapUnits].
+     * session, its long run capped at [DownWeekSize.longCapUnits].
      */
     private fun downWeek(
         index: Int,
         runLimit: Double?,
-        size: DownWeeks.Size,
+        size: DownWeekSize,
     ): Week {
         val roles = rolesFor(index, size.target).copy(quality = emptyList(), longCap = size.longCapUnits)
         val built = weekUnder(index, size.target, runLimit, roles)
