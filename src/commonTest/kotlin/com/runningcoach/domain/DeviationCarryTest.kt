@@ -1,0 +1,40 @@
+package com.runningcoach.domain
+
+import kotlinx.datetime.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class DeviationCarryTest {
+    private val date = LocalDate(2026, 12, 1)
+    private val session = PlanWorkout(1, 2, 0, "Easy", "text", null)
+    private val replacement = FolderWorkout(0, date, "Easy", "text")
+    private val deviation = AcceptedDeviation(1, date, "check", null, "reason")
+
+    @Test
+    fun `only live unchanged sessions are carried`() {
+        val sessions = mapOf(1L to (session to date))
+        val otherDay = LocalDate(2026, 12, 2)
+        val result =
+            carryDeviations(listOf(deviation, deviation.copy(date = otherDay)), sessions, listOf(replacement)) { true }
+        assertEquals(listOf(IndexedValue(0, deviation)), result.carried)
+        assertEquals(mapOf(1L to 0), result.heldAt)
+        assertEquals(emptyList(), result.dropped)
+        assertEquals(
+            listOf(deviation),
+            carryDeviations(listOf(deviation), sessions, listOf(replacement.copy(description = "changed"))) {
+                true
+            }.dropped,
+        )
+        assertEquals(listOf(deviation), carryDeviations(listOf(deviation), sessions, listOf(replacement)) { false }.dropped)
+    }
+
+    @Test
+    fun `identical replacement sessions cannot be claimed by two different workouts`() {
+        val sessions = mapOf(1L to (session to date), 2L to (session.copy(id = 2) to date))
+        val another = deviation.copy(workoutId = 2)
+        val result = carryDeviations(listOf(deviation, another), sessions, listOf(replacement)) { true }
+        assertEquals(listOf(IndexedValue(0, deviation)), result.carried)
+        assertEquals(listOf(another), result.dropped)
+        assertEquals(mapOf(1L to 0), result.heldAt)
+    }
+}

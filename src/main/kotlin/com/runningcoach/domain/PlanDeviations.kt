@@ -3,18 +3,6 @@ package com.runningcoach.domain
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
-/**
- * What a revision keeps of a plan's live accepted deviations (move SPEC AC 147–152): each [carried] one with the index,
- * in the revised workouts, of the one holding its unchanged session; each [dropped] one, a session of which the revision
- * changes or leaves out. [heldAt] gives, for each workout a carried one involves, the index of the revised workout
- * holding it, so its [AcceptedDeviation.targets] follow too.
- */
-data class DeviationCarry(
-    val carried: List<IndexedValue<AcceptedDeviation>>,
-    val dropped: List<AcceptedDeviation>,
-    val heldAt: Map<Long, Int> = emptyMap(),
-)
-
 object PlanDeviations {
     /** The most characters a deviation's reason holds (move SPEC AC 66). */
     const val MAX_REASON_LENGTH = 200
@@ -121,41 +109,10 @@ object PlanDeviations {
         plan: AnalysedPlan,
         revised: List<FolderWorkout>,
         keepsPlanCheck: (label: String) -> Boolean = { true },
-    ): DeviationCarry {
-        val sessions = plan.workouts.associateBy { it.workout.id }
-        // Each revised workout holds at most one replaced workout's session.
-        val claimed = mutableMapOf<Long, Int?>()
-        val taken = mutableSetOf<Int>()
-        val held = { workoutId: Long ->
-            claimed.getOrPut(workoutId) {
-                val session = sessions.getValue(workoutId)
-                revised.indices
-                    .firstOrNull { i ->
-                        val w = revised[i]
-                        i !in taken &&
-                            w.date == session.date.toKotlinLocalDate() &&
-                            w.name == session.workout.name &&
-                            w.description == session.workout.description.orEmpty()
-                    }?.also { taken += it }
-            }
-        }
-        val carried = mutableListOf<IndexedValue<AcceptedDeviation>>()
-        val dropped = mutableListOf<AcceptedDeviation>()
-        val heldAt = mutableMapOf<Long, Int>()
-        for (d in live(deviations, plan)) {
-            if (Rule.namesPeakCheck(d.label) && !keepsPlanCheck(d.label)) {
-                dropped += d
-                continue
-            }
-            val indexes = d.involved.keys.associateWith(held)
-            val index = indexes[d.workoutId]
-            if (index == null || indexes.values.any { it == null }) {
-                dropped += d
-            } else {
-                carried += IndexedValue(index, d)
-                indexes.forEach { (id, i) -> heldAt[id] = checkNotNull(i) }
-            }
-        }
-        return DeviationCarry(carried, dropped, heldAt)
-    }
+    ): DeviationCarry =
+        carryDeviations(
+            deviations,
+            plan.workouts.associate { it.workout.id to (it.workout to it.date.toKotlinLocalDate()) },
+            revised,
+        ) { label -> !Rule.namesPeakCheck(label) || keepsPlanCheck(label) }
 }
