@@ -436,7 +436,7 @@ class GeneratorPlanTypesTest {
             holder.setPlanType(PlanType.RACE)
             waitForPreview()
             val back = holder.state.value
-            assertEquals(PlanGoal.Race(bed.raceDate, TEN_K_M), assertNotNull(back.preview).spec.goal)
+            assertEquals(PlanGoal.Race(bed.raceDate.toKotlinLocalDate(), TEN_K_M), assertNotNull(back.preview).spec.goal)
             val fields = { s: GeneratorState ->
                 listOf(
                     s.name,

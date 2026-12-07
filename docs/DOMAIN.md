@@ -741,6 +741,7 @@ Source: [Availabilities.kt](/src/commonMain/kotlin/com/runningcoach/domain/Avail
 [DownWeeks.kt](/src/main/kotlin/com/runningcoach/domain/DownWeeks.kt),
 [HeldDays.kt](/src/main/kotlin/com/runningcoach/domain/HeldDays.kt),
 [PostRace.kt](/src/commonMain/kotlin/com/runningcoach/domain/PostRace.kt),
+[PlanGoal.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanGoal.kt),
 [Realigner.kt](/src/main/kotlin/com/runningcoach/domain/Realigner.kt),
 [RealignRule.kt](/src/main/kotlin/com/runningcoach/domain/rules/RealignRule.kt),
 [RaceReadiness.kt](/src/main/kotlin/com/runningcoach/domain/RaceReadiness.kt),

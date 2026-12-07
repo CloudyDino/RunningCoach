@@ -1,7 +1,9 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toJavaLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 
 /**
  * What a validated plan builds toward, with what its [type] needs (SPEC §3): a Race plan its race's [Race.date] and
@@ -18,10 +20,10 @@ sealed interface PlanGoal {
     fun weeks(start: LocalDate): Int {
         val leadIn = leadInWeeks(mondayOnOrBefore(start), start)
         return when (this) {
-            is Race -> PlanRequestValidator.planWeeks(start, date)
+            is Race -> planWeeks(start, date)
             is Base -> leadIn + this.weeks
-            Maintenance -> leadIn + PlanRequestValidator.MAINTENANCE_WEEKS
-            is PostRace -> PlanRequestValidator.planWeeks(start, race.lastRecoveryDay.toJavaLocalDate())
+            Maintenance -> leadIn + MAINTENANCE_WEEKS
+            is PostRace -> planWeeks(start, race.lastRecoveryDay)
         }
     }
 
@@ -32,8 +34,8 @@ sealed interface PlanGoal {
     fun lastDay(start: LocalDate): LocalDate =
         when (this) {
             is Race -> date
-            is PostRace -> race.lastRecoveryDay.toJavaLocalDate()
-            is Base, Maintenance -> mondayOnOrBefore(start).plusWeeks(weeks(start).toLong()).minusDays(1)
+            is PostRace -> race.lastRecoveryDay
+            is Base, Maintenance -> mondayOnOrBefore(start).plus(weeks(start), DateTimeUnit.WEEK).minus(1, DateTimeUnit.DAY)
         }
 
     data class Race(
@@ -87,7 +89,7 @@ sealed interface PlanGoalInput {
     }
 
     data class Base(
-        val weeks: Int = PlanRequestValidator.DEFAULT_BASE_WEEKS,
+        val weeks: Int = DEFAULT_BASE_WEEKS,
     ) : PlanGoalInput {
         override val type: PlanType get() = PlanType.BASE
     }

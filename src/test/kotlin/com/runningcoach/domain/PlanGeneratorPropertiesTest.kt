@@ -6,6 +6,8 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanFixtures.day
 import com.runningcoach.testing.PostRaceChecks
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
@@ -1039,7 +1041,7 @@ class PlanGeneratorPropertiesTest {
                 recentLongestRun = PlanFixtures.athleteLongestRun(method),
             )
         val plan = PlanFixtures.planAt(request, PlanFixtures.GENEROUS_CEILING)
-        val sharpener = plan.workouts.single { it.date == assertIs<PlanGoal.Race>(plan.spec.goal).date.minusDays(2) }
+        val sharpener = plan.workouts.single { it.date == assertIs<PlanGoal.Race>(plan.spec.goal).date.toJavaLocalDate().minusDays(2) }
 
         assertEquals(WorkoutKind.QUALITY, sharpener.kind, "Singles sharpener: $sharpener")
         plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.forEach {
@@ -1186,7 +1188,7 @@ class PlanGeneratorPropertiesTest {
     fun `the safe-ramp peak of a plan too short for a build week is its current volume, without throwing`() {
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(PlanFixtures.request(DanielsMethod()))).spec
         // A marathon's race week and two taper weeks from a Monday, and the same weeks after a Tuesday lead-in: no build week.
-        val race = PlanGoal.Race(spec.startDate.plusDays(12), MARATHON_M)
+        val race = PlanGoal.Race(spec.startDate.plusDays(12).toKotlinLocalDate(), MARATHON_M)
         val monday = spec.copy(goal = race, weeks = 3)
         val tuesday = monday.copy(startDate = monday.startDate.plusDays(1))
 

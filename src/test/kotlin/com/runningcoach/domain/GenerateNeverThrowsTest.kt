@@ -53,7 +53,10 @@ class GenerateNeverThrowsTest {
                     currentVolume = 53 * METERS_PER_MILE,
                     downWeekEvery = 3,
                     limitedWeekdays = mapOf(DayOfWeek.TUESDAY to 36 * SECONDS_PER_MINUTE, DayOfWeek.THURSDAY to 36 * SECONDS_PER_MINUTE),
-                ).copy(goal = PlanGoalInput.Race(LocalDate.of(2027, 6, 19), MARATHON_M), startDate = LocalDate.of(2027, 3, 14))
+                ).copy(
+                    goal = PlanGoalInput.Race(LocalDate.of(2027, 6, 19).toKotlinLocalDate(), MARATHON_M),
+                    startDate = LocalDate.of(2027, 3, 14),
+                )
 
         assertIs<PlanValidation.Invalid>(PlanRequestValidator.validate(request.copy(limitedWeekdays = emptyMap())))
         assertEquals(PlanValidation.Blocked(PlanRequestValidator.NO_FITTING_CEILING_MESSAGE), PlanRequestValidator.validate(request))

@@ -35,7 +35,7 @@ class ReturnLimitedPlanTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a limited or normal race day keeps the race unchanged (AC 28)`(method: TrainingMethod) {
-        val raceDate = assertIs<PlanGoal.Race>(spec(athleteRequest(method)).goal).date
+        val raceDate = assertIs<PlanGoal.Race>(spec(athleteRequest(method)).goal).date.toJavaLocalDate()
         for (availability in listOf(Availability.LIMITED, Availability.NORMAL)) {
             val (plan, plain) =
                 plans(
@@ -245,7 +245,7 @@ class ReturnLimitedPlanTest {
         val request = athleteRequest(DanielsMethod(), weeks = 13, availability = away)
         val (plan, plain) = plans(request)
 
-        assertEquals(LocalDate.of(2027, 6, 5), assertIs<PlanGoalInput.Race>(request.goal).date)
+        assertEquals(LocalDate.of(2027, 6, 5), assertIs<PlanGoalInput.Race>(request.goal).date?.toJavaLocalDate())
         assertEquals(
             LocalDate.of(2027, 6, 6),
             plan.intent

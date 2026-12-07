@@ -95,7 +95,7 @@ data class PlanSpec(
     val distanceUnit: DistanceUnit = DistanceUnit.MI,
 ) {
     /** The goal race's day, null for a plan without a race. */
-    val raceDate: LocalDate? get() = (goal as? PlanGoal.Race)?.date
+    val raceDate: LocalDate? get() = (goal as? PlanGoal.Race)?.date?.toJavaLocalDate()
 
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
     val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
@@ -115,7 +115,7 @@ data class PlanSpec(
     val taper: TaperShape? by lazy {
         (goal as? PlanGoal.Race)?.let { race ->
             val shape = method.taperShape(race.distanceM, taperBasis)
-            shape.forRaceOn(kotlinx.datetime.DayOfWeek.valueOf(race.date.dayOfWeek.name), HardDays.longRunWindow(method, shape.raceWeek))
+            shape.forRaceOn(race.date.dayOfWeek, HardDays.longRunWindow(method, shape.raceWeek))
         }
     }
 
@@ -144,7 +144,7 @@ data class PlanSpec(
      * The plan's last day: race day, a Post-race plan's last recovery day (AC 128), or the Sunday of the last full week of
      * any other plan without a race.
      */
-    val endDate: LocalDate get() = goal.lastDay(startDate)
+    val endDate: LocalDate get() = goal.lastDay(startDate.toKotlinLocalDate()).toJavaLocalDate()
 
     /** The week index, in weeks from [folderStart], of full week [fullWeek] (week 1 is the first). */
     fun weekIndex(fullWeek: Int): Int = leadInWeeks + fullWeek - 1
@@ -222,14 +222,14 @@ object PlanRequestValidator {
 
     /** The full weeks a Base plan may run (SPEC AC 110), and its default (app default, no book source). */
     val BASE_WEEKS = 6..30
-    const val DEFAULT_BASE_WEEKS = 10
+    const val DEFAULT_BASE_WEEKS = com.runningcoach.domain.DEFAULT_BASE_WEEKS
 
     /** The weeks field's error for a number outside [BASE_WEEKS]. */
     val BASE_WEEKS_MESSAGE = "Choose ${BASE_WEEKS.first} to ${BASE_WEEKS.last} weeks."
 
     /** A Maintenance plan's blocks and their weeks (SPEC AC 107, 118). */
-    const val MAINTENANCE_BLOCKS = 4
-    const val MAINTENANCE_BLOCK_WEEKS = 4
+    const val MAINTENANCE_BLOCKS = com.runningcoach.domain.MAINTENANCE_BLOCKS
+    const val MAINTENANCE_BLOCK_WEEKS = com.runningcoach.domain.MAINTENANCE_BLOCK_WEEKS
 
     /** The full weeks of a Maintenance plan: [MAINTENANCE_BLOCKS] blocks of [MAINTENANCE_BLOCK_WEEKS] (SPEC AC 118). */
     const val MAINTENANCE_WEEKS = MAINTENANCE_BLOCKS * MAINTENANCE_BLOCK_WEEKS
@@ -409,7 +409,7 @@ object PlanRequestValidator {
         val downWeeks = req.goal.type.hasDownWeeks
         // Null while a race date or race day is still to be chosen.
         val goal = req.goal.goal()
-        val weeks = goal?.weeks(start)
+        val weeks = goal?.weeks(start.toKotlinLocalDate())
         val anchorVdot = AnchorSelector.anchorVdot(anchor)
         val errors =
             buildList {
@@ -439,7 +439,7 @@ object PlanRequestValidator {
                 if (race != null && weeks == null) {
                     add(ValidationError(FIELD_RACE_DATE, RACE_DATE_MISSING))
                 } else if (race != null && weeks !in PLAN_WEEKS) {
-                    add(ValidationError(FIELD_RACE_DATE, planWeeksMessage(race.date, weeks?.toLong())))
+                    add(ValidationError(FIELD_RACE_DATE, planWeeksMessage(race.date?.toJavaLocalDate(), weeks?.toLong())))
                 }
                 when (val input = req.goal) {
                     is PlanGoalInput.Base ->

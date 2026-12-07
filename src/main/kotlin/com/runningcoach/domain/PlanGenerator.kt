@@ -773,7 +773,7 @@ internal class PlanContext(
         weeks: List<Week>,
         goal: PlanGoal.Race,
     ): Layout {
-        val raceDate = goal.date
+        val raceDate = goal.date.toJavaLocalDate()
         val training = weeks.dropLast(1) + taper(weeks.last(), raceDate)
         val last = training.last()
         builtVolumes[last.index] = last.volume

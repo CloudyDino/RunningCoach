@@ -468,7 +468,7 @@ internal object GeneratorDefaults {
         val predicted = GoalPrediction.predict(vdot, form.raceDistanceM, fullWeeks) ?: return blank
         val weeksAway =
             raceDate
-                ?.let { availability(PlanGoalInput.Race(it, form.raceDistanceM), start, loaded).awayStretches() }
+                ?.let { availability(PlanGoalInput.Race(it.toKotlinLocalDate(), form.raceDistanceM), start, loaded).awayStretches() }
                 .orEmpty()
                 .filter { it.days >= GradedReturn.LAYOFF_MIN_DAYS && it.first.toJavaLocalDate() < raceDate }
                 .sumOf { it.days / DAYS_PER_WEEK }
@@ -511,7 +511,11 @@ internal object GeneratorDefaults {
     fun planLastDay(
         goal: PlanGoal,
         start: LocalDate,
-    ): LocalDate? = goal.lastDay(start).takeIf { goal.weeks(start) in 1..PlanRequestValidator.LONGEST_PLAN_WEEKS }
+    ): LocalDate? =
+        goal
+            .lastDay(start.toKotlinLocalDate())
+            .toJavaLocalDate()
+            .takeIf { goal.weeks(start.toKotlinLocalDate()) in 1..PlanRequestValidator.LONGEST_PLAN_WEEKS }
 
     /**
      * V_race in [unit] (SPEC AC 127): the current volume as of race day [raceDate] from the [loaded] runs, else the

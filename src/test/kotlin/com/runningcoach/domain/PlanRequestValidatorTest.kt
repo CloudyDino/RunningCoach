@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanFixtures.TODAY
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -111,7 +112,10 @@ class PlanRequestValidatorTest {
 
         assertEquals(wednesday, spec.startDate)
         assertEquals(monday, spec.folderStart)
-        assertEquals(PlanRequestValidator.planWeeks(monday, assertNotNull(assertIs<PlanGoalInput.Race>(request.goal).date)), spec.weeks)
+        assertEquals(
+            PlanRequestValidator.planWeeks(monday, assertNotNull(assertIs<PlanGoalInput.Race>(request.goal).date).toJavaLocalDate()),
+            spec.weeks,
+        )
     }
 
     @Test

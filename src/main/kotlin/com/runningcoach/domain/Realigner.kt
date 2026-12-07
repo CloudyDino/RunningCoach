@@ -289,7 +289,10 @@ object Realigner {
                     val range = PlanRequestValidator.PLAN_WEEKS
                     if (date <= today || weeks < range.first) return Built(notes = listOf(TOO_CLOSE))
                     if (weeks > range.last) return Built(failing = listOf(PlanRequestValidator.planWeeksMessage(date, weeks)))
-                    PlanGoalInput.Race(date, checkNotNull(realign.raceDistanceM) { "A Race plan's record has its distance" })
+                    PlanGoalInput.Race(
+                        date.toKotlinLocalDate(),
+                        checkNotNull(realign.raceDistanceM) { "A Race plan's record has its distance" },
+                    )
                 }
                 PlanType.BASE -> PlanGoalInput.Base(baseWeeks(plan, first))
                 PlanType.MAINTENANCE -> PlanGoalInput.Maintenance
@@ -301,7 +304,7 @@ object Realigner {
                 input.calendarSpans,
                 input.activitiesFrom.toKotlinLocalDate(),
                 first.toKotlinLocalDate(),
-                checkNotNull(goal.goal()).lastDay(first).toKotlinLocalDate(),
+                checkNotNull(goal.goal()).lastDay(first.toKotlinLocalDate()),
                 recorded.flatMap { it.dates },
             )
         val held =

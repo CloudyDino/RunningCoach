@@ -91,7 +91,7 @@ internal object GeneratorRequest {
             PlanType.RACE -> {
                 goalTimeError(form.goalTime)?.let { errors[GeneratorHolder.FIELD_GOAL_TIME] = it }
                 if (form.raceDate == null) errors[PlanRequestValidator.FIELD_RACE_DATE] = PlanRequestValidator.RACE_DATE_MISSING
-                form.raceDate?.let { PlanGoalInput.Race(it, form.raceDistanceM) }
+                form.raceDate?.let { PlanGoalInput.Race(it.toKotlinLocalDate(), form.raceDistanceM) }
             }
             PlanType.BASE -> {
                 val text = form.baseWeeks.trim()

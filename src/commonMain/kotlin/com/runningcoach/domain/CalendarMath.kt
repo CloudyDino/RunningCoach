@@ -7,6 +7,10 @@ import kotlinx.datetime.plus
 
 /** Inclusive permitted plan duration, counting the initial partial week. */
 val PLAN_WEEKS = 6..30
+const val DEFAULT_BASE_WEEKS = 10
+const val MAINTENANCE_BLOCKS = 4
+const val MAINTENANCE_BLOCK_WEEKS = 4
+const val MAINTENANCE_WEEKS = MAINTENANCE_BLOCKS * MAINTENANCE_BLOCK_WEEKS
 
 /** The Monday on or before [date]. */
 fun mondayOnOrBefore(date: LocalDate): LocalDate = date.minus(date.dayOfWeek.ordinal, DateTimeUnit.DAY)

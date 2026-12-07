@@ -147,7 +147,7 @@ class RealignerTest {
         assertEquals(today, spec.startDate)
         assertEquals(built.raceDate, spec.raceDate)
         assertEquals(built.raceDate, proposal.raceDate)
-        assertEquals(PlanGoal.Race(checkNotNull(built.raceDate), TEN_K_M), spec.goal)
+        assertEquals(PlanGoal.Race(checkNotNull(built.raceDate).toKotlinLocalDate(), TEN_K_M), spec.goal)
         assertEquals(method.id, spec.method.id)
         assertEquals(built.runsPerWeek, spec.runsPerWeek)
         val record = { p: GeneratedPlan -> DtoMapping.planRecord(p, FOLDER_ID, OWNER, OWNER) }

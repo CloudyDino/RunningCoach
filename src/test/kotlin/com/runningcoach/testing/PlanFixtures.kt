@@ -159,7 +159,7 @@ object PlanFixtures {
             goal =
                 PlanGoalInput.of(
                     planType,
-                    start.plusWeeks(weeks - 1L).with(TemporalAdjusters.nextOrSame(raceDay)),
+                    start.plusWeeks(weeks - 1L).with(TemporalAdjusters.nextOrSame(raceDay)).toKotlinLocalDate(),
                     raceDistanceM,
                     baseWeeks ?: PlanRequestValidator.DEFAULT_BASE_WEEKS,
                     postRace,

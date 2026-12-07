@@ -109,7 +109,7 @@ class TooHardPlanTest {
     private val raceDay = planStart.plusWeeks(15).with(DayOfWeek.SATURDAY)
 
     /** A 10K on [raceDay]. */
-    private fun race() = PlanGoalInput.Race(raceDay, TEN_K_M)
+    private fun race() = PlanGoalInput.Race(raceDay.toKotlinLocalDate(), TEN_K_M)
 
     private fun record(plan: GeneratedPlan): PlanRecord = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, OWNER)
 
@@ -515,7 +515,7 @@ class TooHardPlanTest {
         // biggest week, so only the peak cap fires. Rebuilt at the typed target, it would still build past the cap.
         val pre = prePlan(20.0)
         val longRaceDay = planStart.plusWeeks(23).with(DayOfWeek.SATURDAY)
-        val plan = plan(goal = PlanGoalInput.Race(longRaceDay, TEN_K_M), history = pre, ceiling = 45 * mile)
+        val plan = plan(goal = PlanGoalInput.Race(longRaceDay.toKotlinLocalDate(), TEN_K_M), history = pre, ceiling = 45 * mile)
         val history = pre + followed(analysed(plan), 1.0, today)
         val card = realignCards(input(plan, history)).single()
         val proposal = proposalOf(card)
@@ -523,7 +523,7 @@ class TooHardPlanTest {
         val rebuilt = assertNotNull(proposal.plan, "${proposal.failingChecks}")
         val spec = rebuilt.spec
 
-        assertEquals(PlanGoal.Race(longRaceDay, TEN_K_M), spec.goal, "the race distance and date stay")
+        assertEquals(PlanGoal.Race(longRaceDay.toKotlinLocalDate(), TEN_K_M), spec.goal, "the race distance and date stay")
         val safe = NewTerritory.defaultCeiling(spec, PlanGenerator.safeRampPeak(spec))
         assertEquals(safe, spec.volumeCeiling, 1e-6)
         assertTrue(safe < 45 * mile, "${safe / mile}")
@@ -786,7 +786,7 @@ class TooHardPlanTest {
 
         assertEquals(tooHardReason("today", ran(40)), card.reason)
         val goal = assertNotNull(proposalOf(card).plan).spec.goal
-        assertEquals(PlanGoal.Race(race, TEN_K_M), goal)
+        assertEquals(PlanGoal.Race(race.toKotlinLocalDate(), TEN_K_M), goal)
         assertTrue(card.writable)
 
         // Four weeks before race day the rebuild is too close to build: the card shows, but cannot be accepted.
