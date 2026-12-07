@@ -230,7 +230,7 @@ private fun DatePickerPopup(
         colors = colors,
     ) {
         // The field itself takes typed dates, so the picker's own text-entry mode is left out.
-        DatePicker(state, colors = colors, showModeToggle = false)
+        DatePicker(state, dateFormatter = remember { pickerFormatter() }, colors = colors, showModeToggle = false)
     }
 }
 
