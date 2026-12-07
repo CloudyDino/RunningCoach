@@ -1,0 +1,45 @@
+name: Web checks
+
+# Opt-in browser checks for the Wasm build (web-tests/): the Pages subpath, the production CSP, Chromium, Firefox and
+# WebKit loads, narrow screens, keyboard and accessibility. Builds and tests only; never deploys. See
+# docs/web-app/RELEASE_CHECKS.md.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web-tests/package-lock.json
+      - name: Build the production and preview Wasm distributions
+        run: ./gradlew wasmJsBrowserDistribution wasmJsPreviewDistribution
+      - name: Install Playwright and its browsers
+        working-directory: web-tests
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium firefox webkit
+      - name: Browser checks
+        working-directory: web-tests
+        run: npx playwright test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: web-checks-report
+          path: web-tests/playwright-report
+          if-no-files-found: ignore

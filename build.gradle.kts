@@ -54,6 +54,13 @@ kotlin {
                 implementation(libs.kotlincrypto.hash.md)
                 implementation(
                     npm(
+                        "@js-joda/core",
+                        libs.versions.js.joda.core
+                            .get(),
+                    ),
+                )
+                implementation(
+                    npm(
                         "@js-joda/timezone",
                         libs.versions.js.joda.timezone
                             .get(),

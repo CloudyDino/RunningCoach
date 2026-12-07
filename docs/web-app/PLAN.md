@@ -114,9 +114,8 @@ Pages remains the landing page pending phase 4.
 
 1. Test supported browsers, accessibility, touch, focus, shortcuts, narrow
    screens, load time and Wasm resource paths under the Pages subpath.
-   The currently pinned Wasm time-zone package contains IANA data 2025b;
-   update the compatible js-joda dependencies and verify affected zones
-   against current data before release.
+   Refresh the bundled time-zone data and verify the changed zones before
+   release.
 2. Review CSP, dependency and credential handling; validate no secrets or
    personal data enter logs, exports, artifacts or public commits.
 3. Verify API-key and OAuth access, provider approval, redirect and token
@@ -133,3 +132,58 @@ Pages remains the landing page pending phase 4.
 
 Gate: desktop build/tests, Wasm build/tests, browser parity and safety
 verification all pass, and the owner approves release.
+
+### Phase 4 status (7 December 2026)
+
+Done; details in [RELEASE_CHECKS.md](RELEASE_CHECKS.md):
+
+- Time zones: `@js-joda/timezone` 3.2.1 (IANA 2026f, the latest) with
+  `@js-joda/core` 6.3.2. `TimeZoneDataTest` covers every change to future
+  timestamps since 2025b and fails on the old data. The full database costs
+  35 KB gzipped (about 1% of the page) and is kept for correct historical
+  offsets.
+- Pages subpath: both Wasm builds load every resource, including the Wasm
+  modules, Skiko and the `composeResources` fonts, from `/RunningCoach/` with
+  no request outside it. The only absolute path was the browser's default
+  `/favicon.ico`; the page now links its icon relatively.
+- CSP: the production page has a strict meta policy with no
+  `'unsafe-inline'` or `'unsafe-eval'`. Compose's injected stylesheet is
+  allowed by hash, and `'wasm-unsafe-eval'` is shown to be required.
+- Startup guards: `main()` refuses to start inside a frame, because Pages
+  cannot send `frame-ancestors`. It also refuses under a service worker
+  (RunningCoach registers none), which catches only stale or unrelated
+  workers.
+- Opt-in Playwright checks (`web-tests/`, CI `web-checks.yml`) in Chromium,
+  Firefox and WebKit cover the subpath, the CSP, narrow screens (320, 375 and
+  768 px), keyboard focus and shortcuts, and axe-core accessibility with
+  known gaps listed.
+
+Remaining for item 1, before release:
+
+- Retarget the Compose checks from the development preview to the
+  production page once it draws the app, and extend them to real screens:
+  Calendar move/swap by keyboard and touch, dialogs, and all shortcuts.
+- Close the RunningCoach accessibility gaps: field labels as accessible
+  names, `heading()` semantics, the progress bar name, the selected
+  `Segmented` option exposed as disabled, chart and table descriptions,
+  focus indicator contrast, and a `<main>` landmark in `index.html`.
+  Track the Compose framework gaps (focus not mirrored to assistive
+  technology, radio and tab ARIA) and re-test after Compose upgrades.
+- Manual checks with VoiceOver and NVDA, desktop Safari (not only
+  Playwright WebKit), mobile Safari and Chrome on real touch devices, and an
+  unsupported browser without WasmGC, which needs an actionable message.
+- Measure load time on a throttled connection. The page is about 3.3 MB
+  gzipped, mostly Skiko, plus 2.7 MB of uncompressed fonts. Decide on
+  caching: Pages sets its own cache headers, and only webpack's Wasm names
+  are content-hashed.
+- Configure `ComposeViewport`'s `fontFallbackUrl`, which defaults to Google
+  Fonts and is blocked by the CSP, and add any OAuth hosts beyond
+  intervals.icu to `connect-src`.
+
+Item 2's CSP review includes the shared-origin risk (SEC-1, see SPEC).
+Credentials remain in memory only. Review all content served on the origin;
+other scripts can access IndexedDB safety state and potentially interact with
+an open session. The app refuses to start in a frame or under a service
+worker, but a hostile worker serving the page can bypass the latter check.
+A dedicated origin reduces shared-origin exposure. Dependency, credential
+and log/export review remain, along with items 3–6.

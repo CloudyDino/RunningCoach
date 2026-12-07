@@ -63,8 +63,16 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   data and credentials in memory. A compromised deployment, XSS, malicious extension or shared device
   can expose credentials and training/health data. Use a restrictive CSP,
   dependency pinning, HTTPS, no third-party scripts or telemetry by default,
-  explicit forget controls and clear risk disclosure; browser-side encryption
+  explicit forget controls and documented residual risk; browser-side encryption
   with a locally available key is not a substitute for a keychain.
+- GitHub Pages project sites share an origin. CSP `'self'` and browser storage
+  are origin-wide, and a service worker may control paths within its permitted
+  scope. Other scripts on that origin can access IndexedDB safety records and
+  potentially interact with an open app session. Keep credentials in memory
+  only and review all content served on the origin before deployment. The app
+  refuses to start under a service worker (it registers none), but a hostile
+  worker serving the page can bypass that check. A dedicated origin reduces
+  shared-origin exposure; it does not eliminate XSS or compromised-deployment risk.
 - [API documentation](https://forum.intervals.icu/t/api-access-to-intervals-icu/609)
   documents Basic auth and provider guidance for multi-user apps.
   The provider [states `/api/v1` supports CORS](https://forum.intervals.icu/t/solved-add-access-control-allow-origin-header/30152).
@@ -259,6 +267,7 @@ credential exposure and eviction of safety records; lost/uncertain remote
 writes and other clients outside Web Locks; performance/accessibility of the
 Wasm UI; upstream CORS or permission changes. Cross-device sync and globally safe
 multi-client editing would require a materially different architecture.
-The Wasm timezone package currently contains IANA data 2025b and must be
-updated and checked for affected zones before release; newer timezone package
-versions require a newer js-joda core than the one pinned by kotlinx-datetime.
+The browser does not use the platform time-zone database: the bundled js-joda
+timezone package supplies it (IANA 2026f as of December 2026), and it must be
+refreshed and re-verified before each web release. The JVM desktop app uses the
+bundled JDK's database instead.

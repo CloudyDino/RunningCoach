@@ -1,0 +1,14 @@
+{
+  "name": "runningcoach-web-tests",
+  "private": true,
+  "description": "Opt-in browser checks for the Wasm build: Pages subpath, CSP, browsers, narrow screens, keyboard and accessibility.",
+  "type": "module",
+  "scripts": {
+    "build": "cd .. && ./gradlew wasmJsBrowserDistribution wasmJsPreviewDistribution",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2"
+  }
+}
