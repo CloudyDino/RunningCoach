@@ -50,10 +50,16 @@ class CalendarLooseUiTest {
         preview(Units.MILES, "Week of Mon 8 Mar: 5.0 mi → 0.0 mi", "Week of Mon 15 Mar: 0.0 mi → 5.0 mi")
     }
 
-    /** The docked drawer in [units] showing the 8 km loose run's move a week on, with each of [lines]. */
+    @Test
+    fun `RR-3 the picker's range runs a year on and carries both years`() {
+        preview(Units.MILES, "Wed 3 Mar 2027 to Fri 3 Mar 2028", picker = true)
+    }
+
+    /** The docked drawer in [units] showing the 8 km loose run's move a week on, or with [picker] its date picker, with each of [lines]. */
     private fun preview(
         units: Units,
         vararg lines: String,
+        picker: Boolean = false,
     ) {
         val server = FakeIntervalsServer()
         val calendar = LooseCalendar(server, OWNER, today)
@@ -74,7 +80,7 @@ class CalendarLooseUiTest {
                             .single { it.event?.id == LooseCalendar.EVENT_ID },
                     )
                     holder.state.first { it.loose?.status != null }
-                    holder.chooseLooseDate(tuesday.plusWeeks(1))?.join()
+                    if (picker) holder.openLoosePicker() else holder.chooseLooseDate(tuesday.plusWeeks(1))?.join()
                 }
             }
             runComposeUiTest {

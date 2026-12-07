@@ -425,7 +425,10 @@ class CalendarWorkoutEditServiceTest {
             var edits = service()
             addPartner()
             calendar.events += LooseCalendar.Event(53, tuesday, "Parkrun race", "- 5km")
-            assertEquals(listOf("Race day (Parkrun race)"), edits.ready(wednesday).check.hardBlocks)
+            assertEquals(
+                listOf("Swapping would put Tempo on a race day (Parkrun race, Tue 9 Mar); move this workout to a free day instead."),
+                edits.ready(wednesday).check.hardBlocks,
+            )
 
             server = FakeIntervalsServer()
             edits = service()
@@ -433,7 +436,12 @@ class CalendarWorkoutEditServiceTest {
             val preview = edits.ready(wednesday)
             assertEquals(emptyList(), preview.check.hardBlocks)
             calendar.events += planEvent(tuesday)
-            assertEquals(LooseSaveResult.NotWritable(LooseEdits.PLAN_SWAP), edits.save(preview))
+            assertEquals(
+                LooseSaveResult.NotWritable(
+                    "Swapping would put Tempo on Tue 9 Mar, which holds a plan workout; move this workout to a free day instead.",
+                ),
+                edits.save(preview),
+            )
             assertEquals(emptyList(), writes())
         }
 

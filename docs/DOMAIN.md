@@ -1036,6 +1036,9 @@ book source) for each decision below.
 - **Swaps**: decision (request 2026-12-07, its recommended default): a day holding exactly one other loose workout, not
   a race, swaps the two, each event moving to the other's date. The partner lands on the workout's own day, which is held
   to the same blocks as a destination (review LEC-1): no race event or race workout there, and no WORKOUT but the two.
+  Its refusal names that day, not the one chosen (review RR-1): "Swapping would put Tempo on Tue 9 Mar, which holds a
+  plan workout; move this workout to a free day instead.", "… which holds another workout; …", or "… on a race day
+  (Parkrun, Tue 9 Mar); …".
   A day holding a plan workout is refused ("That day holds
   a plan workout, which a calendar workout can't swap with yet; choose another day."), as is one holding any other
   WORKOUT or more than one ("That day already has a workout; choose another day.").

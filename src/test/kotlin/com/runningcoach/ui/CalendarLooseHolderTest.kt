@@ -8,6 +8,7 @@ import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.LooseEdits
+import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.MoveWeekVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
@@ -257,7 +258,7 @@ class CalendarLooseHolderTest {
     @Test
     fun `T3 a plan workout whose link a move dropped is not a calendar workout in the drawer`() =
         runTest {
-            val plan = LooseCalendar.Plan(40, mondayOnOrBefore(today), listOf(Triple(12, "Long Run", "- Long 14km")))
+            val plan = LooseCalendar.Plan(40, mondayOnOrBefore(today), listOf(Triple(12, "Long Run", "- Long 14km")), otherFolder = 41)
             val record = PlanRecord(40, OWNER, OWNER, "DANIELS", movedEvents = mapOf(MAPPED to MovedEventRecord(plan.workoutId(0), OWNER)))
             val holder =
                 loaded(plan = plan, plans = mapOf("40" to record)) { cal ->
@@ -276,6 +277,23 @@ class CalendarLooseHolderTest {
             assertNull(holder.state.value.loose)
             // The loose workout beside it is still one.
             assertTrue(holder.looseWorkout(holder.loose()))
+
+            // With another plan selected the applied plan's map still claims it (RR-1): neither loose nor movable, so not
+            // draggable, and its drawer offers no calendar workout actions.
+            holder.selectFolder(41).join()
+            assertEquals(41L, holder.state.value.selectedFolderId)
+            assertTrue(!holder.looseWorkout(entry) && !holder.draggable(entry))
+            holder.select(entry)
+            assertNull(holder.state.value.loose)
+        }
+
+    @Test
+    fun `RR-3 the picker refuses a typed date outside its range naming both ends with their years`() =
+        runTest {
+            val loose = loaded().opened()
+
+            assertEquals("Choose a date from Wed 3 Mar 2027 to Fri 3 Mar 2028.", loose.refusal(today.plusYears(2), today))
+            assertEquals(MoveCheck.PAST, loose.refusal(today.minusDays(1), today))
         }
 
     @Test

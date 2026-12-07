@@ -75,7 +75,7 @@ object LooseEdits {
                 if (to == null) return@buildList
                 if (to == event.date) add(SAME_DAY)
                 val landing = landing(input, to, setOf(event.id))
-                addAll(landing.blocks)
+                landing.raceNames.forEach { add("Race day ($it)") }
                 val single = landing.holders.singleOrNull()
                 when {
                     landing.holders.isEmpty() || landing.races -> Unit
@@ -83,14 +83,15 @@ object LooseEdits {
                     single != null && isPlanned(single, input.planned) -> add(PLAN_SWAP)
                     else -> add(OCCUPIED)
                 }
-                // The partner lands on the workout's own day, which must take it as a destination would, with only the two moving.
+                // The partner lands on the workout's own day, which must take it as a destination would, with only the two moving;
+                // its refusals name that day, not the one chosen (review RR-1).
                 partner?.let { p ->
                     val back = landing(input, event.date, setOf(event.id, p.id))
-                    addAll(back.blocks)
+                    back.raceNames.forEach { add(swapOntoRace(p, event.date, it)) }
                     when {
                         back.holders.isEmpty() || back.races -> Unit
-                        back.holders.any { isPlanned(it, input.planned) } -> add(PLAN_SWAP)
-                        else -> add(OCCUPIED)
+                        back.holders.any { isPlanned(it, input.planned) } -> add(swapOnto(p, event.date, "a plan workout"))
+                        else -> add(swapOnto(p, event.date, "another workout"))
                     }
                 }
             }.distinct()
@@ -103,9 +104,24 @@ object LooseEdits {
         return LooseEditCheck(blocks, partner, changes)
     }
 
+    /** Why a swap is refused when its [partner] would land on [day], the workout's own, which holds [what]. */
+    fun swapOnto(
+        partner: CalendarEvent,
+        day: LocalDate,
+        what: String,
+    ): String = "Swapping would put ${partner.name} on ${formatShortDate(day)}, which holds $what; move this workout to a free day instead."
+
+    /** Why a swap is refused when its [partner] would land on [day], the workout's own, a race day of [race]. */
+    fun swapOntoRace(
+        partner: CalendarEvent,
+        day: LocalDate,
+        race: String,
+    ): String =
+        "Swapping would put ${partner.name} on a race day ($race, ${formatShortDate(day)}); move this workout to a free day instead."
+
     /**
-     * What [day] holds for a workout landing on it, the events in [moving] left out: a "Race day (…)" block for each
-     * RACE_A/B/C event covering it and each race workout on it, whether any race workout is there ([races]), and its other
+     * What [day] holds for a workout landing on it, the events in [moving] left out: the name of each RACE_A/B/C event
+     * covering it and each race workout on it ([raceNames]), whether any race workout is there ([races]), and its other
      * WORKOUTs ([holders]).
      */
     private fun landing(
@@ -116,11 +132,11 @@ object LooseEdits {
         val raceEvents = input.events.filter { it.category in RACE_CATEGORIES && day in it.date..it.lastDate }
         val holders = input.events.filter { it.category == CalendarEvent.WORKOUT && it.date == day && it.id !in moving }
         val races = holders.filter { it.type in RUN_TYPES && isRace(it, input.events) }
-        return Landing((raceEvents + races).map { "Race day (${it.name})" }, races.isNotEmpty(), holders)
+        return Landing((raceEvents + races).map { it.name }, races.isNotEmpty(), holders)
     }
 
     private class Landing(
-        val blocks: List<String>,
+        val raceNames: List<String>,
         val races: Boolean,
         val holders: List<CalendarEvent>,
     )
