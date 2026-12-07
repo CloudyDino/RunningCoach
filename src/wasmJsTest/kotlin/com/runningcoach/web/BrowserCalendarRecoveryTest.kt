@@ -47,7 +47,9 @@ class BrowserCalendarRecoveryTest {
                     val writes = upstream.writes().size
 
                     recovery.refresh()
-                    val pending = recovery.state.value.pending.single()
+                    val pending =
+                        recovery.state.value.pending
+                            .single()
                     assertTrue(pending.deletion)
                     assertEquals(RUNNER, pending.athleteId)
                     assertTrue(pending.label.contains("2026-12-08"), pending.label)

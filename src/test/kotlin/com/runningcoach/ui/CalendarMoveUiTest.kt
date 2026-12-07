@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -56,6 +59,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -232,6 +236,75 @@ class CalendarMoveUiTest {
             MoveCheckResult(null, changes, emptyList(), emptyList(), emptyList()),
             "",
         )
+
+    @Test
+    fun `web calendar shows safety notes and does not retain a previous receipt`() {
+        val calendar = MoveCalendar(dir)
+        val session = calendar.session()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val holder = CalendarHolder(session, scope)
+            val actions =
+                object : WebCalendarActions, CalendarEditActions by holder {
+                    override val editStatus = MutableStateFlow(WebCalendarEditStatus())
+                    override val changes = MutableStateFlow(0)
+
+                    override fun select(
+                        entry: DayEntry?,
+                        calendar: CalendarState,
+                    ) = Unit
+
+                    override fun calendarLoaded(calendar: CalendarState) = Unit
+
+                    override fun startHistory() = null
+                }
+            val entry = chipOn(mar(5), 82, "Easy 5 mi")
+            val state = CalendarState(month = YearMonth(2027, 3), weeks = weeksOf(entry))
+            val move = MoveState(PLAN_ID, 82, mar(5), mar(1), mar(31), status = MoveEntryStatus.Enabled)
+            var editState by mutableStateOf(state.copy(move = move.copy(verified = true)))
+            var editStatus by mutableStateOf(WebCalendarEditStatus(needsHistory = true))
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalWindowWidth provides DOCKED) {
+                        RunningCoachTheme(ThemeMode.DARK) {
+                            ReadOnlyCalendar(
+                                state,
+                                "Runner",
+                                CalendarSelection.Entry(entry),
+                                {},
+                                {},
+                                {},
+                                CalendarRecoveryState(),
+                                {},
+                                {},
+                                actions,
+                                editState,
+                                editStatus,
+                                false,
+                                { it },
+                            )
+                        }
+                    }
+                }
+                onNodeWithText(
+                    "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
+                ).assertExists()
+                onNodeWithText(MOVED_AND_VERIFIED).assertExists()
+                runOnIdle {
+                    editStatus = WebCalendarEditStatus()
+                    editState = state.copy(move = move.copy(preview = previewOf(MOVE_ONE)))
+                }
+                onNodeWithText(MOVED_AND_VERIFIED).assertDoesNotExist()
+                onNodeWithText("Away periods set only in the desktop app aren't known here. Add them in intervals.icu.").assertExists()
+                onNodeWithText(
+                    "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
+                ).assertExists()
+            }
+        } finally {
+            scope.cancel()
+            session.close()
+        }
+    }
 
     /** Runs [test] on [MoveCalendar]'s calendar drawn [width] wide, once its grid has loaded. */
     private fun onCalendar(

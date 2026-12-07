@@ -491,7 +491,7 @@ private suspend fun <T> inSession(
 }
 
 @Composable
-private fun ReadOnlyCalendar(
+internal fun ReadOnlyCalendar(
     state: CalendarState,
     name: String?,
     selection: CalendarSelection?,
