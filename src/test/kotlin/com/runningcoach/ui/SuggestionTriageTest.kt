@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import com.runningcoach.domain.DAY_MONTH
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
@@ -7,7 +8,6 @@ import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.PlanIntent
-import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.RealignProposal
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleFixtures.DANIELS
@@ -27,9 +27,11 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WORKOUT_ADVISORY_NOTICE
+import com.runningcoach.domain.WeekEdit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.WorkoutSnapshot
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.syntheticSuggestion
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -68,23 +70,44 @@ class SuggestionTriageTest {
     private val away =
         SuggestionAction.ReviseForAway(DateStretch(LocalDate.of(2026, 12, 12), LocalDate.of(2026, 12, 15)), emptyList(), null)
 
-    /** An easy run on [date] trimmed from [fromMiles] to [toMiles]. */
+    /** An easy run on [date] trimmed from [fromMiles] to [toMiles], as rule 1's week card lists it. */
+    private fun edit(
+        date: LocalDate,
+        fromMiles: Double,
+        toMiles: Double,
+    ): WeekEdit {
+        val steps = listOf(LeafStep("easy", null, fromMiles * METERS_PER_MILE, DistanceUnit.MI, null, StepIntensity.ACTIVE))
+        return WeekEdit(
+            workoutId = date.dayOfYear.toLong(),
+            date = date,
+            kind = WorkoutKind.EASY,
+            before = WorkoutSnapshot("Easy $fromMiles mi", steps, "- easy ${fromMiles}mi"),
+            after = WorkoutSnapshot("Easy $toMiles mi", null, "- easy ${toMiles}mi"),
+            cut = (fromMiles - toMiles) * METERS_PER_MILE,
+            volumeAfter = toMiles * METERS_PER_MILE,
+            volumeUnit = VolumeUnit.DISTANCE_M,
+            writable = true,
+        )
+    }
+
+    /** Rule 1's week card [fingerprint], bringing the week of its [edits] to its limit. */
+    private fun week(
+        fingerprint: String,
+        vararg edits: WeekEdit,
+    ): Suggestion =
+        suggestion(RuleIds.rule(1), fingerprint, action = SuggestionAction.TrimWeek, date = null).copy(
+            targetWorkoutId = null,
+            title = "Week of ${mondayOnOrBefore(edits.first().date).format(DAY_MONTH)}: 20.0 mi scheduled, 18.0 mi allowed",
+            weekEdits = edits.toList(),
+        )
+
+    /** Rule 1's week card [fingerprint] trimming one easy run on [date] from [fromMiles] to [toMiles]. */
     private fun trim(
         fingerprint: String,
         date: LocalDate,
         fromMiles: Double,
         toMiles: Double,
-    ): Suggestion {
-        val steps = listOf(LeafStep("easy", null, fromMiles * METERS_PER_MILE, DistanceUnit.MI, null, StepIntensity.ACTIVE))
-        return suggestion(RuleIds.rule(1), fingerprint, date = date).copy(
-            before = WorkoutSnapshot("Easy $fromMiles mi", steps, "- easy ${fromMiles}mi"),
-            after = WorkoutSnapshot("Easy $toMiles mi", null, "- easy ${toMiles}mi"),
-            afterVolume = toMiles * METERS_PER_MILE,
-            volumeUnit = VolumeUnit.DISTANCE_M,
-            change = ProposedChange.TRIM,
-            targetKind = WorkoutKind.EASY,
-        )
-    }
+    ): Suggestion = week(fingerprint, edit(date, fromMiles, toMiles))
 
     @Test
     fun `the dashboard summary has a row per kind, the next away period, the trims' cut and the advisory ones last`() {
@@ -161,13 +184,12 @@ class SuggestionTriageTest {
     }
 
     @Test
-    fun `several trims collapse into one row naming the runs, the weeks and the cut, and a single trim does not`() {
+    fun `several week cards collapse into one row naming the runs, the weeks and the cut, and a single card does not`() {
         val group =
             SuggestionGroup(
                 VOLUME_KIND,
                 listOf(
-                    trim("a", thursday, 4.0, 2.2),
-                    trim("b", thursday.plusDays(2), 4.0, 3.0),
+                    week("a", edit(thursday, 4.0, 2.2), edit(thursday.plusDays(2), 4.0, 3.0)),
                     trim("c", thursday.plusWeeks(1), 5.0, 4.0),
                 ),
             )
@@ -176,6 +198,7 @@ class SuggestionTriageTest {
 
         assertEquals(3, batch.runs)
         assertEquals(2, batch.weeks)
+        assertEquals("Easy 4.0 mi" to "Easy 2.2 mi", batch.first)
         assertEquals("Trim 3 easy runs across 2 weeks (−3.8 mi)", trimBatchTitle(batch, Units.MILES))
         val specificProblem = group.suggestions.map { it.copy(problem = "Weekly volume above the safe build rate") }
         assertEquals("Weekly volume above the safe build rate", trimBatchProblem(specificProblem))
@@ -184,33 +207,42 @@ class SuggestionTriageTest {
         val mixedLimits =
             listOf(
                 "Weekly volume above the safe build rate",
-                "Weekly volume above the ceiling and the safe build rate",
                 "Weekly volume above the ceiling",
             ).zip(group.suggestions) { problem, s -> s.copy(problem = problem) }
         assertEquals("Weekly volume above the ceiling and the safe build rate", trimBatchProblem(mixedLimits))
+        // One week card is its own row, however many runs it trims.
         assertNull(trimBatch(group.copy(suggestions = group.suggestions.take(1))))
         assertNull(trimBatch(group.copy(kind = "Quality")))
-        // A trim whose run before is unknown leaves the cut out; a batch with a harder run counts "runs".
-        val unread = group.suggestions.take(2).map { it.copy(before = it.before?.copy(steps = null)) }
-        assertEquals("Trim 2 easy runs across 1 week", trimBatchTitle(trimBatch(group.copy(suggestions = unread))!!, Units.MILES))
-        val harder = group.suggestions.mapIndexed { i, s -> if (i == 0) s.copy(targetKind = WorkoutKind.LONG) else s }
+        // A volume card that is no week card stays a row of its own; a batch with a harder run counts "runs".
+        val lone = suggestion(RuleIds.rule(1), "v")
+        assertEquals(group.suggestions, trimBatch(group.copy(suggestions = group.suggestions + lone))?.suggestions)
+        val harder =
+            group.suggestions.mapIndexed { i, s ->
+                if (i == 0) s.copy(weekEdits = s.weekEdits.mapIndexed { j, e -> if (j == 0) e.copy(kind = WorkoutKind.LONG) else e }) else s
+            }
         assertEquals("Trim 3 runs across 2 weeks (−3.8 mi)", trimBatchTitle(trimBatch(group.copy(suggestions = harder))!!, Units.MILES))
-        // Trims in different units have no one unit to add their cut up in.
-        val mixed = group.suggestions.mapIndexed { i, s -> if (i == 0) s.copy(volumeUnit = VolumeUnit.TIME_SEC) else s }
+        // Changes in different units have no one unit to add their cut up in.
+        val mixed =
+            group.suggestions.mapIndexed { i, s ->
+                if (i == 0) s.copy(weekEdits = s.weekEdits.map { it.copy(volumeUnit = VolumeUnit.TIME_SEC) }) else s
+            }
         assertEquals("Trim 3 easy runs across 2 weeks", trimBatchTitle(trimBatch(group.copy(suggestions = mixed))!!, Units.MILES))
     }
 
     @Test
     fun `a batch of trims to runs with a walk outside repeats is summed in the plan's measure, walks counted in an external plan`() {
-        // Two easy runs of 0.7 mi, a 0.25 mi walk and 2.9 mi, and an 8 mi long run, over a 13.4 mi ceiling: rule 1 trims
-        // the easy runs. An external plan counts the walks in every figure (COR-1); a plan generated since QA-24 none.
+        // Two weeks of two easy runs of 0.7 mi, a 0.25 mi walk and 2.9 mi, and a 3 mi long run within its share, over an
+        // 8.6 mi ceiling: each week's card trims the easy runs. An external plan counts the walks in every figure (COR-1); a
+        // plan generated since QA-24 none.
         val walk = LeafStep(StepLabels.WALK, null, mi(0.25), DistanceUnit.MI, D_BANDS.rest, StepIntensity.REST)
         val workouts =
-            listOf(
-                workout(1, 1, listOf(easyMi(0.7), walk, easyMi(2.9))),
-                workout(2, 3, listOf(easyMi(0.7), walk, easyMi(2.9))),
-                workout(3, 6, listOf(longMi(8.0))),
-            )
+            listOf(0, 1).flatMap { w ->
+                listOf(
+                    workout(10L * w + 1, 7 * w + 1, listOf(easyMi(0.7), walk, easyMi(2.9))),
+                    workout(10L * w + 2, 7 * w + 3, listOf(easyMi(0.7), walk, easyMi(2.9))),
+                    workout(10L * w + 3, 7 * w + 6, listOf(longMi(3.0))),
+                )
+            }
         for (external in listOf(true, false)) {
             val plan =
                 WorkoutClassifier.classify(
@@ -222,12 +254,13 @@ class SuggestionTriageTest {
                     walksCounted = external,
                 )
 
-            val trims = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(13.4))).filter { it.ruleId == RuleIds.rule(1) }
+            val trims = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(8.6))).filter { it.ruleId == RuleIds.rule(1) }
 
-            assertEquals(listOf(1L, 2L), trims.map { it.targetWorkoutId })
+            assertEquals(listOf(listOf(1L, 2L), listOf(11L, 12L)), trims.map { t -> t.weekEdits.map { it.workoutId } })
             val batch = assertNotNull(trimBatch(triage(trims).groups.single { it.kind == VOLUME_KIND }))
             // Each trim's cut is its run before, as the rules measure it, less the figure its card names after.
-            val cut = trims.sumOf { t -> plan.workouts.single { it.workout.id == t.targetWorkoutId }.volume - checkNotNull(t.afterVolume) }
+            val edits = trims.flatMap { it.weekEdits }
+            val cut = edits.sumOf { e -> plan.workouts.single { it.workout.id == e.workoutId }.volume - e.volumeAfter }
             assertEquals(cut, assertNotNull(batch.cut), 1e-6)
             assertTrue(
                 trimBatchTitle(batch, Units.MILES).endsWith("(−${Units.MILES.volume(VolumeUnit.DISTANCE_M, cut)})"),

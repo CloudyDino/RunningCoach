@@ -68,7 +68,7 @@ private fun summaryRow(
             )
         }
         else -> {
-            val batch = trimBatch(group)?.takeIf { it.runs == group.suggestions.size }
+            val batch = trimBatch(group)?.takeIf { it.suggestions.size == group.suggestions.size }
             when {
                 batch != null -> {
                     val weeks = "over ${countOf(batch.weeks, "week")}"

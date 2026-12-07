@@ -409,8 +409,8 @@ private fun InformationGroup(
 }
 
 /**
- * Several volume trims as one row ([trimBatchTitle]): the first trim's chips, how many more, and Review, which lists
- * each trim to accept on its own ([TRIM_BATCH_NOTE]) while [open]; [onToggle] opens or closes it.
+ * Several week cards as one row ([trimBatchTitle]): the first change's chips, how many more, and Review, which lists
+ * each week to accept on its own ([TRIM_BATCH_NOTE]) while [open]; [onToggle] opens or closes it.
  */
 @Composable
 private fun TrimBatchRow(
@@ -419,7 +419,6 @@ private fun TrimBatchRow(
     open: Boolean,
     onToggle: () -> Unit,
 ) {
-    val first = batch.suggestions.first()
     val neutral = ext.zoneE
     Column {
         FlowRow(
@@ -437,8 +436,7 @@ private fun TrimBatchRow(
                 )
                 Muted(if (open) TRIM_BATCH_NOTE else trimBatchProblem(batch.suggestions))
             }
-            val before = first.before?.name
-            val after = first.after?.name
+            val (before, after) = batch.first ?: (null to null)
             if (before != null && after != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                     WorkoutChange(listOf(ChipSpec(before, neutral)), listOf(ChipSpec(after, neutral)))
@@ -539,7 +537,7 @@ private fun SuggestionDetail(
     } else if (suggestion.currentValue != null || suggestion.proposedValue != null) {
         Text(valueChange(suggestion), style = DataStyles.table)
     }
-    if (suggestion.calendarWorkout) Muted(CALENDAR_CARD_NOTE)
+    if (suggestion.calendarWorkout) Muted(if (suggestion.weekEdits.isEmpty()) CALENDAR_CARD_NOTE else CALENDAR_WEEK_CARD_NOTE)
     Muted(suggestion.citation)
     if (!suggestion.writable && showWhy) Notice(advisoryNotice(suggestion), transparent = true)
     val revising = suggestion.writable && suggestion.action is SuggestionAction.ReviseForAway
