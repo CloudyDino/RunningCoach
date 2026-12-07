@@ -125,8 +125,8 @@ partial failure is real. `ReferenceCreateWrite` creates an away event with a
 synthetic identity, persists its intent before the POST and refuses replay
 while its outcome is unresolved. The cancellation scenario verifies lock
 release, no second POST before the original lands, and reconciliation after
-it lands. It checks lock availability for an unrelated operation, not yet
-whether the production preference store permits that operation to write.
+it lands. It also sends an unrelated synthetic athlete write, but does not yet
+prove that a production operation using the preference store can proceed.
 `WritePathMatrixSelfTest` runs deliberately unsafe variants, including
 premature replay while the first POST is paused, and checks that the scenario
 meant to catch each one fails.

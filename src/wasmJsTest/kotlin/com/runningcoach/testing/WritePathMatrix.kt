@@ -295,9 +295,18 @@ internal class WritePathMatrix<R>(
                 val second = tab("B")
                 val acquired =
                     retryWhileBusy {
-                        second.guarded("unrelated-synthetic-athlete", WriteOutcome.BUSY) { WriteOutcome.SUCCEEDED }
+                        second.guarded(SyntheticIntervals.BLOCKING_RUNNER, WriteOutcome.BUSY) {
+                            val response =
+                                fetchUpstream(
+                                    "POST",
+                                    "/athlete/${SyntheticIntervals.BLOCKING_RUNNER}/events",
+                                    SyntheticIntervals.apiKeyCredential,
+                                    """{"category":"NOTE","start_date_local":"2027-01-11T00:00:00","name":"Unrelated"}""",
+                                )
+                            if (response.isSuccess) WriteOutcome.SUCCEEDED else WriteOutcome.FAILED
+                        }
                     }
-                assertEquals(WriteOutcome.SUCCEEDED, acquired, "Locks were not released for an unrelated operation")
+                assertEquals(WriteOutcome.SUCCEEDED, acquired, "An unrelated write could not proceed")
                 val before = upstream.writes().size
                 val retry = retryWhileBusy { path.write(second, path.review(second)) }
                 assertTrue(retry in setOf(WriteOutcome.UNCERTAIN, WriteOutcome.BLOCKED), "Unresolved create returned $retry")

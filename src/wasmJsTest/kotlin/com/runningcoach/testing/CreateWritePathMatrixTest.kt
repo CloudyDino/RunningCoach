@@ -1,5 +1,6 @@
 package com.runningcoach.testing
 
+import com.runningcoach.data.BrowserRecordStore
 import com.runningcoach.data.EventDto
 import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
 import com.runningcoach.testing.upstream.Faults
@@ -10,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** The whole matrix against [ReferenceCreateWrite], which exercises the POST-specific rules. */
 class CreateWritePathMatrixTest {
@@ -53,6 +55,29 @@ class CreateWritePathMatrixTest {
                 } finally {
                     release.complete(Unit)
                 }
+
+                @Test
+                fun corruptOrMissingPendingHistoryNeverReconciles() =
+                    runHarnessTest {
+                        for (corrupt in listOf(false, true)) {
+                            val path = ReferenceCreateWrite()
+                            withWriteHarness(path.upstream()) {
+                                path.seed(this)
+                                val records = BrowserRecordStore(databaseName)
+                                val initial = checkNotNull(records.load())
+                                val intent = "create:synthetic-away-period"
+                                assertTrue(records.beginPending(initial.revision, intent))
+                                if (corrupt) {
+                                    val pending = checkNotNull(records.load())
+                                    assertTrue(records.replacePending(pending.revision, "{invalid", intent))
+                                }
+                                val tab = tab("Recovery")
+                                assertEquals(WriteOutcome.BLOCKED, path.write(tab, path.review(tab)))
+                                assertEquals(intent, checkNotNull(records.load()).pending)
+                                assertTrue(upstream.writes().isEmpty())
+                            }
+                        }
+                    }
             }
         }
 }

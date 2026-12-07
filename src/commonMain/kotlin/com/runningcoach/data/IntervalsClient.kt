@@ -342,10 +342,10 @@ class IntervalsClient(
 
     /**
      * Sends a request up to [MAX_ATTEMPTS] times, retrying 429/5xx statuses and transport failures with a linear
-     * backoff, and returns [parse] applied to the first successful response body. When [findExisting] is given it
-     * runs after every backoff, including one after the last attempt, and a non-null result is returned instead of
-     * re-sending. It alone writes [status]: every response, an error status included, sets CONNECTED, each retry wait
-     * RECONNECTING, and a network failure with no retry left OFFLINE.
+     * backoff, and returns [parse] applied to the first successful response body. On desktop [findExisting] runs after
+     * each create's backoff and may prevent a replay. On the browser, a failed or unreadable create is reported as
+     * uncertain without a duplicate check or retry. Every response sets CONNECTED, each retry wait RECONNECTING, and
+     * a network failure with no retry left OFFLINE.
      */
     private suspend fun <R : Any> withRetry(
         method: HttpMethod,

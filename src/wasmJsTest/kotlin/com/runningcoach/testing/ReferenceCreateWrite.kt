@@ -97,6 +97,8 @@ internal class ReferenceCreateWrite(
         val stored = attemptOrNull { records.load() } ?: return WriteOutcome.BLOCKED
         if (stored.pending != null) {
             if (stored.pending != intent) return WriteOutcome.BLOCKED
+            val preferences = attemptOrNull { BrowserPreferencesCodec.decode(stored.payload, COACH) } ?: return WriteOutcome.BLOCKED
+            if (preferences.settings(RUNNER).awayPeriods.none { it == away }) return WriteOutcome.BLOCKED
             val fresh = attemptOrNull { readSpan() } ?: return WriteOutcome.UNCERTAIN
             if (fresh != reviewed) return WriteOutcome.STALE
             val matches = fresh.count(::matches)
@@ -209,13 +211,19 @@ internal class ReferenceCreateWrite(
                 .count(::matches),
             "The away event is missing or duplicated",
         )
-        verifyUncertainRecorded(harness, reviewed)
+        verifyHistory(harness)
     }
 
     override suspend fun verifyUncertainRecorded(
         harness: WriteHarness,
         reviewed: List<EventDto>,
     ) {
+        val raw = checkNotNull(BrowserRecordStore(harness.databaseName).load()) { "No stored safety history" }
+        assertEquals(intent, raw.pending, "The unresolved create intent is not durable")
+        verifyHistory(harness)
+    }
+
+    private suspend fun verifyHistory(harness: WriteHarness) {
         val raw = checkNotNull(BrowserRecordStore(harness.databaseName).load()) { "No stored safety history" }
         val stored = BrowserPreferencesCodec.decode(raw.payload, COACH)
         assertTrue(stored.settings(RUNNER).awayPeriods.any { it.id == away.id }, "The away period is not recorded")
