@@ -234,7 +234,7 @@ class PlanRecordMappingTest {
                 awayStretches = listOf(DateStretch(date("2027-03-20"), date("2027-03-26"))),
                 limitedStretches = listOf(DateStretch(date("2027-04-02"), date("2027-04-04"))),
                 cappedStretches = listOf(DateStretch(date("2027-04-02"), date("2027-04-03"))),
-                limitedWeekdays = mapOf(DayOfWeek.THURSDAY to null),
+                limitedWeekdays = mapOf(kotlinx.datetime.DayOfWeek.THURSDAY to null),
                 levels = WeekLevels(78_000.0, listOf(80_000.0, 82_000.0)),
                 realignedLayoff = DateStretch(date("2027-03-20"), date("2027-03-26")),
             ),

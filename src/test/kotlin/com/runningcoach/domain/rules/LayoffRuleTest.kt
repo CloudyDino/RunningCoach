@@ -660,7 +660,7 @@ class LayoffRuleTest {
         val march = { day: Int -> LocalDate.of(2027, 3, day) }
         val plan = applied(march(10), listOf(march(10), march(12), march(15)))
         val done = preBreak + run(march(10)) + run(march(12))
-        val recovery = PlanIntent(planType = PlanType.POST_RACE, recoveryFrom = march(3))
+        val recovery = PlanIntent(planType = PlanType.POST_RACE, recoveryFrom = march(3).toKotlinLocalDate())
         val analyse = { intent: PlanIntent ->
             RulesEngine
                 .analyse(

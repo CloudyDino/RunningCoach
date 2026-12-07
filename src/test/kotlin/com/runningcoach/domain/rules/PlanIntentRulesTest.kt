@@ -57,7 +57,14 @@ class PlanIntentRulesTest {
         exempting.forEach { (kind, intent) -> assertEquals(emptySet(), rule1Weeks(raised, intent), kind) }
         assertEquals(emptyList(), PlanFixtures.analyse(raised, PlanIntent(planType = PlanType.POST_RACE)).filter { it.ruleId == R1 })
         // A weekday-limited date is part of the run pattern, not a limited day, and exempts nothing (AC 233).
-        val weekdayLimited = PlanIntent(limitedWeekdays = mapOf(DayOfWeek.THURSDAY to null, DayOfWeek.TUESDAY to 1800))
+        val weekdayLimited =
+            PlanIntent(
+                limitedWeekdays =
+                    mapOf(
+                        kotlinx.datetime.DayOfWeek.THURSDAY to null,
+                        kotlinx.datetime.DayOfWeek.TUESDAY to 1800,
+                    ),
+            )
         assertEquals(setOf(weekStart.toString()), rule1Weeks(raised, weekdayLimited), "AC 233")
     }
 

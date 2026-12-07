@@ -69,7 +69,7 @@ object AwayChecks {
                 .map { it.toJavaLocalDate() }
                 .toSet() -
                 setOfNotNull(spec.raceDate)
-        val windows = PlanIntent(awayStretches = availability.awayStretches()).returnWindows(spec.startDate)
+        val windows = PlanIntent(awayStretches = availability.awayStretches()).returnWindows(spec.startDate.toKotlinLocalDate())
         val inWindow = { date: LocalDate -> windows.any { it.covers(date.toKotlinLocalDate()) } }
         val limited = { date: LocalDate -> date in datedLimited || (date != spec.raceDate && date.dayOfWeek in spec.limitedWeekdays) }
         val blocked = { date: LocalDate -> date in awayDates || limited(date) || inWindow(date) }

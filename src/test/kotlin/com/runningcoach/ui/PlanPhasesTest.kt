@@ -12,6 +12,7 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.ui.theme.DarkExtended
 import com.runningcoach.ui.theme.LightExtended
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -90,7 +91,7 @@ class PlanPhasesTest {
         val flags = timeOffWeekFlags(held)
         val returnLast =
             held.intent
-                .returnWindows(plan.spec.startDate)
+                .returnWindows(plan.spec.startDate.toKotlinLocalDate())
                 .single()
                 .last
         val finalReturnWeekIndex = weekIndexFrom(plan.spec.folderStart, returnLast.toJavaLocalDate())
@@ -100,8 +101,8 @@ class PlanPhasesTest {
                 it in
                     held.intent
                         .heldWeekIndexes(
-                            held.spec.folderStart,
-                            held.spec.startDate,
+                            held.spec.folderStart.toKotlinLocalDate(),
+                            held.spec.startDate.toKotlinLocalDate(),
                         )
             }
         assertEquals(expected, flags)

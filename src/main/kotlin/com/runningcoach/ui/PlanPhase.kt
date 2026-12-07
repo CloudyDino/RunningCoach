@@ -13,7 +13,7 @@ fun phasesFor(plan: GeneratedPlan): List<PlanPhaseName> = plan.weeks.map { it.ph
 
 /** Weeks the generator held around away, limited or return-window days. */
 internal fun timeOffWeekFlags(plan: GeneratedPlan): List<Boolean> {
-    val held = plan.intent.heldWeekIndexes(plan.spec.folderStart, plan.spec.startDate)
+    val held = plan.intent.heldWeekIndexes(plan.spec.folderStart.toKotlinLocalDate(), plan.spec.startDate.toKotlinLocalDate())
     return plan.weeks.indices.map { it in held }
 }
 
@@ -28,10 +28,10 @@ internal fun timeOffDayLabel(
 ): String? {
     val intent = plan.intent
     if (intent.awayStretches.any { date.toKotlinLocalDate() in it.first..it.last }) return "Away"
-    if (intent.limitedWeekdays.containsKey(date.dayOfWeek) ||
+    if (intent.limitedWeekdays.containsKey(date.toKotlinLocalDate().dayOfWeek) ||
         intent.limitedStretches.any { date.toKotlinLocalDate() in it.first..it.last }
     ) {
-        return intent.runCaps?.get(date)?.let { "Limited · ≤ ${volume(it)}" } ?: "Limited"
+        return intent.runCaps?.get(date.toKotlinLocalDate())?.let { "Limited · ≤ ${volume(it)}" } ?: "Limited"
     }
     return null
 }

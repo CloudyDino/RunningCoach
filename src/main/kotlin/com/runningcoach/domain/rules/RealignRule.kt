@@ -15,6 +15,7 @@ import com.runningcoach.domain.fingerprint
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.weekIndexFrom
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 
 /**
  * The automatic Realign card (SPEC AC 133, 147, 235; too-hard SPEC AC 5–27): the applied plan built here realigned as
@@ -125,7 +126,7 @@ internal object RealignRule {
         val recent = completed.toList().takeLast(Analytics.CURRENT_VOLUME_WEEKS.toInt())
         val ran =
             Analytics.weeklyVolumes(input.activities, start.plusWeeks(recent.first().toLong()), start.plusWeeks(recent.last().toLong()))
-        val held = input.planIntent.heldWeekIndexes(start, plan.requestedStartDate)
+        val held = input.planIntent.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate?.toKotlinLocalDate())
         val eligible =
             recent.zip(ran).filterNot { (i, week) ->
                 i in held || Analytics.leftOutOfCurrentVolume(week, unit, input.calendarSpans, input.injuryReports, input.today)

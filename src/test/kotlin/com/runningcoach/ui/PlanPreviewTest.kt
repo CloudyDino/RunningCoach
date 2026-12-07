@@ -7,6 +7,7 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import kotlin.test.assertEquals
@@ -56,7 +57,7 @@ class PlanPreviewTest {
                     generated.intent
                         .copy(
                             limitedStretches = listOf(DateStretch(limitedDate, limitedDate)),
-                            runCaps = mapOf(limitedDate to 2.5),
+                            runCaps = mapOf(limitedDate.toKotlinLocalDate() to 2.5),
                         ),
             )
         val uncappedLimited =

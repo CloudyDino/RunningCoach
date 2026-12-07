@@ -708,7 +708,12 @@ class TooHardPlanTest {
                     layoff.first..layoff.last
             }
         val built = { day: LocalDate ->
-            input(plan, history, later, intent = plan.intent.copy(builtOn = day)).copy(rejectedFingerprints = setOf(rejected.fingerprint))
+            input(
+                plan,
+                history,
+                later,
+                intent = plan.intent.copy(builtOn = day.toKotlinLocalDate()),
+            ).copy(rejectedFingerprints = setOf(rejected.fingerprint))
         }
 
         assertEquals(emptyList(), realignCards(built(layoff.last.toJavaLocalDate().plusDays(1))), "built after the layoff")

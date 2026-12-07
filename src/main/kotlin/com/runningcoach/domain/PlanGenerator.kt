@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -116,13 +117,13 @@ object PlanGenerator {
                 downWeekIndexes = downWeeks,
                 replacedLongestRuns = layout.plan.builtLongestRuns.filterKeys { it in downWeeks },
                 replacedVolumes = layout.plan.builtVolumes.filterKeys { it in downWeeks },
-                limitedWeekdays = spec.limitedWeekdays,
-                runCaps = layout.plan.runCaps(),
+                limitedWeekdays = spec.limitedWeekdays.mapKeys { kotlinx.datetime.DayOfWeek.valueOf(it.key.name) },
+                runCaps = layout.plan.runCaps().mapKeys { it.key.toKotlinLocalDate() },
                 levels = WeekLevels(spec.currentVolume, levels),
-                builtOn = spec.builtOn,
-                recoveryFrom = (spec.goal as? PlanGoal.PostRace)?.race?.raceDate?.toJavaLocalDate(),
+                builtOn = spec.builtOn?.toKotlinLocalDate(),
+                recoveryFrom = (spec.goal as? PlanGoal.PostRace)?.race?.raceDate,
             )
-        val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate))
+        val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate.toKotlinLocalDate()))
         return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run, intent, laterRaceNote)
     }
 
@@ -383,10 +384,10 @@ internal class PlanContext(
         )
 
     /** The week indexes holding a day of an away or limited stretch or a return window ([PlanIntent.heldWeekIndexes]). */
-    private val heldWeeks = intent.heldWeekIndexes(spec.folderStart, spec.startDate)
+    private val heldWeeks = intent.heldWeekIndexes(spec.folderStart.toKotlinLocalDate(), spec.startDate.toKotlinLocalDate())
 
     /** The return window after each away stretch (SPEC AC 30–34, 213). */
-    private val returnWindows = intent.returnWindows(spec.startDate)
+    private val returnWindows = intent.returnWindows(spec.startDate.toKotlinLocalDate())
 
     /**
      * Each full week's volume as the last pass of [progressionWeeks] builds it, a down week's the week it replaced, and

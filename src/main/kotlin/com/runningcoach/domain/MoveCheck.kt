@@ -309,9 +309,9 @@ object MoveCheck {
             )
         }
         val weekdays = if (input.external) emptyMap() else input.intent.limitedWeekdays
-        val weekdayLimited = date.dayOfWeek in weekdays
+        val weekdayLimited = date.toKotlinLocalDate().dayOfWeek in weekdays
         if (day.availability != Availability.LIMITED && !weekdayLimited) return emptyList()
-        val capSec = listOfNotNull(day.capSec, weekdays[date.dayOfWeek]).minOrNull()
+        val capSec = listOfNotNull(day.capSec, weekdays[date.toKotlinLocalDate().dayOfWeek]).minOrNull()
         val reason =
             when (session.kind) {
                 WorkoutKind.QUALITY, WorkoutKind.LONG -> "$title on ${formatDisplayDate(date)}, a limited day"

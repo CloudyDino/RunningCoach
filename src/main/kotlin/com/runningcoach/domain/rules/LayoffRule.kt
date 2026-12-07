@@ -107,7 +107,10 @@ internal object LayoffRule {
     fun layoff(input: AnalysisInput): DateStretch? =
         missedStretches(input)
             .firstOrNull { it.days >= GradedReturn.LAYOFF_MIN_DAYS }
-            ?.takeIf { ReturnWindow(it).last >= input.today.toKotlinLocalDate() && !input.planIntent.builtAfter(it, input.today) }
+            ?.takeIf {
+                ReturnWindow(it).last >= input.today.toKotlinLocalDate() &&
+                    !input.planIntent.builtAfter(it, input.today.toKotlinLocalDate())
+            }
 
     /**
      * Every stretch of consecutive missed days before today in the window, latest first. A day is missed when it has no
@@ -169,6 +172,7 @@ internal object LayoffRule {
         val start = plan.requestedStartDate ?: planned.first()
         val first =
             input.planIntent.recoveryFrom
+                ?.toJavaLocalDate()
                 ?.plusDays(1)
                 ?.takeIf { it < start } ?: start
         val yesterday = input.today.minusDays(1)

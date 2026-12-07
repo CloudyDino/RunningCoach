@@ -305,7 +305,7 @@ object Realigner {
         val held =
             input.planIntent
                 .copy(awayStretches = (input.planIntent.awayStretches + around.awayStretches()).distinct())
-                .heldWeekIndexes(checkNotNull(plan.folder.startDate), plan.requestedStartDate)
+                .heldWeekIndexes(checkNotNull(plan.folder.startDate).toKotlinLocalDate(), plan.requestedStartDate?.toKotlinLocalDate())
         val vPre =
             around.earlierStretches
                 .mapNotNull { stretch ->
@@ -335,7 +335,7 @@ object Realigner {
                 goalTimeSec = input.goalTimeSec.takeIf { race != null },
                 downWeekEvery = realign.downWeekEvery,
                 availability = around.copy(earlierVPre = vPre),
-                limitedWeekdays = input.planIntent.limitedWeekdays,
+                limitedWeekdays = input.planIntent.limitedWeekdays.mapKeys { java.time.DayOfWeek.valueOf(it.key.name) },
                 // A realigned plan keeps the unit its plan is written in (QA-6).
                 distanceUnit = plan.distanceUnit,
             )

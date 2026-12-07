@@ -759,7 +759,7 @@ class RealignerTest {
         val layoff = DateStretch(today.minusDays(11), today.minusDays(5))
         val built = plan(PlanType.BASE, built = today, start = today)
         val intent = DtoMapping.planIntent(DtoMapping.planRecord(built, FOLDER_ID, OWNER, OWNER))
-        assertEquals(today, intent.builtOn, "the record stores the build day")
+        assertEquals(today.toKotlinLocalDate(), intent.builtOn, "the record stores the build day")
         val rule0 = { i: AnalysisInput -> RulesEngine.analyse(i).filter { it.ruleId == RuleIds.rule(0) } }
         for (day in listOf(today, tomorrow)) {
             val input = input(built, history(layoff), intent = intent, goal = GOAL_50_00, day = day)
@@ -774,12 +774,12 @@ class RealignerTest {
         assertTrue(rule0(legacy).any { it.targetWorkoutId != null })
         assertEquals(1, realignCards(legacy).size)
         val rebuilt = assertNotNull(Realigner.propose(legacy).plan)
-        assertEquals(today, rebuilt.intent.builtOn, "a rebuild is built today")
+        assertEquals(today.toKotlinLocalDate(), rebuilt.intent.builtOn, "a rebuild is built today")
         // A layoff that starts after the plan was built still gives both.
         val earlier = plan(PlanType.BASE)
         val after =
             input(earlier, history(layoff(10)), intent = DtoMapping.planIntent(DtoMapping.planRecord(earlier, FOLDER_ID, OWNER, OWNER)))
-        assertTrue(checkNotNull(after.planIntent.builtOn).toKotlinLocalDate() < layoff(10).first)
+        assertTrue(checkNotNull(after.planIntent.builtOn) < layoff(10).first)
         assertTrue(rule0(after).any { it.targetWorkoutId != null })
         assertEquals(1, realignCards(after).size)
     }
@@ -788,7 +788,7 @@ class RealignerTest {
     fun `a layoff still running through yesterday gets its cards from a plan built today, one that ended before the build does not`() {
         val built = plan(PlanType.BASE, built = today, start = today)
         val intent = DtoMapping.planIntent(DtoMapping.planRecord(built, FOLDER_ID, OWNER, OWNER))
-        assertEquals(today, intent.builtOn, "the record stores the build day")
+        assertEquals(today.toKotlinLocalDate(), intent.builtOn, "the record stores the build day")
         val rule0 = { i: AnalysisInput -> RulesEngine.analyse(i).filter { it.ruleId == RuleIds.rule(0) } }
         // Seven days missed through yesterday and no run yet today: the layoff may still be running.
         val ongoing = DateStretch(today.minusDays(7), today.minusDays(1))

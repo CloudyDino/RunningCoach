@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -296,7 +297,11 @@ object WorkoutClassifier {
             val week = plan.week(i)
             val volumes = week.map { it.volume }
             val unit = plan.method.volumeUnit
-            val capped = week.count { it.kind == WorkoutKind.EASY && intent.capsRun(it.date, it.volume, plan.requestedStartDate, unit) }
+            val capped =
+                week.count {
+                    it.kind == WorkoutKind.EASY &&
+                        intent.capsRun(it.date.toKotlinLocalDate(), it.volume, plan.requestedStartDate?.toKotlinLocalDate(), unit)
+                }
             plan.weekVolume(i) > 0 &&
                 week.any { it.kind == WorkoutKind.LONG && !plan.method.longRunPassesShare(it.volume, volumes, capped) }
         }
@@ -330,7 +335,7 @@ object WorkoutClassifier {
     ): List<Int> {
         val away =
             plan.folder.startDate
-                ?.let { intent.awayWeekIndexes(it, plan.requestedStartDate) }
+                ?.let { intent.awayWeekIndexes(it.toKotlinLocalDate(), plan.requestedStartDate?.toKotlinLocalDate()) }
                 .orEmpty()
         return flaggedLongRunWeeks(plan, away, intent)
     }

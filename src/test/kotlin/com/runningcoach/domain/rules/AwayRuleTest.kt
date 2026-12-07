@@ -815,12 +815,12 @@ class AwayRuleTest {
         assertTrue(PlanFixtures.analyse(limited, intent).none { it.ruleId == RuleIds.LIMITED })
         assertTrue(intent.downWeekIndexes.isNotEmpty())
         assertEquals(plain.intent.downWeekIndexes, intent.downWeekIndexes)
-        assertEquals(mapOf(DayOfWeek.THURSDAY to 1800), intent.limitedWeekdays)
+        assertEquals(mapOf(kotlinx.datetime.DayOfWeek.THURSDAY to 1800), intent.limitedWeekdays)
         assertTrue(intent.awayStretches.isEmpty() && intent.limitedStretches.isEmpty() && intent.cappedStretches.isEmpty(), "$intent")
         val spec = limited.spec
         assertEquals(
             intent.downWeekIndexes + intent.downWeekIndexes.map { it + 1 },
-            intent.exemptWeekIndexes(spec.folderStart, spec.startDate),
+            intent.exemptWeekIndexes(spec.folderStart.toKotlinLocalDate(), spec.startDate.toKotlinLocalDate()),
         )
     }
 }

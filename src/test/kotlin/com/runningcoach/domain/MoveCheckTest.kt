@@ -241,7 +241,7 @@ class MoveCheckTest {
 
         assertEquals(listOf("Limited day"), check(input(plan, dec(15), dec(17)).copy(calendarSpans = limited)).labels())
         assertEquals(listOf("Limited day"), check(input(plan, dec(20), dec(17)).copy(calendarSpans = limited)).labels())
-        val thursdays = intent.copy(limitedWeekdays = mapOf(DayOfWeek.THURSDAY to null))
+        val thursdays = intent.copy(limitedWeekdays = mapOf(kotlinx.datetime.DayOfWeek.THURSDAY to null))
         assertEquals(listOf("Limited day"), check(input(plan, dec(15), dec(17)).copy(intent = thursdays)).labels())
     }
 
@@ -405,7 +405,7 @@ class MoveCheckTest {
 
     @Test
     fun `AC 52 and 63 a session into a stored down week is a down-week violation, but not for an external plan`() {
-        val downWeek1 = intent.copy(downWeekIndexes = setOf(1), limitedWeekdays = mapOf(DayOfWeek.THURSDAY to null))
+        val downWeek1 = intent.copy(downWeekIndexes = setOf(1), limitedWeekdays = mapOf(kotlinx.datetime.DayOfWeek.THURSDAY to null))
         val move = input(racePlan(), dec(22), dec(17)).copy(intent = downWeek1)
 
         assertEquals(listOf("Limited day", "Down week"), check(move).labels().filter { it != Rule.R6.checkName })

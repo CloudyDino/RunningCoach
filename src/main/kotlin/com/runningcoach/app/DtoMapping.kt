@@ -356,15 +356,15 @@ object DtoMapping {
             awayStretches = away.map(::stretch),
             limitedStretches = stretchesOf(limited.flatMap(dates)),
             cappedStretches = stretchesOf(limited.filter { it.capSec != null }.flatMap(dates)),
-            limitedWeekdays = record.limitedWeekdays.mapKeys { DayOfWeek.valueOf(it.key) },
-            runCaps = record.runCaps?.mapKeys { LocalDate.parse(it.key) },
+            limitedWeekdays = record.limitedWeekdays.mapKeys { kotlinx.datetime.DayOfWeek.valueOf(it.key) },
+            runCaps = record.runCaps?.mapKeys { kotlinx.datetime.LocalDate.parse(it.key) },
             levels = record.levels?.let { WeekLevels(it.beforeWeek1, it.weeks, it.leadIn, it.beforeLeadIn) },
             realignedLayoff =
                 record.realignedLayoff?.let {
                     DateStretch(kotlinx.datetime.LocalDate.parse(it.first), kotlinx.datetime.LocalDate.parse(it.last))
                 },
-            builtOn = record.builtOn?.let(LocalDate::parse),
-            recoveryFrom = record.raceDate?.takeIf { record.planType == PlanType.POST_RACE.name }?.let(LocalDate::parse),
+            builtOn = record.builtOn?.let(kotlinx.datetime.LocalDate::parse),
+            recoveryFrom = record.raceDate?.takeIf { record.planType == PlanType.POST_RACE.name }?.let(kotlinx.datetime.LocalDate::parse),
         )
     }
 

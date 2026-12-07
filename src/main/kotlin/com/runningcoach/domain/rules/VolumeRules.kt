@@ -25,6 +25,7 @@ import com.runningcoach.domain.peakShapeBreaks
 import com.runningcoach.domain.planLevels
 import com.runningcoach.domain.shapeVolume
 import com.runningcoach.domain.weekIndexFrom
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /** `R/AGENTS.md` §6 rules 1 (weekly volume ceiling and progression), 2 (long-run share) and 5 (peak before the taper). */
@@ -68,7 +69,15 @@ internal object VolumeRules {
         val basis = planBasis ?: input.athleteBasis
         // A user's move is held to the levels in a down week and the week after it too (QA-4).
         val exempt =
-            if (input.downWeeksExempt) exemptWeeks(input, plan, start) else intent.heldWeekIndexes(start, plan.requestedStartDate)
+            if (input.downWeeksExempt) {
+                exemptWeeks(
+                    input,
+                    plan,
+                    start,
+                )
+            } else {
+                intent.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate?.toKotlinLocalDate())
+            }
         val levels = planLevels(plan, intent, planBasis, input.runsPerWeek)
         val rises =
             if (levels != null) {
@@ -578,7 +587,7 @@ internal object VolumeRules {
         input: AnalysisInput,
         plan: AnalysedPlan,
         start: LocalDate,
-    ): Set<Int> = input.planIntent.exemptWeekIndexes(start, plan.requestedStartDate)
+    ): Set<Int> = input.planIntent.exemptWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate?.toKotlinLocalDate())
 
     private fun ceilingCitation(method: TrainingMethod): String =
         when (method.id) {
