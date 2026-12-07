@@ -1,0 +1,115 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.BrowserPreferencesAccess
+import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.TrainingPlanDto
+import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.testing.runHarnessTest
+import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
+import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
+import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
+import com.runningcoach.testing.withWriteHarness
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class BrowserAnalysisServiceTest {
+    @Test
+    fun analysisReadsSyntheticAthleteAndPersistsAnExplicitMethod() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
+                val session =
+                    object : AnalysisSession {
+                        override val analysisOwnerId = COACH
+                        override val analysisSelectedAthleteId = MutableStateFlow(RUNNER)
+                        override val verificationPreferences =
+                            object : PreferencesServices {
+                                override val preferences = preferences
+                            }
+
+                        override suspend fun verificationTrainingPlan(athleteId: String) = client.getTrainingPlan(athleteId)
+
+                        override fun verificationToday(plan: TrainingPlanDto) = TODAY
+
+                        override suspend fun ownerFolders() = client.getFolders(COACH).map(DtoMapping::folder)
+
+                        override suspend fun folderWorkouts(folderId: Long) = client.getWorkouts(COACH, folderId).map(DtoMapping::workout)
+
+                        override suspend fun verificationFutureEvents(
+                            today: LocalDate,
+                            athleteId: String,
+                        ): List<CalendarEvent> = emptyList()
+
+                        override suspend fun analysisAthlete() = client.getAthlete(RUNNER)
+
+                        override suspend fun analysisActivities(
+                            oldest: LocalDate,
+                            newest: LocalDate,
+                            withIntervalsFor: Set<String>,
+                            athleteId: String,
+                        ) = client.getActivities(athleteId, oldest, newest).let { activities ->
+                            val details =
+                                client
+                                    .getActivityDetails(athleteId, activities.map { it.id }.filter { it in withIntervalsFor })
+                                    .associateBy { it.id }
+                            activities.map { DtoMapping.activity(it, details[it.id]) }
+                        }
+
+                        override suspend fun analysisActivitiesBefore(
+                            from: LocalDate,
+                            today: LocalDate,
+                        ) = analysisActivities(
+                            mondayOnOrBefore(today).minus(Analytics.ESTABLISHED_LOOKBACK_WEEKS, DateTimeUnit.WEEK),
+                            from.minus(1, DateTimeUnit.DAY),
+                        )
+
+                        override suspend fun analysisWellness(
+                            oldest: LocalDate,
+                            newest: LocalDate,
+                        ) = client.getWellness(RUNNER, oldest, newest).map(DtoMapping::wellness)
+
+                        override suspend fun analysisEventsWithLookback(
+                            oldest: LocalDate,
+                            newest: LocalDate,
+                        ) = client
+                            .getEvents(RUNNER, oldest.minus(EventSpans.READ_LOOKBACK_DAYS, DateTimeUnit.DAY), newest)
+                            .map(DtoMapping::event)
+                    }
+                try {
+                    val result = AnalysisService(session).analyse(null, MethodId.DANIELS)
+                    assertEquals(TODAY, result.today)
+                    assertEquals(PLAN_FOLDER, result.folderId)
+                    assertTrue(result.methodKnown)
+                    assertNotNull(result.accept)
+                    assertEquals(
+                        MethodId.DANIELS.name,
+                        preferences
+                            .load()
+                            .plans
+                            .getValue(PLAN_FOLDER.toString())
+                            .method,
+                    )
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+}

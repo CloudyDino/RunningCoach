@@ -5,7 +5,6 @@ import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
-import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CompletedWorkout
@@ -15,17 +14,15 @@ import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
-import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RulesEngine
-import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
-import com.runningcoach.domain.mondayOnOrBefore
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 
 /**
  * Days of calendar events read before today, so recently completed plan workouts are matched to their activities; a
@@ -36,47 +33,9 @@ internal const val ANALYSIS_EVENTS_BACK_DAYS = 28L
 /** Days of calendar events read after today. */
 private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 
-/**
- * The activities of the [LOOKBACK_WEEKS] window ending [today], from the Monday of its oldest week so that week is
- * complete: [listed] as listed, and [activities] with the recorded intervals of every race and marked hard effort, whose
- * recoveries an anchor leaves out.
- */
-internal class WindowActivities(
-    val from: LocalDate,
-    val listed: List<RunActivity>,
-    val activities: List<RunActivity>,
-) {
-    val runs: List<RunActivity> get() = activities.filter { it.type in RUN_TYPES }
-}
-
-/** [athleteId]'s [WindowActivities] ending [today], with the intervals of races and of [hardEffortIds]. */
-internal suspend fun AthleteSession.windowActivities(
-    athleteId: String,
-    today: LocalDate,
-    hardEffortIds: Set<String>,
-): WindowActivities {
-    val from = mondayOnOrBefore(today).minusWeeks(LOOKBACK_WEEKS.toLong())
-    val listed = activities(from, today, athleteId = athleteId)
-    val detailIds = listed.filter { it.race || it.id in hardEffortIds }.map { it.id }.toSet()
-    val activities = if (detailIds.isEmpty()) listed else activities(from, today, detailIds, athleteId)
-    return WindowActivities(from, listed, activities)
-}
-
-/**
- * [athleteId]'s activities [historyBasis] reads as of [today]: those the analysis reads, its [LOOKBACK_WEEKS] window and
- * the [Analytics.ESTABLISHED_LOOKBACK_WEEKS] weeks before [today]'s week that `activitiesBefore` adds, in one read.
- */
-internal suspend fun AthleteSession.basisActivities(
-    athleteId: String,
-    today: LocalDate,
-): List<RunActivity> {
-    val weeks = maxOf(LOOKBACK_WEEKS.toLong(), Analytics.ESTABLISHED_LOOKBACK_WEEKS)
-    return activities(mondayOnOrBefore(today).minusWeeks(weeks), today, athleteId = athleteId)
-}
-
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
 class AnalysisService(
-    private val session: AthleteSession,
+    private val session: AnalysisSession,
 ) {
     /**
      * Analyses the owner's folder [folderId], by default the athlete's applied plan. The method is the folder's record,
@@ -86,35 +45,35 @@ class AnalysisService(
         folderId: Long?,
         methodOverride: MethodId?,
     ): AnalysisContext {
-        val athleteId = session.selectedAthleteId.value
-        val planDto = session.trainingPlan(athleteId)
-        val today = session.today(planDto)
+        val athleteId = session.analysisSelectedAthleteId.value
+        val planDto = session.verificationTrainingPlan(athleteId)
+        val today = session.verificationToday(planDto)
         val folders = session.ownerFolders()
         val folder = folders.firstOrNull { it.id == (folderId ?: planDto.trainingPlanId) }
-        val prefs = session.services.preferencesIo("read") { it.load() }
+        val prefs = session.verificationPreferences.preferencesIo("read") { it.load() }
         val settings = prefs.settings(athleteId)
         val record = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
         val methodId = record?.methodId
         val method = record.trainingMethod
 
-        val window = session.windowActivities(athleteId, today, settings.hardEffortActivityIds)
+        val window = session.analysisWindowActivities(athleteId, today, settings.hardEffortActivityIds)
         val from = window.from
         val listed = window.listed
         val activities = window.activities
         val runs = window.runs
-        val wellness = session.wellness(today.minusWeeks(LOOKBACK_WEEKS.toLong()), today)
-        val eventsFrom = today.minusDays(ANALYSIS_EVENTS_BACK_DAYS)
-        val eventsTo = today.plusDays(ANALYSIS_EVENTS_AHEAD_DAYS)
-        val read = session.eventsWithLookback(eventsFrom, eventsTo)
-        val events = CalendarEventRanges.overlapping(read, eventsFrom.toKotlinLocalDate(), eventsTo.toKotlinLocalDate())
+        val wellness = session.analysisWellness(today.minus(LOOKBACK_WEEKS, DateTimeUnit.WEEK), today)
+        val eventsFrom = today.minus(ANALYSIS_EVENTS_BACK_DAYS, DateTimeUnit.DAY)
+        val eventsTo = today.plus(ANALYSIS_EVENTS_AHEAD_DAYS, DateTimeUnit.DAY)
+        val read = session.analysisEventsWithLookback(eventsFrom, eventsTo)
+        val events = CalendarEventRanges.overlapping(read, eventsFrom, eventsTo)
         val awaySpans = DtoMapping.awaySpans(settings.awayPeriods)
         // Rule 0 counts SICK and INJURED days back to the activity window's start, so its spans reach that far.
         val calendarSpans =
-            EventSpans.spans(CalendarEventRanges.overlapping(read, from.toKotlinLocalDate(), eventsTo.toKotlinLocalDate())) + awaySpans
-        val athlete = session.athlete()
+            EventSpans.spans(CalendarEventRanges.overlapping(read, from, eventsTo)) + awaySpans
+        val athlete = session.analysisAthlete()
 
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.
-        val effort = currentAnchor(runs, settings, today.toKotlinLocalDate())
+        val effort = currentAnchor(runs, settings, today)
         val currentVdot = effort?.let(AnchorSelector::anchorVdot)
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
@@ -125,21 +84,20 @@ class AnalysisService(
         val anchor =
             effort ?: record?.takeIf { it.pacesEstimated }?.let {
                 val floor = DtoMapping.runSportSettings(athlete)?.let(DtoMapping::thresholdHrFloor)
-                AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today.toKotlinLocalDate(), floor)
+                AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today, floor)
             }
         val raceDate =
             storedRaceDate ?: plan
                 ?.workouts
                 ?.filter { it.kind == WorkoutKind.RACE }
                 ?.minOfOrNull { it.date }
-                ?.toJavaLocalDate()
         val runsPerWeek = runsPerWeek(record, plan)
         val unit = method.volumeUnit
         val applied = folder != null && folder.id == planDto.trainingPlanId
         val ceiling = planCeiling(settings, unit, plan, applied, record)
         // A run pairs with its event's workout: by the event's plan link, or for an event a move left without one, by the
         // plan record's map of this athlete's moved events (move SPEC AC 133).
-        val moved = MovedEvents.of(record, folder?.id, session.ownerId, athleteId, events)
+        val moved = MovedEvents.of(record, folder?.id, session.analysisOwnerId, athleteId, events)
         val workoutIdByEvent = moved + events.mapNotNull { e -> e.planWorkoutId?.let { e.id to it } }
         val completed =
             activities.mapNotNull { a ->
@@ -149,27 +107,27 @@ class AnalysisService(
         val injuryReports = settings.injuryReports.map(DtoMapping::injuryReport)
         // Spans of the whole read, so those before the analysis window still cover the weeks current volume counts.
         // Established volume looks back further than the lookback.
-        val athleteBasis = historyBasis(listed + session.activitiesBefore(from, today), today.toKotlinLocalDate(), unit, settings, read)
+        val athleteBasis = historyBasis(listed + session.analysisActivitiesBefore(from, today), today, unit, settings, read)
         // A generated plan is judged by the basis it was built from and the intent it was built with, not by history read since.
         val generated = record?.takeUnless { it.external }
         val planBasis = generated?.basis?.let(DtoMapping::progressionBasis)
         val planIntent = generated?.let(DtoMapping::planIntent) ?: PlanIntent.NONE
         // A revision replaces the athlete's applied plan, so only that plan, built here for them, is revised (SPEC AC 61).
-        val revisable = revisable(generated, applied, athleteId, session.ownerId)
+        val revisable = revisable(generated, applied, athleteId, session.analysisOwnerId)
         val input =
             AnalysisInput(
-                today = today.toKotlinLocalDate(),
+                today = today,
                 plan = plan,
                 methodKnown = methodId != null,
                 runsPerWeek = runsPerWeek,
                 volumeCeiling = ceiling,
                 activities = activities,
-                activitiesFrom = from.toKotlinLocalDate(),
+                activitiesFrom = from,
                 wellness = wellness,
                 injuryReports = injuryReports,
                 anchorVdot = currentVdot,
                 thresholdPaceSetting = DtoMapping.thresholdPaceSecPerMi(athlete),
-                raceDate = raceDate?.toKotlinLocalDate(),
+                raceDate = raceDate,
                 completedWorkouts = completed,
                 rejectedFingerprints = settings.rejectedFingerprints,
                 fullyLabelled = fullyLabelled,
@@ -184,7 +142,7 @@ class AnalysisService(
                 planIntent = planIntent,
                 revisable = revisable,
                 // Only the applied plan built here for this athlete is realigned, as only it is revised.
-                realignInput = realignInput(generated, applied, athleteId, session.ownerId),
+                realignInput = realignInput(generated, applied, athleteId, session.analysisOwnerId),
                 acceptedDeviations = record?.let(DtoMapping::acceptedDeviations).orEmpty(),
             )
         val suggestions = RulesEngine.analyse(input)
@@ -195,7 +153,7 @@ class AnalysisService(
                 AcceptContext(
                     folderId = folder.id,
                     method = method,
-                    raceDate = raceDate?.toKotlinLocalDate(),
+                    raceDate = raceDate,
                     expectedWorkoutCount = plan.workouts.size,
                     preEditLongRunFlagged = WorkoutClassifier.longRunShareViolations(plan, planIntent).size,
                     preEditStartDate = folder.startDate,
@@ -216,7 +174,7 @@ class AnalysisService(
             fullyLabelled = fullyLabelled,
             activeInjury = activeInjury,
             record = record,
-            today = today.toKotlinLocalDate(),
+            today = today,
             realignableInput = input.takeIf { it.realignInput != null },
             appliedFolderId = planDto.trainingPlanId,
         )
@@ -228,10 +186,10 @@ class AnalysisService(
      * [PreferencesException] when the preferences file cannot be read.
      */
     suspend fun realignable(athleteId: String): Boolean {
-        val applied = session.trainingPlan(athleteId).trainingPlanId ?: return false
-        val prefs = session.services.preferencesIo("read") { it.load() }
+        val applied = session.verificationTrainingPlan(athleteId).trainingPlanId ?: return false
+        val prefs = session.verificationPreferences.preferencesIo("read") { it.load() }
         val generated = prefs.plans[applied.toString()]?.takeUnless { it.external }
-        return realignInput(generated, applied = true, athleteId, session.ownerId) != null
+        return realignInput(generated, applied = true, athleteId, session.analysisOwnerId) != null
     }
 
     /**
@@ -263,12 +221,16 @@ class AnalysisService(
         val record =
             PlanRecord(
                 folderId = folderId,
-                ownerId = session.ownerId,
+                ownerId = session.analysisOwnerId,
                 athleteId = athleteId,
                 method = method.name,
                 origin = PlanOrigin.EXTERNAL,
             )
-        session.services.preferencesIo("use") { it.update { p -> p.copy(plans = p.plans + (folderId.toString() to record)) } }
+        session.verificationPreferences.preferencesIo("use") {
+            it.update { p ->
+                p.copy(plans = p.plans + (folderId.toString() to record))
+            }
+        }
         return record
     }
 

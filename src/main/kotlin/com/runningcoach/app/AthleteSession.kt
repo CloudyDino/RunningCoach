@@ -53,7 +53,7 @@ class AthleteSession(
 ) : Closeable,
     SelectedAthleteSession,
     ThresholdSession,
-    VerificationSession {
+    AnalysisSession {
     private val selection = AthleteSelection(ownerId, athleteIds)
 
     /** The owner then the coached athletes, as they change. */
@@ -64,6 +64,8 @@ class AthleteSession(
 
     override val selectedAthleteId: StateFlow<String> = selection.selectedAthleteId
     override val verificationPreferences: PreferencesServices get() = services
+    override val analysisOwnerId: String get() = ownerId
+    override val analysisSelectedAthleteId: StateFlow<String> get() = selectedAthleteId
 
     /**
      * Counts the changes of the selected athlete, so a write that captured it sees a switch away and back (A→B→A) that
@@ -120,6 +122,8 @@ class AthleteSession(
     /** The selected athlete's profile. */
     suspend fun athlete(): AthleteDto = client.getAthlete(selectedAthleteId.value)
 
+    override suspend fun analysisAthlete(): AthleteDto = athlete()
+
     /**
      * [athleteId]'s activities from [oldest] to [newest], by default the selected athlete's; those in [withIntervalsFor]
      * carry their recorded intervals.
@@ -135,6 +139,13 @@ class AthleteSession(
         val details = if (detailIds.isEmpty()) emptyMap() else client.getActivityDetails(athleteId, detailIds).associateBy { it.id }
         return activities.map { DtoMapping.activity(it, details[it.id]) }
     }
+
+    override suspend fun analysisActivities(
+        oldest: kotlinx.datetime.LocalDate,
+        newest: kotlinx.datetime.LocalDate,
+        withIntervalsFor: Set<String>,
+        athleteId: String,
+    ): List<RunActivity> = activities(oldest.toJavaLocalDate(), newest.toJavaLocalDate(), withIntervalsFor, athleteId)
 
     /** [runs] of the selected athlete with the recorded intervals of those in [ids] read in; the rest as they are. */
     suspend fun withIntervals(
@@ -158,12 +169,22 @@ class AthleteSession(
         activities(mondayOnOrBefore(today).minusWeeks(Analytics.ESTABLISHED_LOOKBACK_WEEKS), from.minusDays(1))
             .filter { it.startDateLocal.date.toJavaLocalDate() < from }
 
+    override suspend fun analysisActivitiesBefore(
+        from: kotlinx.datetime.LocalDate,
+        today: kotlinx.datetime.LocalDate,
+    ): List<RunActivity> = activitiesBefore(from.toJavaLocalDate(), today.toJavaLocalDate())
+
     /** The selected athlete's wellness records from [oldest] to [newest]. */
     suspend fun wellness(
         oldest: LocalDate,
         newest: LocalDate,
     ): List<WellnessRecord> =
         client.getWellness(selectedAthleteId.value, oldest.toKotlinLocalDate(), newest.toKotlinLocalDate()).map(DtoMapping::wellness)
+
+    override suspend fun analysisWellness(
+        oldest: kotlinx.datetime.LocalDate,
+        newest: kotlinx.datetime.LocalDate,
+    ): List<WellnessRecord> = wellness(oldest.toJavaLocalDate(), newest.toJavaLocalDate())
 
     /** [athleteId]'s calendar events from [oldest] to [newest], by default the selected athlete's. */
     suspend fun events(
@@ -182,6 +203,11 @@ class AthleteSession(
         newest: LocalDate,
         athleteId: String = selectedAthleteId.value,
     ): List<CalendarEvent> = events(windowStart.minusDays(EventSpans.READ_LOOKBACK_DAYS), newest, athleteId)
+
+    override suspend fun analysisEventsWithLookback(
+        oldest: kotlinx.datetime.LocalDate,
+        newest: kotlinx.datetime.LocalDate,
+    ): List<CalendarEvent> = eventsWithLookback(oldest.toJavaLocalDate(), newest.toJavaLocalDate())
 
     /**
      * [athleteId]'s events, by default the selected athlete's, whose covered range overlaps [from] through [to], however

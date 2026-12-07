@@ -1,0 +1,72 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.AthleteDto
+import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.LOOKBACK_WEEKS
+import com.runningcoach.domain.RUN_TYPES
+import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.WellnessRecord
+import com.runningcoach.domain.mondayOnOrBefore
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+
+/** Account reads and preferences used by plan analysis, with dates in the athlete's calendar. */
+interface AnalysisSession : VerificationSession {
+    val analysisOwnerId: String
+    val analysisSelectedAthleteId: StateFlow<String>
+
+    suspend fun analysisAthlete(): AthleteDto
+
+    suspend fun analysisActivities(
+        oldest: LocalDate,
+        newest: LocalDate,
+        withIntervalsFor: Set<String> = emptySet(),
+        athleteId: String = analysisSelectedAthleteId.value,
+    ): List<RunActivity>
+
+    suspend fun analysisActivitiesBefore(
+        from: LocalDate,
+        today: LocalDate,
+    ): List<RunActivity>
+
+    suspend fun analysisWellness(
+        oldest: LocalDate,
+        newest: LocalDate,
+    ): List<WellnessRecord>
+
+    suspend fun analysisEventsWithLookback(
+        oldest: LocalDate,
+        newest: LocalDate,
+    ): List<CalendarEvent>
+}
+
+internal class AnalysisWindowActivities(
+    val from: LocalDate,
+    val listed: List<RunActivity>,
+    val activities: List<RunActivity>,
+) {
+    val runs: List<RunActivity> get() = activities.filter { it.type in RUN_TYPES }
+}
+
+internal suspend fun AnalysisSession.analysisWindowActivities(
+    athleteId: String,
+    today: LocalDate,
+    hardEffortIds: Set<String>,
+): AnalysisWindowActivities {
+    val from = mondayOnOrBefore(today).minus(LOOKBACK_WEEKS, DateTimeUnit.WEEK)
+    val listed = analysisActivities(from, today, athleteId = athleteId)
+    val detailIds = listed.filter { it.race || it.id in hardEffortIds }.map { it.id }.toSet()
+    val activities = if (detailIds.isEmpty()) listed else analysisActivities(from, today, detailIds, athleteId)
+    return AnalysisWindowActivities(from, listed, activities)
+}
+
+internal suspend fun AnalysisSession.analysisBasisActivities(
+    athleteId: String,
+    today: LocalDate,
+): List<RunActivity> {
+    val weeks = maxOf(LOOKBACK_WEEKS.toLong(), Analytics.ESTABLISHED_LOOKBACK_WEEKS)
+    return analysisActivities(mondayOnOrBefore(today).minus(weeks, DateTimeUnit.WEEK), today, athleteId = athleteId)
+}
