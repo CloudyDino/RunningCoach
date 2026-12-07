@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonPrimitive
 class AvailabilityService(
     private val session: SelectedAthleteSession,
     private val createRecovery: SpanCreateRecovery? = defaultSpanCreateRecovery(),
+    private val changeRecovery: SpanChangeRecovery? = defaultSpanChangeRecovery(),
 ) {
     /**
      * Adds [fields] to [athleteId]'s calendar, as selected at selection epoch [selection] (AC 19–30): a GET of the events
@@ -50,6 +51,10 @@ class AvailabilityService(
                 } else {
                     null
                 }
+            if (!selected(athleteId, selection)) {
+                if (pending != null && !finish(pending)) return@locked SpanWriteResult.Unconfirmed(PENDING_CREATE, null)
+                return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
+            }
             val written =
                 try {
                     // Every event read before the POST is not the one it creates (SEC-1).
@@ -134,6 +139,42 @@ class AvailabilityService(
             false
         }
 
+    private suspend fun finish(pending: PendingSpanChange): Boolean =
+        try {
+            changeRecovery?.finish(pending) == true
+        } catch (_: SpanRecoveryException) {
+            false
+        }
+
+    /**
+     * Only call after the user checks intervals.icu and accepts that the original change could still arrive later.
+     * The current event is returned for a fresh review; no remote write is sent.
+     */
+    suspend fun confirmCheckedChange(
+        athleteId: String,
+        eventId: Long,
+        selection: Long,
+    ): SpanWriteResult =
+        locked(athleteId, selection) {
+            val pending =
+                changeRecovery?.find(athleteId, eventId)
+                    ?: return@locked SpanWriteResult.NotWritable(NO_PENDING_CHANGE)
+            val first = minOf(pending.shown.first, pending.fields?.first ?: pending.shown.first)
+            val last = maxOf(pending.shown.last, pending.fields?.last ?: pending.shown.last)
+            val (from, to) = around(first, last)
+            val event = session.client.getEvents(athleteId, from, to).firstOrNull { it.id == eventId }
+            if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
+            val span = event?.let { EventSpans.spans(listOf(DtoMapping.event(it))).singleOrNull() }
+            if (!finish(pending)) return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, span)
+            when {
+                event == null && pending.fields == null -> SpanWriteResult.Removed
+                event == null -> SpanWriteResult.Gone
+                span == null -> SpanWriteResult.NotWritable(NOT_A_SPAN)
+                pending.fields != null && differences(span, pending.fields).isEmpty() -> SpanWriteResult.Saved(span)
+                else -> SpanWriteResult.Changed(span)
+            }
+        }
+
     /**
      * Changes [shown], as the editor opened it, to [fields] for [athleteId] at selection epoch [selection] (AC 35–43,
      * SPEC-3): a GET of the events around its old and new days, one PUT once it reads exactly as shown, then a GET
@@ -151,18 +192,34 @@ class AvailabilityService(
         val last = maxOf(shown.last, fields.last)
         val (from, to) = around(first, last)
         return locked(athleteId, selection) {
-            if (createRecovery != null) return@locked SpanWriteResult.NotWritable(CHANGE_RECOVERY_UNAVAILABLE)
+            if (changeRecovery?.find(athleteId, shown.eventId) != null) {
+                return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, shown)
+            }
             val events = session.client.getEvents(athleteId, from, to)
             unchanged(events, shown, editing = true)?.let { return@locked it }
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
+            val pending =
+                if (changeRecovery != null) {
+                    changeRecovery.begin(athleteId, shown, fields) ?: return@locked SpanWriteResult.NotWritable(PENDING_CHANGE)
+                } else {
+                    null
+                }
+            if (!selected(athleteId, selection)) {
+                if (pending != null && !finish(pending)) return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, shown)
+                return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
+            }
             val written =
                 try {
                     session.client.updateAvailabilityEvent(athleteId, shown.eventId, body(fields, update = true))
                 } catch (e: IntervalsApiException) {
-                    if (e.writeOutcomeUncertain) return@locked SpanWriteResult.Unconfirmed(UNCERTAIN_CHANGE, shown)
+                    if (pending != null || e.writeOutcomeUncertain) return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, shown)
                     return@locked SpanWriteResult.Failure("$COULD_NOT_SAVE${e.message}")
                 }
-            readBack(athleteId, written, fields, first, last)
+            val result = readBack(athleteId, written, fields, first, last)
+            if (pending != null && result is SpanWriteResult.Saved && !finish(pending)) {
+                return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, result.span)
+            }
+            result
         }
     }
 
@@ -178,29 +235,44 @@ class AvailabilityService(
         selection: Long,
     ): SpanWriteResult =
         locked(athleteId, selection) {
-            if (createRecovery != null) return@locked SpanWriteResult.NotWritable(CHANGE_RECOVERY_UNAVAILABLE)
+            if (changeRecovery?.find(athleteId, shown.eventId) != null) {
+                return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, shown)
+            }
             val (from, to) = around(shown.first, shown.last)
             val events = session.client.getEvents(athleteId, from, to)
             unchanged(events, shown, editing = false)?.let { return@locked it }
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
+            val pending =
+                if (changeRecovery != null) {
+                    changeRecovery.begin(athleteId, shown, null) ?: return@locked SpanWriteResult.NotWritable(PENDING_CHANGE)
+                } else {
+                    null
+                }
+            if (!selected(athleteId, selection)) {
+                if (pending != null && !finish(pending)) return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, shown)
+                return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
+            }
             val failed =
                 try {
                     session.client.deleteEvent(athleteId, shown.eventId)
                     null
                 } catch (e: IntervalsApiException) {
-                    if (e.writeOutcomeUncertain) return@locked SpanWriteResult.Unconfirmed(UNCERTAIN_CHANGE, shown)
+                    if (pending != null || e.writeOutcomeUncertain) return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, shown)
                     e
                 }
             val there =
                 try {
                     session.client.getEvents(athleteId, from, to).any { it.id == shown.eventId }
                 } catch (e: IntervalsApiException) {
+                    if (pending != null) return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, shown)
                     return@locked failed?.let { SpanWriteResult.Failure("$COULD_NOT_REMOVE${it.message}") }
                         ?: SpanWriteResult.Unconfirmed("$NOT_CHECKED${e.message}", null)
                 }
             when {
+                !there && pending != null && !finish(pending) -> SpanWriteResult.Unconfirmed(PENDING_CHANGE, shown)
                 !there -> SpanWriteResult.Removed
                 failed != null -> SpanWriteResult.Failure("$COULD_NOT_REMOVE${failed.message}")
+                pending != null -> SpanWriteResult.Unconfirmed(PENDING_CHANGE, shown)
                 else -> SpanWriteResult.Failure(STILL_THERE)
             }
         }
@@ -349,8 +421,8 @@ class AvailabilityService(
             "An earlier create may still arrive. Check intervals.icu and reconcile it before retrying."
         const val NO_PENDING_CREATE = "There is no pending create to reconcile."
         const val MISSING_INTENT = "This browser write needs a stable recovery identity; no change was sent."
-        const val UNCERTAIN_CHANGE = "The change may still arrive. Check intervals.icu before trying again."
-        const val CHANGE_RECOVERY_UNAVAILABLE = "Browser recovery for this change is unavailable; no change was sent."
+        const val PENDING_CHANGE = "An earlier change may still arrive. Check intervals.icu and reconcile it before retrying."
+        const val NO_PENDING_CHANGE = "There is no pending change to reconcile."
 
         /**
          * How many days before and after an event's own days a read for it by id reaches (SEC-2): an event moved or stored

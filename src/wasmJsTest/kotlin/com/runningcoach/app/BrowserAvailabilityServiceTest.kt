@@ -168,7 +168,7 @@ class BrowserAvailabilityServiceTest {
                 val upstream = SyntheticIntervals.upstream()
                 upstream.serveFetchWithClientEngine { engine ->
                     val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
-                    val service = AvailabilityService(session(client), null)
+                    val service = AvailabilityService(session(client), null, null)
                     try {
                         val saved = assertIs<SpanWriteResult.Saved>(service.create(fields, RUNNER, 0))
                         upstream.script(method = method, behavior = Faults.landThenFail(422))
@@ -180,6 +180,142 @@ class BrowserAvailabilityServiceTest {
                             }
                         assertIs<SpanWriteResult.Unconfirmed>(result)
                         assertEquals(1, upstream.requests.count { it.method == method })
+                    } finally {
+                        client.close()
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun cancelledEditsAndDeletesBlockOnlyTheirTargetUntilExplicitReconciliation() =
+        runHarnessTest {
+            for (method in listOf("PUT", "DELETE")) {
+                withWriteHarness {
+                    seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                    val entered = CompletableDeferred<Unit>()
+                    val release = CompletableDeferred<Unit>()
+                    upstream.serveFetchWithClientEngine { engine ->
+                        val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                        val journal = BrowserWriteJournal(databaseName, COACH)
+                        val creates = BrowserSpanCreateRecovery(journal)
+                        val changes = BrowserSpanChangeRecovery(journal)
+                        val service = AvailabilityService(session(client), creates, changes)
+                        try {
+                            val saved = assertIs<SpanWriteResult.Saved>(service.create(fields, RUNNER, 0, "intent-1"))
+                            val changed = fields.copy(note = "Changed synthetic note")
+                            upstream.script(method = method, behavior = Faults.pause(entered, release))
+                            val request =
+                                async {
+                                    if (method == "PUT") {
+                                        service.update(saved.span, changed, RUNNER, 0)
+                                    } else {
+                                        service.remove(saved.span, RUNNER, 0)
+                                    }
+                                }
+                            entered.await()
+                            request.cancel()
+                            assertFailsWith<CancellationException> { request.await() }
+                            val afterReload = BrowserSpanChangeRecovery(BrowserWriteJournal(databaseName, COACH))
+                            assertEquals(saved.span, afterReload.pending(RUNNER).single().shown)
+
+                            var retry: SpanWriteResult = SpanWriteResult.Busy
+                            assertTrue(
+                                eventually {
+                                    retry = service.remove(saved.span, RUNNER, 0)
+                                    retry != SpanWriteResult.Busy
+                                },
+                            )
+                            assertIs<SpanWriteResult.Unconfirmed>(retry)
+                            assertEquals(1, upstream.requests.count { it.method == method })
+                            val writesBefore = upstream.writes().size
+                            assertIs<SpanWriteResult.NotWritable>(
+                                service.create(fields.copy(name = "Different synthetic entry"), RUNNER, 0, "intent-3"),
+                            )
+                            assertEquals(writesBefore, upstream.writes().size)
+                            val other = fields.copy(first = LocalDate(2027, 2, 1), last = LocalDate(2027, 2, 2))
+                            assertIs<SpanWriteResult.Saved>(service.create(other, RUNNER, 0, "intent-2"))
+
+                            release.complete(Unit)
+                            assertTrue(eventually { upstream.landedWrites().size == 3 })
+                            assertEquals(1, changes.pending(RUNNER).size)
+                            val reconciled = service.confirmCheckedChange(RUNNER, saved.span.eventId, 0)
+                            if (method == "PUT") {
+                                assertIs<SpanWriteResult.Saved>(reconciled)
+                            } else {
+                                assertEquals(SpanWriteResult.Removed, reconciled)
+                            }
+                            assertTrue(changes.pending(RUNNER).isEmpty())
+                            assertEquals(1, upstream.requests.count { it.method == method })
+                        } finally {
+                            release.complete(Unit)
+                            client.close()
+                        }
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun selectionChangingWhileTheIntentIsPersistedStopsTheWrite() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                upstream.serveFetchWithClientEngine { engine ->
+                    val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                    val journal = BrowserWriteJournal(databaseName, COACH)
+                    val creates = BrowserSpanCreateRecovery(journal)
+                    val changes = BrowserSpanChangeRecovery(journal)
+                    val selected = MutableStateFlow(RUNNER)
+                    var epoch = 0L
+                    val session =
+                        object : SelectedAthleteSession {
+                            override val client = client
+                            override val selectedAthleteId = selected
+                            override val selectionEpoch: Long get() = epoch
+                            override val writes: WriteAccess = BrowserWriteCoordinator(COACH)
+                        }
+                    try {
+                        val baselineService = AvailabilityService(session, creates, changes)
+                        val baseline = assertIs<SpanWriteResult.Saved>(baselineService.create(fields, RUNNER, 0, "first"))
+                        val switchOnCreate =
+                            object : SpanCreateRecovery by creates {
+                                override suspend fun begin(
+                                    athleteId: String,
+                                    intentId: String,
+                                    fields: SpanFields,
+                                ): PendingSpanCreate? =
+                                    creates.begin(athleteId, intentId, fields).also {
+                                        selected.value = COACH
+                                        epoch++
+                                    }
+                            }
+                        val other = fields.copy(first = LocalDate(2027, 2, 1), last = LocalDate(2027, 2, 2))
+                        assertIs<SpanWriteResult.NotWritable>(
+                            AvailabilityService(session, switchOnCreate, changes).create(other, RUNNER, 0, "second"),
+                        )
+                        assertEquals(1, upstream.writes().size)
+                        assertTrue(journal.pending().isEmpty())
+
+                        selected.value = RUNNER
+                        epoch++
+                        val switchOnChange =
+                            object : SpanChangeRecovery by changes {
+                                override suspend fun begin(
+                                    athleteId: String,
+                                    shown: com.runningcoach.domain.CalendarSpan,
+                                    fields: SpanFields?,
+                                ): PendingSpanChange? =
+                                    changes.begin(athleteId, shown, fields).also {
+                                        selected.value = COACH
+                                        epoch++
+                                    }
+                            }
+                        assertIs<SpanWriteResult.NotWritable>(
+                            AvailabilityService(session, creates, switchOnChange).update(baseline.span, fields, RUNNER, epoch),
+                        )
+                        assertEquals(1, upstream.writes().size)
+                        assertTrue(journal.pending().isEmpty())
                     } finally {
                         client.close()
                     }

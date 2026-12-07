@@ -3,11 +3,13 @@ package com.runningcoach.domain
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import kotlinx.serialization.Serializable
 
 /**
  * A SICK, INJURED or HOLIDAY event's covered days, or a preferences away period's, [first] through [last] inclusive;
  * [note] is its description. [availability], [capSec] and [canTrainSports] are its training availability (SPEC D12).
  */
+@Serializable
 data class CalendarSpan(
     val eventId: Long,
     val kind: SpanKind,
