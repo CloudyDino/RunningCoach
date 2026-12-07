@@ -204,6 +204,13 @@ class BrowserTimeOffTest {
                     .startsWith("Released. intervals.icu shows the change."),
             )
             assertEquals(1, second.changes)
+            second.recovery.refresh()
+            assertTrue(
+                second.recovery.state.value.message
+                    .orEmpty()
+                    .contains("could still arrive"),
+                "The refresh a release sets off keeps its warning",
+            )
             assertEquals(1, upstream.writes().size)
         }
 

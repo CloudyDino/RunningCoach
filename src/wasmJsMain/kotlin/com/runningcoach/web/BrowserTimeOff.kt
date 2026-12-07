@@ -157,19 +157,27 @@ internal class BrowserSpanRecovery(
     private var creates = emptyMap<String, PendingSpanCreate>()
     private var changes = emptyMap<String, PendingSpanChange>()
 
+    // What the last check or release said for the athlete selected then, which the refresh it sets off keeps in view.
+    private var said: String? = null
+    private var saidFor: String? = null
+
     override suspend fun refresh() =
         operation {
             val selected = session.selectedAthleteId.value
+            if (saidFor != selected) said = null
+            saidFor = selected
             val settled =
                 session.creates.pending(selected).mapNotNull { pending ->
                     message(recheck(pending), released = false)?.takeIf { it != PENDING }
                 }
-            list(settled.firstOrNull())
+            settled.firstOrNull()?.let { said = it }
+            list(said)
         }
 
     override suspend fun check(write: PendingWrite) =
         operation {
-            val said =
+            saidFor = session.selectedAthleteId.value
+            said =
                 creates[write.id]?.let { message(recheck(it), released = false) }
                     ?: STILL_PENDING.takeIf { write.id in changes }
             list(said)
@@ -182,7 +190,9 @@ internal class BrowserSpanRecovery(
             val result =
                 creates[write.id]?.let { service.confirmCheckedMissingCreate(it.fields, it.athleteId, epoch, it.intentId) }
                     ?: changes[write.id]?.let { service.confirmCheckedChange(it.athleteId, it.shown.eventId, epoch) }
-            list(result?.let { message(it, released = true) } ?: "This change is no longer pending.")
+            saidFor = session.selectedAthleteId.value
+            said = result?.let { message(it, released = true) } ?: "This change is no longer pending."
+            list(said)
             if (result != null) onChanged()
         }
 
