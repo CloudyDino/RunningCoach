@@ -133,6 +133,8 @@ data class EventDto(
     val distance: Double? = null,
     /** Metres. */
     @SerialName("distance_target") val distanceTarget: Double? = null,
+    /** A WORKOUT event's steps as intervals.icu parsed them from its description; absent when it parsed none. */
+    @SerialName("workout_doc") val workoutDoc: WorkoutDocDto? = null,
 )
 
 /** The plan currently applied to an athlete, from `GET|PUT /athlete/{id}/training-plan`. */

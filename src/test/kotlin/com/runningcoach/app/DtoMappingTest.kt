@@ -143,6 +143,21 @@ class DtoMappingTest {
     }
 
     @Test
+    fun `a WORKOUT event carries the steps intervals icu parsed from its description, and none without a workout_doc`() {
+        val json =
+            """{"id":9,"category":"WORKOUT","start_date_local":"2026-12-10T00:00:00","name":"Easy run","type":"Run",""" +
+                """"workout_doc":{"steps":[{"text":"Easy","distance":8000.0,"pace":{"start":330,"end":360,"units":"secs/km"}}]}}"""
+
+        val event = DtoMapping.event(IntervalsJson.decodeFromString<EventDto>(json))
+        val bare = DtoMapping.event(EventDto(10, "WORKOUT", "2026-12-11T00:00:00", "Tempo"))
+
+        val step = event.doc?.leaves()?.single()
+        assertEquals("Easy", step?.label)
+        assertEquals(8000.0, step?.distanceM)
+        assertNull(bare.doc)
+    }
+
+    @Test
     fun `an event carries its description as the span note`() {
         val event =
             DtoMapping.event(

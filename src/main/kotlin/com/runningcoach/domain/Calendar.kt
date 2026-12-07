@@ -65,6 +65,8 @@ data class CalendarEvent(
     val type: String? = null,
     val distanceM: Double? = null,
     val distanceTargetM: Double? = null,
+    /** A WORKOUT event's steps as intervals.icu parsed them; null when it parsed none. */
+    val doc: WorkoutDoc? = null,
 ) {
     companion object {
         /** [category] of a planned workout, as intervals.icu spells it. */

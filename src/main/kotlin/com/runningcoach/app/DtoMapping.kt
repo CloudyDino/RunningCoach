@@ -145,6 +145,7 @@ object DtoMapping {
             type = dto.type,
             distanceM = dto.distance,
             distanceTargetM = dto.distanceTarget,
+            doc = doc(dto.workoutDoc),
         )
     }
 
