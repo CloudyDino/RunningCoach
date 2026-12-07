@@ -8,8 +8,6 @@ import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-enum class WorkoutKind { EASY, LONG, QUALITY, RACE }
-
 /** One generated workout; [day] is its offset from [PlanSpec.folderStart] and [volume] is in the method's unit. */
 data class PlannedWorkout(
     val day: Int,

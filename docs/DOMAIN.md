@@ -734,7 +734,7 @@ Method. Every item names its book source (author, book and chapter) or is marked
 - **Recovery labels**: a recovery after 20 s strides or 8 s hill sprints is labelled `walk back`, and every other
   walked recovery, such as between Singles sub-threshold reps, is labelled `walk`. app default (no book source)
 
-Source: [Availability.kt](/src/main/kotlin/com/runningcoach/domain/Availability.kt),
+Source: [Availabilities.kt](/src/main/kotlin/com/runningcoach/domain/Availabilities.kt),
 [GradedReturn.kt](/src/main/kotlin/com/runningcoach/domain/GradedReturn.kt),
 [DownWeeks.kt](/src/main/kotlin/com/runningcoach/domain/DownWeeks.kt),
 [HeldDays.kt](/src/main/kotlin/com/runningcoach/domain/HeldDays.kt),

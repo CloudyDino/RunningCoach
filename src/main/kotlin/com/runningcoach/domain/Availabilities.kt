@@ -2,19 +2,6 @@ package com.runningcoach.domain
 
 import java.time.LocalDate
 
-/** How far a day is open to training; the ordinal order is restrictiveness, so the most restrictive is the largest. */
-enum class Availability { NORMAL, LIMITED, UNAVAILABLE }
-
-/** A date's resolved availability; [capSec] is the day's training-time cap, set only when LIMITED with a cap. */
-data class DayAvailability(
-    val availability: Availability,
-    val capSec: Int? = null,
-) {
-    companion object {
-        val NORMAL = DayAvailability(Availability.NORMAL)
-    }
-}
-
 /** Resolves intervals.icu training availability (SPEC D12) from plain spans; read-only, nothing here is ever written. */
 object Availabilities {
     /** [value] as intervals.icu spells it; a missing or unknown value is UNAVAILABLE (AC 9). */
