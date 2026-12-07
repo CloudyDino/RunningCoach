@@ -5,8 +5,9 @@ package com.runningcoach.web
  *
  * - Framed: GitHub Pages cannot send `frame-ancestors` or `X-Frame-Options`, so refusing to run in a frame is the
  *   defence against clickjacking. A frame whose top window cannot even be compared counts as framed.
- * - Service worker: RunningCoach registers none. The Pages origin is shared with the account's other Pages sites, so
- *   a controlling worker comes from elsewhere on the origin and could serve or alter this page.
+ * - Service worker: RunningCoach registers none, so a controlling worker is stale or comes from elsewhere on the shared
+ *   Pages origin. This only catches a worker that is not trying to evade it: a hostile worker serves this page and its
+ *   scripts itself, so it can remove the check. Keeping the origin free of other scripts is the real protection.
  */
 internal fun startupRefusal(): StartupRefusal? =
     when {

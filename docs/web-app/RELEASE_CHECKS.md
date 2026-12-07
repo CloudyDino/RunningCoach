@@ -42,7 +42,7 @@ look for (the shortcut list) comes from the shared UI.
 | `compose` | Wasm, Skiko and the bundled `composeResources` fonts load from the subpath; nothing outside it; no CSP violation or error |
 | `narrow` | 320, 375 and 768 px wide: screenshot attached, no page-level horizontal scroll, no control laid out beyond the viewport |
 | `framing` | Inside a cross-origin frame, `main()` stops before starting and the link opens the app in the top window |
-| `service-worker` | Under a service worker the app does not install, `main()` stops before starting (Chromium and WebKit; Playwright cannot supply the worker in Firefox) |
+| `service-worker` | Under a pass-through service worker the app does not install, `main()` stops before starting; a hostile worker could bypass this (Chromium and WebKit; Playwright cannot supply the worker in Firefox) |
 | `server` | The local server answers malformed escapes with 400 and unknown paths with a fixed plain-text 404 |
 | `keyboard` | Tab/Shift+Tab move a visible focus indicator; ⌘/ or Ctrl+/ opens the shortcut list and Esc closes it |
 | `accessibility` | axe-core on Compose's accessibility DOM, failing on any violation outside a list of known gaps; roles and names exist |
@@ -101,9 +101,11 @@ base-uri 'none'; form-action 'none'; object-src 'none'
   scope are shared the same way. The mitigation is to keep Pages off for the
   account's other project sites and keep its user site trusted and
   script-free. Credentials are session-only unless the user ticks
-  "Remember me on this device", a plain checkbox that is off by default. `main()` refuses to start
-  when a service worker controls the page, because RunningCoach registers
-  none. Residual risk: anything that does run on the origin can read opt-in
+  "Remember me on this device", a plain checkbox that is off by default.
+  Only a script-free origin protects against a hostile service worker: a
+  worker that controls the page serves the page, so it can remove any check
+  in it. `main()` refusing to start under a service worker (RunningCoach
+  registers none) only catches a stale or unrelated one. Residual risk: anything that does run on the origin can read opt-in
   credentials and IndexedDB safety state. A custom domain would remove it
   (see SPEC.md).
 - A `<meta>` policy cannot set `frame-ancestors`, `report-to` or

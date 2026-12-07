@@ -65,7 +65,7 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   storage. A compromised deployment, XSS, malicious extension or shared device
   can expose credentials and training/health data. Use a restrictive CSP,
   dependency pinning, HTTPS, no third-party scripts or telemetry by default,
-  explicit forget controls and clear risk disclosure; browser-side encryption
+  explicit forget controls and documented residual risk; browser-side encryption
   with a locally available key is not a substitute for a keychain.
 - The GitHub Pages origin (`<account>.github.io`) is shared by every Pages
   site of the account, not only `/RunningCoach/`. CSP `'self'`,
@@ -76,10 +76,13 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   account's other project sites. The account's own user site is the only
   other site on the origin and stays trusted and script-free. Credentials
   are session-only unless the user ticks "Remember me on this device" (off
-  by default, no warning). The app refuses to start when a service worker
-  controls it (it registers none), or when it is framed. Residual risk: anything that
-  does run on the origin can read opt-in credentials and safety state.
-  Serving the app from a dedicated custom domain would remove this risk.
+  by default, no warning). Keeping the origin free of other scripts is the
+  only protection from a hostile service worker: a worker that controls the
+  page serves the page itself, so it can bypass any check in it. The app's
+  refusal to start under a service worker (it registers none) only catches a
+  stale or unrelated one. Residual risk: anything that does run on the
+  origin can read opt-in credentials and safety state. Serving the app from
+  a dedicated custom domain would remove this risk.
 - [API documentation](https://forum.intervals.icu/t/api-access-to-intervals-icu/609)
   documents Basic auth and provider guidance for multi-user apps.
   The provider [states `/api/v1` supports CORS](https://forum.intervals.icu/t/solved-add-access-control-allow-origin-header/30152).
@@ -176,7 +179,7 @@ by the lock.
 | Calendar | Month navigation, details, move/swap/delete, sick/injured/holiday spans | Same decisions and reviews; mouse, touch and keyboard-accessible alternatives |
 | Plan | Daniels/Singles; Race, Base, Maintenance, Recovery; preview/apply/replace | Same inputs, plan output, safety checks, review and receipt |
 | Suggestions | Rule-based review, reject/accept, Away, Limited and Realign | Same content, selection, stale-review safeguards and write behavior |
-| Settings | Athlete/coach, units, theme, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
+| Settings | Athlete/coach, units, theme, time off, account | Equivalent behavior, with browser credential storage and forget controls |
 | Persistence | File and OS keyring | IndexedDB plus explicitly chosen credential storage, export/import and failure recovery |
 | Access | API key and OAuth; coached athletes | API key and OAuth; authorized coached athletes |
 | Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |

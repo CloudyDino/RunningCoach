@@ -151,8 +151,9 @@ Done; details in [RELEASE_CHECKS.md](RELEASE_CHECKS.md):
   `'unsafe-inline'` or `'unsafe-eval'`. Compose's injected stylesheet is
   allowed by hash, and `'wasm-unsafe-eval'` is shown to be required.
 - Startup guards: `main()` refuses to start inside a frame, because Pages
-  cannot send `frame-ancestors`. It also refuses under a service worker,
-  because the Pages origin is shared and RunningCoach registers none.
+  cannot send `frame-ancestors`. It also refuses under a service worker
+  (RunningCoach registers none), which catches only stale or unrelated
+  workers.
 - Opt-in Playwright checks (`web-tests/`, CI `web-checks.yml`) in Chromium,
   Firefox and WebKit cover the subpath, the CSP, narrow screens (320, 375 and
   768 px), keyboard focus and shortcuts, and axe-core accessibility with
@@ -188,7 +189,9 @@ mitigation:
   the only other site on the origin, is kept script-free and trusted.
 - Credentials are session-only unless the user ticks "Remember me on this
   device", a plain opt-in checkbox that is off by default.
-- The app refuses to start under a service worker or in a frame.
+- The app refuses to start in a frame. It also refuses under a service
+  worker, which only catches a stale or unrelated worker; a hostile worker
+  can bypass it, so the script-free origin is the actual protection.
 
 The residual risk is that anything on the origin can read opt-in credentials
 and IndexedDB safety state; a custom domain would remove it. The checkbox
