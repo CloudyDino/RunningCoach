@@ -134,6 +134,18 @@ accessible alternatives rather than a different product experience.
 `README.md`, `docs/DOMAIN.md` and
 `docs/DESIGN.md` are the behavioral baseline, including manual checks M4/M5.
 
+### Calendar workouts
+
+Moving and deleting a calendar workout that is not part of a plan (DOMAIN
+"Moving and deleting calendar workouts", 7 December 2026) ships on desktop
+first. In the browser both drawer actions stay visible but disabled, saying
+"Coming soon in the browser", and the service refuses them, until browser
+recovery exists (`AppServices.calendarWorkoutEdits` is false there). A
+follow-up adds that recovery with the existing move and delete journal
+pattern: record each date PUT, swap and event removal durably before sending
+it, settle an uncertain one from reads alone after a reload or a crashed tab,
+and never resend it blindly. Until then this is an accepted parity gap.
+
 ## Portability inventory
 
 After rebasing onto `7893e88`: 142 matching `java.time` lines across domain,

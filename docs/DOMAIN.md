@@ -849,7 +849,8 @@ Test: [MoveCheckTest.kt](/src/test/kotlin/com/runningcoach/domain/MoveCheckTest.
 The calendar drawer's **Delete workout** action deletes one planned workout of the athlete's applied plan, shown with
 that plan selected, dated today or later in the athlete's own time zone, with no paired run. It is not offered for a
 completed or past workout, a note or race event, an unplanned run, another folder's workout, or a plan that is selected
-but not applied. It is shown disabled, with the reason, for the race ("The race is fixed."), today's workout once the
+but not applied. A calendar workout that is not part of a plan has its own move and deletion (Moving and deleting
+calendar workouts). It is shown disabled, with the reason, for the race ("The race is fixed."), today's workout once the
 athlete has run today, a plan without a plan record, a plan also applied to another connected athlete, and an athlete
 without a valid time zone. Past workouts stay missed; there is no skip and no undo. app default (no book source)
 
@@ -1015,6 +1016,62 @@ Source: [CalendarWorkouts.kt](/src/main/kotlin/com/runningcoach/domain/CalendarW
 Test: [CalendarWorkoutsTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarWorkoutsTest.kt),
 [CalendarWorkoutsServiceTest.kt](/src/test/kotlin/com/runningcoach/app/CalendarWorkoutsServiceTest.kt),
 [CalendarSuggestionsTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarSuggestionsTest.kt)
+
+## Moving and deleting calendar workouts
+
+Decision (user request, 2026-12-07): a calendar workout that is not part of a plan (Calendar workouts, "Which
+workouts": a run WORKOUT event with no plan link that the applied plan's record does not map to a moved workout), dated
+today or later, can be moved to another date or deleted from the calendar drawer, which labels it "Calendar workout, not
+part of a plan" and offers **Move to…** (the date picker, from today through the analysis window, or a drag of its
+chip) and **Delete workout**. The preview, Save or Delete, Cancel, Esc and the receipt work as a plan workout's do
+(Moving workouts, Deleting workouts). Nothing touches a plan, a folder, a workout or a plan record. app default (no
+book source) for each decision below.
+
+- **Hard blocks**: no edit is saved to or from a date before today ("Dates before today can't be changed."), to or from
+  today once the athlete has run today, onto a day covered by a RACE_A, RACE_B or RACE_C event or holding a race
+  workout ("Race day (…)"), onto a day already holding a WORKOUT, or without the athlete's time zone ("Set your time zone
+  in intervals.icu to move workouts.", "… to delete workouts."). A race-classified loose workout (named or labelled a
+  race, or on a race event's day, as the analysis reads it) is fixed: "The race is fixed.". One that is no longer loose
+  when read again is refused.
+- **Swaps**: decision (request 2026-12-07, its recommended default): a day holding exactly one other loose workout, not
+  a race, swaps the two, each event moving to the other's date; a day holding a plan workout is refused ("That day holds
+  a plan workout, which a calendar workout can't swap with yet; choose another day."), as is one holding any other
+  WORKOUT or more than one ("That day already has a workout; choose another day.").
+- **Warnings**: the preview lists each finding of the calendar-workout checks (Calendar workouts, "Rules applied") that
+  the calendar as the edit would leave it has and the calendar as read does not: back-to-back hard days and an away,
+  unavailable or limited day (each by its workout and date), a week over its volume limit and a long run over its share
+  of the week (each by its week), and a run over the per-run step (by its workout). Both are judged by one analysis of
+  the calendar read now, beside the applied plan as Suggestions judges it, with no rejection applied. Paces, a layoff's
+  return and an open injury do not depend on the date and are left out. Decision: these are warnings only, with no
+  "Accept deviation" and no reason: a calendar workout has no plan record to keep a reason in, and once the edit is
+  saved Suggestions lists what to change, so Save stays enabled whatever they say. The preview also shows the planned
+  distance of each week it touches before and after, as the calendar's week column reads it.
+- **Move write**: under the athlete's write lock the event (and a swap's partner), the dates it leaves and enters,
+  today, today's run and the plan record's map are read again; a hard block now refuses it, and any other difference
+  from what the preview read sends nothing and shows the preview checked again ("This changed since you looked; check it
+  again."). Then one `PUT /athlete/{athlete}/events/{eventId}` per event carries its `start_date_local` (and an
+  `end_date_local` it has) the same days later at the same time of day, and nothing else: no name, description,
+  category or plan link. A swap writes the moved event first, then its partner. A PUT that fails, or whose answer is
+  lost, is read once: an event that holds the move is put back on its old date, one on its old date was not moved, one
+  elsewhere changed since and is left, and one that cannot be read is reported as unknown and never sent again; a swap's
+  first event is restored the same way once its second PUT fails. Once every PUT landed the events are read back: each
+  must be on its new date and time with its name, description, type and category as read and still no plan link, else
+  the move is restored the same way; a read-back that fails leaves it written and says it is unverified. A stop
+  restores what it may have written before the lock goes.
+- **Delete write**: under the write lock the event is read again and must match the preview, as for a move; an event
+  already gone sends nothing ("This workout is no longer on your calendar on that day; refresh the calendar."). Then one
+  `DELETE /athlete/{athlete}/events/{eventId}`, by id with no query and no body, and, answered or not, one read of the
+  athlete's events ten years either side of today and its date: gone is deleted, still there is not, and a read that
+  fails says it couldn't tell. It is never sent again.
+- **Browser**: the web app shows both actions disabled, "Coming soon in the browser…", until it can recover an
+  interrupted write (web SPEC "Calendar workouts"); `AppServices.calendarWorkoutEdits` is off there.
+
+Source: [CalendarWorkoutEdits.kt](/src/main/kotlin/com/runningcoach/domain/CalendarWorkoutEdits.kt),
+[CalendarWorkoutEditService.kt](/src/main/kotlin/com/runningcoach/app/CalendarWorkoutEditService.kt),
+[CalendarLoose.kt](/src/main/kotlin/com/runningcoach/ui/CalendarLoose.kt)
+Test: [CalendarWorkoutEditsTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarWorkoutEditsTest.kt),
+[CalendarWorkoutEditServiceTest.kt](/src/test/kotlin/com/runningcoach/app/CalendarWorkoutEditServiceTest.kt),
+[CalendarLooseHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarLooseHolderTest.kt)
 
 ## Availability from the calendar
 

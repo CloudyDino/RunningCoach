@@ -76,6 +76,12 @@ The screenshots use made-up athletes.
   past workouts (they stay missed) and today's workout once you've run today can't be deleted. If the plan folder's
   copy can't be removed, the calendar lists it with **Retry**. If RunningCoach can't tell whether a delete went through
   (intervals.icu out of reach), the workout stays in the plan and the calendar offers **Check again**.
+- **Calendar workouts that aren't part of a plan** (say a week an AI chat or a coach put straight on your calendar):
+  open one in the **Calendar**, dated today or later, and choose **Move to…** (or drag it) or **Delete workout**. The
+  same past-date, race-day and already-ran-today limits apply; it can swap with another such workout but not yet with a
+  plan workout. The preview warns of anything the change would trigger, such as back-to-back hard days, a day you're
+  away or a week over its limit, without blocking it. Only that calendar event's date is changed, or the event deleted,
+  and it's read back to check.
 - **Race distance and readiness**: the race date, name and distance prefill from your next goal race on the
   intervals.icu calendar; without one, the plan name fills in from the race distance and month ("Half marathon · Mar
   2027"). A distance you pick is remembered until a different calendar race appears, and with neither
