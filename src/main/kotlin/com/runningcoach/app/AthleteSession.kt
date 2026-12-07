@@ -14,9 +14,7 @@ import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.mondayOnOrBefore
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
@@ -24,7 +22,6 @@ import kotlinx.datetime.toKotlinTimeZone
 import java.io.Closeable
 import java.time.Clock
 import java.time.LocalDate
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.toKotlinInstant
 
 /** Weeks of activity history the dashboard shows, ending today. */
@@ -55,59 +52,33 @@ class AthleteSession(
 ) : Closeable,
     SelectedAthleteSession,
     ThresholdSession {
-    init {
-        requireValidIds(athleteIds)
-    }
-
-    private val ids = MutableStateFlow(athleteIds)
+    private val selection = AthleteSelection(ownerId, athleteIds)
 
     /** The owner then the coached athletes, as they change. */
-    val athletes: StateFlow<List<String>> = ids.asStateFlow()
+    val athletes: StateFlow<List<String>> = selection.athletes
 
     /** The current athlete list. */
-    val athleteIds: List<String> get() = ids.value
+    val athleteIds: List<String> get() = selection.athleteIds
 
-    private val selected = MutableStateFlow(ownerId)
-    override val selectedAthleteId: StateFlow<String> = selected.asStateFlow()
-
-    private val selections = AtomicLong()
+    override val selectedAthleteId: StateFlow<String> = selection.selectedAthleteId
 
     /**
      * Counts the changes of the selected athlete, so a write that captured it sees a switch away and back (A→B→A) that
      * [selectedAthleteId] alone would not.
      */
-    override val selectionEpoch: Long get() = selections.get()
-
-    private fun selectId(athleteId: String) {
-        if (selected.value == athleteId) return
-        selections.incrementAndGet()
-        selected.value = athleteId
-    }
+    override val selectionEpoch: Long get() = selection.selectionEpoch
 
     /** Replaces the coached athletes; selects the owner when the selected athlete is no longer listed. */
-    fun setCoached(coachedIds: List<String>) {
-        val next = Companion.athleteIds(ownerId, coachedIds)
-        requireValidIds(next)
-        ids.value = next
-        if (selected.value !in next) selectId(ownerId)
-    }
-
-    private fun requireValidIds(list: List<String>) =
-        require(list.firstOrNull() == ownerId && list.distinct() == list) {
-            "athleteIds must start with the owner and repeat no id: $list"
-        }
+    fun setCoached(coachedIds: List<String>) = selection.setCoached(coachedIds)
 
     /** Held from a folder-name check until that folder's POST, so no two athletes' writes create same-named folders. */
     val ownerFolderNames = Mutex()
 
     /** Switches every athlete-scoped read to [athleteId], one of [athleteIds]. */
-    fun select(athleteId: String) {
-        require(athleteId in athleteIds) { "Unknown athlete id: $athleteId" }
-        selectId(athleteId)
-    }
+    fun select(athleteId: String) = selection.select(athleteId)
 
     /** The plan applied to [athleteId], by default the selected athlete. */
-    suspend fun trainingPlan(athleteId: String = selected.value): TrainingPlanDto = client.getTrainingPlan(athleteId)
+    suspend fun trainingPlan(athleteId: String = selectedAthleteId.value): TrainingPlanDto = client.getTrainingPlan(athleteId)
 
     /** Today in the selected athlete's `/training-plan` timezone (AC 79). */
     suspend fun today(): LocalDate = today(trainingPlan())
@@ -140,7 +111,7 @@ class AthleteSession(
         PlanRevision.firstChangeableDay(today.toKotlinLocalDate(), activities(today, today, athleteId = athleteId)).toJavaLocalDate()
 
     /** The selected athlete's profile. */
-    suspend fun athlete(): AthleteDto = client.getAthlete(selected.value)
+    suspend fun athlete(): AthleteDto = client.getAthlete(selectedAthleteId.value)
 
     /**
      * [athleteId]'s activities from [oldest] to [newest], by default the selected athlete's; those in [withIntervalsFor]
@@ -150,7 +121,7 @@ class AthleteSession(
         oldest: LocalDate,
         newest: LocalDate,
         withIntervalsFor: Set<String> = emptySet(),
-        athleteId: String = selected.value,
+        athleteId: String = selectedAthleteId.value,
     ): List<RunActivity> {
         val activities = client.getActivities(athleteId, oldest.toKotlinLocalDate(), newest.toKotlinLocalDate())
         val detailIds = activities.map { it.id }.filter { it in withIntervalsFor }
@@ -165,7 +136,7 @@ class AthleteSession(
     ): List<RunActivity> {
         val detailIds = runs.map { it.id }.filter { it in ids }
         if (detailIds.isEmpty()) return runs
-        val details = client.getActivityDetails(selected.value, detailIds).associateBy { it.id }
+        val details = client.getActivityDetails(selectedAthleteId.value, detailIds).associateBy { it.id }
         return runs.map { run -> details[run.id]?.let { run.copy(intervals = DtoMapping.intervals(it)) } ?: run }
     }
 
@@ -185,13 +156,13 @@ class AthleteSession(
         oldest: LocalDate,
         newest: LocalDate,
     ): List<WellnessRecord> =
-        client.getWellness(selected.value, oldest.toKotlinLocalDate(), newest.toKotlinLocalDate()).map(DtoMapping::wellness)
+        client.getWellness(selectedAthleteId.value, oldest.toKotlinLocalDate(), newest.toKotlinLocalDate()).map(DtoMapping::wellness)
 
     /** [athleteId]'s calendar events from [oldest] to [newest], by default the selected athlete's. */
     suspend fun events(
         oldest: LocalDate,
         newest: LocalDate,
-        athleteId: String = selected.value,
+        athleteId: String = selectedAthleteId.value,
     ): List<CalendarEvent> = client.getEvents(athleteId, oldest.toKotlinLocalDate(), newest.toKotlinLocalDate()).map(DtoMapping::event)
 
     /**
@@ -202,7 +173,7 @@ class AthleteSession(
     suspend fun eventsWithLookback(
         windowStart: LocalDate,
         newest: LocalDate,
-        athleteId: String = selected.value,
+        athleteId: String = selectedAthleteId.value,
     ): List<CalendarEvent> = events(windowStart.minusDays(EventSpans.READ_LOOKBACK_DAYS), newest, athleteId)
 
     /**
@@ -212,7 +183,7 @@ class AthleteSession(
     suspend fun eventsOverlapping(
         from: LocalDate,
         to: LocalDate,
-        athleteId: String = selected.value,
+        athleteId: String = selectedAthleteId.value,
     ): List<CalendarEvent> =
         CalendarEventRanges.overlapping(eventsWithLookback(from, to, athleteId), from.toKotlinLocalDate(), to.toKotlinLocalDate())
 
@@ -235,6 +206,6 @@ class AthleteSession(
         fun athleteIds(
             ownerId: String,
             coachedIds: List<String>,
-        ): List<String> = (listOf(ownerId) + coachedIds).distinct()
+        ): List<String> = AthleteSelection.athleteIds(ownerId, coachedIds)
     }
 }
