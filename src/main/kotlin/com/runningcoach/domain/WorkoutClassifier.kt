@@ -225,6 +225,29 @@ object WorkoutClassifier {
         return AnalysedPlan(folder, method, paces, withLongs, bands, requestedStartDate, external, walksCounted = walksCounted)
     }
 
+    /**
+     * [workouts], workouts of the athlete's calendar dated from [folder]'s start (`CalendarWorkouts`), classified as
+     * [classify] does, but with each step that states no zone in its label or rest intensity zoned by the [bands] band
+     * nearest its pace ([leafZone] with bands), as calendar workouts written outside any plan seldom carry the app's
+     * labels; such a step is E without bands. Read as an external plan's are: its paces [bands]' (else its own labelled
+     * ones), walks counted, in [distanceUnit].
+     */
+    fun classifyCalendar(
+        folder: FolderSnapshot,
+        workouts: List<PlanWorkout>,
+        method: TrainingMethod,
+        bands: MethodBands?,
+        distanceUnit: DistanceUnit,
+    ): AnalysedPlan {
+        val paces = bands?.let(::bandPaces) ?: labelledPaces(workouts)
+        return classifyWith(folder, workouts, method, null, paces, bands, null, external = true, walksCounted = true) { leaf ->
+            statedZone(leaf) ?: bands?.let { leafZone(leaf, it) } ?: Zone.E
+        }.copy(distanceUnit = distanceUnit)
+    }
+
+    /** [leaf]'s zone as its rest intensity or label states it ([leafZone] without its E default); null when neither does. */
+    fun statedZone(leaf: LeafStep): Zone? = fixedZone(leaf) ?: labelledZone(leaf)
+
     /** [bands] as a plan's paces by zone: each zone's band, sub-T at its three-minute band. */
     private fun bandPaces(bands: MethodBands?): Map<Zone, PaceBand> =
         bands
