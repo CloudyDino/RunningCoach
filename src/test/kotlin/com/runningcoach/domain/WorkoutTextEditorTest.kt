@@ -164,6 +164,30 @@ class WorkoutTextEditorTest {
     }
 
     @Test
+    fun `T11 an unpaced step that is not a stride is never written, inserted or in a repeat's place, and the edit is refused`() {
+        val description = "- long 90m 9:00/mi-9:30/mi Pace intensity=active"
+        val read = readBack(StepLabels.LONG, 5400, long, StepIntensity.ACTIVE).copy(distanceUnit = DistanceUnit.MI)
+        val unpaced = LeafStep(StepLabels.EASY, 600, null, null, null, StepIntensity.ACTIVE)
+
+        // Inserted after the run, and in the place of a repeat block: both refused, neither thrown by the encoder.
+        assertNull(WorkoutTextEditor.edit(description, listOf(read), listOf(read, unpaced)))
+        assertNull(WorkoutTextEditor.edit(hillDescription, hillDoc, listOf(hillDoc[0], unpaced, hillDoc[2])))
+    }
+
+    @Test
+    fun `a single pace written alone keeps its text when only the amount changes, and becomes a band when re-paced`() {
+        val description = "- Easy 10km 6:00/km Pace"
+        val read = IcuText.doc(description).steps.single() as LeafStep
+        val shorter = read.copy(distanceM = 8000.0)
+
+        assertEquals("- Easy 8km 6:00/km Pace intensity=active", WorkoutTextEditor.edit(description, listOf(read), listOf(shorter)))
+        assertEquals(
+            "- Easy 10km ${easy.wireText(DistanceUnit.KM)} Pace intensity=active",
+            WorkoutTextEditor.edit(description, listOf(read), listOf(read.copy(pace = easy))),
+        )
+    }
+
+    @Test
     fun `a re-paced step keeps its original amount text and a repeat count change keeps its step lines`() {
         val block = hillDoc[1] as RepeatBlock
         val after = listOf(hillDoc[0], block.copy(reps = 4), (hillDoc[2] as LeafStep).copy(pace = long))

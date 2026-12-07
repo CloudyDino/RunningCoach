@@ -440,7 +440,7 @@ object DtoMapping {
                         pace(
                             step,
                         ) == null &&
-                            (it.start != null || it.end != null)
+                            (it.start != null || it.end != null || it.value != null)
                     }?.let { it.units ?: "(none)" },
         )
 
@@ -449,12 +449,24 @@ object DtoMapping {
         return if (offGrid <= KM_GRID_TOLERANCE_M) DistanceUnit.KM else DistanceUnit.MI
     }
 
+    /**
+     * [step]'s pace target in sec/mi: its range, or a single [PaceTargetDto.value] as a band [SINGLE_PACE_SPREAD] either
+     * side of it; null without one, or in units that name no distance.
+     */
     private fun pace(step: StepDto): PaceBand? {
         val target = step.pace ?: return null
         val perMile = target.units?.let(::secondsPerMileFactor) ?: return null
         val bounds = listOfNotNull(target.start, target.end).map { it * perMile }
-        return if (bounds.isEmpty()) null else PaceBand(bounds.min(), bounds.max())
+        val single = target.value?.let { it * perMile }
+        return when {
+            bounds.isNotEmpty() -> PaceBand(bounds.min(), bounds.max())
+            single != null -> PaceBand(single * (1 - SINGLE_PACE_SPREAD), single * (1 + SINGLE_PACE_SPREAD))
+            else -> null
+        }
     }
+
+    /** How far either side of a single pace target its band reaches: as the race-pace band, 1%. App default (no book source). */
+    const val SINGLE_PACE_SPREAD = 0.01
 
     /**
      * What a pace in [units] is multiplied by to give seconds per mile: `secs/km` × 1.609, `secs/500m` × 3.219; null for

@@ -21,6 +21,7 @@ import com.runningcoach.domain.WorkoutDoc
 object IcuText {
     private val AMOUNT = Regex("""^(\d+(?:\.\d+)?)(mi|km|m|s)$""")
     private val PACE = Regex("""^(\d+):(\d{2})/(mi|km)-(\d+):(\d{2})/(mi|km)$""")
+    private val SINGLE_PACE = Regex("""^(\d+):(\d{2})/(mi|km)$""")
     private val REPEAT = Regex("""^(\d+)x$""")
 
     /** [description]'s steps as intervals.icu's `workout_doc` holds them. */
@@ -102,6 +103,20 @@ object IcuText {
                     paceUnits ?: written,
                 )
             }
+        // A single pace (`5:00/km`) reads back as one value, which the app widens into a band.
+        val single = if (band == null) tokens.firstNotNullOfOrNull { SINGLE_PACE.matchEntire(it) }?.destructured else null
+        if (single != null) {
+            val (m, sec, u) = single
+            val secs = m.toDouble() * SECONDS_PER_MINUTE + sec.toDouble()
+            val metres = DistanceUnit.entries.single { it.label == u }.metres
+            return StepDto(
+                text = tokens.take(at).joinToString(" ").ifBlank { null },
+                distance = distance ?: if (bothAmounts) checkNotNull(duration) / (secs / metres) else null,
+                duration = duration ?: if (bothAmounts) checkNotNull(distance) * (secs / metres) else null,
+                intensity = tokens.firstOrNull { it.startsWith("intensity=") }?.removePrefix("intensity="),
+                pace = PaceTargetDto(units = "secs/$u", value = secs),
+            )
+        }
         // The other amount at the band's middle, in seconds per metre of the unit the pace was written in.
         val middle =
             band?.takeIf { bothAmounts }?.let { (fm, fs, fu, sm, ss, _) ->

@@ -158,6 +158,20 @@ class DtoMappingTest {
     }
 
     @Test
+    fun `a single pace target reads as a band one percent either side of it, and one in units naming no distance as unread`() {
+        val single = StepDto(text = "Easy", distance = 8000.0, pace = PaceTargetDto(value = 300.0, units = "secs/km"))
+        val zone = StepDto(text = "Easy", distance = 8000.0, pace = PaceTargetDto(value = 2.0, units = "pace_zone"))
+
+        val read = DtoMapping.doc(WorkoutDocDto(steps = listOf(single, zone)))!!.leaves()
+
+        val perMi = 300.0 * METERS_PER_MILE / 1000
+        assertEquals(perMi * 0.99, read[0].pace!!.fastSecPerMi, 1e-9)
+        assertEquals(perMi * 1.01, read[0].pace!!.slowSecPerMi, 1e-9)
+        assertNull(read[1].pace)
+        assertEquals("pace_zone", read[1].unreadPaceUnits)
+    }
+
+    @Test
     fun `an event carries its description as the span note`() {
         val event =
             DtoMapping.event(

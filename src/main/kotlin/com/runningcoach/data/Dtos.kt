@@ -189,12 +189,13 @@ data class StepDto(
     val pace: PaceTargetDto? = null,
 )
 
-/** Pace target range of a step. */
+/** Pace target of a step: a range from [start] to [end], or one pace, [value], as a step written with a single pace has. */
 @Serializable
 data class PaceTargetDto(
     val start: Double? = null,
     val end: Double? = null,
     val units: String? = null,
+    val value: Double? = null,
 )
 
 /** Body of `POST /athlete/{id}/folders`; `startDateLocal` has the form `YYYY-MM-DDT00:00:00`. */
