@@ -1,6 +1,16 @@
 package com.runningcoach.domain
 
 /**
+ * One row of an Away card's plan diff (SPEC AC 62): the workout's date as [label], its title [now] and the title it
+ * becomes, [proposed]; null when it is removed.
+ */
+data class PlanDiffLine(
+    val label: String,
+    val now: String,
+    val proposed: String?,
+)
+
+/**
  * A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. [shown] is the
  * title and text as the diff compares them, rendered as the other pane is so the two differ only where the workout
  * does; display only, never written or compared.
