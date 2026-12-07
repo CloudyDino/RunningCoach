@@ -1,16 +1,12 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /** The plan builder's non-blocking notes, each shown as it is. */
 object PlanNotes {
     /** An UNAVAILABLE [span] covering a Race plan's race day, which stays on race day (SPEC AC 26, 27, 211). */
-    fun raceDayInside(span: CalendarSpan): String =
-        "Race day is inside ${span.noteName} (${span.first.toJavaLocalDate().format(
-            DAY_MONTH,
-        )} – ${span.last.toJavaLocalDate().format(DAY_MONTH)}); the race stays on race day."
+    fun raceDayInside(span: CalendarSpan): String = CalendarPlanNotes.raceDayInside(span)
 
     /**
      * The race-day note for a Race plan racing on [raceDate]: [raceDayInside] the first UNAVAILABLE span of [spans]
@@ -19,11 +15,7 @@ object PlanNotes {
     fun raceDayNote(
         spans: List<CalendarSpan>,
         raceDate: LocalDate,
-    ): String? =
-        EventSpans
-            .covering(spans, raceDate.toKotlinLocalDate())
-            .firstOrNull { it.effectiveAvailability == Availability.UNAVAILABLE }
-            ?.let(::raceDayInside)
+    ): String? = CalendarPlanNotes.raceDayNote(spans, raceDate.toKotlinLocalDate())
 
     /**
      * The note when [plan], a Race or Base plan, starts its long runs below the runner's recent longest run (QA-27): the
@@ -44,6 +36,5 @@ object PlanNotes {
     }
 
     /** The hand-off notice after a recovery whose last day is [lastRecoveryDay] (SPEC AC 130). */
-    fun handOff(lastRecoveryDay: LocalDate): String =
-        "Your recovery runs to ${lastRecoveryDay.format(DAY_MONTH)}. Continue with a new plan from then."
+    fun handOff(lastRecoveryDay: LocalDate): String = CalendarPlanNotes.handOff(lastRecoveryDay.toKotlinLocalDate())
 }

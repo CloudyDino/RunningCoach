@@ -16,5 +16,7 @@ internal fun formatEnglishDate(date: LocalDate): String {
 internal fun formatEnglishWeekdayDate(date: LocalDate): String = "${WEEKDAYS[date.dayOfWeek.ordinal]} ${formatEnglishDate(date)}"
 
 /** Match the desktop's English `EEE d MMM` date presentation. */
-internal fun formatEnglishShortDate(date: LocalDate): String =
-    "${WEEKDAYS[date.dayOfWeek.ordinal]} ${date.day} ${MONTHS[date.month.ordinal]}"
+internal fun formatEnglishShortDate(date: LocalDate): String = "${WEEKDAYS[date.dayOfWeek.ordinal]} ${formatEnglishDayMonth(date)}"
+
+/** Match the desktop's English `d MMM` date presentation. */
+internal fun formatEnglishDayMonth(date: LocalDate): String = "${date.day} ${MONTHS[date.month.ordinal]}"
