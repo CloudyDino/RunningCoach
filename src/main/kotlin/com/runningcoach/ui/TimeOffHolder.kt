@@ -72,9 +72,34 @@ class TimeOffHolder(
     /**
      * Reads the athlete's injury reports, away periods and span events again, each on its own: events that cannot be
      * read leave the app's rows listed and say why (AC 74), and preferences that cannot be read leave the events listed
-     * and say why (COR-6).
+     * and say why (COR-6). The older entries collapse again.
      */
     fun load(): Job {
+        mutableState.update { it.copy(showOlder = false) }
+        return read()
+    }
+
+    /**
+     * Shows or hides the entries that ended more than [RECENT_DAYS] days ago; hiding them closes the delete confirmation
+     * of one among them, which would otherwise come back with them.
+     */
+    fun toggleOlder() {
+        val removal = state.value.removal
+        val hidesRemoval =
+            state.value.showOlder &&
+                removal != null &&
+                removal in
+                timeOffGroups(timeOffRows(state.value.events, away.state.value.rows, state.value.reports), today(), RECENT_DAYS).older
+        mutableState.update {
+            if (hidesRemoval) it.copy(showOlder = false, removal = null, error = null) else it.copy(showOlder = !it.showOlder)
+        }
+    }
+
+    /** The athlete's today as the list last read it, or the computer's before then. */
+    fun today(): LocalDate = state.value.today ?: todayFor(null, session.services.clock).toKotlinLocalDate()
+
+    /** [load] without collapsing the older entries, so a row just edited among them stays in view. */
+    private fun read(): Job {
         away.load()
         return loads.launch {
             val athleteId = session.selectedAthleteId.value
@@ -84,15 +109,16 @@ class TimeOffHolder(
             } catch (e: PreferencesException) {
                 if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(reportsError = e.message) }
             }
-            val (today, events) =
+            val events =
                 try {
                     val today = session.today().toKotlinLocalDate()
-                    today to
-                        session.eventsOverlapping(
-                            today.minusDays(DAYS_BACK).toJavaLocalDate(),
-                            today.plusDays(DAYS_AHEAD).toJavaLocalDate(),
-                            athleteId,
-                        )
+                    // Kept even when the events can't be read, so the list groups by the athlete's today, not the computer's.
+                    if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(today = today) }
+                    session.eventsOverlapping(
+                        today.minusDays(DAYS_BACK).toJavaLocalDate(),
+                        today.plusDays(DAYS_AHEAD).toJavaLocalDate(),
+                        athleteId,
+                    )
                 } catch (e: IntervalsApiException) {
                     if (athleteId == session.selectedAthleteId.value) {
                         val detail = loadErrorText(e, session)
@@ -108,7 +134,7 @@ class TimeOffHolder(
                     return@launch
                 }
             if (athleteId != session.selectedAthleteId.value) return@launch
-            mutableState.update { it.copy(events = EventSpans.spans(events), eventsError = null, today = today) }
+            mutableState.update { it.copy(events = EventSpans.spans(events), eventsError = null) }
         }
     }
 
@@ -176,7 +202,7 @@ class TimeOffHolder(
      */
     fun saveReport(): Job {
         val draft = state.value.report ?: return completedJob()
-        val today = state.value.today ?: todayFor(null, session.services.clock).toKotlinLocalDate()
+        val today = today()
         val resolved = draft.resolvedOn
         val errors =
             buildMap {
@@ -244,7 +270,7 @@ class TimeOffHolder(
                 else -> null
             }
         mutableState.update { it.copy(notice = said) }
-        if (result !is SpanWriteResult.Changed && result !is SpanWriteResult.NotWritable && result != SpanWriteResult.Busy) load()
+        if (result !is SpanWriteResult.Changed && result !is SpanWriteResult.NotWritable && result != SpanWriteResult.Busy) read()
         if (result.mayHaveWritten) onChanged()
     }
 
@@ -252,6 +278,18 @@ class TimeOffHolder(
         /** How far before and after today the list reads span events (availability SPEC D25). */
         const val DAYS_BACK = 365L
         const val DAYS_AHEAD = 730L
+
+        /** How many days an entry that has ended stays listed before it goes behind "Show older". */
+        const val RECENT_DAYS = 90L
+
+        const val CURRENT_HEADING = "Current and upcoming"
+        const val RECENT_HEADING = "Past $RECENT_DAYS days"
+
+        /** The older entries' toggle, with their [count]. */
+        fun olderToggle(
+            count: Int,
+            shown: Boolean,
+        ): String = "${if (shown) "Hide" else "Show"} older ($count)"
 
         /** [TimeOffState.fieldErrors] keys of the injury report form. */
         const val FIELD_START = "start"

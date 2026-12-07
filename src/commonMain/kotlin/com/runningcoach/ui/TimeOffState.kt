@@ -35,6 +35,7 @@ sealed interface TimeOffEntry {
 data class TimeOffRow(
     val type: String,
     val first: LocalDate,
+    val last: LocalDate?,
     val dates: String,
     val source: String,
     val status: String,
@@ -68,6 +69,14 @@ data class TimeOffState(
     val removal: TimeOffRow? = null,
     val error: String? = null,
     val notice: String? = null,
+    val showOlder: Boolean = false,
+)
+
+/** Rows grouped by whether they are current, recently ended, or older. */
+data class TimeOffGroups(
+    val current: List<TimeOffRow>,
+    val recent: List<TimeOffRow>,
+    val older: List<TimeOffRow>,
 )
 
 internal val InjuryReportRecord.start: LocalDate get() = LocalDate.parse(startDate)
@@ -96,6 +105,7 @@ internal fun timeOffRows(
             TimeOffRow(
                 span.kind.displayName,
                 span.first,
+                span.last,
                 awayPeriodDates(span),
                 FROM_INTERVALS,
                 status,
@@ -108,6 +118,7 @@ internal fun timeOffRows(
             TimeOffRow(
                 SpanKind.AWAY.displayName,
                 row.span.first,
+                row.span.last,
                 row.dates,
                 FROM_APP,
                 row.label,
@@ -124,6 +135,7 @@ internal fun timeOffRows(
             TimeOffRow(
                 INJURY_REPORT,
                 report.start,
+                resolved,
                 dates,
                 FROM_APP,
                 status,
@@ -134,6 +146,24 @@ internal fun timeOffRows(
     return (eventRows + awayRows + reportRows).sortedWith(
         compareByDescending<TimeOffRow> { it.first }.thenBy { TYPE_ORDER.indexOf(it.type) },
     )
+}
+
+internal fun timeOffGroups(
+    rows: List<TimeOffRow>,
+    today: LocalDate,
+    recentDays: Long,
+): TimeOffGroups {
+    val recentFrom = today.minusDays(recentDays)
+    val byGroup =
+        rows.groupBy { row ->
+            val last = row.last
+            when {
+                last == null || last >= today -> 0
+                last >= recentFrom -> 1
+                else -> 2
+            }
+        }
+    return TimeOffGroups(byGroup[0].orEmpty(), byGroup[1].orEmpty(), byGroup[2].orEmpty())
 }
 
 /** The span's note as a row shows it, null when blank. */

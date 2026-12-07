@@ -290,6 +290,9 @@ Suggestions moves under Today and Readiness, and below the Medium width every ca
   row, one at a time, so it opens where it was asked for. The muted line above the list says entries are added from the
   Calendar; there is no add button. Why intervals.icu, or the app's own file, could not be read shows above the list,
   each on its own line, as does the line once an entry changed was no longer in intervals.icu.
+  The rows come in groups, each under a small `Cap` heading: "Current and upcoming", then "Past 90 days"; entries
+  that ended earlier sit behind a ghost "Show older (N)" button that expands them in place below it (then "Hide older
+  (N)"). The older rows collapse again on a reload or an athlete change, but not after an edit among them.
 
 ## Narrow windows
 
