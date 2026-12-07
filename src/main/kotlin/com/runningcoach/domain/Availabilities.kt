@@ -4,23 +4,6 @@ import java.time.LocalDate
 
 /** Resolves intervals.icu training availability (SPEC D12) from plain spans; read-only, nothing here is ever written. */
 object Availabilities {
-    /** [value] as intervals.icu spells it; a missing or unknown value is UNAVAILABLE (AC 9). */
-    fun parse(value: String?): Availability = Availability.entries.firstOrNull { it.name == value } ?: Availability.UNAVAILABLE
-
-    /**
-     * [availability], with a LIMITED day whose non-empty [canTrainSports] names none of the [RUN_TYPES] counted as
-     * UNAVAILABLE (AC 12).
-     */
-    fun effective(
-        availability: Availability,
-        canTrainSports: List<String>?,
-    ): Availability =
-        if (availability == Availability.LIMITED && !canTrainSports.isNullOrEmpty() && canTrainSports.none { it in RUN_TYPES }) {
-            Availability.UNAVAILABLE
-        } else {
-            availability
-        }
-
     /**
      * [date]'s availability: the most restrictive effective availability of the [spans] covering it, NORMAL when none
      * does (AC 11). A LIMITED day's cap is the smallest cap of the LIMITED spans covering it, none when none has one (AC 13).
@@ -32,14 +15,8 @@ object Availabilities {
         val covering = spans.filter { it.covers(date) }
         val availability = covering.maxOfOrNull { it.effectiveAvailability } ?: return DayAvailability.NORMAL
         val caps = covering.filter { it.effectiveAvailability == Availability.LIMITED }.mapNotNull { it.capSec }
-        return day(availability, caps.minOrNull())
+        return AvailabilityRules.day(availability, caps.minOrNull())
     }
-
-    /** A day at [availability], keeping [capSec] only when it is LIMITED (AC 13). */
-    fun day(
-        availability: Availability,
-        capSec: Int?,
-    ): DayAvailability = DayAvailability(availability, capSec.takeIf { availability == Availability.LIMITED })
 
     /** Each date from [from] through [to] whose [resolve]d availability is not NORMAL. */
     fun resolveRange(

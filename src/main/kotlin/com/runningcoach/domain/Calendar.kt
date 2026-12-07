@@ -34,7 +34,7 @@ data class CalendarSpan(
     val canTrainSports: List<String>? = null,
 ) {
     /** [availability] as it applies to running (AC 12). */
-    val effectiveAvailability: Availability get() = Availabilities.effective(availability, canTrainSports)
+    val effectiveAvailability: Availability get() = AvailabilityRules.effective(availability, canTrainSports)
 
     /** Whether the span is an illness that stops training: SICK or INJURED and UNAVAILABLE (AC 17, 18). */
     val stopsTraining: Boolean get() = kind.illness && effectiveAvailability == Availability.UNAVAILABLE
@@ -101,7 +101,7 @@ object EventSpans {
                     event.lastDate.toJavaLocalDate(),
                     event.name,
                     event.description,
-                    Availabilities.parse(event.trainingAvailability),
+                    AvailabilityRules.parse(event.trainingAvailability),
                     event.maxTrainingTimeSec,
                     event.canTrainSports,
                 )

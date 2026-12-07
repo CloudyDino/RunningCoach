@@ -19,10 +19,10 @@ class AvailabilityTest {
 
     @Test
     fun `a missing or unknown availability is UNAVAILABLE and the three names parse as themselves (AC 9)`() {
-        assertEquals(Availability.UNAVAILABLE, Availabilities.parse(null))
-        assertEquals(Availability.UNAVAILABLE, Availabilities.parse("MAYBE"))
-        assertEquals(Availability.UNAVAILABLE, Availabilities.parse("normal"))
-        Availability.entries.forEach { assertEquals(it, Availabilities.parse(it.name)) }
+        assertEquals(Availability.UNAVAILABLE, AvailabilityRules.parse(null))
+        assertEquals(Availability.UNAVAILABLE, AvailabilityRules.parse("MAYBE"))
+        assertEquals(Availability.UNAVAILABLE, AvailabilityRules.parse("normal"))
+        Availability.entries.forEach { assertEquals(it, AvailabilityRules.parse(it.name)) }
     }
 
     @Test
@@ -50,7 +50,7 @@ class AvailabilityTest {
         assertEquals(Availability.LIMITED, on(listOf("TrailRun")))
         assertEquals(Availability.LIMITED, on(listOf("VirtualRun")))
         // Only LIMITED is narrowed by the sports list.
-        assertEquals(Availability.NORMAL, Availabilities.effective(Availability.NORMAL, listOf("Ride")))
+        assertEquals(Availability.NORMAL, AvailabilityRules.effective(Availability.NORMAL, listOf("Ride")))
     }
 
     @Test

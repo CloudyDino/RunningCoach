@@ -5,8 +5,8 @@ import com.runningcoach.app.DtoMapping.withIntent
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.StretchRecord
 import com.runningcoach.domain.AnalysedPlan
-import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
+import com.runningcoach.domain.AvailabilityRules
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
@@ -368,7 +368,7 @@ class RevisionService(
             last: LocalDate,
         ): Boolean {
             val days = DtoMapping.stretch(stretch)
-            val window = GradedReturn.window(days).takeIf { Availabilities.parse(stretch.availability) == Availability.UNAVAILABLE }
+            val window = GradedReturn.window(days).takeIf { AvailabilityRules.parse(stretch.availability) == Availability.UNAVAILABLE }
             val reach = window?.last?.toJavaLocalDate() ?: days.last.toJavaLocalDate()
             return days.first.toJavaLocalDate() <= last && reach >= first
         }

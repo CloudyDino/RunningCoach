@@ -23,8 +23,8 @@ import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.ActivityInterval
-import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
+import com.runningcoach.domain.AvailabilityRules
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CalendarSpan
@@ -162,8 +162,12 @@ object DtoMapping {
             entries
                 .mapNotNull { entry ->
                     weekday(entry.dayOfWeek)?.let { day ->
-                        val availability = Availabilities.effective(Availabilities.parse(entry.trainingAvailability), entry.canTrainSports)
-                        day to Availabilities.day(availability, entry.maxTrainingTime)
+                        val availability =
+                            AvailabilityRules.effective(
+                                AvailabilityRules.parse(entry.trainingAvailability),
+                                entry.canTrainSports,
+                            )
+                        day to AvailabilityRules.day(availability, entry.maxTrainingTime)
                     }
                 }.toMap()
         val ignored = entries.filter { weekday(it.dayOfWeek) == null }.map { it.dayOfWeek }
@@ -339,7 +343,7 @@ object DtoMapping {
      * Off and nothing else.
      */
     fun planIntent(record: PlanRecord): PlanIntent {
-        val (away, limited) = record.stretches.partition { Availabilities.parse(it.availability) == Availability.UNAVAILABLE }
+        val (away, limited) = record.stretches.partition { AvailabilityRules.parse(it.availability) == Availability.UNAVAILABLE }
         val dates = { r: StretchRecord -> stretch(r).dates }
         val raceDistanceM = record.raceDistanceMeters.takeIf { record.goalRaceDate != null }
         return PlanIntent(
@@ -419,7 +423,7 @@ object DtoMapping {
                 last = LocalDate.parse(period.last),
                 name = "",
                 note = period.note,
-                availability = Availabilities.parse(period.availability),
+                availability = AvailabilityRules.parse(period.availability),
                 capSec = period.maxMinutes?.let { it * SECONDS_PER_MINUTE },
             )
         }
