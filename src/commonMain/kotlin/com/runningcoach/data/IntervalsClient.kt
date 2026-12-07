@@ -49,7 +49,7 @@ class IntervalsClient(
     private val logger: (String) -> Unit,
 ) : AutoCloseable {
     private val http = HttpClient(engine)
-    private val oauth = credentials.oauth
+    val oauth = credentials.oauth
     private val authorization = credentials.authorizationHeader()
 
     private val mutableStatus = MutableStateFlow(ConnectionStatus.UNKNOWN)

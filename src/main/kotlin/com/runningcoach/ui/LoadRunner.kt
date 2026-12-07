@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.data.IntervalsApiException
+import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -17,6 +18,7 @@ import kotlinx.coroutines.launch
  */
 internal class LoadRunner(
     private val scope: CoroutineScope,
+    private val session: AthleteSession,
     private val setStatus: (loading: Boolean, error: String?) -> Unit,
 ) {
     @Volatile
@@ -34,7 +36,7 @@ internal class LoadRunner(
                     load()
                     report(false, null)
                 } catch (e: IntervalsApiException) {
-                    report(false, loadErrorText(e))
+                    report(false, loadErrorText(e, session))
                 } catch (e: LoadException) {
                     report(false, e.message)
                 } catch (e: PreferencesException) {
@@ -56,9 +58,24 @@ internal class LoadRunner(
  * What a load that [e] stopped says (QA-17): what went wrong in plain words, its HTTP status when there was one, and
  * what to do, never the request line ("GET /athlete/… failed after 5 attempts").
  */
-internal fun loadErrorText(e: IntervalsApiException): String {
+internal fun loadErrorText(
+    e: IntervalsApiException,
+    session: AthleteSession? = null,
+): String {
     val status = e.status ?: return "intervals.icu could not be reached. Check your connection, then refresh to try again."
+    val athlete =
+        session?.athleteIds?.drop(1)?.firstOrNull {
+            val path = "/athlete/${it.encodeURLPathPart()}"
+            e.path == path || e.path.startsWith("$path/")
+        }
     return when {
+        session?.client?.oauth == true && status == HTTP_UNAUTHORIZED ->
+            OAUTH_SIGN_IN_EXPIRED
+        session?.client?.oauth == true && status == HTTP_FORBIDDEN && athlete != null ->
+            "${session.athleteName(athlete)} hasn't allowed apps used by their coach to see their data. " +
+                "They can turn it on in intervals.icu Settings → Apps."
+        session?.client?.oauth == true && status == HTTP_FORBIDDEN ->
+            "intervals.icu refused this request (HTTP 403). Check your sign-in permissions in intervals.icu Settings → Apps."
         status == HTTP_UNAUTHORIZED || status == HTTP_FORBIDDEN ->
             "intervals.icu refused the API key (HTTP $status). Check it in Settings, then refresh."
         status == HTTP_TOO_MANY_REQUESTS -> "intervals.icu is busy (HTTP $status). Wait a moment, then refresh."
@@ -71,6 +88,7 @@ private const val HTTP_UNAUTHORIZED = 401
 private const val HTTP_FORBIDDEN = 403
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private const val HTTP_SERVER_ERROR = 500
+internal const val OAUTH_SIGN_IN_EXPIRED = "Your sign-in expired or was revoked. Disconnect in Settings → Account, then sign in again."
 
 /** A load step that failed outside intervals.icu; [message] is shown to the user. */
 internal class LoadException(

@@ -119,6 +119,58 @@ class ConnectHolderTest {
             assertEquals("/disconnect-app", server.requests.last().path)
         }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "ACTIVITY:WRITE,WELLNESS:WRITE,CALENDAR:WRITE,LIBRARY:WRITE,SETTINGS:WRITE",
+            "ACTIVITY:WRITE,WELLNESS:WRITE,CALENDAR:WRITE,SETTINGS:WRITE",
+        ],
+    )
+    fun `OAuth accepts write for read but requires library permission`(scopes: String) =
+        runTest {
+            server.onJson(
+                HttpMethod.Post,
+                "/api/oauth/token",
+                body = """{"token_type":"Bearer","access_token":"synthetic-token","scope":"$scopes","athlete":{"id":"i900001"}}""",
+            )
+            server.onJson(HttpMethod.Delete, "/disconnect-app", body = "{}")
+            athleteOk("i900001")
+            val holder = oauthHolder(this)
+            holder.signInOAuth().join()
+            if ("LIBRARY:WRITE" in scopes) {
+                assertNotNull(holder.state.value.session)
+                assertEquals("synthetic-token", secrets.entries[OAUTH_TOKEN_ACCOUNT])
+                holder.state.value.session
+                    ?.close()
+            } else {
+                assertNull(holder.state.value.session)
+                assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
+                assertTrue(
+                    holder.state.value.error
+                        .orEmpty()
+                        .contains("permissions"),
+                )
+                assertEquals("/disconnect-app", server.requests.last().path)
+            }
+        }
+
+    @Test
+    fun `second OAuth sign in does not start another exchange`() =
+        runTest {
+            val started = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Post, "/api/oauth/token") {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            val holder = oauthHolder(this)
+            val first = holder.signInOAuth()
+            started.await()
+            holder.signInOAuth().join()
+            assertEquals(1, server.requests.count { it.path == "/api/oauth/token" })
+            holder.cancelOAuth()
+            first.join()
+        }
+
     @Test
     fun `OAuth connect failure revokes the discarded token`() =
         runTest {
@@ -162,14 +214,14 @@ class ConnectHolderTest {
 
             assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
             assertTrue(
-                holder.state.value.error
+                holder.state.value.oauthRevokeWarning
                     .orEmpty()
                     .contains("Settings → Apps"),
             )
         }
 
     @Test
-    fun `OAuth token failure explains approval may be pending`() =
+    fun `OAuth token exchange failure suggests retry or API key`() =
         runTest {
             server.onJson(HttpMethod.Post, "/api/oauth/token", HttpStatusCode.BadRequest, "{}")
             val holder = oauthHolder(this)
@@ -179,7 +231,7 @@ class ConnectHolderTest {
             assertTrue(
                 holder.state.value.error
                     .orEmpty()
-                    .contains("awaiting intervals.icu approval"),
+                    .contains("Sign-in failed. Try again, or use an API key."),
             )
             assertFalse(holder.state.value.oauthConnecting)
             assertNull(holder.state.value.session)
@@ -240,14 +292,27 @@ class ConnectHolderTest {
     @Test
     fun `disconnect times out a stalled revoke and still removes token`() =
         runTest {
+            val server = FakeIntervalsServer(StandardTestDispatcher(testScheduler))
             PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = "i900001", oauthSignIn = true))
             secrets.entries[OAUTH_TOKEN_ACCOUNT] = "synthetic-oauth-token"
             server.on(HttpMethod.Delete, "/disconnect-app") { awaitCancellation() }
-            val holder = holder(this)
+            val services =
+                AppServices(
+                    { server.engine },
+                    secrets,
+                    PreferencesStore(prefsFile),
+                    Clock.systemUTC(),
+                    {},
+                    {},
+                    StandardTestDispatcher(testScheduler),
+                )
+            val holder = ConnectHolder(services, this)
             holder.restore().join()
+            val before = testScheduler.currentTime
 
             holder.logout(clearLocalData = false).join()
 
+            assertEquals(3_000L, testScheduler.currentTime - before)
             assertNull(holder.state.value.session)
             assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
             assertTrue(
@@ -300,6 +365,81 @@ class ConnectHolderTest {
             assertNull(holder.state.value.session)
             assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
             assertEquals(1, server.requests.size)
+        }
+
+    @Test
+    fun `failed revoke and deletion keep session and reopen writes`() =
+        runTest {
+            PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = "i900001", oauthSignIn = true))
+            secrets.entries[OAUTH_TOKEN_ACCOUNT] = "synthetic-oauth-token"
+            secrets.failOnDelete = true
+            server.onJson(HttpMethod.Delete, "/disconnect-app", HttpStatusCode.Forbidden, "{}")
+            val holder = holder(this)
+            holder.restore().join()
+            val session = assertNotNull(holder.state.value.session)
+            holder.logout(false).join()
+            assertSame(session, holder.state.value.session)
+            assertEquals("ok", session.writes.runOrBusy("i900001", "busy") { "ok" })
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .contains("Could not remove"),
+            )
+            session.close()
+        }
+
+    @Test
+    fun `legacy preferences restore API key with basic authentication`() =
+        runTest {
+            prefsFile.parent.createDirectories()
+            prefsFile.writeText("""{"ownerAthleteId":"i900001"}""")
+            secrets.entries[API_KEY_ACCOUNT] = TEST_API_KEY
+            athleteOk("i900001")
+            val holder = holder(this)
+            holder.restore().join()
+            holder.refreshNames().join()
+            assertFalse(holder.state.value.oauth)
+            val expected = Base64.getEncoder().encodeToString("API_KEY:$TEST_API_KEY".toByteArray())
+            assertEquals("Basic $expected", server.requests.first().headers[HttpHeaders.Authorization])
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `OAuth add athlete forbidden explains coach app opt in`() =
+        runTest {
+            PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = "i900001", oauthSignIn = true))
+            secrets.entries[OAUTH_TOKEN_ACCOUNT] = "synthetic-oauth-token"
+            server.onJson(HttpMethod.Get, "/athlete/i900002", HttpStatusCode.Forbidden, "{}")
+            val holder = holder(this)
+            holder.restore().join()
+            holder.onAddAthleteInput("i900002")
+            holder.addCoached().join()
+            assertTrue(
+                holder.state.value.athleteError
+                    .orEmpty()
+                    .contains("coach's apps"),
+            )
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `OAuth add athlete with revoked sign in explains how to reconnect`() =
+        runTest {
+            PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = "i900001", oauthSignIn = true))
+            secrets.entries[OAUTH_TOKEN_ACCOUNT] = "synthetic-oauth-token"
+            server.onJson(HttpMethod.Get, "/athlete/i900002", HttpStatusCode.Unauthorized, "{}")
+            val holder = holder(this)
+            holder.restore().join()
+            holder.onAddAthleteInput("i900002")
+            holder.addCoached().join()
+            assertEquals(
+                "Your sign-in expired or was revoked. Disconnect in Settings → Account, then sign in again.",
+                holder.state.value.athleteError,
+            )
+            holder.state.value.session
+                ?.close()
         }
 
     @Test
@@ -491,9 +631,62 @@ class ConnectHolderTest {
                 ?.close()
         }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["success", "failure", "cancel"])
+    fun `failed abandoned token revoke remains visible after fallback or cancel`(action: String) =
+        runTest {
+            val checkingAthlete = CompletableDeferred<Unit>()
+            server.onJson(
+                HttpMethod.Post,
+                "/api/oauth/token",
+                body = """{"token_type":"Bearer","access_token":"synthetic-token","scope":"$OAUTH_SCOPES","athlete":{"id":"i900001"}}""",
+            )
+            server.on(HttpMethod.Get, "/athlete/i900001") {
+                checkingAthlete.complete(Unit)
+                awaitCancellation()
+            }
+            if (action == "failure") {
+                server.onJson(HttpMethod.Get, "/athlete/i900001", HttpStatusCode.Forbidden, "{}")
+            } else {
+                athleteOk("i900001")
+            }
+            server.onJson(HttpMethod.Delete, "/disconnect-app", HttpStatusCode.Forbidden, "{}")
+            val holder = oauthHolder(this)
+            val signIn = holder.signInOAuth()
+            checkingAthlete.await()
+            if (action != "cancel") {
+                holder.onApiKey(TEST_API_KEY)
+                holder.onOwnId("i900001")
+                holder.save().join()
+                if (action == "success") {
+                    assertNotNull(holder.state.value.session)
+                } else {
+                    assertNull(holder.state.value.session)
+                    assertTrue(
+                        holder.state.value.error
+                            .orEmpty()
+                            .contains("refused"),
+                    )
+                }
+            } else {
+                holder.cancelOAuth()
+                signIn.join()
+            }
+            val warning =
+                holder.state.value.oauthRevokeWarning
+                    .orEmpty()
+            assertTrue(warning.contains("Sign-in stopped"))
+            assertTrue(warning.contains("Settings → Apps"))
+            holder.dismissOAuthRevokeWarning()
+            assertNull(holder.state.value.oauthRevokeWarning)
+            holder.state.value.session
+                ?.close()
+        }
+
     @Test
     fun `stalled token exchange times out`() =
         runTest {
+            val server = FakeIntervalsServer(StandardTestDispatcher(testScheduler))
             server.on(HttpMethod.Post, "/api/oauth/token") { awaitCancellation() }
             val services =
                 AppServices(

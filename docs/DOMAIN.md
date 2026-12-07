@@ -1049,17 +1049,25 @@ which could also add a moved workout's event again or bring a deleted one back: 
 the athlete's events from today on and finds the workout's one WORKOUT event, linked to the folder and workout or, with
 no link of its own, mapped to it by the plan record. With none, two or more, or an unreadable calendar, it is refused
 before anything is written; so is an event whose name or description no longer matches the workout the user previewed
-("this workout was changed in intervals.icu; analyse again"), and a workout of steps alone that the encoder cannot
-write exactly, as it could not be restored. It PUTs the folder workout, re-reads the applied plan, then PUTs that event
-in place with the new name and description, its id, date and category kept and its plan links sent as it holds them,
-and reads both back. A workout PUT that failed but may have landed (5xx, transport, unreadable 2xx), a plan applied or
-restarted since the first read, a failed event PUT, a read-back that reports a mismatch, or a cancellation restores
-what was written, last written first, under `NonCancellable`. A restore reads each object first and writes back the
-exact text it was read with (its description, or its steps encoded as the app writes them, from which intervals.icu
-rebuilds them), its name always sent, only while it still holds what the Accept wrote; one changed since is left and
-reported as not restored. A read-back GET that fails restores nothing: both objects are reported as written but
-unverified, in a Failure naming that GET. An Accept on a plan that is not applied edits the folder workout only, and
-its receipt names the folder, not the calendar. See
+("this workout was changed in intervals.icu; analyse again"). So is a workout of steps alone whose encoded text would
+not read back, as the app reads intervals.icu's steps, as the very same steps: every time and distance (a paced step's
+derived one too), pace band, label, intensity and repeat ("this workout can't be edited safely from RunningCoach; edit
+it in intervals.icu"), as it could not be restored exactly. A km distance to three decimals, a pace with a fraction of a
+second, or a pace per km (the restore text is written per mile) is refused; a workout with a description, as every
+workout the app writes has, is not. Known limit: the app reads step times in whole seconds, so a step of steps alone
+timed to a fraction of a second (e.g. 600.4 s, which intervals.icu itself never writes from text) passes the check and
+would be restored as 600 s. It PUTs the folder workout, re-reads the applied plan, reads the event again, then
+PUTs that event in place with the new name and description, its id, date and category kept and its plan links sent as it
+holds them, and reads both back. An event whose name, description or plan links changed since the first read, other than
+to the edit itself, or that cannot be read again, is not written: the workout is restored ("This workout was changed in
+intervals.icu; analyse again"). A workout PUT that failed but may have landed (5xx, transport, unreadable 2xx), a plan
+applied or restarted since the first read, a failed event PUT, a read-back that reports a mismatch, or a cancellation
+restores what was written, last written first, under `NonCancellable`. A restore reads each object first and writes back
+the exact text it was read with (its description, or its steps encoded as the app writes them, from which intervals.icu
+rebuilds them), its name always sent, only while it still holds what the Accept wrote, an event its name, description
+and plan links alike; one changed since is left and reported as not restored. A read-back GET that fails restores
+nothing: both objects are reported as written but unverified, in a Failure naming that GET. An Accept on a plan that is
+not applied edits the folder workout only, and its receipt names the folder, not the calendar. See
 [AcceptService.kt](/src/main/kotlin/com/runningcoach/app/AcceptService.kt) and
 [AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
 

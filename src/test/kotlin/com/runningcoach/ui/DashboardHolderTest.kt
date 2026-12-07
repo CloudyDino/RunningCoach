@@ -2,8 +2,10 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
@@ -22,6 +24,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
@@ -56,6 +59,38 @@ class DashboardHolderTest {
         listOf(OWNER, *coached),
         AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {}),
     )
+
+    @Test
+    fun `OAuth load errors distinguish revoked sign in and coached athlete opt in`() =
+        runTest {
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {})
+            val client = IntervalsClient(server.engine, ApiCredentials("synthetic-token", true), IntervalsClient.BASE_URL, {}, {})
+            val session = AthleteSession(client, OWNER, listOf(OWNER, COACHED), services) { if (it == COACHED) "Alex" else it }
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", HttpStatusCode.Forbidden, "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", HttpStatusCode.Unauthorized, "{}")
+            session.select(COACHED)
+            val holder = DashboardHolder(session, backgroundScope)
+            holder.refresh().join()
+            assertEquals(
+                "Alex hasn't allowed apps used by their coach to see their data. They can turn it on in intervals.icu Settings → Apps.",
+                holder.state.value.error,
+            )
+            session.select(OWNER)
+            yield()
+            holder.refresh().join()
+            assertEquals(
+                "Your sign-in expired or was revoked. Disconnect in Settings → Account, then sign in again.",
+                holder.state.value.error,
+            )
+            assertFalse(
+                loadErrorText(
+                    com.runningcoach.data.IntervalsApiException("GET", "/athlete/$OWNER/folders", 403, ""),
+                    session,
+                ).contains("API key"),
+            )
+            session.close()
+        }
 
     @Test
     fun `QA-18 near the coach's midnight the dashboard reads the athlete's own today and shows their morning run`() =
