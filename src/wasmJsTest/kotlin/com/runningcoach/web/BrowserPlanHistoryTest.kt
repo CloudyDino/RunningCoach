@@ -2,6 +2,7 @@ package com.runningcoach.web
 
 import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.PlanDetailsBlock
+import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.IntervalsClient
@@ -15,6 +16,7 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.withWriteHarness
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,6 +25,35 @@ import kotlin.test.assertNull
 import kotlin.time.Instant
 
 class BrowserPlanHistoryTest {
+    @Test
+    fun planWriteSessionUsesTheAthletesCompletedRuns() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                upstream.edit { state ->
+                    state.withActivities(
+                        RUNNER,
+                        ActivityDto(
+                            id = "today-run",
+                            startDateLocal = "2026-12-07T07:00:00",
+                            type = "Run",
+                            distance = 5000.0,
+                            movingTime = 1800,
+                        ),
+                    )
+                }
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val reads =
+                        AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
+                    val session = BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName))
+                    assertEquals(LocalDate(2026, 12, 8), session.planFirstChangeableDay(LocalDate(2026, 12, 7), RUNNER))
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun externalHistoryUpgradesWhenSharedDetailsAppear() =
         runHarnessTest {

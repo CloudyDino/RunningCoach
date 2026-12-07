@@ -4,12 +4,15 @@ import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.BrowserWriteCoordinator
 import com.runningcoach.app.CalendarEditSession
 import com.runningcoach.app.FUTURE_EVENT_YEARS
+import com.runningcoach.app.PlanWriteSession
 import com.runningcoach.app.PreferencesServices
 import com.runningcoach.app.athleteDateAt
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.TrainingPlanDto
+import com.runningcoach.domain.PlanRevision
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
@@ -22,7 +25,8 @@ internal class BrowserCalendarSession(
     private val reads: AthleteReads,
     store: BrowserPreferencesStore,
     private val now: () -> Instant = { Clock.System.now() },
-) : CalendarEditSession {
+) : CalendarEditSession,
+    PlanWriteSession {
     override val ownerId get() = reads.ownerId
     override val analysisOwnerId get() = ownerId
     override val selectedAthleteId get() = reads.selectedAthleteId
@@ -30,6 +34,7 @@ internal class BrowserCalendarSession(
     override val analysisAthleteIds get() = reads.athleteIds
     override val selectionEpoch get() = reads.selectionEpoch
     override val writes = BrowserWriteCoordinator(ownerId)
+    override val planOwnerFolderNames = Mutex()
     override val verificationPreferences =
         object : PreferencesServices {
             override val preferences = BrowserPreferencesAccess(store, ownerId)
@@ -43,6 +48,11 @@ internal class BrowserCalendarSession(
 
     override fun verificationToday(plan: TrainingPlanDto): LocalDate =
         requireNotNull(analysisAthleteToday(plan)) { "The athlete's time zone is unavailable or invalid" }
+
+    override suspend fun planFirstChangeableDay(
+        today: LocalDate,
+        athleteId: String,
+    ): LocalDate = PlanRevision.firstChangeableDay(today, analysisActivities(today, today, athleteId = athleteId))
 
     override suspend fun ownerFolders() = reads.ownerFolders()
 
