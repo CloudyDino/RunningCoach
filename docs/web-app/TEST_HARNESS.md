@@ -194,13 +194,17 @@ the record failing to store after the apply; abandoning against a live write, a 
 write that changed, and a record that can't be stored; which folders and workouts Check again may adopt (another
 start, several folders, the user's own folder with workouts, applied or recorded, another workout); removing only
 confirmed workouts; each read-back mismatch; the applied plan changing before the apply; the time zone disappearing
-after it; a resume on a later day; and a revision refused, or retried, on a new day. `BrowserPlanWriterTest` covers
+after it; a resume on a later day or without the time zone, a removal sent again on a later day, and the removal
+recheck failing to read the calendar or the safety history; Check again while another operation holds the athlete's
+safety history; and a revision refused, or retried, on a new day. The journal-failure scenario counts a clean write's
+journal updates first, so a new update is covered without editing the test. `BrowserPlanWriterTest` covers
 sending again only once the user allows it, abandoning, clearing a write that sent nothing, and a pending plan write
 leaving other athletes and plans readable and writable.
 
 `PlanWritePathMutantTest` shows each scenario catches an unsafe variant, for its own reason: forgetting a request in
 flight, recording progress only after each request, retrying without confirmation, reserving too little or reserving
-the new folder late, adopting any folder or workout, removing unconfirmed workouts, and an Away revision losing its
+the new folder late, adopting any folder or workout, removing unconfirmed workouts or removing without a time zone,
+and an Away revision losing its
 confirmed workouts or what it revises. The adoption and removal mutants replace the internal `PlanWriteMatching`;
 production uses only `SafePlanWriteMatching`.
 

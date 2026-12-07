@@ -1050,7 +1050,10 @@ reads rather than starting again. The browser's plan screens stay off until this
   The folder name is only a best-effort match key.
 - **Removals on a later day**: a write finished on a later run first reads today and the replaced plan's workouts
   again, as the first run did just before its removals, and removes only those still dated today or later (today's
-  kept once run); the rest are kept and the result says so.
+  kept once run). The rest are kept, or all of them without the athlete's time zone, and the result counts every
+  workout kept over all its runs. A removal whose DELETE was sent but not answered is never kept this way: Send again
+  sends it only while its workout may still be removed, and otherwise the write stays unresolved, as the first DELETE
+  may still arrive.
 - **Scoped history**: each safety-history read and write names only its athlete, plan and folder, so a pending plan
   write blocks only those reads that depend on what it reserves.
 
