@@ -97,6 +97,8 @@ Desktop effect: shared UI changes must remain equivalent on desktop.
 6. Exercise every write path with synthetic data, stale snapshots, partial
    failure, two tabs and persistence failure. Record external-writer limits
    and single-device/single-writer guidance in the UI and documentation.
+   Use the fake upstream and write-path matrix in
+   [TEST_HARNESS.md](TEST_HARNESS.md).
 
 Gate: full feature matrix, visual parity and safety acceptance criteria pass;
 Pages remains the landing page pending phase 4.
