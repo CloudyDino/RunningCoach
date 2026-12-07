@@ -69,8 +69,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Proves that only the six write paths (plan creation, Accept, the confirmed threshold write, a workout move, a workout
- * deletion and an availability change) can change intervals.icu, that the removals are plan creation's delete of a
+ * Proves that only the allowed write paths (plan creation, plan details, Accept, the confirmed threshold write, a workout
+ * move, a workout deletion and an availability change) can change intervals.icu, that the removals are plan creation's delete of a
  * replaced plan's workouts, one event at a time, a workout deletion's of one event and one folder workout, and an
  * availability change's of one span event, and that library writes are always under the owner.
  */
@@ -110,7 +110,7 @@ class WriteSafetyTest {
                 Allowed(
                     "put(",
                     "\"/athlete/\${segment(ownerId)}/folders/\$folderId\"",
-                    emptySet(),
+                    setOf("app/PlanDetailsWriter.kt"),
                 ),
             "createWorkout" to
                 Allowed(
@@ -308,12 +308,13 @@ class WriteSafetyTest {
     }
 
     @Test
-    fun `AC 105 write calls appear only in the six write paths' sources and write methods only in IntervalsClient`() {
+    fun `AC 105 write calls appear only in the allowed write paths' sources and write methods only in IntervalsClient`() {
         val all = sources()
 
         assertEquals(
             setOf(
                 "app/PlanWriter.kt",
+                "app/PlanDetailsWriter.kt",
                 "app/AcceptService.kt",
                 "app/ThresholdWriter.kt",
                 "app/MoveService.kt",
