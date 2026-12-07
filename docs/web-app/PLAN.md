@@ -1,9 +1,10 @@
 # Static web app implementation plan
 
 This plan follows [SPEC.md](SPEC.md). Deliver one independently reviewable
-phase at a time; keep the current Pages landing page in place until the
-RunningCoach web app reaches full visual and behavioral parity. The finished
-web app and desktop app are equal ways to use RunningCoach. Estimates are
+phase at a time. Publish a reviewed read-only Dashboard and Calendar at the
+existing Pages URL first, then update the same site as verified features land;
+there is no separate beta site. The finished web app and desktop app are equal
+ways to use RunningCoach. Estimates are
 developer-days, not elapsed calendar time; update them after the first actual
 Wasm builds. Report commits after each phase and rebase subsequent phases on
 the reviewed main branch.
@@ -13,7 +14,7 @@ the reviewed main branch.
 | 1. KMP foundation | 5–9 days | JVM desktop and Wasm targets build; desktop suite stays green |
 | 2. Shared core and storage | 7–12 days | Domain/services ported with durable browser safety records |
 | 3. Full web features and writes | 9–16 days | Full UI parity, direct API access and guarded writes |
-| 4. Release hardening | 4–8 days | Browser verification and Pages release only after parity |
+| 4. Release hardening | 4–8 days | Browser verification and incremental Pages releases |
 | **Total** | **25–45 days** | Full static web app |
 
 This estimate predates the OAuth scope change and needs revision after the
@@ -22,7 +23,8 @@ shared OAuth work lands and browser integration is assessed.
 Each phase: send a short plan; implement in small, independently committable
 steps; run `./gradlew build`, the Wasm build and relevant tests; self-review
 write safety; commit and report IDs. No production credentials or real user
-data in tests. No Pages cutover until phase 4.
+data in tests. Review each release before publishing and keep unverified
+editing paths disabled.
 
 ## Phase 1 — KMP foundation
 
@@ -81,7 +83,8 @@ Desktop effect: same preferences format and keyring, with platform adapters.
    undocumented atomicity as proof that an in-flight POST cannot land later.
 
 Gate: common tests run on JVM and Wasm, storage and locks fail safely, desktop
-behavior and safety scans are preserved. No public Pages cutover.
+behavior and safety scans are preserved. A separately reviewed read-only
+release does not wait for browser write recovery.
 
 ## Phase 3 — Full browser parity
 
@@ -109,8 +112,8 @@ Desktop effect: shared UI changes must remain equivalent on desktop.
    Use the fake upstream and write-path matrix in
    [TEST_HARNESS.md](TEST_HARNESS.md).
 
-Gate: full feature matrix, visual parity and safety acceptance criteria pass;
-Pages remains the landing page pending phase 4.
+Gate: full feature matrix, visual parity and safety acceptance criteria pass.
+The read-only app may be published earlier after its own verification and review.
 
 ## Phase 4 — Release hardening
 
@@ -125,10 +128,10 @@ Pages remains the landing page pending phase 4.
    available, without using real credentials in automated tests.
 4. Document storage eviction, backup/restore, single-writer limits, account
    removal and the risks to credentials held in browser memory.
-5. Only after parity and explicit release approval, publish the full Wasm
-   distribution at https://cloudydino.github.io/RunningCoach/. Replace the
-   landing page, preserve the desktop release workflow, and verify deployed
-   artifacts and a rollback procedure.
+5. After read-only verification and review, publish the Wasm distribution at
+   https://cloudydino.github.io/RunningCoach/. Update that site incrementally
+   as features pass their gates; preserve the desktop release workflow and
+   verify deployed artifacts and a rollback procedure.
 6. Update the README and user-facing documentation to present the released
    web app and desktop app as equal options.
 

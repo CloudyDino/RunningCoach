@@ -12,10 +12,11 @@ app and desktop app are equal ways to use the product: the web app must look
 and behave like desktop. Preserve desktop behavior, existing files, keyring,
 tests and installers.
 
-The current site is a landing page, not the finished web app. It remains at
-[cloudydino.github.io/RunningCoach/](https://cloudydino.github.io/RunningCoach/)
-until full parity and the safety gates below are met. At release, publish the
-full web app at that URL. Work can be tested locally and in CI before release.
+Publish incrementally at the existing GitHub Pages URL, without a separate beta
+site. The first release is read-only Dashboard and Calendar, after local
+verification and review; disable all editing and direct users to the desktop
+app. Add features to that same site only when their relevant safety and
+verification gates pass. Work can be tested locally and in CI before release.
 
 Non-goals: a backend, cloud sync, automatic sharing between devices,
 concurrent editing from multiple browsers/devices or offline writes. The
@@ -246,15 +247,15 @@ Wasm.
    checks; unsupported browsers get an actionable message. Coach permissions,
    401/403/429 and network/CORS failures are explicit. OAuth sign-in, its
    redirect and token exchange work with the approved public client.
-8. GitHub Pages publishes the existing landing page until full parity and
-   manual release approval. The released web app replaces it at the existing
-   URL. The Wasm
-   distribution works at the Pages repository subpath, with correct resource
-   loading, CSP and cache behavior.
+8. The first reviewed web release provides working read-only Dashboard and
+   Calendar at the existing Pages URL, with all editing disabled and a desktop
+   download link. Later releases add verified features at the same URL.
+   The Wasm distribution works at the Pages repository subpath, with correct
+   resource loading, CSP and cache behavior.
 9. Browser and desktop screens match visually and behave equivalently across
    the parity matrix. At release the README presents the web app and desktop
-   app as equal choices, without implying the current landing page already
-   provides the web app.
+   app as equal choices; before parity, accurately identify the web app's
+   available features and limitations.
 
 ## Estimate and risks
 
