@@ -73,7 +73,15 @@ import kotlin.test.assertTrue
 private const val GOAL_50_00 = 3000
 
 // What a realigned Race plan's record says it was built from (SPEC AC 134).
-private val REALIGN = RealignInput(10_000.0, DayOfWeek.entries.toSet(), DayOfWeek.SUNDAY, null, null)
+private val REALIGN =
+    RealignInput(
+        10_000.0,
+        kotlinx.datetime.DayOfWeek.entries
+            .toSet(),
+        kotlinx.datetime.DayOfWeek.SUNDAY,
+        null,
+        null,
+    )
 
 // What a card does to a workout it removes: no new title (PlanDiffLine.proposed).
 private val REMOVED: String? = null

@@ -178,8 +178,8 @@ val PlanRecord.realignInput: RealignInput?
         if (planType == PlanType.RACE.name && race == null) return null
         return RealignInput(
             race,
-            days.map(DayOfWeek::valueOf).toSet(),
-            DayOfWeek.valueOf(longRun),
+            days.map(kotlinx.datetime.DayOfWeek::valueOf).toSet(),
+            kotlinx.datetime.DayOfWeek.valueOf(longRun),
             peakCeiling,
             downWeekEvery,
             buildPeakWeek,

@@ -11,24 +11,6 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-/** How a Base or Maintenance plan is realigned (SPEC AC 141): its workouts moved later, or rebuilt from today. */
-enum class RealignOption { SHIFT_LATER, REBUILD }
-
-/**
- * What an applied plan's record says it was built from, beyond what the analysis reads (SPEC AC 134, 143): its race
- * distance (null without a race), run days, long-run day, peak ceiling and down-week interval (null: Off), and the
- * athlete's past-year peak week it was built under ([buildPeakWeek], 0.0 for none; null in a record from before it was
- * stored, too-hard COR-1).
- */
-data class RealignInput(
-    val raceDistanceM: Double?,
-    val runDays: Set<DayOfWeek>,
-    val longRunDay: DayOfWeek,
-    val peakCeiling: Double?,
-    val downWeekEvery: Int?,
-    val buildPeakWeek: Double? = null,
-)
-
 /** What a realignment writes: the plan [Rebuilt] from its first day, or the applied plan's workouts [Shifted] later. */
 sealed interface RealignedPlan {
     data class Rebuilt(
@@ -110,7 +92,7 @@ object Realigner {
     fun realignable(
         type: PlanType,
         revisable: Revisable,
-    ): Boolean = revisable == Revisable.YES && type != PlanType.POST_RACE
+    ): Boolean = com.runningcoach.domain.realignable(type, revisable)
 
     /**
      * The realigned plan for [input], an analysis whose [AnalysisInput.realignInput] is set, racing on [raceDate] when
@@ -331,8 +313,10 @@ object Realigner {
                 goal = goal,
                 startDate = first.toKotlinLocalDate(),
                 runsPerWeek = input.runsPerWeek,
-                unavailableDays = (DayOfWeek.entries.toSet() - realign.runDays).map { kotlinx.datetime.DayOfWeek.valueOf(it.name) }.toSet(),
-                longRunDay = kotlinx.datetime.DayOfWeek.valueOf(realign.longRunDay.name),
+                unavailableDays =
+                    kotlinx.datetime.DayOfWeek.entries
+                        .toSet() - realign.runDays,
+                longRunDay = realign.longRunDay,
                 volumeCeiling = realign.peakCeiling,
                 today = today.toKotlinLocalDate(),
                 // A realigned plan builds from today's volumes, never from a typed one.
