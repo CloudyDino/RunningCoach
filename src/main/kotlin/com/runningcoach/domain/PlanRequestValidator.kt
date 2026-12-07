@@ -153,7 +153,7 @@ object PlanRequestValidator {
     const val NO_FITTING_CEILING_MESSAGE = "No weekly volume ceiling fits this plan."
 
     /** The runs per week a plan may have (SPEC "Generator input limits and constraints"). */
-    val RUNS_PER_WEEK = 3..7
+    val RUNS_PER_WEEK = PLAN_RUNS_PER_WEEK
 
     /** The weeks a plan may run, as [planWeeks] counts them (SPEC "Generator input limits and constraints"). */
     val PLAN_WEEKS = com.runningcoach.domain.PLAN_WEEKS

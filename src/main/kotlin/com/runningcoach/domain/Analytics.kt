@@ -4,7 +4,6 @@ import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
-import kotlin.math.roundToInt
 
 /** How the athlete has been running: [runsPerWeek], the weekdays run on, [runDays], and the usual [longRunDay], one of them. */
 data class RunPattern(
@@ -28,11 +27,7 @@ object Analytics {
     const val RECENT_INJURY_WEEKS = VolumeHistory.RECENT_INJURY_WEEKS
 
     /** Completed weeks the run pattern is read from, and the fewest usable ones it needs: app default (no book source). */
-    const val RUN_PATTERN_WEEKS = 8L
-    private const val RUN_PATTERN_MIN_WEEKS = 3
-
-    // A weekday run on in at least this share of the usable weeks is a run day: app default (no book source).
-    private const val RUN_DAY_SHARE = 0.25
+    const val RUN_PATTERN_WEEKS = com.runningcoach.domain.RUN_PATTERN_WEEKS
 
     /** Whether [a] adds to weekly volume: a running type with a positive distance (AC 1, 2). */
     fun countsForVolume(a: RunActivity): Boolean = com.runningcoach.domain.countsForVolume(a)
@@ -190,36 +185,12 @@ object Analytics {
         activities: List<RunActivity>,
         today: LocalDate,
         spans: List<CalendarSpan>,
-    ): RunPattern? {
-        val currentWeek = mondayOnOrBefore(today)
-        val from = currentWeek.minusWeeks(RUN_PATTERN_WEEKS)
-        // Each day run on, with its longest run.
-        val days =
-            activities
-                .filter(::countsForVolume)
-                .groupBy { it.startDateLocal.date.toJavaLocalDate() }
-                .filterKeys { it >= from && it < currentWeek }
-                .mapValues { (_, runs) -> runs.maxOf { it.distanceM ?: 0.0 } }
-        val weeks =
-            days.entries
-                .groupBy { mondayOnOrBefore(it.key) }
-                .filterKeys { week -> !restricted(spans, week) }
-                .values
-        if (weeks.size < RUN_PATTERN_MIN_WEEKS) return null
-        val counts = weeks.map { it.size }.sorted()
-        val median = (counts[(counts.size - 1) / 2] + counts[counts.size / 2]) / 2.0
-        val runsPerWeek = median.roundToInt().coerceIn(PlanRequestValidator.RUNS_PER_WEEK)
-        val longRuns = weeks.map { week -> week.maxWith(compareBy({ it.value }, { it.key })).key }
-        val longRunDay = longRuns.groupBy { it.dayOfWeek }.maxWith(compareBy({ it.value.size }, { it.value.max() })).key
-        val weeksRunOn = weeks.flatMap { week -> week.map { it.key.dayOfWeek } }.groupingBy { it }.eachCount()
-        val usual = DayOfWeek.entries.filter { (weeksRunOn[it] ?: 0) >= RUN_DAY_SHARE * weeks.size }.toSet() + longRunDay
-        val topUp = DayOfWeek.entries.filter { it !in usual }.sortedByDescending { weeksRunOn[it] ?: 0 }
-        return RunPattern(runsPerWeek, usual + topUp.take((runsPerWeek - usual.size).coerceAtLeast(0)), longRunDay)
-    }
-
-    /** Whether a LIMITED or UNAVAILABLE one of [spans] shares a day with the Monday–Sunday week from [weekStart] (AC 15, 16). */
-    private fun restricted(
-        spans: List<CalendarSpan>,
-        weekStart: LocalDate,
-    ): Boolean = VolumeHistory.restricted(spans, weekStart.toKotlinLocalDate())
+    ): RunPattern? =
+        recentRunPattern(activities, today.toKotlinLocalDate(), spans)?.let { pattern ->
+            RunPattern(
+                pattern.runsPerWeek,
+                pattern.runDays.mapTo(mutableSetOf()) { DayOfWeek.valueOf(it.name) },
+                DayOfWeek.valueOf(pattern.longRunDay.name),
+            )
+        }
 }
