@@ -103,26 +103,10 @@ object DtoMapping {
     fun activity(
         dto: ActivityDto,
         detail: ActivityDetailDto?,
-    ): RunActivity =
-        RunActivity(
-            id = dto.id,
-            startDateLocal = kotlinx.datetime.LocalDateTime.parse(dto.startDateLocal),
-            type = dto.type,
-            distanceM = dto.distance,
-            movingTimeSec = dto.movingTime,
-            elapsedTimeSec = dto.elapsedTime,
-            race = dto.race ?: false,
-            pairedEventId = dto.pairedEventId,
-            intervals = intervals(detail),
-            name = dto.name,
-            averageHeartrate = dto.averageHeartrate,
-        )
+    ): RunActivity = ActivityMapping.activity(dto, detail)
 
     /** [detail]'s recorded intervals; an interval without `elapsed_time` is dropped. */
-    fun intervals(detail: ActivityDetailDto?): List<ActivityInterval> =
-        detail?.icuIntervals.orEmpty().mapNotNull { interval ->
-            interval.elapsedTime?.let { ActivityInterval(interval.type.orEmpty(), it, interval.distance ?: 0.0) }
-        }
+    fun intervals(detail: ActivityDetailDto?): List<ActivityInterval> = ActivityMapping.intervals(detail)
 
     /** One day of wellness data, dated by the record's `id`. */
     fun wellness(dto: WellnessDto): WellnessRecord = WellnessRecord(date(dto.date).toKotlinLocalDate(), dto.values)
