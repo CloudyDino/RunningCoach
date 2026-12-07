@@ -58,7 +58,7 @@ class CalendarTest {
     fun `an activity paired with an event marks it COMPLETED with that activity id (AC 7)`() {
         val today = monday.plusDays(2)
 
-        val statuses = CalendarMapper.eventStatuses(listOf(event(5, monday)), listOf(activity("i1", null), activity("i2", 5)), today)
+        val statuses = eventStatuses(listOf(event(5, monday)), listOf(activity("i1", null), activity("i2", 5)), today.toKotlinLocalDate())
 
         assertEquals(listOf(EventStatus(event(5, monday), EventState.COMPLETED, "i2")), statuses)
     }
@@ -68,7 +68,7 @@ class CalendarTest {
         val today = monday.plusDays(2)
         val events = listOf(event(1, monday), event(2, today), event(3, monday, category = "NOTE"))
 
-        val states = CalendarMapper.eventStatuses(events, emptyList(), today).map { it.state }
+        val states = eventStatuses(events, emptyList(), today.toKotlinLocalDate()).map { it.state }
 
         assertEquals(listOf(EventState.MISSED, EventState.PLANNED, EventState.PLANNED), states)
     }

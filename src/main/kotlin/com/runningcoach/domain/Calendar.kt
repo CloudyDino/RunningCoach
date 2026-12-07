@@ -160,15 +160,6 @@ sealed interface FolderCalendar {
     ) : FolderCalendar
 }
 
-enum class EventState { COMPLETED, MISSED, PLANNED }
-
-/** [event]'s state; [activityId] is the paired activity when COMPLETED. */
-data class EventStatus(
-    val event: CalendarEvent,
-    val state: EventState,
-    val activityId: String?,
-)
-
 /** Places plan folders and planned events on the calendar. */
 object CalendarMapper {
     /** [workouts] dated at [folder]'s start plus `day` (AC 5); a missing or non-Monday start dates none (AC 6). */
@@ -182,31 +173,6 @@ object CalendarMapper {
             start.dayOfWeek != DayOfWeek.MONDAY ->
                 FolderCalendar.Misaligned("Folder '${folder.name}' (${folder.id}) starts on ${start.dayOfWeek}, $start, not a Monday")
             else -> FolderCalendar.Aligned(workouts.map { it to start.plusDays(it.day.toLong()) })
-        }
-    }
-
-    /**
-     * Each of [events]' state: COMPLETED when an activity is paired with it (AC 7), MISSED for an unpaired WORKOUT
-     * dated before [today] (AC 8), else PLANNED.
-     */
-    fun eventStatuses(
-        events: List<CalendarEvent>,
-        activities: List<RunActivity>,
-        today: LocalDate,
-    ): List<EventStatus> {
-        val pairedActivity = activities.filter { it.pairedEventId != null }.associateBy { it.pairedEventId }
-        return events.map { event ->
-            val activity = pairedActivity[event.id]
-            when {
-                activity != null -> EventStatus(event, EventState.COMPLETED, activity.id)
-                event.category == CalendarEvent.WORKOUT && event.date < today.toKotlinLocalDate() ->
-                    EventStatus(
-                        event,
-                        EventState.MISSED,
-                        null,
-                    )
-                else -> EventStatus(event, EventState.PLANNED, null)
-            }
         }
     }
 }

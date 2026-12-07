@@ -1060,7 +1060,7 @@ its receipt names the folder, not the calendar. See
 [AcceptService.kt](/src/main/kotlin/com/runningcoach/app/AcceptService.kt) and
 [AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
 
-Source: [Calendar.kt](/src/main/kotlin/com/runningcoach/domain/Calendar.kt), [CalendarEvent.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarEvent.kt), [CalendarMath.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarMath.kt), [DateStretch.kt](/src/commonMain/kotlin/com/runningcoach/domain/DateStretch.kt)
+Source: [Calendar.kt](/src/main/kotlin/com/runningcoach/domain/Calendar.kt), [CalendarEvent.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarEvent.kt), [CalendarMath.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarMath.kt), [DateStretch.kt](/src/commonMain/kotlin/com/runningcoach/domain/DateStretch.kt), [EventStatus.kt](/src/commonMain/kotlin/com/runningcoach/domain/EventStatus.kt)
 Test: [CalendarTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarTest.kt)
 
 ### Trap: Whole seconds, never fractional minutes

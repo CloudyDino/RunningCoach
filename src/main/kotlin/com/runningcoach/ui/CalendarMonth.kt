@@ -2,7 +2,6 @@ package com.runningcoach.ui
 
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
-import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.EventState
@@ -16,11 +15,13 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.eventStatuses
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volume
 import com.runningcoach.domain.volumeOf
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -290,7 +291,7 @@ object MonthGrid {
     }
 
     /**
-     * One chip per event that is not a span: a WORKOUT in its [CalendarMapper.eventStatuses] state, any other category
+     * One chip per event that is not a span: a WORKOUT in its [eventStatuses] state, any other category
      * as a NOTE on its start date, a race marker among them (AC 27); plus one UNPLANNED chip per run paired with none of
      * [events], and one UNSHARED chip per activity without a type. A chip's workout is the one its event's plan link
      * names, or for an event without one, the one [moved] maps it to (move SPEC AC 132), its volume measured as its plan's
@@ -310,7 +311,7 @@ object MonthGrid {
         val spans = EventSpans.spans(events)
         val spanIds = spans.map { it.eventId }.toSet()
         val planned =
-            CalendarMapper.eventStatuses(events.filter { it.id !in spanIds }, activities, today).map { status ->
+            eventStatuses(events.filter { it.id !in spanIds }, activities, today.toKotlinLocalDate()).map { status ->
                 val event = status.event
                 val workout = (event.planWorkoutId ?: moved[event.id])?.let(workouts::get)
                 workoutEntry(
