@@ -1,39 +1,24 @@
 package com.runningcoach.app
 
-import com.runningcoach.data.AthleteSettings
-import com.runningcoach.data.IntervalsJson
-import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.PreferencesStore
-import com.runningcoach.data.WorkoutDocDto
-import com.runningcoach.domain.DanielsMethod
-import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
-import com.runningcoach.domain.Vdot
-import com.runningcoach.domain.mondayOnOrBefore
-import com.runningcoach.domain.wireText
 import com.runningcoach.testing.FakeIntervalsServer
-import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.LooseCalendar
 import com.runningcoach.testing.PlanFixtures
-import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
-import io.ktor.http.HttpMethod
-import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Clock
-import java.time.DayOfWeek
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -53,75 +38,10 @@ class CalendarWorkoutsServiceTest {
     private val today = PlanFixtures.TODAY
     private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
     private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
-    private val easyBand = DanielsMethod().bands(Vdot.vdot(FIVE_K_M, FIVE_K_SEC)).e.wireText(DistanceUnit.KM)
-    private val date = mondayOnOrBefore(today).plusWeeks(1).with(DayOfWeek.TUESDAY)
-
-    /** The athlete's one calendar workout, as intervals.icu holds it: an easy run paced far too fast for them. */
-    private inner class Calendar {
-        var name = "Easy Run"
-        var description = "Easy, conversational.\n\n- Easy 8km 4:30/km-4:40/km Pace"
-        var date = this@CalendarWorkoutsServiceTest.date
-        var planFolderId: Long? = null
-
-        // How many event PUTs in a row answer 503 once applied, and whether a PUT is ignored.
-        var failingPuts = 0
-        var putIgnored = false
-        val puts = mutableListOf<Pair<String, String>>()
-
-        init {
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":null,"timezone":"UTC"}""")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = "[]")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = history())
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
-            server.on(HttpMethod.Get, "/athlete/$OWNER/events") { respondJson("[${eventJson()}]") }
-            server.on(HttpMethod.Put, "/athlete/$OWNER/events/$EVENT_ID") {
-                val body = Json.parseToJsonElement(server.requests.last().body).jsonObject
-                val sent = body["name"]!!.jsonPrimitive.content to body["description"]!!.jsonPrimitive.content
-                puts += sent
-                if (!putIgnored) {
-                    name = sent.first
-                    description = sent.second
-                }
-                if (failingPuts > 0) {
-                    failingPuts--
-                    return@on respondJson("{}", HttpStatusCode.ServiceUnavailable)
-                }
-                respondJson(eventJson())
-            }
-        }
-
-        fun eventJson(): String {
-            val doc = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), IcuText.docDto(description, bothAmounts = true))
-            val link = planFolderId?.let { ""","plan_folder_id":$it""" }.orEmpty()
-            return """{"id":$EVENT_ID,"category":"WORKOUT","type":"Run","start_date_local":"${date}T00:00:00",""" +
-                """"name":${JsonPrimitive(name)},"description":${JsonPrimitive(description)},"workout_doc":$doc$link}"""
-        }
-    }
-
-    // Six weeks of 40 km; the fitness anchor is a 5K of 21:57 entered by hand (VDOT about 45).
-    private fun history(): String =
-        (1..6)
-            .flatMap { w ->
-                val monday = mondayOnOrBefore(today).minusWeeks(w.toLong())
-                listOf(1 to 6, 2 to 8, 3 to 6, 5 to 8, 6 to 12).map { (day, km) ->
-                    val run = monday.plusDays(day.toLong())
-                    """{"id":"r$run","start_date_local":"${run}T07:00:00","type":"Run","distance":${km * 1000},""" +
-                        """"moving_time":${km * 340},"elapsed_time":${km * 340}}"""
-                }
-            }.joinToString(",", "[", "]")
+    private val calendar by lazy { LooseCalendar(server, OWNER, today) }
 
     private suspend fun TestScope.session(): AthleteSession {
-        store.update {
-            it.copy(
-                ownerAthleteId = OWNER,
-                athletes =
-                    mapOf(
-                        OWNER to
-                            AthleteSettings(manualRaceResults = listOf(ManualRaceRecord("${today.minusDays(10)}", FIVE_K_M, FIVE_K_SEC))),
-                    ),
-            )
-        }
+        store.update { it.copy(ownerAthleteId = OWNER, athletes = mapOf(OWNER to calendar.settings)) }
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
         return AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
     }
@@ -131,7 +51,6 @@ class CalendarWorkoutsServiceTest {
     @Test
     fun `with no plan applied the calendar workouts are checked, and the fix is a calendar edit labelled as such`() =
         runTest {
-            Calendar()
             val session = session()
 
             val context = AnalysisService(session).analyse(null, null)
@@ -151,7 +70,6 @@ class CalendarWorkoutsServiceTest {
     @Test
     fun `Accept PUTs that calendar event's name and text alone, reads it back, and writes no plan, folder or workout`() =
         runTest {
-            val calendar = Calendar()
             val session = session()
             val context = AnalysisService(session).analyse(null, null)
             val suggestion = pace(context)
@@ -164,14 +82,13 @@ class CalendarWorkoutsServiceTest {
             val body = Json.parseToJsonElement(server.writes().single().body).jsonObject
             assertEquals(setOf("name", "description"), body.keys)
             // The note and the line's own amount are kept; only the pace changes.
-            assertEquals("Easy, conversational.\n\n- Easy 8km $easyBand Pace intensity=active", calendar.description)
+            assertEquals("Easy, conversational.\n\n- Easy 8km ${calendar.easyBand} Pace intensity=active", calendar.description)
             session.close()
         }
 
     @Test
     fun `an event changed in intervals icu since the analysis, or linked to a plan since, is refused as stale with nothing written`() =
         runTest {
-            val calendar = Calendar()
             val session = session()
             val context = AnalysisService(session).analyse(null, null)
             val accept = AcceptService(session, VerificationRunner(session))
@@ -189,7 +106,6 @@ class CalendarWorkoutsServiceTest {
     @Test
     fun `settings changed since the analysis make the Accept stale`() =
         runTest {
-            Calendar()
             val session = session()
             val context = AnalysisService(session).analyse(null, null)
             store.update { p -> p.withAthlete(OWNER) { it.copy(volumeCeilingMeters = 30_000.0) } }
@@ -204,12 +120,11 @@ class CalendarWorkoutsServiceTest {
     @Test
     fun `a PUT that failed after it may have landed is restored to the text before, as it still held the edit`() =
         runTest {
-            val calendar = Calendar()
             val session = session()
             val context = AnalysisService(session).analyse(null, null)
             val suggestion = pace(context)
             // Every retry of the PUT fails, each after it landed; the restore that follows is answered.
-            calendar.failingPuts = PUT_ATTEMPTS
+            calendar.failingPuts = LooseCalendar.PUT_ATTEMPTS
 
             val result = AcceptService(session, VerificationRunner(session)).acceptCalendar(suggestion, checkNotNull(context.calendar))
 
@@ -223,7 +138,6 @@ class CalendarWorkoutsServiceTest {
     @Test
     fun `a read-back that does not hold the edit is not restored over what intervals icu holds`() =
         runTest {
-            val calendar = Calendar()
             val session = session()
             val context = AnalysisService(session).analyse(null, null)
             calendar.putIgnored = true
@@ -239,9 +153,6 @@ class CalendarWorkoutsServiceTest {
 
     private companion object {
         const val OWNER = "i700001"
-        const val EVENT_ID = 9100L
-        const val PUT_ATTEMPTS = 5
-        const val FIVE_K_M = 5000.0
-        const val FIVE_K_SEC = 1317.0
+        const val EVENT_ID = LooseCalendar.EVENT_ID
     }
 }
