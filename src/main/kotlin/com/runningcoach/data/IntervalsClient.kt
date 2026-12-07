@@ -17,6 +17,7 @@ import io.ktor.http.isSuccess
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.MissingFieldException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
@@ -27,7 +28,6 @@ import kotlinx.serialization.json.jsonObject
 import java.io.Closeable
 import java.io.IOException
 import java.nio.channels.UnresolvedAddressException
-import java.time.LocalDate
 import java.util.Base64
 
 /** Application identity sent to intervals.icu. */

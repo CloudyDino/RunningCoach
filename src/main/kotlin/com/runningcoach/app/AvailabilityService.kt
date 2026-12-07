@@ -52,7 +52,7 @@ class AvailabilityService(
         selection: Long,
     ): SpanWriteResult =
         locked(athleteId, selection) {
-            val events = session.client.getEvents(athleteId, fields.first, fields.last)
+            val events = session.client.getEvents(athleteId, fields.first.toKotlinLocalDate(), fields.last.toKotlinLocalDate())
             if (identical(events, fields) != null) return@locked SpanWriteResult.AlreadyThere
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE)
             val written =
@@ -76,7 +76,8 @@ class AvailabilityService(
     ): SpanWriteResult =
         locked(athleteId, selection) {
             val (from, to) = around(fields.first, fields.last)
-            identical(session.client.getEvents(athleteId, from, to), fields)?.let { SpanWriteResult.Saved(it) } ?: SpanWriteResult.NotThere
+            identical(session.client.getEvents(athleteId, from.toKotlinLocalDate(), to.toKotlinLocalDate()), fields)
+                ?.let { SpanWriteResult.Saved(it) } ?: SpanWriteResult.NotThere
         }
 
     /**
@@ -96,7 +97,7 @@ class AvailabilityService(
         val last = maxOf(shown.last.toJavaLocalDate(), fields.last)
         val (from, to) = around(first, last)
         return locked(athleteId, selection) {
-            val events = session.client.getEvents(athleteId, from, to)
+            val events = session.client.getEvents(athleteId, from.toKotlinLocalDate(), to.toKotlinLocalDate())
             unchanged(events, shown, editing = true)?.let { return@locked it }
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE)
             val written =
@@ -122,7 +123,7 @@ class AvailabilityService(
     ): SpanWriteResult =
         locked(athleteId, selection) {
             val (from, to) = around(shown.first.toJavaLocalDate(), shown.last.toJavaLocalDate())
-            val events = session.client.getEvents(athleteId, from, to)
+            val events = session.client.getEvents(athleteId, from.toKotlinLocalDate(), to.toKotlinLocalDate())
             unchanged(events, shown, editing = false)?.let { return@locked it }
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE)
             val failed =
@@ -134,7 +135,7 @@ class AvailabilityService(
                 }
             val there =
                 try {
-                    session.client.getEvents(athleteId, from, to).any { it.id == shown.eventId }
+                    session.client.getEvents(athleteId, from.toKotlinLocalDate(), to.toKotlinLocalDate()).any { it.id == shown.eventId }
                 } catch (e: IntervalsApiException) {
                     return@locked failed?.let { SpanWriteResult.Failure("$COULD_NOT_REMOVE${it.message}") }
                         ?: SpanWriteResult.Unconfirmed("$NOT_CHECKED${e.message}", null)
@@ -228,7 +229,7 @@ class AvailabilityService(
             )
         val events =
             try {
-                session.client.getEvents(athleteId, from, to)
+                session.client.getEvents(athleteId, from.toKotlinLocalDate(), to.toKotlinLocalDate())
             } catch (e: IntervalsApiException) {
                 return SpanWriteResult.Unconfirmed("$NOT_CHECKED_SAVE${e.message}", answered)
             }

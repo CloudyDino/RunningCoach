@@ -168,7 +168,7 @@ class PlanWriter(
                             }
                         if (refusal != null) return unapplied(call, id, workoutIds, refusal)
                     }
-                    session.client.applyTrainingPlan(athleteId, id, folderStart.toJavaLocalDate())
+                    session.client.applyTrainingPlan(athleteId, id, folderStart)
                 }
                 id
             } catch (e: IntervalsApiException) {

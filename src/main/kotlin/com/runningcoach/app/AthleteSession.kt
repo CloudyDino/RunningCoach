@@ -143,7 +143,7 @@ class AthleteSession(
         withIntervalsFor: Set<String> = emptySet(),
         athleteId: String = selected.value,
     ): List<RunActivity> {
-        val activities = client.getActivities(athleteId, oldest, newest)
+        val activities = client.getActivities(athleteId, oldest.toKotlinLocalDate(), newest.toKotlinLocalDate())
         val detailIds = activities.map { it.id }.filter { it in withIntervalsFor }
         val details = if (detailIds.isEmpty()) emptyMap() else client.getActivityDetails(athleteId, detailIds).associateBy { it.id }
         return activities.map { DtoMapping.activity(it, details[it.id]) }
@@ -175,14 +175,15 @@ class AthleteSession(
     suspend fun wellness(
         oldest: LocalDate,
         newest: LocalDate,
-    ): List<WellnessRecord> = client.getWellness(selected.value, oldest, newest).map(DtoMapping::wellness)
+    ): List<WellnessRecord> =
+        client.getWellness(selected.value, oldest.toKotlinLocalDate(), newest.toKotlinLocalDate()).map(DtoMapping::wellness)
 
     /** [athleteId]'s calendar events from [oldest] to [newest], by default the selected athlete's. */
     suspend fun events(
         oldest: LocalDate,
         newest: LocalDate,
         athleteId: String = selected.value,
-    ): List<CalendarEvent> = client.getEvents(athleteId, oldest, newest).map(DtoMapping::event)
+    ): List<CalendarEvent> = client.getEvents(athleteId, oldest.toKotlinLocalDate(), newest.toKotlinLocalDate()).map(DtoMapping::event)
 
     /**
      * [athleteId]'s events, by default the selected athlete's, starting from [EventSpans.READ_LOOKBACK_DAYS] before

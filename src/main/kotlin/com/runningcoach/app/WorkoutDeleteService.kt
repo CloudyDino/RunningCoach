@@ -504,8 +504,8 @@ class WorkoutDeleteService(
         val raw =
             session.client.getEvents(
                 athleteId,
-                minOf(date, today).minusYears(FUTURE_EVENT_YEARS),
-                maxOf(date, today).plusYears(FUTURE_EVENT_YEARS),
+                minOf(date, today).minusYears(FUTURE_EVENT_YEARS).toKotlinLocalDate(),
+                maxOf(date, today).plusYears(FUTURE_EVENT_YEARS).toKotlinLocalDate(),
             )
         val mapped = MovedEvents.of(record, folderId, session.ownerId, athleteId, raw.map(DtoMapping::event))
         return raw.filter { e ->
@@ -629,7 +629,7 @@ class WorkoutDeleteService(
         val plan = read.plan
         val workout = plan.workouts.firstOrNull { it.workout.id == workoutId } ?: return null
         val date = workout.date.toJavaLocalDate()
-        val raw = session.client.getEvents(athleteId, eventsFrom(today, date), maxOf(date, today))
+        val raw = session.client.getEvents(athleteId, eventsFrom(today, date).toKotlinLocalDate(), maxOf(date, today).toKotlinLocalDate())
         val events = raw.map(DtoMapping::event)
         val mapped = MovedEvents.of(record, read.folder.id, session.ownerId, athleteId, events)
         val event =

@@ -17,6 +17,7 @@ import com.runningcoach.domain.leaves
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /** Writes an accepted suggestion back to its plan workout in the owner's library and verifies the folder afterwards. */
@@ -140,7 +141,7 @@ class AcceptService(
         today: LocalDate,
         athleteId: String,
     ): List<EventDto> {
-        val raw = session.client.getEvents(athleteId, today, today.plusYears(FUTURE_EVENT_YEARS))
+        val raw = session.client.getEvents(athleteId, today.toKotlinLocalDate(), today.plusYears(FUTURE_EVENT_YEARS).toKotlinLocalDate())
         val mapped = MovedEvents.of(read.record, read.folder.id, session.ownerId, athleteId, raw.map(DtoMapping::event))
         return raw.filter {
             it.category == CalendarEvent.WORKOUT &&
@@ -246,7 +247,10 @@ class AcceptService(
     /** [edit]'s event as [edit]'s athlete's calendar holds it now on its date, or null when it is not there. */
     private suspend fun eventNow(edit: InPlaceEdit): EventDto? {
         val date = DtoMapping.event(edit.event).date.toJavaLocalDate()
-        return session.client.getEvents(edit.athleteId, date, date).firstOrNull { it.id == edit.event.id }
+        return session.client.getEvents(edit.athleteId, date.toKotlinLocalDate(), date.toKotlinLocalDate()).firstOrNull {
+            it.id ==
+                edit.event.id
+        }
     }
 
     /**

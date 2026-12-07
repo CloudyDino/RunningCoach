@@ -6,12 +6,12 @@ import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
 import java.io.IOException
-import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -154,7 +154,7 @@ class IntervalsClientWriteTest {
         runTest {
             server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/training-plan", body = """{"training_plan_id":$FOLDER_ID}""")
 
-            val plan = client.applyTrainingPlan(ATHLETE, FOLDER_ID, LocalDate.of(2026, 1, 5))
+            val plan = client.applyTrainingPlan(ATHLETE, FOLDER_ID, LocalDate(2026, 1, 5))
 
             assertEquals(FOLDER_ID, plan.trainingPlanId)
             val write = server.writes().single()

@@ -10,6 +10,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.decodeURLPart
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -20,7 +21,6 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.nio.channels.UnresolvedAddressException
-import java.time.LocalDate
 import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -45,7 +45,7 @@ class IntervalsClientTest {
 
             client.getAthlete(ATHLETE)
             client.getFolders(ATHLETE)
-            client.applyTrainingPlan(ATHLETE, 7L, LocalDate.of(2026, 1, 5))
+            client.applyTrainingPlan(ATHLETE, 7L, LocalDate(2026, 1, 5))
 
             val expectedAuth = "Basic " + Base64.getEncoder().encodeToString("API_KEY:$TEST_API_KEY".toByteArray())
             assertEquals(3, server.requests.size)
@@ -214,7 +214,7 @@ class IntervalsClientTest {
             watched.getFolders(ATHLETE)
             assertEquals(listOf(ConnectionStatus.RECONNECTING), waiting)
             assertEquals(ConnectionStatus.CONNECTED, watched.status.value)
-            assertFailsWith<IntervalsApiException> { watched.getEvents(ATHLETE, LocalDate.of(2026, 1, 5), LocalDate.of(2026, 1, 11)) }
+            assertFailsWith<IntervalsApiException> { watched.getEvents(ATHLETE, LocalDate(2026, 1, 5), LocalDate(2026, 1, 11)) }
             assertEquals(ConnectionStatus.CONNECTED, watched.status.value)
         }
 
@@ -393,7 +393,7 @@ class IntervalsClientTest {
                     assertFailsWith<IntervalsApiException> { client.getFolders(ATHLETE) },
                     assertFailsWith<IntervalsApiException> { client.updateWorkout(ATHLETE, 42, WorkoutUpdateDto("Easy", "x")) },
                     assertFailsWith<IntervalsApiException> {
-                        client.getWellness(ATHLETE, LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 2))
+                        client.getWellness(ATHLETE, LocalDate(2026, 3, 1), LocalDate(2026, 3, 2))
                     },
                 )
 
@@ -424,8 +424,8 @@ class IntervalsClientTest {
             val body = """[{"id":"a1","start_date_local":"2026-03-01","distance":"at path: ${'$'}SECRET-BODY-VALUE-123"}]"""
             server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/activities", body = body)
 
-            val oldest = LocalDate.of(2026, 1, 1)
-            val newest = LocalDate.of(2026, 3, 31)
+            val oldest = LocalDate(2026, 1, 1)
+            val newest = LocalDate(2026, 3, 31)
 
             val error = assertFailsWith<IntervalsApiException> { client.getActivities(ATHLETE, oldest, newest) }
 
@@ -504,7 +504,7 @@ class IntervalsClientTest {
             server.onJson(HttpMethod.Get, path, body = activities("a3" to "2026-03-03T07:00:00", "a4" to "2026-03-04T07:00:00"))
             server.onJson(HttpMethod.Get, path, body = activities("a2" to "2026-03-02T07:00:00"))
 
-            val result = client.getActivities(ATHLETE, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 3, 31), pageLimit = 2)
+            val result = client.getActivities(ATHLETE, LocalDate(2026, 1, 1), LocalDate(2026, 3, 31), pageLimit = 2)
 
             assertEquals(listOf("a5", "a4", "a3", "a2"), result.map { it.id })
             val queries = server.requests.map { it.query }
@@ -523,7 +523,7 @@ class IntervalsClientTest {
             server.onJson(HttpMethod.Get, path, body = activities("a2" to "2026-03-02T07:00:00", "a1" to "2026-03-01T07:00:00"))
             server.onJson(HttpMethod.Get, path, body = "[]")
 
-            val result = client.getActivities(ATHLETE, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 3, 31), pageLimit = 2)
+            val result = client.getActivities(ATHLETE, LocalDate(2026, 1, 1), LocalDate(2026, 3, 31), pageLimit = 2)
 
             assertEquals(listOf("a2", "a1"), result.map { it.id })
             assertEquals(2, server.requests.size)
@@ -579,7 +579,7 @@ class IntervalsClientTest {
                     """.trimIndent(),
             )
 
-            val wellness = client.getWellness(ATHLETE, LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 2))
+            val wellness = client.getWellness(ATHLETE, LocalDate(2026, 3, 1), LocalDate(2026, 3, 2))
 
             assertEquals(
                 listOf(

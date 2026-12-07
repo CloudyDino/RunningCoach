@@ -16,10 +16,10 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.RUN_SETTINGS
 import com.runningcoach.testing.upstream.SyntheticIntervals.apiKeyCredential
 import com.runningcoach.testing.upstream.SyntheticIntervals.oauthCredential
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
@@ -31,8 +31,8 @@ import kotlin.test.assertTrue
  */
 class FakeUpstreamClientTest {
     private val upstream = SyntheticIntervals.upstream()
-    private val oldest = LocalDate.of(2026, 11, 1)
-    private val newest = LocalDate.of(2026, 12, 31)
+    private val oldest = LocalDate(2026, 11, 1)
+    private val newest = LocalDate(2026, 12, 31)
 
     @Test
     fun `every read route decodes and nothing is written`() =
@@ -92,7 +92,7 @@ class FakeUpstreamClientTest {
                         .description,
                 )
 
-                client.applyTrainingPlan(RUNNER, folder.id, LocalDate.of(2027, 1, 4))
+                client.applyTrainingPlan(RUNNER, folder.id, LocalDate(2027, 1, 4))
                 assertEquals(AppliedPlan(folder.id, "2027-01-04"), upstream.state.trainingPlans[RUNNER])
                 val applied = upstream.state.eventsOf(RUNNER).single { it.planWorkoutId == workout.id }
                 assertEquals("2027-01-06T00:00:00", applied.startDateLocal)

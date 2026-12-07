@@ -421,7 +421,7 @@ class MoveService(
                 call = "GET /athlete/$athleteId/events"
                 workouts to
                     if (read.applied) {
-                        session.client.getEvents(athleteId, dates.min().toJavaLocalDate(), dates.max().toJavaLocalDate())
+                        session.client.getEvents(athleteId, dates.min(), dates.max())
                     } else {
                         emptyList()
                     }
@@ -651,7 +651,7 @@ class MoveService(
             restore = { session.client.updateEvent(athleteId, event.id, original) },
             landed = {
                 session.client
-                    .getEvents(athleteId, dates.min().toJavaLocalDate(), dates.max().toJavaLocalDate())
+                    .getEvents(athleteId, dates.min(), dates.max())
                     .firstOrNull {
                         it.id ==
                             event.id
@@ -730,7 +730,12 @@ class MoveService(
         val dates = setOf(sourceDate, destination)
         // As far back as the analysis reads, so an external plan's history basis sees the same spans (AC 64).
         val first = minOf(today.minusDays(ANALYSIS_EVENTS_BACK_DAYS), sourceDate, destination)
-        val raw = session.client.getEvents(athleteId, first.minusDays(EventSpans.READ_LOOKBACK_DAYS), maxOf(sourceDate, destination))
+        val raw =
+            session.client.getEvents(
+                athleteId,
+                first.minusDays(EventSpans.READ_LOOKBACK_DAYS).toKotlinLocalDate(),
+                maxOf(sourceDate, destination).toKotlinLocalDate(),
+            )
         val events = raw.map(DtoMapping::event)
         // Only the moved sessions' dates are judged for availability, and only the destination for a race.
         val spans =
