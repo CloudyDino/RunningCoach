@@ -1,5 +1,8 @@
 package com.runningcoach.domain
 
+/** Shown wherever a figure or value is missing. */
+const val MISSING = "–"
+
 /** [value] rounded half-up to at most two decimal places, without trailing zeros (`5`, `0.4`, `2.25`). */
 expect fun formatDecimal(value: Double): String
 
