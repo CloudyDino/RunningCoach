@@ -122,11 +122,15 @@ internal class BrowserCalendarActions(
                             when (val result = history.start(athlete, folderId)) {
                                 BrowserPlanHistoryResult.Started, BrowserPlanHistoryResult.Existing -> Unit
                                 BrowserPlanHistoryResult.Busy -> {
-                                    status.value = WebCalendarEditStatus(error = WRITE_BUSY)
+                                    if (current == generation && session.selectedAthleteId.value == athlete) {
+                                        status.value = WebCalendarEditStatus(error = WRITE_BUSY)
+                                    }
                                     return@safely
                                 }
                                 is BrowserPlanHistoryResult.Refused -> {
-                                    status.value = WebCalendarEditStatus(error = result.message)
+                                    if (current == generation && session.selectedAthleteId.value == athlete) {
+                                        status.value = WebCalendarEditStatus(error = result.message)
+                                    }
                                     return@safely
                                 }
                             }
