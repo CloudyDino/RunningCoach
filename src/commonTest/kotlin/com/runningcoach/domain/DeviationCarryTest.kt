@@ -37,4 +37,17 @@ class DeviationCarryTest {
         assertEquals(listOf(another), result.dropped)
         assertEquals(mapOf(1L to 0), result.heldAt)
     }
+
+    @Test
+    fun `all target sessions must remain unchanged and retain their new indexes`() {
+        val next = LocalDate(2026, 12, 2)
+        val second = session.copy(id = 2, name = "Long", description = null)
+        val sessions = mapOf(1L to (session to date), 2L to (second to next))
+        val targeted = deviation.copy(targets = mapOf(2L to next))
+        val revised = listOf(FolderWorkout(1, next, "Long", ""), replacement)
+        val result = carryDeviations(listOf(targeted), sessions, revised) { true }
+        assertEquals(listOf(IndexedValue(1, targeted)), result.carried)
+        assertEquals(mapOf(1L to 1, 2L to 0), result.heldAt)
+        assertEquals(listOf(targeted), carryDeviations(listOf(targeted), sessions, revised.drop(1)) { true }.dropped)
+    }
 }
