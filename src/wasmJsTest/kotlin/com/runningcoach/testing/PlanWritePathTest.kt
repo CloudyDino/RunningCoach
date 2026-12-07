@@ -3,87 +3,101 @@ package com.runningcoach.testing
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.minutes
 
-/** The production plan writer's browser replace through the shared write-path matrix, one scenario per test. */
+/**
+ * The production plan writer's browser writes through the shared write-path matrix, one scenario per test: a plan
+ * replace ([PlanReplacePath]) and an Away revision through RevisionService ([AwayRevisionPath]).
+ */
 class PlanWritePathTest {
-    private val matrix = WritePathMatrix(PlanReplacePath())
-    private val scenarios = PlanWriteScenarios.replace()
+    private val replace = WritePathMatrix(PlanReplacePath())
+    private val replaceScenarios = PlanWriteScenarios.replace()
     private val revision = WritePathMatrix(AwayRevisionPath())
     private val revisionScenarios = PlanWriteScenarios.awayRevision()
 
     @Test
-    fun succeeds() = runHarnessTest { matrix.succeeds() }
+    fun succeeds() = runHarnessTest { replace.succeeds() }
 
     @Test
-    fun concurrentWritesInTwoTabsCannotOverlap() = runHarnessTest { matrix.concurrentWritesInTwoTabsCannotOverlap() }
+    fun concurrentWritesInTwoTabsCannotOverlap() = runHarnessTest { replace.concurrentWritesInTwoTabsCannotOverlap() }
 
     @Test
-    fun staleReviewIsRefusedWithoutWriting() = runHarnessTest { matrix.staleReviewIsRefusedWithoutWriting() }
+    fun staleReviewIsRefusedWithoutWriting() = runHarnessTest { replace.staleReviewIsRefusedWithoutWriting() }
 
     @Test
-    fun readBackMismatchIsUncertain() = runHarnessTest { matrix.readBackMismatchIsUncertain() }
+    fun readBackMismatchIsUncertain() = runHarnessTest { replace.readBackMismatchIsUncertain() }
 
     @Test
-    fun everyRejectedWriteIsJudgedByWhatLanded() = runHarnessTest(10.minutes) { matrix.everyRejectedWriteIsJudgedByWhatLanded() }
+    fun everyRejectedWriteIsJudgedByWhatLanded() = runHarnessTest(10.minutes) { replace.everyRejectedWriteIsJudgedByWhatLanded() }
 
     @Test
     fun everyLandedWriteWithALostResponseIsReconciledOrUncertain() =
-        runHarnessTest(10.minutes) { matrix.everyLandedWriteWithALostResponseIsReconciledOrUncertain() }
+        runHarnessTest(10.minutes) { replace.everyLandedWriteWithALostResponseIsReconciledOrUncertain() }
 
     @Test
-    fun crashAfterCommitIsRecordedAndReconciled() = runHarnessTest(10.minutes) { matrix.crashAfterCommitIsRecordedAndReconciled() }
+    fun crashAfterCommitIsRecordedAndReconciled() = runHarnessTest(10.minutes) { replace.crashAfterCommitIsRecordedAndReconciled() }
 
     @Test
-    fun persistenceFailureIsNeverSuccess() = runHarnessTest { matrix.persistenceFailureIsNeverSuccess() }
+    fun persistenceFailureIsNeverSuccess() = runHarnessTest { replace.persistenceFailureIsNeverSuccess() }
 
     @Test
-    fun unavailableStorageBlocksEveryWrite() = runHarnessTest { matrix.unavailableStorageBlocksEveryWrite() }
+    fun unavailableStorageBlocksEveryWrite() = runHarnessTest { replace.unavailableStorageBlocksEveryWrite() }
 
     @Test
-    fun corruptSafetyHistoryBlocksEveryWrite() = runHarnessTest { matrix.corruptSafetyHistoryBlocksEveryWrite() }
+    fun corruptSafetyHistoryBlocksEveryWrite() = runHarnessTest { replace.corruptSafetyHistoryBlocksEveryWrite() }
 
     @Test
-    fun missingSafetyHistoryBlocksEveryWrite() = runHarnessTest { matrix.missingSafetyHistoryBlocksEveryWrite() }
+    fun missingSafetyHistoryBlocksEveryWrite() = runHarnessTest { replace.missingSafetyHistoryBlocksEveryWrite() }
 
     @Test
-    fun unavailableWebLocksBlockEveryWrite() = runHarnessTest { matrix.unavailableWebLocksBlockEveryWrite() }
+    fun unavailableWebLocksBlockEveryWrite() = runHarnessTest { replace.unavailableWebLocksBlockEveryWrite() }
 
     @Test
     fun everyInFlightRequestBlocksAFreshAttemptUntilItLands() =
-        runHarnessTest(10.minutes) { scenarios.everyInFlightRequestBlocksAFreshAttemptUntilItLands() }
+        runHarnessTest(10.minutes) { replaceScenarios.everyInFlightRequestBlocksAFreshAttemptUntilItLands() }
 
     @Test
-    fun reservesEverythingItMayTouch() = runHarnessTest { scenarios.reservesEverythingItMayTouch() }
+    fun reservesEverythingItMayTouch() = runHarnessTest { replaceScenarios.reservesEverythingItMayTouch() }
 
     @Test
-    fun awayRevisionSucceedsAndRefusesAStaleReview() =
-        runHarnessTest {
-            revision.succeeds()
-            revision.concurrentWritesInTwoTabsCannotOverlap()
-            revision.staleReviewIsRefusedWithoutWriting()
-            revision.readBackMismatchIsUncertain()
-        }
+    fun awayRevisionSucceeds() = runHarnessTest { revision.succeeds() }
 
     @Test
-    fun awayRevisionIsJudgedByWhatLanded() =
-        runHarnessTest(10.minutes) {
-            revision.everyRejectedWriteIsJudgedByWhatLanded()
-            revision.everyLandedWriteWithALostResponseIsReconciledOrUncertain()
-        }
+    fun awayRevisionInTwoTabsCannotOverlap() = runHarnessTest { revision.concurrentWritesInTwoTabsCannotOverlap() }
 
     @Test
-    fun awayRevisionRecoversFromACrash() =
-        runHarnessTest(10.minutes) {
-            revision.crashAfterCommitIsRecordedAndReconciled()
-            revisionScenarios.everyInFlightRequestBlocksAFreshAttemptUntilItLands()
-            revisionScenarios.reservesEverythingItMayTouch()
-        }
+    fun awayRevisionStaleReviewIsRefused() = runHarnessTest { revision.staleReviewIsRefusedWithoutWriting() }
 
     @Test
-    fun awayRevisionIsBlockedWithoutSafeStorage() =
-        runHarnessTest {
-            revision.persistenceFailureIsNeverSuccess()
-            revision.unavailableStorageBlocksEveryWrite()
-            revision.corruptSafetyHistoryBlocksEveryWrite()
-            revision.unavailableWebLocksBlockEveryWrite()
-        }
+    fun awayRevisionReadBackMismatchIsUncertain() = runHarnessTest { revision.readBackMismatchIsUncertain() }
+
+    @Test
+    fun awayRevisionRejectedWritesAreJudgedByWhatLanded() = runHarnessTest(10.minutes) { revision.everyRejectedWriteIsJudgedByWhatLanded() }
+
+    @Test
+    fun awayRevisionLostResponsesAreReconciledOrUncertain() =
+        runHarnessTest(10.minutes) { revision.everyLandedWriteWithALostResponseIsReconciledOrUncertain() }
+
+    @Test
+    fun awayRevisionCrashAfterCommitIsReconciled() = runHarnessTest(10.minutes) { revision.crashAfterCommitIsRecordedAndReconciled() }
+
+    @Test
+    fun awayRevisionPersistenceFailureIsNeverSuccess() = runHarnessTest { revision.persistenceFailureIsNeverSuccess() }
+
+    @Test
+    fun awayRevisionUnavailableStorageBlocks() = runHarnessTest { revision.unavailableStorageBlocksEveryWrite() }
+
+    @Test
+    fun awayRevisionCorruptSafetyHistoryBlocks() = runHarnessTest { revision.corruptSafetyHistoryBlocksEveryWrite() }
+
+    @Test
+    fun awayRevisionMissingSafetyHistoryBlocks() = runHarnessTest { revision.missingSafetyHistoryBlocksEveryWrite() }
+
+    @Test
+    fun awayRevisionUnavailableWebLocksBlock() = runHarnessTest { revision.unavailableWebLocksBlockEveryWrite() }
+
+    @Test
+    fun awayRevisionInFlightRequestsBlockAFreshAttempt() =
+        runHarnessTest(10.minutes) { revisionScenarios.everyInFlightRequestBlocksAFreshAttemptUntilItLands() }
+
+    @Test
+    fun awayRevisionReservesEverythingItMayTouch() = runHarnessTest { revisionScenarios.reservesEverythingItMayTouch() }
 }

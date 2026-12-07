@@ -3,6 +3,8 @@ package com.runningcoach.app
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.loadScoped
+import com.runningcoach.domain.VerificationScope
 import com.runningcoach.testing.PlanReplacePath
 import com.runningcoach.testing.WriteHarness
 import com.runningcoach.testing.assertNoBlindPostReplay
@@ -12,10 +14,13 @@ import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.BLOCKING_RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import com.runningcoach.testing.upstream.SyntheticIntervals.OTHER_FOLDER
+import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.withWriteHarness
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -109,6 +114,39 @@ class BrowserPlanWriterTest {
                         .id
                 // Complete, the folder keeps its record in case the first apply arrives.
                 assertEquals(RUNNER, storedPreferences()?.plans?.get(folderId.toString())?.athleteId)
+            }
+        }
+
+    @Test
+    fun aPendingPlanWriteLeavesOtherAthletesAndPlansAvailable() =
+        runHarnessTest {
+            withPlanWriter { writer ->
+                // The runner's replace stops at its apply, holding the replaced plan and the new folder.
+                upstream.script(ANY_WRITE, skip = 4, behavior = Faults.serverError(500))
+                assertNotNull(assertIs<CreateResult.Failure>(write(writer)).pendingWriteId)
+                upstream.clearScripts()
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val session = PlanReplacePath.planSession(tab("B"), client)
+                    val read = { athleteId: String, folderId: Long? ->
+                        suspend {
+                            session.verificationPreferences.preferencesIo("read") {
+                                it.loadScoped(preferenceReadResources(athleteId, COACH, folderId))
+                            }
+                        }
+                    }
+                    read(BLOCKING_RUNNER, OTHER_FOLDER)()
+                    read(RUNNER, null)()
+                    session.analysisCurrentThresholdAnchor(BLOCKING_RUNNER)
+                    VerificationRunner(session).run(OTHER_FOLDER, 1, null, null, VerificationScope.AfterCreate, BLOCKING_RUNNER)
+                    val other = PlanReplacePath.folder().copy(name = "Unrelated plan")
+                    assertIs<CreateResult.Success>(writer.write(other, CreateMode.CREATE_ONLY, BLOCKING_RUNNER))
+                    // The plan it replaces stays reserved.
+                    assertFailsWith<PreferencesException> { read(RUNNER, PLAN_FOLDER)() }
+                } finally {
+                    client.close()
+                }
+                assertEquals(1, BrowserWriteJournal(databaseName, COACH).pending().size)
             }
         }
 

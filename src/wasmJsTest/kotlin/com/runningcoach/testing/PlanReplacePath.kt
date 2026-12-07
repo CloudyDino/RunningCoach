@@ -7,12 +7,13 @@ import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.FolderToWrite
 import com.runningcoach.app.PREFERENCES_CALL
+import com.runningcoach.app.PlanWriteMatching
 import com.runningcoach.app.PlanWriteRecovery
 import com.runningcoach.app.PlanWriteSession
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.PreferencesServices
 import com.runningcoach.app.ReplaceToken
-import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.SafePlanWriteMatching
 import com.runningcoach.app.WriteAccess
 import com.runningcoach.app.browserPlanWriting
 import com.runningcoach.data.ApiCredentials
@@ -23,6 +24,8 @@ import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesAccess
+import com.runningcoach.data.ScopedPreferencesAccess
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEvent
@@ -56,13 +59,14 @@ import kotlin.test.assertTrue
  * The production plan writer replacing [RUNNER]'s applied synthetic plan with a three-workout folder, applied from
  * [TODAY], through the browser journal: seven writes (folder, three workouts, apply and the two old workouts dated today
  * or later removed). The review is the replace prompt the user confirmed. A fresh attempt with a write pending resumes
- * it, as **Check again** does. Unsafe variants swap in a [recovery], always [retry] unresolved requests, or report
- * unresolved writes as failed ([uncertainAsFailed]).
+ * it, as **Check again** does. Unsafe variants wrap the [recovery], replace the [matching] or always [retry] unresolved
+ * requests. The athlete's [day] can be moved on.
  */
 internal class PlanReplacePath(
     private val recovery: ((BrowserWriteJournal) -> PlanWriteRecovery)? = null,
+    private val matching: PlanWriteMatching = SafePlanWriteMatching,
     private val retry: Boolean = false,
-    private val uncertainAsFailed: Boolean = false,
+    val day: SyntheticDay = SyntheticDay(),
 ) : WritePathUnderTest<ReplaceToken> {
     override val athleteId: String = RUNNER
 
@@ -107,10 +111,11 @@ internal class PlanReplacePath(
     fun writer(
         tab: HarnessTab,
         client: IntervalsClient,
+        preferences: (ScopedPreferencesAccess) -> PreferencesAccess = { it },
     ): PlanWriter {
-        val session = planSession(tab, client)
-        val custom = recovery ?: return browserPlanWriting(session, tab.harness.databaseName).writer
-        return PlanWriter(session, VerificationRunner(session), custom(BrowserWriteJournal(tab.harness.databaseName, COACH)))
+        val session = planSession(tab, client, day, preferences)
+        val journal = BrowserWriteJournal(tab.harness.databaseName, COACH)
+        return browserPlanWriting(session, recovery?.invoke(journal) ?: BrowserPlanWriteRecovery(journal), matching).writer
     }
 
     fun outcome(result: CreateResult): WriteOutcome =
@@ -120,7 +125,7 @@ internal class PlanReplacePath(
             CreateResult.Busy -> WriteOutcome.BUSY
             is CreateResult.Failure ->
                 when {
-                    result.pendingWriteId != null -> if (uncertainAsFailed) WriteOutcome.FAILED else WriteOutcome.UNCERTAIN
+                    result.pendingWriteId != null -> WriteOutcome.UNCERTAIN
                     result.failedCall == PlanWriter.PREFLIGHT_CALL || result.failedCall == PREFERENCES_CALL -> WriteOutcome.BLOCKED
                     else -> WriteOutcome.FAILED
                 }
@@ -158,9 +163,10 @@ internal class PlanReplacePath(
         harness: WriteHarness,
         reviewed: ReplaceToken,
     ) {
-        val pending = BrowserPlanWriteRecovery(BrowserWriteJournal(harness.databaseName, COACH)).pending()
+        val pending = storedPlanWrites(harness)
         assertEquals(listOf(RUNNER), pending.map { it.athleteId }, "The plan write is not recorded as pending")
         assertEquals(FOLDER_NAME, pending.single().folderName)
+        assertRecordsEveryRequest(harness, pending.single())
     }
 
     companion object {
@@ -192,12 +198,17 @@ internal class PlanReplacePath(
         fun replacedEvents(state: UpstreamState): List<Long> =
             state.eventsOf(RUNNER).filter { it.planFolderId == PLAN_FOLDER && it.startDateLocal.take(10) >= "$TODAY" }.map { it.id }
 
-        /** A plan-writing session for [tab] on [client], dated [TODAY]. */
+        /**
+         * A plan-writing session for [tab] on [client] on the athlete's [day], with the browser's safety history as
+         * [preferences] gives it.
+         */
         fun planSession(
             tab: HarnessTab,
             client: IntervalsClient,
+            day: SyntheticDay = SyntheticDay(),
+            preferences: (ScopedPreferencesAccess) -> PreferencesAccess = { it },
         ): PlanWriteSession {
-            val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(tab.harness.databaseName), COACH)
+            val access = preferences(BrowserPreferencesAccess(BrowserPreferencesStore(tab.harness.databaseName), COACH))
             return object : PlanWriteSession {
                 override val client = client
                 override val writes: WriteAccess = BrowserWriteCoordinator(COACH, tab.coordinator, tab.guard)
@@ -209,19 +220,19 @@ internal class PlanReplacePath(
                 override val analysisAthleteIds = listOf(COACH, RUNNER)
                 override val verificationPreferences =
                     object : PreferencesServices {
-                        override val preferences = preferences
+                        override val preferences = access
                     }
 
                 override suspend fun verificationTrainingPlan(athleteId: String) = client.getTrainingPlan(athleteId)
 
-                override fun verificationToday(plan: TrainingPlanDto) = TODAY
+                override fun verificationToday(plan: TrainingPlanDto) = day.today
 
-                override fun analysisAthleteToday(plan: TrainingPlanDto) = TODAY.takeIf { plan.timezone != null }
+                override fun analysisAthleteToday(plan: TrainingPlanDto) = day.today.takeIf { plan.timezone != null }
 
                 override suspend fun planFirstChangeableDay(
                     today: LocalDate,
                     athleteId: String,
-                ) = today
+                ) = if (day.ranToday && today == day.today) today.plus(1, DateTimeUnit.DAY) else today
 
                 override suspend fun ownerFolders() = client.getFolders(COACH).map(DtoMapping::folder)
 

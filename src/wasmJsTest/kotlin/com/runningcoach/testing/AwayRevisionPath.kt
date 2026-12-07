@@ -3,7 +3,9 @@ package com.runningcoach.testing
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.BrowserPlanWriteRecovery
+import com.runningcoach.app.BrowserPlanWriting
 import com.runningcoach.app.CreateResult
+import com.runningcoach.app.PlanWriteRecovery
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.ReplaceToken
 import com.runningcoach.app.RevisionService
@@ -36,9 +38,13 @@ import kotlin.test.assertTrue
  * The production [RevisionService] applying an Away card through the browser factory: a synthetic trip on 8–9 Dec
  * takes the 8 Dec workout out of [RUNNER]'s applied plan, which is written again from today as a revised folder
  * replacing it. Five writes: folder, its one workout, apply, and the two old workouts dated today or later removed.
- * The analysis and the card's replace prompt are the review; with a write pending, a fresh attempt resumes it.
+ * The analysis and the card's replace prompt are the review; with a write pending, a fresh attempt resumes it. Unsafe
+ * variants wrap the [recovery]; the athlete's [day] can be moved on.
  */
-internal class AwayRevisionPath : WritePathUnderTest<AwayRevisionPath.Review> {
+internal class AwayRevisionPath(
+    private val recovery: ((BrowserWriteJournal) -> PlanWriteRecovery)? = null,
+    val day: SyntheticDay = SyntheticDay(),
+) : WritePathUnderTest<AwayRevisionPath.Review> {
     /** What the user saw: the Away card, the analysis it came from and the replace prompt's token. */
     class Review(
         val card: Suggestion,
@@ -69,15 +75,22 @@ internal class AwayRevisionPath : WritePathUnderTest<AwayRevisionPath.Review> {
         }
 
     override suspend fun seed(harness: WriteHarness) {
+        harness.seedPreferences(seeded())
+    }
+
+    private fun seeded(): AppPreferences {
         val record = PlanRecord(PLAN_FOLDER, COACH, RUNNER, MethodId.DANIELS.name, requestedStartDate = PLAN_START.toString())
-        harness.seedPreferences(AppPreferences(ownerAthleteId = COACH, plans = mapOf(PLAN_FOLDER.toString() to record)))
+        return AppPreferences(ownerAthleteId = COACH, plans = mapOf(PLAN_FOLDER.toString() to record))
     }
 
     override suspend fun review(tab: HarnessTab): Review =
         reviews.getOrPut(tab.harness.databaseName) {
             val client = IntervalsClient(tab.harness.engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
             try {
-                val session = PlanReplacePath.planSession(tab, client)
+                // Where the browser holds no history, as in the missing-history scenario, the user reviewed on the seed.
+                val missing = tab.harness.storedPreferences() == null
+                val session =
+                    PlanReplacePath.planSession(tab, client, day) { stored -> if (missing) InMemoryPreferences(seeded()) else stored }
                 val analysis = AnalysisService(session).analyse(PLAN_FOLDER, MethodId.DANIELS)
                 val ctx = checkNotNull(analysis.accept)
                 // The synthetic plan's workouts don't name every zone, so the card is advisory; this path tests its write.
@@ -95,7 +108,7 @@ internal class AwayRevisionPath : WritePathUnderTest<AwayRevisionPath.Review> {
     ): WriteOutcome {
         val client = IntervalsClient(tab.harness.engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
         return try {
-            val writing = browserPlanWriting(PlanReplacePath.planSession(tab, client), tab.harness.databaseName)
+            val writing = writing(tab, client)
             val pending = writing.pending(RUNNER)
             val result =
                 if (pending.isEmpty()) {
@@ -114,6 +127,18 @@ internal class AwayRevisionPath : WritePathUnderTest<AwayRevisionPath.Review> {
         } finally {
             client.close()
         }
+    }
+
+    /** The browser plan writers for [tab], on this path's recovery. */
+    fun writing(
+        tab: HarnessTab,
+        client: IntervalsClient,
+    ): BrowserPlanWriting {
+        val journal = BrowserWriteJournal(tab.harness.databaseName, COACH)
+        return browserPlanWriting(
+            PlanReplacePath.planSession(tab, client, day),
+            recovery?.invoke(journal) ?: BrowserPlanWriteRecovery(journal),
+        )
     }
 
     override fun makeStale(
@@ -146,8 +171,9 @@ internal class AwayRevisionPath : WritePathUnderTest<AwayRevisionPath.Review> {
         harness: WriteHarness,
         reviewed: Review,
     ) {
-        val pending = BrowserPlanWriteRecovery(BrowserWriteJournal(harness.databaseName, COACH)).pending()
+        val pending = storedPlanWrites(harness)
         assertEquals(listOf(PLAN_FOLDER), pending.map { it.revises }, "The revision is not recorded as pending")
+        assertRecordsEveryRequest(harness, pending.single())
     }
 
     companion object {
