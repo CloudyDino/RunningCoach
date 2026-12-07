@@ -69,9 +69,9 @@ class CalendarHolder(
     private val onDeleted: () -> Unit = {},
     private val onSpansChanged: () -> Unit = {},
     private val onMoved: () -> Unit = {},
-) {
+) : CalendarEditActions {
     private val mutableState = MutableStateFlow(CalendarState())
-    val state: StateFlow<CalendarState> = mutableState.asStateFlow()
+    override val state: StateFlow<CalendarState> = mutableState.asStateFlow()
 
     private enum class Kind { REFRESH, FOLDER, MONTH, AWAY }
 
@@ -410,7 +410,7 @@ class CalendarHolder(
     ) = mutableState.update { s -> s.copy(move = s.move?.takeIf { it.workoutId == workoutId }?.let(transform) ?: s.move) }
 
     /** Opens the date picker of "Move to…" when it is enabled (move SPEC AC 13). */
-    fun openMovePicker() {
+    override fun openMovePicker() {
         val move = state.value.move ?: return
         if (move.status != MoveEntryStatus.Enabled || move.saving) return
         updateMove(move.workoutId) { it.copy(picking = true, error = null, verified = false, report = null) }
@@ -420,7 +420,7 @@ class CalendarHolder(
      * Checks the move of the drawer's workout to [date] (move SPEC AC 15–17, 21, 68): its own date closes the picker
      * with no preview; any other is previewed, whether the picker offers it or not, with acceptance and reason cleared.
      */
-    fun chooseMoveDate(date: LocalDate): Job? {
+    override fun chooseMoveDate(date: LocalDate): Job? {
         val move = state.value.move ?: return null
         if (move.saving) return null
         if (date == move.date) {
@@ -473,7 +473,7 @@ class CalendarHolder(
     }
 
     /** Clears the preview and the picker, sending nothing (move SPEC AC 69); not while a save runs (AC 72). */
-    fun cancelMove() {
+    override fun cancelMove() {
         val move = state.value.move ?: return
         if (move.saving) return
         previewJob?.cancel()
@@ -492,7 +492,7 @@ class CalendarHolder(
     }
 
     /** Checks or unchecks "Accept deviation", keeping the reason (move SPEC AC 67). */
-    fun setDeviationAccepted(accepted: Boolean) {
+    override fun setDeviationAccepted(accepted: Boolean) {
         val move = state.value.move?.takeUnless { it.saving } ?: return
         updateMove(move.workoutId) { it.copy(accepted = accepted) }
     }
@@ -502,7 +502,7 @@ class CalendarHolder(
      * [PlanDeviations.MAX_REASON_LENGTH] characters, a paste among them, is not taken, the reason kept as it was, and
      * [MoveState.reasonTooLong] says why.
      */
-    fun setDeviationReason(reason: String) {
+    override fun setDeviationReason(reason: String) {
         val move = state.value.move?.takeUnless { it.saving } ?: return
         val tooLong = reason.length > PlanDeviations.MAX_REASON_LENGTH
         updateMove(move.workoutId) { if (tooLong) it.copy(reasonTooLong = true) else it.copy(reason = reason, reasonTooLong = false) }
@@ -515,7 +515,7 @@ class CalendarHolder(
      * an unexpected exception included, so the plan picker and the athlete switcher unlock; an exception shows as the
      * move's error, a cancellation goes on.
      */
-    fun saveMove(): Job? {
+    override fun saveMove(): Job? {
         val move = state.value.move ?: return null
         val preview = move.preview
         if (preview == null || !move.canSave) return null
@@ -619,7 +619,7 @@ class CalendarHolder(
     ) = mutableState.update { s -> s.copy(delete = s.delete?.takeIf { it.workoutId == workoutId }?.let(transform) ?: s.delete) }
 
     /** Checks the deletion of the drawer's workout when "Delete workout" is enabled and no move is open (AC 86, 87). */
-    fun openDeleteCheck(): Job? {
+    override fun openDeleteCheck(): Job? {
         val delete = state.value.delete ?: return null
         if (delete.status != MoveEntryStatus.Enabled || delete.open || state.value.move?.open == true) return null
         updateDelete(delete.workoutId) { it.copy(checking = true, preview = null, notice = null, error = null, outcome = null) }
@@ -637,7 +637,7 @@ class CalendarHolder(
     }
 
     /** Closes the delete check, sending nothing (AC 92); not while the deletion is being sent. */
-    fun cancelDelete() {
+    override fun cancelDelete() {
         val delete = state.value.delete ?: return
         if (delete.deleting) return
         deleteCheckJob?.cancel()
@@ -650,7 +650,7 @@ class CalendarHolder(
      * a result for an athlete no longer selected is dropped. Deleting ends on every outcome; an exception shows as the
      * deletion's error, a cancellation goes on.
      */
-    fun confirmDelete(): Job? {
+    override fun confirmDelete(): Job? {
         val delete = state.value.delete ?: return null
         val preview = delete.preview
         if (preview == null || delete.deleting || preview.check.hardBlocks.isNotEmpty()) return null
@@ -707,7 +707,7 @@ class CalendarHolder(
      * the grid, which then lists it no more once it is gone. Its error shows only while the athlete and the plan it ran
      * for are still the ones selected (COR-5).
      */
-    fun retryDelete(workoutId: Long): Job? {
+    override fun retryDelete(workoutId: Long): Job? {
         val st = state.value
         val folderId = st.selectedFolderId
         if (folderId == null || st.retrying) return null
@@ -758,7 +758,7 @@ class CalendarHolder(
      * deleted; the grid reads again either way. Says so when nothing could be settled, as while intervals.icu cannot be
      * read.
      */
-    fun checkDeletes(): Job? {
+    override fun checkDeletes(): Job? {
         val st = state.value
         val folderId = st.selectedFolderId
         if (folderId == null || st.retrying) return null

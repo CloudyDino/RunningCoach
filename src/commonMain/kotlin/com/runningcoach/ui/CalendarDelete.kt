@@ -41,7 +41,7 @@ internal fun unfinishedLine(unfinished: UnfinishedDelete): String {
 @Composable
 internal fun DeleteSection(
     delete: DeleteState,
-    holder: CalendarHolder,
+    holder: CalendarEditActions,
 ) {
     Hairline()
     val preview = delete.preview
@@ -72,7 +72,7 @@ internal fun DeleteSection(
 private fun DeleteCheckView(
     delete: DeleteState,
     preview: DeletePreview,
-    holder: CalendarHolder,
+    holder: CalendarEditActions,
 ) {
     val check = preview.check
     Cap("Delete")
@@ -102,7 +102,7 @@ private fun DeleteCheckView(
 internal fun UnfinishedDeleteNotice(
     unfinished: UnfinishedDelete,
     retrying: Boolean,
-    holder: CalendarHolder,
+    holder: CalendarEditActions,
 ) {
     Notice(unfinishedLine(unfinished), tone = Tone.ATTENTION) {
         if (unfinished.pending) {

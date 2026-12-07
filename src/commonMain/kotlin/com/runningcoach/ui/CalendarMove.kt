@@ -39,7 +39,7 @@ import kotlinx.datetime.format
 @Composable
 internal fun MoveSection(
     move: MoveState,
-    holder: CalendarHolder,
+    holder: CalendarEditActions,
 ) {
     Hairline()
     val preview = move.preview
@@ -83,7 +83,7 @@ internal fun MoveSection(
 private fun MovePreviewView(
     move: MoveState,
     preview: MovePreview,
-    holder: CalendarHolder,
+    holder: CalendarEditActions,
 ) {
     val check = preview.check
     val units = LocalUnits.current
