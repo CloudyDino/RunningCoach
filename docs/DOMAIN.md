@@ -1071,7 +1071,7 @@ Test: [CalendarTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarTest.kt
 The workout text parser silently misreads fractional minutes. Durations are written as whole minutes when long enough
 and otherwise as whole seconds.
 
-Source: [WorkoutEncoder.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutEncoder.kt)
+Source: [WorkoutEncoder.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutEncoder.kt)
 Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEncoderTest.kt)
 
 ### Trap: Every step needs a target
@@ -1079,14 +1079,14 @@ Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEn
 A step without a pace target is accepted but loses its intensity on the calendar. The encoder refuses to write a step
 without a pace or without an amount.
 
-Source: [WorkoutEncoder.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutEncoder.kt)
+Source: [WorkoutEncoder.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutEncoder.kt)
 Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEncoderTest.kt)
 
 ### Trap: Label before the amount
 
 A step label written after the duration or distance is read as part of the amount. Labels always come first.
 
-Source: [WorkoutEncoder.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutEncoder.kt)
+Source: [WorkoutEncoder.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutEncoder.kt)
 Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEncoderTest.kt)
 
 ### Trap: Kilometres are written `5km`
@@ -1108,8 +1108,8 @@ sized in the plan's unit too (batch B COR-1). Titles are
 verified, edits titled, rule reasons worded and revisions built in the plan's own unit, never the display unit of the
 day, so a mile plan stays in miles for a runner who has since switched to kilometres.
 
-Source: [WorkoutEncoder.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutEncoder.kt),
-[TitleDeriver.kt](/src/main/kotlin/com/runningcoach/domain/TitleDeriver.kt),
+Source: [WorkoutEncoder.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutEncoder.kt),
+[TitleDeriver.kt](/src/commonMain/kotlin/com/runningcoach/domain/TitleDeriver.kt),
 [DtoMapping.kt](/src/main/kotlin/com/runningcoach/app/DtoMapping.kt)
 Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEncoderTest.kt),
 [KilometrePlanTest.kt](/src/test/kotlin/com/runningcoach/domain/KilometrePlanTest.kt),
@@ -1120,7 +1120,7 @@ Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEn
 The parsed document's total distance cannot be trusted for a title. Titles are derived from the parsed steps instead,
 with the volume counting only the easy, non-repeat running.
 
-Source: [TitleDeriver.kt](/src/main/kotlin/com/runningcoach/domain/TitleDeriver.kt)
+Source: [TitleDeriver.kt](/src/commonMain/kotlin/com/runningcoach/domain/TitleDeriver.kt)
 Test: [TitleDeriverTest.kt](/src/test/kotlin/com/runningcoach/domain/TitleDeriverTest.kt)
 
 ### Trap: Read-back steps do not say their unit
@@ -1133,7 +1133,7 @@ that way makes the suggestion advisory. A walk is written as the distance or tim
 counts none of it (QA-24): a walk step on a `mi` or `km` line is rewritten as that distance at its own target, in any
 plan, whether or not its measure counts walks.
 
-Source: [WorkoutTextEditor.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutTextEditor.kt)
+Source: [WorkoutTextEditor.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutTextEditor.kt)
 Test: [WorkoutTextEditorTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutTextEditorTest.kt),
 [WalkStepEditTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/WalkStepEditTest.kt)
 
