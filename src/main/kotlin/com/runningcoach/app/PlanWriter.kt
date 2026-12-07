@@ -127,7 +127,7 @@ data class FolderToWrite(
                 startDate = spec.startDate.toJavaLocalDate(),
                 workouts = plan.folderWorkouts(),
                 method = spec.method,
-                raceDate = spec.raceDate,
+                raceDate = spec.raceDate?.toJavaLocalDate(),
                 record = record,
             )
         }

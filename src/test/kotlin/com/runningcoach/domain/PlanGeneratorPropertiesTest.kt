@@ -564,7 +564,7 @@ class PlanGeneratorPropertiesTest {
         plan.workouts.forEach { assertEquals(PlanFixtures.stepVolume(it, unit), it.volume, 1e-6, "reported volume of $it") }
 
         val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
-        assertEquals(spec.raceDate, race.date, "AC 56 race date")
+        assertEquals(spec.raceDate?.toJavaLocalDate(), race.date, "AC 56 race date")
         assertEquals(raceWeek, race.weekIndex, "race in the week after the last training week")
 
         nonRace.forEach { assertTrue(it.date.dayOfWeek !in case.unavailableDays, "AC 57 ${it.date.dayOfWeek} unavailable: $it") }
@@ -579,7 +579,8 @@ class PlanGeneratorPropertiesTest {
             val workouts = plan.workouts.filter { it.weekIndex == week }
             assertEquals(runDays.filter { started(week, it) }, workouts.map { it.date.dayOfWeek }, "AC 58, 132 run days in week $week")
             val longDate = folder.plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(case.longRunDay))
-            val longExpected = ChronoUnit.DAYS.between(longDate, spec.raceDate) >= LONG_RUN_TAPER_DAYS && started(week, case.longRunDay)
+            val longExpected =
+                ChronoUnit.DAYS.between(longDate, spec.raceDate?.toJavaLocalDate()) >= LONG_RUN_TAPER_DAYS && started(week, case.longRunDay)
             assertEquals(if (longExpected) 1 else 0, workouts.count { it.kind == WorkoutKind.LONG }, "AC 134 long runs in week $week")
         }
         plan.workouts.filter { it.kind == WorkoutKind.LONG }.forEach { assertEquals(case.longRunDay, it.date.dayOfWeek, "AC 59 $it") }
@@ -592,7 +593,7 @@ class PlanGeneratorPropertiesTest {
                 ?.longRunDaysBefore
                 ?.toLong()
         for (workout in nonRace) {
-            val daysBefore = ChronoUnit.DAYS.between(workout.date, spec.raceDate)
+            val daysBefore = ChronoUnit.DAYS.between(workout.date, spec.raceDate?.toJavaLocalDate())
             val longWindow = raceWeekLongWindow?.takeIf { workout.weekIndex == raceWeek } ?: LONG_RUN_TAPER_DAYS
             if (workout.kind == WorkoutKind.LONG) assertTrue(daysBefore >= longWindow, "long run $daysBefore days before the race")
             if (workout.kind ==
@@ -1068,7 +1069,10 @@ class PlanGeneratorPropertiesTest {
 
         assertEquals(WorkoutKind.QUALITY, sharpener.kind, "Singles sharpener: $sharpener")
         plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.forEach {
-            assertTrue(ChronoUnit.DAYS.between(it.date, plan.spec.raceDate) >= QUALITY_TAPER_DAYS.getValue(MethodId.SINGLES), "session $it")
+            assertTrue(
+                ChronoUnit.DAYS.between(it.date, plan.spec.raceDate?.toJavaLocalDate()) >= QUALITY_TAPER_DAYS.getValue(MethodId.SINGLES),
+                "session $it",
+            )
         }
     }
 
@@ -1257,7 +1261,7 @@ class PlanGeneratorPropertiesTest {
                         PlanFixtures.request(method, runsPerWeek = runs, raceDistanceM = MARATHON_M, raceDay = raceDay),
                         1.0,
                     )
-                val raceDate = plan.spec.raceDate
+                val raceDate = plan.spec.raceDate?.toJavaLocalDate()
                 val lastLong = plan.workouts.last { it.kind == WorkoutKind.LONG }
                 val lastSession = plan.workouts.last { it.kind == WorkoutKind.QUALITY }
 

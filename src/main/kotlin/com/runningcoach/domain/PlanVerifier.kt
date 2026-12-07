@@ -239,7 +239,7 @@ object PlanVerifier {
             plan.written(),
             spec.method,
             spec.startDate.toJavaLocalDate(),
-            spec.raceDate,
+            spec.raceDate?.toJavaLocalDate(),
             today,
             plan.bands,
             plan.intent,

@@ -447,7 +447,7 @@ object PlanFixtures {
     fun analyse(
         plan: GeneratedPlan,
         intent: PlanIntent,
-        raceDate: LocalDate? = plan.spec.raceDate,
+        raceDate: LocalDate? = plan.spec.raceDate?.toJavaLocalDate(),
         spans: List<CalendarSpan> = emptyList(),
     ): List<Suggestion> {
         val spec = plan.spec

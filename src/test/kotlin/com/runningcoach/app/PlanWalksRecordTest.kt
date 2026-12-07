@@ -114,7 +114,7 @@ class PlanWalksRecordTest {
                 PlanFixtures.TODAY,
                 spec.runsPerWeek,
                 spec.volumeCeiling,
-                spec.raceDate,
+                spec.raceDate?.toJavaLocalDate(),
                 spec.basis,
                 DtoMapping.planIntent(record),
             ).mapNotNull { check -> check.finding?.let { "${check.rule.id}: ${it.reason}" } }
@@ -124,7 +124,7 @@ class PlanWalksRecordTest {
     private fun verified(
         read: AnalysedPlan,
         record: PlanRecord,
-    ) = PlanVerifier.preWrite(read, plan.spec.raceDate, DtoMapping.planIntent(record), PlanFixtures.TODAY)
+    ) = PlanVerifier.preWrite(read, plan.spec.raceDate?.toJavaLocalDate(), DtoMapping.planIntent(record), PlanFixtures.TODAY)
 
     /** Week [week]'s long run in [read]. */
     private fun longRun(

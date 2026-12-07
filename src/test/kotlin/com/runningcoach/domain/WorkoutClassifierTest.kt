@@ -167,7 +167,7 @@ class WorkoutClassifierTest {
     ) {
         val (folder, workouts) = readBack(plan)
 
-        val analysed = WorkoutClassifier.classify(folder, workouts, plan.spec.method, plan.spec.raceDate)
+        val analysed = WorkoutClassifier.classify(folder, workouts, plan.spec.method, plan.spec.raceDate?.toJavaLocalDate())
 
         val weeks = plan.workouts.maxOf { it.weekIndex } + 1
         assertEquals(weeks, analysed.weekCount)
@@ -189,7 +189,7 @@ class WorkoutClassifierTest {
                 method = plan.spec.method,
                 appliedPlan = null,
                 requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
-                raceDate = plan.spec.raceDate,
+                raceDate = plan.spec.raceDate?.toJavaLocalDate(),
                 futureEvents = null,
                 today = PlanFixtures.TODAY,
                 scope = VerificationScope.AfterCreate,
@@ -242,7 +242,7 @@ class WorkoutClassifierTest {
                         method,
                         null,
                         start,
-                        plan.spec.raceDate,
+                        plan.spec.raceDate?.toJavaLocalDate(),
                         null,
                         folder.startDate!!.toJavaLocalDate(),
                         scope,
@@ -258,7 +258,7 @@ class WorkoutClassifierTest {
                     "$day",
                 )
                 // Counted from an unknown start, the Sunday lead-in would spend one of the exceptions.
-                val unknownStart = WorkoutClassifier.classify(folder, post, method, plan.spec.raceDate)
+                val unknownStart = WorkoutClassifier.classify(folder, post, method, plan.spec.raceDate?.toJavaLocalDate())
                 val violations = WorkoutClassifier.longRunShareViolations(edited)
                 assertEquals(plan.spec.leadInWeeks, WorkoutClassifier.longRunShareViolations(unknownStart).size - violations.size, "$day")
                 violations.map { i -> plan.weeks.single { it.index == i }.fullWeek }
@@ -273,7 +273,13 @@ class WorkoutClassifierTest {
         folder: FolderSnapshot,
         workouts: List<PlanWorkout>,
         plan: GeneratedPlan,
-    ) = WorkoutClassifier.classify(folder, workouts, method, plan.spec.raceDate, requestedStartDate = plan.spec.startDate.toJavaLocalDate())
+    ) = WorkoutClassifier.classify(
+        folder,
+        workouts,
+        method,
+        plan.spec.raceDate?.toJavaLocalDate(),
+        requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
+    )
 
     /** [workouts] with full week [fullWeek]'s easy runs of [plan] trimmed to 1 mi each and retitled to match. */
     private fun trimEasy(

@@ -70,7 +70,7 @@ class KilometrePlanTest {
             plan.previewFolder,
             IcuText.readBack(plan),
             spec.method,
-            spec.raceDate,
+            spec.raceDate?.toJavaLocalDate(),
             requestedStartDate = spec.startDate.toJavaLocalDate(),
             distanceUnit = unit,
         )
@@ -234,12 +234,12 @@ class KilometrePlanTest {
                 plan.previewFolder,
                 plan.written(),
                 method,
-                plan.spec.raceDate,
+                plan.spec.raceDate?.toJavaLocalDate(),
                 requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
             )
         val read = readBack(plan)
 
-        val report = PlanVerifier.preWrite(read, plan.spec.raceDate, plan.intent, PlanFixtures.TODAY)
+        val report = PlanVerifier.preWrite(read, plan.spec.raceDate?.toJavaLocalDate(), plan.intent, PlanFixtures.TODAY)
         assertTrue(report.passed, report.failing.toString())
         assertEquals(built.workouts.map { it.kind }, read.workouts.map { it.kind })
         built.workouts.zip(read.workouts).forEach { (b, r) ->
@@ -254,7 +254,13 @@ class KilometrePlanTest {
     fun `a km plan's titles fail verification when read as miles, so the plan's unit is what titles are checked in`() {
         val plan = plan(DanielsMethod(), DistanceUnit.KM)
 
-        val asMiles = PlanVerifier.preWrite(readBack(plan, DistanceUnit.MI), plan.spec.raceDate, plan.intent, PlanFixtures.TODAY)
+        val asMiles =
+            PlanVerifier.preWrite(
+                readBack(plan, DistanceUnit.MI),
+                plan.spec.raceDate?.toJavaLocalDate(),
+                plan.intent,
+                PlanFixtures.TODAY,
+            )
 
         assertEquals(listOf(CheckNames.TITLE), asMiles.failing.map { it.name })
     }
@@ -267,7 +273,12 @@ class KilometrePlanTest {
         val analysed = readBack(plan, unit)
         val easy = analysed.workouts.first { it.kind == WorkoutKind.EASY && it.date > PlanFixtures.TODAY }
         val span = CalendarSpan(-1, SpanKind.AWAY, easy.date, easy.date, "", null, Availability.LIMITED, capSec = 20 * SECONDS_PER_MINUTE)
-        val input = RuleFixtures.input(analysed, PlanFixtures.TODAY).copy(calendarSpans = listOf(span), raceDate = plan.spec.raceDate)
+        val input =
+            RuleFixtures
+                .input(
+                    analysed,
+                    PlanFixtures.TODAY,
+                ).copy(calendarSpans = listOf(span), raceDate = plan.spec.raceDate?.toJavaLocalDate())
         return RulesEngine.analyse(input).single { it.ruleId == RuleIds.LIMITED && it.targetWorkoutId == easy.workout.id }
     }
 

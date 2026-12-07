@@ -85,7 +85,7 @@ class TooHardPlanTest {
             plan.previewFolder,
             plan.written(),
             method,
-            spec.raceDate,
+            spec.raceDate?.toJavaLocalDate(),
             requestedStartDate = spec.startDate.toJavaLocalDate(),
         )
     }
@@ -152,7 +152,7 @@ class TooHardPlanTest {
             injuryReports = reports,
             anchorVdot = null,
             thresholdPaceSetting = null,
-            raceDate = plan.spec.raceDate,
+            raceDate = plan.spec.raceDate?.toJavaLocalDate(),
             completedWorkouts = emptyList(),
             rejectedFingerprints = emptySet(),
             athleteBasis = athleteBasis,
@@ -656,7 +656,7 @@ class TooHardPlanTest {
                 plan.previewFolder,
                 plan.written().filterNot { it.day in 7..13 },
                 method,
-                plan.spec.raceDate,
+                plan.spec.raceDate?.toJavaLocalDate(),
                 requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
             )
         assertEquals(0.0, emptied.weekVolume(1))

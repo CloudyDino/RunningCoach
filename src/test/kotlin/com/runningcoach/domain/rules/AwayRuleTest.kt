@@ -755,7 +755,7 @@ class AwayRuleTest {
     @Test
     fun `the race is exempt - generated as without the stretch, capped days around it easy, and never on the card (AC 210)`() {
         val method = DanielsMethod()
-        val raceDate = PlanFixtures.spec(PlanFixtures.athleteRequest(method)).raceDate!!
+        val raceDate = checkNotNull(PlanFixtures.spec(PlanFixtures.athleteRequest(method)).raceDate).toJavaLocalDate()
         // Thursday 9 days before the Saturday race to the Wednesday 3 days before it: 7 days.
         val stretch = DateStretch(raceDate.minusDays(9), raceDate.minusDays(3))
         val (with, without) =

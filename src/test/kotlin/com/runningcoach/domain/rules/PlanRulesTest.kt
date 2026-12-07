@@ -431,7 +431,7 @@ class PlanRulesTest {
                 folder,
                 workouts,
                 spec.method,
-                spec.raceDate,
+                spec.raceDate?.toJavaLocalDate(),
                 requestedStartDate = spec.startDate.toJavaLocalDate(),
             )
         return input(plan, today = spec.folderStart.toJavaLocalDate()).copy(
@@ -562,7 +562,7 @@ class PlanRulesTest {
         case: String,
     ) {
         val spec = (PlanRequestValidator.validate(request) as? PlanValidation.Ok)?.spec ?: error("$case does not validate")
-        val analysis = analysedGenerated(spec).copy(planBasis = spec.basis, raceDate = spec.raceDate)
+        val analysis = analysedGenerated(spec).copy(planBasis = spec.basis, raceDate = spec.raceDate?.toJavaLocalDate())
         val volumeRules = setOf(RuleIds.rule(1), RuleIds.rule(2), RuleIds.rule(5))
 
         assertEquals(emptyList(), RulesEngine.analyse(analysis).filter { it.ruleId in volumeRules }.map { it.reason }, case)
@@ -584,7 +584,7 @@ class PlanRulesTest {
             )
         val spec = PlanFixtures.spec(base.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(base)))
         val ceiling = checkNotNull(spec.volumeCeiling)
-        val analysis = analysedGenerated(spec, wirePaces = true).copy(planBasis = spec.basis, raceDate = spec.raceDate)
+        val analysis = analysedGenerated(spec, wirePaces = true).copy(planBasis = spec.basis, raceDate = spec.raceDate?.toJavaLocalDate())
         val plan = checkNotNull(analysis.plan)
         assertTrue((0 until plan.weekCount).any { plan.weekVolume(it) > ceiling }, "the read-back peak passes the ceiling by a hair")
 

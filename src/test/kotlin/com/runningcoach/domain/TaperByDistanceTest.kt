@@ -213,7 +213,7 @@ class TaperByDistanceTest {
                 plan.previewFolder,
                 plan.written(),
                 singles,
-                plan.spec.raceDate,
+                plan.spec.raceDate?.toJavaLocalDate(),
                 requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
             )
         assertEquals(WorkoutKind.LONG, analysed.workouts.single { it.date == long.date }.kind)
@@ -399,7 +399,7 @@ class TaperByDistanceTest {
     private fun daysBefore(
         plan: GeneratedPlan,
         workout: PlannedWorkout,
-    ): Long = ChronoUnit.DAYS.between(workout.date, plan.spec.raceDate)
+    ): Long = ChronoUnit.DAYS.between(workout.date, plan.spec.raceDate?.toJavaLocalDate())
 
     /** Week [week]'s running, the race left out. */
     private fun training(

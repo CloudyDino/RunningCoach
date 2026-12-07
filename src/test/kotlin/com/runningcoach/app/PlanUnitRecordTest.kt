@@ -61,7 +61,7 @@ class PlanUnitRecordTest {
         assertEquals(DistanceUnit.KM, loaded.planUnit)
         val read = analysed(plan, loaded)
         assertEquals(DistanceUnit.KM, read.distanceUnit)
-        val report = PlanVerifier.preWrite(read, plan.spec.raceDate, DtoMapping.planIntent(loaded), PlanFixtures.TODAY)
+        val report = PlanVerifier.preWrite(read, plan.spec.raceDate?.toJavaLocalDate(), DtoMapping.planIntent(loaded), PlanFixtures.TODAY)
         assertTrue(report.passed, report.failing.toString())
     }
 
@@ -72,7 +72,13 @@ class PlanUnitRecordTest {
 
         for (units in listOf("secs/mi", "secs/500m")) {
             val read = analysed(plan, record, units)
-            val report = PlanVerifier.preWrite(read, plan.spec.raceDate, DtoMapping.planIntent(record), PlanFixtures.TODAY)
+            val report =
+                PlanVerifier.preWrite(
+                    read,
+                    plan.spec.raceDate?.toJavaLocalDate(),
+                    DtoMapping.planIntent(record),
+                    PlanFixtures.TODAY,
+                )
             assertTrue(report.passed, "$units: ${report.failing}")
         }
         // Units it cannot read fail the pace check by name, never pass with the target gone.
@@ -91,7 +97,7 @@ class PlanUnitRecordTest {
                         },
                 )
             }
-        val failed = PlanVerifier.preWrite(unread, plan.spec.raceDate, DtoMapping.planIntent(record), PlanFixtures.TODAY)
+        val failed = PlanVerifier.preWrite(unread, plan.spec.raceDate?.toJavaLocalDate(), DtoMapping.planIntent(record), PlanFixtures.TODAY)
         val pace = failed.failing.single { it.name == CheckNames.PACE_TARGET }
         assertTrue("units not understood: \"%pace\"" in pace.detail, pace.detail)
     }
@@ -116,7 +122,7 @@ class PlanUnitRecordTest {
         assertNull(DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE).distanceUnit)
         val read = analysed(plan, old)
         assertEquals(DistanceUnit.MI, read.distanceUnit)
-        val report = PlanVerifier.preWrite(read, plan.spec.raceDate, DtoMapping.planIntent(old), PlanFixtures.TODAY)
+        val report = PlanVerifier.preWrite(read, plan.spec.raceDate?.toJavaLocalDate(), DtoMapping.planIntent(old), PlanFixtures.TODAY)
         assertTrue(report.passed, report.failing.toString())
     }
 

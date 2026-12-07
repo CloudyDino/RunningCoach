@@ -66,7 +66,7 @@ data class PlanSpec(
     val distanceUnit: DistanceUnit = DistanceUnit.MI,
 ) {
     /** The goal race's day, null for a plan without a race. */
-    val raceDate: LocalDate? get() = (goal as? PlanGoal.Race)?.date?.toJavaLocalDate()
+    val raceDate: kotlinx.datetime.LocalDate? get() = (goal as? PlanGoal.Race)?.date
 
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
     val folderStart: kotlinx.datetime.LocalDate get() = mondayOnOrBefore(startDate)

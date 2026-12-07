@@ -611,7 +611,7 @@ class RevisionServiceTest {
             val rebased = { byWeek: Map<Int, Double> -> byWeek.mapKeys { it.key - shift }.filterKeys { it >= 0 } }
             val replacedLevels = checkNotNull(replacedRecord.levels)
             // Tomorrow is a Thursday, so the revised folder opens with a lead-in and its full week 1 is the replaced week 5.
-            val revisedWeeks = weekIndexFrom(revisedStart, checkNotNull(plan.spec.raceDate))
+            val revisedWeeks = weekIndexFrom(revisedStart, checkNotNull(plan.spec.raceDate?.toJavaLocalDate()))
             // Each week the card changes keeps the longest run it held, a down week's the larger (AC 220, 221).
             val changed =
                 context
@@ -690,7 +690,7 @@ class RevisionServiceTest {
             val built = levelsOf(DtoMapping.progressionBasis(checkNotNull(replacedRecord.basis)))
             assertNotEquals(built, levelsOf(checkNotNull(context.accept?.athleteBasis)), "today's basis is not the plan's")
             val shift = 3
-            val revisedWeeks = weekIndexFrom(revisedStart, checkNotNull(spec.raceDate))
+            val revisedWeeks = weekIndexFrom(revisedStart, checkNotNull(spec.raceDate?.toJavaLocalDate()))
             assertEquals(
                 WeekLevelsRecord(built[shift], built.drop(shift + 1).take(revisedWeeks), built[shift], built[shift - 1]),
                 store
@@ -749,7 +749,7 @@ class RevisionServiceTest {
                 FolderSnapshot(OLD_ID, NAME, start),
                 oldWorkouts.map(DtoMapping::workout),
                 method,
-                plan.spec.raceDate,
+                plan.spec.raceDate?.toJavaLocalDate(),
                 requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
             )
         val accepted = SuggestionAction.ReviseForAway(DateStretch(awayFirst, awayLast), emptyList(), null)
@@ -769,7 +769,7 @@ class RevisionServiceTest {
                 FolderSnapshot(OLD_ID, NAME, start),
                 oldWorkouts.map(DtoMapping::workout),
                 method,
-                plan.spec.raceDate,
+                plan.spec.raceDate?.toJavaLocalDate(),
                 requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
             )
         val accepted = SuggestionAction.ReviseForAway(DateStretch(awayFirst, awayLast), emptyList(), null)
@@ -1959,7 +1959,7 @@ class RevisionServiceTest {
                 val tooHard = card.copy(action = SuggestionAction.Realign(Realigner.propose(input, tooHard = true)))
                 holder.show(analysed, tooHard).join()
                 testScheduler.advanceUntilIdle()
-                val race = checkNotNull(plan.spec.raceDate).plusWeeks(2)
+                val race = checkNotNull(plan.spec.raceDate?.toJavaLocalDate()).plusWeeks(2)
 
                 holder.setRaceDate(race).join()
                 testScheduler.advanceUntilIdle()
@@ -1978,14 +1978,20 @@ class RevisionServiceTest {
                 val holder = realignHolder()
                 holder.open().join()
                 testScheduler.advanceUntilIdle()
-                val race = checkNotNull(plan.spec.raceDate).plusWeeks(2)
+                val race = checkNotNull(plan.spec.raceDate?.toJavaLocalDate()).plusWeeks(2)
 
                 holder.setRaceDate(race).join()
                 testScheduler.advanceUntilIdle()
 
                 val proposal = assertNotNull(holder.state.value.proposal)
                 assertEquals(race, proposal.raceDate)
-                assertEquals(race, proposal.plan?.spec?.raceDate)
+                assertEquals(
+                    race,
+                    proposal.plan
+                        ?.spec
+                        ?.raceDate
+                        ?.toJavaLocalDate(),
+                )
                 // The chart is the proposal's: its weeks hold exactly the realigned plan's workouts, and its race the new date.
                 val chart = assertNotNull(holder.state.value.chart)
                 assertEquals(race, chart.raceDate)
@@ -2040,7 +2046,7 @@ class RevisionServiceTest {
 
                 val proposal = assertNotNull(realign.state.value.proposal)
                 assertTrue(realign.state.value.open)
-                assertEquals(plan.spec.raceDate, proposal.raceDate, "the race date, editable on the card")
+                assertEquals(plan.spec.raceDate?.toJavaLocalDate(), proposal.raceDate, "the race date, editable on the card")
             }
 
         @Test
@@ -2126,7 +2132,13 @@ class RevisionServiceTest {
                 holder.setRaceDate(saturday(9)).join()
                 testScheduler.advanceUntilIdle()
                 val later = assertNotNull(holder.state.value.proposal)
-                assertEquals(saturday(9), later.plan?.spec?.raceDate)
+                assertEquals(
+                    saturday(9),
+                    later.plan
+                        ?.spec
+                        ?.raceDate
+                        ?.toJavaLocalDate(),
+                )
                 assertTrue(later.acceptable, "${later.failingChecks}")
             }
 
@@ -2333,7 +2345,7 @@ class RevisionServiceTest {
                 testScheduler.advanceUntilIdle()
 
                 // Analysed again while open: the edited race date and what Apply replaces stay.
-                val race = checkNotNull(plan.spec.raceDate).plusWeeks(2)
+                val race = checkNotNull(plan.spec.raceDate?.toJavaLocalDate()).plusWeeks(2)
                 holder.setRaceDate(race).join()
                 testScheduler.advanceUntilIdle()
                 known(checkNotNull(holder.state.value.proposal))

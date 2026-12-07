@@ -55,7 +55,7 @@ internal class HeldDays(
 
     /** Whether [date] holds no run: an away day other than race day, as the race is exempt (SPEC AC 25, 208). */
     fun away(date: LocalDate): Boolean =
-        date != spec.raceDate && spec.availability.at(date.toKotlinLocalDate()).availability == Availability.UNAVAILABLE
+        date.toKotlinLocalDate() != spec.raceDate && spec.availability.at(date.toKotlinLocalDate()).availability == Availability.UNAVAILABLE
 
     /**
      * How a run on [date] is held, or null when it is not (SPEC AC 32–37, 50–52, 58): on a limited day, a weekday-limited
@@ -66,7 +66,7 @@ internal class HeldDays(
      */
     fun hold(date: LocalDate): Hold? {
         val day = spec.availability.at(date.toKotlinLocalDate())
-        if (date == spec.raceDate || day.availability == Availability.UNAVAILABLE) return null
+        if (date.toKotlinLocalDate() == spec.raceDate || day.availability == Availability.UNAVAILABLE) return null
         val weekday = weekdayHold(date.dayOfWeek)
         val datedLimited = day.availability == Availability.LIMITED
         val windows = returnWindows.filter { it.covers(date.toKotlinLocalDate()) }

@@ -21,6 +21,7 @@ import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.WORKOUT_ADVISORY_NOTICE
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -68,7 +69,7 @@ class SuggestionCardTextTest {
             failingChecks = emptyList(),
             options = emptyList(),
             option = null,
-            raceDate = plan.spec.raceDate,
+            raceDate = plan.spec.raceDate?.toJavaLocalDate(),
             notes = listOf("Goal 50:00 → 50:30"),
             goal = null,
             layoff = null,

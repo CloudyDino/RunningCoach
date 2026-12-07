@@ -99,7 +99,7 @@ class RealignerTest {
                     plan.previewFolder,
                     plan.written(),
                     method,
-                    spec.raceDate,
+                    spec.raceDate?.toJavaLocalDate(),
                     requestedStartDate = spec.startDate.toJavaLocalDate(),
                 ),
             methodKnown = true,
@@ -111,7 +111,7 @@ class RealignerTest {
             injuryReports = emptyList(),
             anchorVdot = null,
             thresholdPaceSetting = null,
-            raceDate = spec.raceDate,
+            raceDate = spec.raceDate?.toJavaLocalDate(),
             completedWorkouts = emptyList(),
             rejectedFingerprints = emptySet(),
             calendarSpans = DtoMapping.awaySpans(periods),
@@ -146,8 +146,8 @@ class RealignerTest {
         // From today, not yet run (REQUEST 14).
         assertEquals(today, spec.startDate.toJavaLocalDate())
         assertEquals(built.raceDate, spec.raceDate)
-        assertEquals(built.raceDate, proposal.raceDate)
-        assertEquals(PlanGoal.Race(checkNotNull(built.raceDate).toKotlinLocalDate(), TEN_K_M), spec.goal)
+        assertEquals(built.raceDate?.toJavaLocalDate(), proposal.raceDate)
+        assertEquals(PlanGoal.Race(checkNotNull(built.raceDate), TEN_K_M), spec.goal)
         assertEquals(method.id, spec.method.id)
         assertEquals(built.runsPerWeek, spec.runsPerWeek)
         val record = { p: GeneratedPlan -> DtoMapping.planRecord(p, FOLDER_ID, OWNER, OWNER) }
@@ -313,7 +313,7 @@ class RealignerTest {
         val proposal = Realigner.propose(input(plan()), raceDate = race)
 
         val realigned = assertNotNull(proposal.plan)
-        assertEquals(race, realigned.spec.raceDate)
+        assertEquals(race, realigned.spec.raceDate?.toJavaLocalDate())
         assertEquals(
             race,
             realigned.workouts
@@ -573,7 +573,7 @@ class RealignerTest {
     fun `AC 144 one diff line per week from tomorrow's to the later last week, with each plan's volume and titles`() {
         val plan = plan()
         val input = input(plan)
-        val race = checkNotNull(plan.spec.raceDate).plusWeeks(2)
+        val race = checkNotNull(plan.spec.raceDate?.toJavaLocalDate()).plusWeeks(2)
 
         val proposal = Realigner.propose(input, raceDate = race)
 
@@ -683,7 +683,7 @@ class RealignerTest {
     @Test
     fun `AC 230 a race day inside an away period keeps the race with the note`() {
         val plan = plan()
-        val race = checkNotNull(plan.spec.raceDate)
+        val race = checkNotNull(plan.spec.raceDate?.toJavaLocalDate())
         val periods = listOf(period(race.minusDays(2), race.plusDays(1)))
         val input = input(plan, periods = periods)
 

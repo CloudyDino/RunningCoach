@@ -61,19 +61,24 @@ object AwayChecks {
                 .keys
                 .map { it.toJavaLocalDate() }
                 .toSet()
-        val awayDates = unavailable - setOfNotNull(spec.raceDate)
+        val awayDates = unavailable - setOfNotNull(spec.raceDate?.toJavaLocalDate())
         val datedLimited =
             availability.days
                 .filterValues { it.availability == Availability.LIMITED }
                 .keys
                 .map { it.toJavaLocalDate() }
                 .toSet() -
-                setOfNotNull(spec.raceDate)
+                setOfNotNull(spec.raceDate?.toJavaLocalDate())
         val windows = PlanIntent(awayStretches = availability.awayStretches()).returnWindows(spec.startDate)
         val inWindow = { date: LocalDate -> windows.any { it.covers(date.toKotlinLocalDate()) } }
         val limited = { date: LocalDate ->
             date in datedLimited ||
-                (date != spec.raceDate && kotlinx.datetime.DayOfWeek.valueOf(date.dayOfWeek.name) in spec.limitedWeekdays)
+                (
+                    date != spec.raceDate?.toJavaLocalDate() &&
+                        kotlinx.datetime.DayOfWeek.valueOf(
+                            date.dayOfWeek.name,
+                        ) in spec.limitedWeekdays
+                )
         }
         val blocked = { date: LocalDate -> date in awayDates || limited(date) || inWindow(date) }
         // A run held to a cap: on a capped limited weekday or dated limited day, or in a halves or thirds window (AC 33, 51, 58).
@@ -94,7 +99,7 @@ object AwayChecks {
         val target = { week: Int -> if (noAway.weeks[week].downWeek && !plan.weeks[week].downWeek) off.second else noAway }
 
         plan.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.date !in awayDates, "AC 25 $it") }
-        val raced = spec.raceDate != null
+        val raced = spec.raceDate?.toJavaLocalDate() != null
         if (raced) {
             val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
             val noAwayRace = noAway.workouts.single { it.kind == WorkoutKind.RACE }

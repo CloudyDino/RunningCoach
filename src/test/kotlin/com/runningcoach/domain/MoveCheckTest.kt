@@ -802,7 +802,7 @@ class MoveCheckTest {
             )
         val generated = PlanFixtures.planAt(request, PlanFixtures.GENEROUS_CEILING)
         val spec = generated.spec
-        val raceDate = checkNotNull(spec.raceDate)
+        val raceDate = checkNotNull(spec.raceDate?.toJavaLocalDate())
         val plan =
             WorkoutClassifier.classify(
                 generated.previewFolder,
@@ -874,7 +874,7 @@ class MoveCheckTest {
             )
         val generated = PlanGenerator.generate(PlanFixtures.spec(base.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(base))))
         val spec = generated.spec
-        val raceDate = checkNotNull(spec.raceDate)
+        val raceDate = checkNotNull(spec.raceDate?.toJavaLocalDate())
         // Read back as intervals.icu holds it, at the text's whole-second paces, so its peak weeks sit a hair over the ceiling.
         val written = generated.written().map { it.copy(doc = WorkoutDoc(PlanFixtures.atWirePaces(checkNotNull(it.doc).steps))) }
         val plan =

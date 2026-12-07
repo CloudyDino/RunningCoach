@@ -86,7 +86,7 @@ object PlanGenerator {
     fun generate(spec: PlanSpec): GeneratedPlan {
         // `R/AGENTS.md` §7: a builder refuses a plan whose start, race date and length disagree.
         val raceDate = spec.raceDate
-        require(raceDate == null || spec.weeks == planWeeks(spec.startDate, raceDate.toKotlinLocalDate())) {
+        require(raceDate == null || spec.weeks == planWeeks(spec.startDate, raceDate)) {
             "Plan start ${spec.startDate}, race $raceDate and ${spec.weeks} weeks disagree"
         }
         val layout = layout(spec)
@@ -128,7 +128,7 @@ object PlanGenerator {
         val laterRaceNote =
             raceDate?.let {
                 LaterRaceNote.forPeak(
-                    it.toKotlinLocalDate(),
+                    it,
                     spec.folderStart.plus(spec.peakWeekIndex, DateTimeUnit.WEEK),
                     intent.returnWindows(spec.startDate),
                 )
@@ -1560,7 +1560,7 @@ internal class PlanContext(
             training.map { it.volume } +
                 shapeVolume(
                     raceWeek.sumOf { it.volume },
-                    raceWeek.filter { it.kind == WorkoutKind.RACE }.map { it.volume to (it.date == spec.raceDate) },
+                    raceWeek.filter { it.kind == WorkoutKind.RACE }.map { it.volume to (it.date.toKotlinLocalDate() == spec.raceDate) },
                     spec.currentVolume,
                 )
         // Full-week positions of the weeks built around time away, race week included.
@@ -1628,7 +1628,8 @@ internal fun schedule(spec: PlanSpec): Schedule {
         )
     // The race itself is exempt from unavailability; the runs before it are not. A plan without a race has no race week.
     val raceWeekEasyDays =
-        spec.raceDate?.dayOfWeek?.let { raceDay ->
+        spec.raceDate?.dayOfWeek?.let { day ->
+            val raceDay = DayOfWeek.valueOf(day.name)
             val beforeRace = available.filter { it < raceDay }
             pickSpaced(beforeRace, minOf(spec.runsPerWeek - 1, beforeRace.size), setOf(raceDay))
         }

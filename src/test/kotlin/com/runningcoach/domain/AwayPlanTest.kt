@@ -162,7 +162,7 @@ class AwayPlanTest {
         val (plan, noAway) = plans(half)
         val spec = plan.spec
         val week = plan.workouts.filter { it.weekIndex == spec.peakWeekIndex + 1 }
-        val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date, spec.raceDate) }
+        val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date, spec.raceDate?.toJavaLocalDate()) }
 
         // A half's one taper week, the last before race week (a 10K tapers in race week alone).
         assertEquals(spec.peakWeekIndex + 1, 10)
@@ -184,7 +184,7 @@ class AwayPlanTest {
         // The long-run day and a session day away: both move to days 1 to 5 before the race, inside their windows.
         val away = PlanFixtures.away(day(f1, SUNDAY)..day(f1, SUNDAY), day(f1, sessionDay)..day(f1, sessionDay))
         val (plan, noAway) = plans(athleteRequest(method, raceDay = MONDAY, availability = away))
-        val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date, plan.spec.raceDate) }
+        val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date, plan.spec.raceDate?.toJavaLocalDate()) }
 
         assertEquals(10, f1)
         assertEquals(MONDAY, assertIs<PlanGoal.Race>(plan.spec.goal).date.toJavaLocalDate().dayOfWeek)
