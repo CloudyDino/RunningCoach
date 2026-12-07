@@ -94,6 +94,7 @@ internal fun ReadOnlyShell(
     saveUnits: (Units) -> Unit,
     recovery: CalendarRecovery,
     actions: WebCalendarActions,
+    planRecovery: WebPlanRecovery,
 ) {
     var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
     var units by remember { mutableStateOf(initialUnits ?: Units.MILES) }
@@ -104,12 +105,17 @@ internal fun ReadOnlyShell(
     val status by reads.status.collectAsState()
     val signInState by signIn.state.collectAsState()
     val recoveryState by recovery.state.collectAsState()
+    val planRecoveryState by planRecovery.state.collectAsState()
     val editState by actions.state.collectAsState()
     val editStatus by actions.editStatus.collectAsState()
     val changes by actions.changes.collectAsState()
-    val locked = editState.lockHint != null || editState.retrying || editStatus.loading
+    val locked = editState.lockHint != null || editState.retrying || editStatus.loading || planRecoveryState.busy
 
-    fun editLocked(): Boolean = actions.state.value.lockHint != null || actions.state.value.retrying || actions.editStatus.value.loading
+    fun editLocked(): Boolean =
+        actions.state.value.lockHint != null ||
+            actions.state.value.retrying ||
+            actions.editStatus.value.loading ||
+            planRecovery.state.value.busy
     var month by remember(athlete) { mutableStateOf<YearMonth?>(null) }
     var selection by remember(athlete, month) { mutableStateOf<CalendarSelection?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -152,8 +158,16 @@ internal fun ReadOnlyShell(
         if (tab == AppTab.CALENDAR) inSession(sessionScope) { recovery.refresh() }
     }
 
+    LaunchedEffect(planRecovery, tab, athlete) {
+        if (tab == AppTab.GENERATE) inSession(sessionScope) { planRecovery.refresh(athlete) }
+    }
+
     LaunchedEffect(changes) {
         if (changes > 0) refresh++
+    }
+
+    LaunchedEffect(planRecoveryState.result) {
+        if (planRecoveryState.result != null) refresh++
     }
 
     LaunchedEffect(athlete) {
@@ -253,7 +267,18 @@ internal fun ReadOnlyShell(
                                                 }
                                             },
                                         )
-                                    tab == AppTab.GENERATE || tab == AppTab.SUGGESTIONS ->
+                                    tab == AppTab.GENERATE ->
+                                        Page(tab.title, context = name) {
+                                            WebPlanRecoveryPanel(
+                                                planRecoveryState,
+                                                athlete,
+                                                { id, retry -> sessionScope.launch { planRecovery.check(id, athlete, retry) } },
+                                                { id -> sessionScope.launch { planRecovery.abandon(id, athlete) } },
+                                            )
+                                            Muted("Coming soon to the web; use the desktop app.")
+                                            AppButton("Download desktop app", { uri.openUri(DESKTOP_DOWNLOAD) })
+                                        }
+                                    tab == AppTab.SUGGESTIONS ->
                                         Page(tab.title, context = name) {
                                             Muted("Coming soon to the web; use the desktop app.")
                                             AppButton("Download desktop app", { uri.openUri(DESKTOP_DOWNLOAD) })

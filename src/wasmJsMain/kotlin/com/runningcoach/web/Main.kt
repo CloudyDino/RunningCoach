@@ -113,6 +113,11 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             }
         val recovery = remember(session, store) { BrowserCalendarRecovery(session.ownerId, store, edits, editSession) }
         val history = remember(session, store) { BrowserPlanHistory(editSession, store) }
+        val planWriting =
+            remember(session, store) {
+                com.runningcoach.app.browserPlanWriting(editSession, "runningcoach.preferences.${session.ownerId}")
+            }
+        val planRecovery = remember(session, store) { BrowserPlanRecovery(planWriting, store, session.ownerId) }
         val actions =
             remember(session, store) {
                 BrowserCalendarActions(editSession, store, edits, history, scope)
@@ -160,6 +165,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             { storage.set("runningcoach.display.units", it.name) },
             recovery,
             actions,
+            planRecovery,
         )
         return
     }
