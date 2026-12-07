@@ -139,6 +139,23 @@ class PlanWritePathMutantTest {
             }
         }
 
+    /** Once the athlete's time zone is unknown, removes every workout left anyway. */
+    @Test
+    fun removesWithoutATimeZone() =
+        runHarnessTest {
+            val unsafe =
+                object : PlanWriteMatching by SafePlanWriteMatching {
+                    override fun kept(
+                        pending: PendingPlanWrite,
+                        left: List<Long>,
+                        eligible: List<Long>?,
+                    ) = left.filter { eligible != null && it !in eligible }
+                }
+            catches("removed without the athlete's time zone") {
+                PlanWriteFaultScenarios(PlanReplacePath(matching = unsafe)).resumedWithoutATimeZoneRemovesNothingMore()
+            }
+        }
+
     /** An Away revision's write loses the events its card's prompt counted, so the replaced workouts stay. */
     @Test
     fun revisionLosesItsConfirmedWorkouts() =

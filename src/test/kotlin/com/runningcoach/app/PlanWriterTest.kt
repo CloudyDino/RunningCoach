@@ -33,6 +33,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.toJavaLocalDate
@@ -68,7 +69,7 @@ class PlanWriterTest {
     @TempDir
     lateinit var dir: Path
 
-    private val server = FakeIntervalsServer()
+    private var server = FakeIntervalsServer()
     private val today = PlanFixtures.TODAY
 
     // The day the app clock reads, so a test may move it on (past midnight) mid-write.
@@ -1066,6 +1067,10 @@ class PlanWriterTest {
     @Test
     fun `AC 86 two athletes creating the same plan name at once create one folder`() =
         runTest {
+            // On the test scheduler the bounded wait below expires only once every other coroutine is idle: the other
+            // athlete has then either listed the folders (no name lock) or is suspended on the lock.
+            val scheduled = StandardTestDispatcher(testScheduler)
+            server = FakeIntervalsServer(scheduled)
             val secondCheck = CompletableDeferred<Unit>()
             server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
                 // Waits (bounded) for the other athlete's name check, which only a missing name lock lets through.
@@ -1075,7 +1080,7 @@ class PlanWriterTest {
             val intervals = Intervals()
             intervals.onFolderList = { secondCheck.complete(Unit) }
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
-            val writer = writer()
+            val writer = writer(DesktopPreferencesAccess(store, scheduled))
 
             val results =
                 listOf(COACHED, OWNER)

@@ -182,3 +182,37 @@ internal class ChangesBeforeFinish(
         return delegate.finish(pending)
     }
 }
+
+/** [delegate] whose next [failures] reads fail, as a broken store or a conflicting reservation would. */
+internal class FailingLoads(
+    private val delegate: ScopedPreferencesAccess,
+    private var failures: Int,
+) : ScopedPreferencesAccess by delegate {
+    private fun fail() {
+        if (failures-- > 0) throw PreferencesAccessException("Synthetic storage failure")
+    }
+
+    override suspend fun load(): AppPreferences {
+        fail()
+        return delegate.load()
+    }
+
+    override suspend fun loadScoped(resources: Set<String>): AppPreferences {
+        fail()
+        return delegate.loadScoped(resources)
+    }
+}
+
+/** [delegate] calling [onUpdate] before each journal update, to observe when a clean write records its progress. */
+internal class ObservedJournalUpdates(
+    private val delegate: PlanWriteRecovery,
+    private val onUpdate: () -> Unit,
+) : PlanWriteRecovery by delegate {
+    override suspend fun update(
+        previous: PendingPlanWrite,
+        next: PendingPlanWrite,
+    ): Boolean {
+        onUpdate()
+        return delegate.update(previous, next)
+    }
+}

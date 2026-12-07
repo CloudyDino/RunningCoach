@@ -6,9 +6,13 @@ import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PREFERENCES_CALL
 import com.runningcoach.app.PlanAbandonResult
 import com.runningcoach.app.PlanWriter
+import com.runningcoach.app.WriteReservations
 import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.BrowserPreferenceResources
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.BrowserScopedWriteIntent
+import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
 import com.runningcoach.data.IntervalsClient
@@ -26,6 +30,7 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.OTHER_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.upstream.SyntheticIntervals.RUN_SETTINGS
 import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
 import com.runningcoach.testing.upstream.UpstreamState
 import kotlinx.coroutines.CompletableDeferred
@@ -57,14 +62,22 @@ internal class PlanWriteFaultScenarios(
      * request sent twice.
      */
     suspend fun journalFailingAtEachStepStopsAndIsFinishedLater() {
-        // How many requests have been sent when the kth journal update fails.
-        val sentBefore = listOf(0, 0, 1, 2, 3, 4, 5, 5, 6, 7)
-        for (k in 1..9) {
+        // How many requests a clean write has sent at each of its journal updates, so a new update is covered too.
+        val sentBefore = mutableListOf<Int>()
+        scenario {
+            val observed =
+                PlanReplacePath(
+                    recovery = { ObservedJournalUpdates(BrowserPlanWriteRecovery(it)) { sentBefore += upstream.writes().size } },
+                )
+            assertIs<CreateResult.Success>(withWriter(observed) { write(it) })
+        }
+        assertTrue(sentBefore.size > PlanReplacePath.WRITES, "Fewer journal updates than requests: $sentBefore")
+        for (k in 1..sentBefore.size) {
             scenario {
                 val failing = PlanReplacePath(recovery = { FailingJournalUpdate(BrowserPlanWriteRecovery(it), k) })
                 val result = assertIs<CreateResult.Failure>(withWriter(failing) { write(it) }, "update $k")
-                assertEquals(sentBefore[k], upstream.writes().size, "update $k: a request was sent after the journal failed")
-                if (k == 1) {
+                assertEquals(sentBefore[k - 1], upstream.writes().size, "update $k: a request was sent after the journal failed")
+                if (sentBefore[k - 1] == 0) {
                     assertNull(result.pendingWriteId, "update $k: nothing was sent, so nothing is pending")
                     assertTrue(storedPlanWrites(this).isEmpty())
                     return@scenario
@@ -140,11 +153,13 @@ internal class PlanWriteFaultScenarios(
                 assertTrue("may still arrive" in abandoned.message, abandoned.message)
                 assertTrue(PlanWriter.PARTIAL_FOLDER_NOTICE in abandoned.message, abandoned.message)
                 assertTrue(storedPlanWrites(this).isEmpty())
-                val sent = upstream.writes().size
                 release.complete(Unit)
                 assertTrue(eventually { upstream.exchanges[inFlight].landed })
-                eventually { false }
-                assertEquals(sent, upstream.writes().size, "Something was sent after the write was abandoned")
+                // Once the request lands, the abandoned write is gone: Check again finds nothing to finish and sends nothing.
+                val sent = upstream.writes().size
+                val checked = assertIs<CreateResult.Failure>(withWriter(path, tab = tab("C")) { it.resume(id) })
+                assertEquals(PlanWriter.NOT_PENDING, checked.message)
+                assertEquals(sent, upstream.writes().size, "An abandoned write was resumed")
                 val folder =
                     upstream.state.folders
                         .getValue(COACH)
@@ -347,6 +362,99 @@ internal class PlanWriteFaultScenarios(
             }
         }
     }
+
+    /**
+     * The first removal landed unanswered, and the athlete's time zone is gone at Check again: nothing more is removed,
+     * and the result says only the workout left wasn't deleted.
+     */
+    suspend fun resumedWithoutATimeZoneRemovesNothingMore() =
+        scenario {
+            val reviewed = path.review(tab("A"))
+            upstream.script(ANY_WRITE, skip = 5, behavior = Faults.landThenFail(502))
+            assertNotNull(assertIs<CreateResult.Failure>(withWriter(path) { write(it) }).pendingWriteId)
+            upstream.clearScripts()
+            upstream.edit { it.withAthlete(it.athletes.getValue(RUNNER).copy(timezone = null)) }
+            val result = checkAgain()
+            assertEquals(1, upstream.writes().count { it.method == "DELETE" }, "A workout was removed without the athlete's time zone")
+            assertEquals(PlanWriter.keptNoTimeZone(1), assertIs<CreateResult.Success>(result).deleteFailure)
+            assertTrue(upstream.state.eventsOf(RUNNER).any { it.id == reviewed.eventIds.max() })
+            assertTrue(storedPlanWrites(this).isEmpty())
+        }
+
+    /** The first removal landed unanswered, and reading the calendar fails as the removals are checked again. */
+    suspend fun removalRecheckFailingToReadEventsSendsNothingMore() =
+        scenario {
+            upstream.script(ANY_WRITE, skip = 5, behavior = Faults.landThenFail(502))
+            withWriter(path) { write(it) }
+            upstream.clearScripts()
+            // Check again's own read finds the removal landed; the recheck's read after it fails.
+            upstream.script("GET", route = "/athlete/$RUNNER/events", skip = 1, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
+            val result = assertIs<CreateResult.Failure>(checkAgain())
+            assertNotNull(result.pendingWriteId)
+            assertTrue("nothing more was removed" in result.message, result.message)
+            assertEquals(1, upstream.writes().count { it.method == "DELETE" })
+            assertEquals(1, storedPlanWrites(this).size)
+        }
+
+    /** The first removal landed unanswered, and the safety history can't be read as the removals are checked again. */
+    suspend fun removalRecheckFailingToReadHistorySendsNothingMore() =
+        scenario {
+            upstream.script(ANY_WRITE, skip = 5, behavior = Faults.landThenFail(502))
+            withWriter(path) { write(it) }
+            upstream.clearScripts()
+            val result =
+                assertIs<CreateResult.Failure>(
+                    withWriter(path, { FailingLoads(it, 1) }, tab("Recovery")) { it.resume(storedPlanWrites(this).single().id) },
+                )
+            assertEquals(PREFERENCES_CALL, result.failedCall)
+            assertNotNull(result.pendingWriteId)
+            assertEquals(1, upstream.writes().count { it.method == "DELETE" })
+            assertEquals(1, storedPlanWrites(this).size)
+        }
+
+    /**
+     * The first removal was refused, and the user allows it again on a later day, once its workout has passed: it is
+     * not sent again, and the write keeps it reserved, as the first DELETE may still arrive.
+     */
+    suspend fun removalSentAgainOnALaterDayIsNotSent() {
+        val later = PlanReplacePath()
+        scenario {
+            upstream.script(ANY_WRITE, skip = 5, behavior = Faults.serverError(500))
+            val id = assertNotNull(assertIs<CreateResult.Failure>(withWriter(later) { write(it) }).pendingWriteId)
+            upstream.clearScripts()
+            later.day.today = LocalDate(2026, 12, 9)
+            val sent = upstream.writes().size
+            val retried = assertIs<CreateResult.Failure>(withWriter(later, tab = tab("Recovery")) { it.resume(id, retryUnresolved = true) })
+            assertEquals(sent, upstream.writes().size, "A removal was sent again after its day passed")
+            assertEquals(id, retried.pendingWriteId)
+            assertTrue(PlanWriter.NOT_SENT_AGAIN_PASSED in retried.message, retried.message)
+            assertTrue(storedPlanWrites(this).single().sent, "The unresolved removal is no longer recorded as sent")
+        }
+    }
+
+    /**
+     * The folder POST landed unanswered, and another operation for the athlete holds its safety history: Check again
+     * can't tell whether the folder is this write's, so it stays unresolved instead of failing.
+     */
+    suspend fun checkAgainWithHistoryHeldElsewhereStaysUnresolved() =
+        scenario {
+            upstream.script(ANY_WRITE, skip = 0, behavior = Faults.landThenFail(502))
+            val id = assertNotNull(assertIs<CreateResult.Failure>(withWriter(path) { write(it) }).pendingWriteId)
+            upstream.clearScripts()
+            val threshold =
+                BrowserScopedWriteIntent(
+                    "threshold",
+                    "threshold-change",
+                    listOf(WriteReservations.threshold(RUNNER, RUN_SETTINGS + 1), BrowserPreferenceResources.athlete(RUNNER)),
+                    "synthetic",
+                )
+            assertTrue(BrowserWriteJournal(databaseName, COACH).begin(threshold))
+            val sent = upstream.writes().size
+            val checked = assertIs<CreateResult.Failure>(checkAgain())
+            assertEquals(PREFERENCES_CALL, checked.failedCall)
+            assertEquals(id, checked.pendingWriteId)
+            assertEquals(sent, upstream.writes().size)
+        }
 
     /** The athlete runs today while an Away revision's workouts are sent: it is not applied, and the write is closed. */
     suspend fun revisionOnANewDayIsNotApplied() =

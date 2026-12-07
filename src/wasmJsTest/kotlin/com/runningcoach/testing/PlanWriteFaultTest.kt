@@ -67,4 +67,22 @@ class PlanWriteFaultTest {
 
     @Test
     fun retriedRevisionOnANewDayIsNotSent() = runHarnessTest { scenarios.retriedRevisionOnANewDayIsNotSent() }
+
+    @Test
+    fun resumedWithoutATimeZoneRemovesNothingMore() = runHarnessTest { scenarios.resumedWithoutATimeZoneRemovesNothingMore() }
+
+    @Test
+    fun removalRecheckFailingToReadEventsSendsNothingMore() =
+        runHarnessTest { scenarios.removalRecheckFailingToReadEventsSendsNothingMore() }
+
+    @Test
+    fun removalRecheckFailingToReadHistorySendsNothingMore() =
+        runHarnessTest { scenarios.removalRecheckFailingToReadHistorySendsNothingMore() }
+
+    @Test
+    fun removalSentAgainOnALaterDayIsNotSent() = runHarnessTest { scenarios.removalSentAgainOnALaterDayIsNotSent() }
+
+    @Test
+    fun checkAgainWithHistoryHeldElsewhereStaysUnresolved() =
+        runHarnessTest { scenarios.checkAgainWithHistoryHeldElsewhereStaysUnresolved() }
 }
