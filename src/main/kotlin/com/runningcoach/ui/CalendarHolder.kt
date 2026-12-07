@@ -447,7 +447,7 @@ class CalendarHolder(
         }
         return scope
             .launch {
-                val result = moves.preview(move.folderId, move.workoutId, date.toJavaLocalDate())
+                val result = moves.preview(move.folderId, move.workoutId, date)
                 updateMove(move.workoutId) {
                     when (result) {
                         is MovePreviewResult.Ready -> it.copy(checking = false, preview = result.preview)

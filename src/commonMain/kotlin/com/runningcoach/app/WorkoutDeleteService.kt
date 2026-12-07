@@ -24,9 +24,10 @@ import com.runningcoach.domain.sha256Hex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 
 /**
  * Deletes a planned workout of the athlete's applied plan, today or later (availability SPEC F2): the athlete's
@@ -35,7 +36,7 @@ import java.time.LocalDate
  * `IntervalsClient.deleteEvent` is the only one outside a plan replace.
  */
 class WorkoutDeleteService(
-    private val session: AthleteSession,
+    private val session: CalendarEditSession,
 ) {
     /** Whether [athleteId] may delete folder [folderId]'s workout [workoutId] (AC 80–85). */
     suspend fun entryStatus(
@@ -50,9 +51,9 @@ class WorkoutDeleteService(
             when {
                 read == null || workout == null -> MoveEntryStatus.Failure(NOT_FOUND)
                 read.refusal != null || today == null -> MoveEntryStatus.Disabled(read.refusal ?: NO_TIME_ZONE)
-                workout.date < today.toKotlinLocalDate() -> MoveEntryStatus.Disabled(MoveCheck.PAST)
+                workout.date < today -> MoveEntryStatus.Disabled(MoveCheck.PAST)
                 workout.kind == WorkoutKind.RACE -> MoveEntryStatus.Disabled(MoveCheck.RACE_FIXED)
-                workout.date == today.toKotlinLocalDate() &&
+                workout.date == today &&
                     session.ranToday(
                         today,
                         athleteId,
@@ -306,9 +307,9 @@ class WorkoutDeleteService(
                     ?: return DeleteResult.NotWritable(NOT_FOUND)
             when {
                 // The app changes no past workout: the leftover is the user's to remove in intervals.icu (RR-3).
-                workout.date < today.toKotlinLocalDate() -> return DeleteResult.NotWritable(LEFTOVER_PAST)
+                workout.date < today -> return DeleteResult.NotWritable(LEFTOVER_PAST)
                 workout.kind == WorkoutKind.RACE -> return DeleteResult.NotWritable(MoveCheck.RACE_FIXED)
-                workout.date == today.toKotlinLocalDate() &&
+                workout.date == today &&
                     session.ranToday(
                         today,
                         athleteId,
@@ -347,9 +348,9 @@ class WorkoutDeleteService(
     suspend fun reconcile(athleteId: String = session.selectedAthleteId.value): Boolean {
         val prefs =
             try {
-                session.services.preferencesIo("read") { it.load() }
+                session.verificationPreferences.preferencesIo("read") { it.load() }
             } catch (e: PreferencesException) {
-                session.services.logger("Workout deletions not settled: ${e.message}")
+                session.calendarEditLog("Workout deletions not settled: ${e.message}")
                 return false
             }
         val unfinished =
@@ -366,7 +367,7 @@ class WorkoutDeleteService(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    session.services.logger("Workout $workoutId's deletion in plan $folderId not settled: ${e.message ?: e}")
+                    session.calendarEditLog("Workout $workoutId's deletion in plan $folderId not settled: ${e.message ?: e}")
                 }
             }
             changed
@@ -408,7 +409,7 @@ class WorkoutDeleteService(
         if (state == deletion.state) return false
         record(folderId) { it.settled(workoutId, state) }
         if (deletion.state == DeletionState.PENDING) {
-            session.services.logger(
+            session.calendarEditLog(
                 "Workout $workoutId's pending deletion in plan $folderId settled as $state: its calendar event is gone; " +
                     "${deletion.accepted.size} finding(s) accepted",
             )
@@ -435,8 +436,8 @@ class WorkoutDeleteService(
         val raw =
             session.client.getEvents(
                 athleteId,
-                minOf(date, today).minusYears(FUTURE_EVENT_YEARS).toKotlinLocalDate(),
-                maxOf(date, today).plusYears(FUTURE_EVENT_YEARS).toKotlinLocalDate(),
+                minOf(date, today).minus(FUTURE_EVENT_YEARS, DateTimeUnit.YEAR),
+                maxOf(date, today).plus(FUTURE_EVENT_YEARS, DateTimeUnit.YEAR),
             )
         val mapped = MovedEvents.of(record, folderId, session.ownerId, athleteId, raw.map(DtoMapping::event))
         return raw.filter { e ->
@@ -453,7 +454,8 @@ class WorkoutDeleteService(
     private fun eventsFrom(
         today: LocalDate,
         date: LocalDate,
-    ): LocalDate = minOf(today.minusDays(ANALYSIS_EVENTS_BACK_DAYS), date).minusDays(EventSpans.READ_LOOKBACK_DAYS)
+    ): LocalDate =
+        minOf(today.minus(ANALYSIS_EVENTS_BACK_DAYS, DateTimeUnit.DAY), date).minus(EventSpans.READ_LOOKBACK_DAYS, DateTimeUnit.DAY)
 
     /** Whether the owner's folder [folderId] holds workout [workoutId]. */
     private suspend fun inFolder(
@@ -467,7 +469,7 @@ class WorkoutDeleteService(
         transform: (PlanRecord) -> PlanRecord,
     ) {
         val key = folderId.toString()
-        session.services.preferencesIo("write") { store ->
+        session.verificationPreferences.preferencesIo("write") { store ->
             store.update { p ->
                 val record = p.plans[key] ?: return@update p
                 p.copy(plans = p.plans + (key to transform(record)))
@@ -486,7 +488,7 @@ class WorkoutDeleteService(
         try {
             record(folderId, transform)
         } catch (e: PreferencesException) {
-            session.services.logger("Workout deletion not recorded in plan $folderId: ${e.message}")
+            session.calendarEditLog("Workout deletion not recorded in plan $folderId: ${e.message}")
         }
     }
 
@@ -559,13 +561,13 @@ class WorkoutDeleteService(
         val athleteId = read.athleteId
         val plan = read.plan
         val workout = plan.workouts.firstOrNull { it.workout.id == workoutId } ?: return null
-        val date = workout.date.toJavaLocalDate()
-        val raw = session.client.getEvents(athleteId, eventsFrom(today, date).toKotlinLocalDate(), maxOf(date, today).toKotlinLocalDate())
+        val date = workout.date
+        val raw = session.client.getEvents(athleteId, eventsFrom(today, date), maxOf(date, today))
         val events = raw.map(DtoMapping::event)
         val mapped = MovedEvents.of(record, read.folder.id, session.ownerId, athleteId, events)
         val event =
             raw
-                .filter { it.category == CalendarEvent.WORKOUT && DtoMapping.event(it).date == date.toKotlinLocalDate() }
+                .filter { it.category == CalendarEvent.WORKOUT && DtoMapping.event(it).date == date }
                 .filter { e ->
                     val linked = e.planFolderId != null && e.planWorkoutId != null
                     if (linked) e.planFolderId == read.folder.id && e.planWorkoutId == workoutId else mapped[e.id] == workoutId
@@ -575,16 +577,16 @@ class WorkoutDeleteService(
             DeleteCheckInput(
                 plan = plan,
                 workoutId = workoutId,
-                today = today.toKotlinLocalDate(),
+                today = today,
                 completedRunToday = date == today && session.ranToday(today, athleteId),
-                raceDate = record.goalRaceDate?.let(kotlinx.datetime.LocalDate::parse),
+                raceDate = record.goalRaceDate?.let(LocalDate::parse),
                 intent = record.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,
                 external = record.external,
                 runsPerWeek = runsPerWeek(record, plan),
                 effectiveCeiling = planCeiling(read.settings, unit, plan, read.applied, record, asBuilt = true),
                 basis =
                     if (record.external) {
-                        historyBasis(session.basisActivities(athleteId, today), today.toKotlinLocalDate(), unit, read.settings, events)
+                        historyBasis(session.analysisBasisActivities(athleteId, today), today, unit, read.settings, events)
                     } else {
                         record.basis?.let(DtoMapping::progressionBasis) ?: ProgressionBasis()
                     },
@@ -598,7 +600,7 @@ class WorkoutDeleteService(
                 selection,
                 workoutId,
                 workout.workout.name,
-                date.toKotlinLocalDate(),
+                date,
                 event?.id,
                 check,
                 fingerprint,

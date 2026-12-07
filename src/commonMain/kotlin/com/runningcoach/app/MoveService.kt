@@ -30,10 +30,11 @@ import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.sha256Hex
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 
 /**
  * Moves a plan workout to another day, or swaps it with the one there, in place (move SPEC C1, REQUEST decision 2): the
@@ -41,7 +42,7 @@ import java.time.temporal.ChronoUnit
  * creating or removing an event. With AcceptService, the only caller of `IntervalsClient.updateEvent`.
  */
 class MoveService(
-    private val session: AthleteSession,
+    private val session: CalendarEditSession,
 ) {
     /** Whether [athleteId] may move folder [folderId]'s workout [workoutId] (AC 1–10). */
     suspend fun entryStatus(
@@ -56,9 +57,9 @@ class MoveService(
             when {
                 read == null || workout == null -> MoveEntryStatus.Failure(NOT_FOUND)
                 read.refusal != null || today == null -> MoveEntryStatus.Disabled(read.refusal ?: MoveCheck.NO_TIME_ZONE)
-                workout.date < today.toKotlinLocalDate() -> MoveEntryStatus.Disabled(MoveCheck.PAST)
+                workout.date < today -> MoveEntryStatus.Disabled(MoveCheck.PAST)
                 workout.kind == WorkoutKind.RACE -> MoveEntryStatus.Disabled(MoveCheck.RACE_FIXED)
-                workout.date == today.toKotlinLocalDate() &&
+                workout.date == today &&
                     session.ranToday(
                         today,
                         athleteId,
@@ -139,7 +140,7 @@ class MoveService(
     ): MoveSaveResult {
         val read = session.readPlan(preview.folderId, athleteId) ?: return MoveSaveResult.NotWritable(NOT_FOUND)
         read.refusal?.let { return MoveSaveResult.NotWritable(it) }
-        val fresh = checked(read, preview.sourceWorkoutId, preview.destination.toJavaLocalDate(), athleteId)
+        val fresh = checked(read, preview.sourceWorkoutId, preview.destination, athleteId)
         if (fresh.preview != preview) return MoveSaveResult.Stale(fresh.preview)
         val check = fresh.preview.check
         check.hardBlocks.firstOrNull()?.let { return MoveSaveResult.NotWritable(it) }
@@ -147,7 +148,7 @@ class MoveService(
         val changes = check.changes
         val swap = changes.size > 1
         val workouts = read.workouts.associateBy { it.id }
-        val dates = read.plan.workouts.associate { it.workout.id to it.date.toJavaLocalDate() }
+        val dates = read.plan.workouts.associate { it.workout.id to it.date }
         val events =
             if (read.applied) {
                 changes.associate { it.receivingWorkoutId to fresh.slotEvent(dates.getValue(it.receivingWorkoutId), it.receivingWorkoutId) }
@@ -161,7 +162,7 @@ class MoveService(
         ) {
             return MoveSaveResult.NotWritable(NO_DESCRIPTION)
         }
-        val folderStart = checkNotNull(read.folder.startDate) { "A checked move's folder has a start" }.toJavaLocalDate()
+        val folderStart = checkNotNull(read.folder.startDate) { "A checked move's folder has a start" }
         // The source's own slot is written first, then the destination's (AC 80).
         val moves =
             changes
@@ -229,7 +230,7 @@ class MoveService(
     ): String? {
         val key = folderId.toString()
         return try {
-            session.services.preferencesIo("write") { store ->
+            session.verificationPreferences.preferencesIo("write") { store ->
                 store.update { p ->
                     val record = p.plans[key] ?: return@update p
                     p.copy(plans = p.plans + (key to movedRecord(record, changes, violations, reason)))
@@ -328,7 +329,7 @@ class MoveService(
                 val head = "The move stopped${sending?.let { " during ${it.call}" }.orEmpty()} (${cause::class.simpleName})."
                 restored(call, head, written + listOfNotNull(mayHaveLanded), all)
             }
-        session.services.logger("Move save stopped: ${failure.message}")
+        session.calendarEditLog("Move save stopped: ${failure.message}")
     }
 
     /**
@@ -380,10 +381,10 @@ class MoveService(
                 expectedWorkoutCount = read.workouts.count { it.id !in recorded.recordedDeletions },
                 method = read.plan.method,
                 appliedPlan = read.appliedPlan,
-                requestedStartDate = recorded.requestedStartDate?.let(kotlinx.datetime.LocalDate::parse),
-                raceDate = recorded.goalRaceDate?.let(kotlinx.datetime.LocalDate::parse),
+                requestedStartDate = recorded.requestedStartDate?.let(LocalDate::parse),
+                raceDate = recorded.goalRaceDate?.let(LocalDate::parse),
                 futureEvents = eventsBack.map(DtoMapping::event).takeIf { read.applied },
-                today = checkNotNull(read.today) { "A move is saved only with the athlete's today" }.toKotlinLocalDate(),
+                today = checkNotNull(read.today) { "A move is saved only with the athlete's today" },
                 scope =
                     VerificationScope.AfterMove(
                         WorkoutClassifier.longRunShareViolations(read.plan, intent).size,
@@ -465,7 +466,7 @@ class MoveService(
         val key = folderId.toString()
         val moved = events.mapValues { (_, workoutId) -> MovedEventRecord(workoutId, athleteId) }
         return try {
-            session.services.preferencesIo("write") { store ->
+            session.verificationPreferences.preferencesIo("write") { store ->
                 store.update { p ->
                     val record = p.plans[key] ?: return@update p
                     p.copy(plans = p.plans + (key to record.copy(movedEvents = record.movedEvents + moved)))
@@ -484,7 +485,7 @@ class MoveService(
         val slot: PlanWorkout,
         folderStart: LocalDate,
     ) {
-        val toDay: Int = ChronoUnit.DAYS.between(folderStart, change.to.toJavaLocalDate()).toInt()
+        val toDay: Int = folderStart.daysUntil(change.to)
     }
 
     /** One PUT of the sequence: how it is [send]t, restored, and read back to tell whether it [landed]. */
@@ -555,7 +556,7 @@ class MoveService(
         from: EventDto,
         swap: Boolean,
     ): Write {
-        val shift = ChronoUnit.DAYS.between(move.change.from.toJavaLocalDate(), move.change.to.toJavaLocalDate())
+        val shift = move.change.from.daysUntil(move.change.to)
         val folderId = event.planFolderId
         val workoutId = event.planWorkoutId
         val body =
@@ -601,8 +602,8 @@ class MoveService(
     /** [local], a `YYYY-MM-DDThh:mm:ss` date-time, [days] later at the same time of day. */
     private fun shifted(
         local: String,
-        days: Long,
-    ): String = LocalDate.parse(local.take(DATE_LENGTH)).plusDays(days).toString() + local.drop(DATE_LENGTH)
+        days: Int,
+    ): String = LocalDate.parse(local.take(DATE_LENGTH)).plus(days, DateTimeUnit.DAY).toString() + local.drop(DATE_LENGTH)
 
     /** Why [this] plan's workouts may not be moved, if so (AC 6–8, 10). */
     private val PlanRead.refusal: String?
@@ -634,7 +635,7 @@ class MoveService(
                 .filter { it.workoutId == workoutId }
                 .singleOrNull()
                 ?.event
-                ?.takeIf { DtoMapping.event(it).date == date.toKotlinLocalDate() }
+                ?.takeIf { DtoMapping.event(it).date == date }
     }
 
     /** The athlete's [event] of plan slot [workoutId]: by its plan link, or for one without a link by the plan record's map. */
@@ -661,27 +662,26 @@ class MoveService(
         val sourceDate =
             plan.workouts
                 .firstOrNull { it.workout.id == sourceWorkoutId }
-                ?.date
-                ?.toJavaLocalDate() ?: destination
+                ?.date ?: destination
         val dates = setOf(sourceDate, destination)
         // As far back as the analysis reads, so an external plan's history basis sees the same spans (AC 64).
-        val first = minOf(today.minusDays(ANALYSIS_EVENTS_BACK_DAYS), sourceDate, destination)
+        val first = minOf(today.minus(ANALYSIS_EVENTS_BACK_DAYS, DateTimeUnit.DAY), sourceDate, destination)
         val raw =
             session.client.getEvents(
                 athleteId,
-                first.minusDays(EventSpans.READ_LOOKBACK_DAYS).toKotlinLocalDate(),
-                maxOf(sourceDate, destination).toKotlinLocalDate(),
+                first.minus(EventSpans.READ_LOOKBACK_DAYS, DateTimeUnit.DAY),
+                maxOf(sourceDate, destination),
             )
         val events = raw.map(DtoMapping::event)
         // Only the moved sessions' dates are judged for availability, and only the destination for a race.
         val spans =
             (EventSpans.spans(events) + DtoMapping.awaySpans(read.settings.awayPeriods)).filter { s ->
-                dates.any { s.covers(it.toKotlinLocalDate()) }
+                dates.any { s.covers(it) }
             }
-        val races = events.filter { it.category in RACE_CATEGORIES && destination.toKotlinLocalDate() in it.date..it.lastDate }
+        val races = events.filter { it.category in RACE_CATEGORIES && destination in it.date..it.lastDate }
         val slots =
             plan.workouts
-                .filter { it.workout.id == sourceWorkoutId || it.date == destination.toKotlinLocalDate() }
+                .filter { it.workout.id == sourceWorkoutId || it.date == destination }
                 .map { it.workout.id }
                 .toSet()
         // A plan workout's event names its slot by its plan link, or, once a move dropped the link, by the plan record's
@@ -699,13 +699,13 @@ class MoveService(
             MoveCheckInput(
                 plan = plan,
                 sourceWorkoutId = sourceWorkoutId,
-                destination = destination.toKotlinLocalDate(),
-                today = today.toKotlinLocalDate(),
+                destination = destination,
+                today = today,
                 timeZoneValid = true,
                 completedRunToday = today in dates && session.ranToday(today, athleteId),
                 calendarSpans = spans,
                 raceEvents = races,
-                raceDate = record.goalRaceDate?.let(kotlinx.datetime.LocalDate::parse),
+                raceDate = record.goalRaceDate?.let(LocalDate::parse),
                 intent = record.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,
                 external = record.external,
                 runsPerWeek = runsPerWeek(record, plan),
@@ -715,7 +715,7 @@ class MoveService(
                 // first week alike); an external plan's is the athlete's history, as the analysis builds it.
                 basis =
                     if (record.external) {
-                        historyBasis(session.basisActivities(athleteId, today), today.toKotlinLocalDate(), unit, read.settings, events)
+                        historyBasis(session.analysisBasisActivities(athleteId, today), today, unit, read.settings, events)
                     } else {
                         record.basis?.let(DtoMapping::progressionBasis) ?: ProgressionBasis()
                     },
@@ -726,7 +726,7 @@ class MoveService(
         // The accepted deviations that apply now and involve a moved session lapse once it is on its new date (AC 126).
         val moved = check.changes.map { it.workoutId }.toSet()
         val lapsing = PlanDeviations.live(DtoMapping.acceptedDeviations(record), plan).filter { d -> d.involved.keys.any { it in moved } }
-        val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination.toKotlinLocalDate(), check, fingerprint, lapsing)
+        val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination, check, fingerprint, lapsing)
         return Checked(preview, events, slotEvents)
     }
 
