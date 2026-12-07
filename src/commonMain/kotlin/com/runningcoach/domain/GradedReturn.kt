@@ -2,7 +2,6 @@ package com.runningcoach.domain
 
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.daysUntil
 import kotlinx.datetime.plus
 
 /** How the days after an away stretch or a layoff are run (SPEC D4, D5). */
@@ -19,7 +18,7 @@ data class ReturnWindow(
     fun covers(date: LocalDate): Boolean = date in first..last
 
     /** [date]'s day of the window, 1 on [first]. */
-    fun dayNumber(date: LocalDate): Int = first.daysUntil(date) + 1
+    fun dayNumber(date: LocalDate): Int = daysBetween(first, date) + 1
 }
 
 /**
