@@ -56,7 +56,13 @@ class ScriptRule internal constructor(
 
     /** Counts a request that reached this script; true when the script answers it. */
     internal fun offer(request: UpstreamRequest): Boolean {
-        if ((method != null && method != request.method) || !route.matches(request.route)) return false
+        val methodMatches =
+            when (method) {
+                null -> true
+                FakeIntervalsUpstream.ANY_WRITE -> request.isWrite
+                else -> method == request.method
+            }
+        if (!methodMatches || !route.matches(request.route)) return false
         matched++
         if (matched <= skip || applied >= times) return false
         applied++
@@ -108,7 +114,7 @@ class FakeIntervalsUpstream(
     val overlappingWrites: List<Pair<Int, Int>> get() = lock.withLock { overlaps.toList() }
 
     /**
-     * Answers matching requests with [behavior]. [method] null matches any method; [route] must match the whole path
+     * Answers matching requests with [behavior]. [method] null matches any method and [ANY_WRITE] every non-GET; [route] must match the whole path
      * after [API_PREFIX]. The first [skip] matches pass through, then [times] matches are answered.
      */
     fun script(
@@ -564,6 +570,9 @@ class FakeIntervalsUpstream(
     companion object {
         /** What the fake's profiles echo in `icu_api_key`; any appearance in app output means the key was not stripped. */
         const val SYNTHETIC_ECHOED_KEY = "synthetic-echoed-key-do-not-log"
+
+        /** [script] method matching every request that could change state. */
+        const val ANY_WRITE = "WRITE"
         private const val DATE_LENGTH = 10
 
         fun error(status: Int): UpstreamResponse = UpstreamResponse(status, """{"status":$status,"error":"synthetic $status"}""")
