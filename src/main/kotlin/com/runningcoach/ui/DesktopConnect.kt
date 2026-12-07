@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.Composable
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.prefsIo
@@ -56,3 +57,13 @@ private class DesktopConnectPlatform(
     override suspend fun updateAccount(transform: (AppPreferences) -> AppPreferences): AppPreferences =
         services.prefsIo("save") { it.update(transform) }
 }
+
+/** The desktop connect form, headed by the brand mark; keys and tokens live in the OS keychain. */
+@Composable
+fun ConnectScreen(holder: ConnectHolder) =
+    ConnectScreen(
+        holder,
+        brand = { Brand() },
+        keyHelp = "intervals.icu → Settings → Developer settings. Stored in your OS keychain, never in a file.",
+        connectingHelp = "Complete sign-in in your browser.",
+    )
