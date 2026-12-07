@@ -13,6 +13,7 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.BLOCKING_RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.HOLIDAY_EVENT
 import com.runningcoach.testing.upstream.SyntheticIntervals.OTHER_FOLDER
+import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.STRANGER
 import com.runningcoach.testing.upstream.SyntheticIntervals.oauthCredential
@@ -35,6 +36,29 @@ import kotlin.test.assertTrue
 
 class FakeIntervalsUpstreamTest {
     private val range = mapOf("oldest" to "2026-11-30", "newest" to "2026-12-31")
+
+    @Test
+    fun folderUpdatePreservesOtherFieldsAndOnlyTargetsTheOwner() =
+        runTest {
+            val upstream = upstream()
+            val original =
+                upstream.state.folders
+                    .getValue(COACH)
+                    .getValue(PLAN_FOLDER)
+            val description = "My notes\n<!-- runningcoach:v1\n{\"example\":\"é\"}\n/runningcoach -->\nMore notes"
+            val body = """{"description":${IntervalsJson.encodeToString(description)}}"""
+            val path = "/athlete/$COACH/folders/$PLAN_FOLDER"
+            val response = upstream.handle(upstreamRequest("PUT", path, body = body))
+            assertEquals(200, response.status)
+            assertEquals(
+                original.copy(description = description),
+                upstream.state.folders
+                    .getValue(COACH)
+                    .getValue(PLAN_FOLDER),
+            )
+            assertEquals(original.copy(description = description), IntervalsJson.decodeFromString(FolderDto.serializer(), response.body))
+            assertEquals(404, upstream.handle(upstreamRequest("PUT", "/athlete/$RUNNER/folders/$PLAN_FOLDER", body = body)).status)
+        }
 
     @Test
     fun folderCreationPreservesDescriptionExactly() =

@@ -276,6 +276,7 @@ class FakeIntervalsUpstream(
             "PUT sport-settings/{id}" -> json(SportSettingsDto.serializer(), updateSportSettings(request, id, item))
             "GET folders" -> json(ListSerializer(FolderDto.serializer()), folders(id))
             "POST folders" -> json(FolderDto.serializer(), createFolder(request, id))
+            "PUT folders/{id}" -> json(FolderDto.serializer(), updateFolder(request, id, item))
             "GET workouts" -> json(ListSerializer(WorkoutDto.serializer()), workouts(request, id))
             "POST workouts" -> json(WorkoutDto.serializer(), createWorkout(request, id))
             "PUT workouts/{id}" -> json(WorkoutDto.serializer(), updateWorkout(request, id, item))
@@ -463,6 +464,18 @@ class FakeIntervalsUpstream(
         val folder = FolderDto(nextId(), create.name, create.type, create.startDateLocal, ownerId, create.description)
         current = current.withFolder(ownerId, folder)
         return folder
+    }
+
+    private fun updateFolder(
+        request: UpstreamRequest,
+        ownerId: String,
+        folderId: String,
+    ): FolderDto {
+        val existing = current.folders[ownerId]?.get(folderId.toLongOrNull()) ?: throw BadRequest(404)
+        val fields = body(request).filterKeys { it in setOf("name", "type", "start_date_local", "description") }
+        val updated = merge(FolderDto.serializer(), existing, JsonObject(fields))
+        current = current.withFolder(ownerId, updated)
+        return updated
     }
 
     private fun workouts(
