@@ -4,7 +4,7 @@ import com.runningcoach.app.PreferencesException
 import com.runningcoach.data.API_KEY_ACCOUNT
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserCredentialStore
-import com.runningcoach.data.BrowserCredentialStore.Companion.ACCOUNT_KEY
+import com.runningcoach.data.BrowserCredentialStore.Companion.RECORD_KEY
 import com.runningcoach.data.BrowserCredentialStore.Companion.REMEMBER_KEY
 import com.runningcoach.data.OAUTH_TOKEN_ACCOUNT
 import com.runningcoach.data.SecretStoreException
@@ -21,14 +21,23 @@ class BrowserCredentialStoreTest {
     private val store = BrowserCredentialStore(session, persistent)
     private val account = AppPreferences(ownerAthleteId = "i1", coachedAthleteIds = listOf("i2"), athleteNames = mapOf("i2" to "Runner"))
 
+    /** Saves [secret] and confirms it for [owner], as a connect does. */
+    private fun BrowserCredentialStore.signIn(
+        secret: String,
+        owner: AppPreferences = account,
+        kind: String = API_KEY_ACCOUNT,
+    ) {
+        write(kind, secret)
+        updateAccount { owner.copy(oauthSignIn = kind == OAUTH_TOKEN_ACCOUNT) }
+    }
+
     @Test
     fun byDefaultCredentialsAndAccountStayInTheTabSessionOnly() {
-        store.write(API_KEY_ACCOUNT, "synthetic-key")
-        store.updateAccount { account }
+        store.signIn("synthetic-key")
 
         assertFalse(store.remember)
         assertEquals("synthetic-key", store.read(API_KEY_ACCOUNT))
-        assertEquals(account.copy(), store.loadAccount())
+        assertEquals(account, store.loadAccount())
         assertTrue(persistent.entries.isEmpty(), "${persistent.entries.keys}")
         assertEquals("this tab's session storage", store.locationLabel)
         // A new tab, or the browser after closing the tab, starts with an empty session.
@@ -38,12 +47,22 @@ class BrowserCredentialStoreTest {
     }
 
     @Test
+    fun aCredentialIsUnusableUntilConfirmedForItsOwner() {
+        store.updateAccount { account }
+        store.write(API_KEY_ACCOUNT, "synthetic-key")
+
+        assertNull(store.read(API_KEY_ACCOUNT), "an unconfirmed credential is never paired with the saved account")
+        store.updateAccount { it }
+        assertEquals("synthetic-key", store.read(API_KEY_ACCOUNT))
+        assertNull(store.read(OAUTH_TOKEN_ACCOUNT))
+    }
+
+    @Test
     fun optingInCopiesTheSessionAndKeepsLaterWritesAcrossTabs() {
-        store.write(OAUTH_TOKEN_ACCOUNT, "synthetic-token")
-        store.updateAccount { account.copy(oauthSignIn = true) }
+        store.signIn("synthetic-token", kind = OAUTH_TOKEN_ACCOUNT)
 
         store.setRemember(true)
-        store.write(OAUTH_TOKEN_ACCOUNT, "synthetic-token-2")
+        store.signIn("synthetic-token-2", kind = OAUTH_TOKEN_ACCOUNT)
 
         val reopened = BrowserCredentialStore(FakeStorage(), persistent)
         assertTrue(reopened.remember)
@@ -55,8 +74,7 @@ class BrowserCredentialStoreTest {
     @Test
     fun optingOutRemovesEveryRememberedCopyButKeepsThisTabSignedIn() {
         store.setRemember(true)
-        store.write(API_KEY_ACCOUNT, "synthetic-key")
-        store.updateAccount { account }
+        store.signIn("synthetic-key")
 
         store.setRemember(false)
 
@@ -66,33 +84,47 @@ class BrowserCredentialStoreTest {
     }
 
     @Test
-    fun deletingACredentialClearsBothAreas() {
+    fun signingOutLeavesOnlyAthleteNamesRemembered() {
         store.setRemember(true)
-        store.write(API_KEY_ACCOUNT, "synthetic-key")
+        store.signIn("synthetic-key")
 
         store.delete(API_KEY_ACCOUNT)
 
         assertNull(store.read(API_KEY_ACCOUNT))
-        assertEquals(setOf(REMEMBER_KEY), persistent.entries.keys)
+        assertEquals("i1", store.loadAccount().ownerAthleteId, "this tab keeps its ids to prefill the form")
+        val remembered = persistent.entries.getValue(RECORD_KEY)
+        assertFalse("synthetic" in remembered || "\"i1\"" in remembered || "ownerId\":\"" in remembered, remembered)
+        assertTrue("Runner" in remembered)
+        assertEquals("true", persistent.entries[REMEMBER_KEY])
+        val nextTab = BrowserCredentialStore(FakeStorage(), persistent)
+        assertNull(nextTab.loadAccount().ownerAthleteId)
+        assertEquals(account.athleteNames, nextTab.loadAccount().athleteNames)
         assertFalse(session.entries.values.any { "synthetic" in it })
     }
 
     @Test
-    fun aRememberedCopyIsIgnoredOnceTheChoiceIsGone() {
-        persistent.entries[BrowserCredentialStore.secretKey(API_KEY_ACCOUNT)] = "synthetic-stale-key"
+    fun aTabWithItsOwnSignedOutAccountNeverBorrowsAnotherAccountsRememberedKey() {
+        store.signIn("synthetic-key-x")
+        store.delete(API_KEY_ACCOUNT)
+        val other = BrowserCredentialStore(FakeStorage(), persistent)
+        other.setRemember(true)
+        other.signIn("synthetic-key-y", AppPreferences(ownerAthleteId = "i9"))
 
         assertNull(store.read(API_KEY_ACCOUNT))
+        assertEquals("i1", store.loadAccount().ownerAthleteId)
+        assertEquals("synthetic-key-y", BrowserCredentialStore(FakeStorage(), persistent).read(API_KEY_ACCOUNT))
     }
 
     @Test
-    fun anAccountWithoutOwnerIsRemovedAndUnreadableAccountDataIsDropped() {
+    fun removingTheAccountClearsBothAreasAndUnreadableDataReadsAsSignedOut() {
         store.setRemember(true)
-        store.updateAccount { account }
+        store.signIn("synthetic-key")
         store.updateAccount { AppPreferences(display = it.display) }
-        assertNull(session.entries[ACCOUNT_KEY])
-        assertNull(persistent.entries[ACCOUNT_KEY])
+        assertNull(session.entries[RECORD_KEY])
+        assertNull(persistent.entries[RECORD_KEY])
 
-        session.entries[ACCOUNT_KEY] = "{not json"
+        session.entries[RECORD_KEY] = "{not json"
+        assertNull(store.read(API_KEY_ACCOUNT))
         assertNull(store.loadAccount().ownerAthleteId)
         assertEquals("i1", store.updateAccount { it.copy(ownerAthleteId = "i1") }.ownerAthleteId)
     }

@@ -47,10 +47,13 @@ private fun storageRemove(
 ): Unit = js("globalThis[area].removeItem(key)")
 
 /**
- * Browser credentials and the account's ids, kept in [session] (the tab's `sessionStorage`, gone when the tab closes)
- * and, only once the user opts in to [remember], also in [persistent] (`localStorage`, until they disconnect or opt
- * out). Opting out removes every persistent copy at once. Same-origin scripts can read both areas, so this is weaker
- * than a keychain. Nothing here logs or exports a secret.
+ * Browser credentials and the account's ids as one [Record] per storage area: the tab's [session] (`sessionStorage`,
+ * gone when the tab closes) and, only once the user opts in to [remember], also [persistent] (`localStorage`). A tab
+ * reads its own session record, or the remembered one when its session holds none, and never mixes the two. A
+ * credential belongs to the owner it was saved with, so one that does not match the record's account reads as signed
+ * out. Signing out leaves nothing in [persistent] that identifies the account but coached athletes' names, and opting
+ * out removes the remembered record at once. Same-origin scripts can read both areas, so this is weaker than a
+ * keychain. Nothing here logs or exports a secret.
  */
 internal class BrowserCredentialStore(
     private val session: KeyValueStore,
@@ -69,70 +72,87 @@ internal class BrowserCredentialStore(
                 false
             }
 
-    override fun read(account: String): String? = guarded { session.get(secretKey(account)) ?: rememberedOrNull(secretKey(account)) }
+    /** The credential saved under [account] for the record's own owner; null when there is none or they do not match. */
+    override fun read(account: String): String? =
+        guarded {
+            val record = current() ?: return@guarded null
+            record.secret?.takeIf { it.account == account && it.ownerId != null && it.ownerId == record.ownerId }?.value
+        }
 
+    /** Saves [secret] unbound; the next [updateAccount] binds it to the owner it names, so it is never paired with another. */
     override fun write(
         account: String,
         secret: String,
-    ) = guarded { keep(secretKey(account), secret) }
+    ) = guarded { save((current() ?: Record()).copy(secret = StoredSecret(account, secret, ownerId = null))) }
 
-    override fun delete(account: String) =
+    /**
+     * Removes the credential, as signing out does. This tab keeps its account ids to prefill the form; the remembered
+     * record keeps only the coached athletes' names, so nothing there identifies the account while signed out.
+     */
+    override fun delete(account: String): Unit =
         guarded {
-            session.remove(secretKey(account))
-            persistent.remove(secretKey(account))
+            val record = current() ?: return@guarded
+            val signedOut = if (record.secret?.account == account) record.copy(secret = null) else record
+            session.set(RECORD_KEY, encode(signedOut))
+            val names = signedOut.names - signedOut.ownerId.orEmpty()
+            if (remember) persistent.set(RECORD_KEY, encode(Record(names = names))) else persistent.remove(RECORD_KEY)
         }
 
-    override fun setRemember(remember: Boolean) =
+    override fun setRemember(remember: Boolean): Unit =
         guarded {
             if (remember) {
                 persistent.set(REMEMBER_KEY, "true")
-                for (key in KEYS) session.get(key)?.let { persistent.set(key, it) }
+                val record = session.get(RECORD_KEY)
+                if (record != null) persistent.set(RECORD_KEY, record)
             } else {
-                for (key in KEYS) persistent.remove(key)
+                persistent.remove(RECORD_KEY)
                 persistent.remove(REMEMBER_KEY)
             }
         }
 
     /** The saved owner, coached athletes, names and sign-in kind, as preferences holding only those. */
-    fun loadAccount(): AppPreferences = preferences { readAccount()?.toPreferences() ?: AppPreferences() }
+    fun loadAccount(): AppPreferences = preferences { (current() ?: Record()).toPreferences() }
 
-    /** Applies [transform] to the saved account; an account without an owner is removed from both areas. */
+    /**
+     * Applies [transform] to the saved account and binds an unbound credential to its owner; an account without an owner
+     * is removed from both areas, its credential and names with it.
+     */
     fun updateAccount(transform: (AppPreferences) -> AppPreferences): AppPreferences =
         preferences {
-            val next = transform(readAccount()?.toPreferences() ?: AppPreferences())
+            val record = current() ?: Record()
+            val next = transform(record.toPreferences())
             val owner = next.ownerAthleteId
             if (owner == null) {
-                session.remove(ACCOUNT_KEY)
-                persistent.remove(ACCOUNT_KEY)
+                session.remove(RECORD_KEY)
+                persistent.remove(RECORD_KEY)
                 AppPreferences()
             } else {
-                val account = StoredAccount(owner, next.coachedAthleteIds, next.athleteNames, next.oauthSignIn)
-                keep(ACCOUNT_KEY, IntervalsJson.encodeToString(StoredAccount.serializer(), account))
-                account.toPreferences()
+                val secret = record.secret?.let { if (it.ownerId == null) it.copy(ownerId = owner) else it }
+                val saved = Record(owner, next.coachedAthleteIds, next.athleteNames, next.oauthSignIn, secret)
+                save(saved)
+                saved.toPreferences()
             }
         }
 
-    private fun keep(
-        key: String,
-        value: String,
-    ) {
-        session.set(key, value)
-        if (remember) persistent.set(key, value) else persistent.remove(key)
+    /** This tab's record, or the remembered one when the tab has none; unreadable data reads as none. */
+    private fun current(): Record? = decode(session.get(RECORD_KEY)) ?: if (remember) decode(persistent.get(RECORD_KEY)) else null
+
+    private fun save(record: Record) {
+        val text = encode(record)
+        session.set(RECORD_KEY, text)
+        if (remember) persistent.set(RECORD_KEY, text) else persistent.remove(RECORD_KEY)
     }
 
-    private fun rememberedOrNull(key: String): String? = if (remember) persistent.get(key) else null
+    private fun encode(record: Record) = IntervalsJson.encodeToString(Record.serializer(), record)
 
-    /** Unreadable account data holds only ids, so it is dropped rather than block every later sign-in. */
-    private fun readAccount(): StoredAccount? {
-        val text = session.get(ACCOUNT_KEY) ?: rememberedOrNull(ACCOUNT_KEY) ?: return null
-        return try {
-            IntervalsJson.decodeFromString(StoredAccount.serializer(), text).takeIf { it.ownerId.isNotBlank() }
+    private fun decode(text: String?): Record? =
+        try {
+            text?.let { IntervalsJson.decodeFromString(Record.serializer(), it) }
         } catch (e: SerializationException) {
             null
         } catch (e: IllegalArgumentException) {
             null
         }
-    }
 
     private fun <T> guarded(action: () -> T): T =
         try {
@@ -150,25 +170,38 @@ internal class BrowserCredentialStore(
             throw PreferencesException(STORAGE_UNAVAILABLE, e)
         }
 
+    /** A credential and the owner it was confirmed for; null [ownerId] until [updateAccount] confirms it. */
     @Serializable
-    private class StoredAccount(
-        val ownerId: String,
+    private data class StoredSecret(
+        val account: String,
+        val value: String,
+        val ownerId: String?,
+    ) {
+        override fun toString(): String = "StoredSecret(account=$account, ***)"
+    }
+
+    /** One area's sign-in: the account (no [ownerId] once signed out) and its credential, always stored together. */
+    @Serializable
+    private data class Record(
+        val ownerId: String? = null,
         val coachedIds: List<String> = emptyList(),
         val names: Map<String, String> = emptyMap(),
         val oauth: Boolean = false,
+        val secret: StoredSecret? = null,
     ) {
         fun toPreferences() =
-            AppPreferences(ownerAthleteId = ownerId, coachedAthleteIds = coachedIds, athleteNames = names, oauthSignIn = oauth)
+            AppPreferences(
+                ownerAthleteId = ownerId?.takeIf { it.isNotBlank() },
+                coachedAthleteIds = if (ownerId.isNullOrBlank()) emptyList() else coachedIds,
+                athleteNames = names,
+                oauthSignIn = oauth,
+            )
     }
 
     companion object {
         private const val PREFIX = "runningcoach.signin."
         const val REMEMBER_KEY = "${PREFIX}remember"
-        const val ACCOUNT_KEY = "${PREFIX}account"
-
-        fun secretKey(account: String) = "${PREFIX}secret.$account"
-
-        private val KEYS = listOf(secretKey(API_KEY_ACCOUNT), secretKey(OAUTH_TOKEN_ACCOUNT), ACCOUNT_KEY)
+        const val RECORD_KEY = "${PREFIX}record"
 
         private const val STORAGE_UNAVAILABLE = "Browser storage is unavailable; allow site data for this page, or try another browser"
     }

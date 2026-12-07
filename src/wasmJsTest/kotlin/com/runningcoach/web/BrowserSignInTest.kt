@@ -1,10 +1,9 @@
 package com.runningcoach.web
 
-import com.runningcoach.data.API_KEY_ACCOUNT
 import com.runningcoach.data.BrowserCredentialStore
+import com.runningcoach.data.BrowserCredentialStore.Companion.RECORD_KEY
 import com.runningcoach.data.BrowserCredentialStore.Companion.REMEMBER_KEY
 import com.runningcoach.data.OAUTH_CLIENT_ID
-import com.runningcoach.data.OAUTH_TOKEN_ACCOUNT
 import com.runningcoach.data.OAuthAuthorization
 import com.runningcoach.oauth.OAUTH_SIGN_IN_EXPIRED
 import com.runningcoach.testing.eventually
@@ -121,7 +120,7 @@ class BrowserSignInTest {
                 val session = assertNotNull(tab.holder.state.value.session, tab.holder.state.value.error)
                 assertFalse(tab.holder.state.value.oauth)
                 assertEquals(SyntheticIntervals.apiKeyCredential.authorization, upstream.requests.last().header("Authorization"))
-                assertEquals(API_KEY, tab.session.entries[BrowserCredentialStore.secretKey(API_KEY_ACCOUNT)])
+                assertTrue(API_KEY in tab.session.entries.getValue(RECORD_KEY))
                 assertTrue(profile.persistent.entries.isEmpty())
                 assertTrue(profile.logs.none { API_KEY in it })
 
@@ -165,6 +164,80 @@ class BrowserSignInTest {
         }
 
     @Test
+    fun uncheckingRememberInOneTabLeavesNothingForTheNextTab() =
+        runHarnessTest {
+            val upstream = SyntheticIntervals.upstream()
+            upstream.serveFetchWithClientEngine { engine ->
+                val profile = Profile(engine, this)
+                val first = profile.tab(pages)
+                first.holder.setRememberCredentials(true).join()
+                first.holder.onApiKey(API_KEY)
+                first.holder.onOwnId(COACH)
+                first.holder.save().join()
+                val second = profile.tab(pages)
+                second.holder.restore().join()
+                assertNotNull(second.holder.state.value.session, "remembered before unticking")
+
+                first.holder.setRememberCredentials(false).join()
+
+                assertFalse(first.holder.state.value.rememberCredentials)
+                assertNotNull(first.holder.state.value.session, "this tab stays signed in until it closes")
+                assertTrue(profile.persistent.entries.isEmpty(), "${profile.persistent.entries.keys}")
+                val third = profile.tab(pages)
+                assertFalse(third.holder.state.value.rememberCredentials)
+                third.holder.restore().join()
+                assertNull(third.holder.state.value.session)
+                assertEquals("", third.holder.state.value.ownIdInput)
+                listOf(first, second).forEach {
+                    it.holder.state.value.session
+                        ?.close()
+                }
+            }
+        }
+
+    @Test
+    fun aReloadAfterAnotherTabRemembersADifferentAccountStaysSignedOut() =
+        runHarnessTest {
+            val other = "synthetic-other-key-not-real"
+            val upstream = SyntheticIntervals.upstream().apply { edit { it.withCredential(FakeCredential(other, RUNNER, emptySet())) } }
+            upstream.serveFetchWithClientEngine { engine ->
+                val profile = Profile(engine, this)
+                val first = profile.tab(pages)
+                first.holder.onApiKey(API_KEY)
+                first.holder.onOwnId(COACH)
+                first.holder.save().join()
+                first.holder.logout(clearLocalData = false).join()
+
+                val second = profile.tab(pages)
+                second.holder.setRememberCredentials(true).join()
+                second.holder.onApiKey(other)
+                second.holder.onOwnId(RUNNER)
+                second.holder.save().join()
+                assertNotNull(second.holder.state.value.session)
+                val sent = upstream.requests.size
+
+                val reloaded = profile.tab(pages, first.session)
+                reloaded.holder.restore().join()
+                reloaded.holder.refreshNames().join()
+
+                assertNull(reloaded.holder.state.value.session, "never pairs $COACH with $RUNNER's remembered key")
+                assertEquals(COACH, reloaded.holder.state.value.ownIdInput)
+                assertEquals(sent, upstream.requests.size)
+                val nextTab = profile.tab(pages)
+                nextTab.holder.restore().join()
+                assertEquals(
+                    RUNNER,
+                    nextTab.holder.state.value.session
+                        ?.ownerId,
+                )
+                listOf(second, nextTab).forEach {
+                    it.holder.state.value.session
+                        ?.close()
+                }
+            }
+        }
+
+    @Test
     fun theOAuthRedirectIsExchangedOnceWithBearerAuthAndLeavesNoSecretBehind() =
         runHarnessTest {
             val upstream = SyntheticIntervals.upstream().apply { grant() }
@@ -181,7 +254,7 @@ class BrowserSignInTest {
                 assertEquals("client_id=2225&code=synthetic-code&code_verifier=synthetic-verifier", exchange.body)
                 assertNull(exchange.header("Authorization"))
                 assertEquals("Bearer $freshToken", upstream.requests.last().header("Authorization"))
-                assertEquals(freshToken, back.session.entries[BrowserCredentialStore.secretKey(OAUTH_TOKEN_ACCOUNT)])
+                assertTrue(freshToken in back.session.entries.getValue(RECORD_KEY))
                 assertNull(back.session.entries[BrowserOAuthRedirect.PENDING_KEY])
                 assertTrue(profile.persistent.entries.isEmpty())
                 val leaked = listOf("synthetic-code", "synthetic-verifier", "synthetic-state", freshToken)
@@ -398,11 +471,17 @@ class BrowserSignInTest {
                     tab.session.entries.values
                         .any { freshToken in it },
                 )
+                val remembered = profile.persistent.entries.getValue(RECORD_KEY)
                 assertFalse(
-                    profile.persistent.entries.values
-                        .any { freshToken in it },
+                    freshToken in remembered || COACH in remembered,
+                    "signed out, nothing identifies the account: $remembered",
                 )
-                assertTrue(REMEMBER_KEY in profile.persistent.entries, "keeping local data keeps the choice")
+                assertEquals("true", profile.persistent.entries[REMEMBER_KEY], "keeping local data keeps the choice")
+                assertEquals(COACH, tab.holder.state.value.ownIdInput, "this tab still prefills the form")
+                val nextTab = profile.tab(pages)
+                nextTab.holder.restore().join()
+                assertNull(nextTab.holder.state.value.session)
+                assertEquals("", nextTab.holder.state.value.ownIdInput)
             }
         }
 

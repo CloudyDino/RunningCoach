@@ -165,8 +165,10 @@ fake upstream through `serveFetchWithClientEngine`. `BrowserSignInTest` runs
 the shared holder end to end: API-key and OAuth sign-in, the redirect round
 trip and its URL cleanup, replayed and mismatched callbacks, denial, an
 exchange timeout (virtual time), revocation of an unusable or cancelled token,
-401/403/404 wording, the remember opt-in and opt-out across tabs, disconnect
-and blocked storage. `BrowserOnlySignInWindowTest` checks the real
+401/403/404 wording, remembering off by default, opting in across tabs,
+unticking in one tab and opening another, a reload that must not pair its own
+signed-out account with another tab's remembered credential, disconnect
+leaving no account identity remembered, and blocked storage. `BrowserOnlySignInWindowTest` checks the real
 `sessionStorage`, `localStorage`, `location` and `history` glue in Chrome.
 
 ## Known gaps

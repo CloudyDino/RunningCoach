@@ -83,12 +83,19 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   state and verifier in `sessionStorage`, redirects to this page's directory
   (`https://cloudydino.github.io/RunningCoach/` on Pages), removes the
   callback with `history.replaceState` before checking state, age (10
-  minutes) and page, and only then exchanges the code. Credentials and the
-  account's ids live in `sessionStorage` by default. The opt-in "Remember me
-  on this device" checkbox (off by default, for API-key and OAuth sign-in)
-  also copies them to `localStorage`; unticking it removes every saved copy,
-  and disconnecting removes the credential from both and revokes OAuth
-  best-effort.
+  minutes) and page, and only then exchanges the code. The credential and
+  the account's ids are one record, kept in `sessionStorage` by default. The
+  opt-in "Remember me on this device" checkbox (off by default, for API-key
+  and OAuth sign-in) also copies that record to `localStorage`. A tab reads
+  its own session record, or the remembered one when it has none, never a
+  mix of both; a credential is bound to the owner it was confirmed for, and
+  a mismatch reads as signed out. Unticking removes the remembered record at
+  once. Disconnect or log out revokes OAuth best-effort and removes the
+  credential everywhere. With "Keep athletes" the remembered record keeps only
+  the coached athletes' names, and the "Remember me" choice stays ticked for
+  the next sign-in; the signed-out tab still prefills its own form from
+  `sessionStorage`. Removing local data also removes the names and the
+  choice.
 - All GitHub Pages project sites of one account share a single origin and so
   share browser storage; a remembered credential is readable by any script
   served from that origin. The owner accepts this risk, so the option carries
