@@ -9,6 +9,7 @@ import kotlinx.datetime.LocalDate
 /** Read-only session operations used to verify a written plan. */
 interface VerificationSession {
     val verificationPreferences: PreferencesServices
+    val verificationOwnerId: String? get() = null
 
     suspend fun ownerFolders(): List<FolderSnapshot>
 

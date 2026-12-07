@@ -5,6 +5,7 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutCreateDto
+import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.VerificationScope
@@ -462,7 +463,8 @@ class PlanWriter(
         today: LocalDate,
     ): Replaced {
         val future = session.verificationFutureEvents(today, athleteId)
-        val prefs = session.verificationPreferences.preferencesIo("read") { it.load() }
+        val resources = preferenceReadResources(athleteId, session.analysisOwnerId, planId)
+        val prefs = session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
         // A record kept for another account's folder of the same id maps nothing of this one, nor any event linked elsewhere.
         val mapped = MovedEvents.of(prefs.plans[planId.toString()], planId, session.analysisOwnerId, athleteId, future)
         val events =

@@ -9,19 +9,31 @@ import kotlinx.coroutines.currentCoroutineContext
 internal class BrowserPreferencesAccess(
     private val store: BrowserPreferencesStore,
     private val ownerId: String,
-) : PreferencesAccess {
+) : ScopedPreferencesAccess {
     init {
         require(ownerId.isNotBlank())
     }
 
     override suspend fun load(): AppPreferences = snapshot().preferences
 
-    override suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences {
-        val previous = snapshot()
+    override suspend fun loadScoped(resources: Set<String>): AppPreferences = snapshot(resources).preferences
+
+    override suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences = updateWithScope(null, transform)
+
+    override suspend fun updateScoped(
+        resources: Set<String>,
+        transform: (AppPreferences) -> AppPreferences,
+    ): AppPreferences = updateWithScope(resources, transform)
+
+    private suspend fun updateWithScope(
+        resources: Set<String>?,
+        transform: (AppPreferences) -> AppPreferences,
+    ): AppPreferences {
+        val previous = snapshot(resources)
         val next = transform(previous.preferences)
         val replaced =
             try {
-                store.replace(previous, next)
+                store.replace(previous, next, resources)
             } catch (e: IllegalArgumentException) {
                 throw PreferencesAccessException("Browser safety history cannot be saved; review the operation again", e)
             } catch (e: BrowserStorageException) {
@@ -33,14 +45,15 @@ internal class BrowserPreferencesAccess(
         return next.withAwayPeriodIds()
     }
 
-    private suspend fun snapshot(): BrowserPreferencesStore.Snapshot {
+    private suspend fun snapshot(resources: Set<String>? = null): BrowserPreferencesStore.Snapshot {
         val snapshot =
             try {
                 val context = currentCoroutineContext()[BrowserPendingWriteContext]
                 when {
-                    context?.scopedIntent != null -> store.loadScoped(ownerId, context.scopedIntent)
+                    context?.scopedIntent != null ->
+                        store.loadScoped(ownerId, context.scopedIntent, resources ?: context.scopedIntent.resources.toSet())
                     context?.intent != null -> store.loadPending(ownerId, context.intent)
-                    else -> store.load(ownerId)
+                    else -> store.load(ownerId, resources ?: setOf("*"))
                 }
             } catch (e: IllegalArgumentException) {
                 throw PreferencesAccessException("Browser safety history is invalid; writes cannot continue", e)

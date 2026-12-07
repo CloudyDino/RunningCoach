@@ -92,10 +92,23 @@ base-uri 'none'; form-action 'none'; object-src 'none'
   violation message, and update it here and in `index.html`. The policy does
   not use `'unsafe-inline'`.
 - `ComposeViewport` defaults `fontFallbackUrl` to `https://fonts.gstatic.com/s/`
-  for glyphs missing from the bundled fonts. The policy blocks it, so no
-  third-party request is made; such glyphs render as missing. The current UI
-  makes no such request. Setting the fallback URL to the bundled fonts belongs
-  with the app's `ComposeViewport` setup.
+  for glyphs missing from the bundled fonts. The app disables automatic fallback
+  downloads and preloads browser-only symbol subsets from JetBrains Mono and
+  Noto Sans. `BrowserFontCoverageTest` checks shared and browser source and
+  text resources against every primary font plus these fallbacks. Arbitrary
+  user or API text can still contain unsupported glyphs.
+- The Noto Sans information symbol comes from the OFL-licensed
+  [Google Fonts source](https://github.com/google/fonts/blob/2984c575fdce412ee02b2baaba67672b9a9434d8/ofl/notosans/NotoSans%5Bwdth%2Cwght%5D.ttf),
+  instantiated at width 100 and weight 400, then subset to U+2139. The
+  JetBrains Mono subset comes from the bundled regular font and covers
+  U+2190, U+2192, U+2308–230B, U+2318, U+2713 and U+2715. Licences are
+  bundled with the fonts.
+- The read-only web app requests the full OAuth write scopes now to avoid a
+  later reauthorization. This is an accepted risk: an exposed token can write
+  even though this release cannot. API keys likewise have full access.
+- Reading a missing plan-history database must not create one. Disconnect keeps
+  existing safety history; the separately confirmed remove-all action deletes
+  it, including unfinished-write recovery records, under the owner write lock.
 - `'self'` and browser storage cover the whole GitHub Pages origin, not just
   `/RunningCoach/`. Review other content on the origin: same-origin scripts
   can access saved credentials and IndexedDB safety state and potentially

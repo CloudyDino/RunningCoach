@@ -1,5 +1,6 @@
 package com.runningcoach.data
 
+import com.runningcoach.app.WriteReservations
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 
@@ -20,10 +21,14 @@ internal class BrowserPreferencesStore(
         val scopedIntent: BrowserScopedWriteIntent? = null,
     )
 
-    suspend fun load(ownerId: String): Snapshot? {
+    suspend fun load(
+        ownerId: String,
+        resources: Set<String> = setOf("*"),
+    ): Snapshot? {
         require(ownerId.isNotBlank())
+        require(resources.isNotEmpty())
         val snapshot = records.load() ?: return null
-        if (snapshot.pending != null || snapshot.scoped.isNotEmpty()) throw BrowserPendingWriteException()
+        checkReservations(snapshot, resources)
         val preferences = BrowserPreferencesCodec.decode(snapshot.payload, ownerId)
         return Snapshot(snapshot.revision, preferences)
     }
@@ -42,11 +47,30 @@ internal class BrowserPreferencesStore(
     suspend fun loadScoped(
         ownerId: String,
         intent: BrowserScopedWriteIntent,
+        resources: Set<String> = intent.resources.toSet(),
     ): Snapshot {
         require(ownerId.isNotBlank())
         val snapshot = records.load() ?: throw BrowserPendingWriteException()
         if (snapshot.pending != null || intent.encode() !in snapshot.scoped) throw BrowserPendingWriteException()
+        checkReservations(snapshot, resources, intent.encode())
         return Snapshot(snapshot.revision, BrowserPreferencesCodec.decode(snapshot.payload, ownerId), scopedIntent = intent)
+    }
+
+    private fun checkReservations(
+        snapshot: BrowserRecordStore.Snapshot,
+        resources: Set<String>,
+        except: String? = null,
+    ) {
+        require(resources.isNotEmpty())
+        resources.forEach { WriteReservations.conflicts(it, it) }
+        if (snapshot.pending != null) throw BrowserPendingWriteException()
+        val conflicts =
+            snapshot.scoped.asSequence().filter { it != except }.any { raw ->
+                val intent = Json.decodeFromString(BrowserScopedWriteIntent.serializer(), raw)
+                require(intent.encode() == raw) { "Browser write intent is not canonical" }
+                resources.any { target -> intent.resources.any { WriteReservations.conflicts(target, it) } }
+            }
+        if (conflicts) throw BrowserPendingWriteException()
     }
 
     /**
@@ -60,6 +84,7 @@ internal class BrowserPreferencesStore(
     suspend fun replace(
         snapshot: Snapshot,
         preferences: AppPreferences,
+        resources: Set<String>? = null,
     ): Boolean {
         require(snapshot.preferences.ownerAthleteId == preferences.ownerAthleteId) { "Cannot change preference owner" }
         val normalized = preferences.withAwayPeriodIds()
@@ -73,6 +98,11 @@ internal class BrowserPreferencesStore(
                 records.replaceScoped(snapshot.revision, payload, snapshot.scopedIntent)
             }
             snapshot.pending != null -> records.replacePending(snapshot.revision, payload, snapshot.pending)
+            resources != null -> {
+                val changed = BrowserPreferenceResources.changed(snapshot.preferences, normalized)
+                require("*" in resources || resources.containsAll(changed)) { "Update exceeds its declared preference partitions" }
+                records.replaceIndependent(snapshot.revision, payload, resources)
+            }
             else -> records.replace(snapshot.revision, payload)
         }
     }
@@ -80,11 +110,11 @@ internal class BrowserPreferencesStore(
 
 /** Preference partitions must be included alongside remote resources when reserving an operation. */
 internal object BrowserPreferenceResources {
-    fun athlete(id: String): String = "preferences:athlete:$id"
+    fun athlete(id: String): String = PreferenceResources.athlete(id)
 
-    fun plan(id: String): String = "preferences:plan:$id"
+    fun plan(id: String): String = PreferenceResources.plan(id)
 
-    const val DISPLAY = "preferences:display"
+    const val DISPLAY = PreferenceResources.DISPLAY
 
     fun changed(
         before: AppPreferences,

@@ -25,9 +25,20 @@
 
       <h2>This website</h2>
       <p>
-        This site is static pages hosted by GitHub Pages. It runs no scripts and sets no cookies. GitHub, like any web
-        host, sees the requests for the pages themselves; see
+        This site and the web app are hosted by GitHub Pages. GitHub, like any web host, sees the requests for the
+        pages themselves; see
         <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub's privacy statement</a>.
+      </p>
+
+      <h2>The web app</h2>
+      <p>
+        The web app runs in your browser and connects directly to intervals.icu to read your training and wellness data.
+        Your API key or OAuth token stays in the current browser session by default. If you choose "Remember me on this
+        device", a copy is saved in browser storage until you disconnect or turn the option off. Browser storage and
+        data in an open session can be accessed by scripts on the same origin. The app also uses local browser storage
+        for account details and plan history; it does not send them to a RunningCoach server. Disconnect keeps existing
+        plan history. The separately confirmed "Remove all local data" action deletes it, including unfinished-write
+        recovery records.
       </p>
 
       <h2>The desktop app</h2>
@@ -41,7 +52,7 @@
       <p>
         To stop an API key from working anywhere, regenerate it in intervals.icu's
         <a href="https://intervals.icu/settings" rel="noopener">Settings</a> under Developer Settings.
-        For OAuth, Settings → Account → Disconnect removes the local token and attempts to revoke access.
+        For OAuth, Disconnect removes the local token and attempts to revoke access.
         If revocation fails, revoke RunningCoach in intervals.icu Settings → Apps.
       </p>
 

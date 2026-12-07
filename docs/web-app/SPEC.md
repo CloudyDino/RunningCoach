@@ -6,6 +6,10 @@ site, with data on one browser/device and no application server.
 
 ## Goals and release
 
+The read-only web release intentionally requests the full OAuth scopes so
+editing can be enabled later without another sign-in. This accepts the risk
+that a leaked token can write even though the read-only app cannot.
+
 Deliver the full RunningCoach experience in a browser using Compose
 Multiplatform Wasm and direct intervals.icu API access. The RunningCoach web
 app and desktop app are equal ways to use the product: the web app must look

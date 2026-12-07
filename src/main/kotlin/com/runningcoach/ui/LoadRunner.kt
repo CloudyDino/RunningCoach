@@ -3,8 +3,6 @@ package com.runningcoach.ui
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.data.IntervalsApiException
-import com.runningcoach.oauth.OAUTH_SIGN_IN_EXPIRED
-import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -62,33 +60,7 @@ internal class LoadRunner(
 internal fun loadErrorText(
     e: IntervalsApiException,
     session: AthleteSession? = null,
-): String {
-    val status = e.status ?: return "intervals.icu could not be reached. Check your connection, then refresh to try again."
-    val athlete =
-        session?.athleteIds?.drop(1)?.firstOrNull {
-            val path = "/athlete/${it.encodeURLPathPart()}"
-            e.path == path || e.path.startsWith("$path/")
-        }
-    return when {
-        session?.client?.oauth == true && status == HTTP_UNAUTHORIZED ->
-            OAUTH_SIGN_IN_EXPIRED
-        session?.client?.oauth == true && status == HTTP_FORBIDDEN && athlete != null ->
-            "${session.athleteName(athlete)} hasn't allowed apps used by their coach to see their data. " +
-                "They can turn it on in intervals.icu Settings → Apps."
-        session?.client?.oauth == true && status == HTTP_FORBIDDEN ->
-            "intervals.icu refused this request (HTTP 403). Check your sign-in permissions in intervals.icu Settings → Apps."
-        status == HTTP_UNAUTHORIZED || status == HTTP_FORBIDDEN ->
-            "intervals.icu refused the API key (HTTP $status). Check it in Settings, then refresh."
-        status == HTTP_TOO_MANY_REQUESTS -> "intervals.icu is busy (HTTP $status). Wait a moment, then refresh."
-        status >= HTTP_SERVER_ERROR -> "intervals.icu had a problem answering (HTTP $status). Refresh to try again."
-        else -> "intervals.icu could not answer this request (HTTP $status). Refresh to try again."
-    }
-}
-
-private const val HTTP_UNAUTHORIZED = 401
-private const val HTTP_FORBIDDEN = 403
-private const val HTTP_TOO_MANY_REQUESTS = 429
-private const val HTTP_SERVER_ERROR = 500
+): String = readLoadErrorText(e, session?.client?.oauth == true, session?.athleteIds?.drop(1).orEmpty(), session?.athleteName ?: { it })
 
 /** Calls [action] for every athlete selected after now; the current athlete is the caller's to load. */
 internal fun AthleteSession.onAthleteChange(

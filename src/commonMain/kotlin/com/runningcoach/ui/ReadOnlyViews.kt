@@ -5,6 +5,7 @@ import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.EventSpans
@@ -25,11 +26,14 @@ internal data class ReadOnlyDashboard(
     val historyMissing: Boolean,
 )
 
+internal fun preferredUnits(preference: String?): Units = if (preference == "meters") Units.KILOMETRES else Units.MILES
+
 /** Builds read-only views from one captured athlete; network and preference errors are returned to the caller. */
 internal class ReadOnlyViews(
     private val reads: AthleteReads,
-    private val preferences: suspend () -> AppPreferences?,
+    private val preferences: suspend (String, Long?) -> AppPreferences?,
     private val now: () -> Instant,
+    private val planError: (IntervalsApiException) -> String = { readLoadErrorText(it) },
 ) {
     suspend fun dashboard(athleteId: String): ReadOnlyDashboard {
         val athlete = reads.athlete(athleteId)
@@ -38,50 +42,77 @@ internal class ReadOnlyViews(
         val from = today.minus(12, DateTimeUnit.WEEK)
         val activities = reads.activities(from, today, athleteId = athleteId)
         val wellness = reads.wellness(from, today.plus(FITNESS_WEEKS_AHEAD, DateTimeUnit.WEEK), athleteId)
-        val prefs = preferences()
         val planId = trainingPlan.trainingPlanId
+        val prefs = preferences(athleteId, planId)
         val record = planId?.let { prefs?.plans?.get(it.toString()) }
-        val workouts = planId?.let { reads.folderWorkouts(it) }.orEmpty()
+        var planFailure: String? = null
+        val workouts =
+            try {
+                planId?.let { reads.folderWorkouts(it) }.orEmpty()
+            } catch (e: IntervalsApiException) {
+                planFailure = planError(e)
+                emptyList()
+            }
         val monday = mondayOnOrBefore(today)
         val last = monday.plus(PLANNED_WEEKS_AHEAD + 1, DateTimeUnit.WEEK).minus(1, DateTimeUnit.DAY)
-        val events = reads.eventsWithLookback(monday, last, athleteId)
+        val events =
+            try {
+                reads.eventsWithLookback(monday, last, athleteId)
+            } catch (e: IntervalsApiException) {
+                planFailure = planError(e)
+                emptyList()
+            }
         val moved = MovedEvents.of(record, planId, reads.ownerId, athleteId, events)
         val entries =
-            MonthGrid.entries(
-                CalendarEventRanges.overlapping(events, monday, last),
-                activities.filter { it.startDateLocal.date >= monday },
-                workouts.associateBy { it.id },
-                today,
-                moved,
-                record.walksCountedIn,
-            )
+            MonthGrid
+                .entries(
+                    CalendarEventRanges.overlapping(events, monday, last),
+                    activities.filter { it.startDateLocal.date >= monday },
+                    workouts.associateBy { it.id },
+                    today,
+                    moved,
+                    if (record == null) false else record.walksCountedIn,
+                ).map { if (planId != null && record == null) it.copy(plannedDistanceM = null) else it }
         val plan =
-            PlanContext(
-                planId = planId,
-                planName = trainingPlan.trainingPlan?.name,
-                thisWeek = entries.filter { it.date >= monday && it.date < monday.plus(1, DateTimeUnit.WEEK) },
-                upcoming = entries.filter { it.date >= today && it.date < today.plus(UPCOMING_DAYS, DateTimeUnit.DAY) && it.state.planned },
-                plannedWeeks =
-                    (1..PLANNED_WEEKS_AHEAD).map { n ->
-                        val first = monday.plus(n, DateTimeUnit.WEEK)
-                        first to
-                            entries
-                                .filter { it.date >= first && it.date < first.plus(1, DateTimeUnit.WEEK) }
-                                .sumOf { it.plannedDistanceM ?: 0.0 }
-                    },
-                paces = WorkoutClassifier.labelledPaces(workouts),
-                activeSpan = EventSpans.covering(EventSpans.spans(events), today).firstOrNull { it.kind.illness },
-                planWeek =
-                    trainingPlan.trainingPlanStartDate?.let { start ->
-                        workouts.maxOfOrNull { it.day }?.let {
-                            planWeek(LocalDate.parse(start), it, today, record?.requestedStartDate?.let(LocalDate::parse))
-                        }
-                    },
-                pacesEstimated = record?.pacesEstimated == true,
-            )
+            if (planFailure != null) {
+                null
+            } else {
+                PlanContext(
+                    planId = planId,
+                    planName = trainingPlan.trainingPlan?.name,
+                    thisWeek = entries.filter { it.date >= monday && it.date < monday.plus(1, DateTimeUnit.WEEK) },
+                    upcoming =
+                        entries.filter {
+                            it.date >= today &&
+                                it.date < today.plus(UPCOMING_DAYS, DateTimeUnit.DAY) &&
+                                it.state.planned
+                        },
+                    plannedWeeks =
+                        if (planId != null && record == null) {
+                            emptyList()
+                        } else {
+                            (1..PLANNED_WEEKS_AHEAD).map { n ->
+                                val first = monday.plus(n, DateTimeUnit.WEEK)
+                                first to
+                                    entries
+                                        .filter { it.date >= first && it.date < first.plus(1, DateTimeUnit.WEEK) }
+                                        .sumOf { it.plannedDistanceM ?: 0.0 }
+                            }
+                        },
+                    paces = if (planId != null && record == null) emptyMap() else WorkoutClassifier.labelledPaces(workouts),
+                    activeSpan = EventSpans.covering(EventSpans.spans(events), today).firstOrNull { it.kind.illness },
+                    planWeek =
+                        record?.let { trainingPlan.trainingPlanStartDate }?.let { start ->
+                            workouts.maxOfOrNull { it.day }?.let {
+                                planWeek(LocalDate.parse(start), it, today, record?.requestedStartDate?.let(LocalDate::parse))
+                            }
+                        },
+                    pacesEstimated = record?.pacesEstimated == true,
+                )
+            }
         return ReadOnlyDashboard(
             athleteName = athlete.name ?: athlete.id,
-            historyMissing = prefs == null,
+            historyMissing = prefs == null || (planId != null && record == null),
             state =
                 DashboardState(
                     today = today,
@@ -90,6 +121,8 @@ internal class ReadOnlyViews(
                     wellness = wellnessSeries(wellness.filter { it.date <= today }),
                     fitness = fitnessView(wellness, today),
                     plan = plan,
+                    planUnavailable = planFailure != null,
+                    error = planFailure,
                     noPlanApplied = planId == null,
                     loadedAt = now(),
                 ),
@@ -105,10 +138,17 @@ internal class ReadOnlyViews(
         val today = reads.today(plan)
         val shownMonth = month ?: kotlinx.datetime.YearMonth(today.year, today.month)
         val (from, to) = MonthGrid.readSpan(shownMonth)
-        val prefs = preferences()
         val planId = plan.trainingPlanId
+        val prefs = preferences(athleteId, planId)
         val record = planId?.let { prefs?.plans?.get(it.toString()) }
-        val workouts = planId?.let { reads.folderWorkouts(it) }.orEmpty()
+        var planFailure: String? = null
+        val workouts =
+            try {
+                planId?.let { reads.folderWorkouts(it) }.orEmpty()
+            } catch (e: IntervalsApiException) {
+                planFailure = planError(e)
+                emptyList()
+            }
         val events = reads.eventsWithLookback(from, to, athleteId)
         val activities = reads.activities(from, to, athleteId = athleteId)
         val moved = MovedEvents.of(record, planId, reads.ownerId, athleteId, events)
@@ -119,16 +159,26 @@ internal class ReadOnlyViews(
                 ?.let(DtoMapping::awaySpans)
                 .orEmpty()
         val weeks =
-            MonthGrid.build(
-                shownMonth,
-                events,
-                activities,
-                workouts.associateBy { it.id },
-                today,
-                away,
-                moved = moved,
-                walksCounted = record.walksCountedIn,
-            )
+            MonthGrid
+                .build(
+                    shownMonth,
+                    events,
+                    activities,
+                    workouts.associateBy { it.id },
+                    today,
+                    away,
+                    moved = moved,
+                    walksCounted = if (record == null) false else record.walksCountedIn,
+                ).map { week ->
+                    if (planId == null || record != null) {
+                        week
+                    } else {
+                        week.copy(
+                            plannedDistanceM = 0.0,
+                            days = week.days.map { day -> day.copy(entries = day.entries.map { it.copy(plannedDistanceM = null) }) },
+                        )
+                    }
+                }
         return (athlete.name ?: athlete.id) to
             CalendarState(
                 appliedPlanId = planId,
@@ -136,7 +186,8 @@ internal class ReadOnlyViews(
                 today = today,
                 month = shownMonth,
                 weeks = weeks,
-                awayUnreadable = prefs == null,
+                awayUnreadable = prefs == null || (planId != null && record == null),
+                error = planFailure,
             )
     }
 }

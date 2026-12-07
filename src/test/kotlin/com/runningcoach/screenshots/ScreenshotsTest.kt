@@ -409,7 +409,19 @@ class ScreenshotsTest {
                     { it.click(it.bounds("Review").center) },
                     { it.click(it.bounds("Apply").center) },
                 ),
-            inspect = { scene -> sheet = scene.nodes().any { n -> n.labels().any { "review before applying" in it } } },
+            until = { it.mentions("Nothing was created.") },
+            normalize = { scene, settleScene ->
+                repeat(2) {
+                    if (scene.has("Hide")) {
+                        scene.click(scene.bounds("Hide").center)
+                        settleScene()
+                    }
+                }
+            },
+            inspect = { scene ->
+                sheet = scene.nodes().any { n -> n.labels().any { "review before applying" in it } }
+                assertFalse(scene.has("Hide"))
+            },
             after = { server, _ -> posted = server.writes().firstOrNull()?.path == "/athlete/$OWNER/folders" },
         )
         assertFalse(sheet)
@@ -507,7 +519,11 @@ class ScreenshotsTest {
             AppTab.GENERATE,
             ownerSettings = anchored,
             plans = mapOf("$FOLDER" to realignable),
-            steps = listOf { it.click(it.bounds("Realign").center) },
+            steps =
+                listOf(
+                    { it.click(it.bounds("Realign").center) },
+                    { it.sendPointerEvent(PointerEventType.Move, Offset.Zero) },
+                ),
             until = { it.has("Race date") && it.nodes().any { n -> n.labels().any { REWRITES in it } } },
             inspect = { shown = it.has("Race date") && it.has("BIGGEST CHANGES") && it.has("Apply") },
         )
@@ -1130,6 +1146,7 @@ class ScreenshotsTest {
         shortcuts: ShortcutRouter? = null,
         steps: List<(ImageComposeScene) -> Unit> = emptyList(),
         until: (ImageComposeScene) -> Boolean = { true },
+        normalize: suspend (ImageComposeScene, suspend () -> Unit) -> Unit = { _, _ -> },
         after: (FakeIntervalsServer, PreferencesStore) -> Unit = { _, _ -> },
         inspect: (ImageComposeScene) -> Unit = {},
     ): Image {
@@ -1189,6 +1206,7 @@ class ScreenshotsTest {
                     step(scene)
                     settle(if (i == steps.lastIndex) ({ until(scene) }) else ({ true }))
                 }
+                normalize(scene) { settle { until(scene) } }
                 inspect(scene)
                 after(server, prefs)
                 val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")

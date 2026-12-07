@@ -83,6 +83,14 @@ keeps the operation ID and every previous resource, and atomically refuses
 conflicting reservations. It can replace intent details to record progress.
 After cancellation or a crash, reload the journal: the old or the expanded
 record may have committed; never assume which one without reading it back.
+
+Use `PreferencesAccess.loadScoped(resources)` for safety-sensitive reads,
+including every preference partition and remote plan or folder the caller
+actually relies on. The unscoped `load()` remains exclusive. A scoped update
+must declare the partitions it changes; its compare-and-set preserves unrelated
+pending intents and refuses conflicting ones. Read-only views degrade to
+unavailable history when their scope conflicts, rather than blocking the view.
+Legacy unscoped pending writes remain exclusive.
 Use the exact current intent in `BrowserPendingWriteContext` and to finish it.
 
 `src/wasmJsTest/.../testing/` provides `withWriteHarness { }`. It gives each
