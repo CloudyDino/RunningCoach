@@ -10,7 +10,7 @@ GeneratorForm.kt	7
 PlanPreview.kt	1
 SuggestionsScreen.kt	3
 components/AppIcons.kt	2
-components/Buttons.kt	14
+components/Buttons.kt	13
 components/Data.kt	25
 components/DateField.kt	1
 components/Glow.kt	1

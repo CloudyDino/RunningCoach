@@ -1,7 +1,6 @@
 package com.runningcoach
 
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -12,12 +11,17 @@ import com.runningcoach.data.AppInfo
 import com.runningcoach.data.KeyringSecretStore
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.defaultAppDataDir
+import com.runningcoach.resources.Res
+import com.runningcoach.resources.app_icon
 import com.runningcoach.ui.App
 import com.runningcoach.ui.ShortcutRouter
 import io.ktor.client.engine.cio.CIO
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.painterResource
 import java.awt.Dimension
 import java.awt.Taskbar
+import java.io.ByteArrayInputStream
 import java.time.Clock
 import javax.imageio.ImageIO
 
@@ -43,7 +47,7 @@ fun main() {
             onCloseRequest = ::exitApplication,
             onPreviewKeyEvent = shortcuts::onKeyEvent,
             title = AppInfo.NAME,
-            icon = painterResource("app_icon.svg"),
+            icon = painterResource(Res.drawable.app_icon),
             state = rememberWindowState(size = DpSize(1280.dp, 860.dp)),
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(MIN_WIDTH, MIN_HEIGHT) }
@@ -59,7 +63,6 @@ fun main() {
 private fun setDockIcon() {
     runCatching {
         if (!Taskbar.isTaskbarSupported() || !Taskbar.getTaskbar().isSupported(Taskbar.Feature.ICON_IMAGE)) return
-        val url = Thread.currentThread().contextClassLoader?.getResource("app_icon.png") ?: return
-        ImageIO.read(url)?.let { Taskbar.getTaskbar().iconImage = it }
+        ImageIO.read(ByteArrayInputStream(runBlocking { Res.readBytes("files/app_icon.png") }))?.let { Taskbar.getTaskbar().iconImage = it }
     }.onFailure { System.err.println("Could not set the dock icon: ${it.message}") }
 }

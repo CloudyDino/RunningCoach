@@ -20,6 +20,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.runningcoach.resources.Res
+import com.runningcoach.resources.jetbrainsmono_medium
+import com.runningcoach.resources.jetbrainsmono_regular
+import com.runningcoach.resources.roboto_bold
+import com.runningcoach.resources.roboto_light
+import com.runningcoach.resources.roboto_medium
+import com.runningcoach.resources.roboto_regular
+import org.jetbrains.compose.resources.FontResource
 
 /** A calendar span bar's tint: stronger than a done chip's, so a bar reads behind the chips of its days. */
 internal const val SPAN_TINT_ALPHA = 0.24f
@@ -201,32 +209,29 @@ internal val LightScheme: ColorScheme =
     )
 
 private fun bundledFont(
-    file: String,
+    identity: String,
+    resource: FontResource,
     weight: FontWeight,
-) = Font(
-    identity = file,
-    data =
-        checkNotNull(ExtendedColors::class.java.classLoader.getResourceAsStream("font/$file")) { "Missing font $file" }
-            .use { it.readBytes() },
-    weight = weight,
-    style = FontStyle.Normal,
-)
+) = Font(identity = identity, data = bundledFontBytes(resource), weight = weight, style = FontStyle.Normal)
+
+/** The bytes of a bundled font, read without suspending: the theme's font families are plain values. */
+internal expect fun bundledFontBytes(resource: FontResource): ByteArray
 
 /** Roboto for words; bundled so every OS renders the same. */
 val Sans: FontFamily by lazy {
     FontFamily(
-        bundledFont("roboto_light.ttf", FontWeight.Light),
-        bundledFont("roboto_regular.ttf", FontWeight.Normal),
-        bundledFont("roboto_medium.ttf", FontWeight.Medium),
-        bundledFont("roboto_bold.ttf", FontWeight.Bold),
+        bundledFont("roboto_light.ttf", Res.font.roboto_light, FontWeight.Light),
+        bundledFont("roboto_regular.ttf", Res.font.roboto_regular, FontWeight.Normal),
+        bundledFont("roboto_medium.ttf", Res.font.roboto_medium, FontWeight.Medium),
+        bundledFont("roboto_bold.ttf", Res.font.roboto_bold, FontWeight.Bold),
     )
 }
 
 /** JetBrains Mono for figures, column heads and workout text. */
 val Mono: FontFamily by lazy {
     FontFamily(
-        bundledFont("jetbrainsmono_regular.ttf", FontWeight.Normal),
-        bundledFont("jetbrainsmono_medium.ttf", FontWeight.Medium),
+        bundledFont("jetbrainsmono_regular.ttf", Res.font.jetbrainsmono_regular, FontWeight.Normal),
+        bundledFont("jetbrainsmono_medium.ttf", Res.font.jetbrainsmono_medium, FontWeight.Medium),
     )
 }
 

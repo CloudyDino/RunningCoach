@@ -27,11 +27,18 @@ kotlin {
             }
         }
         binaries.executable()
+        // The development-only UI preview is its own executable, so the app's Wasm distribution never contains it.
+        val main = compilations.getByName("main")
+        binaries.executable(compilations.create("preview") { associateWith(main) })
     }
 
     sourceSets {
         commonMain.dependencies {
             implementation(compose.runtime)
+            implementation(compose.foundation)
+            implementation(compose.ui)
+            implementation(compose.components.resources)
+            implementation(libs.compose.material3)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.coroutines.core)
@@ -65,11 +72,10 @@ kotlin {
             }
         }
         getByName("desktopMain") {
-            kotlin.setSrcDirs(listOf("src/main/kotlin"))
-            resources.setSrcDirs(listOf("src/main/resources"))
+            // Added, not set: the Compose resources plugin registers its generated sources here too.
+            kotlin.srcDir("src/main/kotlin")
             dependencies {
                 implementation(compose.desktop.currentOs)
-                implementation(libs.compose.material3)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.ktor.client.core)
                 implementation(libs.ktor.client.cio)
@@ -110,6 +116,33 @@ tasks.withType<Test>().configureEach {
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
+// The development-only UI preview, served as plain ES modules without webpack: its optimized module, Skiko, the app's
+// Compose resources and js-joda's ES module, which preview.html maps the bare `@js-joda/core` import to.
+val wasmJsPreviewDistribution by tasks.registering(Sync::class) {
+    group = "kotlin browser"
+    description = "Assembles the development-only UI preview in build/dist/wasmJs/preview; never part of a release."
+    val optimize = tasks.named("compilePreviewProductionExecutableKotlinWasmJsOptimize")
+    from(optimize.map { it.outputs.files.filter { dir -> dir.name == "optimized" } }) { exclude("*.map") }
+    from(tasks.named("unpackPreviewSkikoRuntimeForWasmJs"))
+    from(tasks.named("wasmJsProcessResources")) { exclude("index.html") }
+    from(tasks.named("wasmJsPreviewProcessResources"))
+    from(rootProject.layout.buildDirectory.file("wasm/node_modules/@js-joda/core/dist/js-joda.esm.js")) {
+        rename { "js-joda-core.mjs" }
+    }
+    dependsOn(rootProject.tasks.named("kotlinWasmNpmInstall"))
+    into(layout.buildDirectory.dir("dist/wasmJs/preview"))
+}
+
+// Compile the preview in every build, so it keeps up with the shared UI it shows.
+tasks.named("check") { dependsOn("compilePreviewKotlinWasmJs") }
+
+// commonMain uses Compose, so the Node test binary links Skiko, whose loader is browser-only; preload the shim it needs.
+tasks.named<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>("wasmJsNodeTest") {
+    val shim = file("src/wasmJsTest/node/skiko-node-shim.mjs")
+    inputs.file(shim).withPropertyName("skikoNodeShim").withPathSensitivity(PathSensitivity.RELATIVE)
+    environment("NODE_OPTIONS", "--import=${shim.toURI()}")
+}
+
 tasks.register<Test>("test") {
     group = "verification"
     description = "Runs the desktop test suite."
@@ -117,6 +150,10 @@ tasks.register<Test>("test") {
     testClassesDirs = desktopTest.testClassesDirs
     classpath = desktopTest.classpath
     dependsOn("desktopTestClasses")
+}
+
+compose.resources {
+    packageOfResClass = "com.runningcoach.resources"
 }
 
 compose.desktop {
@@ -205,4 +242,14 @@ tasks.register<Exec>("installReleaseApp") {
 // -PenableBrowserTests=true enables wasmJsBrowserTest.
 tasks.named<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>("wasmJsNodeTest") {
     filter.excludeTestsMatching("com.runningcoach.testing.BrowserOnly*")
+}
+
+// The Compose resources plugin adds its generated Res accessors to the source sets; only hand-written code is linted.
+tasks.withType<org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask>().configureEach {
+    val generated =
+        layout.buildDirectory
+            .dir("generated")
+            .get()
+            .asFile
+    exclude { it.file.startsWith(generated) }
 }

@@ -1,6 +1,6 @@
 [versions]
 app = "1.0.0"
-kotlin = "2.4.10"
+kotlin = "2.4.20"
 compose-multiplatform = "1.13.0"
 compose-material3 = "1.13.0"
 ktor = "3.6.2"
