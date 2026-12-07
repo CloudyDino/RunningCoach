@@ -115,7 +115,16 @@ class BrowserIntervalsClientTest {
     @Test
     fun rejectedTransientPostNeverTriggersAutomaticReplay() =
         runHarnessTest {
-            for (fault in listOf(Faults.transportFailure(), Faults.serverError(500))) {
+            for (
+            fault in
+            listOf(
+                Faults.transportFailure(),
+                Faults.serverError(500),
+                Faults.status(422),
+                Faults.landThenCloudflare(524),
+                Faults.unreadableBody(),
+            )
+            ) {
                 val upstream = SyntheticIntervals.upstream()
                 upstream.script(method = "POST", route = "/athlete/$COACH/folders", behavior = fault)
                 val delays = mutableListOf<Long>()

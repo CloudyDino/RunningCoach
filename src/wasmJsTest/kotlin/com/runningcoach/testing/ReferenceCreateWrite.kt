@@ -5,8 +5,8 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AvailabilityCategory
 import com.runningcoach.data.AvailabilityEventDto
 import com.runningcoach.data.AwayPeriodRecord
-import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserPreferencesCodec
+import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserRecordStore
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.IntervalsJson

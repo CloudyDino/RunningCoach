@@ -361,9 +361,32 @@ class IntervalsClient(
             if (outcome !is Outcome.Failure || outcome.cause == null) mutableStatus.value = ConnectionStatus.CONNECTED
             val failure =
                 when (outcome) {
-                    is Outcome.Success -> return parseOrThrow(method, path, outcome, parse)
+                    is Outcome.Success -> {
+                        try {
+                            return parseOrThrow(method, path, outcome, parse)
+                        } catch (e: IntervalsApiException) {
+                            if (findExisting == null || replayUncertainCreates) throw e
+                            throw IntervalsApiException(
+                                method.value,
+                                path,
+                                outcome.status,
+                                "POST $path has an uncertain outcome because its response was unreadable; check intervals.icu before retrying",
+                                e,
+                            )
+                        }
+                    }
                     is Outcome.Failure -> outcome
                 }
+            if (findExisting != null && !replayUncertainCreates) {
+                if (failure.cause != null) mutableStatus.value = ConnectionStatus.OFFLINE
+                throw IntervalsApiException(
+                    method.value,
+                    path,
+                    failure.status,
+                    "POST $path has an uncertain outcome (${failure.summary}); check intervals.icu before retrying",
+                    failure.cause,
+                )
+            }
             if (!failure.retryable) {
                 if (oauth && failure.status == 403 && path.startsWith("/athlete/")) {
                     throw IntervalsApiException(
@@ -374,16 +397,6 @@ class IntervalsClient(
                     )
                 }
                 throw failure.toException(method, path, "failed")
-            }
-            if (findExisting != null && !replayUncertainCreates) {
-                if (failure.cause != null) mutableStatus.value = ConnectionStatus.OFFLINE
-                throw IntervalsApiException(
-                    method.value,
-                    path,
-                    failure.status,
-                    "POST $path has an uncertain outcome; check intervals.icu before retrying",
-                    failure.cause,
-                )
             }
             if (attempt < MAX_ATTEMPTS || findExisting != null) {
                 mutableStatus.value = ConnectionStatus.RECONNECTING

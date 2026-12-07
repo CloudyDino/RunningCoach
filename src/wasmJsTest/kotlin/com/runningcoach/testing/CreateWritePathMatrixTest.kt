@@ -1,9 +1,9 @@
 package com.runningcoach.testing
 
 import com.runningcoach.data.EventDto
+import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
 import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
-import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope

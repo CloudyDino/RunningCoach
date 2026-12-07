@@ -293,9 +293,10 @@ internal class WritePathMatrix<R>(
                     crashed.cancelAndJoin()
                 }
                 val second = tab("B")
-                val acquired = retryWhileBusy {
-                    second.guarded("unrelated-synthetic-athlete", WriteOutcome.BUSY) { WriteOutcome.SUCCEEDED }
-                }
+                val acquired =
+                    retryWhileBusy {
+                        second.guarded("unrelated-synthetic-athlete", WriteOutcome.BUSY) { WriteOutcome.SUCCEEDED }
+                    }
                 assertEquals(WriteOutcome.SUCCEEDED, acquired, "Locks were not released for an unrelated operation")
                 val before = upstream.writes().size
                 val retry = retryWhileBusy { path.write(second, path.review(second)) }

@@ -45,5 +45,4 @@ class WritePathMatrixTest {
 
     @Test
     fun unavailableWebLocksBlockEveryWrite() = runHarnessTest { matrix.unavailableWebLocksBlockEveryWrite() }
-
 }
