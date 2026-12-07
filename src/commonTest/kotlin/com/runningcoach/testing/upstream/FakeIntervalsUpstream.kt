@@ -62,6 +62,10 @@ class ScriptRule internal constructor(
     var applied: Int = 0
         internal set
 
+    /** Sequence numbers of the exchanges this script answered, in order. */
+    val appliedTo: List<Int> get() = answered.toList()
+    internal val answered = mutableListOf<Int>()
+
     /** Counts a request that reached this script; true when the script answers it. */
     internal fun offer(request: UpstreamRequest): Boolean {
         val methodMatches =
@@ -162,7 +166,7 @@ class FakeIntervalsUpstream(
             }
         try {
             val response = chain(request, sequence, candidates, 0, commit = true)
-            complete(sequence) { it.copy(status = response.status, completed = true) }
+            complete(sequence) { it.copy(status = response.status, responseBody = response.body, completed = true) }
             return response
         } catch (e: UpstreamTransportFailure) {
             complete(sequence) { it.copy(failure = e.message, completed = true) }
@@ -185,7 +189,11 @@ class FakeIntervalsUpstream(
     ): UpstreamResponse {
         for (index in from until candidates.size) {
             val rule = candidates[index]
-            if (lock.withLock { rule.offer(request) }) {
+            val applies =
+                lock.withLock {
+                    rule.offer(request).also { if (it) rule.answered += sequence }
+                }
+            if (applies) {
                 val call = UpstreamCall(request, this, commit) { next -> chain(request, sequence, candidates, index + 1, next) }
                 return with(rule.behavior) { call.respond() }
             }

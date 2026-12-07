@@ -1,6 +1,7 @@
 package com.runningcoach.testing
 
 import com.runningcoach.app.BrowserWriteResources
+import com.runningcoach.data.IntervalsJson
 import com.runningcoach.testing.upstream.FakeIntervalsUpstream
 import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
 import com.runningcoach.testing.upstream.Faults
@@ -13,6 +14,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -108,6 +111,7 @@ internal class WritePathMatrix<R>(
             assertTrue(upstream.landedWrites().isNotEmpty(), "A successful write changed nothing upstream")
             assertTrue(upstream.overlappingWrites.isEmpty(), "Upstream writes overlapped: ${upstream.overlappingWrites}")
             assertNoBlindPostReplay(upstream.exchanges)
+            assertNoUnknownWriteFields()
             path.verifySucceeded(this, reviewed)
         }
 
@@ -217,16 +221,21 @@ internal class WritePathMatrix<R>(
                 val entered = CompletableDeferred<Unit>()
                 val release = CompletableDeferred<Unit>()
                 upstream.script(ANY_WRITE, skip = index, behavior = Faults.pause(entered, release))
+                var inFlight = -1
+                val harness = this
                 coroutineScope {
                     val crashed = launch { path.write(crashedTab, reviewed) }
                     entered.await()
-                    val inFlight = upstream.exchanges.last { it.request.isWrite }.sequence
+                    inFlight = upstream.exchanges.last { it.request.isWrite }.sequence
+                    // A real crash runs no cleanup code, so the record must exist before the request is even answered.
+                    path.verifyUncertainRecorded(harness, reviewed)
                     crashed.cancelAndJoin()
                     release.complete(Unit)
                     assertTrue(eventually { upstream.exchanges[inFlight].landed }, "The released write did not land")
                 }
                 path.verifyUncertainRecorded(this, reviewed)
-                reconcile(reviewed)
+                // The crashed tab never saw this response, however the server answered it.
+                reconcile(reviewed, unclear = setOf(inFlight))
             }
         }
     }
@@ -287,6 +296,23 @@ internal class WritePathMatrix<R>(
             assertTrue(unexpected.isEmpty(), "Writes overlapped other than with the abandoned request: $unexpected")
         }
 
+    /** Every scenario that runs without a second real document, in order; for paths without a per-scenario test class. */
+    suspend fun runAll() {
+        succeeds()
+        concurrentWritesInTwoTabsCannotOverlap()
+        staleReviewIsRefusedWithoutWriting()
+        readBackMismatchIsUncertain()
+        everyRejectedWriteIsJudgedByWhatLanded()
+        everyLandedWriteWithALostResponseIsReconciledOrUncertain()
+        crashAfterCommitIsRecordedAndReconciled()
+        persistenceFailureIsNeverSuccess()
+        unavailableStorageBlocksEveryWrite()
+        corruptSafetyHistoryBlocksEveryWrite()
+        missingSafetyHistoryBlocksEveryWrite()
+        unavailableWebLocksBlockEveryWrite()
+        cancelledWriteReleasesItsGuards()
+    }
+
     private suspend fun faultScenario(
         index: Int,
         fault: UpstreamBehavior,
@@ -298,7 +324,7 @@ internal class WritePathMatrix<R>(
         val rule = upstream.script(ANY_WRITE, skip = index, times = times, behavior = fault)
         val outcome = path.write(tab, reviewed)
         assertTrue(rule.applied >= 1, "Write ${index + 1}'s fault was never reached (outcome $outcome)")
-        if (mustLand) assertTrue(upstream.landedWrites().isNotEmpty())
+        if (mustLand) assertTrue(upstream.exchanges[rule.appliedTo.first()].landed, "Write ${index + 1} was meant to land but did not")
         judge(outcome, reviewed, "write ${index + 1}")
     }
 
@@ -317,6 +343,7 @@ internal class WritePathMatrix<R>(
             }
         assertTrue(outcome in allowed, "$context: ${landed.size} write(s) landed, but the path reported $outcome")
         assertNoBlindPostReplay(upstream.exchanges)
+        assertNoUnknownWriteFields()
         when (outcome) {
             WriteOutcome.SUCCEEDED -> path.verifySucceeded(this, reviewed)
             WriteOutcome.UNCERTAIN -> {
@@ -328,14 +355,21 @@ internal class WritePathMatrix<R>(
     }
 
     /** With faults cleared, a fresh review in a new tab must reconcile to SUCCEEDED without a blind POST replay. */
-    private suspend fun WriteHarness.reconcile(reviewed: R) {
+    private suspend fun WriteHarness.reconcile(
+        reviewed: R,
+        unclear: Set<Int> = emptySet(),
+    ) {
         upstream.clearScripts()
         val tab = tab("Recovery")
         val outcome = retryWhileBusy { path.write(tab, path.review(tab)) }
         assertEquals(WriteOutcome.SUCCEEDED, outcome, "A fresh attempt did not reconcile the uncertain write")
-        assertNoBlindPostReplay(upstream.exchanges)
+        assertNoBlindPostReplay(upstream.exchanges, unclear)
+        assertNoUnknownWriteFields()
         path.verifySucceeded(this, reviewed)
     }
+
+    private fun WriteHarness.assertNoUnknownWriteFields() =
+        assertEquals(emptyMap(), upstream.unknownWriteFields(), "Write bodies carried fields intervals.icu does not define")
 
     private suspend fun blocksWithoutWriting(
         seed: Boolean = true,
@@ -378,25 +412,39 @@ internal class WritePathMatrix<R>(
 }
 
 /**
- * After a POST that did not clearly succeed (any non-2xx answer or transport failure), the next POST to the same
- * collection must be preceded by a GET of that collection, checking whether the first one landed. Successive
- * successful POSTs, such as a plan's workouts, need no check.
+ * After a POST whose outcome the caller could not know, the next POST to the same collection must be preceded by a
+ * successful GET of that collection, checking whether the first one landed. A POST is clear only when the caller got a
+ * 2xx with a readable JSON body; a transport failure, cancellation, error status, unreadable body, or a sequence in
+ * [unclear] (for example one answered after its caller crashed) is not. Successive clear POSTs, such as a plan's
+ * workouts, need no check.
  */
-internal fun assertNoBlindPostReplay(exchanges: List<UpstreamExchange>) {
-    val unclear = mutableMapOf<String, Int>()
+internal fun assertNoBlindPostReplay(
+    exchanges: List<UpstreamExchange>,
+    unclear: Set<Int> = emptySet(),
+) {
+    val unchecked = mutableMapOf<String, Int>()
     exchanges.forEach { exchange ->
         val request = exchange.request
-        when {
-            request.method == "GET" -> unclear.remove(request.path)
-            request.method == "POST" -> {
-                unclear[request.path]?.let {
+        when (request.method) {
+            "GET" -> if (exchange.answeredReadably()) unchecked.remove(request.path)
+            "POST" -> {
+                unchecked[request.path]?.let {
                     fail(
                         "POST ${request.path} was replayed after exchange $it without checking whether it landed",
                     )
                 }
-                val clear = exchange.status != null && exchange.status in 200..299
-                if (!clear) unclear[request.path] = exchange.sequence
+                if (exchange.sequence in unclear || !exchange.answeredReadably()) unchecked[request.path] = exchange.sequence
             }
         }
+    }
+}
+
+private fun UpstreamExchange.answeredReadably(): Boolean {
+    if (status == null || status !in 200..299 || failure != null) return false
+    // Unquoted text parses as a JSON literal, so only an object or array counts as a readable answer.
+    return try {
+        IntervalsJson.parseToJsonElement(responseBody.orEmpty()).let { it is JsonObject || it is JsonArray }
+    } catch (e: IllegalArgumentException) {
+        false
     }
 }

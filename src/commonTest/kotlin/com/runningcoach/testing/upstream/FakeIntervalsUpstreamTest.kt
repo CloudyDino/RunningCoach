@@ -127,6 +127,7 @@ class FakeIntervalsUpstreamTest {
             assertEquals("7", statuses[1].headers["Retry-After"])
             assertEquals(4, rule.matched)
             assertEquals(2, rule.applied)
+            assertEquals(listOf(1, 2), rule.appliedTo)
         }
 
     @Test

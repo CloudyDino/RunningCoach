@@ -68,6 +68,8 @@ data class UpstreamExchange(
     val sequence: Int,
     val request: UpstreamRequest,
     val status: Int? = null,
+    /** The body the caller got with [status]. */
+    val responseBody: String? = null,
     val failure: String? = null,
     val completed: Boolean = false,
     val servedStatus: Int? = null,

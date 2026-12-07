@@ -31,11 +31,33 @@ class WritePathMatrixSelfTest {
     @Test
     fun throwsOnReadBackMismatch() =
         runHarnessTest {
-            assertFailsWith<IllegalStateException> {
+            assertFailsWith<ReferenceSwapWrite.UnexpectedReadBack> {
                 matrix(
                     Unsafe.THROWS_ON_READ_BACK_MISMATCH,
                 ).readBackMismatchIsUncertain()
             }
+        }
+
+    @Test
+    fun recordsOnlyInACancellationHandler() =
+        runHarnessTest {
+            catches { matrix(Unsafe.RECORDS_IN_FINALLY).crashAfterCommitIsRecordedAndReconciled() }
+        }
+
+    @Test
+    fun blindlyRetriesAnUnclearPost() =
+        runHarnessTest {
+            val unsafe = ReferenceCreateWrite(ReferenceCreateWrite.Unsafe.BLIND_RETRY)
+            catches { WritePathMatrix(unsafe).everyLandedWriteWithALostResponseIsReconciledOrUncertain() }
+            // Nothing lands here, so no duplicate appears: only the blind-replay check can catch it.
+            catches { WritePathMatrix(unsafe).everyRejectedWriteIsJudgedByWhatLanded() }
+        }
+
+    @Test
+    fun postsAgainAfterACrashAlthoughTheEventExists() =
+        runHarnessTest {
+            val unsafe = ReferenceCreateWrite(ReferenceCreateWrite.Unsafe.IGNORES_EXISTING)
+            catches { WritePathMatrix(unsafe).crashAfterCommitIsRecordedAndReconciled() }
         }
 
     @Test

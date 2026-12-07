@@ -15,6 +15,8 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.UpstreamState
 import com.runningcoach.testing.upstream.UpstreamTransportFailure
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -37,6 +39,7 @@ internal class ReferenceSwapWrite(
         NO_READ_BACK,
         THROWS_ON_READ_BACK_MISMATCH,
         RECORDS_ONLY_AFTER_WRITING,
+        RECORDS_IN_FINALLY,
         MISSING_HISTORY_AS_EMPTY,
         SERVER_ERROR_AS_FAILED,
         TRANSPORT_FAILURE_AS_FAILED,
@@ -71,13 +74,8 @@ internal class ReferenceSwapWrite(
                 entered = true
                 writeGuarded(tab, reviewed)
             }
-            if (unsafe ==
-                Unsafe.IN_TAB_LOCK_ONLY
-            ) {
-                tab.coordinator.runOrBusy(athleteId, WriteOutcome.BUSY, run)
-            } else {
-                tab.guarded(athleteId, WriteOutcome.BUSY, run)
-            }
+            val inTabOnly = unsafe == Unsafe.IN_TAB_LOCK_ONLY
+            if (inTabOnly) tab.coordinator.runOrBusy(athleteId, WriteOutcome.BUSY, run) else tab.guarded(athleteId, WriteOutcome.BUSY, run)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -101,12 +99,33 @@ internal class ReferenceSwapWrite(
         if (fresh != reviewed && unsafe != Unsafe.NO_STALE_CHECK) return WriteOutcome.STALE
 
         // Record both moves before writing, so a crash or lost response leaves them protected and reconcilable.
+        if (unsafe == Unsafe.RECORDS_IN_FINALLY) {
+            // Survives coroutine cancellation, but a real tab crash runs no code at all.
+            return try {
+                writeAndVerify(tab, fresh, undoOnRejection = false)
+            } finally {
+                withContext(NonCancellable) { record(tab, snapshot) }
+            }
+        }
         var recorded = snapshot
         if (unsafe != Unsafe.RECORDS_ONLY_AFTER_WRITING) {
             val ignoresFailure = unsafe == Unsafe.IGNORES_PERSISTENCE_FAILURE || trustsEmptyHistory
             recorded = record(tab, snapshot) ?: if (ignoresFailure) snapshot else return WriteOutcome.FAILED
         }
 
+        val outcome = writeAndVerify(tab, fresh, undoOnRejection = true)
+        if (unsafe == Unsafe.RECORDS_ONLY_AFTER_WRITING && outcome == WriteOutcome.SUCCEEDED) {
+            record(tab, recorded) ?: return WriteOutcome.UNCERTAIN
+        }
+        return outcome
+    }
+
+    /** Writes every event not yet at its target, then verifies by read-back. */
+    private suspend fun writeAndVerify(
+        tab: HarnessTab,
+        fresh: List<EventDto>,
+        undoOnRejection: Boolean,
+    ): WriteOutcome {
         var landedHere = false
         for (event in fresh.filter { it.startDateLocal != targets.getValue(it.id) }) {
             val body =
@@ -131,17 +150,17 @@ internal class ReferenceSwapWrite(
                     landedHere && unsafe != Unsafe.PARTIAL_WRITE_AS_FAILED -> WriteOutcome.UNCERTAIN
                     response.status >= 500 && unsafe != Unsafe.SERVER_ERROR_AS_FAILED -> WriteOutcome.UNCERTAIN
                     // Definitely not applied and nothing else landed: undo the recorded intent.
-                    else -> if (unrecord(tab)) WriteOutcome.FAILED else WriteOutcome.UNCERTAIN
+                    undoOnRejection -> if (unrecord(tab)) WriteOutcome.FAILED else WriteOutcome.UNCERTAIN
+                    else -> WriteOutcome.FAILED
                 }
             }
             landedHere = true
         }
-        if (unsafe == Unsafe.RECORDS_ONLY_AFTER_WRITING) record(tab, recorded) ?: return WriteOutcome.UNCERTAIN
         if (unsafe == Unsafe.NO_READ_BACK) return WriteOutcome.SUCCEEDED
 
         val readBack = attemptOrNull { readEvents() }
         val verified = readBack != null && readBack.all { it.startDateLocal == targets.getValue(it.id) }
-        if (!verified && unsafe == Unsafe.THROWS_ON_READ_BACK_MISMATCH) error("Unexpected read-back")
+        if (!verified && unsafe == Unsafe.THROWS_ON_READ_BACK_MISMATCH) throw UnexpectedReadBack()
         return if (verified) WriteOutcome.SUCCEEDED else WriteOutcome.UNCERTAIN
     }
 
@@ -217,6 +236,9 @@ internal class ReferenceSwapWrite(
         check(events.size == targets.size) { "Swapped events are missing" }
         return events
     }
+
+    /** Thrown only by [Unsafe.THROWS_ON_READ_BACK_MISMATCH]. */
+    class UnexpectedReadBack : Exception("Unexpected read-back")
 
     private suspend fun <T> attemptOrNull(block: suspend () -> T): T? =
         try {
