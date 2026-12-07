@@ -268,13 +268,15 @@ internal fun SuggestionsSummaryCard(
 
 /**
  * What the suggestions summary says with no row to show (QA-17): that the analysis failed, that there is no plan, or,
- * only once a plan was analysed, that there is nothing to change.
+ * only once a plan or the calendar workouts beside none were analysed, that there is nothing to change.
  */
 internal fun emptySummaryText(state: SuggestionsState): String {
     val context = state.context
     return when {
         state.error != null -> "The plan couldn't be analysed. Refresh to try again."
         context == null -> "Not analysed yet."
+        context.folderId == null && context.calendar.let { it != null && it.upcoming > it.unreadable.size } ->
+            "Nothing to change in your calendar workouts."
         context.folderId == null -> "No plan is applied."
         else -> "Nothing to change right now."
     }
