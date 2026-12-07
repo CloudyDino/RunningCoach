@@ -30,6 +30,7 @@ import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesAccess
 import com.runningcoach.data.TrainingPlanDto
@@ -49,12 +50,18 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
 import com.runningcoach.testing.upstream.UpstreamBehavior
 import com.runningcoach.testing.upstream.UpstreamExchange
+import com.runningcoach.testing.upstream.UpstreamRequest
 import com.runningcoach.testing.upstream.UpstreamState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -308,8 +315,10 @@ internal abstract class CalendarEditPath<P>(
 
 /**
  * No write that may have landed is sent again without the user. A second PUT or DELETE to the same path is allowed only
- * when the first did not land and a successful GET of its collection followed it, or after a user confirmation at one
- * of the [confirmedAt] request counts.
+ * when the first did not land and a later successful GET of its collection showed that: a readable JSON array holding
+ * the object (so the read's folder or date range covered it), with a removal's object still there and an update's fields
+ * not as the first one sent them. Otherwise it is allowed only after a user confirmation at one of the [confirmedAt]
+ * request counts.
  */
 internal fun assertNoUnsafeResend(
     exchanges: List<UpstreamExchange>,
@@ -322,21 +331,32 @@ internal fun assertNoUnsafeResend(
         val key = "${request.method} ${request.path}"
         last[key]?.let { first ->
             val confirmed = confirmedAt.any { it in first.sequence + 1..exchange.sequence }
-            val collection = request.path.substringBeforeLast('/')
             val checked =
                 !first.landed &&
-                    exchanges.any {
-                        it.sequence in first.sequence + 1 until exchange.sequence &&
-                            it.request.method == "GET" &&
-                            it.request.path == collection &&
-                            it.status in 200..299
-                    }
+                    exchanges.any { it.sequence in first.sequence + 1 until exchange.sequence && it.showsNotApplied(first.request) }
             if (!confirmed && !checked) {
                 fail("$key was sent again after exchange ${first.sequence} without the user or a read showing it had not landed")
             }
         }
         last[key] = exchange
     }
+}
+
+/** Whether this exchange is a successful GET of [write]'s collection whose body shows [write] not applied. */
+private fun UpstreamExchange.showsNotApplied(write: UpstreamRequest): Boolean {
+    if (request.method != "GET" || request.path != write.path.substringBeforeLast('/')) return false
+    if (status !in 200..299 || failure != null) return false
+    val listed =
+        try {
+            IntervalsJson.parseToJsonElement(responseBody.orEmpty()) as? JsonArray
+        } catch (e: IllegalArgumentException) {
+            null
+        } ?: return false
+    val id = write.path.substringAfterLast('/')
+    val found = listed.firstOrNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.content == id } as? JsonObject ?: return false
+    if (write.method == "DELETE") return true
+    val sent = IntervalsJson.parseToJsonElement(write.body).jsonObject
+    return sent.any { (field, value) -> (found[field] ?: JsonNull) != value }
 }
 
 /** The browser move ([swap] false: workout 5004 to 10 December) or swap (with 13 December's long run) under the matrix. */

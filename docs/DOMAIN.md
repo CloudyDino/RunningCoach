@@ -926,13 +926,14 @@ as nothing was sent. A removal whose outcome stays unknown is never sent again: 
 there no longer drops the pending deletion, since the request could still arrive. Nothing runs past a cancellation; the
 recorded phase covers a closed or crashed tab instead. The next review settles every athlete's pending deletions, each
 under that athlete's write lock, from GET requests alone: nothing sent releases it, an event found gone records the
-deletion as above (then **Retry** removes the folder workout), and a folder workout found gone completes it. Anything
-else stays pending until the user checks intervals.icu and confirms: an event still there then drops the pending
-deletion, a folder workout still there is left for Retry, and the app warns that the original request could still
-arrive. Unfinished deletions the plan records hold without a browser reservation, such as one imported from desktop, are
-then settled as on desktop, each reserved while it is read and released however that ends. Each plan's record is read on
-its own for that, so a pending write elsewhere does not hold it back; a plan with a pending write of its own waits for
-it. app default (no book source)
+deletion as above (then **Retry** removes the folder workout), and a folder workout found gone completes it. When
+intervals.icu no longer lists its plan folder, it is settled once its event and folder workout are both gone, and
+otherwise released only by the user's confirmation. Anything else stays pending until the user checks intervals.icu and
+confirms: an event still there then drops the pending deletion, a folder workout still there is left for Retry, and the
+app warns that the original request could still arrive. Unfinished deletions the plan records hold without a browser
+reservation, such as one imported from desktop, are then settled as on desktop, each reserved while it is read and
+released however that ends. Each plan's record is read on its own for that, so a pending write elsewhere does not hold
+it back; a plan with a pending write of its own waits for it. app default (no book source)
 
 **Manual check M5, items 6 and 7** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run
 by the tests): (6) delete a future workout of an applied app plan and confirm both the calendar event and the folder

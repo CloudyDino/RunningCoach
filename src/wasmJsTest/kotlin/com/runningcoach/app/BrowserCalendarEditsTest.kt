@@ -8,6 +8,9 @@ import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.MovedEventRecord
+import com.runningcoach.data.PreferenceResources
+import com.runningcoach.data.PreferencesAccessException
+import com.runningcoach.data.updateScoped
 import com.runningcoach.testing.EDITED_EVENT
 import com.runningcoach.testing.EDITED_WORKOUT
 import com.runningcoach.testing.HarnessTab
@@ -15,6 +18,7 @@ import com.runningcoach.testing.MOVE_DESTINATION
 import com.runningcoach.testing.SWAPPED_WORKOUT
 import com.runningcoach.testing.SWAP_DESTINATION
 import com.runningcoach.testing.WriteHarness
+import com.runningcoach.testing.assertNoUnsafeResend
 import com.runningcoach.testing.calendarEditPreferences
 import com.runningcoach.testing.calendarEditSession
 import com.runningcoach.testing.runHarnessTest
@@ -31,12 +35,16 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUN_SETTINGS
 import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
 import com.runningcoach.testing.upstream.UpstreamBehavior
+import com.runningcoach.testing.upstream.UpstreamState
 import com.runningcoach.testing.withWriteHarness
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -307,6 +315,110 @@ class BrowserCalendarEditsTest {
                 assertNull(storedRecord().deletedWorkouts[EDITED_WORKOUT])
             }
         }
+
+    @Test
+    fun aResendAfterTheUserCheckedIsAllowedOnlyByTheirConfirmation() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                val edits = BrowserCalendarEdits(session, journal)
+                // The workout PUT lands, its answer is lost, and the read that would tell fails.
+                upstream.script(ANY_WRITE, behavior = landedThenUnreadable())
+                assertTrue(
+                    assertIs<MoveSaveResult.Failure>(edits.moves.save(edits.moves.ready(MOVE_DESTINATION), true, REASON, RUNNER)).uncertain,
+                )
+                upstream.clearScripts()
+                // The user finds it in intervals.icu and puts it back, then confirms and moves it again.
+                upstream.edit { s -> s.editWorkout(COACH, EDITED_WORKOUT) { it.copy(day = 8) } }
+                val confirmedAt = upstream.exchanges.size
+                assertIs<PendingEditResult.Checked>(
+                    edits.moves.confirmCheckedMove(
+                        edits.moves
+                            .listed()
+                            .single()
+                            .id,
+                    ),
+                )
+                assertIs<MoveSaveResult.Success>(edits.moves.save(edits.moves.ready(MOVE_DESTINATION), true, REASON, RUNNER))
+                assertNoUnsafeResend(upstream.exchanges, setOf(confirmedAt))
+                val unconfirmed = assertFailsWith<AssertionError> { assertNoUnsafeResend(upstream.exchanges) }
+                assertTrue("was sent again" in unconfirmed.message.orEmpty())
+            }
+        }
+
+    @Test
+    fun aPendingDeletionWhosePlanIsGoneIsReleasedOnlyByTheUser() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                val edits = BrowserCalendarEdits(session, journal)
+                upstream.script(ANY_WRITE, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
+                assertTrue(assertIs<DeleteResult.Failure>(edits.deletes.confirm(edits.deletes.ready(), RUNNER)).uncertain)
+                upstream.clearScripts()
+                upstream.edit { it.withoutFolder(PLAN_FOLDER) }
+                val pending = edits.deletes.listed().single()
+                assertEquals(listOf(PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)), edits.deletes.reconcilePending())
+                assertIs<PendingEditResult.Checked>(edits.deletes.confirmCheckedDeletion(pending.id))
+                assertTrue(journal.pending().isEmpty())
+                // Its event is still there, so nothing was removed.
+                assertNull(storedRecord().deletedWorkouts[EDITED_WORKOUT])
+            }
+        }
+
+    @Test
+    fun aPendingDeletionWhosePlanIsGoneSettlesOnceEverythingIsGone() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                val edits = BrowserCalendarEdits(session, journal)
+                upstream.script(ANY_WRITE, behavior = landedThenUnreadable())
+                assertTrue(assertIs<DeleteResult.Failure>(edits.deletes.confirm(edits.deletes.ready(), RUNNER)).uncertain)
+                upstream.clearScripts()
+                upstream.edit { it.withoutFolder(PLAN_FOLDER).withoutWorkout(COACH, EDITED_WORKOUT) }
+                val writes = upstream.writes().size
+                assertEquals(listOf(PendingEditResult.Settled), edits.deletes.reconcilePending())
+                assertTrue(journal.pending().isEmpty())
+                assertEquals(DeletionState.COMPLETE, storedRecord().deletedWorkouts.getValue(EDITED_WORKOUT).state)
+                assertEquals(writes, upstream.writes().size)
+            }
+        }
+
+    @Test
+    fun unrelatedPreferenceSavesDoNotMakeAFinishedEditUncertain() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                val edits = BrowserCalendarEdits(session, journal)
+                val other = BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
+                var saves = 0
+                coroutineScope {
+                    val saving =
+                        launch {
+                            while (true) {
+                                try {
+                                    other.updateScoped(setOf(PreferenceResources.athlete(BLOCKING_RUNNER))) { p ->
+                                        p.copy(athleteNames = p.athleteNames + (BLOCKING_RUNNER to "Synthetic ${++saves}"))
+                                    }
+                                } catch (e: PreferencesAccessException) {
+                                    // An independent save that lost to the edit's own; the next one tries again.
+                                }
+                                delay(1)
+                            }
+                        }
+                    assertIs<MoveSaveResult.Success>(edits.moves.save(edits.moves.ready(MOVE_DESTINATION), true, REASON, RUNNER))
+                    assertIs<DeleteResult.Success>(edits.deletes.confirm(edits.deletes.ready(), RUNNER))
+                    saving.cancel()
+                }
+                assertTrue(saves > 0)
+                assertTrue(journal.pending().isEmpty())
+            }
+        }
+
+    /** The write lands, every read after it fails, and its own answer is lost. */
+    private fun landedThenUnreadable() =
+        UpstreamBehavior {
+            proceed()
+            upstream.script("GET", times = Int.MAX_VALUE, behavior = Faults.serverError(503))
+            FakeIntervalsUpstream.error(502)
+        }
+
+    private fun UpstreamState.withoutFolder(folderId: Long) = copy(folders = folders + (COACH to folders.getValue(COACH) - folderId))
 
     @Test
     fun recordingFailuresBeforeTheFirstRequestReleaseTheReservation() =

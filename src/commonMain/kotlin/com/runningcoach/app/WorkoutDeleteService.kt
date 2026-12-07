@@ -559,8 +559,8 @@ class WorkoutDeleteService(
         if (pending.phase == WorkoutDeletePhase.CHECKING) return released(PendingEditResult.Released)
         val folderId = pending.folderId
         val workoutId = pending.workoutId
-        val read = session.readPlan(folderId, pending.athleteId) ?: return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
-        val record = read.record ?: return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
+        val read = session.readPlan(folderId, pending.athleteId)
+        val record = read?.record ?: return settleWithoutPlan(pending, checked, released)
         // The event removal is sent only once its pending deletion is stored, so without one nothing was sent.
         val deletion =
             record.deletedWorkouts[workoutId]?.takeIf { it.athleteId == pending.athleteId }
@@ -589,6 +589,39 @@ class WorkoutDeleteService(
             record(folderId) { it.settled(workoutId, DeletionState.COMPLETE) }
         }
         return released(PendingEditResult.Settled)
+    }
+
+    /**
+     * [settlePendingExclusive] for a pending deletion whose plan folder intervals.icu no longer lists, or whose plan
+     * record is gone: settled once its event and folder workout both read back gone, as far as the app can read them;
+     * otherwise released only once the user has [checked] intervals.icu, its pending entry dropped when its event is still
+     * there. It sends nothing.
+     */
+    private suspend fun settleWithoutPlan(
+        pending: PendingWorkoutDelete,
+        checked: Boolean,
+        released: suspend (PendingEditResult) -> PendingEditResult,
+    ): PendingEditResult {
+        val folderId = pending.folderId
+        val workoutId = pending.workoutId
+        val scope = setOf(PreferenceResources.plan("$folderId"))
+        val record =
+            session.verificationPreferences
+                .preferencesIo("read") { it.loadScoped(scope) }
+                .plans["$folderId"]
+                ?.takeIf { it.ownerId == session.ownerId }
+        val deletion = record?.deletedWorkouts?.get(workoutId)?.takeIf { it.athleteId == pending.athleteId } ?: pending.deletion
+        val left = deletion?.let { eventsOf(record, folderId, workoutId, it, pending.athleteId, LocalDate.parse(it.date)) }
+        val inFolder = inFolder(folderId, workoutId)
+        if (left != null && left.isEmpty() && !inFolder) {
+            if (record?.deletedWorkouts?.containsKey(workoutId) == true) record(folderId) { it.settled(workoutId, DeletionState.COMPLETE) }
+            return released(PendingEditResult.Settled)
+        }
+        if (!checked) return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
+        if (!left.isNullOrEmpty() && record?.deletedWorkouts?.get(workoutId)?.state == DeletionState.PENDING) {
+            record(folderId) { it.copy(deletedWorkouts = it.deletedWorkouts - workoutId) }
+        }
+        return released(PendingEditResult.Checked("$PLAN_GONE $CHECKED_CALENDAR_EDIT"))
     }
 
     /**
@@ -769,7 +802,7 @@ class WorkoutDeleteService(
      * intervals.icu is found too (SEC-1, RR-1).
      */
     private suspend fun eventsOf(
-        record: PlanRecord,
+        record: PlanRecord?,
         folderId: Long,
         workoutId: Long,
         deletion: DeletedWorkoutRecord,
@@ -813,10 +846,12 @@ class WorkoutDeleteService(
         transform: (PlanRecord) -> PlanRecord,
     ) {
         val key = folderId.toString()
-        session.verificationPreferences.preferencesIo("write") { store ->
-            store.update { p ->
-                val record = p.plans[key] ?: return@update p
-                p.copy(plans = p.plans + (key to transform(record)))
+        retryingUpdate(recovery != null) {
+            session.verificationPreferences.preferencesIo("write") { store ->
+                store.update { p ->
+                    val record = p.plans[key] ?: return@update p
+                    p.copy(plans = p.plans + (key to transform(record)))
+                }
             }
         }
     }
@@ -968,6 +1003,7 @@ class WorkoutDeleteService(
         const val COULD_NOT_READ = "Couldn't read intervals.icu: "
         const val NOT_RECORDED = "Browser safety history could not record the deletion. Nothing more was sent."
         const val STILL_IN_FOLDER = "it is still there; use Retry."
+        const val PLAN_GONE = "This workout's plan is no longer in intervals.icu; check its calendar event and workout there."
         const val REMOVED_UNRELEASED = "Deleted and read back, but its browser safety record could not be released."
 
         /** Why Retry leaves a deleted workout's folder workout whose date has passed (RR-3). */

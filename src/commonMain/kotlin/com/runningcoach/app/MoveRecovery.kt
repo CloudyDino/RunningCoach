@@ -139,3 +139,25 @@ const val PENDING_CALENDAR_EDIT =
 
 /** Shown when the user releases a pending move or deletion after checking intervals.icu. */
 const val CHECKED_CALENDAR_EDIT = "The earlier request could still arrive later; check intervals.icu again if the calendar changes."
+
+/**
+ * [block], a preferences update; with [retry], as in a browser, tried again when it fails, as an unrelated save can move
+ * the browser record on between its read and its write. Each such update is idempotent.
+ */
+internal suspend fun <T> retryingUpdate(
+    retry: Boolean,
+    block: suspend () -> T,
+): T {
+    if (retry) {
+        repeat(PREFERENCE_UPDATE_ATTEMPTS - 1) {
+            try {
+                return block()
+            } catch (e: PreferencesException) {
+                // Tried again below.
+            }
+        }
+    }
+    return block()
+}
+
+private const val PREFERENCE_UPDATE_ATTEMPTS = 3

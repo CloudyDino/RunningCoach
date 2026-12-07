@@ -383,17 +383,20 @@ class MoveService(
         val key = pending.folderId.toString()
         var held = false
         try {
-            session.verificationPreferences.preferencesIo("write") { store ->
-                store.update { p ->
-                    val record = p.plans[key] ?: return@update p
-                    when (MoveBookkeeping(record.movedWorkouts, record.acceptedDeviations)) {
-                        after -> p.also { held = true }
-                        before -> {
-                            held = true
-                            val moved = record.copy(movedWorkouts = after.movedWorkouts, acceptedDeviations = after.acceptedDeviations)
-                            p.copy(plans = p.plans + (key to moved))
+            retryingUpdate(recovery != null) {
+                session.verificationPreferences.preferencesIo("write") { store ->
+                    store.update { p ->
+                        held = false
+                        val record = p.plans[key] ?: return@update p
+                        when (MoveBookkeeping(record.movedWorkouts, record.acceptedDeviations)) {
+                            after -> p.also { held = true }
+                            before -> {
+                                held = true
+                                val moved = record.copy(movedWorkouts = after.movedWorkouts, acceptedDeviations = after.acceptedDeviations)
+                                p.copy(plans = p.plans + (key to moved))
+                            }
+                            else -> p
                         }
-                        else -> p
                     }
                 }
             }
@@ -799,10 +802,12 @@ class MoveService(
         val key = folderId.toString()
         val moved = events.mapValues { (_, workoutId) -> MovedEventRecord(workoutId, athleteId) }
         return try {
-            session.verificationPreferences.preferencesIo("write") { store ->
-                store.update { p ->
-                    val record = p.plans[key] ?: return@update p
-                    p.copy(plans = p.plans + (key to record.copy(movedEvents = record.movedEvents + moved)))
+            retryingUpdate(recovery != null) {
+                session.verificationPreferences.preferencesIo("write") { store ->
+                    store.update { p ->
+                        val record = p.plans[key] ?: return@update p
+                        p.copy(plans = p.plans + (key to record.copy(movedEvents = record.movedEvents + moved)))
+                    }
                 }
             }
             null

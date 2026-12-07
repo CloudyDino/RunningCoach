@@ -40,7 +40,7 @@ internal class BrowserMoveRecovery(
     ): PendingMove? =
         calendarEditChecked {
             val pending = PendingMove(Uuid.random().toString(), athleteId, ownerId, folderId, sourceWorkoutId, destination, slots)
-            pending.takeIf { journal.begin(record(it)) }
+            pending.takeIf { journal.beginRetried(record(it)) }
         }
 
     override suspend fun expand(
@@ -53,10 +53,10 @@ internal class BrowserMoveRecovery(
                 next.copy(swap = false, workoutPuts = emptyList(), eventPuts = emptyList(), recordBefore = null, recordAfter = null) ==
                     pending,
             )
-            next.takeIf { journal.expand(record(pending), record(it)) }
+            next.takeIf { journal.expandRetried(record(pending), record(it)) }
         }
 
-    override suspend fun finish(pending: PendingMove): Boolean = calendarEditChecked { journal.finish(record(pending)) }
+    override suspend fun finish(pending: PendingMove): Boolean = calendarEditChecked { journal.finishRetried(record(pending)) }
 
     override suspend fun <T> withPending(
         pending: PendingMove,
@@ -116,7 +116,7 @@ internal class BrowserWorkoutDeleteRecovery(
     ): PendingWorkoutDelete? =
         calendarEditChecked {
             val pending = PendingWorkoutDelete(Uuid.random().toString(), athleteId, ownerId, folderId, workoutId, eventId)
-            pending.takeIf { journal.begin(record(it)) }
+            pending.takeIf { journal.beginRetried(record(it)) }
         }
 
     override suspend fun advance(
@@ -127,10 +127,10 @@ internal class BrowserWorkoutDeleteRecovery(
         calendarEditChecked {
             require(phase != WorkoutDeletePhase.CHECKING && phase != pending.phase)
             val next = pending.copy(phase = phase, deletion = deletion)
-            next.takeIf { journal.expand(record(pending), record(it)) }
+            next.takeIf { journal.expandRetried(record(pending), record(it)) }
         }
 
-    override suspend fun finish(pending: PendingWorkoutDelete): Boolean = calendarEditChecked { journal.finish(record(pending)) }
+    override suspend fun finish(pending: PendingWorkoutDelete): Boolean = calendarEditChecked { journal.finishRetried(record(pending)) }
 
     override suspend fun <T> withPending(
         pending: PendingWorkoutDelete,
@@ -179,3 +179,38 @@ private suspend fun <T> calendarEditChecked(block: suspend () -> T): T =
     } catch (e: IllegalArgumentException) {
         throw CalendarEditRecoveryException("Browser safety history is invalid; the operation cannot continue.", e)
     }
+
+/**
+ * The journal's steps compare the whole record's revision, which an unrelated scoped preference save also moves on. A
+ * step refused that way is tried again while its own intents are as it expects; one refused for its own state is not.
+ */
+private suspend fun retried(
+    step: suspend () -> Boolean,
+    unchanged: suspend () -> Boolean,
+): Boolean {
+    repeat(JOURNAL_ATTEMPTS - 1) {
+        if (step()) return true
+        if (!unchanged()) return false
+    }
+    return step()
+}
+
+private fun BrowserScopedWriteIntent.overlaps(other: BrowserScopedWriteIntent): Boolean =
+    resources.any { mine -> other.resources.any { WriteReservations.conflicts(mine, it) } }
+
+private suspend fun BrowserWriteJournal.beginRetried(intent: BrowserScopedWriteIntent): Boolean =
+    retried({ begin(intent) }) { pending().none { it.id == intent.id || it.overlaps(intent) } }
+
+private suspend fun BrowserWriteJournal.finishRetried(intent: BrowserScopedWriteIntent): Boolean =
+    retried({ finish(intent) }) { intent in pending() }
+
+private suspend fun BrowserWriteJournal.expandRetried(
+    previous: BrowserScopedWriteIntent,
+    next: BrowserScopedWriteIntent,
+): Boolean =
+    retried({ expand(previous, next) }) {
+        val pending = pending()
+        previous in pending && next !in pending && pending.none { it != previous && it.overlaps(next) }
+    }
+
+private const val JOURNAL_ATTEMPTS = 3

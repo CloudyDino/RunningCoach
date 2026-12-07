@@ -182,8 +182,11 @@ must settle with no further request; a crash while each write is in flight
 must keep the operation held, sending nothing, until that write lands; and
 storage failing just after each write lands must leave it pending and later
 reconcile. `assertNoUnsafeResend` allows a second PUT or DELETE to the same
-path only after a successful GET of its collection when the first did not
-land, or after an explicit user confirmation. The recorded check requires the
+path only when the first did not land and a later successful GET of its
+collection returned a JSON array holding the object, a removal's object still
+there or an update's fields not as sent; otherwise only after an explicit user
+confirmation, which `BrowserCalendarEditsTest` exercises by checking, putting
+a landed move back and moving it again. The recorded check requires the
 pending record to cover every request already sent (a move's PUTs, a
 deletion's phase), and success requires the exact moved dates and accepted
 deviations.
@@ -199,7 +202,8 @@ user, and recording the writes only after the first has landed.
 release, settling a landed move, mapping an event that lost its plan link,
 Busy from another tab while a write is in flight, every athlete's pending
 edits, previews and imported deletions unaffected by another athlete's or
-plan's pending write, releasing a reservation that sent nothing, and the browser default that
+plan's pending write, unrelated preference saves during an edit, a pending
+deletion whose plan folder is gone, releasing a reservation that sent nothing, and the browser default that
 refuses to send.
 
 ## Running
