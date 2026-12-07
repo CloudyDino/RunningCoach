@@ -351,12 +351,8 @@ class AcceptService(
             } catch (e: IntervalsApiException) {
                 return AcceptResult.NotWritable(CALENDAR_UNREAD_REASON)
             }
-        // Each event as the card showed it, so an edit made in intervals.icu since is never overwritten unseen.
-        val current =
-            edits.all { edit ->
-                now.firstOrNull { it.id == edit.eventId }?.let { it.isLooseRun() && it.holds(edit.before) } ==
-                    true
-            }
+        // Each event as the card showed it, on its own day, so an edit made in intervals.icu since is never overwritten unseen.
+        val current = edits.all { edit -> now.eventOf(edit)?.holds(edit.before) == true }
         if (!current) return AcceptResult.Stale
         val sent = mutableListOf<CalendarEventEdit>()
         var sending: CalendarEventEdit? = null
@@ -384,11 +380,7 @@ class AcceptService(
                         "The calendar workouts were written, but $readCall failed (${e.message}), so they are unverified.",
                     )
                 }
-            val differ =
-                edits.filterNot { edit ->
-                    back.firstOrNull { it.id == edit.eventId }?.let { it.isLooseRun() && it.holds(edit.after) } ==
-                        true
-                }
+            val differ = edits.filterNot { edit -> back.eventOf(edit)?.holds(edit.after) == true }
             if (differ.isEmpty()) {
                 return AcceptResult.Success(
                     edits.map { WrittenObject(WrittenObject.EVENT, "${it.eventId}") },
@@ -472,7 +464,14 @@ class AcceptService(
         val done = mutableListOf<InPlaceEdit>()
         try {
             for (edit in writes) {
-                val failure = if (edit.event != null) writeInPlace(edit) else writeWorkout(edit)
+                var unverified = false
+                val failure = if (edit.event != null) writeInPlace(edit) { unverified = true } else writeWorkout(edit)
+                // A read-back GET that fails restores nothing, as for one workout or a calendar week: the slots before it,
+                // read back as written, stay written too, and the later ones are not sent.
+                if (failure != null && unverified) {
+                    val around = aroundUnverified(done.size, writes.size - done.size - 1)
+                    return failure.copy(written = done.flatMap { it.objects() } + failure.written, message = "${failure.message}$around")
+                }
                 if (failure != null) return withEarlierRestored(failure, done)
                 done += edit
             }
@@ -535,6 +534,27 @@ class AcceptService(
     }
 
     /**
+     * What a week card's Failure adds about the workouts around one left unverified: the [before] it, written and read back,
+     * and the [after] it, not sent; empty for none.
+     */
+    private fun aroundUnverified(
+        before: Int,
+        after: Int,
+    ): String =
+        listOfNotNull(
+            when {
+                before == 1 -> " The workout before it was written and read back."
+                before > 1 -> " The $before workouts before it were written and read back."
+                else -> null
+            },
+            when {
+                after == 1 -> " The workout after it wasn't sent."
+                after > 1 -> " The $after workouts after it weren't sent."
+                else -> null
+            },
+        ).joinToString("")
+
+    /**
      * [failure], of a week card's slot, with the slots [done] before it restored too, the last first, each object only
      * while it holds what this Accept wrote, to the end even once cancelled.
      */
@@ -566,6 +586,10 @@ class AcceptService(
         fun body(snapshot: WorkoutSnapshot): EventUpdateDto =
             EventUpdateDto(name = snapshot.name, description = snapshot.text, planFolderId = null, planWorkoutId = null)
     }
+
+    /** [edit]'s event among these, while it is still a loose run WORKOUT on [CalendarEventEdit.date]; else null. */
+    private fun List<EventDto>.eventOf(edit: CalendarEventEdit): EventDto? =
+        firstOrNull { it.id == edit.eventId }?.takeIf { it.isLooseRun() && DtoMapping.event(it).date == edit.date }
 
     /** Whether this event is still a calendar run workout with no plan link, as a calendar suggestion targets. */
     private fun EventDto.isLooseRun(): Boolean = CalendarWorkouts.isLoose(DtoMapping.event(this), emptySet())
@@ -607,7 +631,10 @@ class AcceptService(
      * plan applied since, an event changed or unread since, or a stop restores what this Accept wrote ([restored]); a
      * read-back GET that fails leaves both written and unverified. Null when both read back as written.
      */
-    private suspend fun writeInPlace(edit: InPlaceEdit): AcceptResult.Failure? {
+    private suspend fun writeInPlace(
+        edit: InPlaceEdit,
+        onUnverified: () -> Unit = {},
+    ): AcceptResult.Failure? {
         val athleteId = edit.athleteId
         val event = checkNotNull(edit.event) { "an in-place edit has its calendar event" }
         val workoutCall = "PUT /athlete/${session.ownerId}/workouts/${edit.workout.id}"
@@ -672,6 +699,7 @@ class AcceptService(
             return restored(edit, true, readCall, "$what did not read back as written.")
         } catch (e: IntervalsApiException) {
             // Only a read-back GET throws here: what it would have read is unknown, so nothing is restored.
+            onUnverified()
             val failed = "${e.method} ${e.path}"
             val written = edit.objects()
             return AcceptResult.Failure(

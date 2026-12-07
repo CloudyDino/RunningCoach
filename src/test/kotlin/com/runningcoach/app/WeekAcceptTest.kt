@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.DisplayPrefs
+import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
@@ -10,6 +11,7 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.WeekEdit
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -49,17 +51,20 @@ class WeekAcceptTest {
     private lateinit var session: AthleteSession
 
     /**
-     * A calendar of five 13 km loose easy runs next week, 65 km against the athlete's recent 40 km, at their own easy band,
-     * or, with [plan], that plan applied and no loose run.
+     * A calendar of five loose easy runs next week, Monday to Thursday and Saturday, of [runs]' distances, by default 13 km
+     * each, 65 km against the athlete's recent 40 km, at their own easy band, or, with [plan], that plan and no loose run.
      */
-    private fun fresh(plan: LooseCalendar.Plan? = null): LooseCalendar {
+    private fun fresh(
+        plan: LooseCalendar.Plan? = null,
+        runs: List<String> = List(5) { "13km" },
+    ): LooseCalendar {
         server = FakeIntervalsServer()
         val cal = LooseCalendar(server, OWNER, today, plan = plan)
         cal.events.removeIf { it.id == LooseCalendar.EVENT_ID }
         if (plan == null) {
-            listOf(0, 1, 2, 3, 5).forEachIndexed { i, day ->
+            listOf(0, 1, 2, 3, 5).zip(runs).forEachIndexed { i, (day, run) ->
                 cal.events +=
-                    LooseCalendar.Event(LOOSE_BASE + i, nextMonday.plusDays(day.toLong()), "Easy Run", "- Easy 13km ${cal.easyBand} Pace")
+                    LooseCalendar.Event(LOOSE_BASE + i, nextMonday.plusDays(day.toLong()), "Easy Run", "- Easy $run ${cal.easyBand} Pace")
             }
         }
         return cal
@@ -69,6 +74,7 @@ class WeekAcceptTest {
         cal: LooseCalendar = fresh(),
         units: String = "KILOMETRES",
         plans: Map<String, PlanRecord> = emptyMap(),
+        folderId: Long? = null,
     ): AnalysisContext {
         calendar = cal
         store.update {
@@ -76,7 +82,36 @@ class WeekAcceptTest {
         }
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
         session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
-        return AnalysisService(session).analyse(null, null)
+        return AnalysisService(session).analyse(folderId, null)
+    }
+
+    /** [PLAN_WEEK] from next Monday, applied unless [applied] is false, analysed. */
+    private suspend fun TestScope.analysePlan(applied: Boolean = true): AnalysisContext {
+        val plan = LooseCalendar.Plan(PLAN_ID, nextMonday, PLAN_WEEK, applied = applied)
+        return analyse(fresh(plan), plans = mapOf("$PLAN_ID" to record()), folderId = PLAN_ID)
+    }
+
+    private fun planCard(context: AnalysisContext): Suggestion =
+        context.suggestions.single { !it.calendarWorkout && it.action == SuggestionAction.TrimWeek }
+
+    private suspend fun acceptPlan(context: AnalysisContext): AcceptResult =
+        accept().accept(planCard(context), checkNotNull(context.accept), OWNER)
+
+    /** The applied plan's calendar event of workout [workoutId]. */
+    private fun eventOf(workoutId: Long): Long = calendar.events.single { it.planWorkoutId == workoutId }.id
+
+    private fun workoutPut(workoutId: Long) = "PUT /athlete/$OWNER/workouts/$workoutId"
+
+    private fun eventPut(eventId: Long) = "PUT /athlete/$OWNER/events/$eventId"
+
+    private fun workoutObject(workoutId: Long) = WrittenObject(WrittenObject.WORKOUT, "$workoutId")
+
+    private fun eventObject(eventId: Long) = WrittenObject(WrittenObject.EVENT, "$eventId")
+
+    /** Whether workout [edit]'s workout and its calendar event both hold its text before the edit. */
+    private fun assertBefore(edit: WeekEdit) {
+        assertEquals(edit.before.text, calendar.workoutText(edit.workoutId), "workout ${edit.workoutId}")
+        assertEquals(edit.before.text, event(eventOf(edit.workoutId)).description, "event of ${edit.workoutId}")
     }
 
     private fun accept() = AcceptService(session, VerificationRunner(session))
@@ -210,13 +245,99 @@ class WeekAcceptTest {
         }
 
     @Test
-    fun `in miles the calendar card keeps easy runs to 2 mi, and in kilometres to 3 km`() =
+    fun `an easy run the excess would cut below the floor stops on it, 2 mi in miles and 3 km in kilometres`() =
         runTest {
-            for ((units, floor) in listOf("MILES" to 2 * 1609.344, "KILOMETRES" to 3000.0)) {
-                val card = weekCard(analyse(units = units))
+            // Four long easy runs and a short one: cut in proportion, the short one would go under the floor.
+            val cases =
+                listOf(
+                    Triple("MILES", listOf("10mi", "10mi", "2.5mi", "10mi", "10mi"), 2 * 1609.344),
+                    Triple("KILOMETRES", listOf("16km", "16km", "4km", "16km", "16km"), 3000.0),
+                )
+            for ((units, runs, floor) in cases) {
+                val card = weekCard(analyse(fresh(runs = runs), units = units))
+                val small = card.weekEdits.single { it.workoutId == LOOSE_BASE + 2 }
+
+                assertEquals(floor, small.volumeAfter, 1e-9, "$units $small")
                 card.weekEdits.forEach { assertTrue(it.volumeAfter >= floor - 1e-6, "$units $it") }
+                val shown = if (units == "MILES") "none below 2.0 mi" else "none below 3.0 km"
+                assertTrue(shown in card.reason, "$units ${card.reason}")
                 assertTrue(card.title!!.endsWith(if (units == "MILES") "mi allowed" else "km allowed"), "${card.title}")
             }
+        }
+
+    @Test
+    fun `a restore PUT that fails leaves that event listed as written, and the events restored before it as restored`() =
+        runTest {
+            val context = analyse()
+            val (first, second, third) = weekCard(context).weekEdits.sortedBy { it.date }
+            // The third PUT is refused, then the second's restore too; the first's restore goes through.
+            calendar.puts += listOf(Put.OK, Put.OK, Put.REJECT, Put.REJECT)
+
+            val result = assertIs<AcceptResult.Failure>(acceptWeek(context))
+
+            assertEquals(listOf(eventObject(second.workoutId)), result.written)
+            assertEquals(listOf(eventObject(first.workoutId)), result.restored)
+            assertEquals(emptyList(), result.uncertain)
+            assertTrue("Restoring calendar event ${second.workoutId} failed." in result.message, result.message)
+            assertEquals(second.after.text, event(second.workoutId).description)
+            assertEquals(first.before.text, event(first.workoutId).description)
+            assertEquals(third.before.text, event(third.workoutId).description)
+        }
+
+    @Test
+    fun `a read-back GET that fails names it and lists every event written, restoring none`() =
+        runTest {
+            val context = analyse()
+            val edits = weekCard(context).weekEdits.sortedBy { it.date }
+            // The check before writing reads the calendar; the read-back after the PUTs fails.
+            calendar.gets += { true }
+            calendar.gets += { false }
+
+            val result = assertIs<AcceptResult.Failure>(acceptWeek(context))
+
+            assertEquals("GET /athlete/$OWNER/events", result.failedCall)
+            assertEquals(edits.map { eventObject(it.workoutId) }, result.written)
+            assertEquals(emptyList(), result.restored)
+            assertEquals(edits.size, calendar.sent.size)
+            edits.forEach { assertEquals(it.after.text, event(it.workoutId).description) }
+        }
+
+    @Test
+    fun `a calendar that can't be read before writing is not writable and sends nothing`() =
+        runTest {
+            val context = analyse()
+            calendar.gets += { false }
+
+            assertEquals(AcceptResult.NotWritable(AcceptService.CALENDAR_UNREAD_REASON), acceptWeek(context))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `a calendar week card is stale once the athlete's settings changed since the analysis, and sends nothing`() =
+        runTest {
+            val context = analyse()
+            store.update {
+                it.copy(
+                    athletes = mapOf(OWNER to calendar.settings.copy(injuryReports = listOf(InjuryReportRecord("$today", "sore calf")))),
+                )
+            }
+
+            assertEquals(AcceptResult.Stale, acceptWeek(context))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `a calendar week card is stale once one of its events moved to another day of the week, and sends nothing`() =
+        runTest {
+            val context = analyse()
+            val edits = weekCard(context).weekEdits.sortedBy { it.date }
+            val free = generateSequence(edits.first().date) { it.plusDays(1) }.first { day -> edits.none { it.date == day } }
+            assertTrue(free < edits.last().date, "$free")
+            // Moved within the dates the check reads, holding the same name and text.
+            event(edits[1].workoutId).date = free
+
+            assertEquals(AcceptResult.Stale, acceptWeek(context))
+            assertEquals(emptyList(), writes())
         }
 
     @Test
@@ -229,9 +350,9 @@ class WeekAcceptTest {
             assertTrue(edits.size >= 2 && edits.all { it.writable }, "$card")
             val eventOf = { workoutId: Long -> calendar.events.single { it.planWorkoutId == workoutId }.id }
 
-            val written = accept().accept(card, checkNotNull(context.accept), OWNER)
+            val written = assertIs<AcceptResult.Success>(accept().accept(card, checkNotNull(context.accept), OWNER))
 
-            assertTrue(written is AcceptResult.Success || written is AcceptResult.VerificationFailed, "$written")
+            assertEquals(edits.flatMap { listOf(workoutObject(it.workoutId), eventObject(eventOf(it.workoutId))) }, written.written)
             assertEquals(
                 edits.flatMap {
                     listOf(
@@ -268,6 +389,173 @@ class WeekAcceptTest {
             assertTrue(WrittenObject(WrittenObject.WORKOUT, "${one.workoutId}") in failed.restored, "$failed")
         }
 
+    @Test
+    fun `a plan week card is stale once any of its workouts changed since the analysis, and sends nothing`() =
+        runTest {
+            val context = analysePlan()
+            val last = planCard(context).weekEdits.maxBy { it.date }
+            calendar.editWorkout(last.workoutId, "- easy 9km 5:44/km-6:22/km Pace")
+
+            assertEquals(AcceptResult.Stale, acceptPlan(context))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `a plan week card with a workout on two calendar events is not writable and sends nothing`() =
+        runTest {
+            val context = analysePlan()
+            val second = planCard(context).weekEdits.sortedBy { it.date }[1]
+            val own = event(eventOf(second.workoutId))
+            calendar.events +=
+                LooseCalendar.Event(
+                    DUPLICATE_EVENT,
+                    own.date,
+                    own.name,
+                    own.description,
+                    planFolderId = PLAN_ID,
+                    planWorkoutId = second.workoutId,
+                )
+
+            assertEquals(AcceptResult.NotWritable(AcceptService.eventCountReason(2)), acceptPlan(context))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `a plan week card cancelled during the second event PUT restores that slot, then the first, event before workout`() =
+        runTest {
+            val context = analysePlan()
+            val (one, two) = planCard(context).weekEdits.sortedBy { it.date }
+            calendar.holdPutNumber = 2
+            calendar.releasePut = CompletableDeferred()
+
+            val pending = async { acceptPlan(context) }
+            calendar.putStarted.await()
+            pending.cancel()
+            pending.join()
+
+            assertEquals(
+                listOf(
+                    workoutPut(one.workoutId),
+                    eventPut(eventOf(one.workoutId)),
+                    workoutPut(two.workoutId),
+                    eventPut(eventOf(two.workoutId)),
+                    eventPut(eventOf(two.workoutId)),
+                    workoutPut(two.workoutId),
+                    eventPut(eventOf(one.workoutId)),
+                    workoutPut(one.workoutId),
+                ),
+                writes(),
+            )
+            listOf(one, two).forEach(::assertBefore)
+            assertTrue(OWNER !in session.writes.inFlight.value)
+        }
+
+    @Test
+    fun `a plan workout PUT whose answer was lost after it landed is restored, then the slots before it`() =
+        runTest {
+            val context = analysePlan()
+            val (one, two, three) = planCard(context).weekEdits.sortedBy { it.date }
+            calendar.workoutPuts += Put.OK
+            calendar.failEveryWorkoutAttempt(Put.LOST_APPLIED)
+
+            val result = assertIs<AcceptResult.Failure>(acceptPlan(context))
+
+            assertEquals(
+                listOf(workoutObject(two.workoutId), eventObject(eventOf(one.workoutId)), workoutObject(one.workoutId)),
+                result.restored,
+            )
+            assertEquals(emptyList(), result.written)
+            assertEquals(
+                listOf(workoutPut(two.workoutId), eventPut(eventOf(one.workoutId)), workoutPut(one.workoutId)),
+                writes().takeLast(3),
+            )
+            assertTrue(writes().none { it == workoutPut(three.workoutId) || it == eventPut(eventOf(two.workoutId)) }, "${writes()}")
+            listOf(one, two, three).forEach(::assertBefore)
+        }
+
+    @Test
+    fun `an earlier slot's event changed in intervals icu before its restore is listed as written and left as it is`() =
+        runTest {
+            val context = analysePlan()
+            val (one, two) = planCard(context).weekEdits.sortedBy { it.date }
+            calendar.puts += listOf(Put.OK, Put.REJECT)
+            // The check before writing, the first slot's event read and read-back, the second's event read, then the first
+            // event's restore read, which finds it changed.
+            repeat(4) { calendar.gets += { true } }
+            calendar.gets += {
+                it.events.single { e -> e.planWorkoutId == one.workoutId }.description = "Changed by the athlete"
+                true
+            }
+
+            val result = assertIs<AcceptResult.Failure>(acceptPlan(context))
+
+            assertEquals(listOf(eventObject(eventOf(one.workoutId))), result.written)
+            assertEquals(listOf(workoutObject(two.workoutId), workoutObject(one.workoutId)), result.restored)
+            assertTrue("was changed in intervals.icu since this Accept wrote it" in result.message, result.message)
+            assertEquals("Changed by the athlete", event(eventOf(one.workoutId)).description)
+            listOf(one, two).forEach { assertEquals(it.before.text, calendar.workoutText(it.workoutId)) }
+        }
+
+    @Test
+    fun `a slot's read-back GET that fails restores nothing, lists it and the slots before it as written, and sends no later one`() =
+        runTest {
+            val context = analysePlan()
+            val edits = planCard(context).weekEdits.sortedBy { it.date }
+            assertEquals(4, edits.size, "$edits")
+            val (one, two) = edits
+            // The check before writing, the first slot's event read and read-back, the second's event read; then the
+            // second's read-back of its event fails.
+            repeat(4) { calendar.gets += { true } }
+            calendar.gets += { false }
+
+            val result = assertIs<AcceptResult.Failure>(acceptPlan(context))
+
+            assertEquals("GET /athlete/$OWNER/events", result.failedCall)
+            assertEquals(
+                listOf(one, two).flatMap { listOf(workoutObject(it.workoutId), eventObject(eventOf(it.workoutId))) },
+                result.written,
+            )
+            assertEquals(emptyList(), result.restored)
+            assertEquals(emptyList(), result.uncertain)
+            assertTrue(
+                result.message.endsWith("The workout before it was written and read back. The 2 workouts after it weren't sent."),
+                result.message,
+            )
+            assertEquals(
+                listOf(one, two).flatMap { listOf(workoutPut(it.workoutId), eventPut(eventOf(it.workoutId))) },
+                writes(),
+            )
+            listOf(one, two).forEach { assertEquals(it.after.text, calendar.workoutText(it.workoutId)) }
+        }
+
+    @Test
+    fun `a week card of a folder that is not the applied plan writes its workouts alone and restores only workouts`() =
+        runTest {
+            val context = analysePlan(applied = false)
+            val edits = planCard(context).weekEdits.sortedBy { it.date }
+            assertTrue(edits.size >= 3 && edits.all { it.writable }, "$edits")
+
+            val written = assertIs<AcceptResult.Success>(acceptPlan(context))
+
+            assertEquals(edits.map { workoutObject(it.workoutId) }, written.written)
+            assertEquals(edits.map { workoutPut(it.workoutId) }, writes())
+            edits.forEach { assertEquals(it.after.text, calendar.workoutText(it.workoutId)) }
+
+            // Analysed again from the plan as written before, the second workout PUT's answer is lost after it landed.
+            val again = analysePlan(applied = false)
+            val (one, two, three) = planCard(again).weekEdits.sortedBy { it.date }
+            calendar.workoutPuts += Put.OK
+            calendar.failEveryWorkoutAttempt(Put.LOST_APPLIED)
+
+            val failed = assertIs<AcceptResult.Failure>(acceptPlan(again))
+
+            assertTrue(writes().all { it.startsWith("PUT /athlete/$OWNER/workouts/") }, "${writes()}")
+            assertEquals(listOf(workoutObject(two.workoutId), workoutObject(one.workoutId)), failed.restored)
+            assertEquals(emptyList(), failed.written)
+            assertTrue(writes().none { it == workoutPut(three.workoutId) }, "${writes()}")
+            listOf(one, two, three).forEach { assertEquals(it.before.text, calendar.workoutText(it.workoutId)) }
+        }
+
     private fun record() =
         PlanRecord(
             folderId = PLAN_ID,
@@ -286,6 +574,7 @@ class WeekAcceptTest {
         const val OWNER = "i700002"
         const val PLAN_ID = 7L
         const val LOOSE_BASE = 9400L
+        const val DUPLICATE_EVENT = 9500L
         const val LEVEL_M = 36_000.0
 
         /** A 46 km plan week, labelled as the app writes plans: 26 km easy, a threshold session and a 14 km long run. */

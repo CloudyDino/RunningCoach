@@ -47,6 +47,8 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.WeekEdit
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatDecimal
@@ -1191,6 +1193,51 @@ class SuggestionsHolderTest {
             assertTrue("PUT" to "/athlete/$ATHLETE/workouts/$WORKOUT_ID" in writes, "$writes")
             assertTrue("PUT" to "/athlete/$ATHLETE/events/$EVENT_ID" in writes, "$writes")
             assertTrue(server.requests.none { OTHER_ATHLETE in it.path && it.method != "GET" }, "${server.requests}")
+        }
+
+    @Test
+    fun `accepting a plan's week card from Suggestions writes each workout and its calendar event in place`() =
+        runTest {
+            val record = PlanRecord(folderId = FOLDER_ID, ownerId = ATHLETE, athleteId = ATHLETE, method = MethodId.DANIELS.name)
+            PreferencesStore(prefsFile).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+            routeWorkoutPut()
+            workoutsJson =
+                """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":${folderStart.until(today).days},""" +
+                """"name":"Easy 5.0 mi","description":"- Easy 50m"}]"""
+            serveWorkoutEvent()
+            val holder = holder()
+            holder.analyse().join()
+            // Cut to a paced 4 mi, which reads back with its title and pace target.
+            val after = WorkoutSnapshot("Easy 4.0 mi", null, "- easy 4mi 9:20/mi-9:40/mi Pace")
+            val card =
+                edit(today).copy(
+                    action = SuggestionAction.TrimWeek,
+                    targetWorkoutId = null,
+                    after = null,
+                    weekEdits =
+                        listOf(
+                            WeekEdit(
+                                workoutId = WORKOUT_ID,
+                                date = today,
+                                kind = WorkoutKind.EASY,
+                                before = WorkoutSnapshot("Easy 5.0 mi", null, "- Easy 50m"),
+                                after = after,
+                                cut = METERS_PER_MILE,
+                                volumeAfter = 4 * METERS_PER_MILE,
+                                volumeUnit = VolumeUnit.DISTANCE_M,
+                                writable = true,
+                            ),
+                        ),
+                )
+
+            holder.accept(card).join()
+
+            assertEquals(
+                listOf("PUT /athlete/$ATHLETE/workouts/$WORKOUT_ID", "PUT /athlete/$ATHLETE/events/$EVENT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertIs<AcceptResult.Success>(holder.state.value.result, "${holder.state.value}")
+            assertTrue(eventsJson.contains(after.text), eventsJson)
         }
 
     @Test

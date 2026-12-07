@@ -801,14 +801,15 @@ object PlanVerifier {
         return listResult(CheckNames.CALENDAR, problems, "${expected.values.sum()} future workouts on the calendar")
     }
 
-    /** FAIL when an accepted edit's written workout is not in the folder, so no check passes on nothing. */
+    /** FAIL when any workout an Accept wrote is not in the folder, so no check passes on what is missing. */
     private fun missingTarget(
         name: String,
         targets: List<PlanWorkout>,
         input: VerificationInput,
     ): CheckResult? {
         val scope = input.scope as? VerificationScope.AfterAccept ?: return null
-        return if (targets.isEmpty()) fail(name, "written workout ${scope.writtenWorkoutIds.joinToString()} not in the folder") else null
+        val missing = scope.writtenWorkoutIds - targets.map { it.id }.toSet()
+        return if (missing.isNotEmpty()) fail(name, "written workout ${missing.sorted().joinToString()} not in the folder") else null
     }
 
     /** PASS with [passDetail] when [problems] is empty, else FAIL listing them. */

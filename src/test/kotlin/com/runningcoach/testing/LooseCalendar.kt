@@ -27,9 +27,10 @@ import java.time.LocalDate
  * are on record (none with [history] false), and [settings] holds a 5K of 21:57 entered by hand, about VDOT 45. The
  * calendar is stateful: a PUT changes an event's name and description, intervals.icu reads its steps back from the text,
  * and GET /events lists only the events its `oldest` to `newest` range holds. Each event PUT and GET takes the next
- * scripted outcome from [puts] and [gets], else answers as asked. With [plan], that plan is applied: its folder and
- * workouts are the owner's (the athlete themself), and [planEvents] puts each of its workouts on the calendar, linked to
- * it. A workout PUT changes its name and description ([workoutText]), always applied.
+ * scripted outcome from [puts] and [gets], else answers as asked. With [plan], that plan's folder and workouts are the
+ * owner's (the athlete themself), and, applied ([Plan.applied]), [planEvents] puts each of its workouts on the calendar,
+ * linked to it. A workout PUT changes its name and description ([workoutText]), taking the next scripted outcome from [workoutPuts]
+ * as an event PUT takes one from [puts].
  */
 class LooseCalendar(
     private val server: FakeIntervalsServer,
@@ -38,12 +39,16 @@ class LooseCalendar(
     history: Boolean = true,
     private val plan: Plan? = null,
 ) {
-    /** An applied plan: folder [folderId] from the Monday [start], its [workouts] by day offset, name and description. */
+    /**
+     * A plan: folder [folderId] from the Monday [start], its [workouts] by day offset, name and description; applied, with
+     * its events on the calendar, unless [applied] is false.
+     */
     class Plan(
         val folderId: Long,
         val start: LocalDate,
         val workouts: List<Triple<Int, String, String>>,
         val otherFolder: Long? = null,
+        val applied: Boolean = true,
     ) {
         /** Workout id of [workouts]' [i]th. */
         fun workoutId(i: Int): Long = WORKOUT_BASE + i
@@ -75,6 +80,9 @@ class LooseCalendar(
     /** Scripted PUT outcomes, one per request (a retry takes the next); OK once empty. */
     val puts = ArrayDeque<Put>()
 
+    /** Scripted workout PUT outcomes, one per request (a retry takes the next); OK once empty. */
+    val workoutPuts = ArrayDeque<Put>()
+
     /** Scripted GET /events steps, one per request: false answers HTTP 400; true answers, after any change it made. */
     val gets = ArrayDeque<(LooseCalendar) -> Boolean>()
 
@@ -100,6 +108,14 @@ class LooseCalendar(
     /** Workout [workoutId]'s description as intervals.icu now holds it. */
     fun workoutText(workoutId: Long): String? = planWorkouts[workoutId]?.second
 
+    /** Gives workout [workoutId] the description [text], as an edit made in intervals.icu does. */
+    fun editWorkout(
+        workoutId: Long,
+        text: String,
+    ) {
+        planWorkouts[workoutId] = planWorkouts.getValue(workoutId).first to text
+    }
+
     /** The current easy band's text, which a re-paced step is written at. */
     val easyBand: String = DanielsMethod().bands(Vdot.vdot(FIVE_K_M, FIVE_K_SEC)).e.wireText(DistanceUnit.KM)
 
@@ -107,7 +123,11 @@ class LooseCalendar(
     val settings = AthleteSettings(manualRaceResults = listOf(ManualRaceRecord("${today.minusDays(10)}", FIVE_K_M, FIVE_K_SEC)))
 
     init {
-        val applied = plan?.let { """{"training_plan_id":${it.folderId},"training_plan_start_date":"${it.start}","timezone":"UTC"}""" }
+        val applied =
+            plan
+                ?.takeIf {
+                    it.applied
+                }?.let { """{"training_plan_id":${it.folderId},"training_plan_start_date":"${it.start}","timezone":"UTC"}""" }
         server.onJson(
             HttpMethod.Get,
             "/athlete/$athleteId/training-plan",
@@ -129,11 +149,22 @@ class LooseCalendar(
                     .toLong()
             val current = planWorkouts[id] ?: return@on respondJson("{}", HttpStatusCode.NotFound)
             val body = Json.parseToJsonElement(server.requests.last().body).jsonObject
-            planWorkouts[id] = (body["name"]?.jsonPrimitive?.content ?: current.first) to
-                (body["description"]?.jsonPrimitive?.content ?: current.second)
-            respondJson(workoutJson(checkNotNull(plan), plan.workouts.indices.single { plan.workoutId(it) == id }))
+            val outcome = workoutPuts.removeFirstOrNull() ?: Put.OK
+            if (outcome in APPLIED) {
+                planWorkouts[id] = (body["name"]?.jsonPrimitive?.content ?: current.first) to
+                    (body["description"]?.jsonPrimitive?.content ?: current.second)
+            }
+            when (outcome) {
+                Put.OK, Put.IGNORED ->
+                    respondJson(
+                        workoutJson(checkNotNull(plan), plan.workouts.indices.single { plan.workoutId(it) == id }),
+                    )
+                Put.REJECT -> respondJson("{}", HttpStatusCode.BadRequest)
+                Put.FAIL_APPLIED, Put.FAIL_IGNORED -> respondJson("{}", HttpStatusCode.ServiceUnavailable)
+                Put.LOST_APPLIED, Put.LOST_IGNORED -> throw IOException("timed out")
+            }
         }
-        plan?.let { events += planEvents(it) }
+        plan?.takeIf { it.applied }?.let { events += planEvents(it) }
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities", body = if (history) history() else "[]")
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/wellness", body = "[]")
         server.on(HttpMethod.Get, "/athlete/$athleteId/events") { request ->
@@ -154,7 +185,7 @@ class LooseCalendar(
             sent += Triple(id, name, text)
             val outcome = puts.removeFirstOrNull() ?: Put.OK
             val target = events.firstOrNull { it.id == id } ?: return@on respondJson("{}", HttpStatusCode.NotFound)
-            if (outcome in setOf(Put.OK, Put.FAIL_APPLIED, Put.LOST_APPLIED)) {
+            if (outcome in APPLIED) {
                 target.name = name
                 target.description = text
             }
@@ -174,6 +205,9 @@ class LooseCalendar(
 
     /** Scripts every attempt of the next PUT, retries included, to answer [outcome]. */
     fun failEveryAttempt(outcome: Put) = repeat(IntervalsClient.MAX_ATTEMPTS) { puts += outcome }
+
+    /** Scripts every attempt of the next workout PUT, retries included, to answer [outcome]. */
+    fun failEveryWorkoutAttempt(outcome: Put) = repeat(IntervalsClient.MAX_ATTEMPTS) { workoutPuts += outcome }
 
     private fun json(e: Event): String {
         val doc =
@@ -226,6 +260,9 @@ class LooseCalendar(
 
     companion object {
         const val EVENT_ID = 9100L
+
+        /** The PUT outcomes that change what intervals.icu holds. */
+        private val APPLIED = setOf(Put.OK, Put.FAIL_APPLIED, Put.LOST_APPLIED)
         private const val PLAN_EVENT_BASE = 9200L
         private const val WORKOUT_BASE = 300L
 
