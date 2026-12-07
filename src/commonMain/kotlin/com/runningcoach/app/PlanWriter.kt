@@ -8,16 +8,15 @@ import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.VerificationScope
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
 
 /**
  * Writes plan folders to intervals.icu: a folder and its workouts under the owner, optionally applied to an athlete, with
  * the folder's record stored and the folder verified once read back.
  */
 class PlanWriter(
-    private val session: AthleteSession,
+    private val session: PlanWriteSession,
     private val verifier: VerificationRunner,
 ) {
     /**
@@ -33,7 +32,7 @@ class PlanWriter(
     ): CreateResult =
         write(
             FolderToWrite.of(plan) {
-                DtoMapping.planRecord(plan, it, session.ownerId, athleteId)
+                DtoMapping.planRecord(plan, it, session.analysisOwnerId, athleteId)
             },
             mode,
             athleteId,
@@ -56,7 +55,7 @@ class PlanWriter(
      * are exactly those the replace deletes as read now, else the prompt is raised again with those. Its
      * [FolderToWrite.preflight] runs before anything
      * else under the lock, and one holding a day before today, or holding today once the athlete has run today, is refused
-     * with [RevisionService.NEW_DAY] (SPEC AC 225, REQUEST 14). That today, in the athlete's own time zone, and today's run
+     * with [REVISION_NEW_DAY] (SPEC AC 225, REQUEST 14). That today, in the athlete's own time zone, and today's run
      * are read just before the first write and again just before the apply PUT; refused there, or when the zone is unknown
      * or the runs can't be read, the revision is not applied and its created folder stays unapplied ([UNAPPLIED_NOTICE]).
      */
@@ -77,13 +76,14 @@ class PlanWriter(
         confirmed: ReplaceToken?,
         athleteId: String,
     ): CreateResult {
+        if (!planWriteRecoveryAvailable()) return CreateResult.Failure(PREFLIGHT_CALL, BROWSER_WRITE_RECOVERY)
         folder.preflight?.invoke()?.let { return CreateResult.Failure(PREFLIGHT_CALL, it) }
         try {
-            session.services.preferencesIo("read") { it.load() }
+            session.verificationPreferences.preferencesIo("read") { it.load() }
         } catch (e: PreferencesException) {
             return CreateResult.Failure(PREFERENCES_CALL, "${e.message}; nothing was written.")
         }
-        val names = session.ownerFolderNames
+        val names = session.planOwnerFolderNames
         var held = true
         names.lock()
         try {
@@ -111,8 +111,8 @@ class PlanWriter(
             return CreateResult.Failure(PREFLIGHT_CALL, "workout days do not match their dates from folder Monday $folderStart")
         }
         if (session.ownerFolders().any { it.name == folder.name }) return CreateResult.FolderExists(folder.name)
-        val planDto = session.trainingPlan(athleteId)
-        val today = session.today(planDto)
+        val planDto = session.verificationTrainingPlan(athleteId)
+        val today = session.verificationToday(planDto)
         val applying = mode == CreateMode.CREATE_AND_APPLY
         val applied = planDto.trainingPlanId
         // A revision replaces the plan it revises and no other, so that plan must still be the athlete's applied one.
@@ -126,7 +126,7 @@ class PlanWriter(
         }
         // So a revision is only ever written once the user confirmed it in place of that plan (SPEC AC 69).
         check(folder.revises == null || (applying && confirmed?.planId == folder.revises)) { "A revision is written only once confirmed" }
-        if (folder.startDate < today.toKotlinLocalDate() || folder.workouts.any { it.date < today.toKotlinLocalDate() }) {
+        if (folder.startDate < today || folder.workouts.any { it.date < today }) {
             // A revision was built for a day that has passed since, so it is proposed again (SPEC AC 225).
             return if (folder.revises != null) newDayFailure(PREFLIGHT_CALL) else CreateResult.Failure(PREFLIGHT_CALL, PAST_DATES)
         }
@@ -144,7 +144,7 @@ class PlanWriter(
             if (fresh.token.eventIds != confirmed.eventIds) return fresh
         }
 
-        val ownerId = session.ownerId
+        val ownerId = session.analysisOwnerId
         var createdFolderId: Long? = null
         val workoutIds = mutableListOf<Long>()
         var call = "POST /athlete/$ownerId/folders"
@@ -164,7 +164,7 @@ class PlanWriter(
                     // Another client may have applied a plan during the POSTs; never replace one the user did not confirm.
                     call = "GET /athlete/$athleteId/training-plan"
                     callWrites = false
-                    val currentDto = session.trainingPlan(athleteId)
+                    val currentDto = session.verificationTrainingPlan(athleteId)
                     val current = currentDto.trainingPlanId
                     call = "PUT /athlete/$athleteId/training-plan"
                     callWrites = true
@@ -205,7 +205,7 @@ class PlanWriter(
             }
         val record = folder.record(folderId).copy(acceptedDeviations = deviations)
         try {
-            session.services.preferencesIo("write") { access ->
+            session.verificationPreferences.preferencesIo("write") { access ->
                 access.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
             }
         } catch (e: PreferencesException) {
@@ -237,7 +237,7 @@ class PlanWriter(
      * revision's card shows it, and its Apply writes with its token (SPEC AC 69, 146).
      */
     suspend fun replacePrompt(athleteId: String): CreateResult.NeedsReplaceConfirmation? {
-        val planDto = session.trainingPlan(athleteId)
+        val planDto = session.verificationTrainingPlan(athleteId)
         return planDto.trainingPlanId?.let { prompt(athleteId, planDto, it) }
     }
 
@@ -248,11 +248,11 @@ class PlanWriter(
         applied: Long,
     ): CreateResult.NeedsReplaceConfirmation {
         // What is deleted is judged in the athlete's own zone only; without it nothing is counted or deleted.
-        val replaced = session.athleteToday(planDto)?.let { replacedWorkouts(athleteId, applied, it) }
+        val replaced = session.analysisAthleteToday(planDto)?.let { replacedWorkouts(athleteId, applied, it) }
         val events = replaced?.events.orEmpty()
         val name = planDto.trainingPlan?.name ?: "plan $applied"
         return CreateResult.NeedsReplaceConfirmation(
-            ReplaceInfo(name, events.size, replaced?.from?.toKotlinLocalDate()),
+            ReplaceInfo(name, events.size, replaced?.from),
             ReplaceToken(applied, events.map { it.id }),
         )
     }
@@ -278,7 +278,7 @@ class PlanWriter(
     }
 
     /**
-     * Why the revision [folder] may not be applied for [athleteId] now, or null: [RevisionService.NEW_DAY] when it holds a
+     * Why the revision [folder] may not be applied for [athleteId] now, or null: [REVISION_NEW_DAY] when it holds a
      * day before their first changeable day, today in their own time zone as [plan] gives it, or tomorrow once they have
      * a run dated today and it holds today (REQUEST 14); [REVISION_TIMEZONE_UNKNOWN] when that zone is missing or invalid,
      * so today can't be told. Today's runs are read only when it holds today; a failed read throws.
@@ -288,11 +288,11 @@ class PlanWriter(
         plan: TrainingPlanDto,
         athleteId: String,
     ): DayRefusal? {
-        val today = session.athleteToday(plan) ?: return DayRefusal(REVISION_TIMEZONE_UNKNOWN)
-        val holdsToday = folder.startDate <= today.toKotlinLocalDate() || folder.workouts.any { it.date <= today.toKotlinLocalDate() }
-        val first = if (holdsToday) session.firstChangeableDay(today, athleteId) else today
+        val today = session.analysisAthleteToday(plan) ?: return DayRefusal(REVISION_TIMEZONE_UNKNOWN)
+        val holdsToday = folder.startDate <= today || folder.workouts.any { it.date <= today }
+        val first = if (holdsToday) session.planFirstChangeableDay(today, athleteId) else today
         return NEW_DAY_REFUSAL.takeIf {
-            folder.startDate < first.toKotlinLocalDate() || folder.workouts.any { it.date < first.toKotlinLocalDate() }
+            folder.startDate < first || folder.workouts.any { it.date < first }
         }
     }
 
@@ -335,18 +335,18 @@ class PlanWriter(
         planId: Long,
         today: LocalDate,
     ): Replaced {
-        val future = session.futureEvents(today, athleteId)
-        val prefs = session.services.preferencesIo("read") { it.load() }
+        val future = session.verificationFutureEvents(today, athleteId)
+        val prefs = session.verificationPreferences.preferencesIo("read") { it.load() }
         // A record kept for another account's folder of the same id maps nothing of this one, nor any event linked elsewhere.
-        val mapped = MovedEvents.of(prefs.plans[planId.toString()], planId, session.ownerId, athleteId, future)
+        val mapped = MovedEvents.of(prefs.plans[planId.toString()], planId, session.analysisOwnerId, athleteId, future)
         val events =
             future.filter {
                 it.category == CalendarEvent.WORKOUT &&
                     (it.planFolderId == planId || it.id in mapped) &&
-                    it.date >= today.toKotlinLocalDate()
+                    it.date >= today
             }
-        val from = if (events.any { it.date == today.toKotlinLocalDate() }) session.firstChangeableDay(today, athleteId) else today
-        return Replaced(from, events.filter { it.date >= from.toKotlinLocalDate() })
+        val from = if (events.any { it.date == today }) session.planFirstChangeableDay(today, athleteId) else today
+        return Replaced(from, events.filter { it.date >= from })
     }
 
     /**
@@ -362,7 +362,7 @@ class PlanWriter(
         confirmed: ReplaceToken?,
     ): String? {
         val announced = confirmed?.eventIds.orEmpty()
-        val today = session.athleteToday(planDto) ?: return TIMEZONE_UNKNOWN
+        val today = session.analysisAthleteToday(planDto) ?: return TIMEZONE_UNKNOWN
         if (announced.isEmpty()) return null
         val doomed =
             try {
@@ -383,13 +383,15 @@ class PlanWriter(
     }
 
     companion object {
-        private val NEW_DAY_REFUSAL = DayRefusal(RevisionService.NEW_DAY, newDay = true)
+        private val NEW_DAY_REFUSAL = DayRefusal(REVISION_NEW_DAY, newDay = true)
 
         /** A revision refused at [call] because the day changed since it was proposed ([CreateResult.Failure.newDay]). */
-        internal fun newDayFailure(call: String) = CreateResult.Failure(call, RevisionService.NEW_DAY, newDay = true)
+        internal fun newDayFailure(call: String) = CreateResult.Failure(call, REVISION_NEW_DAY, newDay = true)
 
         /** [CreateResult.Failure.failedCall] when the plan was rejected before any write. */
         const val PREFLIGHT_CALL = "preflight"
+
+        const val BROWSER_WRITE_RECOVERY = "Browser plan write recovery is not configured; no change was sent."
 
         /** [CreateResult.Failure.message] for a new plan holding a date before today (AC 104); only today or later is written. */
         const val PAST_DATES = "plan contains dates before today"

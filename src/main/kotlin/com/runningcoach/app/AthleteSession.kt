@@ -51,9 +51,8 @@ class AthleteSession(
     override val writes: WriteAccess = WriteCoordinator(),
     val athleteName: (String) -> String = { it },
 ) : Closeable,
-    SelectedAthleteSession,
     ThresholdSession,
-    AnalysisSession {
+    PlanWriteSession {
     private val selection = AthleteSelection(ownerId, athleteIds)
 
     /** The owner then the coached athletes, as they change. */
@@ -79,6 +78,7 @@ class AthleteSession(
 
     /** Held from a folder-name check until that folder's POST, so no two athletes' writes create same-named folders. */
     val ownerFolderNames = Mutex()
+    override val planOwnerFolderNames: Mutex get() = ownerFolderNames
 
     /** Switches every athlete-scoped read to [athleteId], one of [athleteIds]. */
     fun select(athleteId: String) = selection.select(athleteId)
@@ -116,6 +116,11 @@ class AthleteSession(
         athleteId: String,
     ): LocalDate =
         PlanRevision.firstChangeableDay(today.toKotlinLocalDate(), activities(today, today, athleteId = athleteId)).toJavaLocalDate()
+
+    override suspend fun planFirstChangeableDay(
+        today: kotlinx.datetime.LocalDate,
+        athleteId: String,
+    ): kotlinx.datetime.LocalDate = firstChangeableDay(today.toJavaLocalDate(), athleteId).toKotlinLocalDate()
 
     /** The selected athlete's profile. */
     suspend fun athlete(): AthleteDto = client.getAthlete(selectedAthleteId.value)

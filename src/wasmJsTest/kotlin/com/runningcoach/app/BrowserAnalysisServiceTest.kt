@@ -15,6 +15,7 @@ import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.runHarnessTest
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
@@ -25,11 +26,13 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.RUN_SETTINGS
 import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
 import com.runningcoach.testing.withWriteHarness
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -42,11 +45,14 @@ class BrowserAnalysisServiceTest {
                 val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
                 val session =
-                    object : AnalysisSession, ThresholdSession {
+                    object : PlanWriteSession, ThresholdSession {
                         override val client = client
                         override val writes: WriteAccess = BrowserWriteCoordinator(COACH)
+                        override val planOwnerFolderNames = Mutex()
                         override val analysisOwnerId = COACH
                         override val analysisSelectedAthleteId = MutableStateFlow(RUNNER)
+                        override val selectedAthleteId = analysisSelectedAthleteId
+                        override val selectionEpoch = 0L
                         override val analysisAthleteIds = listOf(COACH, RUNNER)
                         override val verificationPreferences =
                             object : PreferencesServices {
@@ -58,6 +64,11 @@ class BrowserAnalysisServiceTest {
                         override fun verificationToday(plan: TrainingPlanDto) = TODAY
 
                         override fun analysisAthleteToday(plan: TrainingPlanDto) = TODAY
+
+                        override suspend fun planFirstChangeableDay(
+                            today: LocalDate,
+                            athleteId: String,
+                        ) = today
 
                         override suspend fun currentThresholdAnchor(athleteId: String) = analysisCurrentThresholdAnchor(athleteId)
 
@@ -136,6 +147,29 @@ class BrowserAnalysisServiceTest {
                     assertEquals(1, upstream.landedWrites().size)
                     assertEquals(listOf(unrelated), journal.pending())
                     assertTrue(journal.finish(unrelated))
+                    var preflightCalled = false
+                    val folder =
+                        FolderToWrite(
+                            name = "Synthetic plan",
+                            folderStart = TODAY,
+                            startDate = TODAY,
+                            workouts = emptyList(),
+                            method = methodFor(MethodId.DANIELS),
+                            raceDate = null,
+                            record = { error("No record should be created") },
+                            preflight = {
+                                preflightCalled = true
+                                null
+                            },
+                        )
+                    val before = upstream.requests.size
+                    val refused =
+                        assertIs<CreateResult.Failure>(
+                            PlanWriter(session, VerificationRunner(session)).write(folder, CreateMode.CREATE_ONLY, RUNNER),
+                        )
+                    assertEquals(PlanWriter.BROWSER_WRITE_RECOVERY, refused.message)
+                    assertEquals(before, upstream.requests.size)
+                    assertTrue(!preflightCalled)
                 } finally {
                     client.close()
                 }

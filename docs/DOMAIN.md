@@ -911,7 +911,7 @@ the deleted workout stays gone. Accept never re-applies a plan, so this item no 
 
 Source: [WorkoutDeleteService.kt](/src/main/kotlin/com/runningcoach/app/WorkoutDeleteService.kt),
 [DeleteCheck.kt](/src/commonMain/kotlin/com/runningcoach/domain/DeleteCheck.kt),
-[AnalysisService.kt](/src/main/kotlin/com/runningcoach/app/AnalysisService.kt)
+[AnalysisService.kt](/src/commonMain/kotlin/com/runningcoach/app/AnalysisService.kt)
 Test: [WorkoutDeleteServiceTest.kt](/src/test/kotlin/com/runningcoach/app/WorkoutDeleteServiceTest.kt),
 [PlanDeletionRecordTest.kt](/src/test/kotlin/com/runningcoach/app/PlanDeletionRecordTest.kt),
 [CalendarDeleteHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarDeleteHolderTest.kt)
@@ -1183,7 +1183,7 @@ intervals.icu. "Today" is judged only in the athlete's own `timezone` from `/tra
 when it is missing or names no known zone, the prompt or card counts nothing and says the old workouts won't be deleted,
 and nothing is deleted.
 
-Source: [PlanWriter.kt](/src/main/kotlin/com/runningcoach/app/PlanWriter.kt)
+Source: [PlanWriter.kt](/src/commonMain/kotlin/com/runningcoach/app/PlanWriter.kt)
 Test: [PlanWriterTest.kt](/src/test/kotlin/com/runningcoach/app/PlanWriterTest.kt)
 
 ### Trap: Basic auth with a fixed user name

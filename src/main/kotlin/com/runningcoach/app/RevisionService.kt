@@ -257,7 +257,7 @@ class RevisionService(
          * before today's run was done, which holds a workout dated before the first day now (SPEC AC 225, REQUEST 14),
          * refused here or by [PlanWriter] just before its first write; a realigned one is proposed again from that day.
          */
-        const val NEW_DAY = "the day changed, or today's run was done, since the plan was proposed; it is proposed again"
+        const val NEW_DAY = REVISION_NEW_DAY
 
         /** [CreateResult.Failure.message] when the plan, its settings or its record changed since the analysis. */
         const val CHANGED = "the plan changed since the analysis; it is being analysed again"
