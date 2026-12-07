@@ -30,6 +30,7 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
 import com.runningcoach.testing.withWriteHarness
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.CalendarState
+import com.runningcoach.ui.PendingWritesState
 import com.runningcoach.ui.SPAN_NOT_THERE
 import com.runningcoach.ui.TimeOffEntry
 import com.runningcoach.ui.TimeOffHolder
@@ -141,6 +142,28 @@ class BrowserTimeOffTest {
             assertNull(spans.spans.state.value.editor)
             assertEquals(listOf("POST", "POST"), upstream.writes().map { it.method })
             assertEquals(1, upstream.landedWrites().size)
+        }
+
+    @Test
+    fun aBrowserWithNoRecordListsNothingPendingAndRecordsItsFirstWrite() =
+        timeOffTest(null) {
+            val first = tab()
+            first.recovery.refresh()
+            assertEquals(PendingWritesState(), first.recovery.state.value)
+            val threshold = first.threshold()
+            threshold.refresh()
+            assertEquals(PendingWritesState(), threshold.state.value)
+            val spans = CalendarSpans(first.session, first.scope) {}
+            spans.calendarLoaded(CalendarState(today = TODAY))
+            spans.clickDay(day)
+            spans.spans.save()!!.join()
+            assertNull(
+                spans.spans.state.value.editor,
+                spans.spans.state.value.editor
+                    ?.error,
+            )
+            assertEquals(listOf("POST"), upstream.writes().map { it.method })
+            stored()
         }
 
     @Test
@@ -333,7 +356,8 @@ class BrowserTimeOffTest {
         private val store = BrowserPreferencesStore(harness.databaseName)
         private val calendar = BrowserCalendarSession(client, reads, store, now)
         private val journal = BrowserWriteJournal(harness.databaseName, COACH)
-        val session = BrowserTimeOffSession(calendar, reads, store, journal) { it.message.orEmpty() }
+        private val record = BrowserRecordPresence(harness.databaseName, COACH)
+        val session = BrowserTimeOffSession(calendar, reads, store, journal, record) { it.message.orEmpty() }
         var changes = 0
         val recovery = BrowserSpanRecovery(session) { changes++ }
 
@@ -349,6 +373,7 @@ class BrowserTimeOffTest {
                 },
                 { listOf(COACH, RUNNER) },
                 journal,
+                record,
             )
     }
 

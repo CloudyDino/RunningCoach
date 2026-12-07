@@ -154,13 +154,15 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             }
         val timeOff =
             remember(session, store) {
-                val journal = BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)
+                val database = "runningcoach.preferences.${session.ownerId}"
+                val journal = BrowserWriteJournal(database, session.ownerId)
+                val record = BrowserRecordPresence(database, session.ownerId)
                 val errorText = { e: IntervalsApiException ->
                     val signedIn = signIn.state.value
                     readLoadErrorText(e, signedIn.oauth, session.reads.athleteIds.drop(1), signedIn::nameOf)
                         .replace("Settings → Account", "Settings")
                 }
-                val timeOffSession = BrowserTimeOffSession(editSession, session.reads, store, journal, errorText)
+                val timeOffSession = BrowserTimeOffSession(editSession, session.reads, store, journal, record, errorText)
                 val changes = MutableStateFlow(0)
                 val changed = { changes.update { it + 1 } }
                 val holder = TimeOffHolder(timeOffSession, scope) { changed() }
@@ -174,7 +176,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                         changed()
                         holder.load()
                     },
-                    BrowserThreshold(editSession, { session.reads.athleteIds }, journal),
+                    BrowserThreshold(editSession, { session.reads.athleteIds }, journal, record),
                     changes,
                 )
             }

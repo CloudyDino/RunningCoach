@@ -10,23 +10,29 @@ import com.runningcoach.app.PendingSpanChange
 import com.runningcoach.app.PendingSpanCreate
 import com.runningcoach.app.PendingThresholdChange
 import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.SpanChangeRecovery
+import com.runningcoach.app.SpanCreateRecovery
 import com.runningcoach.app.SpanFields
 import com.runningcoach.app.SpanRecoveryException
 import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.app.ThresholdReconcileResult
+import com.runningcoach.app.ThresholdRecovery
 import com.runningcoach.app.ThresholdRecoveryException
 import com.runningcoach.app.ThresholdSession
 import com.runningcoach.app.ThresholdWriter
+import com.runningcoach.app.browserRecoveryChecked
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.BrowserPendingWriteException
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.BrowserRecordStore
 import com.runningcoach.data.BrowserStorageException
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.data.PreferencesAccessException
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.ui.Dates
@@ -59,11 +65,12 @@ internal class BrowserTimeOffSession(
     private val reads: AthleteReads,
     private val store: BrowserPreferencesStore,
     journal: BrowserWriteJournal,
+    record: BrowserRecordPresence,
     private val errorText: (IntervalsApiException) -> String,
 ) : TimeOffSession {
     private val access = BrowserPreferencesAccess(store, session.ownerId)
-    val creates = BrowserSpanCreateRecovery(journal)
-    val changes = BrowserSpanChangeRecovery(journal)
+    val creates: SpanCreateRecovery = RecordedSpanCreates(BrowserSpanCreateRecovery(journal), record)
+    val changes: SpanChangeRecovery = RecordedSpanChanges(BrowserSpanChangeRecovery(journal), record)
 
     override val selectedAthleteId get() = session.selectedAthleteId
     override val selectionEpoch get() = session.selectionEpoch
@@ -266,8 +273,9 @@ internal class BrowserThreshold(
     session: ThresholdSession,
     private val athleteIds: () -> List<String>,
     journal: BrowserWriteJournal,
+    record: BrowserRecordPresence,
 ) : WebThreshold {
-    private val recovery = BrowserThresholdRecovery(journal)
+    private val recovery: ThresholdRecovery = RecordedThresholds(BrowserThresholdRecovery(journal), record)
     private val writer = ThresholdWriter(session, recovery)
     private val mutex = Mutex()
     private val mutable = MutableStateFlow(PendingWritesState())
@@ -332,3 +340,103 @@ internal class BrowserThreshold(
             "A read can't show whether this change has finished. Check intervals.icu, then release it."
     }
 }
+
+/**
+ * Whether this browser has its record yet. The journal refuses to read without one, so a browser that has never saved
+ * anything has no pending writes, and its first journalled write creates an empty record first, which loses nothing.
+ */
+internal class BrowserRecordPresence(
+    private val databaseName: String,
+    private val ownerId: String,
+) {
+    suspend fun missing(): Boolean = BrowserRecordStore(databaseName).load() == null
+
+    suspend fun ensure() {
+        if (missing()) BrowserPreferencesStore(databaseName).createAfterHistoryVerified(AppPreferences(ownerAthleteId = ownerId))
+    }
+}
+
+/** [inner], with no pending creates while this browser has no record, and its record made before the first. */
+private class RecordedSpanCreates(
+    private val inner: SpanCreateRecovery,
+    private val record: BrowserRecordPresence,
+) : SpanCreateRecovery {
+    override suspend fun pending(athleteId: String) = if (missingChecked(record)) emptyList() else inner.pending(athleteId)
+
+    override suspend fun find(
+        athleteId: String,
+        first: LocalDate,
+        last: LocalDate,
+        intentId: String?,
+    ) = if (missingChecked(record)) null else inner.find(athleteId, first, last, intentId)
+
+    override suspend fun begin(
+        athleteId: String,
+        intentId: String,
+        fields: SpanFields,
+    ): PendingSpanCreate? {
+        browserRecoveryChecked { record.ensure() }
+        return inner.begin(athleteId, intentId, fields)
+    }
+
+    override suspend fun finish(pending: PendingSpanCreate) = inner.finish(pending)
+}
+
+/** [inner], with no pending changes while this browser has no record, and its record made before the first. */
+private class RecordedSpanChanges(
+    private val inner: SpanChangeRecovery,
+    private val record: BrowserRecordPresence,
+) : SpanChangeRecovery {
+    override suspend fun pending(athleteId: String) = if (missingChecked(record)) emptyList() else inner.pending(athleteId)
+
+    override suspend fun find(
+        athleteId: String,
+        eventId: Long,
+    ) = if (missingChecked(record)) null else inner.find(athleteId, eventId)
+
+    override suspend fun begin(
+        athleteId: String,
+        shown: CalendarSpan,
+        fields: SpanFields?,
+    ): PendingSpanChange? {
+        browserRecoveryChecked { record.ensure() }
+        return inner.begin(athleteId, shown, fields)
+    }
+
+    override suspend fun finish(pending: PendingSpanChange) = inner.finish(pending)
+}
+
+/** [inner], with no pending threshold changes while this browser has no record, and its record made before the first. */
+private class RecordedThresholds(
+    private val inner: ThresholdRecovery,
+    private val record: BrowserRecordPresence,
+) : ThresholdRecovery by inner {
+    override suspend fun pending(athleteId: String) = if (missing()) emptyList() else inner.pending(athleteId)
+
+    override suspend fun find(
+        athleteId: String,
+        settingsId: Long,
+    ) = if (missing()) null else inner.find(athleteId, settingsId)
+
+    override suspend fun begin(
+        athleteId: String,
+        settingsId: Long,
+        sentMps: Double,
+    ): PendingThresholdChange? {
+        try {
+            record.ensure()
+        } catch (e: BrowserStorageException) {
+            throw ThresholdRecoveryException("Browser safety history is unavailable; the operation cannot continue.", e)
+        }
+        return inner.begin(athleteId, settingsId, sentMps)
+    }
+
+    private suspend fun missing(): Boolean =
+        try {
+            record.missing()
+        } catch (e: BrowserStorageException) {
+            throw ThresholdRecoveryException("Browser safety history is unavailable; the operation cannot continue.", e)
+        }
+}
+
+private suspend fun missingChecked(record: BrowserRecordPresence): Boolean = browserRecoveryChecked { record.missing() }
