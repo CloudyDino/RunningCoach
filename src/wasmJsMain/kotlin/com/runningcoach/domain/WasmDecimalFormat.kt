@@ -31,3 +31,21 @@ actual fun distanceFigure(
         DistanceUnit.KM ->
             formatDecimal(parseDecimal(rounded(metres / unit.metres, 1, fixed = true, preserveNegativeZero = false)))
     }
+
+internal actual fun roundIntegralDecimal(
+    value: Double,
+    mode: DecimalRounding,
+): Double =
+    parseDecimal(
+        roundedDecimal(value, 0, fixed = false, preserveNegativeZero = false, representation = shortestDecimal(value), mode = mode),
+    )
+
+internal actual fun ceilingOneDecimal(value: Double): String =
+    roundedDecimal(
+        value,
+        1,
+        fixed = false,
+        preserveNegativeZero = false,
+        representation = shortestDecimal(value),
+        mode = DecimalRounding.CEILING,
+    )

@@ -52,4 +52,29 @@ class DecimalFormatTest {
         }
         assertEquals(457043880, hash)
     }
+
+    @Test
+    fun directedRoundingMatchesDesktopOnEdgesAndSyntheticCorpus() {
+        assertEquals("35.4", ceilingOneDecimal(35.31))
+        assertEquals("35.3", ceilingOneDecimal(35.3))
+        assertEquals("-35.3", ceilingOneDecimal(-35.31))
+        assertEquals("0", ceilingOneDecimal(-0.001))
+        assertEquals(-2.0, roundIntegralDecimal(-1.5, DecimalRounding.HALF_UP))
+        assertEquals(-2.0, roundIntegralDecimal(-1.1, DecimalRounding.FLOOR))
+        assertEquals(2.0, roundIntegralDecimal(1.1, DecimalRounding.CEILING))
+        assertFailsWith<IllegalArgumentException> { ceilingOneDecimal(Double.NaN) }
+
+        val random = Random(9348)
+        var hash = 1
+        repeat(10_000) {
+            val value = Double.fromBits(random.nextLong())
+            if (value.isFinite()) {
+                hash = 31 * hash + ceilingOneDecimal(value).hashCode()
+                for (mode in DecimalRounding.entries) {
+                    hash = 31 * hash + roundIntegralDecimal(value, mode).toBits().hashCode()
+                }
+            }
+        }
+        assertEquals(103056731, hash)
+    }
 }

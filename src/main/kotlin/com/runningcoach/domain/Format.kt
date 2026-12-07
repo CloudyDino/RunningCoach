@@ -90,3 +90,25 @@ actual fun distanceFigure(
 
 /** [value] with exactly one decimal place (`3.0`, `2.2`). */
 actual fun formatOneDecimal(value: Double): String = String.format(Locale.ROOT, "%.1f", value)
+
+internal actual fun roundIntegralDecimal(
+    value: Double,
+    mode: DecimalRounding,
+): Double =
+    BigDecimal
+        .valueOf(value)
+        .setScale(
+            0,
+            when (mode) {
+                DecimalRounding.HALF_UP -> RoundingMode.HALF_UP
+                DecimalRounding.FLOOR -> RoundingMode.FLOOR
+                DecimalRounding.CEILING -> RoundingMode.CEILING
+            },
+        ).toDouble()
+
+internal actual fun ceilingOneDecimal(value: Double): String =
+    BigDecimal
+        .valueOf(value)
+        .setScale(1, RoundingMode.CEILING)
+        .stripTrailingZeros()
+        .toPlainString()

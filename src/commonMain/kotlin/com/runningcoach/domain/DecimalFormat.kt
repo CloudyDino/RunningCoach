@@ -14,6 +14,17 @@ expect fun distanceFigure(
     unit: DistanceUnit,
 ): String
 
+internal enum class DecimalRounding { HALF_UP, FLOOR, CEILING }
+
+/** A decimal value rounded to an integral value, as BigDecimal.valueOf rounds it. */
+internal expect fun roundIntegralDecimal(
+    value: Double,
+    mode: DecimalRounding,
+): Double
+
+/** A decimal value rounded toward positive infinity to one fractional digit, with trailing zeros removed. */
+internal expect fun ceilingOneDecimal(value: Double): String
+
 /**
  * Rounds the shortest decimal representation, rather than multiplying the binary value, to match the desktop's
  * BigDecimal.valueOf and Formatter half-up behavior.
@@ -24,6 +35,7 @@ internal fun roundedDecimal(
     fixed: Boolean,
     preserveNegativeZero: Boolean,
     representation: String = value.toString(),
+    mode: DecimalRounding = DecimalRounding.HALF_UP,
 ): String {
     require(value.isFinite()) { "A finite decimal value is required" }
     val negative = value.toBits() < 0
@@ -40,7 +52,13 @@ internal fun roundedDecimal(
             cut < digits.length -> digits.substring(0, cut)
             else -> digits.padEnd(cut, '0')
         }.toCharArray()
-    val roundUp = cut >= 0 && cut < digits.length && digits[cut] >= '5'
+    val discardedNonzero = cut < digits.length && digits.substring(cut.coerceAtLeast(0)).any { it != '0' }
+    val roundUp =
+        when (mode) {
+            DecimalRounding.HALF_UP -> cut >= 0 && cut < digits.length && digits[cut] >= '5'
+            DecimalRounding.FLOOR -> negative && discardedNonzero
+            DecimalRounding.CEILING -> !negative && discardedNonzero
+        }
     var carry = roundUp
     for (i in magnitude.lastIndex downTo 0) {
         if (!carry) break
