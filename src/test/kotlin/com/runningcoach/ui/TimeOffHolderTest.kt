@@ -64,8 +64,11 @@ class TimeOffHolderTest {
         )
     private var failReads = false
 
+    // The owner's timezone in intervals.icu.
+    private var timezone = "UTC"
+
     init {
-        server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
+        server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") { respondJson("""{"timezone":"$timezone"}""") }
         server.on(HttpMethod.Get, "/athlete/$OWNER/events") {
             if (failReads) respondJson("{}", HttpStatusCode.Forbidden) else respondJson(events.joinToString(",", "[", "]"))
         }
@@ -392,8 +395,18 @@ class TimeOffHolderTest {
                     span(2, today.minusDays(2), today),
                     span(3, today.minusDays(3), today.minusDays(1)),
                     span(4, today.minusDays(200), today.minusDays(91)),
+                    span(5, today.minusDays(91), today.minusDays(91)),
+                    span(6, today, today),
                 ),
-                emptyList(),
+                listOf(
+                    AwayPeriodRow(
+                        0,
+                        CalendarSpan(0, SpanKind.AWAY, today.minusDays(120), today.minusDays(10), "", "Long trip"),
+                        "",
+                        "Unavailable",
+                        "a1",
+                    ),
+                ),
                 listOf(
                     InjuryReportRecord(ended(400), "Open for long"),
                     InjuryReportRecord(ended(95), "Ninety", resolvedOn = ended(90)),
@@ -406,12 +419,20 @@ class TimeOffHolderTest {
 
         fun List<TimeOffRow>.names() = map { it.note ?: it.dates.substringBefore(" – ") }
         assertEquals(
-            listOf("Thu 7 Jan 2027", "Sun 6 Dec 2026", "Today", "Open for long"),
+            listOf("Thu 7 Jan 2027", "Tue 8 Dec 2026", "Sun 6 Dec 2026", "Today", "Open for long"),
             groups.current.names(),
-            "future, ending today, resolved today and open-ended",
+            "future, one day today, ending today, resolved today and open-ended",
         )
-        assertEquals(listOf("Sat 5 Dec 2026", "Ninety"), groups.recent.names(), "ended yesterday and exactly 90 days ago")
-        assertEquals(listOf("Ninety-one", "Fri 22 May 2026"), groups.older.names(), "ended 91 days ago or before")
+        assertEquals(
+            listOf("Sat 5 Dec 2026", "Ninety", "Long trip"),
+            groups.recent.names(),
+            "ended yesterday, exactly 90 days ago, and an away period begun 120 days ago that ended 10 days ago",
+        )
+        assertEquals(
+            listOf("Tue 8 Sep 2026", "Ninety-one", "Fri 22 May 2026"),
+            groups.older.names(),
+            "one day 91 days ago, ended 91 days ago or before",
+        )
         assertEquals(rows.sortedBy { it.dates }, (groups.current + groups.recent + groups.older).sortedBy { it.dates })
     }
 
@@ -453,6 +474,43 @@ class TimeOffHolderTest {
             testScheduler.runCurrent()
             testScheduler.advanceUntilIdle()
             assertEquals(false, holder.state.value.showOlder, "another athlete's list starts with them hidden")
+            session.close()
+        }
+
+    @Test
+    fun `hiding the older rows closes the delete confirmation of one among them and keeps any other`() =
+        runTest {
+            val shin = InjuryReportRecord("2026-06-01", "Shin", resolvedOn = "2026-06-20")
+            val (session, holder) = holder(reports = listOf(calf, shin))
+            holder.toggleOlder()
+
+            holder.delete(holder.rows().single { it.note == "Shin" })
+            holder.toggleOlder()
+            assertNull(holder.state.value.removal, "it would come back when they are shown again")
+            assertEquals(false, holder.state.value.showOlder)
+
+            holder.toggleOlder()
+            holder.delete(holder.rows().single { it.note == "Calf" })
+            holder.toggleOlder()
+            assertEquals(
+                "Calf",
+                holder.state.value.removal
+                    ?.note,
+            )
+            assertEquals(false, holder.state.value.showOlder)
+            session.close()
+        }
+
+    @Test
+    fun `the list groups by the athlete's today even when their events can't be read`() =
+        runTest {
+            // 22:00 on Mon 7 Dec in Honolulu while the computer's clock reads Tue 8 Dec in UTC.
+            timezone = "Pacific/Honolulu"
+            failReads = true
+            val (session, holder) = holder()
+
+            assertTrue(holder.state.value.eventsError != null)
+            assertEquals(LocalDate.of(2026, 12, 7), holder.today())
             session.close()
         }
 

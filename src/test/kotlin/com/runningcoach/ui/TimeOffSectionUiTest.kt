@@ -167,6 +167,38 @@ class TimeOffSectionUiTest {
         }
     }
 
+    @Test
+    fun `deleting an older entry counts it out of the toggle, and deleting the last one removes the toggle`() {
+        events +=
+            listOf(
+                """{"id":23,"category":"INJURED","start_date_local":"2026-06-01T00:00:00","end_date_local":"2026-06-04T00:00:00",""" +
+                    """"name":"Calf","training_availability":"UNAVAILABLE"}""",
+                """{"id":24,"category":"INJURED","start_date_local":"2026-03-10T00:00:00","end_date_local":"2026-03-11T00:00:00",""" +
+                    """"name":"Ankle","training_availability":"UNAVAILABLE"}""",
+            )
+        onSection { holder ->
+            onNodeWithText("Show older (2)").performClick()
+            waitForIdle()
+
+            for ((left, label) in listOf(1 to "Hide older (1)", 0 to null)) {
+                // The older rows follow the Holiday's and the Sick's, so the first older one's Delete is the third.
+                onAllNodesWithText("Delete")[2].performClick()
+                waitForIdle()
+                holder.spans.confirmRemoval()!!.let { runBlocking { it.join() } }
+                runBlocking { withTimeout(TIMEOUT_MS) { holder.state.first { it.events.size == 2 + left } } }
+                waitForIdle()
+
+                assertEquals(left, onAllNodesWithText("Injured ·", substring = true).fetchSemanticsNodes().size)
+                if (label != null) onNodeWithText(label).assertExists()
+            }
+            assertEquals(0, onAllNodesWithText("older (", substring = true).fetchSemanticsNodes().size)
+            assertEquals(
+                listOf("DELETE /athlete/$OWNER/events/23", "DELETE /athlete/$OWNER/events/24"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+        }
+    }
+
     private companion object {
         const val OWNER = "i900001"
         const val TIMEOUT_MS = 30_000L

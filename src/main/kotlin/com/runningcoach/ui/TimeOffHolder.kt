@@ -155,8 +155,20 @@ class TimeOffHolder(
         return read()
     }
 
-    /** Shows or hides the entries that ended more than [RECENT_DAYS] days ago. */
-    fun toggleOlder() = mutableState.update { it.copy(showOlder = !it.showOlder) }
+    /**
+     * Shows or hides the entries that ended more than [RECENT_DAYS] days ago; hiding them closes the delete confirmation
+     * of one among them, which would otherwise come back with them.
+     */
+    fun toggleOlder() {
+        val removal = state.value.removal
+        val hidesRemoval =
+            state.value.showOlder &&
+                removal != null &&
+                removal in timeOffGroups(timeOffRows(state.value.events, away.state.value.rows, state.value.reports), today()).older
+        mutableState.update {
+            if (hidesRemoval) it.copy(showOlder = false, removal = null, error = null) else it.copy(showOlder = !it.showOlder)
+        }
+    }
 
     /** The athlete's today as the list last read it, or the computer's before then. */
     fun today(): LocalDate = state.value.today ?: todayFor(null, session.services.clock)
@@ -172,10 +184,12 @@ class TimeOffHolder(
             } catch (e: PreferencesException) {
                 if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(reportsError = e.message) }
             }
-            val (today, events) =
+            val events =
                 try {
                     val today = session.today()
-                    today to session.eventsOverlapping(today.minusDays(DAYS_BACK), today.plusDays(DAYS_AHEAD), athleteId)
+                    // Kept even when the events can't be read, so the list groups by the athlete's today, not the computer's.
+                    if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(today = today) }
+                    session.eventsOverlapping(today.minusDays(DAYS_BACK), today.plusDays(DAYS_AHEAD), athleteId)
                 } catch (e: IntervalsApiException) {
                     if (athleteId == session.selectedAthleteId.value) {
                         val detail = loadErrorText(e, session)
@@ -191,7 +205,7 @@ class TimeOffHolder(
                     return@launch
                 }
             if (athleteId != session.selectedAthleteId.value) return@launch
-            mutableState.update { it.copy(events = EventSpans.spans(events), eventsError = null, today = today) }
+            mutableState.update { it.copy(events = EventSpans.spans(events), eventsError = null) }
         }
     }
 
