@@ -1,8 +1,10 @@
 package com.runningcoach.data
 
-import com.runningcoach.oauth.OAUTH_SCOPES
 import com.runningcoach.oauth.OAuthAuthorizationError
 import com.runningcoach.oauth.authorizationCode
+import com.runningcoach.oauth.newOAuthSecret
+import com.runningcoach.oauth.oauthAuthorizeUrl
+import com.runningcoach.oauth.pkceS256Challenge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -16,25 +18,12 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
-import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.Base64
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** Public identifier of the registered intervals.icu application. */
-const val OAUTH_CLIENT_ID = "2225"
+internal fun randomOAuthValue(): String = newOAuthSecret()
 
-internal fun randomOAuthValue(): String {
-    val bytes = ByteArray(32)
-    SecureRandom().nextBytes(bytes)
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-}
-
-internal fun pkceChallenge(verifier: String): String =
-    Base64.getUrlEncoder().withoutPadding().encodeToString(
-        MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)),
-    )
+internal fun pkceChallenge(verifier: String): String = pkceS256Challenge(verifier)
 
 internal actual fun oauthEncode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8)
 
@@ -43,18 +32,7 @@ internal fun authorizationUrl(
     redirect: String,
     state: String,
     challenge: String,
-): URI {
-    val values =
-        mapOf(
-            "client_id" to clientId,
-            "redirect_uri" to redirect,
-            "scope" to OAUTH_SCOPES,
-            "state" to state,
-            "code_challenge" to challenge,
-            "code_challenge_method" to "S256",
-        )
-    return URI("https://intervals.icu/oauth/authorize?" + values.entries.joinToString("&") { "${it.key}=${oauthEncode(it.value)}" })
-}
+): URI = URI(oauthAuthorizeUrl(clientId, redirect, state, challenge))
 
 /** A single-use IPv4 loopback callback. The socket is closed on success, error or timeout. */
 internal class OAuthLoopback(
@@ -181,13 +159,6 @@ internal fun openOAuthBrowser(uri: URI) {
         "Could not open a browser for sign-in."
     }
     Desktop.getDesktop().browse(uri)
-}
-
-class OAuthAuthorization(
-    val code: String,
-    val verifier: String,
-) {
-    override fun toString(): String = "OAuthAuthorization(***)"
 }
 
 internal suspend fun authorizeDesktopOAuth(clientId: String): OAuthAuthorization =
