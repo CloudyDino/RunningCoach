@@ -126,11 +126,11 @@ class SuggestionCardTextTest {
         assertEquals(listOf("Goal 50:00 → 51:00"), awayCardNotes(away.copy(writable = true)))
         assertEquals(
             "Applying rewrites \"Spring 10K\" from Thu 11 Mar in Alex Rivera's intervals.icu: 12 planned workouts replaced.",
-            applyRewritesText(ReplaceInfo("Spring 10K", 12, LocalDate.of(2027, 3, 11)), "Alex Rivera"),
+            applyRewritesText(ReplaceInfo("Spring 10K", 12, LocalDate.of(2027, 3, 11).toKotlinLocalDate()), "Alex Rivera"),
         )
         assertEquals(
             "Applying rewrites \"Spring 10K\" from Thu 11 Mar in the athlete's intervals.icu: 1 planned workout replaced.",
-            applyRewritesText(ReplaceInfo("Spring 10K", 1, LocalDate.of(2027, 3, 11)), null),
+            applyRewritesText(ReplaceInfo("Spring 10K", 1, LocalDate.of(2027, 3, 11).toKotlinLocalDate()), null),
         )
         // SEC-1: without the athlete's time zone nothing is counted, so the line says the old workouts stay.
         assertEquals(
@@ -140,7 +140,7 @@ class SuggestionCardTextTest {
         assertEquals(
             "\"Spring 10K\" is applied. Applying the new plan replaces it. 0 planned workouts from Thu 11 Mar on will be " +
                 "deleted from intervals.icu.",
-            replacePlanText(ReplaceInfo("Spring 10K", 0, LocalDate.of(2027, 3, 11)), NEW_PLAN_REPLACES),
+            replacePlanText(ReplaceInfo("Spring 10K", 0, LocalDate.of(2027, 3, 11).toKotlinLocalDate()), NEW_PLAN_REPLACES),
         )
         // SEC-1: without the athlete's time zone nothing is counted, so the prompt says the old workouts stay.
         assertEquals(

@@ -619,7 +619,7 @@ class ScreenshotsTest {
      */
     @Test
     fun `render the review sheet and the receipts`() {
-        val info = ReplaceInfo(PLAN_NAME, REPLACED_COUNT, today.plusDays(1))
+        val info = ReplaceInfo(PLAN_NAME, REPLACED_COUNT, today.plusDays(1).toKotlinLocalDate())
         val chip = { title: String, zone: Zone -> ChipWorkout(title, zone) }
         val days =
             listOf(

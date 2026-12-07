@@ -9,6 +9,7 @@ import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.testing.PlanFixtures
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -21,7 +22,7 @@ class WriteResultsTest {
     @Test
     fun `the receipt counts what was written and says from which day the old workouts went, never how many`() {
         val report = VerificationReport(listOf(CheckResult("Volume", CheckStatus.PASS, ""), CheckResult("Paces", CheckStatus.PASS, "")))
-        val info = ReplaceInfo("Spring Half", 68, thursday)
+        val info = ReplaceInfo("Spring Half", 68, thursday.toKotlinLocalDate())
         val applied = CreateResult.Success(8, listOf(1L, 2L, 3L), applied = true, report = report, folderName = "Spring 10K")
 
         // The prompt counted 68, but the write may have skipped some (run or moved since), so the receipt gives no count.

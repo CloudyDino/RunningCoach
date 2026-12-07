@@ -17,6 +17,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
+import com.runningcoach.domain.formatShortDate
 import kotlinx.datetime.toJavaLocalDate
 import java.time.format.TextStyle
 
@@ -43,7 +44,7 @@ internal fun applyRewritesText(
     val where = "in ${calendarOf(athleteName).removeSuffix(" calendar")} intervals.icu"
     val from = info.deleteFrom ?: return "$plan $where. $OLD_WORKOUTS_KEPT_NO_TIMEZONE"
     val replaced = countOf(info.futureWorkoutEventCount, "planned workout")
-    return "$plan from ${from.format(Dates.weekdayDayMonth)} $where: $replaced replaced."
+    return "$plan from ${formatShortDate(from)} $where: $replaced replaced."
 }
 
 /** The card's main button: Accept, or none for an advisory. */

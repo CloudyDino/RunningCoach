@@ -16,6 +16,7 @@ import com.runningcoach.app.WrittenObject
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.countOf
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Muted
@@ -67,7 +68,7 @@ internal fun createdDetail(
             ?.deleteFrom
     return listOfNotNull(
         "${countOf(written, "workout")} written",
-        removedFrom?.let { "Old workouts from ${it.format(Dates.weekdayDayMonth)} on removed" },
+        removedFrom?.let { "Old workouts from ${formatShortDate(it)} on removed" },
         checksPassed(result.report),
     ).joinToString(" · ")
 }

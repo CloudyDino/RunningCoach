@@ -31,6 +31,7 @@ import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
@@ -66,7 +67,7 @@ internal fun replacePlanText(
     val from = info.deleteFrom ?: return "\"${info.currentPlanName}\" is applied. $consequence $OLD_WORKOUTS_KEPT_NO_TIMEZONE"
     val count = info.futureWorkoutEventCount
     val workouts = countOf(count, "planned workout")
-    return "\"${info.currentPlanName}\" is applied. $consequence $workouts from ${from.format(Dates.weekdayDayMonth)} on " +
+    return "\"${info.currentPlanName}\" is applied. $consequence $workouts from ${formatShortDate(from)} on " +
         "will be deleted from intervals.icu."
 }
 

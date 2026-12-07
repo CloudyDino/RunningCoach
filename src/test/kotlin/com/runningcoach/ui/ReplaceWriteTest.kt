@@ -13,6 +13,7 @@ import com.runningcoach.testing.testClient
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -30,7 +31,7 @@ class ReplaceWriteTest {
     @TempDir
     lateinit var dir: Path
 
-    private val prompt = ReplaceInfo("Spring Half", 12, LocalDate.of(2026, 12, 10))
+    private val prompt = ReplaceInfo("Spring Half", 12, LocalDate.of(2026, 12, 10).toKotlinLocalDate())
     private val fresh = CreateResult.NeedsReplaceConfirmation(prompt, ReplaceToken(7, listOf(1L)))
     private val success =
         CreateResult.Success(

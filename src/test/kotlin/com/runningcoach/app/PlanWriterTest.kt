@@ -388,7 +388,7 @@ class PlanWriterTest {
 
             val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
             // Today's workout too, with no run yet today; yesterday's never (REQUEST 14).
-            assertEquals(ReplaceInfo("plan $APPLIED_ID", 3, today), prompt.info)
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 3, today.toKotlinLocalDate()), prompt.info)
             // A workout of the replaced plan that appears after the prompt was not counted, so it is not deleted.
             intervals.events = (events + event(11, today.plusDays(8), APPLIED_ID)).joinToString(",", "[", "]")
 
@@ -432,7 +432,7 @@ class PlanWriterTest {
             val writer = writer()
 
             val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
-            assertEquals(ReplaceInfo("plan $APPLIED_ID", 1, today.plusDays(1)), prompt.info)
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 1, today.plusDays(1).toKotlinLocalDate()), prompt.info)
             assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
 
             assertEquals(listOf(2L), intervals.deleted)
@@ -677,7 +677,7 @@ class PlanWriterTest {
             val writer = writer()
 
             val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
-            assertEquals(ReplaceInfo("plan $APPLIED_ID", 4, today), prompt.info)
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 4, today.toKotlinLocalDate()), prompt.info)
             assertEquals(setOf(1L, 2L, 3L, 8L), prompt.token.eventIds)
             // A counted mapped event that reads back as a note by the delete is kept (AC 130).
             intervals.events =
@@ -718,7 +718,7 @@ class PlanWriterTest {
             val writer = writer()
 
             val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
-            assertEquals(ReplaceInfo("plan $APPLIED_ID", 2, today), prompt.info)
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 2, today.toKotlinLocalDate()), prompt.info)
             assertEquals(setOf(1L, 4L), prompt.token.eventIds)
             assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
 
@@ -761,7 +761,7 @@ class PlanWriterTest {
             val writer = writer()
 
             val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
-            assertEquals(ReplaceInfo("plan $APPLIED_ID", 1, today), prompt.info)
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 1, today.toKotlinLocalDate()), prompt.info)
             assertEquals(setOf(1L), prompt.token.eventIds)
             assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
 
@@ -779,7 +779,7 @@ class PlanWriterTest {
             val writer = writer()
 
             val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
-            assertEquals(ReplaceInfo("plan $APPLIED_ID", 1, today.plusDays(1)), prompt.info)
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 1, today.plusDays(1).toKotlinLocalDate()), prompt.info)
             assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
 
             assertEquals(listOf(2L), intervals.deleted)
@@ -843,7 +843,7 @@ class PlanWriterTest {
             val read = assertNotNull(writer.replacePrompt(COACHED))
             val raised = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
 
-            assertEquals(ReplaceInfo("plan $APPLIED_ID", 2, today), read.info)
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 2, today.toKotlinLocalDate()), read.info)
             assertEquals(raised.info, read.info)
             assertEquals(raised.token.eventIds, read.token.eventIds)
             assertTrue(server.writes().isEmpty())

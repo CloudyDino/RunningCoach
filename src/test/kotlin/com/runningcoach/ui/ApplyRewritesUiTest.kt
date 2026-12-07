@@ -11,6 +11,7 @@ import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.ReplaceToken
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 
@@ -19,7 +20,7 @@ import java.time.LocalDate
  * note once the calendar changed since, or, when the calendar couldn't be read, the line saying so; nothing unread.
  */
 class ApplyRewritesUiTest {
-    private val info = ReplaceInfo("Spring 10K", 12, LocalDate.of(2027, 3, 11))
+    private val info = ReplaceInfo("Spring 10K", 12, LocalDate.of(2027, 3, 11).toKotlinLocalDate())
     private val read = ReplaceRead(OWNER, CreateResult.NeedsReplaceConfirmation(info, ReplaceToken(7, listOf(1L))))
 
     @OptIn(ExperimentalTestApi::class)

@@ -6,7 +6,6 @@ import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutCreateDto
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.GeneratedPlan
-import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
@@ -14,62 +13,6 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
-
-/**
- * The plan applying a new one would replace, and how many of its planned workouts, dated [deleteFrom] or later, the
- * replace deletes from the calendar (AC 89, 91): from today, or from tomorrow when the athlete has already run today and
- * has a workout of it planned today, which then stays (REQUEST 14). [deleteFrom] is null, and nothing is counted or
- * deleted, when the athlete's time zone is unknown.
- */
-data class ReplaceInfo(
-    val currentPlanName: String,
-    val futureWorkoutEventCount: Int,
-    val deleteFrom: LocalDate?,
-)
-
-sealed interface CreateResult {
-    /**
-     * Every write succeeded: the folder [folderId], named [folderName], and its workouts; [report] verifies the folder
-     * read back afterwards (AC 92). [deleteFailure] says how many of the replaced plan's workouts were left on the
-     * calendar when deleting them failed.
-     */
-    data class Success(
-        val folderId: Long,
-        val workoutIds: List<Long>,
-        val applied: Boolean,
-        val report: VerificationReport,
-        val deleteFailure: String? = null,
-        val folderName: String,
-    ) : CreateResult
-
-    /**
-     * Applying needs the user's go-ahead to replace [info]'s plan; nothing was written (AC 89). Confirming it means
-     * writing again with [token].
-     */
-    data class NeedsReplaceConfirmation(
-        val info: ReplaceInfo,
-        val token: ReplaceToken,
-    ) : CreateResult
-
-    /** The owner already has a folder named exactly [name]; nothing was written (AC 86). */
-    data class FolderExists(
-        val name: String,
-    ) : CreateResult
-
-    /**
-     * [failedCall] failed and nothing was written after it; [message] lists what was created before it (AC 93).
-     * [newDay] when a revision was refused because the day changed, or today's run was done, since it was proposed
-     * ([RevisionService.NEW_DAY]), so it is proposed again (SPEC AC 225, REQUEST 14).
-     */
-    data class Failure(
-        val failedCall: String,
-        val message: String,
-        val newDay: Boolean = false,
-    ) : CreateResult
-
-    /** Another write for the selected athlete was in flight; nothing was sent. */
-    data object Busy : CreateResult
-}
 
 /**
  * Writes plan folders to intervals.icu: a folder and its workouts under the owner, optionally applied to an athlete, with
@@ -284,7 +227,7 @@ class PlanWriter(
         val events = replaced?.events.orEmpty()
         val name = planDto.trainingPlan?.name ?: "plan $applied"
         return CreateResult.NeedsReplaceConfirmation(
-            ReplaceInfo(name, events.size, replaced?.from),
+            ReplaceInfo(name, events.size, replaced?.from?.toKotlinLocalDate()),
             ReplaceToken(applied, events.map { it.id }),
         )
     }
