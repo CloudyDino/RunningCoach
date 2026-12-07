@@ -18,8 +18,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.MissingFieldException
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -42,48 +40,9 @@ object AppInfo {
     const val USER_AGENT = "$NAME/$VERSION"
 }
 
-/** The intervals.icu API key; `toString()` never reveals it. */
-class ApiCredentials(
-    val apiKey: String,
-    val oauth: Boolean = false,
-) {
-    override fun toString(): String = "ApiCredentials(secret=***, oauth=$oauth)"
-}
-
-@Serializable
-class OAuthTokenResponse(
-    @SerialName("token_type") val tokenType: String,
-    @SerialName("access_token") val accessToken: String,
-    val scope: String,
-    val athlete: OAuthAthlete,
-) {
-    override fun toString(): String = "OAuthTokenResponse(accessToken=***)"
-}
-
-@Serializable
-class OAuthAthlete(
-    val id: String,
-    val name: String? = null,
-)
-
 private class OAuthForm(
     val text: String,
 )
-
-/** How the client's last request went, for the sidebar's connection line. */
-enum class ConnectionStatus {
-    /** No request has finished yet. */
-    UNKNOWN,
-
-    /** The last request got a response, whatever its HTTP status. */
-    CONNECTED,
-
-    /** A request failed and waits to be retried. */
-    RECONNECTING,
-
-    /** The last request failed on the network with no retry left. */
-    OFFLINE,
-}
 
 /**
  * The only HTTP client for intervals.icu. The engine is always supplied by the caller so tests can only ever
