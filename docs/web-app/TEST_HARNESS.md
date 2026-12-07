@@ -156,6 +156,30 @@ premature replay while the first POST is paused, and checks that the scenario
 meant to catch each one fails.
 `BlindPostReplayCheckTest` tests the POST replay rule directly.
 
+### Plan writes
+
+`PlanReplacePath` runs the production `PlanWriter` through `browserPlanWriting`: it replaces the runner's applied plan
+with a three-workout folder in seven writes (folder, workouts, apply, two removals). `AwayRevisionPath` applies an Away
+card through `RevisionService` in five. With a write pending, a fresh attempt resumes it, as **Check again** does.
+`PlanWritePathTest` runs every matrix scenario for both. The matrix's `cancelledWriteReleasesItsGuards` expects a
+create to finish without another write, but a plan write sends its remaining steps once a cut-short one is found, so
+`PlanWriteScenarios` adds:
+
+- each request in turn left unanswered by a crashed tab: an unrelated write proceeds, a fresh attempt sends nothing
+  while it may still arrive, and once it lands the plan is finished without sending it again;
+- while the write is paused, the journal refuses operations on the replaced plan, the events its prompt counted, the
+  new folder and its record, and allows an unrelated one.
+
+`BrowserPlanWriterTest` covers the explicit actions: sending an unresolved request again only once the user allows it,
+abandoning, and clearing a write that sent nothing. `PlanWritePathMutantTest` proves the scenarios catch unsafe
+variants: forgetting a request in flight, recording progress only after each request, retrying without the user's
+confirmation, reporting an unresolved write as failed, and reserving only the write's own intent.
+
+Wiring the browser plan screens: build the writers with `browserPlanWriting(session, databaseName)`, whose session uses
+`BrowserWriteCoordinator` and `BrowserPreferencesAccess` on the same database. Show its pending writes after a reload,
+and on a failure with `pendingWriteId` offer **Check again** (`resume`), **Send again** (`resume` with
+`retryUnresolved`, after asking the user to check intervals.icu) and **Abandon** (`abandon`).
+
 ## Running
 
 ```sh

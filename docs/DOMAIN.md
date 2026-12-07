@@ -1024,6 +1024,34 @@ Source: [DashboardFitness.kt](/src/commonMain/kotlin/com/runningcoach/ui/Dashboa
 Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFitnessTest.kt),
 [DashboardHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardHolderTest.kt)
 
+## Plan writes in the browser
+
+Creating, applying, replacing, revising or realigning a plan is many requests: the folder, each workout, the apply,
+and the removal of each replaced workout. Desktop sends them in one go. In the browser a tab can close or crash part
+way and a request can land without its answer, so the browser records each step and finishes the plan from fresh
+reads rather than starting again. The browser's plan screens stay off until this recovery is wired into them.
+
+- **Reserve first**: under the athlete's and the owner's library write locks, before anything is read for the write,
+  the browser saves its intent, reserving a create identity for the athlete, the whole plan it replaces and every
+  calendar event the confirmed replace prompt counted, linked or not. Another operation on any of these is refused
+  until the write ends. Once the new folder exists, the reservation grows to cover it and its record. A write that
+  sent nothing is released.
+- **One step at a time**: before each request the intent records that it is being sent; once answered, the next
+  record holds its result (the folder or workout id, the apply, the removed event). The plan's record is stored after
+  the apply, as on desktop, and a write ends only when the folder, its workouts and the applied plan read back as sent.
+- **Unfinished writes**: a request with no clear answer stops the write and keeps it, and another plan write for that
+  athlete or folder name is refused. **Check again** reads intervals.icu: a folder of the same name and start, the one
+  new workout of the expected day and name, the new plan applied, or the removed event gone counts as landed, and the
+  remaining steps are sent. One not found may still arrive, so nothing is sent until the user, having checked
+  intervals.icu, chooses to send it again, accepting it could duplicate, or abandons the write, which leaves what was
+  created in place (a complete folder keeps its record). The folder name is only a best-effort match key.
+
+Source: [PlanWriter.kt](/src/commonMain/kotlin/com/runningcoach/app/PlanWriter.kt),
+[PlanWriteRecovery.kt](/src/commonMain/kotlin/com/runningcoach/app/PlanWriteRecovery.kt),
+[BrowserPlanWriteRecovery.kt](/src/wasmJsMain/kotlin/com/runningcoach/app/BrowserPlanWriteRecovery.kt)
+Test: [PlanWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/PlanWritePathTest.kt),
+[BrowserPlanWriterTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/app/BrowserPlanWriterTest.kt)
+
 ## intervals.icu traps (§8)
 
 ### Trap: `day_of_week`'s numbering is unstated
