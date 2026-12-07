@@ -11,8 +11,14 @@ import com.runningcoach.data.indexedDB
 import com.runningcoach.testing.upstream.FakeCredential
 import com.runningcoach.testing.upstream.FakeIntervalsUpstream
 import com.runningcoach.testing.upstream.SyntheticIntervals
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.await
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.js.Promise
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 
 /**
@@ -145,6 +151,16 @@ internal suspend fun <T> withWriteHarness(
         deleteDatabase(harness.databaseName).await<JsAny?>()
     }
 }
+
+/**
+ * `runTest` for code that waits on real browser work. The body runs on [Dispatchers.Default], so `delay` and
+ * `withTimeout` in the code under test use real time instead of virtual time, which would otherwise jump ahead while the
+ * test waits on IndexedDB, Web Locks or fetch and fire timeouts spuriously.
+ */
+fun runHarnessTest(
+    timeout: Duration = 2.minutes,
+    block: suspend CoroutineScope.() -> Unit,
+) = runTest(timeout = timeout) { withContext(Dispatchers.Default) { block() } }
 
 /** Waits up to [turns] macrotasks for [condition], for browser work (lock release, IndexedDB) that settles asynchronously. */
 internal suspend fun eventually(

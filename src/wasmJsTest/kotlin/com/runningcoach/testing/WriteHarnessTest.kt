@@ -5,7 +5,6 @@ import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
-import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -19,7 +18,7 @@ class WriteHarnessTest {
 
     @Test
     fun tabsShareStorageAndAStaleTabCannotOverwrite() =
-        runTest {
+        runHarnessTest {
             withWriteHarness {
                 seedPreferences(preferences)
                 val a = tab("A")
@@ -34,7 +33,7 @@ class WriteHarnessTest {
 
     @Test
     fun tabsShareWebLocksButNotInTabCoordinators() =
-        runTest {
+        runHarnessTest {
             withWriteHarness {
                 val a = tab("A")
                 val b = tab("B")
@@ -53,7 +52,7 @@ class WriteHarnessTest {
 
     @Test
     fun persistenceFaultsFailClosedAndRestore() =
-        runTest {
+        runHarnessTest {
             withWriteHarness {
                 seedPreferences(preferences)
                 val tab = tab("A")
@@ -69,7 +68,7 @@ class WriteHarnessTest {
 
     @Test
     fun missingWebLocksFailClosedAndRestore() =
-        runTest {
+        runHarnessTest {
             withWriteHarness {
                 val tab = tab("A")
                 var ran = false
@@ -81,7 +80,7 @@ class WriteHarnessTest {
 
     @Test
     fun otherBrowsingContextHoldsARealLock() =
-        runTest {
+        runHarnessTest {
             withWriteHarness {
                 val held = holdInOtherBrowsingContext(BrowserWriteResources.ownerLibrary(COACH)) ?: return@withWriteHarness
                 try {

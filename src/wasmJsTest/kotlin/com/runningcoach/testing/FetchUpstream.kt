@@ -14,27 +14,49 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlinx.coroutines.promise
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.js.Promise
 
 private val StringMap = MapSerializer(String.serializer(), String.serializer())
-private const val NETWORK_FAILURE = "network"
+
+/**
+ * Response headers a cross-origin page can read without `Access-Control-Expose-Headers`. Which further headers
+ * intervals.icu exposes (for example `Retry-After`) has not been verified, so none are by default.
+ */
+val CORS_SAFELISTED_RESPONSE_HEADERS =
+    setOf("cache-control", "content-language", "content-length", "content-type", "expires", "last-modified", "pragma")
 
 /**
  * Replaces `globalThis.fetch` with this fake while [block] runs, in Node and in Chrome. Requests to [FAKE_ORIGIN] are
- * handled by [FakeIntervalsUpstream.handle] on the caller's coroutine scope (so `runTest` virtual time drives scripted
- * delays); requests to any other origin and scripted transport failures reject with a `TypeError`, as a browser does
- * for network and CORS failures. The original `fetch` is always restored and unfinished fake requests are cancelled.
+ * handled by [FakeIntervalsUpstream.handle] on the caller's coroutine scope; requests to any other origin and scripted
+ * transport failures reject with a `TypeError`, as a browser does for network and CORS failures, and the original
+ * `fetch` is never called. As for a real cross-origin response, the caller sees only
+ * [CORS_SAFELISTED_RESPONSE_HEADERS] plus [exposedHeaders]. The original `fetch` is always restored and unfinished fake
+ * requests are cancelled.
+ *
+ * Under `runTest`, virtual time jumps ahead whenever the test waits on real browser work (fetch bodies, IndexedDB, Web
+ * Locks), so a timeout or delay in the code under test can fire spuriously; use [runHarnessTest] for such tests.
  */
-suspend fun <T> FakeIntervalsUpstream.serveFetch(block: suspend () -> T): T =
+suspend fun <T> FakeIntervalsUpstream.serveFetch(
+    exposedHeaders: Set<String> = emptySet(),
+    block: suspend () -> T,
+): T =
     coroutineScope {
         val scope = this
+        val visible = (CORS_SAFELISTED_RESPONSE_HEADERS + exposedHeaders.map { it.lowercase() }).toList()
         val original =
-            installFetch(FAKE_ORIGIN) { method, path, query, headers, body ->
+            installFetch(
+                FAKE_ORIGIN,
+                IntervalsJson.encodeToString(ListSerializer(String.serializer()), visible),
+            ) { method, path, query, headers, body ->
                 scope.promise {
                     respond(
                         method.toString(),
@@ -83,8 +105,8 @@ private suspend fun FakeIntervalsUpstream.respond(
 }
 
 /**
- * Calls the fake through the global `fetch`, as a browser client would; network failures surface as
- * [UpstreamTransportFailure]. Only for use inside [serveFetch].
+ * Calls the fake through the global `fetch`, as a browser client would, returning only the headers the browser lets
+ * the page read; network failures surface as [UpstreamTransportFailure]. Only for use inside [serveFetch].
  */
 suspend fun fetchUpstream(
     method: String,
@@ -92,20 +114,29 @@ suspend fun fetchUpstream(
     credential: FakeCredential,
     body: String? = null,
 ): UpstreamResponse {
-    val text = fetchText("$FAKE_ORIGIN$API_PREFIX$route", method, credential.authorization, body).await<JsString>().toString()
-    val (status, rest) = text.substringBefore("\n") to text.substringAfter("\n")
-    if (status == NETWORK_FAILURE) throw UpstreamTransportFailure(rest)
-    return UpstreamResponse(status.toInt(), rest)
+    val result =
+        IntervalsJson
+            .parseToJsonElement(
+                fetchText("$FAKE_ORIGIN$API_PREFIX$route", method, credential.authorization, body).await<JsString>().toString(),
+            ).jsonObject
+    result["network"]?.let { throw UpstreamTransportFailure(it.jsonPrimitive.content) }
+    return UpstreamResponse(
+        status = result.getValue("status").jsonPrimitive.int,
+        body = result.getValue("body").jsonPrimitive.content,
+        headers = IntervalsJson.decodeFromJsonElement(StringMap, result.getValue("headers")),
+    )
 }
 
 private fun installFetch(
     origin: String,
+    visibleHeaders: String,
     handler: (JsString, JsString, JsString, JsString, JsString) -> Promise<JsString>,
 ): JsAny? =
     js(
         """
         (() => {
             const original = globalThis.fetch;
+            const visible = new Set(JSON.parse(visibleHeaders));
             globalThis.fetch = async (input, init) => {
                 const request = new Request(input, init);
                 const url = new URL(request.url);
@@ -117,7 +148,8 @@ private fun installFetch(
                 const body = request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
                 const result = JSON.parse(await handler(request.method, url.pathname, JSON.stringify(query), JSON.stringify(headers), body));
                 if (result.transport !== undefined) throw new TypeError("Failed to fetch: " + result.transport);
-                return new Response(result.body === "" ? null : result.body, {status: result.status, headers: result.headers});
+                const exposed = Object.fromEntries(Object.entries(result.headers).filter(([name]) => visible.has(name.toLowerCase())));
+                return new Response(result.body === "" ? null : result.body, {status: result.status, headers: exposed});
             };
             return original === undefined ? null : original;
         })()
@@ -138,6 +170,13 @@ private fun fetchText(
             method,
             headers: body === null ? {Authorization: authorization} : {Authorization: authorization, "Content-Type": "application/json"},
             body: body === null ? undefined : body
-        }).then(async response => response.status + "\n" + await response.text(), error => "network\n" + error.name + ": " + error.message)
+        }).then(
+            async response => JSON.stringify({
+                status: response.status,
+                body: await response.text(),
+                headers: Object.fromEntries(response.headers.entries())
+            }),
+            error => JSON.stringify({network: error.name + ": " + error.message})
+        )
         """,
     )
