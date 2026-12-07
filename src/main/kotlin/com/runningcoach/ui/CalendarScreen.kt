@@ -191,6 +191,13 @@ fun CalendarScreen(
                         // An open move hides the deletion (availability SPEC AC 86), and an open delete check the move.
                         if (delete?.open != true) move?.let { MoveSection(it, holder) }
                         if (move?.open != true) delete?.let { DeleteSection(it, holder) }
+                        state.loose?.takeIf { it.eventId == selection.entry.event?.id }?.let {
+                            LooseWorkoutSection(
+                                it,
+                                state.weeks,
+                                holder,
+                            )
+                        }
                     }
                 }
             }
@@ -281,7 +288,12 @@ fun CalendarScreen(
                 if (editor != null) SpanEditor::class else selection,
                 // A control that had the focus goes as the picker, the preview, the delete check or a span's delete
                 // confirmation opens or closes, so the drawer takes it back.
-                listOf(state.move?.let { it.picking to (it.preview != null) }, state.delete?.preview != null, editing.removal != null),
+                listOf(
+                    state.move?.let { it.picking to (it.preview != null) },
+                    state.delete?.preview != null,
+                    editing.removal != null,
+                    state.loose?.let { it.picking to (it.preview != null) },
+                ),
                 holder::escape,
                 Modifier
                     .align(Alignment.TopEnd)

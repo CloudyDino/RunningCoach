@@ -100,27 +100,6 @@ class CalendarWorkoutEditsTest {
     }
 
     @Test
-    fun `the weeks' planned distance follows the moved runs, and a deletion's week drops its run`() {
-        val nextWeek = friday.plusDays(7)
-        val other = run(2, friday.minusDays(1), "Easy Run", 6000.0)
-        val changes = check(nextWeek, other).changes
-
-        assertEquals(
-            listOf(
-                MoveWeekVolume(mondayOnOrBefore(friday), 14000.0, 6000.0),
-                MoveWeekVolume(mondayOnOrBefore(nextWeek), 0.0, 8000.0),
-            ),
-            LooseEdits.weekVolumes(listOf(loose, other), changes),
-        )
-        assertEquals(
-            listOf(MoveWeekVolume(mondayOnOrBefore(friday), 14000.0, 6000.0)),
-            LooseEdits.weekVolumes(listOf(loose, other), emptyList(), loose),
-        )
-        // Within one week a move changes nothing, and a week with no planned distance is left out.
-        assertEquals(emptyList(), LooseEdits.weekVolumes(listOf(run(1, friday, "Easy", null)), check(friday.plusDays(1)).changes))
-    }
-
-    @Test
     fun `only findings the edit brings are listed, one per week or per workout and day, paces left out`() {
         val monday = mondayOnOrBefore(friday)
         val week = syntheticSuggestion(ruleId = RuleIds.rule(1), reason = "Week over.", targetWorkoutId = 9, targetDate = friday)

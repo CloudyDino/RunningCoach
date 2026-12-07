@@ -100,37 +100,6 @@ object LooseEdits {
     private fun noTimeZone(input: LooseEditInput): String = if (input.destination == null) NO_TIME_ZONE_DELETE else MoveCheck.NO_TIME_ZONE
 
     /**
-     * The planned distance of each Monday–Sunday week [changes] (or the deletion of [deleted]) touches, before and after,
-     * from the run WORKOUT events of [events] as the calendar's week column reads them (an event's distance, else its
-     * distance target); a week with no planned distance either way is left out.
-     */
-    fun weekVolumes(
-        events: List<CalendarEvent>,
-        changes: List<MoveChange>,
-        deleted: CalendarEvent? = null,
-    ): List<MoveWeekVolume> {
-        val runs = events.filter { it.category == CalendarEvent.WORKOUT && it.type in RUN_TYPES }
-        val distance = { e: CalendarEvent -> e.distanceM ?: e.distanceTargetM ?: 0.0 }
-        val moved = changes.associate { it.workoutId to it.to }
-        val after =
-            runs
-                .filter { it.id != deleted?.id }
-                .map { e -> (moved[e.id] ?: e.date) to distance(e) }
-        val before = runs.map { it.date to distance(it) }
-        val mondays =
-            (changes.flatMap { listOf(it.from, it.to) } + listOfNotNull(deleted?.date))
-                .map(::mondayOnOrBefore)
-                .distinct()
-                .sorted()
-        val volume = { days: List<Pair<LocalDate, Double>>, monday: LocalDate ->
-            days.filter { mondayOnOrBefore(it.first) == monday }.sumOf { it.second }
-        }
-        return mondays
-            .map { MoveWeekVolume(it, volume(before, it), volume(after, it)) }
-            .filter { it.before > 0.0 || it.after > 0.0 }
-    }
-
-    /**
      * The calendar-workout findings ([RulesEngine.analyseCalendar]) the edit would bring that the calendar as read does
      * not have: each suggestion of [after] whose finding is not among [before]'s, one row per finding. Only what moving
      * or deleting a workout changes is judged: back-to-back hard days, away, unavailable and limited days (each by its

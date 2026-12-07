@@ -11,10 +11,8 @@ import com.runningcoach.domain.LooseEditInput
 import com.runningcoach.domain.LooseEdits
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveViolation
-import com.runningcoach.domain.MoveWeekVolume
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.formatDisplayDate
-import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.sha256Hex
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -39,10 +37,9 @@ sealed interface LoosePreviewResult {
 /**
  * The move to [destination], or with none the deletion, of [athleteId]'s calendar workout [eventId], titled [title] and
  * dated [date], that is not part of a plan (DOMAIN "Moving and deleting calendar workouts"), as selected at selection
- * epoch [selection]: its [check] (hard blocks and a swap partner), the planned distance of the weeks it touches
- * ([weekVolumes]), and the calendar-workout findings it would bring ([warnings]), which only warn. [snapshotFingerprint]
- * stands for every event field it writes or restores, everything its hard blocks read and the volumes shown, so it is
- * written only while all of them read the same again.
+ * epoch [selection]: its [check] (hard blocks and a swap partner) and the calendar-workout findings it would bring
+ * ([warnings]), which only warn. [snapshotFingerprint] stands for every event field it writes or restores and everything
+ * its hard blocks read, so it is written only while all of them read the same again.
  */
 data class LoosePreview(
     val athleteId: String,
@@ -52,7 +49,6 @@ data class LoosePreview(
     val date: LocalDate,
     val destination: LocalDate?,
     val check: LooseEditCheck,
-    val weekVolumes: List<MoveWeekVolume>,
     val warnings: List<MoveViolation>,
     val snapshotFingerprint: String,
 ) {
@@ -397,8 +393,7 @@ class CalendarWorkoutEditService(
 
     /**
      * What an edit is checked from: the [event] as read on its date, a swap's [partner], the athlete's [today] (null
-     * without a valid time zone), the [check] and [weekVolumes] made from them, the [events] read, and the [fingerprint]
-     * of it all.
+     * without a valid time zone), the [check] made from them, and the [fingerprint] of it all.
      */
     private class Read(
         val event: EventDto,
@@ -406,14 +401,12 @@ class CalendarWorkoutEditService(
         val destination: LocalDate?,
         val today: LocalDate?,
         val check: LooseEditCheck,
-        val weekVolumes: List<MoveWeekVolume>,
-        val events: List<CalendarEvent>,
         val fingerprint: String,
     )
 
     /**
      * [athleteId]'s event [eventId] on [date] and what its move to [destination], or deletion, is checked against, read
-     * now: today in their own time zone and whether they have run today, their events over the weeks of [date] and
+     * now: today in their own time zone and whether they have run today, their events from [date] to
      * [destination], and the events the applied plan's record maps to its moved workouts. Null when the event is not on
      * [date].
      */
@@ -426,9 +419,7 @@ class CalendarWorkoutEditService(
         val planDto = session.trainingPlan(athleteId)
         val today = session.athleteToday(planDto)
         val dates = listOfNotNull(date, destination)
-        val first = mondayOnOrBefore(dates.min())
-        val last = mondayOnOrBefore(dates.max()).plusDays(DAYS_IN_WEEK - 1)
-        val raw = session.client.getEvents(athleteId, first, last)
+        val raw = session.client.getEvents(athleteId, dates.min(), dates.max())
         val events = raw.map(DtoMapping::event)
         val dto = raw.firstOrNull { it.id == eventId && DtoMapping.event(it).date == date } ?: return null
         val event = DtoMapping.event(dto)
@@ -439,8 +430,7 @@ class CalendarWorkoutEditService(
         val ranToday = today != null && today in dates && session.ranToday(today, athleteId)
         val check = LooseEdits.check(LooseEditInput(event, destination, events, planned, today, ranToday))
         val partner = check.partner?.let { p -> raw.first { it.id == p.id } }
-        val volumes = LooseEdits.weekVolumes(events, check.changes, event.takeIf { destination == null })
-        // Everything a write sends or restores, every input of its hard blocks and the volumes shown.
+        // Everything a write sends or restores, and every input of its hard blocks.
         val days = raw.filter { e -> dates.any { DtoMapping.event(e).let { c -> it in c.date..c.lastDate } } }.sortedBy { it.id }
         val fingerprint =
             sha256Hex(
@@ -455,10 +445,9 @@ class CalendarWorkoutEditService(
                     today,
                     ranToday,
                     check,
-                    volumes,
                 ).joinToString("\n"),
             )
-        return Read(dto, partner, destination, today, check, volumes, events, fingerprint)
+        return Read(dto, partner, destination, today, check, fingerprint)
     }
 
     /** [read] as a preview for [athleteId] at [selection], with the findings an analysis says the edit brings. */
@@ -484,7 +473,6 @@ class CalendarWorkoutEditService(
             event.date,
             read.destination,
             read.check,
-            read.weekVolumes,
             warnings,
             read.fingerprint,
         )
@@ -509,7 +497,6 @@ class CalendarWorkoutEditService(
         }
 
     companion object {
-        private const val DAYS_IN_WEEK = 7L
         private const val DATE_LENGTH = 10
 
         /** [local], a `YYYY-MM-DDThh:mm:ss` date-time, [days] later at the same time of day. */

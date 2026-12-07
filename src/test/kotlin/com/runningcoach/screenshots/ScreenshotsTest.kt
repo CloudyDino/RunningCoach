@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.CalendarWorkoutEditService
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.ReplaceInfo
@@ -64,6 +65,7 @@ import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.HALF_MARATHON_M
+import com.runningcoach.domain.LooseEdits
 import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanAvailability
@@ -1037,20 +1039,129 @@ class ScreenshotsTest {
     }
 
     /**
-     * Renders the owner's calendar alone, 1440 wide with the drawer docked, its [plans] stored, once [steps] have run on
-     * its loaded holder and every request they sent has been answered.
+     * The drawer's move and deletion of a calendar workout that is not part of a plan (DOMAIN "Moving and deleting calendar
+     * workouts"), beside the applied plan: its actions; a move onto the family trip, which warns; a swap with another
+     * calendar workout; its deletion; a move onto a plan workout's day, which is blocked; and the browser's coming-soon
+     * line.
+     */
+    @Test
+    fun `render the calendar drawer's move and deletion of a calendar workout`() {
+        val friday = today.plusDays(2)
+        val monday = today.plusDays(12)
+        val events = listOf(looseRun(8501, friday, "Easy 5 mi", 5.0), looseRun(8502, monday, "Hill repeats", 6.0, hills = true))
+        val shots =
+            listOf<Triple<String, Boolean, suspend (CalendarHolder) -> Unit>>(
+                Triple("dark-1440-calendar-loose", true) { it.selectLoose(8501) },
+                Triple("dark-1440-calendar-loose-move", true) { holder ->
+                    holder.selectLoose(8501)
+                    holder.chooseLooseDate(FAMILY_TRIP_START.plusDays(2))?.join()
+                    assertTrue(
+                        holder.state.value.loose
+                            ?.preview
+                            ?.warnings
+                            ?.any { it.problem == "Unavailable day" } == true,
+                    )
+                },
+                Triple("dark-1440-calendar-loose-swap", true) { holder ->
+                    holder.selectLoose(8501)
+                    holder.chooseLooseDate(monday)?.join()
+                    assertEquals(
+                        2,
+                        holder.state.value.loose
+                            ?.preview
+                            ?.changes
+                            ?.size,
+                    )
+                },
+                Triple("dark-1440-calendar-loose-delete", true) { holder ->
+                    holder.selectLoose(8501)
+                    holder.openLooseDelete()?.join()
+                    assertTrue(
+                        holder.state.value.loose
+                            ?.preview
+                            ?.delete == true,
+                    )
+                },
+                Triple("dark-1440-calendar-loose-blocked", true) { holder ->
+                    holder.selectLoose(8501)
+                    holder.chooseLooseDate(today.plusDays(1))?.join()
+                    assertEquals(
+                        listOf(LooseEdits.PLAN_SWAP),
+                        holder.state.value.loose
+                            ?.preview
+                            ?.check
+                            ?.hardBlocks,
+                    )
+                },
+                Triple("dark-1440-calendar-loose-browser", false) { holder ->
+                    holder.selectLoose(8501)
+                    assertEquals(
+                        MoveEntryStatus.Disabled(CalendarWorkoutEditService.COMING_SOON),
+                        holder.state
+                            .first { it.loose?.status != null }
+                            .loose
+                            ?.status,
+                    )
+                },
+            )
+        for ((name, edits, steps) in shots) renderCalendar(name, emptyMap(), events, edits, steps)
+    }
+
+    /** Opens the drawer of the calendar workout [eventId] and waits until its actions are checked. */
+    private suspend fun CalendarHolder.selectLoose(eventId: Long) {
+        select(
+            state.value.weeks
+                .flatMap { w -> w.days.flatMap { it.entries } }
+                .single { it.event?.id == eventId },
+        )
+        state.first { it.loose?.status != null }
+    }
+
+    /** A run an outside tool put on the calendar on [date], with no plan link: easy, or with [hills] a hill session. */
+    private fun looseRun(
+        id: Long,
+        date: LocalDate,
+        name: String,
+        miles: Double,
+        hills: Boolean = false,
+    ): EventDto {
+        val e = DanielsMethod().bands(Vdot.vdot(TEN_K_M, MANUAL_TEN_K_SEC)).e.wireText()
+        val text =
+            if (hills) {
+                "- Warm up 2mi $e Pace\n\n8x\n- Hill 60s\n- Jog 90s 15:00/mi-20:00/mi Pace intensity=rest\n\n- Cool down 2mi $e Pace"
+            } else {
+                "- Easy ${miles}mi $e Pace"
+            }
+        return EventDto(
+            id,
+            "WORKOUT",
+            "${date}T00:00:00",
+            name,
+            description = text,
+            type = "Run",
+            distance = miles * METERS_PER_MILE,
+            workoutDoc = IcuText.docDto(text, bothAmounts = true),
+        )
+    }
+
+    /**
+     * Renders the owner's calendar alone, 1440 wide with the drawer docked, its [plans] stored and [events] added to it,
+     * once [steps] have run on its loaded holder and every request they sent has been answered; [edits] is whether this
+     * platform moves and deletes calendar workouts, off as in the browser.
      */
     private fun renderCalendar(
         name: String,
         plans: Map<String, PlanRecord>,
+        events: List<EventDto> = emptyList(),
+        edits: Boolean = true,
         steps: suspend (CalendarHolder) -> Unit,
     ) {
         val prefs = PreferencesStore(Files.createTempDirectory(temp, name).resolve("preferences.json"))
         prefs.save(AppPreferences(ownerAthleteId = OWNER, athleteNames = NAMES, plans = plans))
-        val server = syntheticServer(emptyList())
+        val server = syntheticServer(events)
         runBlocking {
             val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
-            val services = AppServices({ server.engine }, InMemorySecretStore(), prefs, clock, {}, {}, dispatcher)
+            val services = AppServices({ server.engine }, InMemorySecretStore(), prefs, clock, {}, {}, dispatcher, edits)
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
             val scope = CoroutineScope(coroutineContext + SupervisorJob())
             val holder = CalendarHolder(session, scope)
