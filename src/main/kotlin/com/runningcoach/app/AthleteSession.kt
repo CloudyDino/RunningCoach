@@ -49,6 +49,7 @@ class AthleteSession(
     val services: AppServices,
     /** The gate every intervals.icu write sequence runs under. */
     override val writes: WriteAccess = WriteCoordinator(),
+    val athleteName: (String) -> String = { it },
 ) : Closeable,
     SelectedAthleteSession,
     ThresholdSession,

@@ -11,7 +11,6 @@ import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.VerificationScope
-import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.leaves
 import kotlinx.coroutines.NonCancellable
@@ -77,11 +76,11 @@ class AcceptService(
                 before.text == suggestion.before?.text
         if (!unchanged) return AcceptResult.Stale
         // The applied plan's calendar is edited in the workout's own event, found before anything is written. Both are
-        // restored to [before] on failure, so a workout whose steps it cannot write as text is refused, and so is an
-        // event changed apart from its workout, whose own edit the Accept would overwrite unseen.
+        // restored to [before] on failure, so a workout of steps alone whose text would not read back as the same steps is
+        // refused, and so is an event changed apart from its workout, whose own edit the Accept would overwrite unseen.
         val event =
             if (pre.trainingPlanId == ctx.folderId) {
-                if (!restorable(current)) return AcceptResult.NotWritable(UNRESTORABLE_REASON)
+                if (!restorable(current, before)) return AcceptResult.NotWritable(UNRESTORABLE_REASON)
                 val events =
                     try {
                         workoutEvents(read, workoutId, today, athleteId)
@@ -157,11 +156,12 @@ class AcceptService(
     }
 
     /**
-     * Writes [edit]'s after text into its workout, then, once the plan applied is still the one read before it, into its
-     * calendar event in place, as MoveService does: the same event, its date, category and plan links kept, the links
-     * sent as it holds them. Then reads both back. Once the workout PUT may have landed, a failed or uncertain write, a
-     * read-back that differs, a plan applied since, or a stop restores what this Accept wrote ([restored]); a read-back
-     * GET that fails leaves both written and unverified. Null when both read back as written.
+     * Writes [edit]'s after text into its workout, then, once the plan applied is still the one read before it and the
+     * event, read again, still holds the name, description and plan links it was read with, into that calendar event in
+     * place, as MoveService does: the same event, its date, category and plan links kept, the links sent as it holds them.
+     * Then reads both back. Once the workout PUT may have landed, a failed or uncertain write, a read-back that differs, a
+     * plan applied since, an event changed or unread since, or a stop restores what this Accept wrote ([restored]); a
+     * read-back GET that fails leaves both written and unverified. Null when both read back as written.
      */
     private suspend fun writeInPlace(edit: InPlaceEdit): AcceptResult.Failure? {
         val athleteId = edit.athleteId
@@ -196,6 +196,19 @@ class AcceptService(
                     planCall,
                     "The plan applied to the athlete's calendar changed during the Accept, so its calendar event was not written.",
                 )
+            }
+            // The event may have been edited in intervals.icu since it was read before the workout PUT: that edit is not
+            // overwritten, and the workout goes back with it unwritten. One that already holds the edit, as when it follows
+            // its workout, has nothing of its own to lose.
+            val eventsCall = "GET /athlete/$athleteId/events"
+            val now =
+                try {
+                    eventNow(edit)
+                } catch (e: IntervalsApiException) {
+                    return restored(edit, false, eventsCall, "$eventsCall failed (${e.message}), so the calendar event was not written.")
+                }
+            if (now == null || !(now.sameAs(edit.event) || now.holdsEdit(edit))) {
+                return restored(edit, false, eventsCall, "${EVENT_CHANGED_REASON.replaceFirstChar { it.uppercase() }}.")
             }
             eventSent = true
             val body =
@@ -318,7 +331,10 @@ class AcceptService(
         }
     }
 
-    /** [edit]'s event restored to its text before the edit when it holds what this Accept wrote, as read first. */
+    /**
+     * [edit]'s event restored to its text before the edit when it holds what this Accept wrote, its name, description and
+     * plan links, as read first.
+     */
     private suspend fun restoreEvent(edit: InPlaceEdit): Restore {
         val event =
             try {
@@ -326,8 +342,10 @@ class AcceptService(
             } catch (e: IntervalsApiException) {
                 return Restore.UNREAD
             }
+        // Its plan links are sent back with its text, so one whose links changed since is left as it is too.
+        val linked = event?.takeIf { it.linkedAs(edit.event) }
         return when {
-            event != null && event.name == edit.after.name && event.description == edit.after.text -> {
+            linked != null && linked.name == edit.after.name && linked.description == edit.after.text -> {
                 // It held the workout's name and text ([holds]), so it gets them back, its name sent even when empty.
                 val original =
                     EventUpdateDto(
@@ -338,7 +356,7 @@ class AcceptService(
                     )
                 Restore.of { session.client.updateEvent(edit.athleteId, edit.event.id, original) }
             }
-            event != null && event.holds(edit.before, edit.workout) -> Restore.UNCHANGED
+            linked != null && linked.holds(edit.before, edit.workout) -> Restore.UNCHANGED
             else -> Restore.CHANGED_SINCE
         }
     }
@@ -381,13 +399,6 @@ class AcceptService(
     }
 
     /**
-     * Whether [workout] can be restored to the exact text it was read with: it has a description, no steps, or steps the
-     * encoder writes as text from which intervals.icu rebuilds the same steps ([RulesEngine.snapshot]).
-     */
-    private fun restorable(workout: PlanWorkout): Boolean =
-        !workout.description.isNullOrBlank() || workout.doc?.leaves().isNullOrEmpty() || WorkoutClassifier.isFullyEncodable(workout.doc)
-
-    /**
      * Whether this event holds [workout]'s name and text, read as [before]: its own description, or none when the workout
      * has none either, as a plan applies a workout of steps alone.
      */
@@ -397,6 +408,16 @@ class AcceptService(
     ): Boolean =
         name.orEmpty() == before.name &&
             if (description.isNullOrBlank()) workout.description.isNullOrBlank() else description == before.text
+
+    /** Whether this event still holds [read]'s name, description and plan links. */
+    private fun EventDto.sameAs(read: EventDto): Boolean = name == read.name && description == read.description && linkedAs(read)
+
+    /** Whether this event holds [edit]'s after name and text with the plan links it was read with. */
+    private fun EventDto.holdsEdit(edit: InPlaceEdit): Boolean =
+        name == edit.after.name && description == edit.after.text && linkedAs(edit.event)
+
+    /** Whether this event has [read]'s plan links. */
+    private fun EventDto.linkedAs(read: EventDto): Boolean = planFolderId == read.planFolderId && planWorkoutId == read.planWorkoutId
 
     /** This result once the edited workout's accepted deviations could not be dropped from its plan record. */
     private fun AcceptResult.withDeviationsUnstored(): AcceptResult =
@@ -433,11 +454,30 @@ class AcceptService(
     }
 
     companion object {
-        /** [AcceptResult.NotWritable.reason] for the applied plan's workout of steps alone that the encoder cannot write. */
-        const val UNRESTORABLE_REASON = "this workout's steps couldn't be restored exactly if the edit failed"
+        /**
+         * [AcceptResult.NotWritable.reason] for the applied plan's workout of steps alone that its encoded text would not
+         * restore exactly.
+         */
+        const val UNRESTORABLE_REASON = "this workout can't be edited safely from RunningCoach; edit it in intervals.icu"
 
         /** [AcceptResult.NotWritable.reason] for the applied plan's workout whose calendar event no longer matches it. */
         const val EVENT_CHANGED_REASON = "this workout was changed in intervals.icu; analyse again"
+
+        /**
+         * Whether [workout], read as [before], can be restored exactly: it has a description, no steps, or steps whose text
+         * [before] ([RulesEngine.snapshot]: the steps as the encoder writes them) reads back as the very same steps, every
+         * amount, pace, label and repeat, nothing rounded ([EncodedSteps.reproduces]).
+         */
+        internal fun restorable(
+            workout: PlanWorkout,
+            before: WorkoutSnapshot = RulesEngine.snapshot(workout),
+        ): Boolean {
+            val doc = workout.doc
+            return !workout.description.isNullOrBlank() ||
+                doc == null ||
+                doc.leaves().isEmpty() ||
+                EncodedSteps.reproduces(doc, before.text)
+        }
 
         /** [AcceptResult.NotWritable.reason] for a workout dated before today, or undated (AC 104). */
         const val PAST_WORKOUT_REASON = "workout is dated before today"
