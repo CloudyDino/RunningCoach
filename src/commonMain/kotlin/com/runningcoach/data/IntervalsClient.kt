@@ -170,6 +170,12 @@ class IntervalsClient(
     /** Fetches the workout library folders and plans owned by [ownerId]. */
     suspend fun getFolders(ownerId: String): List<FolderDto> = get("/athlete/${segment(ownerId)}/folders")
 
+    /** Reads every field of a folder without discarding fields unknown to [FolderDto]. */
+    internal suspend fun getFolderDocument(
+        ownerId: String,
+        folderId: Long,
+    ): JsonObject = get("/athlete/${segment(ownerId)}/folders/$folderId")
+
     /** Fetches the workouts of one folder, sorted by id (creation order). */
     suspend fun getWorkouts(
         ownerId: String,

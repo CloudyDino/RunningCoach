@@ -11,6 +11,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.decodeURLPart
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -35,6 +37,29 @@ class IntervalsClientTest {
     private val client = testClient(server, logger = { logLines += it }, delays = delays)
 
     private val athleteJson = """{"id":"$ATHLETE","name":"Test Runner","icu_api_key":"$TEST_API_KEY","sportSettings":[]}"""
+
+    @Test
+    fun `folder document retains fields not represented by the folder DTO`() =
+        runTest {
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$ATHLETE/folders/42",
+                body = """{"id":42,"name":"Plan","owner":{"name":"Runner"},"visibility":"PRIVATE","future_field":[1,null]}""",
+            )
+            val folder = client.getFolderDocument(ATHLETE, 42)
+            assertEquals("PRIVATE", folder.getValue("visibility").jsonPrimitive.content)
+            assertEquals(
+                "Runner",
+                folder
+                    .getValue("owner")
+                    .jsonObject
+                    .getValue("name")
+                    .jsonPrimitive.content,
+            )
+            assertEquals("[1,null]", folder.getValue("future_field").toString())
+            assertEquals(emptyMap(), server.requests.single().query)
+            assertTrue(server.writes().isEmpty())
+        }
 
     @Test
     fun `every request carries basic auth and the app user agent`() =
