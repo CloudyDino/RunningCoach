@@ -1197,7 +1197,7 @@ class CalendarHolder(
      * or month, so they and the open detail go, and only the error shows until a read succeeds (RR-2).
      */
     private fun runner(kind: Kind) =
-        LoadRunner(scope) { loading, error ->
+        LoadRunner(scope, session) { loading, error ->
             statuses[kind] = loading to error
             mutableState.update {
                 val status =

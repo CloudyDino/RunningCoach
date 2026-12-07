@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -124,6 +126,16 @@ fun App(
                             }
                             connectState.starting -> LaunchScreen()
                             else -> ConnectScreen(connect)
+                        }
+                        connectState.oauthRevokeWarning?.takeIf { !connectState.saving && !connectState.oauthConnecting }?.let { warning ->
+                            AlertDialog(
+                                onDismissRequest = connect::dismissOAuthRevokeWarning,
+                                title = { Text("Access not revoked") },
+                                text = { Text(warning) },
+                                confirmButton = {
+                                    TextButton(onClick = connect::dismissOAuthRevokeWarning) { Text("OK") }
+                                },
+                            )
                         }
                     }
                 }

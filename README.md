@@ -115,8 +115,7 @@ committed; **never put the client secret in the repo, CI, or the app**. A distri
 
 In the intervals.icu application management page, enable **Public Client** and **Require PKCE** and register
 `http://127.0.0.1/` (the port is ignored) and `https://cloudydino.github.io/RunningCoach/` for the future web app.
-The OAuth application is currently pending approval; use the API-key option until intervals.icu approves it. The desktop
-app requests `ACTIVITY:READ` and `WELLNESS:READ` for training
+The desktop app requests `ACTIVITY:READ` and `WELLNESS:READ` for training
 history and wellness, `CALENDAR:WRITE` for planned workouts and availability, `LIBRARY:WRITE` for plan workouts,
 and `SETTINGS:WRITE` for the threshold pace. Write scopes include read access.
 

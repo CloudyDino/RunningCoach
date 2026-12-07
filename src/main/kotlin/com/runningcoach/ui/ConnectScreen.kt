@@ -58,7 +58,7 @@ fun ConnectScreen(holder: ConnectHolder) {
                 busy = state.saving || state.oauthConnecting,
             )
             if (state.oauthConnecting) {
-                Muted("Complete sign-in in your browser. If the app is pending approval, use an API key until it is approved.")
+                Muted("Complete sign-in in your browser.")
                 AppButton("Cancel sign-in", holder::cancelOAuth, kind = ButtonKind.GHOST)
             }
             Muted("Or connect with an API key:", small = false)

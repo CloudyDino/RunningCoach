@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Density
 import com.runningcoach.app.AppServices
 import com.runningcoach.data.API_KEY_ACCOUNT
 import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.OAUTH_TOKEN_ACCOUNT
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Clock
 import kotlin.coroutines.ContinuationInterceptor
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Settings rendered offscreen, with no image written, so its layout is checked on every test run. */
@@ -69,6 +71,44 @@ class SettingsLayoutTest {
                 assertTrue(panel.top > scene.bounds("Replace key").bottom, "$panel")
                 // In the row's trailing slot it would start right of the owner's id line.
                 assertTrue(panel.left < scene.bounds("$OWNER · key in memory").left, "$panel")
+            } finally {
+                scene.close()
+                connect.state.value.session
+                    ?.close()
+                holders.cancel()
+            }
+        }
+
+    @Test
+    fun `OAuth account shows disconnect instead of replace key`() =
+        runBlocking {
+            val prefs =
+                PreferencesStore(
+                    dir.resolve("preferences.json"),
+                ).apply { save(AppPreferences(ownerAthleteId = OWNER, oauthSignIn = true)) }
+            val secrets = InMemorySecretStore().apply { entries[OAUTH_TOKEN_ACCOUNT] = "synthetic-token" }
+            val server = FakeIntervalsServer()
+            val main = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+            val holders = CoroutineScope(coroutineContext + SupervisorJob())
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}, main)
+            val connect = ConnectHolder(services, holders).also { it.restore().join() }
+            val display = DisplayHolder(services, holders)
+            val scene =
+                ImageComposeScene(1440, 960, Density(1f), coroutineContext) {
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            SettingsScreen(connect, display)
+                        }
+                    }
+                }
+            try {
+                settle(scene)
+                scene.bounds("$OWNER · OAuth token in memory")
+                assertFalse(scene.nodes().any { "Replace key" in it.labels() })
+                scene.click(scene.bounds("Disconnect").center)
+                settle(scene)
+                scene.bounds("Disconnect intervals.icu?")
+                assertTrue(scene.nodes().any { "Disconnect" in it.labels() })
             } finally {
                 scene.close()
                 connect.state.value.session

@@ -3,6 +3,7 @@ package com.runningcoach.testing
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.IntervalsClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
@@ -14,6 +15,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CoroutineDispatcher
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Synthetic API key used by every test client; it is not a real intervals.icu key. */
@@ -35,7 +37,9 @@ private typealias Handler = suspend MockRequestHandleScope.(HttpRequestData) -> 
  * another handler: successive calls consume the queue and its last handler answers every later call.
  * Unmatched requests get 404 `{}`.
  */
-class FakeIntervalsServer {
+class FakeIntervalsServer(
+    dispatcher: CoroutineDispatcher? = null,
+) {
     private class Route(
         val method: HttpMethod,
         val pathRegex: String,
@@ -58,21 +62,26 @@ class FakeIntervalsServer {
     val inFlight: Int get() = answering.get()
 
     val engine =
-        MockEngine { request ->
-            answering.incrementAndGet()
-            try {
-                val path = request.url.encodedPath.removePrefix(basePath)
-                val body = String(request.body.toByteArray())
-                val handler =
-                    synchronized(this@FakeIntervalsServer) {
-                        recorded += request.toRecorded(path, body)
-                        routes.firstOrNull { it.method == request.method && it.regex.matches(path) }?.next()
+        MockEngine(
+            MockEngineConfig().apply {
+                if (dispatcher != null) this.dispatcher = dispatcher
+                addHandler { request ->
+                    answering.incrementAndGet()
+                    try {
+                        val path = request.url.encodedPath.removePrefix(basePath)
+                        val body = String(request.body.toByteArray())
+                        val handler =
+                            synchronized(this@FakeIntervalsServer) {
+                                recorded += request.toRecorded(path, body)
+                                routes.firstOrNull { it.method == request.method && it.regex.matches(path) }?.next()
+                            }
+                        handler?.invoke(this, request) ?: respondJson("{}", HttpStatusCode.NotFound)
+                    } finally {
+                        answering.decrementAndGet()
                     }
-                handler?.invoke(this, request) ?: respondJson("{}", HttpStatusCode.NotFound)
-            } finally {
-                answering.decrementAndGet()
-            }
-        }
+                }
+            },
+        )
 
     fun on(
         method: HttpMethod,

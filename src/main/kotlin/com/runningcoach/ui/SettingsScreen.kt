@@ -189,8 +189,9 @@ private fun AccountRow(
 }
 
 /**
- * The owner's row, "{id} · key in {store}", with Replace key and Log out (SPEC AC 121); either opens below the row, never
- * in it (SPEC AC 122). Log out asks whether to keep the athletes and settings on this computer, and is disabled, with
+ * The owner's row identifies the stored API key or OAuth token. API-key sessions offer Replace key and Log out;
+ * OAuth sessions offer Disconnect. Each opens below the row, never in it (SPEC AC 122). Log out asks whether to keep
+ * the athletes and settings on this computer, and is disabled, with
  * the reason below the row, while a plan write runs, so a write is never cut off halfway, or while the key is replaced.
  * A key replace rebuilds the screens on the new session, so this row opens afresh with a "Key replaced" note.
  */

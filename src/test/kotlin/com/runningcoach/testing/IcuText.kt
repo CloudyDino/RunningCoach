@@ -15,7 +15,8 @@ import com.runningcoach.domain.WorkoutDoc
  * (a `mi` or `km` distance in metres, an `m` or `s` time in seconds), its label and intensity, and a `/mi` or `/km` pace
  * target in whole seconds of that unit, as `secs/mi` or `secs/km`, or, given `paceUnits`, converted to those units, as
  * intervals.icu might return a `/km` target in the athlete's own `secs/mi` (batch B COR-2). Lines that are no step, such
- * as a note, are skipped.
+ * as a note, are skipped. With `bothAmounts`, a paced step also carries the amount it was not written with, at its band's
+ * middle pace, as intervals.icu reports a paced step and [DtoMapping] keeps it: no unit, both amounts.
  */
 object IcuText {
     private val AMOUNT = Regex("""^(\d+(?:\.\d+)?)(mi|km|m|s)$""")
@@ -26,6 +27,7 @@ object IcuText {
     fun docDto(
         description: String,
         paceUnits: String? = null,
+        bothAmounts: Boolean = false,
     ): WorkoutDocDto {
         val top = mutableListOf<StepDto>()
         var block: Pair<Int, MutableList<StepDto>>? = null
@@ -42,7 +44,11 @@ object IcuText {
                     block = reps.groupValues[1].toInt() to mutableListOf()
                 }
                 line.isEmpty() -> close()
-                line.startsWith("- ") -> leaf(line.removePrefix("- "), paceUnits)?.let { step -> block?.second?.add(step) ?: top.add(step) }
+                line.startsWith("- ") ->
+                    leaf(line.removePrefix("- "), paceUnits, bothAmounts)?.let { step ->
+                        block?.second?.add(step)
+                            ?: top.add(step)
+                    }
             }
         }
         close()
@@ -67,6 +73,7 @@ object IcuText {
     private fun leaf(
         text: String,
         paceUnits: String?,
+        bothAmounts: Boolean,
     ): StepDto? {
         val tokens = text.split(Regex("""\s+"""))
         val at = tokens.indexOfFirst { AMOUNT.matches(it) }
@@ -80,8 +87,9 @@ object IcuText {
                 "s" -> value
                 else -> null
             }
+        val band = tokens.firstNotNullOfOrNull { PACE.matchEntire(it) }?.destructured
         val pace =
-            tokens.firstNotNullOfOrNull { PACE.matchEntire(it) }?.destructured?.let { (fm, fs, fu, sm, ss, _) ->
+            band?.let { (fm, fs, fu, sm, ss, _) ->
                 val written = "secs/$fu"
                 // Seconds per written unit to seconds per [paceUnits]' unit, through seconds per mile.
                 val factor =
@@ -94,10 +102,16 @@ object IcuText {
                     paceUnits ?: written,
                 )
             }
+        // The other amount at the band's middle, in seconds per metre of the unit the pace was written in.
+        val middle =
+            band?.takeIf { bothAmounts }?.let { (fm, fs, fu, sm, ss, _) ->
+                val metres = DistanceUnit.entries.single { it.label == fu }.metres
+                ((fm.toDouble() * SECONDS_PER_MINUTE + fs.toDouble()) + (sm.toDouble() * SECONDS_PER_MINUTE + ss.toDouble())) / 2 / metres
+            }
         return StepDto(
             text = tokens.take(at).joinToString(" ").ifBlank { null },
-            distance = distance,
-            duration = duration,
+            distance = distance ?: middle?.let { checkNotNull(duration) / it },
+            duration = duration ?: middle?.let { checkNotNull(distance) * it },
             intensity = tokens.firstOrNull { it.startsWith("intensity=") }?.removePrefix("intensity="),
             pace = pace,
         )

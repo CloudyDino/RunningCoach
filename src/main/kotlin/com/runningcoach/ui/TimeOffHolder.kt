@@ -102,7 +102,7 @@ class TimeOffHolder(
 
     // Each source's failure is caught and shown on its own as it is read, so a load reports nothing here, and never
     // clears what the last change said (COR-1, COR-6).
-    private val loads = LoadRunner(scope) { _, _ -> }
+    private val loads = LoadRunner(scope, session) { _, _ -> }
 
     /** The away periods' form and store. */
     val away = AwayPeriodsHolder(session, scope, onChanged)
@@ -155,13 +155,13 @@ class TimeOffHolder(
                     today to session.eventsOverlapping(today.minusDays(DAYS_BACK), today.plusDays(DAYS_AHEAD), athleteId)
                 } catch (e: IntervalsApiException) {
                     if (athleteId == session.selectedAthleteId.value) {
+                        val detail = loadErrorText(e, session)
                         mutableState.update {
                             it.copy(
                                 events = emptyList(),
-                                // "intervals.icu" once (COR-8).
-                                eventsError = "${AvailabilityService.COULD_NOT_READ}${loadErrorText(
-                                    e,
-                                ).replaceFirst("intervals.icu ", "it ")}",
+                                eventsError =
+                                    AvailabilityService.COULD_NOT_READ +
+                                        if (session.client.oauth) detail else detail.replaceFirst("intervals.icu ", "it "),
                             )
                         }
                     }
