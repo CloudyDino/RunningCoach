@@ -238,6 +238,8 @@ internal fun ReadOnlyShell(
                                             units,
                                             unitsError,
                                             confirmRemove,
+                                            locked,
+                                            ::editLocked,
                                             { confirmRemove = it },
                                             { selected ->
                                                 try {
@@ -294,6 +296,7 @@ internal fun ReadOnlyShell(
                                             editState,
                                             editStatus,
                                             locked,
+                                            signInState::nameOf,
                                         )
                                     else -> Page("Loading", loading = true) {}
                                 }
@@ -389,6 +392,8 @@ private fun ReadOnlySettings(
     units: Units,
     unitsError: String?,
     confirmRemove: Boolean,
+    locked: Boolean,
+    editLocked: () -> Boolean,
     onConfirmRemove: (Boolean) -> Unit,
     onUnits: (Units) -> Unit,
 ) {
@@ -400,15 +405,25 @@ private fun ReadOnlySettings(
             if (signIn.offersRemember) {
                 RememberChoice(state.rememberCredentials, enabled = !state.loggingOut, onChange = signIn::setRememberCredentials)
             }
-            AppButton("Disconnect", { signIn.logout(clearLocalData = false) }, busy = state.loggingOut)
+            AppButton(
+                "Disconnect",
+                { if (!editLocked()) signIn.logout(clearLocalData = false) },
+                enabled = !locked,
+                busy = state.loggingOut,
+            )
             if (confirmRemove) {
                 Muted("This removes athletes, plan history and unfinished-write recovery records from this browser.")
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    AppButton("Remove data and disconnect", { signIn.logout(clearLocalData = true) }, busy = state.loggingOut)
+                    AppButton(
+                        "Remove data and disconnect",
+                        { if (!editLocked()) signIn.logout(clearLocalData = true) },
+                        enabled = !locked,
+                        busy = state.loggingOut,
+                    )
                     AppButton("Cancel", { onConfirmRemove(false) }, enabled = !state.loggingOut)
                 }
             } else {
-                AppButton("Remove all local data", { onConfirmRemove(true) }, enabled = !state.loggingOut)
+                AppButton("Remove all local data", { if (!editLocked()) onConfirmRemove(true) }, enabled = !locked && !state.loggingOut)
             }
         }
         Hairline()
@@ -429,7 +444,13 @@ private fun ReadOnlySettings(
                         if (id == reads.ownerId) {
                             Tag("You")
                         } else {
-                            AppButton("Remove", { signIn.removeCoached(id) }, kind = ButtonKind.GHOST, busy = state.athleteBusy)
+                            AppButton(
+                                "Remove",
+                                { if (!editLocked()) signIn.removeCoached(id) },
+                                kind = ButtonKind.GHOST,
+                                enabled = !locked,
+                                busy = state.athleteBusy,
+                            )
                         }
                     }
                     Hairline()
@@ -484,6 +505,7 @@ private fun ReadOnlyCalendar(
     editState: CalendarState,
     editStatus: WebCalendarEditStatus,
     locked: Boolean,
+    athleteName: (String) -> String,
 ) {
     val month = state.month ?: return
     val width = LocalWindowWidth.current
@@ -502,17 +524,20 @@ private fun ReadOnlyCalendar(
         state.unfinishedDeletes.forEach { UnfinishedDeleteNotice(it, editState.retrying, actions) }
         if (recovery.pending.isNotEmpty()) {
             Muted(PENDING_CALENDAR_EDIT)
-            recovery.pending.forEach { edit ->
-                Panel(Modifier.fillMaxWidth()) {
-                    Text(edit.label, style = MaterialTheme.typography.bodyMedium)
-                    Muted("The earlier request could still arrive after release.")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                        AppButton("Check again", onCheck, enabled = !recovery.busy && !locked)
-                        AppButton(
-                            "I've checked intervals.icu — release",
-                            { onConfirmChecked(edit) },
-                            enabled = !recovery.busy && !locked,
-                        )
+            recovery.pending.groupBy { it.athleteId }.forEach { (athleteId, pending) ->
+                Text(athleteName(athleteId), style = MaterialTheme.typography.titleSmall)
+                pending.forEach { edit ->
+                    Panel(Modifier.fillMaxWidth()) {
+                        Text(edit.label, style = MaterialTheme.typography.bodyMedium)
+                        Muted("Check this athlete's calendar. The earlier request could still arrive after release.")
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                            AppButton("Check again", onCheck, enabled = !recovery.busy && !locked)
+                            AppButton(
+                                "I've checked intervals.icu — release",
+                                { onConfirmChecked(edit) },
+                                enabled = !recovery.busy && !locked,
+                            )
+                        }
                     }
                 }
             }
@@ -548,11 +573,17 @@ private fun ReadOnlyCalendar(
                         Muted(
                             "RunningCoach on the web keeps its own record of your changes in this browser. Changes made in the desktop app, or before this browser's data was cleared, aren't known here.",
                         )
+                        Muted(
+                            "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
+                        )
                         AppButton("Continue", { actions.startHistory() })
                     }
                     if (editState.move?.preview != null || editState.delete?.preview != null) {
                         Muted(
-                            "Away periods set only in the desktop app aren't known here. Add them in intervals.icu or in Settings on the web.",
+                            "Away periods set only in the desktop app aren't known here. Add them in intervals.icu.",
+                        )
+                        Muted(
+                            "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
                         )
                     }
                     if (editState.delete?.open != true) editState.move?.let { MoveSection(it, actions) }

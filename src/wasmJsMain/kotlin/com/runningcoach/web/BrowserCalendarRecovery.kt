@@ -1,9 +1,11 @@
 package com.runningcoach.web
 
 import com.runningcoach.app.BrowserCalendarEdits
+import com.runningcoach.app.CalendarEditSession
 import com.runningcoach.app.PendingEditResult
 import com.runningcoach.app.PendingEdits
 import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.ui.CalendarPendingEdit
 import com.runningcoach.ui.CalendarRecovery
@@ -20,6 +22,7 @@ internal class BrowserCalendarRecovery(
     private val ownerId: String,
     private val store: BrowserPreferencesStore,
     private val edits: BrowserCalendarEdits,
+    private val session: CalendarEditSession,
 ) : CalendarRecovery {
     private val mutex = Mutex()
     private val mutable = MutableStateFlow(CalendarRecoveryState())
@@ -56,11 +59,22 @@ internal class BrowserCalendarRecovery(
         val errors = listOfNotNull((moves as? PendingEdits.Failure)?.message, (deletions as? PendingEdits.Failure)?.message)
         val pendingMoves =
             (moves as? PendingEdits.Listed)?.pending.orEmpty().map {
-                CalendarPendingEdit(it.id, "Move in plan ${it.folderId}, workout ${it.sourceWorkoutId}", false)
+                val workout = it.workoutPuts.firstOrNull { put -> put.workoutId == it.sourceWorkoutId }
+                val event = it.eventPuts.firstOrNull { put -> put.slotId == it.sourceWorkoutId }
+                val title = workout?.before?.name ?: "Workout ${it.sourceWorkoutId}"
+                val from = event?.from?.toString() ?: "unknown date"
+                CalendarPendingEdit(it.id, "$title: $from → ${it.destination}", false, it.athleteId)
             }
         val pendingDeletes =
             (deletions as? PendingEdits.Listed)?.pending.orEmpty().map {
-                CalendarPendingEdit(it.id, "Deletion in plan ${it.folderId}, workout ${it.workoutId}", true)
+                val title =
+                    try {
+                        session.folderWorkouts(it.folderId).firstOrNull { workout -> workout.id == it.workoutId }?.name
+                    } catch (e: IntervalsApiException) {
+                        null
+                    } ?: "Workout ${it.workoutId}"
+                val date = it.deletion?.date ?: "unknown date"
+                CalendarPendingEdit(it.id, "$title: delete on $date", true, it.athleteId)
             }
         mutable.value = CalendarRecoveryState(pendingMoves + pendingDeletes, message = errors.firstOrNull() ?: message)
     }

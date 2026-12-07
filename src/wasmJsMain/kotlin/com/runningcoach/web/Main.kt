@@ -111,7 +111,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 val journal = BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)
                 BrowserCalendarEdits(editSession, journal)
             }
-        val recovery = remember(session, store) { BrowserCalendarRecovery(session.ownerId, store, edits) }
+        val recovery = remember(session, store) { BrowserCalendarRecovery(session.ownerId, store, edits, editSession) }
         val actions =
             remember(session, store) {
                 BrowserCalendarActions(editSession, store, edits, BrowserPlanHistory(editSession, store), scope)

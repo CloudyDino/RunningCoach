@@ -5,6 +5,7 @@ import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.app.WriteReservations
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.domain.PlanType
 
@@ -28,6 +29,35 @@ internal class BrowserPlanHistory(
     private val session: BrowserCalendarSession,
     private val store: BrowserPreferencesStore,
 ) {
+    suspend fun available(
+        athleteId: String,
+        folderId: Long,
+    ): Boolean = details(athleteId, folderId) != null
+
+    private suspend fun details(
+        athleteId: String,
+        folderId: Long,
+    ): PlanRecord? {
+        val folder = session.ownerFolders().firstOrNull { it.id == folderId }
+        val shared =
+            (
+                PlanDetailsBlock.read(
+                    folder?.description?.takeIf { folder.athleteId == session.ownerId },
+                    session.ownerId,
+                    athleteId,
+                    folderId,
+                ) as? PlanDetailsRead.Found
+            )?.record
+        return shared?.takeIf {
+            !it.external &&
+                it.requestedStartDate != null &&
+                it.runsPerWeek != null &&
+                it.basis != null &&
+                it.walksCounted != null &&
+                (it.planType != PlanType.RACE.name || it.raceDate != null && it.raceDistanceMeters != null)
+        }
+    }
+
     suspend fun start(
         athleteId: String,
         folderId: Long,
@@ -55,25 +85,8 @@ internal class BrowserPlanHistory(
                     BrowserPlanHistoryResult.Refused("This plan's browser history belongs to another athlete.")
                 }
             }
-            val folder = session.ownerFolders().firstOrNull { it.id == folderId }
-            val shared =
-                (
-                    PlanDetailsBlock.read(
-                        folder?.description,
-                        session.ownerId,
-                        athleteId,
-                        folderId,
-                    ) as? PlanDetailsRead.Found
-                )?.record
-            if (shared == null ||
-                shared.external ||
-                shared.requestedStartDate == null ||
-                shared.runsPerWeek == null ||
-                shared.basis == null ||
-                shared.walksCounted == null ||
-                shared.planType == PlanType.RACE.name &&
-                (shared.raceDate == null || shared.raceDistanceMeters == null)
-            ) {
+            val shared = details(athleteId, folderId)
+            if (shared == null) {
                 return@runOrBusy BrowserPlanHistoryResult.Refused(
                     "Plan details are unavailable. Edit this plan in the desktop app before editing it on the web.",
                 )

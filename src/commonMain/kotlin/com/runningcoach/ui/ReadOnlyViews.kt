@@ -52,7 +52,11 @@ internal class ReadOnlyViews(
             record ?: planId?.let { id ->
                 try {
                     val folder = reads.ownerFolders().firstOrNull { it.id == id }
-                    (PlanDetailsBlock.read(folder?.description, reads.ownerId, athleteId, id) as? PlanDetailsRead.Found)?.record
+                    if (folder?.athleteId == reads.ownerId) {
+                        (PlanDetailsBlock.read(folder.description, reads.ownerId, athleteId, id) as? PlanDetailsRead.Found)?.record
+                    } else {
+                        null
+                    }
                 } catch (e: IntervalsApiException) {
                     println("Plan details read failed: IntervalsApiException HTTP ${e.status ?: "network"}")
                     null

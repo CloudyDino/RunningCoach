@@ -37,7 +37,7 @@ class BrowserCalendarRecoveryTest {
                     val store = BrowserPreferencesStore(databaseName)
                     val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), BrowserPreferencesAccess(store, COACH))
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
-                    val recovery = BrowserCalendarRecovery(COACH, store, edits)
+                    val recovery = BrowserCalendarRecovery(COACH, store, edits, session)
                     val preview =
                         assertIs<MovePreviewResult.Ready>(edits.moves.preview(PLAN_FOLDER, EDITED_WORKOUT, MOVE_DESTINATION, RUNNER))
                     upstream.script(ANY_WRITE, skip = 1, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
@@ -49,6 +49,10 @@ class BrowserCalendarRecoveryTest {
                         recovery.state.value.pending
                             .single()
                     assertTrue(!pending.deletion)
+                    assertEquals(RUNNER, pending.athleteId)
+                    assertTrue(pending.label.contains("2026-12-08"), pending.label)
+                    assertTrue(pending.label.contains("$MOVE_DESTINATION"), pending.label)
+                    assertTrue(!pending.label.startsWith("Workout $EDITED_WORKOUT"), pending.label)
                     assertTrue(
                         recovery.state.value.message
                             .orEmpty()

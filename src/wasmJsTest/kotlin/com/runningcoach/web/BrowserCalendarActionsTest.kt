@@ -24,6 +24,7 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.UpstreamBehavior
 import com.runningcoach.testing.withWriteHarness
 import com.runningcoach.ui.ReadOnlyViews
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,6 +33,44 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class BrowserCalendarActionsTest {
+    @Test
+    fun foreignFolderCannotSupplyBrowserHistory() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                val record =
+                    PlanRecord(
+                        PLAN_FOLDER,
+                        COACH,
+                        RUNNER,
+                        "DANIELS",
+                        raceDate = "2027-03-01",
+                        raceDistanceMeters = 10000.0,
+                        requestedStartDate = "2026-12-07",
+                        runsPerWeek = 4,
+                        basis = ProgressionBasisRecord(currentVolume = 20.0),
+                        walksCounted = false,
+                    )
+                upstream.edit { state ->
+                    val folder = requireNotNull(state.folders[COACH]?.get(PLAN_FOLDER))
+                    state.withFolder(COACH, folder.copy(athleteId = "foreign", description = PlanDetailsBlock.descriptionFor(record, null)))
+                }
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val result = BrowserPlanHistory(BrowserCalendarSession(client, reads, store, now), store).start(RUNNER, PLAN_FOLDER)
+                    assertTrue(result is BrowserPlanHistoryResult.Refused)
+                    assertEquals(null, store.load(COACH))
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun unlinkedEventWithNoBrowserHistoryIsNotGuessed() =
         runHarnessTest {
@@ -145,7 +184,7 @@ class BrowserCalendarActionsTest {
                     val session = BrowserCalendarSession(client, reads, store, now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
-                    val recovery = BrowserCalendarRecovery(COACH, store, edits)
+                    val recovery = BrowserCalendarRecovery(COACH, store, edits, session)
                     val calendar = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now).calendar(RUNNER, null).second
                     val entry =
                         calendar.weeks
@@ -242,6 +281,35 @@ class BrowserCalendarActionsTest {
                         actions.state.value.move
                             ?.error,
                     )
+                    actions.openMovePicker()
+                    assertEquals(
+                        false,
+                        actions.state.value.move
+                            ?.verified,
+                    )
+                    assertNotNull(actions.chooseMoveDate(LocalDate(2026, 12, 8))).join()
+                    assertNotNull(
+                        actions.state.value.move
+                            ?.preview,
+                        actions.state.value.move
+                            ?.error,
+                    )
+                    assertEquals(
+                        null,
+                        actions.state.value.move
+                            ?.notice,
+                    )
+                    assertEquals(
+                        null,
+                        actions.state.value.move
+                            ?.error,
+                    )
+                    assertEquals(
+                        null,
+                        actions.state.value.move
+                            ?.report,
+                    )
+                    actions.cancelMove()
                     selectEvent()
                     assertNotNull(actions.openDeleteCheck()).join()
                     assertNotNull(

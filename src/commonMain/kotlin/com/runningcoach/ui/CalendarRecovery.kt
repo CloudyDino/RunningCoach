@@ -6,6 +6,7 @@ internal data class CalendarPendingEdit(
     val id: String,
     val label: String,
     val deletion: Boolean,
+    val athleteId: String,
 )
 
 internal data class CalendarRecoveryState(

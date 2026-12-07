@@ -6,16 +6,23 @@ import com.runningcoach.app.DeleteResult
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.MovePreviewResult
 import com.runningcoach.app.MoveSaveResult
+import com.runningcoach.app.MoveService
+import com.runningcoach.app.PENDING_CALENDAR_EDIT
 import com.runningcoach.app.readPlan
+import com.runningcoach.data.BrowserPendingWriteException
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDeviations
+import com.runningcoach.ui.CHANGE_BUSY
 import com.runningcoach.ui.CalendarState
 import com.runningcoach.ui.DayEntry
 import com.runningcoach.ui.DeleteState
 import com.runningcoach.ui.EntryState
 import com.runningcoach.ui.MoveState
+import com.runningcoach.ui.STALE_DELETE
+import com.runningcoach.ui.WORKOUT_DELETED
+import com.runningcoach.ui.WRITE_BUSY
 import com.runningcoach.ui.WebCalendarActions
 import com.runningcoach.ui.WebCalendarEditStatus
 import com.runningcoach.ui.checkFailed
@@ -96,12 +103,15 @@ internal class BrowserCalendarActions(
                     val local = store.load(session.ownerId, setOf(PreferenceResources.plan("$folderId")))
                     if (current != generation || session.selectedAthleteId.value != athlete) return@safely
                     if (local?.preferences?.plans?.get("$folderId") == null) {
-                        status.value =
-                            if (event.planFolderId == folderId && event.planWorkoutId == workout.id) {
+                        val next =
+                            if (event.planFolderId != folderId || event.planWorkoutId != workout.id) {
+                                WebCalendarEditStatus(error = "This workout was changed outside RunningCoach on the web.")
+                            } else if (history.available(athlete, folderId)) {
                                 WebCalendarEditStatus(needsHistory = true)
                             } else {
-                                WebCalendarEditStatus(error = "This workout was changed outside RunningCoach on the web.")
+                                WebCalendarEditStatus(error = "Plan details are unavailable; this plan cannot yet be edited on the web.")
                             }
+                        if (current == generation && session.selectedAthleteId.value == athlete) status.value = next
                     } else {
                         prepare(entry, folderId, athlete, current)
                     }
@@ -140,10 +150,17 @@ internal class BrowserCalendarActions(
         athlete: String,
         current: Int,
     ) {
-        val read = session.readPlan(folderId, athlete) ?: error("Plan unavailable")
-        val today = read.today ?: error("Athlete time zone unavailable")
-        val workout = entry.workout ?: error("Workout unavailable")
-        if (read.plan.workouts.isEmpty()) error("Plan has no workouts")
+        val read = session.readPlan(folderId, athlete)
+        if (read == null || entry.workout == null || read.plan.workouts.isEmpty()) {
+            if (current == generation) status.value = WebCalendarEditStatus(error = MoveService.NOT_FOUND)
+            return
+        }
+        val today = read.today
+        if (today == null) {
+            if (current == generation) status.value = WebCalendarEditStatus(error = MoveCheck.NO_TIME_ZONE)
+            return
+        }
+        val workout = entry.workout
         val range = MoveCheck.planRange(read.plan, read.record?.goalRaceDate?.let(LocalDate::parse))
         val first = maxOf(today, range.start)
         val move = MoveState(folderId, workout.id, entry.date, first, range.endInclusive)
@@ -164,7 +181,7 @@ internal class BrowserCalendarActions(
             ) {
                 s
             } else {
-                s.copy(move = move.copy(picking = true))
+                s.copy(move = move.copy(picking = true, error = null, verified = false, report = null))
             }
         }
     }
@@ -177,7 +194,26 @@ internal class BrowserCalendarActions(
             mutable.update { it.copy(move = move.copy(picking = false)) }
             return null
         }
-        mutable.update { it.copy(move = move.copy(picking = false, checking = true, preview = null, accepted = false, reason = "")) }
+        mutable.update {
+            it.copy(
+                move =
+                    move.copy(
+                        picking = false,
+                        checking = true,
+                        preview = null,
+                        accepted = false,
+                        reason = "",
+                        reasonTooLong = false,
+                        notice = null,
+                        error = null,
+                        verified = false,
+                        report = null,
+                        landing = emptyList(),
+                        to = date,
+                        overlaid = true,
+                    ),
+            )
+        }
         previewJob?.cancel()
         return scope
             .launch {
@@ -226,13 +262,13 @@ internal class BrowserCalendarActions(
         val move = state.value.move ?: return null
         val preview = move.preview ?: return null
         if (!move.canSave) return null
-        updateMove(move.workoutId) { it.copy(saving = true, error = null) }
+        updateMove(move.workoutId) { it.copy(saving = true, notice = null, error = null, overlaid = true) }
         return scope.launch {
             try {
                 safely {
                     val result = edits.moves.save(preview, move.accepted, move.reason)
                     updateMove(move.workoutId) {
-                        val done = it.copy(saving = false, preview = null, accepted = false, reason = "")
+                        val done = it.copy(saving = false, preview = null, accepted = false, reason = "", reasonTooLong = false)
                         when (result) {
                             is MoveSaveResult.Success ->
                                 done.copy(
@@ -247,10 +283,10 @@ internal class BrowserCalendarActions(
                             is MoveSaveResult.Stale ->
                                 done.copy(
                                     preview = result.refreshedPreview,
-                                    notice = "This changed; review it again.",
+                                    notice = "This plan changed; review the move again",
                                 )
-                            is MoveSaveResult.NotWritable -> done.copy(error = result.reason)
-                            MoveSaveResult.Busy -> done.copy(error = "Another change is in progress.")
+                            is MoveSaveResult.NotWritable -> it.copy(saving = false, error = result.reason)
+                            MoveSaveResult.Busy -> it.copy(saving = false, error = WRITE_BUSY)
                         }
                     }
                 }
@@ -264,7 +300,7 @@ internal class BrowserCalendarActions(
     override fun openDeleteCheck(): Job? {
         val delete = state.value.delete ?: return null
         if (delete.status != MoveEntryStatus.Enabled || delete.open || state.value.move?.open == true) return null
-        updateDelete(delete.workoutId) { it.copy(checking = true, error = null) }
+        updateDelete(delete.workoutId) { it.copy(checking = true, preview = null, notice = null, error = null, outcome = null) }
         deleteJob?.cancel()
         return scope
             .launch {
@@ -285,7 +321,7 @@ internal class BrowserCalendarActions(
         val delete = state.value.delete ?: return
         if (!delete.deleting) {
             deleteJob?.cancel()
-            updateDelete(delete.workoutId) { it.copy(checking = false, preview = null, error = null) }
+            updateDelete(delete.workoutId) { it.copy(checking = false, preview = null, notice = null, error = null) }
         }
     }
 
@@ -293,7 +329,7 @@ internal class BrowserCalendarActions(
         val delete = state.value.delete ?: return null
         val preview = delete.preview ?: return null
         if (delete.deleting || preview.check.hardBlocks.isNotEmpty()) return null
-        updateDelete(delete.workoutId) { it.copy(deleting = true, error = null) }
+        updateDelete(delete.workoutId) { it.copy(deleting = true, notice = null, error = null) }
         return scope.launch {
             try {
                 safely {
@@ -301,13 +337,13 @@ internal class BrowserCalendarActions(
                     updateDelete(delete.workoutId) {
                         val done = it.copy(deleting = false, preview = null)
                         when (result) {
-                            is DeleteResult.Success -> done.copy(outcome = "Workout deleted.", verified = true)
+                            is DeleteResult.Success -> done.copy(outcome = WORKOUT_DELETED, verified = true)
                             is DeleteResult.VerificationFailed -> done.copy(outcome = checkFailed(result.report))
                             is DeleteResult.FolderFailed -> done.copy(outcome = result.message)
                             is DeleteResult.Failure -> done.copy(error = result.message)
-                            is DeleteResult.Stale -> done.copy(preview = result.refreshedPreview, notice = "This changed; check it again.")
+                            is DeleteResult.Stale -> done.copy(preview = result.refreshedPreview, notice = STALE_DELETE)
                             is DeleteResult.NotWritable -> done.copy(error = result.reason)
-                            DeleteResult.Busy -> done.copy(error = "Another change is in progress.")
+                            DeleteResult.Busy -> it.copy(deleting = false, error = CHANGE_BUSY)
                         }
                     }
                 }
@@ -334,8 +370,8 @@ internal class BrowserCalendarActions(
                             is DeleteResult.FolderFailed -> result.message
                             is DeleteResult.Failure -> result.message
                             is DeleteResult.NotWritable -> result.reason
-                            is DeleteResult.Stale -> "This changed; check it again."
-                            DeleteResult.Busy -> "Another change is in progress."
+                            is DeleteResult.Stale -> STALE_DELETE
+                            DeleteResult.Busy -> CHANGE_BUSY
                         }
                     mutable.update { it.copy(retryError = error) }
                 }
@@ -390,6 +426,9 @@ internal class BrowserCalendarActions(
             block()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: BrowserPendingWriteException) {
+            status.value = WebCalendarEditStatus(error = PENDING_CALENDAR_EDIT)
+            mutable.update { it.copy(move = it.move?.copy(checking = false), delete = it.delete?.copy(checking = false)) }
         } catch (e: Exception) {
             println("Calendar edit failed: ${e::class.simpleName}")
             status.value = WebCalendarEditStatus(error = "Could not check or save this change. Check intervals.icu before trying again.")
