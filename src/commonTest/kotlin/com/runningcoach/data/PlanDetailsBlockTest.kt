@@ -1,0 +1,95 @@
+package com.runningcoach.data
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class PlanDetailsBlockTest {
+    private val record =
+        PlanRecord(
+            folderId = 0,
+            ownerId = "i1",
+            athleteId = "i2",
+            method = "DANIELS",
+            raceDate = "2027-05-01",
+            requestedStartDate = "2027-01-01",
+            goalTimeSec = 3600,
+            downWeekIndexes = listOf(-1),
+            replacedVolumes = mapOf(-1 to 25.0),
+            walksCounted = false,
+            movedEvents = mapOf(9L to MovedEventRecord(10L, "i2")),
+            movedWorkouts = mapOf(10L to "2027-01-02"),
+            acceptedDeviations = listOf(AcceptedDeviationRecord(10, "2027-01-02", "rule", null, "private reason")),
+            deletedWorkouts = mapOf(11L to DeletedWorkoutRecord("2027-01-02", "i2", 12L, DeletionState.COMPLETE)),
+        )
+
+    @Test
+    fun `details and shared edits round trip without local bookkeeping or folder id`() {
+        val description = PlanDetailsBlock.descriptionFor(record, null)
+        val found = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 42))
+        assertEquals(
+            record.copy(folderId = 42, movedEvents = emptyMap(), deletedWorkouts = emptyMap()),
+            found.record,
+        )
+        assertTrue(description.contains("private reason"))
+        assertFalse(description.contains("\"movedEvents\""))
+        assertFalse(description.contains("\"deletedWorkouts\""))
+        assertFalse(description.contains("\"folderId\""))
+        assertEquals(found.record.copy(folderId = 43), assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 43)).record)
+    }
+
+    @Test
+    fun `preserves user text and rejects invalid existing blocks`() {
+        val original = PlanDetailsBlock.descriptionFor(record, "My notes")
+        val withTrailingText = "$original\nMore notes"
+        val changed = PlanDetailsBlock.descriptionFor(record.copy(folderId = 42, goalTimeSec = 3500), withTrailingText)
+        assertTrue(changed.startsWith("My notes\n"))
+        assertTrue(changed.endsWith("\nMore notes"))
+        assertEquals(3500, assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(changed, "i1", "i2", 42)).record.goalTimeSec)
+        assertFailsWith<IllegalArgumentException> { PlanDetailsBlock.descriptionFor(record, original + "\n" + original) }
+    }
+
+    @Test
+    fun `rejects invalid schema identity and values`() {
+        val description = PlanDetailsBlock.descriptionFor(record, null)
+        assertEquals(PlanDetailsRead.Missing, PlanDetailsBlock.read("ordinary notes", "i1", "i2", 42))
+        val invalid =
+            listOf(
+                description,
+                description,
+                description.replace("\"method\":\"DANIELS\"", "\"method\":\"UNKNOWN\""),
+                description.replace("\"goalTimeSec\":3600", "\"goalTimeSec\":-1"),
+                description.replace("\"raceDate\":\"2027-05-01\"", "\"raceDate\":\"2027-02-30\""),
+                description.replace("\"method\":\"DANIELS\"", "\"method\":\"DANIELS\",\"unknown\":true"),
+                description.replace("\"method\":\"DANIELS\"", "\"method\":\"DANIELS\",\"method\":\"DANIELS\""),
+                description.replace("runningcoach:v1", "runningcoach:v2"),
+                description + "\n" + description,
+                description.replace("/runningcoach -->", ""),
+                description.replace("DANIELS", "X".repeat(262_145)),
+            )
+        invalid.forEachIndexed { index, text ->
+            val owner = if (index == 0) "other" else "i1"
+            val athlete = if (index == 1) "other" else "i2"
+            assertEquals(PlanDetailsRead.Invalid, PlanDetailsBlock.read(text, owner, athlete, 42), "case $index")
+        }
+
+        @Test
+        fun `selection keeps local intent and bookkeeping while taking shared edits`() {
+            val shared = record.copy(folderId = 42, goalTimeSec = 3500, movedWorkouts = mapOf(50L to "2027-01-03"))
+            val local = record.copy(folderId = 42)
+            val description = PlanDetailsBlock.descriptionFor(shared, null)
+            val selected = PlanDetailsBlock.select(local, description, "i1", "i2", 42)!!
+            assertTrue(selected.localHistoryAvailable)
+            assertTrue(selected.shared)
+            assertEquals(local.copy(movedWorkouts = shared.movedWorkouts, acceptedDeviations = shared.acceptedDeviations), selected.record)
+            val noLocal = PlanDetailsBlock.select(null, description, "i1", "i2", 42)!!
+            assertFalse(noLocal.localHistoryAvailable)
+            assertEquals(shared.copy(movedEvents = emptyMap(), deletedWorkouts = emptyMap()), noLocal.record)
+            assertEquals(local, PlanDetailsBlock.select(local, "invalid", "i1", "i2", 42)!!.record)
+            assertEquals(null, PlanDetailsBlock.select(null, description, "other", "i2", 42))
+        }
+    }
+}

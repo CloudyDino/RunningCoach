@@ -10,6 +10,7 @@ data class FolderSnapshot(
     val id: Long,
     val name: String,
     val startDate: LocalDate?,
+    val description: String? = null,
 )
 
 /** A folder's workouts on the calendar, or why they cannot be dated. */

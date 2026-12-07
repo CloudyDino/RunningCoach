@@ -3,6 +3,8 @@ package com.runningcoach.testing.upstream
 import com.runningcoach.data.ApplyPlanDto
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.EventDto
+import com.runningcoach.data.FolderCreateDto
+import com.runningcoach.data.FolderDto
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.OAuthTokenResponse
 import com.runningcoach.data.TrainingPlanDto
@@ -33,6 +35,22 @@ import kotlin.test.assertTrue
 
 class FakeIntervalsUpstreamTest {
     private val range = mapOf("oldest" to "2026-11-30", "newest" to "2026-12-31")
+
+    @Test
+    fun folderCreationPreservesDescriptionExactly() =
+        runTest {
+            val upstream = upstream()
+            val description = "My notes\n<!-- runningcoach:v1\n{\"example\":\"é\"}\n/runningcoach -->\nMore notes"
+            val create = FolderCreateDto(name = "Description test", startDateLocal = "2027-01-04", description = description)
+            val response =
+                upstream.handle(
+                    upstreamRequest("POST", "/athlete/$COACH/folders", body = IntervalsJson.encodeToString(FolderCreateDto.serializer(), create)),
+                )
+            assertEquals(200, response.status)
+            val created = IntervalsJson.decodeFromString(FolderDto.serializer(), response.body)
+            val listed = upstream.handle(upstreamRequest("GET", "/athlete/$COACH/folders"))
+            assertEquals(description, IntervalsJson.decodeFromString(ListSerializer(FolderDto.serializer()), listed.body).single { it.id == created.id }.description)
+        }
 
     @Test
     fun accessFollowsCredentialsCoachingAndCoachAppPermission() =

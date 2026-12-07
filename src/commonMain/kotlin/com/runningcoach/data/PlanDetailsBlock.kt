@@ -1,0 +1,197 @@
+package com.runningcoach.data
+
+import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.PlanRevision
+import com.runningcoach.domain.PlanType
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+
+sealed interface PlanDetailsRead {
+    data class Found(
+        val record: PlanRecord,
+    ) : PlanDetailsRead
+
+    data object Missing : PlanDetailsRead
+
+    data object Invalid : PlanDetailsRead
+}
+
+/** A shared record does not establish that device-local event or deletion history exists. */
+data class SelectedPlanDetails(
+    val record: PlanRecord,
+    val localHistoryAvailable: Boolean,
+    val shared: Boolean,
+)
+
+/**
+ * Versioned plan details and shared plan edits; event mappings and deletion bookkeeping remain device-local.
+ * The description is untrusted; malformed or noncanonical blocks are never used or overwritten.
+ */
+object PlanDetailsBlock {
+    private const val START = "<!-- runningcoach:v1\n"
+    private const val PREFIX = "<!-- runningcoach:"
+    private const val END = "\n/runningcoach -->"
+    private const val MAX_BLOCK = 262_144
+    private const val FIRST_LINE = "Created by RunningCoach."
+    private val json = Json { encodeDefaults = true }
+    private val localOnly = setOf("movedEvents", "deletedWorkouts")
+    private val details =
+        setOf(
+            "ownerId", "athleteId", "method", "raceDate", "raceDistanceMeters", "requestedStartDate",
+            "runsPerWeek", "peakCeiling", "basis", "goalTimeSec", "goalBeforeLayoff", "origin", "planType", "taperWeeks",
+            "downWeekEvery", "downWeekIndexes", "replacedLongestRuns", "replacedVolumes", "stretches", "limitedWeekdays",
+            "runCaps", "runDays", "longRunDay", "levels", "revisedFrom", "realignedLayoff", "postRaceVolume",
+            "buildPeakWeek", "builtOn", "pacesEstimated", "distanceUnit", "walksCounted", "movedWorkouts",
+            "acceptedDeviations",
+        )
+
+    /** Returns the existing text unchanged outside the block. Rejects ambiguous or invalid existing blocks. */
+    fun descriptionFor(
+        record: PlanRecord,
+        existingDescription: String?,
+    ): String {
+        require(valid(record, record.ownerId, record.athleteId, record.folderId)) { "Invalid plan details" }
+        val payload = payload(record)
+        require(payload.length <= MAX_BLOCK) { "Plan details are too large" }
+        val text = existingDescription.orEmpty()
+        val block = START + payload + END
+        if (PREFIX !in text) return (text.ifEmpty { FIRST_LINE }) + "\n" + block
+        val bounds = bounds(text) ?: throw IllegalArgumentException("Invalid plan details block in existing description")
+        require(read(text, record.ownerId, record.athleteId, record.folderId) is PlanDetailsRead.Found) {
+            "Existing plan details do not match this plan"
+        }
+        return text.substring(0, bounds.first) + block + text.substring(bounds.second)
+    }
+
+    fun read(
+        description: String?,
+        ownerId: String,
+        athleteId: String,
+        folderId: Long,
+    ): PlanDetailsRead {
+        val text = description ?: return PlanDetailsRead.Missing
+        if (PREFIX !in text) return PlanDetailsRead.Missing
+        val bounds = bounds(text) ?: return PlanDetailsRead.Invalid
+        val encoded = text.substring(bounds.first + START.length, bounds.second - END.length)
+        if (encoded.length > MAX_BLOCK) return PlanDetailsRead.Invalid
+        return try {
+            val fields = json.parseToJsonElement(encoded).jsonObject
+            if (fields.keys != details) return PlanDetailsRead.Invalid
+            val empty = json.encodeToJsonElement(PlanRecord.serializer(), PlanRecord(1, "owner", "athlete", "DANIELS")).jsonObject
+            if (folderId <= 0) return PlanDetailsRead.Invalid
+            val full = JsonObject(fields + ("folderId" to JsonPrimitive(folderId)) + empty.filterKeys { it in localOnly })
+            val record = json.decodeFromJsonElement(PlanRecord.serializer(), full)
+            if (payload(record) != encoded || !valid(record, ownerId, athleteId, folderId)) {
+                PlanDetailsRead.Invalid
+            } else {
+                PlanDetailsRead.Found(record)
+            }
+        } catch (_: IllegalArgumentException) {
+            PlanDetailsRead.Invalid
+        } catch (_: SerializationException) {
+            PlanDetailsRead.Invalid
+        }
+    }
+
+    /** Desktop keeps local intent when present; shared plan edits override its cached copies. */
+    fun select(
+        local: PlanRecord?,
+        description: String?,
+        ownerId: String,
+        athleteId: String,
+        folderId: Long,
+    ): SelectedPlanDetails? {
+        val matchingLocal =
+            local?.takeIf { it.folderId == folderId && it.ownerId == ownerId && it.athleteId == athleteId }
+        val shared = (read(description, ownerId, athleteId, folderId) as? PlanDetailsRead.Found)?.record
+        if (matchingLocal != null) {
+            return SelectedPlanDetails(
+                if (shared == null) matchingLocal else
+                    matchingLocal.copy(movedWorkouts = shared.movedWorkouts, acceptedDeviations = shared.acceptedDeviations),
+                localHistoryAvailable = true,
+                shared = shared != null,
+            )
+        }
+        return shared?.let { SelectedPlanDetails(it, localHistoryAvailable = false, shared = true) }
+    }
+
+    private fun payload(record: PlanRecord): String {
+        val fields = json.encodeToJsonElement(PlanRecord.serializer(), record).jsonObject
+        require(fields.keys == details + localOnly + "folderId") { "Plan record fields require an explicit sharing decision" }
+        return json.encodeToString(JsonObject.serializer(), JsonObject(fields.filterKeys { it in details }))
+    }
+
+    private fun bounds(text: String): Pair<Int, Int>? {
+        val start = text.indexOf(PREFIX)
+        if (start < 0 || !text.startsWith(START, start) || text.indexOf(PREFIX, start + PREFIX.length) != -1) return null
+        val end = text.indexOf(END, start + START.length)
+        if (end < 0 || text.indexOf(END, end + END.length) != -1) return null
+        return start to end + END.length
+    }
+
+    private fun valid(
+        record: PlanRecord,
+        ownerId: String,
+        athleteId: String,
+        folderId: Long,
+    ): Boolean {
+        fun validDate(date: String?): Boolean = date == null || runCatching { LocalDate.parse(date).toString() == date }.getOrDefault(false)
+        fun nonnegative(n: Double?): Boolean = n == null || n.isFinite() && n >= 0.0
+        fun validRange(first: String, last: String): Boolean =
+            validDate(first) && validDate(last) && LocalDate.parse(first) <= LocalDate.parse(last)
+        val days = DayOfWeek.entries.map { it.name }.toSet()
+        val maxWeeks = PlanRequestValidator.LONGEST_PLAN_WEEKS
+        return folderId >= 0 && record.folderId == folderId &&
+            ownerId.isNotBlank() && record.ownerId == ownerId && athleteId.isNotBlank() && record.athleteId == athleteId &&
+            record.method in MethodId.entries.map { it.name } &&
+            record.origin in setOf(PlanOrigin.GENERATED, PlanOrigin.EXTERNAL) &&
+            record.planType in PlanType.entries.map { it.name } &&
+            record.distanceUnit.let { it == null || it in DistanceUnit.entries.map { unit -> unit.name } } &&
+            listOf(record.raceDate, record.requestedStartDate, record.builtOn).all(::validDate) &&
+            nonnegative(record.raceDistanceMeters) && nonnegative(record.peakCeiling) &&
+            nonnegative(record.postRaceVolume) && nonnegative(record.buildPeakWeek) &&
+            (record.goalTimeSec == null || record.goalTimeSec > 0) &&
+            (record.runsPerWeek == null || record.runsPerWeek in PlanRequestValidator.RUNS_PER_WEEK) &&
+            (record.taperWeeks == null || record.taperWeeks in 0..maxWeeks) &&
+            (record.downWeekEvery == null || record.downWeekEvery in PlanRequestValidator.DOWN_WEEK_INTERVALS) &&
+            record.downWeekIndexes.all { it in PlanRevision.LAST_WEEK..maxWeeks } &&
+            record.downWeekIndexes.distinct().size == record.downWeekIndexes.size &&
+            record.replacedLongestRuns.all { (index, volume) -> index in PlanRevision.LAST_WEEK..maxWeeks && nonnegative(volume) } &&
+            record.replacedVolumes.all { (index, volume) -> index in PlanRevision.LAST_WEEK..maxWeeks && nonnegative(volume) } &&
+            record.stretches.all {
+                validRange(it.first, it.last) && it.availability in setOf("LIMITED", "UNAVAILABLE") && (it.capSec == null || it.capSec >= 0)
+            } &&
+            record.limitedWeekdays.all { (day, cap) -> day in days && (cap == null || cap >= 0) } &&
+            (record.runCaps == null || record.runCaps.all { (date, cap) -> validDate(date) && nonnegative(cap) }) &&
+            (record.runDays == null || record.runDays.all { it in days } && record.runDays.distinct().size == record.runDays.size) &&
+            (record.longRunDay == null || record.longRunDay in days) &&
+            (record.revisedFrom == null || record.revisedFrom > 0) &&
+            (record.realignedLayoff == null || validRange(record.realignedLayoff.first, record.realignedLayoff.last)) &&
+            (record.goalBeforeLayoff == null ||
+                (record.goalBeforeLayoff.goalTimeSec > 0 &&
+                    validRange(record.goalBeforeLayoff.layoffStart, record.goalBeforeLayoff.layoffLast ?: record.goalBeforeLayoff.layoffStart))) &&
+            (record.basis == null ||
+                listOf(
+                    record.basis.currentVolume,
+                    record.basis.establishedVolume,
+                    record.basis.recentLongestRun,
+                ).all(::nonnegative)) &&
+            (record.levels == null ||
+                (record.levels.weeks.size <= maxWeeks &&
+                    (listOf(record.levels.beforeWeek1, record.levels.leadIn, record.levels.beforeLeadIn) + record.levels.weeks)
+                        .all(::nonnegative))) &&
+            record.movedWorkouts.all { (id, date) -> id > 0 && validDate(date) } &&
+            record.acceptedDeviations.all {
+                it.workoutId > 0 && validDate(it.date) && validDate(it.weekMonday) &&
+                    it.label.isNotBlank() && it.reason.isNotBlank() &&
+                    it.targets.all { (id, date) -> id > 0 && validDate(date) }
+            }
+    }
+}

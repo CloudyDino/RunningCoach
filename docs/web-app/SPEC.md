@@ -133,20 +133,36 @@ corruption and failed migrations without overwriting existing state.
 Browser storage may be cleared or evicted. Ask for persistent storage where
 supported; do not promise it cannot be lost.
 
-Browser and desktop histories do not sync. Before the first browser edit of an
-existing plan without a browser record, including after local data has been
-cleared, require the user to set up that plan for the web. Show values found in
-the plan and ask the user to confirm or supply its method, plan type, race date
-where applicable, and whether walks count. Create a record marked as browser
-history with its starting date only after confirmation, and never represent it
-as complete earlier history. State that desktop changes and changes before
-browser data was cleared are not known here, and that previously accepted
-deviations may be flagged again. Unmappable unlinked events are refused; do not
-reconstruct their identity from title or date. Each history-dependent check
-must use a conservative input or refuse the affected operation when that cannot
-be established. Corrupt or uncertain records remain errors, not new records.
-Read-only views must continue to omit facts the partial record cannot establish.
-This setup and its conservative checks are required before browser editing ships.
+The intended shared format is a versioned block in the intervals.icu plan
+folder description. It contains plan intent, including goal time, and shared
+moved-workout dates and accepted deviations (including their reasons). This
+data is visible to anyone who can read the folder; it is not a secret store.
+Dropped-link event mappings, deletion bookkeeping and the write journal remain
+device-local. Validate the block and its owner and athlete identities; its
+folder is the folder containing it, so a copied folder may carry the same
+details. Preserve all description text outside the block. Prefer local intent
+on desktop; use shared moved-workout and accepted-deviation data when valid,
+otherwise fall back to local data. On web, absent valid details must retain
+read-only fallbacks and refuse dependent edits with desktop guidance.
+
+Do not backfill automatically: a plan gets a block on a later supported plan
+write. Before any edit that updates shared entries, read the current block
+under its write reservation, merge only that edit, journal the folder update
+before sending, and verify its revision on read-back. A mismatched revision or
+lost response is uncertain, not success. Cover failures before, during and
+after the folder update in the recovery matrix. A missing local history is not
+proof that a dropped-link event can be identified; never guess its identity
+from date or name. Each dependent check must be conservative or refuse the
+operation. These guarantees are prerequisites for shipping browser edits.
+
+The public [intervals.icu OpenAPI schema](https://intervals.icu/api/v1/docs)
+declares `Folder.description` as a string and folder POST, GET and PUT routes,
+but does not state an exact size limit or byte-preservation guarantee. The fake
+upstream exercises preservation; this does not verify the live service. Before
+shipping, a user with a disposable test folder should write a representative
+description with surrounding text, Unicode and a realistically large block,
+read it back via the API, compare it exactly, and delete the test folder. Do
+not perform this check with real credentials as part of automated tests.
 
 Loss of the journal is a residual risk: a request sent before browser data was
 cleared can still arrive after a later fresh read. Persistent storage reduces

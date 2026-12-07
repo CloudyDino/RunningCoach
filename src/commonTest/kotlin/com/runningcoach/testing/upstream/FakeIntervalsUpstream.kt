@@ -460,7 +460,7 @@ class FakeIntervalsUpstream(
     ): FolderDto {
         val create = decode(FolderCreateDto.serializer(), body(request))
         date(create.startDateLocal)
-        val folder = FolderDto(nextId(), create.name, create.type, create.startDateLocal, ownerId)
+        val folder = FolderDto(nextId(), create.name, create.type, create.startDateLocal, ownerId, create.description)
         current = current.withFolder(ownerId, folder)
         return folder
     }
