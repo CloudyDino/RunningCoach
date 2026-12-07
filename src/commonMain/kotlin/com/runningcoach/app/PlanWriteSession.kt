@@ -15,7 +15,5 @@ interface PlanWriteSession :
     ): LocalDate
 }
 
-internal expect fun planWriteRecoveryAvailable(): Boolean
-
 internal const val REVISION_NEW_DAY =
     "the day changed, or today's run was done, since the plan was proposed; it is proposed again"

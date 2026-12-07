@@ -42,11 +42,14 @@ sealed interface CreateResult {
     /**
      * [failedCall] failed and nothing was written after it; [message] lists what was created before it.
      * [newDay] means the day changed or today's run was done since a revision was proposed, so it must be proposed again.
+     * [pendingWriteId] (browser only) names a plan write left unfinished, whose last request may still arrive: it stays
+     * reserved until [PlanWriter.resume] finishes it or the user [PlanWriter.abandon]s it after checking intervals.icu.
      */
     data class Failure(
         val failedCall: String,
         val message: String,
         val newDay: Boolean = false,
+        val pendingWriteId: String? = null,
     ) : CreateResult
 
     /** Another write for the selected athlete was in flight; nothing was sent. */

@@ -2,11 +2,13 @@ package com.runningcoach.app
 
 import com.runningcoach.data.FolderCreateDto
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutCreateDto
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.VerificationScope
+import com.runningcoach.domain.methodFor
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
@@ -18,6 +20,7 @@ import kotlinx.datetime.plus
 class PlanWriter(
     private val session: PlanWriteSession,
     private val verifier: VerificationRunner,
+    private val recovery: PlanWriteRecovery? = defaultPlanWriteRecovery(),
 ) {
     /**
      * Writes the generated [plan] for [athleteId] (by default the athlete selected now) as [write] does, its record
@@ -64,19 +67,84 @@ class PlanWriter(
         mode: CreateMode,
         athleteId: String = session.selectedAthleteId.value,
         token: ReplaceToken? = null,
-    ): CreateResult = session.writes.runOrBusy(athleteId, CreateResult.Busy) { createExclusive(folder, mode, token, athleteId) }
+    ): CreateResult =
+        session.writes.runOrBusy(athleteId, CreateResult.Busy) {
+            val recovery = recovery
+            if (recovery == null) {
+                createExclusive(folder, mode, token, athleteId) { ready, release -> send(folder, ready, token, athleteId, release) }
+            } else {
+                writeRecoverable(recovery, folder, mode, token, athleteId)
+            }
+        }
 
     /**
-     * Runs [folder]'s preflight, then [createUnderNameLock] holding the owner's folder-name lock until its folder POST
-     * ends (or it returns).
+     * The plan writes for [athleteId] left unfinished in this browser (empty on desktop), each to [resume] or [abandon].
+     * Throws [PlanWriteRecoveryException] when browser safety history can't be read.
+     */
+    suspend fun pendingWrites(athleteId: String): List<PendingPlanWrite> =
+        recovery?.pending()?.filter { it.athleteId == athleteId }.orEmpty()
+
+    /**
+     * Finishes the unfinished plan write [id] of [athleteId] under the athlete's write lock: fresh reads first establish
+     * whether its last request landed, and then only the steps not yet done are sent. A request not found stays
+     * unresolved, nothing more is sent and its [CreateResult.Failure.pendingWriteId] remains, as the first may still
+     * arrive; only once the user has checked intervals.icu may [retryUnresolved] send it again, accepting that the
+     * first could still arrive later and duplicate it. A write that never sent anything is cleared instead.
+     */
+    suspend fun resume(
+        athleteId: String,
+        id: String,
+        retryUnresolved: Boolean = false,
+    ): CreateResult =
+        session.writes.runOrBusy(athleteId, CreateResult.Busy) {
+            val recovery = recovery ?: return@runOrBusy CreateResult.Failure(PREFLIGHT_CALL, NOT_PENDING)
+            val pending =
+                try {
+                    recovery.pending().firstOrNull { it.id == id && it.athleteId == athleteId }
+                } catch (e: PlanWriteRecoveryException) {
+                    return@runOrBusy CreateResult.Failure(PREFLIGHT_CALL, e.message.orEmpty())
+                } ?: return@runOrBusy CreateResult.Failure(PREFLIGHT_CALL, NOT_PENDING)
+            Progress(recovery, pending).resume(retryUnresolved)
+        }
+
+    /**
+     * Releases the unfinished plan write [id] of [athleteId] without sending anything, only once the user has checked
+     * intervals.icu: whatever it created stays there, and its last request may still arrive. A folder already holding
+     * all its workouts keeps its record first, so a late apply leaves a plan the app knows.
+     */
+    suspend fun abandon(
+        athleteId: String,
+        id: String,
+    ): PlanAbandonResult =
+        session.writes.runOrBusy(athleteId, PlanAbandonResult.Busy) {
+            val recovery = recovery ?: return@runOrBusy PlanAbandonResult.NotPending
+            try {
+                val pending =
+                    recovery.pending().firstOrNull { it.id == id && it.athleteId == athleteId }
+                        ?: return@runOrBusy PlanAbandonResult.NotPending
+                if (pending.folderId != null && pending.workoutIds.size == pending.workouts.size && pending.toRemove == null) {
+                    recovery.withPending(pending) { storeRecord(pending) }
+                }
+                if (!recovery.finish(pending)) return@runOrBusy PlanAbandonResult.Failure(PENDING_CHANGED)
+                PlanAbandonResult.Abandoned(abandoned(pending))
+            } catch (e: PlanWriteRecoveryException) {
+                PlanAbandonResult.Failure(e.message.orEmpty())
+            } catch (e: PreferencesException) {
+                PlanAbandonResult.Failure("${e.message}; the plan write is still kept.")
+            }
+        }
+
+    /**
+     * Runs [folder]'s preflight, then [checkBeforeWrites] and, when nothing refuses, [write], holding the owner's
+     * folder-name lock until its folder POST ends (when [write] calls its release) or it returns.
      */
     private suspend fun createExclusive(
         folder: FolderToWrite,
         mode: CreateMode,
         confirmed: ReplaceToken?,
         athleteId: String,
+        write: suspend (Ready, releaseNameLock: () -> Unit) -> CreateResult,
     ): CreateResult {
-        if (!planWriteRecoveryAvailable()) return CreateResult.Failure(PREFLIGHT_CALL, BROWSER_WRITE_RECOVERY)
         folder.preflight?.invoke()?.let { return CreateResult.Failure(PREFLIGHT_CALL, it) }
         try {
             session.verificationPreferences.preferencesIo("read") { it.load() }
@@ -87,63 +155,102 @@ class PlanWriter(
         var held = true
         names.lock()
         try {
-            return createUnderNameLock(folder, mode, confirmed, athleteId) {
+            val release = {
                 if (held) {
                     held = false
                     names.unlock()
                 }
+            }
+            return when (val checked = checkBeforeWrites(folder, mode, confirmed, athleteId)) {
+                is Ready -> write(checked, release)
+                is Refused -> checked.result
             }
         } finally {
             if (held) names.unlock()
         }
     }
 
-    private suspend fun createUnderNameLock(
+    /** What [checkBeforeWrites] decided: the writes may start ([Ready]) or nothing is written ([Refused]). */
+    private sealed interface Checked
+
+    /** The writes may start: the athlete's plan as read just before them ([planDto]), and whether this [applying]. */
+    private class Ready(
+        val planDto: TrainingPlanDto,
+        val applying: Boolean,
+    ) : Checked {
+        /** The plan applied before the write, which a confirmed apply replaces. */
+        val applied: Long? get() = planDto.trainingPlanId
+    }
+
+    private class Refused(
+        val result: CreateResult,
+    ) : Checked
+
+    /**
+     * The checks [write] makes before anything is sent, reading the owner's folders, the athlete's plan and, for a
+     * replace or revision, what it replaces.
+     */
+    private suspend fun checkBeforeWrites(
         folder: FolderToWrite,
         mode: CreateMode,
         confirmed: ReplaceToken?,
         athleteId: String,
-        releaseNameLock: () -> Unit,
-    ): CreateResult {
+    ): Checked {
         val folderStart = folder.folderStart
         // `R/AGENTS.md` §7: intervals.icu dates each workout as the Monday folder start + day, so they must not drift apart.
         if (folder.workouts.any { folderStart.plus(it.day, DateTimeUnit.DAY) != it.date }) {
-            return CreateResult.Failure(PREFLIGHT_CALL, "workout days do not match their dates from folder Monday $folderStart")
+            return Refused(CreateResult.Failure(PREFLIGHT_CALL, "workout days do not match their dates from folder Monday $folderStart"))
         }
-        if (session.ownerFolders().any { it.name == folder.name }) return CreateResult.FolderExists(folder.name)
+        if (session.ownerFolders().any { it.name == folder.name }) return Refused(CreateResult.FolderExists(folder.name))
         val planDto = session.verificationTrainingPlan(athleteId)
         val today = session.verificationToday(planDto)
         val applying = mode == CreateMode.CREATE_AND_APPLY
         val applied = planDto.trainingPlanId
         // A revision replaces the plan it revises and no other, so that plan must still be the athlete's applied one.
-        if (folder.revises != null && applied != folder.revises) return CreateResult.Failure(PREFLIGHT_CALL, NOT_APPLIED)
+        if (folder.revises != null && applied != folder.revises) return Refused(CreateResult.Failure(PREFLIGHT_CALL, NOT_APPLIED))
         if (applying && applied != null && applied != confirmed?.planId) {
             return try {
-                prompt(athleteId, planDto, applied)
+                Refused(prompt(athleteId, planDto, applied))
             } catch (e: PreferencesException) {
-                CreateResult.Failure(PREFERENCES_CALL, "${e.message}; nothing was written.")
+                Refused(CreateResult.Failure(PREFERENCES_CALL, "${e.message}; nothing was written."))
             }
         }
         // So a revision is only ever written once the user confirmed it in place of that plan (SPEC AC 69).
         check(folder.revises == null || (applying && confirmed?.planId == folder.revises)) { "A revision is written only once confirmed" }
         if (folder.startDate < today || folder.workouts.any { it.date < today }) {
             // A revision was built for a day that has passed since, so it is proposed again (SPEC AC 225).
-            return if (folder.revises != null) newDayFailure(PREFLIGHT_CALL) else CreateResult.Failure(PREFLIGHT_CALL, PAST_DATES)
+            return Refused(if (folder.revises != null) newDayFailure(PREFLIGHT_CALL) else CreateResult.Failure(PREFLIGHT_CALL, PAST_DATES))
         }
         // Midnight may have passed since the revision was built, so today is read again just before the first write; a
         // revision holding today is refused, too, once the athlete has run today (REQUEST 14).
         if (folder.revises != null) {
-            revisionDayRefusal(folder, planDto, athleteId)?.let { return CreateResult.Failure(PREFLIGHT_CALL, it.message, it.newDay) }
+            revisionDayRefusal(folder.startDate, folder.workouts.map { it.date }, planDto, athleteId)?.let {
+                return Refused(CreateResult.Failure(PREFLIGHT_CALL, it.message, it.newDay))
+            }
             // Its token was read when its card was shown, so it covers only the same workouts as read now.
             val fresh =
                 try {
                     prompt(athleteId, planDto, checkNotNull(confirmed).planId)
                 } catch (e: PreferencesException) {
-                    return CreateResult.Failure(PREFERENCES_CALL, "${e.message}; nothing was written.")
+                    return Refused(CreateResult.Failure(PREFERENCES_CALL, "${e.message}; nothing was written."))
                 }
-            if (fresh.token.eventIds != confirmed.eventIds) return fresh
+            if (fresh.token.eventIds != confirmed.eventIds) return Refused(fresh)
         }
+        return Ready(planDto, applying)
+    }
 
+    /** Desktop's write sequence for [folder], once [checkBeforeWrites] found it [ready]. */
+    private suspend fun send(
+        folder: FolderToWrite,
+        ready: Ready,
+        confirmed: ReplaceToken?,
+        athleteId: String,
+        releaseNameLock: () -> Unit,
+    ): CreateResult {
+        val folderStart = folder.folderStart
+        val planDto = ready.planDto
+        val applying = ready.applying
+        val applied = ready.applied
         val ownerId = session.analysisOwnerId
         var createdFolderId: Long? = null
         val workoutIds = mutableListOf<Long>()
@@ -176,7 +283,7 @@ class PlanWriter(
                     if (folder.revises != null) {
                         val refusal =
                             try {
-                                revisionDayRefusal(folder, currentDto, athleteId)
+                                revisionDayRefusal(folder.startDate, folder.workouts.map { it.date }, currentDto, athleteId)
                             } catch (e: IntervalsApiException) {
                                 DayRefusal("today's run couldn't be checked (${e.message})")
                             }
@@ -212,7 +319,7 @@ class PlanWriter(
             val appliedNotice = if (applying) "; the plan was applied, and the replaced plan's workouts were not deleted" else ""
             return failure(PREFERENCES_CALL, folderId, workoutIds, "failed (${e.message})$appliedNotice")
         }
-        val deleteFailure = if (applying && applied != null) deleteReplaced(athleteId, applied, planDto, confirmed) else null
+        val deleteFailure = if (applying && applied != null) deleteConfirmed(athleteId, applied, planDto, confirmed) else null
         val report =
             try {
                 verifier.run(
@@ -278,21 +385,22 @@ class PlanWriter(
     }
 
     /**
-     * Why the revision [folder] may not be applied for [athleteId] now, or null: [REVISION_NEW_DAY] when it holds a
-     * day before their first changeable day, today in their own time zone as [plan] gives it, or tomorrow once they have
-     * a run dated today and it holds today (REQUEST 14); [REVISION_TIMEZONE_UNKNOWN] when that zone is missing or invalid,
-     * so today can't be told. Today's runs are read only when it holds today; a failed read throws.
+     * Why a revision from [startDate] holding workouts on [dates] may not be applied for [athleteId] now, or null:
+     * [REVISION_NEW_DAY] when it holds a day before their first changeable day, today in their own time zone as [plan]
+     * gives it, or tomorrow once they have a run dated today and it holds today (REQUEST 14); [REVISION_TIMEZONE_UNKNOWN]
+     * when that zone is missing or invalid, so today can't be told. Today's runs are read only when it holds today; a failed read throws.
      */
     private suspend fun revisionDayRefusal(
-        folder: FolderToWrite,
+        startDate: LocalDate,
+        dates: List<LocalDate>,
         plan: TrainingPlanDto,
         athleteId: String,
     ): DayRefusal? {
         val today = session.analysisAthleteToday(plan) ?: return DayRefusal(REVISION_TIMEZONE_UNKNOWN)
-        val holdsToday = folder.startDate <= today || folder.workouts.any { it.date <= today }
+        val holdsToday = startDate <= today || dates.any { it <= today }
         val first = if (holdsToday) session.planFirstChangeableDay(today, athleteId) else today
         return NEW_DAY_REFUSAL.takeIf {
-            folder.startDate < first || folder.workouts.any { it.date < first }
+            startDate < first || dates.any { it < first }
         }
     }
 
@@ -355,7 +463,7 @@ class PlanWriter(
      * returns how many were left then, or null. Without the athlete's own time zone nothing is deleted
      * ([TIMEZONE_UNKNOWN]).
      */
-    private suspend fun deleteReplaced(
+    private suspend fun deleteConfirmed(
         athleteId: String,
         planId: Long,
         planDto: TrainingPlanDto,
@@ -372,15 +480,452 @@ class PlanWriter(
             } catch (e: PreferencesException) {
                 return "${notDeleted(announced.size, announced.size)} Safety history could not be read: ${e.message}"
             }
+        return deleteReplaced(athleteId, doomed)?.let { notDeleted(doomed.size - it, doomed.size) }
+    }
+
+    /**
+     * Deletes [doomed], replaced workouts' events of [athleteId], each alone by id, in order; returns the index of the
+     * first that failed, or null once every one was answered. [before] runs before each request and stops the deletions
+     * when it returns false.
+     */
+    private suspend fun deleteReplaced(
+        athleteId: String,
+        doomed: List<Long>,
+        before: suspend (Long) -> Boolean = { true },
+    ): Int? {
         doomed.forEachIndexed { i, id ->
+            if (!before(id)) return i
             try {
                 session.client.deleteEvent(athleteId, id)
             } catch (e: IntervalsApiException) {
-                return notDeleted(doomed.size - i, doomed.size)
+                return i
             }
         }
         return null
     }
+
+    /**
+     * The browser's write of [folder]: refused while an earlier plan write of [athleteId] or of the same folder name is
+     * unfinished; otherwise its reservation and intent are saved before anything is read for it, the same checks as
+     * desktop's run, and only then is anything sent, by [Progress]. Nothing sent, the intent is released.
+     */
+    private suspend fun writeRecoverable(
+        recovery: PlanWriteRecovery,
+        folder: FolderToWrite,
+        mode: CreateMode,
+        confirmed: ReplaceToken?,
+        athleteId: String,
+    ): CreateResult {
+        val begun =
+            try {
+                // Under the write lock no other write is running, so an intent that sent nothing can't send anything.
+                val earlier = recovery.pending().filter { !it.neverSent || !recovery.finish(it) }
+                earlier.firstOrNull { it.athleteId == athleteId || it.folderName == folder.name }?.let {
+                    return CreateResult.Failure(PREFLIGHT_CALL, PENDING_WRITE, pendingWriteId = it.id)
+                }
+                val draft = draft(folder, mode, confirmed, athleteId) ?: return CreateResult.Failure(PREFLIGHT_CALL, NOT_RECOVERABLE)
+                recovery.begin(draft) ?: return CreateResult.Failure(PREFLIGHT_CALL, RESERVED)
+            } catch (e: PlanWriteRecoveryException) {
+                return CreateResult.Failure(PREFLIGHT_CALL, e.message.orEmpty())
+            }
+        var started = false
+        try {
+            return recovery.withPending(begun) {
+                createExclusive(folder, mode, confirmed, athleteId) { ready, release ->
+                    started = true
+                    val first = begun.copy(replacesApplied = ready.applying && ready.applied != null)
+                    Progress(recovery, begun).start(first, release)
+                }
+            }
+        } finally {
+            if (!started) finishQuietly(recovery, begun)
+        }
+    }
+
+    /**
+     * [folder] as a [PendingPlanWrite] that can be finished without it, or null when it can't be: its record must
+     * depend on the folder id alone, and its method must be one [methodFor] gives back.
+     */
+    private fun draft(
+        folder: FolderToWrite,
+        mode: CreateMode,
+        confirmed: ReplaceToken?,
+        athleteId: String,
+    ): PendingPlanWrite? =
+        try {
+            val template = folder.record(PLACEHOLDER_FOLDER)
+            val portable =
+                folder.method == methodFor(folder.method.id) &&
+                    folder.record(PLACEHOLDER_FOLDER + 1) == template.copy(folderId = PLACEHOLDER_FOLDER + 1)
+            // Workouts are sent in day order, so a deviation names each workout by its place in that order.
+            val order = folder.workouts.indices.sortedBy { folder.workouts[it].day }
+            val position = order.withIndex().associate { (place, index) -> index to place.toLong() }
+            val deviations =
+                folder.deviations.map { (i, d) ->
+                    val targets = d.targets.mapKeys { (id, _) -> position.getValue(folder.deviationSlots.getValue(id)) }
+                    DtoMapping.acceptedDeviationRecord(d.copy(workoutId = position.getValue(i), targets = targets))
+                }
+            val applying = mode == CreateMode.CREATE_AND_APPLY
+            PendingPlanWrite(
+                id = "",
+                athleteId = athleteId,
+                ownerId = session.analysisOwnerId,
+                folderName = folder.name,
+                folderStart = folder.folderStart,
+                startDate = folder.startDate,
+                apply = applying,
+                method = folder.method.id,
+                raceDate = folder.raceDate,
+                revises = folder.revises,
+                confirmedPlan = confirmed?.planId?.takeIf { applying },
+                confirmedEvents = if (applying) confirmed?.eventIds.orEmpty().sorted() else emptyList(),
+                workouts = order.map { folder.workouts[it].let { w -> PendingPlanWorkout(w.day, w.name, w.description) } },
+                record = template.copy(acceptedDeviations = emptyList()),
+                deviations = deviations,
+            ).takeIf { portable }
+        } catch (e: RuntimeException) {
+            // Refused before anything is sent, rather than failing once the folder exists.
+            null
+        }
+
+    /** [pending]'s record for its created folder, its deviations under the created workouts' ids. */
+    private fun recordOf(pending: PendingPlanWrite): PlanRecord {
+        val ids = pending.workoutIds
+        val deviations =
+            pending.deviations.map { d ->
+                d.copy(workoutId = ids[d.workoutId.toInt()], targets = d.targets.mapKeys { (place, _) -> ids[place.toInt()] })
+            }
+        return pending.record.copy(folderId = checkNotNull(pending.folderId), acceptedDeviations = deviations)
+    }
+
+    /** Stores [pending]'s record; run in [PlanWriteRecovery.withPending] with its stored state. */
+    private suspend fun storeRecord(pending: PendingPlanWrite) {
+        val record = recordOf(pending)
+        session.verificationPreferences.preferencesIo("write") { access ->
+            access.update { it.copy(plans = it.plans + (record.folderId.toString() to record)) }
+        }
+    }
+
+    /** What an abandoned [pending] may have left in intervals.icu. */
+    private fun abandoned(pending: PendingPlanWrite): String {
+        val maybe = if (pending.sent) " Its last request may still arrive." else ""
+        val left = pending.toRemove.orEmpty().count { it !in pending.removed }
+        val old = if (pending.applied && left > 0) " $left old workouts may remain; remove them in intervals.icu." else ""
+        return "The plan write was released. ${created(pending)}$maybe$old"
+    }
+
+    /** What [pending] has created so far. */
+    private fun created(pending: PendingPlanWrite): String {
+        val folderId = pending.folderId ?: return "Nothing was created."
+        val ids = pending.workoutIds
+        val made = if (ids.isEmpty()) "Created folder $folderId" else "Created folder $folderId and workouts ${ids.joinToString(", ")}"
+        return if (pending.applied) "$made, and applied it." else "$made."
+    }
+
+    private suspend fun finishQuietly(
+        recovery: PlanWriteRecovery,
+        pending: PendingPlanWrite,
+    ): Boolean =
+        try {
+            recovery.finish(pending)
+        } catch (e: PlanWriteRecoveryException) {
+            false
+        }
+
+    /**
+     * A browser plan write's requests, each recorded as sent before it goes and its result recorded before the next
+     * one, so the write can be finished from fresh reads after a crash. [stored] is the state the journal holds.
+     */
+    private inner class Progress(
+        private val recovery: PlanWriteRecovery,
+        private var stored: PendingPlanWrite,
+    ) {
+        private val athleteId get() = stored.athleteId
+        private val ownerId get() = stored.ownerId
+
+        /** Sends [first], a write just checked, from its folder on; [releaseNameLock] once its folder POST is answered. */
+        suspend fun start(
+            first: PendingPlanWrite,
+            releaseNameLock: () -> Unit,
+        ): CreateResult = advance(first, releaseNameLock)
+
+        /** Finishes [stored] from fresh reads, sending an unresolved request again only when [retry]. */
+        suspend fun resume(retry: Boolean): CreateResult {
+            if (stored.neverSent) {
+                return if (finishQuietly(recovery, stored)) {
+                    CreateResult.Failure(PREFLIGHT_CALL, NOTHING_SENT)
+                } else {
+                    CreateResult.Failure(PREFLIGHT_CALL, NOT_RECORDED, pendingWriteId = stored.id)
+                }
+            }
+            val pending = if (stored.sent) reconcile(stored, retry).let { it as? Found ?: return (it as Stop).result }.pending else stored
+            return advance(pending) {}
+        }
+
+        private suspend fun advance(
+            start: PendingPlanWrite,
+            releaseNameLock: () -> Unit,
+        ): CreateResult {
+            var p = start
+            while (true) {
+                when (p.step) {
+                    PlanWriteStep.FOLDER -> {
+                        val call = "POST /athlete/$ownerId/folders"
+                        p = markSent(p) ?: return notRecorded(p)
+                        val body = FolderCreateDto(name = p.folderName, startDateLocal = "${p.folderStart}T00:00:00")
+                        val id =
+                            try {
+                                session.client.createFolder(ownerId, body).id
+                            } catch (e: IntervalsApiException) {
+                                return unresolved(p, call, "may have taken effect (${e.message})")
+                            }
+                        releaseNameLock()
+                        p = p.copy(folderId = id, sent = false)
+                    }
+                    PlanWriteStep.WORKOUT -> {
+                        val workout = p.workouts[p.workoutIds.size]
+                        val call = "POST /athlete/$ownerId/workouts (day ${workout.day})"
+                        p = markSent(p) ?: return notRecorded(p)
+                        val body =
+                            WorkoutCreateDto(
+                                folderId = checkNotNull(p.folderId),
+                                day = workout.day,
+                                name = workout.name,
+                                description = workout.description,
+                            )
+                        val id =
+                            try {
+                                session.client.createWorkout(ownerId, body).id
+                            } catch (e: IntervalsApiException) {
+                                return unresolved(p, call, "may have taken effect (${e.message})")
+                            }
+                        p = p.copy(workoutIds = p.workoutIds + id, sent = false)
+                    }
+                    PlanWriteStep.APPLY -> p = apply(p).let { it as? Found ?: return (it as Stop).result }.pending
+                    PlanWriteStep.RECORD -> p = record(p).let { it as? Found ?: return (it as Stop).result }.pending
+                    PlanWriteStep.REMOVE -> {
+                        val id = checkNotNull(p.toRemove).first { it !in p.removed }
+                        var current = p
+                        val failed =
+                            deleteReplaced(athleteId, listOf(id)) {
+                                markSent(current)?.also { current = it } != null
+                            }
+                        p = current
+                        when {
+                            failed == null -> p = p.copy(removed = p.removed + id, sent = false)
+                            !p.sent -> return notRecorded(p)
+                            else -> return unresolved(p, "remove event $id", "may have taken effect")
+                        }
+                    }
+                    PlanWriteStep.VERIFY -> return verify(p)
+                }
+            }
+        }
+
+        /** Applies [p]'s folder once the applied plan is still the one it replaces and, for a revision, the day allows. */
+        private suspend fun apply(p: PendingPlanWrite): Next {
+            val folderId = checkNotNull(p.folderId)
+            val call = "PUT /athlete/$athleteId/training-plan"
+            val current =
+                try {
+                    session.verificationTrainingPlan(athleteId)
+                } catch (e: IntervalsApiException) {
+                    return Stop(unresolved(p, "GET /athlete/$athleteId/training-plan", "failed (${e.message})"))
+                }
+            if (current.trainingPlanId == folderId) return Found(p.copy(applied = true))
+            val expected = if (p.replacesApplied) p.confirmedPlan else null
+            if (current.trainingPlanId != expected) {
+                val changed = "the applied plan changed from ${expected ?: "none"} to ${current.trainingPlanId ?: "none"}"
+                return Stop(closed(p, failure(call, folderId, p.workoutIds, "was not sent ($changed)")))
+            }
+            if (p.revises != null) {
+                val dates = p.workouts.map { p.folderStart.plus(it.day, DateTimeUnit.DAY) }
+                val refusal =
+                    try {
+                        revisionDayRefusal(p.startDate, dates, current, athleteId)
+                    } catch (e: IntervalsApiException) {
+                        DayRefusal("today's run couldn't be checked (${e.message})")
+                    }
+                if (refusal != null) return Stop(closed(p, unapplied(call, folderId, p.workoutIds, refusal)))
+            }
+            val sent = markSent(p) ?: return Stop(notRecorded(p))
+            try {
+                session.client.applyTrainingPlan(athleteId, folderId, p.folderStart)
+            } catch (e: IntervalsApiException) {
+                return Stop(unresolved(sent, call, "may have taken effect (${e.message})"))
+            }
+            return Found(sent.copy(applied = true, sent = false))
+        }
+
+        /** Stores [p]'s record, then the replaced events its confirmed prompt counted that are still to remove. */
+        private suspend fun record(p: PendingPlanWrite): Next {
+            if (!save(p)) return Stop(notRecorded(p))
+            try {
+                recovery.withPending(stored) { storeRecord(p) }
+            } catch (e: PreferencesException) {
+                return Stop(unresolved(p, PREFERENCES_CALL, "failed (${e.message})"))
+            }
+            val replaced = p.confirmedPlan?.takeIf { p.replacesApplied } ?: return Found(p.copy(toRemove = emptyList()))
+            val call = "GET /athlete/$athleteId/events"
+            return try {
+                val today =
+                    session.analysisAthleteToday(session.verificationTrainingPlan(athleteId))
+                        ?: return Found(p.copy(toRemove = emptyList(), keptNotice = TIMEZONE_UNKNOWN))
+                if (p.confirmedEvents.isEmpty()) return Found(p.copy(toRemove = emptyList()))
+                val events = recovery.withPending(stored) { replacedWorkouts(athleteId, replaced, today) }.events
+                Found(p.copy(toRemove = events.map { it.id }.filter { it in p.confirmedEvents }, removeFrom = today))
+            } catch (e: IntervalsApiException) {
+                Stop(unresolved(p, call, "failed (${e.message})"))
+            } catch (e: PreferencesException) {
+                Stop(unresolved(p, PREFERENCES_CALL, "failed (${e.message})"))
+            }
+        }
+
+        /** Reads [p]'s writes back, verifies the folder and, when every write reads back as sent, releases its intent. */
+        private suspend fun verify(p: PendingPlanWrite): CreateResult {
+            if (!save(p)) return notRecorded(p)
+            val folderId = checkNotNull(p.folderId)
+            val mismatch =
+                try {
+                    readBackMismatch(p, folderId)
+                } catch (e: IntervalsApiException) {
+                    "couldn't be read back (${e.message})"
+                }
+            if (mismatch != null) return unresolved(p, READ_BACK_CALL, mismatch)
+            val report =
+                try {
+                    recovery.withPending(stored) {
+                        verifier.run(folderId, p.workouts.size, methodFor(p.method), p.raceDate, VerificationScope.AfterCreate, athleteId)
+                    }
+                } catch (e: PreferencesException) {
+                    return unresolved(p, PREFERENCES_CALL, "failed to verify (${e.message})")
+                } catch (e: IntervalsApiException) {
+                    return unresolved(p, "${e.method} ${e.path}", "failed to verify (${e.message})")
+                }
+            if (!finishQuietly(recovery, stored)) return unresolved(p, PREFERENCES_CALL, "was not cleared from safety history")
+            return CreateResult.Success(folderId, p.workoutIds, p.apply, report, p.keptNotice, p.folderName)
+        }
+
+        /** Why [p]'s folder, workouts and apply don't read back as they were sent, or null. */
+        private suspend fun readBackMismatch(
+            p: PendingPlanWrite,
+            folderId: Long,
+        ): String? {
+            val folder = session.ownerFolders().firstOrNull { it.id == folderId } ?: return "folder $folderId is not listed"
+            if (folder.name != p.folderName || folder.startDate != p.folderStart) return "folder $folderId reads back changed"
+            val sent = p.workoutIds.zip(p.workouts).associate { (id, w) -> id to (w.day to w.name) }
+            val listed = session.folderWorkouts(folderId).associate { it.id to (it.day to it.name) }
+            if (listed != sent) return "the workouts of folder $folderId read back changed"
+            if (!p.apply) return null
+            val applied = session.verificationTrainingPlan(athleteId).trainingPlanId
+            return if (applied == folderId) null else "the applied plan reads back as ${applied ?: "none"}, not folder $folderId"
+        }
+
+        /**
+         * Whether [p]'s unresolved request landed, by fresh reads: its result is adopted when found; when it is not, the
+         * request may still arrive, so it stays unresolved unless the user allowed it to be sent again ([retry]).
+         */
+        private suspend fun reconcile(
+            p: PendingPlanWrite,
+            retry: Boolean,
+        ): Next {
+            val again = if (retry) Found(p.copy(sent = false)) else null
+            return try {
+                when (p.step) {
+                    PlanWriteStep.FOLDER -> {
+                        val matches = session.ownerFolders().filter { it.name == p.folderName && it.startDate == p.folderStart }
+                        when (matches.size) {
+                            1 -> Found(p.copy(folderId = matches.single().id, sent = false))
+                            0 -> again ?: Stop(unresolved(p, "POST /athlete/$ownerId/folders", NOT_FOUND))
+                            else -> Stop(unresolved(p, "GET /athlete/$ownerId/folders", "lists several folders named ${p.folderName}"))
+                        }
+                    }
+                    PlanWriteStep.WORKOUT -> {
+                        val folderId = checkNotNull(p.folderId)
+                        val listed = session.folderWorkouts(folderId)
+                        val extra = listed.filter { it.id !in p.workoutIds }
+                        val expected = p.workouts[p.workoutIds.size]
+                        val call = "POST /athlete/$ownerId/workouts (day ${expected.day})"
+                        when {
+                            !listed.map { it.id }.containsAll(
+                                p.workoutIds,
+                            ) -> Stop(unresolved(p, call, "can't be checked: folder $folderId changed"))
+                            extra.isEmpty() -> again ?: Stop(unresolved(p, call, NOT_FOUND))
+                            extra.size == 1 && extra.single().let { it.day == expected.day && it.name == expected.name } ->
+                                Found(p.copy(workoutIds = p.workoutIds + extra.single().id, sent = false))
+                            else -> Stop(unresolved(p, call, "can't be checked: folder $folderId holds other workouts"))
+                        }
+                    }
+                    PlanWriteStep.APPLY ->
+                        if (session.verificationTrainingPlan(athleteId).trainingPlanId == p.folderId) {
+                            Found(p.copy(applied = true, sent = false))
+                        } else {
+                            again ?: Stop(unresolved(p, "PUT /athlete/$athleteId/training-plan", NOT_FOUND))
+                        }
+                    PlanWriteStep.REMOVE -> {
+                        val id = checkNotNull(p.toRemove).first { it !in p.removed }
+                        val events = session.verificationFutureEvents(checkNotNull(p.removeFrom), athleteId)
+                        if (events.none { it.id == id }) {
+                            Found(p.copy(removed = p.removed + id, sent = false))
+                        } else {
+                            again ?: Stop(unresolved(p, "remove event $id", NOT_FOUND))
+                        }
+                    }
+                    PlanWriteStep.RECORD, PlanWriteStep.VERIFY -> Found(p.copy(sent = false))
+                }
+            } catch (e: IntervalsApiException) {
+                Stop(unresolved(p, "${e.method} ${e.path}", "failed, so the last request can't be checked (${e.message})"))
+            }
+        }
+
+        /** Records [p]'s next request as sent; null when that couldn't be recorded, so it must not be sent. */
+        private suspend fun markSent(p: PendingPlanWrite): PendingPlanWrite? = p.copy(sent = true).takeIf { save(it) }
+
+        /** Saves [next] as the journal's state; false when the journal refused or failed, so nothing more may be sent. */
+        private suspend fun save(next: PendingPlanWrite): Boolean {
+            if (next == stored) return true
+            val saved =
+                try {
+                    recovery.update(stored, next)
+                } catch (e: PlanWriteRecoveryException) {
+                    false
+                }
+            if (saved) stored = next
+            return saved
+        }
+
+        /** [p] stopped with its last request, [call], unresolved or failed; it stays pending, to resume or abandon. */
+        private fun unresolved(
+            p: PendingPlanWrite,
+            call: String,
+            reason: String,
+        ): CreateResult.Failure = CreateResult.Failure(call, "$call $reason. ${created(p)} $PENDING_NOTICE", pendingWriteId = stored.id)
+
+        /** Nothing more could be recorded, so nothing more was sent; a write that sent nothing is released. */
+        private suspend fun notRecorded(p: PendingPlanWrite): CreateResult.Failure =
+            if (stored.neverSent && finishQuietly(recovery, stored)) {
+                CreateResult.Failure(PREFLIGHT_CALL, NOT_RECORDED_NOTHING_SENT)
+            } else {
+                CreateResult.Failure(PREFERENCES_CALL, "$NOT_RECORDED ${created(p)} $PENDING_NOTICE", pendingWriteId = stored.id)
+            }
+
+        /** [result], a write stopped for good with nothing in flight: its intent is released. */
+        private suspend fun closed(
+            p: PendingPlanWrite,
+            result: CreateResult.Failure,
+        ): CreateResult.Failure = if (save(p) && finishQuietly(recovery, stored)) result else result.copy(pendingWriteId = stored.id)
+    }
+
+    /** One step's outcome: go on with [Found.pending], or [Stop] with a result. */
+    private sealed interface Next
+
+    private class Found(
+        val pending: PendingPlanWrite,
+    ) : Next
+
+    private class Stop(
+        val result: CreateResult,
+    ) : Next
 
     companion object {
         private val NEW_DAY_REFUSAL = DayRefusal(REVISION_NEW_DAY, newDay = true)
@@ -392,6 +937,36 @@ class PlanWriter(
         const val PREFLIGHT_CALL = "preflight"
 
         const val BROWSER_WRITE_RECOVERY = "Browser plan write recovery is not configured; no change was sent."
+
+        /** A browser plan write refused while an earlier one is unfinished ([CreateResult.Failure.pendingWriteId]). */
+        const val PENDING_WRITE =
+            "An earlier plan write for this athlete or folder name is unfinished; check it again or abandon it first. Nothing was sent."
+
+        /** How an unfinished browser plan write's failure ends. */
+        const val PENDING_NOTICE = "The write is kept: check intervals.icu, then check again to finish it or abandon it."
+
+        const val NOT_RECOVERABLE = "This plan can't be written with browser recovery; nothing was sent."
+
+        const val RESERVED = "Another change to this plan or its workouts must be reconciled first; nothing was sent."
+
+        const val NOT_RECORDED = "Browser safety history couldn't record the next step, so nothing more was sent."
+
+        const val NOT_RECORDED_NOTHING_SENT = "Browser safety history couldn't record the write; nothing was sent."
+
+        const val NOTHING_SENT = "The earlier plan write had sent nothing, so it was cleared; review the plan again."
+
+        const val NOT_PENDING = "That plan write is no longer pending."
+
+        const val PENDING_CHANGED = "That plan write changed since it was read; check it again."
+
+        /** Why an unresolved request stays so: not found, it may still arrive. */
+        const val NOT_FOUND = "was not found in intervals.icu, but may still arrive"
+
+        /** [CreateResult.Failure.failedCall] when a browser plan write reads back differently from what it sent. */
+        const val READ_BACK_CALL = "read-back"
+
+        /** The folder id a pending write's record holds until its folder is created. */
+        private const val PLACEHOLDER_FOLDER = 1L
 
         /** [CreateResult.Failure.message] for a new plan holding a date before today (AC 104); only today or later is written. */
         const val PAST_DATES = "plan contains dates before today"
