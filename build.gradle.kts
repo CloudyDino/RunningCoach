@@ -105,6 +105,12 @@ kotlin {
     }
 }
 
+tasks.named<Copy>("wasmJsProcessResources") {
+    from("site") {
+        include("privacy.html", "style.css", "favicon.svg")
+    }
+}
+
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     // Scaffold tests read these repo files directly; declare them so edits re-run the tests.

@@ -92,10 +92,9 @@ base-uri 'none'; form-action 'none'; object-src 'none'
   violation message, and update it here and in `index.html`. The policy does
   not use `'unsafe-inline'`.
 - `ComposeViewport` defaults `fontFallbackUrl` to `https://fonts.gstatic.com/s/`
-  for glyphs missing from the bundled fonts. The policy blocks it, so no
-  third-party request is made; such glyphs render as missing. The current UI
-  makes no such request. Setting the fallback URL to the bundled fonts belongs
-  with the app's `ComposeViewport` setup.
+  for glyphs missing from the bundled fonts. The app disables automatic fallback
+  downloads; unsupported glyphs render as missing, and no third-party font
+  request is made.
 - `'self'` and browser storage cover the whole GitHub Pages origin, not just
   `/RunningCoach/`. Review other content on the origin: same-origin scripts
   can access saved credentials and IndexedDB safety state and potentially

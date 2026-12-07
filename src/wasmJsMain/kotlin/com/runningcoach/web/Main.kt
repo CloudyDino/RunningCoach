@@ -1,13 +1,37 @@
 package com.runningcoach.web
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.window.ComposeViewport
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.ui.ConnectScreen
+import com.runningcoach.ui.ReadOnlyShell
+import com.runningcoach.ui.SignInHolder
+import com.runningcoach.ui.components.AppButton
+import com.runningcoach.ui.components.ButtonKind
+import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.theme.RunningCoachTheme
+import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
 import com.runningcoach.ui.theme.preloadBundledFonts
+import io.ktor.client.engine.js.Js
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -19,7 +43,15 @@ fun main() {
         return
     }
     initializeTimeZones()
-    MainScope().launch {
+    val scope = MainScope()
+    val signIn =
+        startBrowserSignIn(
+            engineFactory = { Js.create() },
+            scope = scope,
+            logger = { println(it) },
+            openSession = { client, ownerId, athleteIds, _ -> BrowserReadSession(client, ownerId, athleteIds) },
+        )
+    scope.launch {
         try {
             preloadBundledFonts()
         } catch (e: CancellationException) {
@@ -29,9 +61,53 @@ fun main() {
             return@launch
         }
         ComposeViewport("app", configure = { fontFallbackUrl = null }) {
-            RunningCoachTheme(ThemeMode.SYSTEM) {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    Text("Sign-in is being prepared.")
+            BrowserApp(signIn)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
+    val state by signIn.state.collectAsState()
+    val session = state.session
+    if (session != null) {
+        val scope = remember(session) { signIn.sessionScope(session) }
+        val store = remember(session) { BrowserPreferencesStore("runningcoach.preferences.${session.ownerId}") }
+        val preferences: suspend () -> AppPreferences? = remember(session, store) { { store.load(session.ownerId)?.preferences } }
+        ReadOnlyShell(session.reads, preferences, scope, signIn)
+        return
+    }
+    val uri = LocalUriHandler.current
+    RunningCoachTheme(ThemeMode.SYSTEM) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) {
+                    if (state.starting) {
+                        Text("Connecting…", Modifier.padding(Spacing.xxl))
+                    } else {
+                        ConnectScreen(
+                            signIn,
+                            brand = { Text("RunningCoach", style = MaterialTheme.typography.titleLarge) },
+                            keyHelp = "Your key is kept in this tab unless you choose to remember it.",
+                            connectingHelp = "Complete sign-in on intervals.icu.",
+                        )
+                    }
+                }
+                Muted(
+                    "Editing your plan is coming soon; use the desktop app for now",
+                    Modifier.padding(horizontal = Spacing.l),
+                )
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(Spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+                ) {
+                    AppButton(
+                        "Download desktop app",
+                        { uri.openUri("https://github.com/CloudyDino/RunningCoach/releases") },
+                        kind = ButtonKind.GHOST,
+                    )
+                    AppButton("Privacy", { uri.openUri("privacy.html") }, kind = ButtonKind.GHOST)
                 }
             }
         }
