@@ -4,10 +4,10 @@ import kotlinx.datetime.toKotlinLocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** The portable [parseDisplayDateText] reads every typed text exactly as the desktop's java.time [parseDisplayDate]. */
+/** The portable [parseDisplayDate] reads every typed text exactly as the desktop's java.time parser. */
 class DisplayDateParseParityTest {
     private fun assertSame(text: String) =
-        assertEquals(parseDisplayDate(text)?.toKotlinLocalDate(), parseDisplayDateText(text), "parsing \"$text\"")
+        assertEquals(parseDisplayDateJava(text)?.toKotlinLocalDate(), parseDisplayDate(text), "parsing \"$text\"")
 
     @Test
     fun `fixed inputs parse alike`() {

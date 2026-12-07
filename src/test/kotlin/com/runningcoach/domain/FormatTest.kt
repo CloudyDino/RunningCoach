@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -62,17 +63,17 @@ class FormatTest {
     fun `every shown date names the month the same way, Sep, so a date copied from any screen types back in`() {
         val september = LocalDate.of(2026, 9, 14)
         assertEquals("14 Sep 2026", september.format(DAY_MONTH_YEAR))
-        assertEquals(september, parseDisplayDate(september.format(DAY_MONTH_YEAR)))
-        assertEquals(september, parseDisplayDate(formatDisplayDate(september)))
+        assertEquals(september.toKotlinLocalDate(), parseDisplayDate(september.format(DAY_MONTH_YEAR)))
+        assertEquals(september.toKotlinLocalDate(), parseDisplayDate(formatDisplayDate(september)))
     }
 
     @Test
     fun `§0e AC 94 a typed ISO date or the shown form, with any weekday, is read as that date`() {
-        assertEquals(firstOfDecember, parseDisplayDate("2026-12-01"))
-        assertEquals(firstOfDecember, parseDisplayDate(" 2026-12-01 "))
-        assertEquals(firstOfDecember, parseDisplayDate(formatDisplayDate(firstOfDecember)))
-        assertEquals(firstOfDecember, parseDisplayDate("Mon 1 Dec 2026"))
-        assertEquals(firstOfDecember, parseDisplayDate("1 dec 2026"))
+        assertEquals(firstOfDecember.toKotlinLocalDate(), parseDisplayDate("2026-12-01"))
+        assertEquals(firstOfDecember.toKotlinLocalDate(), parseDisplayDate(" 2026-12-01 "))
+        assertEquals(firstOfDecember.toKotlinLocalDate(), parseDisplayDate(formatDisplayDate(firstOfDecember)))
+        assertEquals(firstOfDecember.toKotlinLocalDate(), parseDisplayDate("Mon 1 Dec 2026"))
+        assertEquals(firstOfDecember.toKotlinLocalDate(), parseDisplayDate("1 dec 2026"))
     }
 
     @ParameterizedTest(name = "\"{0}\"")

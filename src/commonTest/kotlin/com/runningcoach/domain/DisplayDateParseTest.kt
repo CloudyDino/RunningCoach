@@ -23,7 +23,7 @@ class DisplayDateParseTest {
             "31 Apr 2026" to LocalDate(2026, 4, 30),
             "1 ſep 2026" to LocalDate(2026, 9, 1),
             "1 Jan +999999999" to LocalDate(999_999_999, 1, 1),
-        ).forEach { (text, date) -> assertEquals(date, parseDisplayDateText(text), text) }
+        ).forEach { (text, date) -> assertEquals(date, parseDisplayDate(text), text) }
     }
 
     @Test
@@ -54,6 +54,6 @@ class DisplayDateParseTest {
             "1\u00A0Dec 2026",
             "1 Dec 2026 extra",
             "Tue 1 Dec2026",
-        ).forEach { assertEquals(null, parseDisplayDateText(it), it) }
+        ).forEach { assertEquals(null, parseDisplayDate(it), it) }
     }
 }

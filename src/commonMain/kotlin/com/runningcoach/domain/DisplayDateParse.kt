@@ -20,10 +20,9 @@ private const val MAX_DAY = 31
  * Typed [text] as a date, the inverse of [formatDisplayDate]: ISO `2026-12-01`, or `Tue 1 Dec 2026` with any weekday
  * or none, in any letter case; null when it is neither. It accepts and resolves exactly what the desktop's java.time
  * `parseDisplayDate` does: the ISO form strictly, and `d MMM yyyy` as java.time's smart resolver does, which moves a
- * day past the month's end to its last day (`31 Feb 2026` is 28 Feb). Named apart from that function, which it
- * replaces, because the two would otherwise conflict in this package.
+ * day past the month's end to its last day (`31 Feb 2026` is 28 Feb).
  */
-fun parseDisplayDateText(text: String): LocalDate? {
+fun parseDisplayDate(text: String): LocalDate? {
     val trimmed = text.trim()
     parseIsoDate(trimmed)?.let { return it }
     // The weekday is dropped, so editing the shown day never needs the weekday corrected as well.

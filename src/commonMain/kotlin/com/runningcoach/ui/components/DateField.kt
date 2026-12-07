@@ -24,7 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.formatDisplayDate
-import com.runningcoach.domain.parseDisplayDateText
+import com.runningcoach.domain.parseDisplayDate
 import kotlinx.datetime.LocalDate
 
 /** What an empty date field says; the picker or a typed date such as `Mon 14 Dec 2026` fills it. */
@@ -60,7 +60,7 @@ internal fun commitDateInput(
     refusal: (LocalDate) -> String = { UNAVAILABLE_DATE_MESSAGE },
 ): DateCommit {
     if (text.isBlank()) return DateCommit.Keep
-    val date = parseDisplayDateText(text) ?: return DateCommit.Error(INVALID_DATE_MESSAGE)
+    val date = parseDisplayDate(text) ?: return DateCommit.Error(INVALID_DATE_MESSAGE)
     return when {
         date == value -> DateCommit.Keep
         !selectable(date) -> DateCommit.Error(refusal(date))
