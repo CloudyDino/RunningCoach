@@ -204,7 +204,11 @@ class GeneratorHolderTest {
             waitForPreview()
             val spec = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec
             assertEquals(
-                Triple(3, DayOfWeek.entries.toSet() - ownerRunDays, DayOfWeek.TUESDAY),
+                Triple(
+                    3,
+                    (DayOfWeek.entries.toSet() - ownerRunDays).map { kotlinx.datetime.DayOfWeek.valueOf(it.name) }.toSet(),
+                    kotlinx.datetime.DayOfWeek.TUESDAY,
+                ),
                 Triple(spec.runsPerWeek, spec.unavailableDays, spec.longRunDay),
             )
             session.close()

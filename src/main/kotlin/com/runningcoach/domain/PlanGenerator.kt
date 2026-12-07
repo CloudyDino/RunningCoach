@@ -119,7 +119,7 @@ object PlanGenerator {
                 downWeekIndexes = downWeeks,
                 replacedLongestRuns = layout.plan.builtLongestRuns.filterKeys { it in downWeeks },
                 replacedVolumes = layout.plan.builtVolumes.filterKeys { it in downWeeks },
-                limitedWeekdays = spec.limitedWeekdays.mapKeys { kotlinx.datetime.DayOfWeek.valueOf(it.key.name) },
+                limitedWeekdays = spec.limitedWeekdays,
                 runCaps = layout.plan.runCaps().mapKeys { it.key.toKotlinLocalDate() },
                 levels = WeekLevels(spec.currentVolume, levels),
                 builtOn = spec.builtOn,
@@ -420,7 +420,14 @@ internal class PlanContext(
      * pattern's limited weekdays, whose runs every week caps (SPEC AC 58).
      */
     private val fullWeekRoles =
-        if (spec.limitedWeekdays.isEmpty()) Roles(spec.longRunDay, schedule.qualityDays) else rolesAround(heldDays.weekdays)
+        if (spec.limitedWeekdays.isEmpty()) {
+            Roles(
+                DayOfWeek.valueOf(spec.longRunDay.name),
+                schedule.qualityDays,
+            )
+        } else {
+            rolesAround(heldDays.weekdays)
+        }
 
     /** One run's share of a build rise and of the per-run guard's headroom (SPEC AC 48, 56). */
     val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
@@ -602,7 +609,7 @@ internal class PlanContext(
         val open = runDays - held.blocked
         val long =
             open
-                .minWithOrNull(compareBy({ abs(it.value - spec.longRunDay.value) }, { it.value }))
+                .minWithOrNull(compareBy({ abs(it.value - (spec.longRunDay.ordinal + 1)) }, { it.value }))
                 ?.takeIf { runDays.size >= MIN_NON_QUALITY_RUNS }
         val quality = qualityOn(open - setOfNotNull(long), runDays.size, long)
         return Roles(long, quality, held = held)
@@ -701,7 +708,12 @@ internal class PlanContext(
      */
     private fun leadIn(week1: Week): Week? {
         if (spec.leadInWeeks == 0) return null
-        val roles = Roles(spec.longRunDay.takeIf { started(0, it) }, quality = emptyList(), runCap = wholeUnits(perRunLimit(emptyList())))
+        val roles =
+            Roles(
+                DayOfWeek.valueOf(spec.longRunDay.name).takeIf { started(0, it) },
+                quality = emptyList(),
+                runCap = wholeUnits(perRunLimit(emptyList())),
+            )
         val week1Target = target(1, emptyList()).let { if (week1.unscaled.volume < it - roundingLoss) week1.unscaled.volume else it }
         val prorated = { runs: Int -> week1Target * runs / spec.runsPerWeek }
         val week =
@@ -1605,8 +1617,9 @@ internal class Layout(
 }
 
 internal fun schedule(spec: PlanSpec): Schedule {
-    val available = DayOfWeek.entries - spec.unavailableDays
-    val long = setOf(spec.longRunDay)
+    val available = DayOfWeek.entries - spec.unavailableDays.map { DayOfWeek.valueOf(it.name) }.toSet()
+    val longRunDay = DayOfWeek.valueOf(spec.longRunDay.name)
+    val long = setOf(longRunDay)
     val otherRunDays = pickSpaced(available - long, spec.runsPerWeek - 1, long)
     val qualityCount =
         minOf(
@@ -1620,7 +1633,7 @@ internal fun schedule(spec: PlanSpec): Schedule {
             pickSpaced(beforeRace, minOf(spec.runsPerWeek - 1, beforeRace.size), setOf(raceDay))
         }
     return Schedule(
-        runDays = (otherRunDays + spec.longRunDay).sorted(),
+        runDays = (otherRunDays + longRunDay).sorted(),
         qualityDays = pickSpaced(otherRunDays, qualityCount, long),
         raceWeekEasyDays = raceWeekEasyDays.orEmpty(),
     )

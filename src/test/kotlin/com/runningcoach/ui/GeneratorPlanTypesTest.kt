@@ -410,7 +410,11 @@ class GeneratorPlanTypesTest {
             waitForPreview()
             val base = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec
             assertEquals(PlanGoal.Base(PlanRequestValidator.DEFAULT_BASE_WEEKS), base.goal)
-            assertEquals(mapOf(THURSDAY to null), base.limitedWeekdays, "the Base plan keeps the limited Thursday")
+            assertEquals(
+                mapOf(kotlinx.datetime.DayOfWeek.THURSDAY to null),
+                base.limitedWeekdays,
+                "the Base plan keeps the limited Thursday",
+            )
             holder.setBaseWeeks("12")
             waitForPreview()
             assertEquals(PlanGoal.Base(BASE_WEEKS), assertNotNull(holder.state.value.preview).spec.goal)

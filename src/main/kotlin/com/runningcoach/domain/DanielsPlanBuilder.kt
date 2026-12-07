@@ -97,7 +97,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
             }
         if (firstWeek != null && (fullWeek ?: 0) < firstWeek) return null
         val schedule = plan.schedule
-        val fixed = setOf(plan.spec.longRunDay) + schedule.qualityDays
+        val fixed = setOf(DayOfWeek.valueOf(plan.spec.longRunDay.name)) + schedule.qualityDays
         return pickSpaced(schedule.runDays - fixed, 1, fixed).single() to strides(plan.bands)
     }
 

@@ -89,7 +89,10 @@ class GeneratorPrefillTest {
             assertNull(state.limitedLabel(MONDAY))
             bed.fillRace(holder)
             waitForPreview()
-            assertEquals(mapOf(THURSDAY to LIMIT_SEC), assertNotNull(holder.state.value.preview).spec.limitedWeekdays)
+            assertEquals(
+                mapOf(kotlinx.datetime.DayOfWeek.THURSDAY to LIMIT_SEC),
+                assertNotNull(holder.state.value.preview).spec.limitedWeekdays,
+            )
             session.close()
         }
 

@@ -91,8 +91,14 @@ internal class HeldDays(
     }
 
     /** How the run pattern's limited weekday [day] holds its run every week, or null when [day] is not one (SPEC AC 58). */
-    private fun weekdayHold(day: DayOfWeek): Hold? =
-        if (day in spec.limitedWeekdays) Hold(spec.limitedWeekdays[day]?.let(::capUnits), extra = false, dated = false) else null
+    private fun weekdayHold(day: DayOfWeek): Hold? {
+        val weekday = kotlinx.datetime.DayOfWeek.valueOf(day.name)
+        return if (weekday in spec.limitedWeekdays) {
+            Hold(spec.limitedWeekdays[weekday]?.let(::capUnits), extra = false, dated = false)
+        } else {
+            null
+        }
+    }
 
     /** Week [index]'s [days], dated by [dateIn], around time away and limited days ([Held]). */
     fun held(

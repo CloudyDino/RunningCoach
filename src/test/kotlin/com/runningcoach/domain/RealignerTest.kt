@@ -857,8 +857,8 @@ class RealignerTest {
         val spec = assertNotNull(Realigner.propose(input).plan, "${Realigner.propose(input).failingChecks}").spec
 
         assertEquals(3, spec.downWeekEvery)
-        assertEquals(limited, spec.limitedWeekdays)
-        assertEquals(DayOfWeek.SATURDAY, spec.longRunDay)
+        assertEquals(limited.mapKeys { kotlinx.datetime.DayOfWeek.valueOf(it.key.name) }, spec.limitedWeekdays)
+        assertEquals(kotlinx.datetime.DayOfWeek.SATURDAY, spec.longRunDay)
         val record = { p: GeneratedPlan -> DtoMapping.planRecord(p, FOLDER_ID, OWNER, OWNER) }
         val runDays = checkNotNull(record(plan).runDays)
         assertFalse("MONDAY" in runDays || "FRIDAY" in runDays, "$runDays")

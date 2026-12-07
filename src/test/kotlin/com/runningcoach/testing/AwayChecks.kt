@@ -71,11 +71,14 @@ object AwayChecks {
                 setOfNotNull(spec.raceDate)
         val windows = PlanIntent(awayStretches = availability.awayStretches()).returnWindows(spec.startDate)
         val inWindow = { date: LocalDate -> windows.any { it.covers(date.toKotlinLocalDate()) } }
-        val limited = { date: LocalDate -> date in datedLimited || (date != spec.raceDate && date.dayOfWeek in spec.limitedWeekdays) }
+        val limited = { date: LocalDate ->
+            date in datedLimited ||
+                (date != spec.raceDate && kotlinx.datetime.DayOfWeek.valueOf(date.dayOfWeek.name) in spec.limitedWeekdays)
+        }
         val blocked = { date: LocalDate -> date in awayDates || limited(date) || inWindow(date) }
         // A run held to a cap: on a capped limited weekday or dated limited day, or in a halves or thirds window (AC 33, 51, 58).
         val capped = { date: LocalDate ->
-            spec.limitedWeekdays[date.dayOfWeek] != null ||
+            spec.limitedWeekdays[kotlinx.datetime.DayOfWeek.valueOf(date.dayOfWeek.name)] != null ||
                 availability.at(date.toKotlinLocalDate()).let { it.availability == Availability.LIMITED && it.capSec != null } ||
                 windows.any { GradedReturn.share(it, date.toKotlinLocalDate()) != null }
         }
@@ -161,7 +164,7 @@ object AwayChecks {
                     val capSec =
                         listOfNotNull(
                             availability.at(date.toKotlinLocalDate()).capSec,
-                            spec.limitedWeekdays[date.dayOfWeek],
+                            spec.limitedWeekdays[kotlinx.datetime.DayOfWeek.valueOf(date.dayOfWeek.name)],
                         ).minOrNull()
                     val cap =
                         capSec
@@ -191,11 +194,11 @@ object AwayChecks {
             assertTrue(!blocked(workout.date), "AC 41, 42, 50 ${workout.kind} on a held day: $workout")
         }
         for (long in plan.workouts.filter { it.kind == WorkoutKind.LONG && it.weekIndex >= spec.leadInWeeks }) {
-            val ownDay = PlanFixtures.day(long.weekIndex, spec.longRunDay, spec.folderStart.toJavaLocalDate())
+            val ownDay = PlanFixtures.day(long.weekIndex, DayOfWeek.valueOf(spec.longRunDay.name), spec.folderStart.toJavaLocalDate())
             if (long.date == ownDay) continue
             assertTrue(blocked(ownDay), "AC 41 long run moved off an open day: $long")
             val open = schedule.runDays.filterNot { blocked(PlanFixtures.day(long.weekIndex, it, spec.folderStart.toJavaLocalDate())) }
-            val nearest = open.minWith(compareBy({ abs(it.value - spec.longRunDay.value) }, { it.value }))
+            val nearest = open.minWith(compareBy({ abs(it.value - (spec.longRunDay.ordinal + 1)) }, { it.value }))
             assertEquals(nearest, long.date.dayOfWeek, "AC 41 nearest open day in week ${long.weekIndex}")
         }
 
@@ -294,7 +297,7 @@ object AwayChecks {
             val capSec =
                 listOfNotNull(
                     spec.availability.at(date.toKotlinLocalDate()).capSec,
-                    spec.limitedWeekdays[date.dayOfWeek],
+                    spec.limitedWeekdays[kotlinx.datetime.DayOfWeek.valueOf(date.dayOfWeek.name)],
                 ).minOrNull()
             val cap =
                 capSec?.let {
@@ -330,7 +333,14 @@ object AwayChecks {
             val dates = DayOfWeek.entries.map { PlanFixtures.day(week, it, spec.folderStart.toJavaLocalDate()) }
             val covering = windows.filter { w -> dates.any { w.covers(it.toKotlinLocalDate()) } }
             if (!held(week) || covering.any { it.kind != ReturnKind.EASY_ONLY }) continue
-            if (dates.any { it in awayDates || it in datedLimited || it.dayOfWeek in spec.limitedWeekdays }) continue
+            if (dates.any {
+                    it in awayDates ||
+                        it in datedLimited ||
+                        kotlinx.datetime.DayOfWeek.valueOf(it.dayOfWeek.name) in spec.limitedWeekdays
+                }
+            ) {
+                continue
+            }
             val loss = ProgressionRule.roundingTolerance(unit)
             val actual = PlanFixtures.weekStepVolume(plan, week, unit)
             val expected = minOf(PlanFixtures.weekStepVolume(noAway, week, unit), spec.runsPerWeek * guards[week])
