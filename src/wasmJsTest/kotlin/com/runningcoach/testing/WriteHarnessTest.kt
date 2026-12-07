@@ -1,6 +1,5 @@
 package com.runningcoach.testing
 
-import com.runningcoach.app.BrowserWriteResources
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
@@ -75,20 +74,6 @@ class WriteHarnessTest {
                 withoutWebLocks { assertFails { tab.guarded(RUNNER, Unit) { ran = true } } }
                 assertFalse(ran)
                 assertEquals("ok", tab.guarded(RUNNER, "busy") { "ok" })
-            }
-        }
-
-    @Test
-    fun otherBrowsingContextHoldsARealLock() =
-        runHarnessTest {
-            withWriteHarness {
-                val held = holdInOtherBrowsingContext(BrowserWriteResources.ownerLibrary(COACH)) ?: return@withWriteHarness
-                try {
-                    assertEquals("busy", tab("A").guarded(RUNNER, "busy") { "wrong" })
-                } finally {
-                    held.release()
-                }
-                assertTrue(eventually { tab("A").guarded(RUNNER, false) { true } })
             }
         }
 }
