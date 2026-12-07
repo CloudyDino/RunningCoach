@@ -6,6 +6,7 @@ import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.ReplaceToken
 import com.runningcoach.app.SelectedAthleteSession
 import com.runningcoach.data.IntervalsApiException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -109,7 +110,16 @@ internal class ReplaceWrite<P>(
                 if (applying) onApplied(athleteId, null)
                 onStopped(athleteId, e)
             }
-            val result = stoppable(stopped) { write(payload, athleteId, confirmed?.token) } ?: return@launch
+            val result =
+                try {
+                    stoppable(stopped) { write(payload, athleteId, confirmed?.token) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    println("Plan write stopped: ${e::class.simpleName}")
+                    stopped(e)
+                    null
+                } ?: return@launch
             if (result !is CreateResult.NeedsReplaceConfirmation) {
                 appliedBy(result, applying)?.let { onApplied(athleteId, it.folderId) }
                 onResult(athleteId, result, confirmed?.info)

@@ -25,6 +25,60 @@ import kotlin.time.Instant
 
 class BrowserGeneratorSetupTest {
     @Test
+    fun missingTimeZoneBlocksGeneratorWithoutWrites() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                upstream.edit { state ->
+                    state.withAthlete(state.athletes.getValue(RUNNER).copy(timezone = null))
+                }
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val setup = BrowserGeneratorSetup(session, store, BrowserPlanHistory(session, store))
+                    setup.refresh(RUNNER)
+                    assertFalse(setup.state.value.ready)
+                    assertEquals(GENERATOR_TIME_ZONE_REQUIRED, setup.state.value.error)
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun secondTabAdoptsExistingHistoryWhenNoPlanIsApplied() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                upstream.edit { it.withAppliedPlan(RUNNER, null) }
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val first = BrowserGeneratorSetup(session, store, BrowserPlanHistory(session, store))
+                    val second = BrowserGeneratorSetup(session, store, BrowserPlanHistory(session, store))
+                    first.refresh(RUNNER)
+                    second.refresh(RUNNER)
+                    first.confirm(RUNNER, null)
+                    second.confirm(RUNNER, null)
+                    assertTrue(first.state.value.ready)
+                    assertTrue(second.state.value.ready)
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
     fun externalRecordUpgradesWhenSharedDetailsAppear() =
         runHarnessTest {
             initializeTimeZones()

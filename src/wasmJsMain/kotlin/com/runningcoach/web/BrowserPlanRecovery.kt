@@ -24,10 +24,16 @@ internal class BrowserPlanRecovery(
     private val mutable = MutableStateFlow(WebPlanRecoveryState())
     override val state = mutable.asStateFlow()
 
-    override suspend fun refresh(athleteId: String) =
-        mutex.withLock {
-            runOperation(athleteId) { }
+    override suspend fun refresh(
+        athleteId: String,
+        preserveFeedback: Boolean,
+    ) = mutex.withLock {
+        val previous = mutable.value
+        runOperation(athleteId) { }
+        if (preserveFeedback && mutable.value.message == null) {
+            mutable.update { it.copy(message = previous.message, result = previous.result) }
         }
+    }
 
     override suspend fun check(
         id: String,
@@ -83,7 +89,7 @@ internal class BrowserPlanRecovery(
                 return
             }
             action()
-            val pending = writing.pending(athleteId)
+            val pending = writing.pending()
             mutable.update { it.copy(pending = pending) }
         } catch (e: PlanWriteRecoveryException) {
             mutable.update { it.copy(message = e.message) }

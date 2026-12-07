@@ -29,16 +29,17 @@ import com.runningcoach.app.BrowserCalendarEdits
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
 import com.runningcoach.ui.ConnectScreen
 import com.runningcoach.ui.ReadOnlyShell
 import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SignInHolder
 import com.runningcoach.ui.Units
+import com.runningcoach.ui.browserReadErrorText
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Muted
-import com.runningcoach.ui.readLoadErrorText
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
@@ -120,28 +121,14 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 com.runningcoach.app.browserPlanWriting(editSession, "runningcoach.preferences.${session.ownerId}")
             }
         val planRecovery = remember(session, store) { BrowserPlanRecovery(planWriting, store, session.ownerId) }
-        val generatorSetup = remember(session, store) { BrowserGeneratorSetup(editSession, store, history) }
-        val generator =
-            remember(session, store) {
-                val generatorSession =
-                    BrowserGeneratorSession(editSession, session.reads, { readLoadErrorText(it) }, {})
-                SharedGeneratorHolder(
-                    generatorSession,
-                    planWriting.writer,
-                    scope,
-                    Dispatchers.Default,
-                    onWritten = { scope.launch { planRecovery.refresh(session.reads.selectedAthleteId.value) } },
-                )
+        val generatorLoadError =
+            remember(session, signIn) {
+                { error: IntervalsApiException ->
+                    val current = signIn.state.value
+                    browserReadErrorText(error, current.oauth, session.reads.athleteIds.drop(1), current::nameOf)
+                }
             }
-        val actions =
-            remember(session, store) {
-                BrowserCalendarActions(editSession, store, edits, history, scope)
-            }
-        val preferences: suspend (String, Long?) -> AppPreferences? =
-            remember(session, store) {
-                val loader = BrowserViewPreferences(store, session.ownerId) { athleteId, folderId -> history.start(athleteId, folderId) }
-                loader::load
-            }
+        val generatorSetup = remember(session, store) { BrowserGeneratorSetup(editSession, store, history, generatorLoadError) }
         val storage = remember { WebStorage("localStorage") }
         val savedUnits =
             remember {
@@ -151,6 +138,27 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 } catch (e: Exception) {
                     Units.MILES to "Could not read distance units from this browser."
                 }
+            }
+        val generator =
+            remember(session, store) {
+                val generatorSession =
+                    BrowserGeneratorSession(editSession, generatorLoadError, {})
+                SharedGeneratorHolder(
+                    generatorSession,
+                    planWriting.writer,
+                    scope,
+                    Dispatchers.Default,
+                    onWritten = { scope.launch { planRecovery.refresh(session.reads.selectedAthleteId.value) } },
+                ).also { it.setUnits(savedUnits.first ?: Units.MILES) }
+            }
+        val actions =
+            remember(session, store) {
+                BrowserCalendarActions(editSession, store, edits, history, scope)
+            }
+        val preferences: suspend (String, Long?) -> AppPreferences? =
+            remember(session, store) {
+                val loader = BrowserViewPreferences(store, session.ownerId) { athleteId, folderId -> history.start(athleteId, folderId) }
+                loader::load
             }
         ReadOnlyShell(
             session.reads,

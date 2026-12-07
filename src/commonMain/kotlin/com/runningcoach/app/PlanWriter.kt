@@ -93,11 +93,11 @@ class PlanWriter internal constructor(
         }
 
     /**
-     * The plan writes for [athleteId] left unfinished in this browser (empty on desktop), each to [resume] or [abandon].
+     * The plan writes left unfinished in this browser, optionally filtered by [athleteId] (empty on desktop).
      * Throws [PlanWriteRecoveryException] when browser safety history can't be read.
      */
-    suspend fun pendingWrites(athleteId: String): List<PendingPlanWrite> =
-        recovery?.pending()?.filter { it.athleteId == athleteId }.orEmpty()
+    suspend fun pendingWrites(athleteId: String? = null): List<PendingPlanWrite> =
+        recovery?.pending()?.filter { athleteId == null || it.athleteId == athleteId }.orEmpty()
 
     /**
      * Finishes the unfinished plan write [id], whichever athlete it is for, under that athlete's write lock: fresh reads

@@ -72,6 +72,21 @@ class BrowserPlanRecoveryTest {
                     val id = assertNotNull(failure.pendingWriteId)
                     val sent = upstream.writes().size
 
+                    recovery.refresh(COACH)
+                    assertEquals(
+                        id,
+                        recovery.state.value.pending
+                            .single()
+                            .id,
+                    )
+                    recovery.check(id, COACH, retry = true)
+                    assertEquals(sent, upstream.writes().size)
+                    assertEquals(
+                        id,
+                        recovery.state.value.pending
+                            .single()
+                            .id,
+                    )
                     recovery.refresh(RUNNER)
                     assertEquals(
                         id,

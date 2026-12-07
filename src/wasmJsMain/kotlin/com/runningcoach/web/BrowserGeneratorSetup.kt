@@ -2,10 +2,13 @@ package com.runningcoach.web
 
 import com.runningcoach.app.preferenceReadResources
 import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.BrowserPendingWriteException
 import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.MethodId
 import com.runningcoach.ui.WebGeneratorSetup
 import com.runningcoach.ui.WebGeneratorSetupState
+import com.runningcoach.ui.readLoadErrorText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +20,7 @@ internal class BrowserGeneratorSetup(
     private val session: BrowserCalendarSession,
     private val store: BrowserPreferencesStore,
     private val history: BrowserPlanHistory,
+    private val loadError: (IntervalsApiException) -> String = { readLoadErrorText(it) },
 ) : WebGeneratorSetup {
     private val mutex = Mutex()
     private val mutable = MutableStateFlow(WebGeneratorSetupState())
@@ -50,7 +54,14 @@ internal class BrowserGeneratorSetup(
 
     private suspend fun inspect(athleteId: String) {
         val epoch = session.selectionEpoch
-        val planId = session.verificationTrainingPlan(athleteId).trainingPlanId
+        val plan = session.verificationTrainingPlan(athleteId)
+        if (session.analysisAthleteToday(plan) == null) {
+            if (session.selectedAthleteId.value == athleteId && session.selectionEpoch == epoch) {
+                mutable.value = WebGeneratorSetupState(athleteId, error = GENERATOR_TIME_ZONE_REQUIRED)
+            }
+            return
+        }
+        val planId = plan.trainingPlanId
         val resources = preferenceReadResources(athleteId, session.ownerId, planId)
         var preferences = store.load(session.ownerId, resources)?.preferences
         var record = planId?.let { preferences?.plans?.get("$it") }
@@ -97,7 +108,16 @@ internal class BrowserGeneratorSetup(
             if (store.createAfterHistoryVerified(AppPreferences(ownerAthleteId = session.ownerId))) {
                 BrowserPlanHistoryResult.Started
             } else {
-                BrowserPlanHistoryResult.Refused("Browser history changed. Reload before continuing.")
+                val existing = store.load(session.ownerId, preferenceReadResources(athleteId, session.ownerId, null))
+                if (existing != null &&
+                    session.verificationTrainingPlan(athleteId).trainingPlanId == null &&
+                    session.selectedAthleteId.value == athleteId &&
+                    session.selectionEpoch == epoch
+                ) {
+                    BrowserPlanHistoryResult.Existing
+                } else {
+                    BrowserPlanHistoryResult.Refused("The applied plan or browser history changed. Reload before continuing.")
+                }
             }
         }
     }
@@ -119,6 +139,15 @@ internal class BrowserGeneratorSetup(
             block()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: BrowserPendingWriteException) {
+            mutable.update {
+                WebGeneratorSetupState(
+                    athleteId,
+                    error = "A plan write is pending. Check the unfinished writes before creating a plan.",
+                )
+            }
+        } catch (e: IntervalsApiException) {
+            mutable.update { WebGeneratorSetupState(athleteId, error = loadError(e)) }
         } catch (e: Exception) {
             println("Generator setup failed: ${e::class.simpleName}")
             mutable.update {

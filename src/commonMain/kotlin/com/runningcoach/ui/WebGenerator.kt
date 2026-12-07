@@ -30,9 +30,10 @@ internal fun WebGenerator(
     recovery: WebPlanRecoveryState,
     athleteId: String,
     athleteName: String?,
+    nameOf: (String) -> String,
     locked: Boolean,
-    onCheck: (String, Boolean) -> Unit,
-    onAbandon: (String) -> Unit,
+    onCheck: (String, String, Boolean) -> Unit,
+    onAbandon: (String, String) -> Unit,
     onConfirmHistory: (MethodId?) -> Unit,
     onReloadSetup: () -> Unit,
     onViewCalendar: () -> Unit,
@@ -57,7 +58,7 @@ internal fun WebGenerator(
             )
         },
     ) {
-        WebPlanRecoveryPanel(recovery.copy(busy = recovery.busy || locked), athleteId, onCheck, onAbandon)
+        WebPlanRecoveryPanel(recovery.copy(busy = recovery.busy || locked), athleteId, nameOf, onCheck, onAbandon)
         setup.error?.let { ErrorText(it) }
         if (setup.athleteId == athleteId && setup.needsHistory) {
             Muted(

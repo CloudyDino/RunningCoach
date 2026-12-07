@@ -15,7 +15,10 @@ internal data class WebPlanRecoveryState(
 internal interface WebPlanRecovery {
     val state: StateFlow<WebPlanRecoveryState>
 
-    suspend fun refresh(athleteId: String)
+    suspend fun refresh(
+        athleteId: String,
+        preserveFeedback: Boolean = false,
+    )
 
     suspend fun check(
         id: String,

@@ -21,8 +21,9 @@ import com.runningcoach.ui.theme.Spacing
 internal fun WebPlanRecoveryPanel(
     state: WebPlanRecoveryState,
     athleteId: String,
-    onCheck: (String, Boolean) -> Unit,
-    onAbandon: (String) -> Unit,
+    nameOf: (String) -> String,
+    onCheck: (String, String, Boolean) -> Unit,
+    onAbandon: (String, String) -> Unit,
 ) {
     if (state.athleteId != athleteId) return
     state.message?.let { ErrorText(it) }
@@ -30,10 +31,17 @@ internal fun WebPlanRecoveryPanel(
     state.pending.forEach { pending ->
         var confirming by remember(pending.id) { mutableStateOf<String?>(null) }
         Panel(Modifier.fillMaxWidth()) {
-            Muted("Unfinished plan: ${pending.folderName}. Check intervals.icu before continuing.")
+            val name = nameOf(pending.athleteId)
+            Muted(
+                "Unfinished plan for $name: ${pending.folderName}, folder week ${pending.folderStart}, " +
+                    "starting ${pending.startDate}. Check intervals.icu before continuing.",
+            )
+            if (pending.athleteId != athleteId) {
+                Muted("Another athlete's unfinished plan may block creating a plan here.")
+            }
             Muted("Check again reads the previous result and may continue the remaining plan write.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                AppButton("Check again", { onCheck(pending.id, false) }, enabled = !state.busy)
+                AppButton("Check again", { onCheck(pending.id, pending.athleteId, false) }, enabled = !state.busy)
                 AppButton("Send again", { confirming = "retry" }, enabled = !state.busy)
                 AppButton("Abandon", { confirming = "abandon" }, enabled = !state.busy)
             }
@@ -49,7 +57,13 @@ internal fun WebPlanRecoveryPanel(
                     AppButton(
                         if (confirming == "retry") "I've checked — send again" else "I've checked — abandon",
                         {
-                            if (confirming == "retry") onCheck(pending.id, true) else onAbandon(pending.id)
+                            if (confirming ==
+                                "retry"
+                            ) {
+                                onCheck(pending.id, pending.athleteId, true)
+                            } else {
+                                onAbandon(pending.id, pending.athleteId)
+                            }
                             confirming = null
                         },
                         enabled = !state.busy,

@@ -47,7 +47,7 @@ internal class BrowserCalendarSession(
     override fun analysisAthleteToday(plan: TrainingPlanDto) = athleteDateAt(plan.timezone, now())
 
     override fun verificationToday(plan: TrainingPlanDto): LocalDate =
-        requireNotNull(analysisAthleteToday(plan)) { "The athlete's time zone is unavailable or invalid" }
+        requireNotNull(analysisAthleteToday(plan)) { "Set your time zone in intervals.icu before editing." }
 
     override suspend fun planFirstChangeableDay(
         today: LocalDate,

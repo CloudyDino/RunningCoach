@@ -1212,6 +1212,9 @@ Before creating a plan, the browser checks for local safety history. If the appl
 user must acknowledge that history starts here; an owned outside plan also needs a method choice. A later complete
 shared details block upgrades the outside record without discarding browser-local history. The screen warns that
 desktop-only settings are unknown and that edits from another device can race with a checked write.
+The athlete's time zone must be valid before the form is offered. New plans use the selected display units. The
+recovery panel lists unfinished plan writes for all connected athletes, with their dates, since an unfinished write
+for another athlete can also block a plan using the same folder name.
 
 - **Reserve first**: under the athlete's and the owner's library write locks, before anything is read for the write,
   the browser saves its intent, reserving a create identity for the athlete, the whole plan it replaces and every

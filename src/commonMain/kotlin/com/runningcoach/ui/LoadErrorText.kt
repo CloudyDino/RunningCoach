@@ -4,6 +4,18 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.oauth.OAUTH_SIGN_IN_EXPIRED
 import io.ktor.http.encodeURLPathPart
 
+internal fun browserReadErrorText(
+    e: IntervalsApiException,
+    oauth: Boolean,
+    coachedIds: List<String>,
+    nameOf: (String) -> String,
+): String {
+    if (!oauth && e.status in listOf(401, 403)) {
+        return "intervals.icu refused the API key (HTTP ${e.status}). Disconnect in Settings and connect again with a current key."
+    }
+    return readLoadErrorText(e, oauth, coachedIds, nameOf).replace("Settings → Account", "Settings")
+}
+
 internal fun readLoadErrorText(
     e: IntervalsApiException,
     oauth: Boolean = false,

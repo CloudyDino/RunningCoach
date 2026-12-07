@@ -8,7 +8,7 @@ internal class BrowserPlanWriting(
     val revisions: RevisionService,
 ) {
     /** Unfinished plan writes of [athleteId], to show after a reload with check-again and abandon actions. */
-    suspend fun pending(athleteId: String): List<PendingPlanWrite> = writer.pendingWrites(athleteId)
+    suspend fun pending(athleteId: String? = null): List<PendingPlanWrite> = writer.pendingWrites(athleteId)
 }
 
 /**

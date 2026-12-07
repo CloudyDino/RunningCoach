@@ -18,6 +18,44 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class WebPlanRecoveryPanelTest {
     @Test
+    fun `another athlete's pending plan is identified and recovered for its owner`() =
+        runComposeUiTest {
+            val date = LocalDate(2026, 12, 8)
+            val pending =
+                PendingPlanWrite(
+                    id = "other-pending",
+                    athleteId = "other",
+                    ownerId = "owner",
+                    folderName = "Other plan",
+                    folderStart = date,
+                    startDate = date,
+                    apply = false,
+                    method = MethodId.DANIELS,
+                    workouts = emptyList(),
+                    record = PlanRecord(1, "owner", "other", "DANIELS"),
+                )
+            val checks = mutableListOf<Triple<String, String, Boolean>>()
+            setContent {
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebPlanRecoveryPanel(
+                        WebPlanRecoveryState(athleteId = "selected", pending = listOf(pending)),
+                        "selected",
+                        { if (it == "other") "Other athlete" else it },
+                        { id, athlete, retry -> checks.add(Triple(id, athlete, retry)) },
+                        { _, _ -> },
+                    )
+                }
+            }
+            onNodeWithText(
+                "Unfinished plan for Other athlete: Other plan, folder week 2026-12-08, starting 2026-12-08. " +
+                    "Check intervals.icu before continuing.",
+            ).assertExists()
+            onNodeWithText("Another athlete's unfinished plan may block creating a plan here.").assertExists()
+            onNodeWithText("Check again").performClick()
+            assertEquals(listOf(Triple("other-pending", "other", false)), checks)
+        }
+
+    @Test
     fun `retry and abandonment require confirmation and warn about late requests`() =
         runComposeUiTest {
             val date = LocalDate(2026, 12, 8)
@@ -41,8 +79,9 @@ class WebPlanRecoveryPanelTest {
                     WebPlanRecoveryPanel(
                         WebPlanRecoveryState(athleteId = "athlete", pending = listOf(pending)),
                         "athlete",
-                        { id, retry -> checks.add(id to retry) },
-                        { id -> abandons.add(id) },
+                        { it },
+                        { id, _, retry -> checks.add(id to retry) },
+                        { id, _ -> abandons.add(id) },
                     )
                 }
             }

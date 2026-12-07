@@ -143,16 +143,14 @@ internal fun ReadOnlyShell(
 
     fun report(error: IntervalsApiException): String {
         println("Read failed: IntervalsApiException HTTP ${error.status ?: "network"}")
-        if (!signInState.oauth && error.status in listOf(401, 403)) {
-            return "intervals.icu refused the API key (HTTP ${error.status}). Disconnect in Settings and connect again with a current key."
-        }
-        return readLoadErrorText(error, signInState.oauth, reads.athleteIds.drop(1), signInState::nameOf)
-            .replace("Settings → Account", "Settings")
+        return browserReadErrorText(error, signInState.oauth, reads.athleteIds.drop(1), signInState::nameOf)
     }
     val views =
         remember(reads, preferences, signInState.oauth, signInState.athleteNames) {
             ReadOnlyViews(reads, preferences, { Clock.System.now() }, ::report)
         }
+
+    LaunchedEffect(generator, units) { generator.setUnits(units) }
 
     LaunchedEffect(reads) {
         if (!unitsChosen) {
@@ -296,31 +294,30 @@ internal fun ReadOnlyShell(
                                             planRecoveryState,
                                             athlete,
                                             signInState.nameOf(athlete),
+                                            signInState::nameOf,
                                             locked,
-                                            { id, retry ->
+                                            { id, pendingAthlete, retry ->
                                                 if (!editLocked()) {
                                                     sessionScope.launch(
                                                         start = CoroutineStart.UNDISPATCHED,
                                                     ) {
-                                                        planRecovery.check(id, athlete, retry)
-                                                        if (reads.selectedAthleteId.value == athlete &&
-                                                            generatorSetup.state.value.ready
-                                                        ) {
-                                                            generator.load()
+                                                        planRecovery.check(id, pendingAthlete, retry)
+                                                        if (reads.selectedAthleteId.value == athlete) {
+                                                            planRecovery.refresh(athlete, preserveFeedback = true)
+                                                            generatorSetup.refresh(athlete)
                                                         }
                                                     }
                                                 }
                                             },
-                                            { id ->
+                                            { id, pendingAthlete ->
                                                 if (!editLocked()) {
                                                     sessionScope.launch(
                                                         start = CoroutineStart.UNDISPATCHED,
                                                     ) {
-                                                        planRecovery.abandon(id, athlete)
-                                                        if (reads.selectedAthleteId.value == athlete &&
-                                                            generatorSetup.state.value.ready
-                                                        ) {
-                                                            generator.load()
+                                                        planRecovery.abandon(id, pendingAthlete)
+                                                        if (reads.selectedAthleteId.value == athlete) {
+                                                            planRecovery.refresh(athlete, preserveFeedback = true)
+                                                            generatorSetup.refresh(athlete)
                                                         }
                                                     }
                                                 }
