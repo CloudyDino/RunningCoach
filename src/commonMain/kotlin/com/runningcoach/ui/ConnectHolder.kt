@@ -547,7 +547,11 @@ open class SignInHolder<S : ConnectedSession>(
                     it.copy(
                         keyError =
                             error?.let { e ->
-                                "${e.trimEnd('.')}. The current key is kept."
+                                if (RESTORE_FAILED in e) {
+                                    "${e.trimEnd('.')}. The current key may be lost when the app restarts; connect again if asked."
+                                } else {
+                                    "${e.trimEnd('.')}. The current key is kept."
+                                }
                             },
                         keyReplaced = replaced,
                     )
@@ -815,7 +819,7 @@ open class SignInHolder<S : ConnectedSession>(
                 failure.message
             } catch (e: SecretStoreException) {
                 val credential = if (oauth) "OAuth token" else "API key"
-                "${failure.message}; restoring the previous $credential in the secret store also failed: ${e.message}"
+                "${failure.message}; restoring the previous $credential $RESTORE_FAILED: ${e.message}"
             }
         return Result.failure(IllegalStateException(message, failure))
     }
@@ -909,6 +913,9 @@ open class SignInHolder<S : ConnectedSession>(
         internal const val UNREADABLE_KEY_MESSAGE = "Could not read the API key already in the secret store, so the new key was not saved"
 
         private const val INVALID_ATHLETE_ID_MESSAGE = "Athlete id must be i followed by digits, for example i123456"
+
+        /** How a failed connect says the previous credential could not be put back. */
+        private const val RESTORE_FAILED = "in the secret store also failed"
 
         private const val WRITE_RUNNING_KEY_MESSAGE = "A plan write is still running. Replace the key once it finishes."
 

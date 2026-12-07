@@ -72,18 +72,25 @@ internal class BrowserCredentialStore(
                 false
             }
 
-    /** The credential saved under [account] for the record's own owner; null when there is none or they do not match. */
+    /** The working credential saved under [account] for the record's own owner; null when there is none or they do not match. */
     override fun read(account: String): String? =
         guarded {
-            val record = current() ?: return@guarded null
-            record.secret?.takeIf { it.account == account && it.ownerId != null && it.ownerId == record.ownerId }?.value
+            current()
+                ?.takeIf { it.signedIn }
+                ?.secret
+                ?.takeIf { it.account == account }
+                ?.value
         }
 
-    /** Saves [secret] unbound; the next [updateAccount] binds it to the owner it names, so it is never paired with another. */
+    /**
+     * Saves [secret] as pending: it replaces the working credential only when the next [updateAccount] confirms it for
+     * the owner it names. Until then the current credential keeps working, so a connect whose account save fails, and
+     * puts the previous credential back, leaves the tab as it was.
+     */
     override fun write(
         account: String,
         secret: String,
-    ) = guarded { save((current() ?: Record()).copy(secret = StoredSecret(account, secret, ownerId = null))) }
+    ) = guarded { save((current() ?: Record()).copy(pending = StoredSecret(account, secret, ownerId = null))) }
 
     /**
      * Removes the credential, as signing out does. This tab keeps its account ids to prefill the form; the remembered
@@ -92,18 +99,25 @@ internal class BrowserCredentialStore(
     override fun delete(account: String): Unit =
         guarded {
             val record = current() ?: return@guarded
-            val signedOut = if (record.secret?.account == account) record.copy(secret = null) else record
+            val signedOut =
+                record.copy(
+                    secret = record.secret?.takeIf { it.account != account },
+                    pending = record.pending?.takeIf { it.account != account },
+                )
             session.set(RECORD_KEY, encode(signedOut))
-            val names = signedOut.names - signedOut.ownerId.orEmpty()
-            if (remember) persistent.set(RECORD_KEY, encode(Record(names = names))) else persistent.remove(RECORD_KEY)
+            if (remember) persistent.set(RECORD_KEY, encode(signedOut.anonymous())) else persistent.remove(RECORD_KEY)
         }
 
+    /**
+     * Opting in copies this tab's record only while it holds a working credential; a signed-out tab's record is reduced
+     * to the coached athletes' names first, so ticking the box never stores an account without a sign-in.
+     */
     override fun setRemember(remember: Boolean): Unit =
         guarded {
             if (remember) {
                 persistent.set(REMEMBER_KEY, "true")
-                val record = session.get(RECORD_KEY)
-                if (record != null) persistent.set(RECORD_KEY, record)
+                val record = decode(session.get(RECORD_KEY))
+                if (record != null) persistent.set(RECORD_KEY, encode(if (record.signedIn) record else record.anonymous()))
             } else {
                 persistent.remove(RECORD_KEY)
                 persistent.remove(REMEMBER_KEY)
@@ -127,7 +141,7 @@ internal class BrowserCredentialStore(
                 persistent.remove(RECORD_KEY)
                 AppPreferences()
             } else {
-                val secret = record.secret?.let { if (it.ownerId == null) it.copy(ownerId = owner) else it }
+                val secret = record.pending?.copy(ownerId = owner) ?: record.secret
                 val saved = Record(owner, next.coachedAthleteIds, next.athleteNames, next.oauthSignIn, secret)
                 save(saved)
                 saved.toPreferences()
@@ -170,7 +184,7 @@ internal class BrowserCredentialStore(
             throw PreferencesException(STORAGE_UNAVAILABLE, e)
         }
 
-    /** A credential and the owner it was confirmed for; null [ownerId] until [updateAccount] confirms it. */
+    /** A credential and the owner it was confirmed for; a pending one has no [ownerId] until [updateAccount] confirms it. */
     @Serializable
     private data class StoredSecret(
         val account: String,
@@ -180,7 +194,7 @@ internal class BrowserCredentialStore(
         override fun toString(): String = "StoredSecret(account=$account, ***)"
     }
 
-    /** One area's sign-in: the account (no [ownerId] once signed out) and its credential, always stored together. */
+    /** One area's sign-in: the account, its working credential and one awaiting confirmation, always stored together. */
     @Serializable
     private data class Record(
         val ownerId: String? = null,
@@ -188,7 +202,14 @@ internal class BrowserCredentialStore(
         val names: Map<String, String> = emptyMap(),
         val oauth: Boolean = false,
         val secret: StoredSecret? = null,
+        val pending: StoredSecret? = null,
     ) {
+        /** Whether the working credential belongs to this record's owner. */
+        val signedIn: Boolean get() = secret != null && !ownerId.isNullOrBlank() && secret.ownerId == ownerId
+
+        /** Only the coached athletes' names: nothing that identifies the account or signs in. */
+        fun anonymous() = Record(names = names - ownerId.orEmpty())
+
         fun toPreferences() =
             AppPreferences(
                 ownerAthleteId = ownerId?.takeIf { it.isNotBlank() },

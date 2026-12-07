@@ -103,6 +103,30 @@ class BrowserCredentialStoreTest {
     }
 
     @Test
+    fun aCredentialPutBackAfterAFailedAccountSaveKeepsWorking() {
+        store.signIn("synthetic-key")
+        store.write(API_KEY_ACCOUNT, "synthetic-new-key")
+        // The account save failed, so the connect puts the previous credential back.
+        store.write(API_KEY_ACCOUNT, "synthetic-key")
+
+        assertEquals("synthetic-key", BrowserCredentialStore(session, persistent).read(API_KEY_ACCOUNT))
+        assertFalse(session.entries.values.any { "synthetic-new-key" in it })
+    }
+
+    @Test
+    fun optingInWhileSignedOutRemembersOnlyCoachedAthletesNames() {
+        store.signIn("synthetic-key", account.copy(athleteNames = account.athleteNames + ("i1" to "Owner Name")))
+        store.delete(API_KEY_ACCOUNT)
+
+        store.setRemember(true)
+
+        val remembered = persistent.entries.getValue(RECORD_KEY)
+        assertFalse("i1" in remembered || "Owner Name" in remembered || "synthetic" in remembered, remembered)
+        assertTrue("Runner" in remembered)
+        assertNull(BrowserCredentialStore(FakeStorage(), persistent).loadAccount().ownerAthleteId)
+    }
+
+    @Test
     fun aTabWithItsOwnSignedOutAccountNeverBorrowsAnotherAccountsRememberedKey() {
         store.signIn("synthetic-key-x")
         store.delete(API_KEY_ACCOUNT)

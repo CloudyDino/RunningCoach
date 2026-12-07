@@ -89,8 +89,10 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   and OAuth sign-in) also copies that record to `localStorage`. A tab reads
   its own session record, or the remembered one when it has none, never a
   mix of both; a credential is bound to the owner it was confirmed for, and
-  a mismatch reads as signed out. Unticking removes the remembered record at
-  once. Disconnect or log out revokes OAuth best-effort and removes the
+  a mismatch reads as signed out. A new credential replaces the working one
+  only once its account is saved, so a failed save keeps the current sign-in.
+  Ticking the box while signed out remembers only coached athletes' names.
+  Unticking removes the remembered record at once. Disconnect or log out revokes OAuth best-effort and removes the
   credential everywhere. With "Keep athletes" the remembered record keeps only
   the coached athletes' names, and the "Remember me" choice stays ticked for
   the next sign-in; the signed-out tab still prefills its own form from

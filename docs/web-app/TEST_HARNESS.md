@@ -168,7 +168,8 @@ exchange timeout (virtual time), revocation of an unusable or cancelled token,
 401/403/404 wording, remembering off by default, opting in across tabs,
 unticking in one tab and opening another, a reload that must not pair its own
 signed-out account with another tab's remembered credential, disconnect
-leaving no account identity remembered, and blocked storage. `BrowserOnlySignInWindowTest` checks the real
+leaving no account identity remembered, ticking "Remember me" while signed
+out, a key replace whose account save fails, and blocked storage. `BrowserOnlySignInWindowTest` checks the real
 `sessionStorage`, `localStorage`, `location` and `history` glue in Chrome.
 
 ## Known gaps

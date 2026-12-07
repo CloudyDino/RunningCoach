@@ -1,5 +1,6 @@
 package com.runningcoach.web
 
+import com.runningcoach.data.API_KEY_ACCOUNT
 import com.runningcoach.data.BrowserCredentialStore
 import com.runningcoach.data.BrowserCredentialStore.Companion.RECORD_KEY
 import com.runningcoach.data.BrowserCredentialStore.Companion.REMEMBER_KEY
@@ -192,6 +193,69 @@ class BrowserSignInTest {
                     it.holder.state.value.session
                         ?.close()
                 }
+            }
+        }
+
+    @Test
+    fun tickingRememberAfterAKeepAthletesSignOutStoresNoAccount() =
+        runHarnessTest {
+            val upstream = SyntheticIntervals.upstream()
+            upstream.serveFetchWithClientEngine { engine ->
+                val profile = Profile(engine, this)
+                val tab = profile.tab(pages)
+                tab.holder.onApiKey(API_KEY)
+                tab.holder.onOwnId(COACH)
+                tab.holder.save().join()
+                tab.holder.logout(clearLocalData = false).join()
+                assertEquals(COACH, tab.holder.state.value.ownIdInput)
+
+                tab.holder.setRememberCredentials(true).join()
+
+                val remembered = profile.persistent.entries[RECORD_KEY].orEmpty()
+                assertFalse(COACH in remembered || "Synthetic Coach" in remembered || API_KEY in remembered, remembered)
+                val nextTab = profile.tab(pages)
+                nextTab.holder.restore().join()
+                assertNull(nextTab.holder.state.value.session)
+                assertEquals("", nextTab.holder.state.value.ownIdInput)
+            }
+        }
+
+    @Test
+    fun aKeyReplaceWhoseAccountSaveFailsKeepsTheCurrentKeyAfterAReload() =
+        runHarnessTest {
+            val newKey = "synthetic-new-key-not-real"
+            val upstream =
+                SyntheticIntervals.upstream().apply {
+                    edit { it.withCredential(FakeCredential(newKey, COACH, setOf(RUNNER, BLOCKING_RUNNER))) }
+                }
+            upstream.serveFetchWithClientEngine { engine ->
+                val profile = Profile(engine, this)
+                val tab = profile.tab(pages)
+                tab.holder.onApiKey(API_KEY)
+                tab.holder.onOwnId(COACH)
+                tab.holder.save().join()
+                tab.session.failWrite = { "\"secret\":{\"account\":\"$API_KEY_ACCOUNT\",\"value\":\"$newKey\"" in it }
+
+                tab.holder.replaceKey(newKey).join()
+
+                val error =
+                    tab.holder.state.value.keyError
+                        .orEmpty()
+                assertTrue("The current key is kept." in error, error)
+                tab.session.failWrite = { false }
+                tab.holder.state.value.session
+                    ?.close()
+                val reloaded = profile.tab(pages, tab.session)
+                reloaded.holder.restore().join()
+                assertEquals(
+                    COACH,
+                    reloaded.holder.state.value.session
+                        ?.ownerId,
+                )
+                reloaded.holder.refreshNames().join()
+                assertEquals(SyntheticIntervals.apiKeyCredential.authorization, upstream.requests.last().header("Authorization"))
+                reloaded.holder.state.value.session
+                    ?.close()
             }
         }
 
