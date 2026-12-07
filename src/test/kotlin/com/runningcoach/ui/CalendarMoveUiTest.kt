@@ -261,7 +261,7 @@ class CalendarMoveUiTest {
             val entry = chipOn(mar(5), 82, "Easy 5 mi")
             val state = CalendarState(month = YearMonth(2027, 3), weeks = weeksOf(entry))
             val move = MoveState(PLAN_ID, 82, mar(5), mar(1), mar(31), status = MoveEntryStatus.Enabled)
-            var editState by mutableStateOf(state.copy(move = move.copy(verified = true)))
+            var editState by mutableStateOf(state)
             var editStatus by mutableStateOf(WebCalendarEditStatus(needsHistory = true))
             runComposeUiTest {
                 setContent {
@@ -289,9 +289,12 @@ class CalendarMoveUiTest {
                 onNodeWithText(
                     "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
                 ).assertExists()
-                onNodeWithText(MOVED_AND_VERIFIED).assertExists()
                 runOnIdle {
                     editStatus = WebCalendarEditStatus()
+                    editState = state.copy(move = move.copy(verified = true))
+                }
+                onNodeWithText(MOVED_AND_VERIFIED).assertExists()
+                runOnIdle {
                     editState = state.copy(move = move.copy(preview = previewOf(MOVE_ONE)))
                 }
                 onNodeWithText(MOVED_AND_VERIFIED).assertDoesNotExist()
