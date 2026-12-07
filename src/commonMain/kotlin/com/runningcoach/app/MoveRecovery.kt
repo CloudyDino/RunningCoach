@@ -1,0 +1,128 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.AcceptedDeviationRecord
+import com.runningcoach.data.EventUpdateDto
+import com.runningcoach.data.WorkoutUpdateDto
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.Serializable
+
+/** A move's PUT of the owner's library workout [workoutId]: the fields it sends and the ones it replaces. */
+@Serializable
+data class PendingWorkoutPut(
+    val workoutId: Long,
+    val after: WorkoutUpdateDto,
+    val before: WorkoutUpdateDto,
+)
+
+/** A move's PUT of the athlete's calendar event [eventId], plan slot [slotId]'s, moving between [from] and [to]. */
+@Serializable
+data class PendingEventPut(
+    val eventId: Long,
+    val slotId: Long,
+    val from: LocalDate,
+    val to: LocalDate,
+    val after: EventUpdateDto,
+    val before: EventUpdateDto,
+)
+
+/** A plan record's moved workouts and accepted deviations, before a move and as the move records them. */
+@Serializable
+data class MoveBookkeeping(
+    val movedWorkouts: Map<Long, String>,
+    val acceptedDeviations: List<AcceptedDeviationRecord>,
+)
+
+/**
+ * A browser move or swap whose requests may still be executing upstream. It reserves the plan [slots] from before the
+ * first read; once the writes are known it is expanded with them, before any is sent. Without [workoutPuts] nothing
+ * was sent.
+ */
+@Serializable
+data class PendingMove(
+    val id: String,
+    val athleteId: String,
+    val ownerId: String,
+    val folderId: Long,
+    val sourceWorkoutId: Long,
+    val destination: LocalDate,
+    val slots: List<Long>,
+    val swap: Boolean = false,
+    val workoutPuts: List<PendingWorkoutPut> = emptyList(),
+    val eventPuts: List<PendingEventPut> = emptyList(),
+    val recordBefore: MoveBookkeeping? = null,
+    val recordAfter: MoveBookkeeping? = null,
+) {
+    /** Whether a write may have been sent. */
+    val sending: Boolean get() = workoutPuts.isNotEmpty()
+}
+
+/** Persists a move before its first request and keeps it until its outcome is established. */
+interface MoveRecovery {
+    suspend fun pending(athleteId: String): List<PendingMove>
+
+    /** Reserves [slots] of folder [folderId]; null when an unresolved operation conflicts. */
+    suspend fun begin(
+        athleteId: String,
+        ownerId: String,
+        folderId: Long,
+        sourceWorkoutId: Long,
+        destination: LocalDate,
+        slots: List<Long>,
+    ): PendingMove?
+
+    /** Records [next], the same move with its writes and events, before the first is sent; null when refused. */
+    suspend fun expand(
+        pending: PendingMove,
+        next: PendingMove,
+    ): PendingMove?
+
+    suspend fun finish(pending: PendingMove): Boolean
+
+    suspend fun <T> withPending(
+        pending: PendingMove,
+        block: suspend () -> T,
+    ): T
+}
+
+/** Browser safety history for a move or deletion is unavailable, invalid or held by an earlier write. */
+class CalendarEditRecoveryException(
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
+
+internal expect fun defaultMoveRecovery(): MoveRecovery?
+
+/** What settling a pending browser move or deletion found. */
+sealed interface PendingEditResult {
+    /** It landed; it is recorded and released. */
+    data object Settled : PendingEditResult
+
+    /** Nothing had been sent; it is released. */
+    data object Released : PendingEditResult
+
+    /** Its outcome is not established, so it stays pending: check intervals.icu and confirm. */
+    data class Unresolved(
+        val message: String,
+    ) : PendingEditResult
+
+    /** Released after the user checked intervals.icu; [message] says what was found. */
+    data class Checked(
+        val message: String,
+    ) : PendingEditResult
+
+    /** It could not be read or released, and stays pending. */
+    data class Failure(
+        val message: String,
+    ) : PendingEditResult
+
+    data object NotPending : PendingEditResult
+
+    data object Busy : PendingEditResult
+}
+
+/** Shown while a move or deletion may still arrive. */
+const val PENDING_CALENDAR_EDIT =
+    "An earlier change may still arrive. Check intervals.icu and reconcile it before retrying."
+
+/** Shown when the user releases a pending move or deletion after checking intervals.icu. */
+const val CHECKED_CALENDAR_EDIT = "The earlier request could still arrive later; check intervals.icu again if the calendar changes."

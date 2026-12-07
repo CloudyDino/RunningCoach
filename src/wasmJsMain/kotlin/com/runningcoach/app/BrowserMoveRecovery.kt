@@ -1,0 +1,180 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.BrowserPendingWriteContext
+import com.runningcoach.data.BrowserPendingWriteException
+import com.runningcoach.data.BrowserPreferenceResources
+import com.runningcoach.data.BrowserScopedWriteIntent
+import com.runningcoach.data.BrowserStorageException
+import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.data.DeletedWorkoutRecord
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.Json
+import kotlin.uuid.Uuid
+
+/**
+ * Durable browser recovery for a move or swap. The intent reserves the plan slots' library workouts, the plan record
+ * and the athlete's preferences before the first read, then every event it writes, by its plan link, before the first
+ * PUT.
+ */
+internal class BrowserMoveRecovery(
+    private val journal: BrowserWriteJournal,
+) : MoveRecovery {
+    override suspend fun pending(athleteId: String): List<PendingMove> =
+        calendarEditChecked {
+            require(athleteId.isNotBlank())
+            journal
+                .pending()
+                .filter { it.operation == OPERATION }
+                .map(::decode)
+                .filter { it.athleteId == athleteId }
+        }
+
+    override suspend fun begin(
+        athleteId: String,
+        ownerId: String,
+        folderId: Long,
+        sourceWorkoutId: Long,
+        destination: LocalDate,
+        slots: List<Long>,
+    ): PendingMove? =
+        calendarEditChecked {
+            val pending = PendingMove(Uuid.random().toString(), athleteId, ownerId, folderId, sourceWorkoutId, destination, slots)
+            pending.takeIf { journal.begin(record(it)) }
+        }
+
+    override suspend fun expand(
+        pending: PendingMove,
+        next: PendingMove,
+    ): PendingMove? =
+        calendarEditChecked {
+            require(!pending.sending && next.sending)
+            require(next.copy(swap = false, workoutPuts = emptyList(), eventPuts = emptyList(), recordBefore = null, recordAfter = null) == pending)
+            next.takeIf { journal.expand(record(pending), record(it)) }
+        }
+
+    override suspend fun finish(pending: PendingMove): Boolean = calendarEditChecked { journal.finish(record(pending)) }
+
+    override suspend fun <T> withPending(
+        pending: PendingMove,
+        block: suspend () -> T,
+    ): T = withContext(BrowserPendingWriteContext(record(pending))) { block() }
+
+    private fun decode(intent: BrowserScopedWriteIntent): PendingMove {
+        val pending = Json.decodeFromString(PendingMove.serializer(), intent.details)
+        require(intent == record(pending)) { "The saved move intent is invalid" }
+        return pending
+    }
+
+    private fun record(pending: PendingMove): BrowserScopedWriteIntent {
+        require(pending.id.isNotBlank() && pending.athleteId.isNotBlank() && pending.ownerId.isNotBlank())
+        require(pending.slots.isNotEmpty() && pending.slots.distinct() == pending.slots)
+        require(pending.workoutPuts.all { it.workoutId in pending.slots } && pending.eventPuts.all { it.slotId in pending.slots })
+        require(pending.sending == (pending.recordBefore != null) && pending.sending == (pending.recordAfter != null))
+        val resources =
+            pending.slots.map { WriteReservations.libraryWorkout(pending.ownerId, pending.folderId, it) } +
+                BrowserPreferenceResources.plan(pending.folderId.toString()) +
+                BrowserPreferenceResources.athlete(pending.athleteId) +
+                pending.eventPuts.map {
+                    WriteReservations.linkedCalendarEvent(pending.athleteId, it.eventId, pending.ownerId, pending.folderId, it.slotId)
+                }
+        return BrowserScopedWriteIntent(
+            id = pending.id,
+            operation = OPERATION,
+            resources = resources.distinct(),
+            details = Json.encodeToString(PendingMove.serializer(), pending),
+        )
+    }
+
+    private companion object {
+        const val OPERATION = "workout-move"
+    }
+}
+
+/** Durable browser recovery for a workout deletion, reserving the workout, its event and the plan record. */
+internal class BrowserWorkoutDeleteRecovery(
+    private val journal: BrowserWriteJournal,
+) : WorkoutDeleteRecovery {
+    override suspend fun pending(athleteId: String): List<PendingWorkoutDelete> =
+        calendarEditChecked {
+            require(athleteId.isNotBlank())
+            journal
+                .pending()
+                .filter { it.operation == OPERATION }
+                .map(::decode)
+                .filter { it.athleteId == athleteId }
+        }
+
+    override suspend fun begin(
+        athleteId: String,
+        ownerId: String,
+        folderId: Long,
+        workoutId: Long,
+        eventId: Long?,
+    ): PendingWorkoutDelete? =
+        calendarEditChecked {
+            val pending = PendingWorkoutDelete(Uuid.random().toString(), athleteId, ownerId, folderId, workoutId, eventId)
+            pending.takeIf { journal.begin(record(it)) }
+        }
+
+    override suspend fun advance(
+        pending: PendingWorkoutDelete,
+        phase: String,
+        deletion: DeletedWorkoutRecord?,
+    ): PendingWorkoutDelete? =
+        calendarEditChecked {
+            require(phase != WorkoutDeletePhase.CHECKING && phase != pending.phase)
+            val next = pending.copy(phase = phase, deletion = deletion)
+            next.takeIf { journal.expand(record(pending), record(it)) }
+        }
+
+    override suspend fun finish(pending: PendingWorkoutDelete): Boolean = calendarEditChecked { journal.finish(record(pending)) }
+
+    override suspend fun <T> withPending(
+        pending: PendingWorkoutDelete,
+        block: suspend () -> T,
+    ): T = withContext(BrowserPendingWriteContext(record(pending))) { block() }
+
+    private fun decode(intent: BrowserScopedWriteIntent): PendingWorkoutDelete {
+        val pending = Json.decodeFromString(PendingWorkoutDelete.serializer(), intent.details)
+        require(intent == record(pending)) { "The saved deletion intent is invalid" }
+        return pending
+    }
+
+    private fun record(pending: PendingWorkoutDelete): BrowserScopedWriteIntent {
+        require(pending.id.isNotBlank() && pending.athleteId.isNotBlank() && pending.ownerId.isNotBlank())
+        require(pending.phase in WorkoutDeletePhase.ALL)
+        val deletion = pending.deletion
+        require(deletion == null || (deletion.athleteId == pending.athleteId && (pending.eventId ?: deletion.eventId) == deletion.eventId))
+        val resources =
+            listOfNotNull(
+                WriteReservations.libraryWorkout(pending.ownerId, pending.folderId, pending.workoutId),
+                pending.eventId?.let {
+                    WriteReservations.linkedCalendarEvent(pending.athleteId, it, pending.ownerId, pending.folderId, pending.workoutId)
+                },
+                BrowserPreferenceResources.plan(pending.folderId.toString()),
+                BrowserPreferenceResources.athlete(pending.athleteId),
+            )
+        return BrowserScopedWriteIntent(
+            id = pending.id,
+            operation = OPERATION,
+            resources = resources,
+            details = Json.encodeToString(PendingWorkoutDelete.serializer(), pending),
+        )
+    }
+
+    private companion object {
+        const val OPERATION = "workout-delete"
+    }
+}
+
+private suspend fun <T> calendarEditChecked(block: suspend () -> T): T =
+    try {
+        block()
+    } catch (e: BrowserStorageException) {
+        throw CalendarEditRecoveryException("Browser safety history is unavailable; the operation cannot continue.", e)
+    } catch (e: BrowserPendingWriteException) {
+        throw CalendarEditRecoveryException("An earlier browser write must be reconciled first.", e)
+    } catch (e: IllegalArgumentException) {
+        throw CalendarEditRecoveryException("Browser safety history is invalid; the operation cannot continue.", e)
+    }
