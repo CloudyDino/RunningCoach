@@ -147,6 +147,41 @@ class DtoMappingTest {
     }
 
     @Test
+    fun `a WORKOUT event carries the steps intervals icu parsed from its description, and none without a workout_doc`() {
+        val json =
+            """{"id":9,"category":"WORKOUT","start_date_local":"2026-12-10T00:00:00","name":"Easy run","type":"Run",""" +
+                """"workout_doc":{"steps":[{"text":"Easy","distance":8000.0,"pace":{"start":330,"end":360,"units":"secs/km"}}]}}"""
+
+        val event = DtoMapping.event(IntervalsJson.decodeFromString<EventDto>(json))
+        val bare = DtoMapping.event(EventDto(10, "WORKOUT", "2026-12-11T00:00:00", "Tempo"))
+
+        val step = event.doc?.leaves()?.single()
+        assertEquals("Easy", step?.label)
+        assertEquals(8000.0, step?.distanceM)
+        assertNull(bare.doc)
+    }
+
+    @Test
+    fun `a calendar event's single pace target reads as a band one percent either side of it, a plan workout's as before`() {
+        val single = StepDto(text = "Easy", distance = 8000.0, pace = PaceTargetDto(value = 300.0, units = "secs/km"))
+        val zone = StepDto(text = "Easy", distance = 8000.0, pace = PaceTargetDto(value = 2.0, units = "pace_zone"))
+        val doc = WorkoutDocDto(steps = listOf(single, zone))
+
+        val event = DtoMapping.doc(doc, singlePaces = true)!!.leaves()
+        val workout = DtoMapping.doc(doc)!!.leaves()
+
+        val perMi = 300.0 * METERS_PER_MILE / 1000
+        assertEquals(perMi * 0.99, event[0].pace!!.fastSecPerMi, 1e-9)
+        assertEquals(perMi * 1.01, event[0].pace!!.slowSecPerMi, 1e-9)
+        assertEquals(perMi, event[0].statedPace!!, 1e-9)
+        assertNull(event[1].pace)
+        assertEquals("pace_zone", event[1].unreadPaceUnits)
+        // A plan's folder workout reads a single value as no pace target, silently, as before (RR-3).
+        assertEquals(listOf(null, null), workout.map { it.pace })
+        assertEquals(listOf(null, null), workout.map { it.unreadPaceUnits })
+    }
+
+    @Test
     fun `an event carries its description as the span note`() {
         val event =
             DtoMapping.event(

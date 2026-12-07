@@ -18,6 +18,9 @@ object WorkoutTextEditor {
     private val DISTANCE_AMOUNT = Regex("""^\d+(?:\.\d+)?(mi|km)$""")
     private val TIME_AMOUNT = Regex("""^(?:\d+(?:\.\d+)?[hms])+$""")
     private val PACE_TARGET = Regex("""\d+:\d{2}/(mi|km)\b""")
+
+    // One pace written alone (`5:00/km`), not either end of a range.
+    private val SINGLE_PACE = Regex("""(?<![-\d:])\d+:\d{2}/(?:mi|km)(?![-\w])""")
     private val WHITESPACE = Regex("""\s+""")
     private val TOP_LEVEL_SEPARATOR = listOf("")
 
@@ -175,11 +178,25 @@ object WorkoutTextEditor {
             }
     }
 
-    /** A step with no original line, its pace per [paceUnit]; refused when it carries a distance without saying its unit. */
+    /**
+     * A step with no original line, its pace per [paceUnit]; refused when it carries a distance without saying its unit, or
+     * has no pace target the encoder could write ([writesPace]).
+     */
     private fun encodeNewLeaf(
         step: LeafStep,
         paceUnit: DistanceUnit,
-    ): String? = if (step.distanceM != null && step.distanceUnit == null) null else WorkoutEncoder.encodeLeaf(step, paceUnit = paceUnit)
+    ): String? =
+        if ((step.distanceM != null && step.distanceUnit == null) || !writesPace(step)) {
+            null
+        } else {
+            WorkoutEncoder.encodeLeaf(step, paceUnit = paceUnit)
+        }
+
+    /**
+     * Whether the encoder can write [step]'s target: it has a pace, or is a stride or hill sprint run by feel. A step
+     * written outside the app may have none (a heart-rate target), and an edit of its line is then refused, not thrown.
+     */
+    private fun writesPace(step: LeafStep): Boolean = step.pace != null || WorkoutClassifier.mayOmitPace(step)
 
     /** [node] written new, beside [neighbour]'s line when it has one, its paces per that line's unit, else [paceUnit]. */
     private fun encodeNew(
@@ -228,13 +245,19 @@ object WorkoutTextEditor {
         val original = amountOf(line) ?: return null
         val unit = original.unit
         // A step that cannot be written in its line's unit is refused rather than switched to another unit.
-        val step = inUnit(after, unit) ?: return null
+        val step = inUnit(after, unit)?.takeIf(::writesPace) ?: return null
         val amountUnchanged = if (unit != null) step.distanceM == before.distanceM else step.durationSec == before.durationSec
-        return WorkoutEncoder.encodeLeaf(
-            step,
-            if (amountUnchanged) original.token else WorkoutEncoder.amount(step),
-            original.paceUnit ?: paceUnit,
-        )
+        val linePaceUnit = original.paceUnit ?: paceUnit
+        val encoded =
+            WorkoutEncoder.encodeLeaf(
+                step,
+                if (amountUnchanged) original.token else WorkoutEncoder.amount(step),
+                linePaceUnit,
+            )
+        // A single pace the edit leaves as it was keeps its own text, rather than the band it reads back as.
+        val single = SINGLE_PACE.find(line)?.value
+        val pace = step.pace
+        return if (single != null && pace != null && pace == before.pace) encoded.replace(pace.wireText(linePaceUnit), single) else encoded
     }
 
     /** Edits of [lines]; a step written where no line beside it says its pace unit has its pace per [paceUnit]. */

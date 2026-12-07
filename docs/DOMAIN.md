@@ -979,6 +979,109 @@ Test: [WorkoutDeleteServiceTest.kt](/src/test/kotlin/com/runningcoach/app/Workou
 [CalendarDeleteHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarDeleteHolderTest.kt),
 [CalendarEditWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/CalendarEditWritePathTest.kt)
 
+## Calendar workouts
+
+Some athletes have no plan: an outside tool (an AI chat, a coach's spreadsheet) puts a week of workouts straight on
+their intervals.icu calendar. The analysis reads those calendar workouts as an ad-hoc schedule and checks them with the
+plan rules that need no training method, race or plan intent, judged against the athlete's own recent running; a fix
+is an edit of that calendar event, accepted as plan edits are. app default (no book source) for each decision below
+unless a rule names its source.
+
+- **Which workouts**: WORKOUT events of a run type (Run, TrailRun, VirtualRun) dated from today through the analysis
+  window (366 days), with no plan link (`plan_folder_id` and `plan_workout_id` empty) and not mapped by the applied
+  plan's record to a workout it moved. Notes, other sports and events with no type are not read. Races (RACE_A/B/C
+  events of a run type or none) are hard days for the hard-day check but never load. A WORKOUT named or labelled a
+  race, or dated on a race event's day whatever its name (review RR-2), is that race: counted as rule 1 counts races,
+  a hard day, and never edited.
+- **Reading**: each event's steps are the `workout_doc` intervals.icu parsed from its description, mapped as a plan
+  workout's are. A step is zoned by its label as a plan's are (`easy`, `long`, `warm up`, `T`, `I`, …), else by the
+  band of the athlete's current fitness (the default anchor's VDOT) nearest its pace, else easy; kinds (easy, long,
+  quality) and volume follow as for an external plan, walks counted. A workout whose steps can't be read (no steps, or
+  a step with neither a distance nor a time) is listed as "couldn't read" and skipped, never guessed at. A pace target
+  given as one value (`{"value": …, "units": "secs/km"}`, as a step written `- 8km 5:00/km Pace` may be stored) reads as
+  a band 1% either side of it, as the race-pace band, for its volume and zone; the pace check judges and quotes the
+  pace as stated, not the band's fast edge (review RR-1). A trim that leaves its pace keeps the single pace as written,
+  and a re-pace writes the band. A target in units that name no distance (a pace zone, a percentage) stays unread.
+  Only calendar events are read so (review RR-3): a plan's folder workouts read a single value as no pace target, as
+  they always have.
+- **Schedule**: the athlete's run workouts from this week's Monday, calendar and plan alike, dated from the week of the
+  first of them, in the method of the applied plan (Daniels with none) and its unit (the display unit with none). Runs
+  per week is the busiest week's count, as for an external plan.
+- **Whole weeks** (review LC-1): the list's span runs from its first loose workout from today, or that week's Monday
+  when the Monday is today or later (the list opens its week with rest), through as many whole 7-day periods as reach
+  its last loose workout. Only a calendar week wholly inside the span, with every run in it read, is judged for weekly
+  volume (rule 1) and long-run share (rule 2); a partial week, such as the rest of this week for a list starting
+  Thursday, or both weeks of a "next 7 days" list from Thursday to Wednesday, gets only the per-run, hard-day, pace and
+  availability checks, and never sets the level rule 1 holds later weeks to, as its other days are unknown, not rest.
+  A 10-day list counts its second week's empty days as rest.
+- **Beside a plan**: decision (request 2026-12-07, its recommended default): with a plan applied the loose calendar
+  workouts are analysed too, as extra load. The plan's workouts on the calendar count in every week's volume,
+  long-run share, hard-day spacing and per-run baseline, but only a loose workout is ever edited, and only suggestions about a loose workout are shown;
+  what concerns the plan's own weeks stays with its rules, which are unchanged and never count the loose load. Each
+  plan week is held to the volume the plan's own rule 1 holds it to (its stored levels for a plan built here, its
+  ceiling and walked rise for an external one, its own volume where rule 1 holds it to nothing), never to a walk of the
+  athlete's history (review LC-3); a week whose plan workouts already pass that limit is held to what they hold, so a
+  cut is only ever the load the loose runs add, and never the plan's own excess. Weeks outside the plan are held to the
+  plan's effective ceiling and the walked rise. A folder picked that is not the applied plan is analysed alone.
+- **Rules applied**, each exactly as its plan rule defines it, unless noted:
+  - Rule 0, return after a layoff, and the Limited card on LIMITED days (see Availability from the calendar), and rule
+    8 while an injury report or an UNAVAILABLE SICK or INJURED span is open, which silences the rest as for a plan.
+  - Away and unavailable days: a loose workout on a day an away period or an UNAVAILABLE SICK, INJURED or HOLIDAY span
+    covers gets an advisory to take it off the calendar or move it; no edit makes a day free.
+  - Rule 1, weekly volume: each week held to the athlete's ceiling override (beside a plan, its effective ceiling)
+    and to the safe build rate walked from the athlete's current volume, as for an external plan; the loose easy runs
+    share the cut (Daniels ch. 13; Daniels ch. 4).
+  - Rule 1, per-run step: a run longer than the athlete's longest recent run (or earlier schedule week's) plus one step
+    is shortened to that limit by its easy running; where that can't take enough off it gets rule 1's advisory. Unlike a
+    plan's long runs, which the generator builds up over weeks, a calendar workout is cut. Decision (review LC-2): the
+    limit chains from the proposed lengths, a loose run over its limit counting as cut to it, so each week steps up one
+    step from what the athlete runs once the earlier cards are accepted; a recent longest run of 10 km with long runs of
+    14, 16 and 17 km in three weeks proposes 11.6, 13.2 and 14.8 km. Chaining was chosen over a cap of the recent
+    longest run plus one step per week elapsed, which would let a week with no long run bank steps.
+  - Rule 2, long-run share: every whole week of 4 or more runs has its long run held to the method's share, with none of
+    a plan's two non-consecutive exceptions, which suit a plan's build and no list of workouts (Daniels ch. 4). A week of
+    fewer runs is not held to it: with 3 runs even equal ones make the long run a third of the week. app default (no
+    book source)
+  - Back-to-back hard days: a long run, session or race the day after another one: a loose session becomes easy running
+    of the same duration, as rule 6 makes an extra session, the later one when both are loose; a loose long run gets an
+    advisory to move it (Daniels ch. 13: hard days need easy days between them; spacing as the move check's). Races of
+    the calendar and race-named workouts are hard days here, never edited.
+  - Paces for current fitness, with a current VDOT only: a step faster than its band at that VDOT by more than 5 s/mi
+    (the calendar's off-target tolerance) is re-paced to the band. Its band is its labelled zone's, easy for a warm-up
+    or cool-down, and for an unlabelled step the fastest, R, so only a pace beyond all of the athlete's training paces
+    is flagged; recoveries, strides and hill sprints are never judged (Daniels ch. 5).
+- **Not applied**: rules 3 to 7, the threshold card, Away and Realign revisions, down weeks, tapers and every plan
+  intent need a method, a race or a plan, and the page says "Not part of a plan: method-specific checks don't apply".
+  Readiness stays advice only (see Wellness readiness), so it adds no caution here either.
+- **Accept**: a fix is a `CalendarEdit`. Accept writes, under the athlete's write lock, one
+  `PUT /athlete/{athlete}/events/{eventId}` with the event's new `name` and `description` alone: no date, category or
+  plan link is sent, and no plan, folder or workout is created or changed. The event is read again first and written
+  only while it is still a run WORKOUT on its day with no plan link and the name and text the card showed, and the
+  athlete's settings are those analysed, else nothing is sent and the card is analysed again. It is read back; a PUT
+  that failed after it may have landed, a read-back that differs, or a stop restores the name and text it had, only
+  while the event still holds the edit, as the plan's in-place Accept restores. An edit keeps the event's own text,
+  rewriting only the changed step lines (`WorkoutTextEditor`), and its name unless the edit changes its title, as for
+  an external plan. An event whose text can't be rewritten exactly (steps with no description, a step without a
+  distance or time and a pace, as by heart rate) gets its warning with no Accept.
+
+**Manual check M7** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run by the
+tests): add a WORKOUT through the API with only a description, and confirm `GET /athlete/{id}/events` returns its
+`workout_doc` with the parsed steps; then accept a calendar workout's fix and confirm intervals.icu re-parses the new
+description into `workout_doc` and keeps the event's date, type and category. Also add a WORKOUT whose step has one
+pace (`- 8km 5:00/km Pace`) and note the shape of its `pace` target in `workout_doc`: the API's OpenAPI schema types
+`workout_doc` as an untyped object, so the step target shape is not documented there; the app reads `start`/`end` or
+`value` with `units`, as intervals.icu's forum shows for power targets. Until then, a calendar without `workout_doc`
+reads every workout as "couldn't read", and a single pace in another shape as no pace.
+
+Source: [CalendarWorkouts.kt](/src/main/kotlin/com/runningcoach/domain/CalendarWorkouts.kt),
+[CalendarRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/CalendarRules.kt),
+[RulesEngine.kt](/src/main/kotlin/com/runningcoach/domain/RulesEngine.kt),
+[AnalysisService.kt](/src/main/kotlin/com/runningcoach/app/AnalysisService.kt),
+[AcceptService.kt](/src/main/kotlin/com/runningcoach/app/AcceptService.kt)
+Test: [CalendarWorkoutsTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarWorkoutsTest.kt),
+[CalendarWorkoutsServiceTest.kt](/src/test/kotlin/com/runningcoach/app/CalendarWorkoutsServiceTest.kt),
+[CalendarSuggestionsTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarSuggestionsTest.kt)
+
 ## Availability from the calendar
 
 Sick, injured and holiday days are added on the calendar and written to intervals.icu as SICK, INJURED and HOLIDAY

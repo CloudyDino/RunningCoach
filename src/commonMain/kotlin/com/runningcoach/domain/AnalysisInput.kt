@@ -59,7 +59,14 @@ data class AnalysisInput(
      * shape; false when it judges a user's move, which a down week does not excuse (QA-4).
      */
     val downWeeksExempt: Boolean = true,
+    val fixedWorkoutIds: Set<Long> = emptySet(),
+    val judgedWeeks: Set<Int>? = null,
+    val planWeekLimits: Map<LocalDate, Double> = emptyMap(),
+    val chainsPerRun: Boolean = false,
+    val raceDays: Map<LocalDate, String> = emptyMap(),
 ) {
+    fun judgesWeek(i: Int): Boolean = judgedWeeks?.contains(i) ?: true
+
     /**
      * The first day an Away or Realign card's plan changes: today, or tomorrow once [activities] hold today's run
      * ([PlanRevision.firstChangeableDay], REQUEST 14).

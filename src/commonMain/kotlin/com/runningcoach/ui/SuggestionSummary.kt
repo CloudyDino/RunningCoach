@@ -74,7 +74,10 @@ private fun summaryRow(
                     SummaryRow("Trim ${countOf(batch.runs, if (batch.easyOnly) "easy run" else "run")}", cut ?: weeks)
                 }
                 single -> SummaryRow(rowTitle(first, units), suggestionMeta(first))
-                else -> SummaryRow(countOf(group.suggestions.size, "${group.kind.lowercase()} change"), rowTitle(first, units))
+                else -> {
+                    val kind = if (group.kind == CALENDAR_KIND) "calendar workout" else group.kind.lowercase()
+                    SummaryRow(countOf(group.suggestions.size, "$kind change"), rowTitle(first, units))
+                }
             }
         }
     }

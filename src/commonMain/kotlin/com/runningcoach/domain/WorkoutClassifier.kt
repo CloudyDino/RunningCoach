@@ -54,7 +54,7 @@ object WorkoutClassifier {
             requestedStartDate,
             external,
             walksCounted,
-            ::leafZone,
+            zoneOf = ::leafZone,
         ).copy(distanceUnit = distanceUnit)
 
     /**
@@ -87,6 +87,7 @@ object WorkoutClassifier {
         requestedStartDate: LocalDate?,
         external: Boolean,
         walksCounted: Boolean,
+        raceDays: Set<LocalDate> = emptySet(),
         zoneOf: (LeafStep) -> Zone,
     ): AnalysedPlan {
         val start =
@@ -102,7 +103,8 @@ object WorkoutClassifier {
                     walksCounted = walksCounted,
                 )
         val measure = Measure(method.volumeUnit, paces[Zone.E], walksCounted)
-        val classified = workouts.map { classifyWorkout(it, start, measure, raceDate, zoneOf) }
+        val races = raceDays + listOfNotNull(raceDate)
+        val classified = workouts.map { classifyWorkout(it, start, measure, races, zoneOf) }
         val raceWeek = raceDate?.takeUnless { external }?.let { weekIndexFrom(start, it) }
         val fallbackLongs =
             classified
@@ -124,6 +126,30 @@ object WorkoutClassifier {
             walksCounted = walksCounted,
         )
     }
+
+    /**
+     * [workouts], workouts of the athlete's calendar dated from [folder]'s start (`CalendarWorkouts`), classified as
+     * [classify] does, but with each step that states no zone in its label or rest intensity zoned by the [bands] band
+     * nearest its pace ([leafZone] with bands), as calendar workouts written outside any plan seldom carry the app's
+     * labels; such a step is E without bands. Read as an external plan's are: its paces [bands]' (else its own labelled
+     * ones), walks counted, in [distanceUnit]. A workout on one of the athlete's [raceDays] is that race.
+     */
+    fun classifyCalendar(
+        folder: FolderSnapshot,
+        workouts: List<PlanWorkout>,
+        method: TrainingMethod,
+        bands: MethodBands?,
+        distanceUnit: DistanceUnit,
+        raceDays: Set<LocalDate> = emptySet(),
+    ): AnalysedPlan {
+        val paces = bands?.let(::bandPaces) ?: labelledPaces(workouts)
+        return classifyWith(folder, workouts, method, null, paces, bands, null, external = true, walksCounted = true, raceDays) { leaf ->
+            statedZone(leaf) ?: bands?.let { leafZone(leaf, it) } ?: Zone.E
+        }.copy(distanceUnit = distanceUnit)
+    }
+
+    /** [leaf]'s zone as its rest intensity or label states it ([leafZone] without its E default); null when neither does. */
+    fun statedZone(leaf: LeafStep): Zone? = WorkoutZones.statedZone(leaf)
 
     /** [bands] as a plan's paces by zone: each zone's band, sub-T at its three-minute band. */
     private fun bandPaces(bands: MethodBands?): Map<Zone, PaceBand> =
@@ -238,14 +264,14 @@ object WorkoutClassifier {
         workout: PlanWorkout,
         start: LocalDate,
         measure: Measure,
-        raceDate: LocalDate?,
+        raceDays: Set<LocalDate>,
         zoneOf: (LeafStep) -> Zone,
     ): ClassifiedWorkout {
         val leaves = workout.doc?.leaves().orEmpty()
         val zoned = leaves.map { it to zoneOf(it) }
         val zones = zoned.map { it.second }.toSet()
         val date = start.plus(workout.day, DateTimeUnit.DAY)
-        val kind = WorkoutKindClassifier.classify(workout, zones, date == raceDate)
+        val kind = WorkoutKindClassifier.classify(workout, zones, date in raceDays)
         return ClassifiedWorkout(
             workout = workout,
             date = date,

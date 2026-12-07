@@ -1,7 +1,9 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AnalysisInput
+import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.Realigner
@@ -28,4 +30,12 @@ data class AnalysisContext(
     val today: LocalDate,
     val realignableInput: AnalysisInput? = null,
     val appliedFolderId: Long? = null,
+    val calendar: CalendarCheck? = null,
+)
+
+data class CalendarCheck(
+    val upcoming: Int,
+    val unreadable: List<CalendarEvent>,
+    val withPlan: Boolean,
+    val analysedSettings: AthleteSettings,
 )

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.runningcoach.app.CalendarCheck
 import com.runningcoach.domain.Change
 import com.runningcoach.domain.DiffLine
 import com.runningcoach.domain.Suggestion
@@ -48,12 +49,18 @@ internal const val EXTERNAL_PLAN_TEXT =
  * Why the list is empty: the analysed plan passes every rule, or, with no plan to analyse ([planShown] false), that no
  * plan is applied (QA-9).
  */
-internal fun noSuggestionsText(planShown: Boolean): String =
-    if (planShown) {
-        "The plan passes every rule for the runs and wellness on record."
-    } else {
-        "No plan is applied. Create one on the Plan page, and its suggestions show here."
+internal fun noSuggestionsText(
+    planShown: Boolean,
+    calendar: CalendarCheck? = null,
+): String {
+    val calendarRead = calendar != null && calendar.upcoming > calendar.unreadable.size
+    return when {
+        planShown && calendarRead -> "The plan and your calendar workouts pass every rule for the runs and wellness on record."
+        planShown -> "The plan passes every rule for the runs and wellness on record."
+        calendarRead -> "Your calendar workouts pass every check for the runs and wellness on record."
+        else -> "No plan is applied. Create one on the Plan page, and its suggestions show here."
     }
+}
 
 /** An Away card's Realign action, [open], when the card offers it (SPEC AC 77): only on a plan that is realigned. */
 internal fun awayRealignAction(

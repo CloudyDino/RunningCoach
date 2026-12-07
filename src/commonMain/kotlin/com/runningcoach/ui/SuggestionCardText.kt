@@ -1,7 +1,9 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.CalendarCheck
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.shortReason
+import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.RealignOption
 import com.runningcoach.domain.Rule
@@ -43,6 +45,39 @@ internal fun applyRewritesText(
     return "$plan from ${formatShortDate(from)} $where: $replaced replaced."
 }
 
+/** What the Suggestions page says once about calendar workouts that are not part of a plan (DOMAIN "Calendar workouts"). */
+internal const val NOT_PART_OF_A_PLAN = "Not part of a plan: method-specific checks don't apply"
+
+/** The muted line a calendar workout's card shows above its citation. */
+internal const val CALENDAR_CARD_NOTE = "Calendar workout, not part of a plan: Accept edits this workout on the calendar only."
+
+/**
+ * The Suggestions page's line on the calendar workouts [check] read: that they are not part of a plan, how many from today
+ * were checked against the athlete's recent running and how, and, beside a plan, that they count as extra load.
+ */
+internal fun calendarNoticeText(check: CalendarCheck): String {
+    val read = countOf(check.upcoming - check.unreadable.size, "upcoming calendar workout")
+    val how =
+        if (check.withPlan) {
+            "$read beside your plan count as extra load on its weeks and are checked against your recent running"
+        } else {
+            "$read checked against your recent running: weekly volume, long runs, hard days, time off and paces"
+        }
+    return "$NOT_PART_OF_A_PLAN. $how. Accept edits that calendar workout in place."
+}
+
+/** The line naming [unreadable] calendar workouts whose steps couldn't be read, so they were skipped; null with none. */
+internal fun unreadableText(unreadable: List<CalendarEvent>): String? {
+    if (unreadable.isEmpty()) return null
+    val named = unreadable.sortedBy { it.date }.joinToString("; ") { "${it.date.format(Dates.weekdayDayMonth)} \"${it.name}\"" }
+    val skipped = if (unreadable.size == 1) "it was" else "they were"
+    return "Couldn't read ${countOf(unreadable.size, "calendar workout")}, so $skipped skipped: $named. Give each step a " +
+        "distance or a time in intervals.icu to have it checked."
+}
+
+/** The muted line under [s]'s row title: its short reason, led by "Calendar workout" for a calendar workout's. */
+internal fun rowDetail(s: Suggestion): String = if (s.calendarWorkout) "Calendar workout · ${shortReason(s)}" else shortReason(s)
+
 /** The card's main button: Accept, or none for an advisory. */
 internal enum class CardButton { ACCEPT, NONE }
 
@@ -51,7 +86,7 @@ internal fun cardButton(s: Suggestion): CardButton =
     when (s.action) {
         null -> CardButton.NONE
         SuggestionAction.WorkoutEdit, is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold,
-        is SuggestionAction.ReviseForAway, is SuggestionAction.Realign,
+        is SuggestionAction.ReviseForAway, is SuggestionAction.Realign, SuggestionAction.CalendarEdit,
         -> CardButton.ACCEPT
     }
 
@@ -86,6 +121,7 @@ internal fun cardTitle(
             ProposedChange.RUN_AT_T -> "run $workout at T pace"
             ProposedChange.RUN_EASY -> "run $workout easy"
             ProposedChange.DROP_HILLS -> "drop the hill sprints from $workout"
+            ProposedChange.REPACE -> "run $workout at your current paces"
             null -> "change $workout to ${after.name}"
         }
     return title.replaceFirstChar { it.uppercase() }

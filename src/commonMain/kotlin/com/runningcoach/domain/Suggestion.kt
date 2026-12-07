@@ -40,6 +40,7 @@ data class Suggestion(
     val advisoryReason: String? = null,
     val walksCounted: Boolean = false,
     val problem: String? = null,
+    val calendarWorkout: Boolean = false,
 ) {
     /** Line diff of title plus workout text as shown ([WorkoutSnapshot.shown]), before against after; empty without both (AC 64). */
     fun diff(): List<DiffLine> {

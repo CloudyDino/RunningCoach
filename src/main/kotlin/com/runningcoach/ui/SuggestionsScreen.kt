@@ -34,9 +34,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.runningcoach.app.CalendarCheck
 import com.runningcoach.app.aiPrompt
 import com.runningcoach.app.methodId
-import com.runningcoach.app.shortReason
 import com.runningcoach.app.valueChange
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.FolderSnapshot
@@ -135,6 +135,7 @@ fun SuggestionsScreen(
         if (context != null) {
             WriteRule(athleteName)
             if (context.folderId != null && !context.methodKnown) MethodQuestion(planName, holder)
+            context.calendar?.let { CalendarNotice(it) }
         }
         InjuryRow(context?.activeInjury, reporting, { reporting = it }, holder)
         context?.record?.let { GoalRow(it, holder) }
@@ -157,6 +158,7 @@ fun SuggestionsScreen(
                 context.folderId != null,
                 state.replace,
                 athleteName,
+                context.calendar,
             ) { showRealign ->
                 if (showRealign && realignShown) RealignCard(realign, athleteName, onViewCalendar)
             }
@@ -165,6 +167,16 @@ fun SuggestionsScreen(
         }
     }
     state.confirming?.let { ThresholdConfirm(it, holder) }
+}
+
+/**
+ * The calendar workouts that are not part of a plan, said once ([calendarNoticeText]): their checks are not a plan's, and
+ * which could not be read ([unreadableText]).
+ */
+@Composable
+private fun CalendarNotice(check: CalendarCheck) {
+    Notice(calendarNoticeText(check), icon = AppIcons.Calendar)
+    unreadableText(check.unreadable)?.let { Notice(it, tone = Tone.ATTENTION, icon = AppIcons.Warning) }
 }
 
 /** Asked while the folder's method is unknown, once: its suggestions cannot be accepted until one is chosen (AC 63). */
@@ -199,6 +211,7 @@ private fun TriageList(
     planShown: Boolean,
     replace: ReplaceRead?,
     athleteName: String?,
+    calendar: CalendarCheck?,
     realign: @Composable (shown: Boolean) -> Unit,
 ) {
     val sorted = remember(suggestions) { triage(suggestions) }
@@ -237,7 +250,7 @@ private fun TriageList(
         realign(true)
         Panel(Modifier.fillMaxWidth()) {
             Text("No suggestions", style = MaterialTheme.typography.titleMedium)
-            Muted(noSuggestionsText(planShown), small = false)
+            Muted(noSuggestionsText(planShown, calendar), small = false)
         }
         return
     }
@@ -258,7 +271,8 @@ private fun TriageList(
     list.note?.let { Muted(it, small = false) }
     realign(filter == TriageFilter.ToReview || filter == TriageFilter.Kind(REALIGN_KIND))
     if (filter == TriageFilter.ToReview && sorted.toReview == 0) {
-        Muted("Nothing to accept for this plan; what the analysis found is under For information.", small = false)
+        val what = if (planShown) "this plan" else "your calendar workouts"
+        Muted("Nothing to accept for $what; what the analysis found is under For information.", small = false)
     }
     shown.forEach { group ->
         GroupCard(group.title, group.suggestions.size) {
@@ -545,7 +559,7 @@ private fun SuggestionRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Muted(shortReason(s), maxLines = 1)
+                Muted(rowDetail(s), maxLines = 1)
             }
             AppButton(if (open) "Hide" else "Review", { rows.toggle(s) })
         }
@@ -587,6 +601,7 @@ private fun SuggestionDetail(
     } else if (suggestion.currentValue != null || suggestion.proposedValue != null) {
         Text(valueChange(suggestion), style = DataStyles.table)
     }
+    if (suggestion.calendarWorkout) Muted(CALENDAR_CARD_NOTE)
     Muted(suggestion.citation)
     if (!suggestion.writable && showWhy) Notice(advisoryNotice(suggestion), transparent = true)
     val revising = suggestion.writable && suggestion.action is SuggestionAction.ReviseForAway

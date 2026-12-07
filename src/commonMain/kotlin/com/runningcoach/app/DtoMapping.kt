@@ -75,7 +75,12 @@ object DtoMapping {
     fun workout(dto: WorkoutDto): PlanWorkout = WorkoutMapping.workout(dto)
 
     /** The server-parsed steps of a workout; the doc's own `distance` total is not mapped, volume comes from the steps. */
-    fun doc(dto: WorkoutDocDto?): WorkoutDoc? = WorkoutMapping.doc(dto)
+    fun doc(
+        dto: WorkoutDocDto?,
+        singlePaces: Boolean = false,
+    ): WorkoutDoc? = WorkoutMapping.doc(dto, singlePaces)
+
+    const val SINGLE_PACE_SPREAD = WorkoutMapping.SINGLE_PACE_SPREAD
 
     /** The athlete's first sport-settings record that covers `Run`: the one whose threshold pace is theirs for running. */
     fun runSportSettings(athlete: AthleteDto): SportSettingsDto? = runSportSettings(athlete.sportSettings)

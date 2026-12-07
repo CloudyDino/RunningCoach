@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.domain.rules.AwayRule
+import com.runningcoach.domain.rules.CalendarRules
 import com.runningcoach.domain.rules.InjuryRules
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.LimitedRule
@@ -30,18 +31,66 @@ internal class EditedWorkout(
  * same input always gives the same suggestions in the same order (AC 28).
  */
 object RulesEngine {
+    /** Display order across rules is the rule table's (AC 29); within one rule, target date then workout id. */
+    val displayOrder: Comparator<Suggestion> =
+        compareBy<Suggestion> { Rule.of(it.ruleId)?.ordinal ?: -1 }
+            .thenBy(nullsLast()) { it.targetDate }
+            .thenBy(nullsLast()) { it.targetWorkoutId }
+
     /** The suggestions for [input], ordered for display, with past-dated and rejected ones dropped. */
     fun analyse(input: AnalysisInput): List<Suggestion> =
         drafts(input)
             .filter { draft -> draft.target.let { it == null || it.date >= input.today } }
             .map { suggestion(it, input) }
             .filter { it.fingerprint !in input.rejectedFingerprints }
-            .sortedWith(
-                // Display order across rules is the rule table's (AC 29); within one rule, target date then workout id.
-                compareBy<Suggestion> { Rule.of(it.ruleId)?.ordinal ?: -1 }
-                    .thenBy(nullsLast()) { it.targetDate }
-                    .thenBy(nullsLast()) { it.targetWorkoutId },
-            )
+            .sortedWith(displayOrder)
+
+    /**
+     * The suggestions for the loose calendar workouts of [input]'s plan, a calendar schedule (`CalendarSchedule`, DOMAIN
+     * "Calendar workouts"), whose other workouts, [AnalysisInput.fixedWorkoutIds], count as load and are never edited:
+     * the plan rules that need no plan intent, method or race, and [CalendarRules]. Each is marked
+     * [Suggestion.calendarWorkout] and its edit is a [SuggestionAction.CalendarEdit]. With [withPlan], a plan applied
+     * beside them, only those about a loose workout are kept: the plan's own analysis says what concerns its weeks.
+     * Ordered for display, past-dated and rejected ones dropped, as [analyse].
+     */
+    fun analyseCalendar(
+        input: AnalysisInput,
+        withPlan: Boolean,
+    ): List<Suggestion> =
+        calendarDrafts(input)
+            .filter { draft ->
+                val about = draft.about
+                (about == null || about.workout.id !in input.fixedWorkoutIds) && (!withPlan || about != null)
+            }.filter { draft -> draft.target.let { it == null || it.date >= input.today } }
+            .map { suggestion(it, input, calendar = true) }
+            .filter { it.fingerprint !in input.rejectedFingerprints }
+            .sortedWith(displayOrder)
+
+    /**
+     * By Monday, the volume the plan of [input] is held to each week ending today or later by its own rule 1
+     * (`VolumeRules.weekLimits`): loose calendar workouts beside the applied plan are held to these (DOMAIN "Calendar
+     * workouts").
+     */
+    fun planWeekLimits(input: AnalysisInput): Map<LocalDate, Double> = VolumeRules.weekLimits(input)
+
+    /**
+     * The calendar workout checks' drafts: rule 8 alone while an injury report is open, as for a plan (AC 31); else rule 0,
+     * time away, limited days, rule 1's weekly volume and per-run length, rule 2's long-run share, hard days and paces.
+     */
+    private fun calendarDrafts(input: AnalysisInput): List<RuleDraft> {
+        val report = (input.injuryReports + calendarReports(input)).filter { it.active }.maxByOrNull { it.startDate }
+        if (report != null) return InjuryRules.rule8(input, report)
+        return listOf(
+            LayoffRule::rule0,
+            CalendarRules::unavailableDays,
+            LimitedRule::drafts,
+            VolumeRules::calendarRule1,
+            VolumeRules::perRunCuts,
+            VolumeRules::calendarRule2,
+            CalendarRules::hardDays,
+            CalendarRules::paces,
+        ).flatMap { it(input) }
+    }
 
     /**
      * Each plan-shape rule ([Rule.checkName]) that holds for [plan]'s method and type ([Rule.checks]), with its first
@@ -222,6 +271,7 @@ object RulesEngine {
     private fun suggestion(
         draft: RuleDraft,
         input: AnalysisInput,
+        calendar: Boolean = false,
     ): Suggestion {
         val target = draft.target
         val afterSteps = draft.afterSteps
@@ -248,7 +298,7 @@ object RulesEngine {
             } else {
                 null
             }
-        val action = draft.action ?: target?.let { SuggestionAction.WorkoutEdit }
+        val action = draft.action ?: target?.let { if (calendar) SuggestionAction.CalendarEdit else SuggestionAction.WorkoutEdit }
         // An edit is only as sound as the zones it was built from, which only a fully labelled plan states. A goal
         // update or a threshold write touches no workout, so it needs neither. A revision is only written for the applied
         // plan built here, for the athlete its record names, and only when every workout it changes can be written
@@ -262,6 +312,8 @@ object RulesEngine {
                     input.methodKnown && input.fullyLabelled && input.revisable == Revisable.YES && draft.encodable
                 // Only the applied plan built here gets the card, so its proposal alone decides (SPEC AC 145).
                 is SuggestionAction.Realign -> action.proposal.acceptable
+                // A calendar workout has no plan labels to trust: it is written once its own text can be edited exactly.
+                SuggestionAction.CalendarEdit -> edited != null
             }
         return Suggestion(
             ruleId = draft.ruleId,
@@ -275,7 +327,14 @@ object RulesEngine {
             after = panes?.second ?: after,
             currentValue = draft.currentValue,
             proposedValue = draft.proposedValue,
-            fingerprint = fingerprint(draft.ruleId, target?.workout?.id, stableText, draft.comparedValues),
+            // A calendar event's id is kept apart from a plan workout's with the same number.
+            fingerprint =
+                fingerprint(
+                    draft.ruleId,
+                    target?.workout?.id,
+                    stableText,
+                    draft.comparedValues + listOfNotNull(CALENDAR_FINGERPRINT.takeIf { calendar }),
+                ),
             action = action,
             threshold = draft.threshold,
             targetKind = target?.kind,
@@ -284,11 +343,21 @@ object RulesEngine {
             change = (draft.change ?: Rule.of(draft.ruleId)?.change).takeIf { after != null },
             planDiff = draft.planDiff,
             notes = draft.notes + PlanDeviations.droppedNotes(droppedDeviations(action, target, input).takeIf { writable }.orEmpty()),
-            advisoryReason = input.revisable.reason.takeIf { action is SuggestionAction.ReviseForAway },
+            advisoryReason =
+                input.revisable.reason.takeIf { action is SuggestionAction.ReviseForAway }
+                    ?: CALENDAR_UNWRITABLE.takeIf { action == SuggestionAction.CalendarEdit && !writable },
             walksCounted = targeted?.plan?.walksCounted ?: false,
             problem = draft.problem,
+            calendarWorkout = calendar,
         )
     }
+
+    /** What a calendar suggestion's fingerprint also hashes, so it never matches a plan workout's suggestion. */
+    private const val CALENDAR_FINGERPRINT = "calendar event"
+
+    /** Why a calendar workout's edit is advisory: its text cannot be rewritten as it reads (DOMAIN "Calendar workouts"). */
+    const val CALENDAR_UNWRITABLE =
+        "RunningCoach can't rewrite this calendar workout's text exactly, so it won't change it; edit it in intervals.icu"
 
     /**
      * The live accepted deviations of the sessions accepting [action] changes, which their record then drops (move SPEC

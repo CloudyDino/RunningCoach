@@ -20,6 +20,9 @@ internal const val REALIGN_KIND = "Realign"
 internal const val AWAY_KIND = "Away"
 internal const val VOLUME_KIND = "Volume"
 
+/** The kind every suggestion about a calendar workout that is not part of a plan is grouped under (DOMAIN "Calendar workouts"). */
+internal const val CALENDAR_KIND = "Calendar workouts"
+
 /** The kinds the triage list shows first, in this order; any other kind follows in the order it first appears. */
 private val KIND_ORDER = listOf(REALIGN_KIND, AWAY_KIND, VOLUME_KIND)
 
@@ -55,8 +58,17 @@ internal sealed interface TriageFilter {
     data object Information : TriageFilter
 }
 
-/** The kind [s] is grouped under: a Realign or Away card's own, else its rule's category (SPEC AC 120). */
+/**
+ * The kind [s] is grouped under: a calendar workout's suggestion [CALENDAR_KIND], so it is never mistaken for a plan's; a
+ * Realign or Away card's own; else its rule's category (SPEC AC 120).
+ */
 internal fun kindOf(s: Suggestion): String =
+    when {
+        s.calendarWorkout -> CALENDAR_KIND
+        else -> planKindOf(s)
+    }
+
+private fun planKindOf(s: Suggestion): String =
     when (s.action) {
         is SuggestionAction.Realign -> REALIGN_KIND
         is SuggestionAction.ReviseForAway -> AWAY_KIND

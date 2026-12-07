@@ -22,6 +22,9 @@ enum class ProposedChange {
 
     /** Drop a run's hill sprints. */
     DROP_HILLS,
+
+    /** Run a workout at the athlete's current paces. */
+    REPACE,
 }
 
 // Rule 5's check name around its peak: before the taper, or how many weeks out (Rule.checkName).
@@ -105,6 +108,10 @@ enum class Rule(
         violation = "More quality sessions than the week allows",
     ),
     R7(RuleIds.rule(7), "Injury", ProposedChange.DROP_HILLS),
+
+    // The calendar workout checks (DOMAIN "Calendar workouts"): no plan's shape, so no plan check.
+    HARD_DAYS(RuleIds.HARD_DAYS, "Quality", ProposedChange.RUN_EASY, label = "Back-to-back hard days"),
+    PACE(RuleIds.PACE, "Pace", ProposedChange.REPACE, label = "Pace for current fitness"),
     THRESHOLD(
         RuleIds.THRESHOLD,
         "Threshold",

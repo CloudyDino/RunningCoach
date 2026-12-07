@@ -135,6 +135,8 @@ data class EventDto(
     /** Metres. */
     @SerialName("distance_target") val distanceTarget: Double? = null,
     @SerialName("external_id") val externalId: String? = null,
+    /** A WORKOUT event's steps as intervals.icu parsed them from its description; absent when it parsed none. */
+    @SerialName("workout_doc") val workoutDoc: WorkoutDocDto? = null,
 )
 
 /** The plan currently applied to an athlete, from `GET|PUT /athlete/{id}/training-plan`. */
@@ -190,12 +192,13 @@ data class StepDto(
     val pace: PaceTargetDto? = null,
 )
 
-/** Pace target range of a step. */
+/** Pace target of a step: a range from [start] to [end], or one pace, [value], as a step written with a single pace has. */
 @Serializable
 data class PaceTargetDto(
     val start: Double? = null,
     val end: Double? = null,
     val units: String? = null,
+    val value: Double? = null,
 )
 
 /** Body of `POST /athlete/{id}/folders`; `startDateLocal` has the form `YYYY-MM-DDT00:00:00`. */

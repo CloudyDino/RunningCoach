@@ -158,6 +158,12 @@ Advisory suggestions sit in a collapsed "For information" group whose one line s
 (`informationReason`); a card repeats it only when its own reason differs. Reject and Dismiss are ghost buttons.
 Once the last card of the filtered kind is gone the list goes back to To review with a one-line note saying so, and an
 Away card's Realign action shows To review, where the Realign card sits.
+Calendar workouts that are not part of a plan (DOMAIN "Calendar workouts") are said once, in a notice under the write
+rule: "Not part of a plan: method-specific checks don't apply", how many were checked and how, with an attention notice
+naming any it couldn't read. Their fixes are one kind, "Calendar workouts", never mixed into a plan's groups; each row's
+muted line starts "Calendar workout ·" and its card says Accept edits that workout on the calendar only. With no plan
+and nothing to change the empty list says the calendar workouts pass, not that no plan is applied, and the Dashboard's
+Suggestions card counts their changes ("6 calendar workout changes").
 
 ## Review before writing
 

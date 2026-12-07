@@ -79,6 +79,11 @@ data class LeafStep(
     val pace: PaceBand?,
     val intensity: StepIntensity,
     val unreadPaceUnits: String? = null,
+    /**
+     * The one pace in sec/mi a calendar workout's step states when its target is a single value, not a range: [pace] is
+     * then a band either side of it, and the pace check judges and quotes this (DOMAIN "Calendar workouts").
+     */
+    val statedPace: Double? = null,
 ) : StepNode
 
 /** What a step is measured in: a distance, in the unit it was written in when it names one, or a time. */

@@ -9,9 +9,14 @@ import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarWorkouts
+import com.runningcoach.domain.CheckResult
+import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.leaves
@@ -695,6 +700,149 @@ class AcceptService(
     }
 
     /**
+     * Writes [suggestion]'s edit of a calendar workout that is not part of a plan (DOMAIN "Calendar workouts") for
+     * [athleteId], the athlete [check] was analysed for, under the athlete's write lock: one PUT of that calendar event's
+     * name and description, nothing else; no plan, folder or workout is created or changed. The event is read again first
+     * and is written only while it is still a run WORKOUT on its day with no plan link and the name and text the
+     * suggestion showed, else Stale, as are settings changed since the analysis; then it is read back, and a PUT that
+     * failed after it may have landed, a read-back that differs, or a stop restores the name and text it had, only while
+     * the event still holds the edit, as the plan's in-place Accept restores. Advisory, not a calendar edit, or
+     * past-dated: NotWritable; nothing is sent.
+     */
+    suspend fun acceptCalendar(
+        suggestion: Suggestion,
+        check: CalendarCheck,
+        athleteId: String = session.selectedAthleteId.value,
+    ): AcceptResult {
+        if (recovery != null) return AcceptResult.NotWritable("Calendar workout Accept is not yet available in the browser.")
+        if (!suggestion.writable || suggestion.action != SuggestionAction.CalendarEdit) {
+            return AcceptResult.NotWritable("the suggestion is advisory only")
+        }
+        val before = suggestion.before
+        val after = suggestion.after
+        val eventId = suggestion.targetWorkoutId
+        val date = suggestion.targetDate
+        if (before == null || after == null || eventId == null || date == null) {
+            return AcceptResult.NotWritable("the suggestion has no workout edit")
+        }
+        val edit = CalendarEventEdit(athleteId, eventId, date, before, after)
+        return session.writes.runOrBusy(athleteId, AcceptResult.Busy) { acceptCalendarExclusive(edit, check) }
+    }
+
+    private suspend fun acceptCalendarExclusive(
+        edit: CalendarEventEdit,
+        check: CalendarCheck,
+    ): AcceptResult {
+        val athleteId = edit.athleteId
+        if (edit.date <
+            session.verificationToday(session.verificationTrainingPlan(athleteId))
+        ) {
+            return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
+        }
+        val settings =
+            session.verificationPreferences
+                .preferencesIo("read") { it.loadScoped(setOf(PreferenceResources.athlete(athleteId))) }
+                .settings(athleteId)
+                .forAccept()
+        if (settings != check.analysedSettings) return AcceptResult.Stale
+        val read =
+            try {
+                calendarEventNow(edit)
+            } catch (e: IntervalsApiException) {
+                return AcceptResult.NotWritable(CALENDAR_UNREAD_REASON)
+            }
+        // The event as the suggestion showed it, so an edit made in intervals.icu since is never overwritten unseen.
+        if (read == null || !read.isLooseRun() || read.name.orEmpty() != edit.before.name || read.description != edit.before.text) {
+            return AcceptResult.Stale
+        }
+        val call = "PUT /athlete/$athleteId/events/${edit.eventId}"
+        val event = WrittenObject(WrittenObject.EVENT, "${edit.eventId}")
+        try {
+            try {
+                session.client.updateEvent(athleteId, edit.eventId, edit.body(edit.after))
+            } catch (e: IntervalsApiException) {
+                if (!e.mayHaveLanded) return writeFailure(call, emptyList(), event, e)
+                return restoredCalendar(edit, call, "$call failed (${e.message}).")
+            }
+            val readCall = "GET /athlete/$athleteId/events"
+            val back =
+                try {
+                    calendarEventNow(edit)
+                } catch (e: IntervalsApiException) {
+                    return AcceptResult.Failure(
+                        readCall,
+                        listOf(event),
+                        "The calendar workout was written, but $readCall failed (${e.message}), so it is unverified.",
+                    )
+                }
+            if (back != null && back.isLooseRun() && back.holds(edit.after)) {
+                return AcceptResult.Success(listOf(event), VerificationReport(listOf(CALENDAR_READ_BACK)))
+            }
+            return restoredCalendar(edit, readCall, "Calendar event ${edit.eventId} did not read back as written.")
+        } catch (e: Throwable) {
+            // Cancelled, or stopped by anything but a failed call, it restores what it may have written before the lock goes.
+            val failure = restoredCalendar(edit, call, "The Accept stopped (${e::class.simpleName}).")
+            session.acceptLog("Accept stopped: ${failure.message}")
+            throw e
+        }
+    }
+
+    /** [edit]'s calendar event as the athlete's calendar holds it now on its date, or null when it is not there. */
+    private suspend fun calendarEventNow(edit: CalendarEventEdit): EventDto? =
+        session.client.getEvents(edit.athleteId, edit.date, edit.date).firstOrNull { it.id == edit.eventId }
+
+    /**
+     * [failedCall] failed as [head] says after [edit]'s PUT may have landed: the event, read first, is restored to its
+     * name and text before the edit only while it holds the edit, to the end even once cancelled; one changed since, or
+     * whose restore failed, is listed as written, and one that could not be read as uncertain.
+     */
+    private suspend fun restoredCalendar(
+        edit: CalendarEventEdit,
+        failedCall: String,
+        head: String,
+    ): AcceptResult.Failure {
+        val event = WrittenObject(WrittenObject.EVENT, "${edit.eventId}")
+        val outcome =
+            withContext(NonCancellable) {
+                val now =
+                    try {
+                        calendarEventNow(edit)
+                    } catch (e: IntervalsApiException) {
+                        return@withContext Restore.UNREAD
+                    }
+                when {
+                    now != null && now.isLooseRun() && now.holds(edit.after) ->
+                        Restore.of { session.client.updateEvent(edit.athleteId, edit.eventId, edit.body(edit.before)) }
+                    now != null && now.holds(edit.before) -> Restore.UNCHANGED
+                    else -> Restore.CHANGED_SINCE
+                }
+            }
+        val name = "calendar event ${edit.eventId}"
+        val left = listOf(event).takeIf { outcome == Restore.CHANGED_SINCE || outcome == Restore.FAILED }.orEmpty()
+        val unread = listOf(event).takeIf { outcome == Restore.UNREAD }.orEmpty()
+        return AcceptResult.Failure(failedCall, left, "$head ${outcome.sentence(name)}", unread)
+    }
+
+    /** A calendar workout's Accept for [athleteId]: event [eventId] on [date], from [before] to [after]. */
+    private class CalendarEventEdit(
+        val athleteId: String,
+        val eventId: Long,
+        val date: LocalDate,
+        val before: WorkoutSnapshot,
+        val after: WorkoutSnapshot,
+    ) {
+        /** The PUT body giving the event [snapshot]'s name and text: no date, category or plan link is sent. */
+        fun body(snapshot: WorkoutSnapshot): EventUpdateDto =
+            EventUpdateDto(name = snapshot.name, description = snapshot.text, planFolderId = null, planWorkoutId = null)
+    }
+
+    /** Whether this event is still a calendar run workout with no plan link, as a calendar suggestion targets. */
+    private fun EventDto.isLooseRun(): Boolean = CalendarWorkouts.isLoose(DtoMapping.event(this), emptySet())
+
+    /** Whether this event holds [snapshot]'s name and text. */
+    private fun EventDto.holds(snapshot: WorkoutSnapshot): Boolean = name.orEmpty() == snapshot.name && description == snapshot.text
+
+    /**
      * [athleteId]'s WORKOUT events from [today] on of [read]'s workout [workoutId]: linked to it, or, without a plan link
      * of their own, mapped to it by the plan record (move SPEC AC 101).
      */
@@ -1061,6 +1209,13 @@ class AcceptService(
                 doc.leaves().isEmpty() ||
                 EncodedSteps.reproduces(doc, before.text)
         }
+
+        /** [AcceptResult.NotWritable.reason] for a calendar workout whose calendar could not be read before writing it. */
+        const val CALENDAR_UNREAD_REASON = "the athlete's calendar couldn't be read to check this workout; try again"
+
+        /** The one check of a calendar workout's Accept: its event read back as written. */
+        private val CALENDAR_READ_BACK =
+            CheckResult("calendar-read-back", CheckStatus.PASS, "The calendar workout reads back with the name and text written.")
 
         /** [AcceptResult.NotWritable.reason] for a workout dated before today, or undated (AC 104). */
         const val PAST_WORKOUT_REASON = "workout is dated before today"

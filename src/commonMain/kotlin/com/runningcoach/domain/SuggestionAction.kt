@@ -43,4 +43,7 @@ sealed interface SuggestionAction {
     data class Realign(
         val proposal: RealignProposal,
     ) : SuggestionAction
+
+    /** Writes a loose calendar workout's event in place, without changing a plan. */
+    data object CalendarEdit : SuggestionAction
 }

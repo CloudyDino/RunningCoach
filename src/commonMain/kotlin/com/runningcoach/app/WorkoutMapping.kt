@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
@@ -35,25 +36,36 @@ internal object WorkoutMapping {
             doc = doc(dto.workoutDoc),
         )
 
-    fun doc(dto: WorkoutDocDto?): WorkoutDoc? = dto?.let { WorkoutDoc(it.steps.map(::node)) }
+    fun doc(
+        dto: WorkoutDocDto?,
+        singlePaces: Boolean = false,
+    ): WorkoutDoc? = dto?.let { WorkoutDoc(it.steps.map { step -> node(step, singlePaces) }) }
 
-    private fun node(step: StepDto): StepNode =
-        if (step.reps != null) RepeatBlock(step.reps, step.steps.orEmpty().map(::leaf)) else leaf(step)
+    private fun node(
+        step: StepDto,
+        singlePaces: Boolean,
+    ): StepNode =
+        if (step.reps != null) RepeatBlock(step.reps, step.steps.orEmpty().map { leaf(it, singlePaces) }) else leaf(step, singlePaces)
 
     /** A paced read-back may have both amounts with no indication of which was written. */
-    private fun leaf(step: StepDto): LeafStep =
-        LeafStep(
+    private fun leaf(
+        step: StepDto,
+        singlePaces: Boolean,
+    ): LeafStep {
+        val pace = pace(step, singlePaces)
+        val target = step.pace
+        val set = target != null && (target.start != null || target.end != null || (singlePaces && target.value != null))
+        return LeafStep(
             label = step.text,
             durationSec = step.duration?.roundToInt(),
             distanceM = step.distance,
             distanceUnit = step.distance?.takeIf { step.duration == null }?.let(::distanceUnit),
-            pace = pace(step),
+            pace = pace,
             intensity = StepIntensity.entries.firstOrNull { it.wire == step.intensity } ?: StepIntensity.ACTIVE,
-            unreadPaceUnits =
-                step.pace
-                    ?.takeIf { pace(step) == null && (it.start != null || it.end != null) }
-                    ?.let { it.units ?: "(none)" },
+            unreadPaceUnits = target?.takeIf { pace == null && set }?.let { it.units ?: "(none)" },
+            statedPace = singleValue(target).takeIf { singlePaces && pace != null },
         )
+    }
 
     /** A distance close to a whole 100 m is treated as kilometres; other distances as miles. */
     private fun distanceUnit(distanceM: Double): DistanceUnit {
@@ -61,12 +73,28 @@ internal object WorkoutMapping {
         return if (offGrid <= KM_GRID_TOLERANCE_M) DistanceUnit.KM else DistanceUnit.MI
     }
 
-    private fun pace(step: StepDto): PaceBand? {
+    private fun pace(
+        step: StepDto,
+        singlePaces: Boolean,
+    ): PaceBand? {
         val target = step.pace ?: return null
         val perMile = target.units?.let(::secondsPerMileFactor) ?: return null
         val bounds = listOfNotNull(target.start, target.end).map { it * perMile }
-        return if (bounds.isEmpty()) null else PaceBand(bounds.min(), bounds.max())
+        val single = singleValue(target)?.takeIf { singlePaces }
+        return when {
+            bounds.isNotEmpty() -> PaceBand(bounds.min(), bounds.max())
+            single != null -> PaceBand(single * (1 - SINGLE_PACE_SPREAD), single * (1 + SINGLE_PACE_SPREAD))
+            else -> null
+        }
     }
+
+    private fun singleValue(target: PaceTargetDto?): Double? {
+        if (target == null || target.start != null || target.end != null) return null
+        val perMile = target.units?.let(::secondsPerMileFactor) ?: return null
+        return target.value?.let { it * perMile }
+    }
+
+    const val SINGLE_PACE_SPREAD = 0.01
 
     fun secondsPerMileFactor(units: String): Double? {
         val match = PACE_UNITS.matchEntire(units.trim()) ?: return null

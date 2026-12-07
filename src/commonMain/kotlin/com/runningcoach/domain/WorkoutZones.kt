@@ -46,7 +46,9 @@ internal object WorkoutZones {
                     .key
             }
 
-    fun leafZone(leaf: LeafStep): Zone = fixedZone(leaf) ?: labelledZone(leaf) ?: Zone.E
+    fun statedZone(leaf: LeafStep): Zone? = fixedZone(leaf) ?: labelledZone(leaf)
+
+    fun leafZone(leaf: LeafStep): Zone = statedZone(leaf) ?: Zone.E
 
     fun mainZoneOf(zones: Set<Zone>): Zone = mainZoneOrder.firstOrNull { it in zones } ?: Zone.E
 

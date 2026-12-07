@@ -9,7 +9,9 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CalendarEventRanges
+import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.CompletedWorkout
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.LOOKBACK_WEEKS
@@ -150,7 +152,27 @@ class AnalysisService(
                 realignInput = realignInput(generated, applied, athleteId, session.analysisOwnerId),
                 acceptedDeviations = record?.let(DtoMapping::acceptedDeviations).orEmpty(),
             )
-        val suggestions = RulesEngine.analyse(input)
+        val schedule =
+            if (folder == null || applied) {
+                val distanceUnit = record?.planUnit ?: if (prefs.display.units == "KILOMETRES") DistanceUnit.KM else DistanceUnit.MI
+                CalendarWorkouts.schedule(events, today, eventsTo, moved.keys, method, currentVdot?.let(method::bands), distanceUnit)
+            } else {
+                null
+            }
+        val withPlan = planDto.trainingPlanId != null
+        val calendarCeiling = if (applied) ceiling else settings.ceiling(unit)
+        val planLimits = if (applied && plan != null) RulesEngine.planWeekLimits(input) else emptyMap()
+        val calendarSuggestions =
+            schedule?.let { RulesEngine.analyseCalendar(it.analysisInput(input, calendarCeiling, planLimits), withPlan) }.orEmpty()
+        val planSuggestions = RulesEngine.analyse(input)
+        val suggestions =
+            if (calendarSuggestions.isEmpty()) {
+                planSuggestions
+            } else {
+                (planSuggestions + calendarSuggestions).sortedWith(
+                    RulesEngine.displayOrder,
+                )
+            }
         val accept =
             if (folder == null || plan == null || methodId == null) {
                 null
@@ -183,6 +205,7 @@ class AnalysisService(
             today = today,
             realignableInput = input.takeIf { it.realignInput != null },
             appliedFolderId = planDto.trainingPlanId,
+            calendar = schedule?.let { CalendarCheck(it.upcoming, it.unreadable, withPlan, settings.forAccept()) },
         )
     }
 

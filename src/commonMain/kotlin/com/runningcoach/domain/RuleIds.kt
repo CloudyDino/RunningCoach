@@ -12,4 +12,6 @@ object RuleIds {
     const val AWAY = "away"
     const val LIMITED = "limited"
     const val REALIGN = "realign"
+    const val HARD_DAYS = "hard days"
+    const val PACE = "pace"
 }
