@@ -32,6 +32,7 @@ import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.RepoFiles
 import com.runningcoach.testing.TEST_API_KEY
+import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.CalendarHolder
@@ -563,9 +564,9 @@ class WriteSafetyTest {
             var nextWorkoutId = FIRST_WORKOUT_ID
             server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { respondJson("""{"id":${nextWorkoutId++}}""") }
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
-            server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") {
+            server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") { request ->
                 appliedId = CREATED_FOLDER_ID
-                respondJson(server.requests.last().body)
+                respondJson(request.bodyText())
             }
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = events)
             server.onJson(HttpMethod.Delete, "/athlete/$OWNER/events/\\d+", body = "{}")
@@ -753,10 +754,10 @@ class WriteSafetyTest {
                 respondJson(if (server.writes().isEmpty()) "[]" else "[$folder]")
             }
             server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}"}""")
-            server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") {
+            server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { request ->
                 val day =
                     Json
-                        .parseToJsonElement(server.requests.last().body)
+                        .parseToJsonElement(request.bodyText())
                         .jsonObject["day"]!!
                         .jsonPrimitive.int
                 val id = nextWorkoutId++
@@ -765,7 +766,7 @@ class WriteSafetyTest {
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { respondJson(created.joinToString(",", "[", "]")) }
             server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/.+") { respondJson("""{"id":$FIRST_WORKOUT_ID}""") }
-            server.on(HttpMethod.Put, "/athlete/$COACHED/training-plan") { respondJson(server.requests.last().body) }
+            server.on(HttpMethod.Put, "/athlete/$COACHED/training-plan") { request -> respondJson(request.bodyText()) }
             server.onJson(HttpMethod.Get, "/athlete/$COACHED/events", body = "[]")
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services())
             session.select(COACHED)

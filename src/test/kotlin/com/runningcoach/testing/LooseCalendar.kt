@@ -153,7 +153,7 @@ class LooseCalendar(
                     .substringAfterLast('/')
                     .toLong()
             val current = planWorkouts[id] ?: return@on respondJson("{}", HttpStatusCode.NotFound)
-            val body = Json.parseToJsonElement(server.requests.last().body).jsonObject
+            val body = Json.parseToJsonElement(request.bodyText()).jsonObject
             val outcome = workoutPuts.removeFirstOrNull() ?: Put.OK
             if (outcome in APPLIED) {
                 planWorkouts[id] = (body["name"]?.jsonPrimitive?.content ?: current.first) to
@@ -185,7 +185,7 @@ class LooseCalendar(
                 request.url.encodedPath
                     .substringAfterLast('/')
                     .toLong()
-            val body = Json.parseToJsonElement(server.requests.last().body).jsonObject
+            val body = Json.parseToJsonElement(request.bodyText()).jsonObject
             val name = body["name"]!!.jsonPrimitive.content
             val text = body["description"]!!.jsonPrimitive.content
             sent += Triple(id, name, text)

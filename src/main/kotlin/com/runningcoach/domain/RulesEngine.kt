@@ -110,14 +110,20 @@ object RulesEngine {
     /**
      * [built] suggestions, each with its draft, without the rule 1 and 2 ones about a workout a rule 1 week card among them
      * already changes ([RuleDraft.edits]): the card cuts a long run within its share and, on a calendar schedule, a run to
-     * its per-run limit, so their own cards would edit the same workout again. Only a week card still shown covers them, so
-     * once the athlete dismisses it, the cards it stood in for come back.
+     * its per-run limit, so their own cards would edit the same workout again; a long run the card can't bring within its
+     * share ([RuleDraft.uncovered]) keeps its rule 2 card. Only a week card still shown covers them, so once the athlete
+     * dismisses it, the cards it stood in for come back.
      */
     private fun withoutWeekCovered(built: List<Pair<RuleDraft, Suggestion>>): List<Pair<RuleDraft, Suggestion>> {
-        val covered = built.flatMap { (d, _) -> d.edits.map { it.run.workout.id } - d.uncovered }.toSet()
-        if (covered.isEmpty()) return built
-        val volumeRules = setOf(RuleIds.rule(1), RuleIds.rule(2))
-        return built.filterNot { (d, _) -> d.edits.isEmpty() && d.ruleId in volumeRules && d.about?.workout?.id in covered }
+        val edited = built.flatMap { (d, _) -> d.edits.map { it.run.workout.id } }.toSet()
+        if (edited.isEmpty()) return built
+        // A long run the card can't bring within its share keeps only its rule 2 card (review RR2-2).
+        val shareFixed = edited - built.flatMap { (d, _) -> d.uncovered }.toSet()
+        return built.filterNot { (d, _) ->
+            val about = d.about?.workout?.id
+            d.edits.isEmpty() &&
+                ((d.ruleId == RuleIds.rule(1) && about in edited) || (d.ruleId == RuleIds.rule(2) && about in shareFixed))
+        }
     }
 
     /**

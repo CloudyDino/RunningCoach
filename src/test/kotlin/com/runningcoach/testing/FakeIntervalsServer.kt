@@ -21,6 +21,12 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Synthetic API key used by every test client; it is not a real intervals.icu key. */
 const val TEST_API_KEY = "synthetic-test-key-7f3a"
 
+/**
+ * This request's body as text. A fake's handler reads its own request's body, never `requests.last()`: a background
+ * refresh on a real IO dispatcher can record its request in between, and the last one recorded is then that read.
+ */
+suspend fun HttpRequestData.bodyText(): String = String(body.toByteArray())
+
 /** A request seen by [FakeIntervalsServer]; [path] is relative to [IntervalsClient.BASE_URL]. */
 data class RecordedRequest(
     val method: String,

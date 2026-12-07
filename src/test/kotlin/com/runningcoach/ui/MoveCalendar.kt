@@ -7,8 +7,10 @@ import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.MethodId
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
+import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -202,7 +204,7 @@ internal class MoveCalendar(
             respondJson(workouts.filter { folder == null || it.folderId == folder }.joinToString(",", "[", "]", transform = ::workoutJson))
         }
         server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/\\d+") { request ->
-            val body = lastBody()
+            val body = lastBody(request)
             putGate?.let {
                 putReached.complete(Unit)
                 it.await()
@@ -227,8 +229,8 @@ internal class MoveCalendar(
                             .substringAfterLast('/')
                             .toLong()
                 }
-            val body = lastBody()
-            val raw = rawBody()
+            val body = lastBody(request)
+            val raw = rawBody(request)
             eventPutGate?.let {
                 eventPutReached.complete(Unit)
                 it.await()
@@ -242,7 +244,7 @@ internal class MoveCalendar(
             respondJson(eventJson(event))
         }
         // An availability event POST (availability SPEC F1) adds a span event to the owner's calendar.
-        server.on(HttpMethod.Post, "/athlete/$OWNER/events") {
+        server.on(HttpMethod.Post, "/athlete/$OWNER/events") { request ->
             if (refuseSpanPost) return@on respondJson("{}", HttpStatusCode.BadRequest)
             // Answered as no span event, and kept nowhere: what was written is not known.
             if (spanPostLost) {
@@ -250,7 +252,7 @@ internal class MoveCalendar(
                     """{"id":${nextEventId++},"category":"NOTE","start_date_local":"2027-03-01T00:00:00"}""",
                 )
             }
-            val raw = rawBody()
+            val raw = rawBody(request)
             val event = Event(nextEventId++, "", "", "", null, null, null)
             spanFields(event, raw)
             event.end = event.end?.let { "${LocalDate.parse(it.take(DATE_LENGTH)).plusDays(storedEndShift)}T00:00:00" }
@@ -281,7 +283,7 @@ internal class MoveCalendar(
         }
     }
 
-    private fun rawBody(): JsonObject = Json.parseToJsonElement(server.requests.last().body).jsonObject
+    private suspend fun rawBody(request: HttpRequestData): JsonObject = Json.parseToJsonElement(request.bodyText()).jsonObject
 
     /** [event] given an availability body's category, dates, availability, cap and note, a JSON null clearing the cap. */
     private fun spanFields(
@@ -297,9 +299,9 @@ internal class MoveCalendar(
         text("description")?.let { event.description = it }
     }
 
-    private fun lastBody(): Map<String, String> =
+    private suspend fun lastBody(request: HttpRequestData): Map<String, String> =
         Json
-            .parseToJsonElement(server.requests.last().body)
+            .parseToJsonElement(request.bodyText())
             .jsonObject
             .mapNotNull { (key, value) -> (value as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull?.let { key to it } }
             .toMap()

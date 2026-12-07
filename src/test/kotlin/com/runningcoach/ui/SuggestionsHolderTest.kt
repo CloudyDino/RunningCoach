@@ -59,6 +59,7 @@ import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.testing.weekCards
@@ -66,6 +67,7 @@ import com.runningcoach.testing.weekEditIds
 import com.runningcoach.testing.weekEdits
 import com.runningcoach.ui.components.DateInputState
 import com.runningcoach.ui.components.withCurrentDate
+import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -199,8 +201,8 @@ class SuggestionsHolderTest {
     /** Serves [workoutEventJson] and applies each PUT of that event to what later reads serve, as intervals.icu does. */
     private fun serveWorkoutEvent() {
         eventsJson = workoutEventJson()
-        server.on(HttpMethod.Put, "/athlete/$ATHLETE/events/$EVENT_ID") {
-            eventsJson = withLastPut(eventsJson, EVENT_ID)
+        server.on(HttpMethod.Put, "/athlete/$ATHLETE/events/$EVENT_ID") { request ->
+            eventsJson = withLastPut(eventsJson, EVENT_ID, request)
             respondJson(
                 Json
                     .parseToJsonElement(eventsJson)
@@ -216,11 +218,11 @@ class SuggestionsHolderTest {
      * rebuilt from the description written.
      */
     private fun routeWorkoutPut() =
-        server.on(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID") {
-            workoutsJson = withLastPut(workoutsJson, WORKOUT_ID)
+        server.on(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID") { request ->
+            workoutsJson = withLastPut(workoutsJson, WORKOUT_ID, request)
             val sent =
                 Json
-                    .parseToJsonElement(server.requests.last().body)
+                    .parseToJsonElement(request.bodyText())
                     .jsonObject["description"]
                     ?.jsonPrimitive
                     ?.content
@@ -238,11 +240,12 @@ class SuggestionsHolderTest {
         }
 
     /** The JSON array [listed] with the object [id] holding every field the last request's body sent. */
-    private fun withLastPut(
+    private suspend fun withLastPut(
         listed: String,
         id: Long,
+        request: HttpRequestData,
     ): String {
-        val sent = Json.parseToJsonElement(server.requests.last().body).jsonObject
+        val sent = Json.parseToJsonElement(request.bodyText()).jsonObject
         return JsonArray(
             Json.parseToJsonElement(listed).jsonArray.map {
                 if (it.jsonObject["id"]?.jsonPrimitive?.content == "$id") JsonObject(it.jsonObject + sent) else it
@@ -630,10 +633,10 @@ class SuggestionsHolderTest {
         runTest {
             // The calendar keeps each POSTed span event as intervals.icu would, and lists it on every read after.
             val kept = mutableListOf<JsonObject>()
-            server.on(HttpMethod.Post, "/athlete/$ATHLETE/events") {
+            server.on(HttpMethod.Post, "/athlete/$ATHLETE/events") { request ->
                 val event =
                     JsonObject(
-                        Json.parseToJsonElement(server.requests.last().body).jsonObject + ("id" to JsonPrimitive(700 + kept.size)),
+                        Json.parseToJsonElement(request.bodyText()).jsonObject + ("id" to JsonPrimitive(700 + kept.size)),
                     )
                 kept += event
                 eventsJson = JsonArray(kept).toString()
@@ -846,10 +849,10 @@ class SuggestionsHolderTest {
         }
         server.onJson(HttpMethod.Get, "/athlete/$athlete/activities/.+", body = """[{"id":"r1","icu_intervals":[]}]""")
         server.on(HttpMethod.Get, "/athlete/$athlete/sport-settings") { respondJson(records()) }
-        server.on(HttpMethod.Put, "/athlete/$athlete/sport-settings/$SETTINGS_ID") {
+        server.on(HttpMethod.Put, "/athlete/$athlete/sport-settings/$SETTINGS_ID") { request ->
             runPace =
                 Json
-                    .parseToJsonElement(server.requests.last().body)
+                    .parseToJsonElement(request.bodyText())
                     .jsonObject["threshold_pace"]!!
                     .jsonPrimitive.content
                     .toDouble()
@@ -1259,8 +1262,8 @@ class SuggestionsHolderTest {
             ) = """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":$day,"name":"$name",""" +
                 """"description":${JsonPrimitive(description)},"workout_doc":$docJson}]"""
             workoutsJson = served("Easy 5.0 mi", "- Easy 50m")
-            server.on(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID") {
-                val body = Json.parseToJsonElement(server.requests.last().body).jsonObject
+            server.on(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID") { request ->
+                val body = Json.parseToJsonElement(request.bodyText()).jsonObject
                 workoutsJson = served(body["name"]!!.jsonPrimitive.content, body["description"]!!.jsonPrimitive.content)
                 respondJson("""{"id":$WORKOUT_ID}""")
             }

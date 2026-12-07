@@ -20,9 +20,11 @@ import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.RecordedRequest
+import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.syntheticSuggestion
 import com.runningcoach.testing.testClient
+import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -201,7 +203,7 @@ class MoveServiceTest {
             server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/\\d+") { request ->
                 val path = request.url.encodedPath.substringAfter("/api/v1")
                 val workout = workouts.single { it.id == path.substringAfterLast('/').toLong() }
-                val body = lastBody()
+                val body = lastBody(request)
                 put(path) {
                     // Parsed again from the new description, or kept as they were.
                     workout.doc = if (stepsFollow) null else workout.docJson()
@@ -214,7 +216,7 @@ class MoveServiceTest {
             server.on(HttpMethod.Put, "/athlete/$COACHED/events/\\d+") { request ->
                 val path = request.url.encodedPath.substringAfter("/api/v1")
                 val event = events.single { it.id == path.substringAfterLast('/').toLong() }
-                val body = lastBody()
+                val body = lastBody(request)
                 put(path, { eventJson(event) }) {
                     body.string("start_date_local")?.let { event.start = it }
                     body.string("end_date_local")?.let { event.end = it }
@@ -275,7 +277,7 @@ class MoveServiceTest {
             }
         }
 
-    private fun lastBody(): JsonObject = Json.parseToJsonElement(server.requests.last().body).jsonObject
+    private suspend fun lastBody(request: HttpRequestData): JsonObject = Json.parseToJsonElement(request.bodyText()).jsonObject
 
     private fun JsonObject.string(key: String): String? = (get(key) as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
 

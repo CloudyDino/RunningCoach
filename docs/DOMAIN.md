@@ -138,8 +138,9 @@ week's own runs, cut by the same card, never stand in for it. A long run is neve
 cut: when the cuts so far leave it over, it gives up more, and the other runs get back what the week then no longer
 needs to lose; the card says the long run is cut alongside the easy runs for its share. When the long run can't get
 there (its floor, steps that never shrink, or a later week's step-up), the card says so and rule 2's own card on it
-still shows. Its figures add up as shown: each row's cut is its before less its after, each to a tenth, the card's cut
-their sum, and the week it comes to the scheduled week less that cut. A plan week rule 2 excuses (an exception or a recorded away week) is held only to its long run's share
+still shows, though no rule 1 card on it does, as the week card already makes its cut. Its figures add up as shown: each row's cut is its before less its after, each to a tenth, the card's cut
+their sum, and the week it comes to the scheduled week less that cut; the spread keeps cutting until that shown week,
+too, is at or under the limit as shown. A plan week rule 2 excuses (an exception or a recorded away week) is held only to its long run's share
 now, so the cut never makes it worse but need not fix what rule 2 allows; a lead-in, a plan type without long runs or
 a week of too few runs is held to no share. Every run loses only its top-level easy running; races and the workouts
 the rules never edit are left alone. A rule 1 or rule 2 card about a run a week card still shown changes is dropped, as

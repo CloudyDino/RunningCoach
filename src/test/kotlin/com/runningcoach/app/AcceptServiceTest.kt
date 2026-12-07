@@ -34,11 +34,13 @@ import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.syntheticSuggestion
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.SuggestionsHolder
+import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -153,8 +155,8 @@ class AcceptServiceTest {
                         (if (otherWorkout) ",${otherWorkoutJson()}]" else "]"),
                 )
             }
-            server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/$WORKOUT_ID") {
-                val body = lastBody()
+            server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/$WORKOUT_ID") { request ->
+                val body = lastBody(request)
                 putStarted.complete(Unit)
                 if (!failWorkoutPut) {
                     // The event keeps the description it was applied with.
@@ -175,8 +177,8 @@ class AcceptServiceTest {
                 val own = (0 until matchingEvents).map { eventJson(EVENT_ID + 2 * it, linked = eventLinked || it > 0) }
                 respondJson((own + listOfNotNull(otherEvent().takeIf { otherWorkout && otherEventServed })).joinToString(",", "[", "]"))
             }
-            server.on(HttpMethod.Put, "/athlete/$COACHED/events/\\d+") {
-                val body = lastBody()
+            server.on(HttpMethod.Put, "/athlete/$COACHED/events/\\d+") { request ->
+                val body = lastBody(request)
                 if (eventPutStatus == null && !eventPutIgnored) {
                     eventName = body["name"]!!.jsonPrimitive.content
                     eventDescription = body["description"]!!.jsonPrimitive.content
@@ -206,7 +208,7 @@ class AcceptServiceTest {
                 """"description":${JsonPrimitive(eventDescription)}$links}"""
         }
 
-        private fun lastBody() = Json.parseToJsonElement(server.requests.last().body).jsonObject
+        private suspend fun lastBody(request: HttpRequestData) = Json.parseToJsonElement(request.bodyText()).jsonObject
 
         private fun otherWorkoutJson() = """{"id":$OTHER_WORKOUT_ID,"folder_id":$FOLDER_ID,"day":$otherWorkoutDay,"name":"Easy"}"""
 

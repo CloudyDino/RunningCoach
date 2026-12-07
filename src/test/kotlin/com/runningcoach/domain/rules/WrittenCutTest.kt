@@ -191,7 +191,10 @@ class WrittenCutTest {
 
         val card = RulesEngine.analyse(input(workouts)).single { it.ruleId == RuleIds.rule(1) }
 
-        assertEquals(listOf(1L, 2L), card.weekEdits.map { it.workoutId })
+        // In kilometres the week is shown in miles: bringing the week to its limit as shown also takes a tenth off the long
+        // run to keep it within its share, as the card says.
+        val edited = if (written == Written.KM) listOf(1L, 2L, 3L) else listOf(1L, 2L)
+        assertEquals(edited, card.weekEdits.map { it.workoutId }, card.reason + card.planDiff)
         card.weekEdits.forEach { assertTrue(it.writable, "rule 1 on ${it.workoutId} must be written") }
         val accepted = accept(workouts, card.weekEdits.associate { it.workoutId to it.after }, intervals)
         val analysed = plan(accepted, written.method)

@@ -18,6 +18,7 @@ import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.ReplaceWrite
@@ -111,9 +112,9 @@ class PlanWriterTest {
                 respondJson("""{"id":$FOLDER_ID,"name":${body["name"]}}""")
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { respondJson(workouts.joinToString(",", "[", "]")) }
-            server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") {
+            server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { request ->
                 onWorkoutPost()
-                val body = lastBody()
+                val body = lastBody(request)
                 if (body["day"]!!.jsonPrimitive.int == failingWorkoutDay) {
                     respondJson("{}", HttpStatusCode.InternalServerError)
                 } else {
@@ -128,12 +129,12 @@ class PlanWriterTest {
                 val zone = timezone?.let { ""","timezone":"$it"""" }.orEmpty()
                 respondJson("""{"training_plan_id":$appliedPlanId$zone$start$embedded}""")
             }
-            server.on(HttpMethod.Put, "/athlete/$COACHED/training-plan") {
+            server.on(HttpMethod.Put, "/athlete/$COACHED/training-plan") { request ->
                 if (failApply) return@on respondJson("{}", HttpStatusCode.ServiceUnavailable)
-                val body = lastBody()
+                val body = lastBody(request)
                 appliedPlanId = body["training_plan_id"]!!.jsonPrimitive.long
                 appliedStart = body["training_plan_start_date"]!!.jsonPrimitive.content
-                respondJson(server.requests.last().body)
+                respondJson(request.bodyText())
             }
             server.on(HttpMethod.Get, "/athlete/$COACHED/activities") {
                 if (failActivities) respondJson("{}", HttpStatusCode.ServiceUnavailable) else respondJson(activities)
@@ -153,7 +154,7 @@ class PlanWriterTest {
             }
         }
 
-        private fun lastBody() = Json.parseToJsonElement(server.requests.last().body).jsonObject
+        private suspend fun lastBody(request: HttpRequestData) = Json.parseToJsonElement(request.bodyText()).jsonObject
 
         private suspend fun body(request: HttpRequestData) = Json.parseToJsonElement(String(request.body.toByteArray())).jsonObject
     }

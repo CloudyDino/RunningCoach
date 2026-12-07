@@ -4,6 +4,7 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
@@ -401,7 +402,7 @@ class WeekTrimTest {
 
         val card = weekCard(RulesEngine.analyse(input(week).copy(volumeCeiling = mi(15.0))))
 
-        assertTrue(milesAfter(card).getValue(3L) <= 0.4 * 15.0 + 1e-9, "${milesAfter(card)}")
+        assertEquals(mapOf(1L to 4.5, 2L to 4.5, 3L to 6.0), milesAfter(card))
         assertWeek(week, card, 15.0)
         assertTrue("The long run is cut alongside them to keep its share of the week no larger than now." in card.reason, card.reason)
         assertFigures(card, allowed = 15.0)
@@ -485,6 +486,42 @@ class WeekTrimTest {
         }
     }
 
+    @Test
+    fun `a calendar long run that can't reach its share says so, keeps its rule 2 card, and no second rule 1 card edits it`() {
+        // The long run is mostly a 7 mi repeat block: cut to its 7 mi single-run limit, it can't get to 35% of the week.
+        val long = listOf(longMi(1.5), RepeatBlock(7, listOf(easyMi(1.0))))
+        val week = plan(listOf(4.0, 4.0, 4.0).mapIndexed { i, m -> workout(i + 1L, 2 * i, listOf(easyMi(m))) } + workout(4, 6, long))
+        val athlete = input(week).copy(volumeCeiling = mi(18.0), athleteBasis = ProgressionBasis(mi(30.0), recentLongestRun = mi(6.0)))
+
+        val suggestions = RulesEngine.analyseCalendar(athlete, withPlan = false)
+        val card = weekCard(suggestions)
+
+        assertEquals(mapOf(1L to 3.6, 2L to 3.7, 3L to 3.7, 4L to 7.0), milesAfter(card))
+        assertTrue("The long run can't be cut far enough to stay within 35% of the week." in card.reason, card.reason)
+        // Rule 2's card on it still shows; rule 1's own per-run cut of it does not, as the week card already makes it (RR2-2).
+        assertTrue(suggestions.any { it.ruleId == RuleIds.rule(2) }, suggestions.joinToString { it.reason })
+        assertEquals(listOf(card), suggestions.filter { it.ruleId == RuleIds.rule(1) })
+        assertFigures(card, allowed = 18.0)
+    }
+
+    @Test
+    fun `runs written in time, whose shown cuts round down, never leave the week shown above its limit`() {
+        // 40 min easy runs at 9:00/mi are 4.44 mi each, shown 4.4; each cut keeps whole tenths of easy running, so a row's
+        // shown cut can be under its real one. Over a range of long runs and limits the week is never shown above its
+        // limit (review RR2-1).
+        val nine = PaceBand(540.0, 540.0)
+        val timed = LeafStep(StepLabels.EASY, 40 * 60, null, null, nine, StepIntensity.ACTIVE)
+        for (tenths in 50..90) {
+            val week = plan((0..2).map { workout(it + 1L, 2 * it, listOf(timed)) } + workout(5, 6, listOf(longMi(tenths / 10.0))))
+            for (over in listOf(1.0, 2.0, 3.0)) {
+                val allowed = Math.round(week.weekVolume(0) / mi(1.0) * 10) / 10.0 - over
+                val card = weekCard(RulesEngine.analyseCalendar(input(week).copy(volumeCeiling = mi(allowed)), withPlan = false))
+                // A long run cut to its share may take the week further under; never over.
+                assertFigures(card, allowed = allowed, atLimit = false)
+            }
+        }
+    }
+
     /** The week of [plan] with [card]'s changes made is [miles] long. */
     private fun assertWeek(
         plan: AnalysedPlan,
@@ -504,13 +541,14 @@ class WeekTrimTest {
 
     /**
      * The card's figures add up as shown: the week scheduled, less the cuts its rows show, is the week it says it comes
-     * to, and that, less any excess it says is left, is within rounding of [allowed]; each row's cut is its before less
-     * its after.
+     * to, and that, less any excess it says is left, is never over [allowed] and, [atLimit], under it only within rounding;
+     * each row's cut is its before less its after.
      */
     private fun assertFigures(
         card: Suggestion,
         allowed: Double,
         unit: String = "mi",
+        atLimit: Boolean = true,
     ) {
         val n = """([\d.]+) $unit"""
         val reason = card.reason
@@ -527,7 +565,10 @@ class WeekTrimTest {
         val cut = off?.get(1)?.toDouble() ?: 0.0
         val after = off?.get(2)?.toDouble() ?: week
         assertEquals(week - cut, after, 1e-9, reason)
-        if (left > 0.0) assertEquals(allowed, after - left, 1e-9, reason) else assertTrue(after in allowed - 0.15..allowed, reason)
+        // Never above the limit as shown; under it by the last tenth taken and each row's rounding at most.
+        val under = 0.1 + 0.05 * card.planDiff.size + 1e-9
+        val lowest = if (atLimit) allowed - under else 0.0
+        if (left > 0.0) assertEquals(allowed, after - left, 1e-9, reason) else assertTrue(after in lowest..allowed + 1e-9, reason)
         val rows = card.planDiff.sumOf { Regex("""\(−$n""").find(checkNotNull(it.proposed))!!.groupValues[1].toDouble() }
         assertEquals(cut, rows, 1e-9, "${card.planDiff}")
         card.planDiff.forEach { row ->

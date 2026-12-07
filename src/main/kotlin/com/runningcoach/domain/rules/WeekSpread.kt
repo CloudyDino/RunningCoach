@@ -124,6 +124,13 @@ internal object WeekSpreads {
         val byRun = lanes.associateBy { it.run.workout.id }
         val volumeOf = { w: ClassifiedWorkout -> byRun[w.workout.id]?.volume ?: w.volume }
         val total = { week.sumOf(volumeOf) }
+        val shown = { x: Double -> shownVolume(method, plan.distanceUnit, x) }
+        // The week as the card will show it: scheduled less each row's cut, both rounded as shown (review RR2-1).
+        val shownWeek = {
+            shown(plan.weekVolume(i)) -
+                lanes.filter { it.state != UNCHANGED }.sumOf { shown(it.run.volume) - shown(it.volume) }
+        }
+        val over = { total() > limit + VOLUME_EPSILON || shownWeek() > shown(limit) + VOLUME_EPSILON }
         val longest = { week.filter { it.kind != WorkoutKind.RACE }.maxOfOrNull(volumeOf) ?: 0.0 }
         val longs = lanes.filter { it.run.kind == WorkoutKind.LONG }
         val shareOk = {
@@ -165,7 +172,7 @@ internal object WeekSpreads {
         // Then a unit at a time from the run of the earliest kind that can give one, the least cut so far first.
         val order = listOf(WorkoutKind.EASY, WorkoutKind.LONG, WorkoutKind.QUALITY)
         val kinds = { lane: Lane -> order.indexOf(lane.run.kind).takeIf { it >= 0 } ?: order.size }
-        while (total() > limit + VOLUME_EPSILON) {
+        while (over()) {
             val next =
                 lanes
                     .sortedWith(compareBy<Lane> { kinds(it) }.thenByDescending { it.volume / it.run.volume }.thenByDescending { it.volume })
@@ -191,7 +198,7 @@ internal object WeekSpreads {
                         val over = overShare()
                         lane.state = up
                         val fits =
-                            total() <= limit + VOLUME_EPSILON &&
+                            !over() &&
                                 lane.volume <= lane.run.volume - limits.mustCut(lane.run) + VOLUME_EPSILON &&
                                 (shareOk() || (!ok && overShare() <= over + VOLUME_EPSILON))
                         lane.state = was
