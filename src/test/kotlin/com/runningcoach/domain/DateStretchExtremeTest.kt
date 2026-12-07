@@ -27,6 +27,10 @@ class DateStretchExtremeTest {
                     "$first through $last",
                 )
                 assertEquals(ChronoUnit.DAYS.between(first, last).toInt(), daysBetween(first.toKotlinLocalDate(), last.toKotlinLocalDate()))
+                assertEquals(
+                    Math.floorDiv(ChronoUnit.DAYS.between(first, last), 7).toInt(),
+                    weekIndexFrom(first.toKotlinLocalDate(), last.toKotlinLocalDate()),
+                )
             }
         }
     }

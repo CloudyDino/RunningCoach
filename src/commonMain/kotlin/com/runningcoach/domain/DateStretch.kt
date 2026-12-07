@@ -24,7 +24,12 @@ data class DateStretch(
 internal fun daysBetween(
     first: LocalDate,
     last: LocalDate,
-): Int = (last.dayIndex() - first.dayIndex()).toInt()
+): Int = daysBetweenLong(first, last).toInt()
+
+internal fun daysBetweenLong(
+    first: LocalDate,
+    last: LocalDate,
+): Long = last.dayIndex() - first.dayIndex()
 
 private fun LocalDate.dayIndex(): Long {
     val y = year.toLong()
