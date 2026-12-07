@@ -1,7 +1,6 @@
 package com.runningcoach.domain
 
 import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -379,8 +378,7 @@ internal class PlanContext(
                 stretchesOf(
                     spec.availability.days
                         .filterValues { it.availability == Availability.LIMITED && it.capSec != null }
-                        .keys
-                        .map { it.toKotlinLocalDate() },
+                        .keys,
                 ),
         )
 

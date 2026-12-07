@@ -71,7 +71,7 @@ internal object AwayRule {
         if (plan.workouts.isEmpty() || spans.isEmpty()) return emptyList()
         val availability =
             PlanAvailability(
-                Availabilities.resolveRange(spans, spans.minOf { it.first }, spans.maxOf { it.last }).mapKeys { it.key.toJavaLocalDate() },
+                Availabilities.resolveRange(spans, spans.minOf { it.first }, spans.maxOf { it.last }),
             )
         val recorded = input.planIntent
         val away =

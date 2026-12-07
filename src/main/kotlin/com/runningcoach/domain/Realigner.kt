@@ -297,10 +297,10 @@ object Realigner {
         val around =
             PlanAvailability.around(
                 input.calendarSpans,
-                input.activitiesFrom,
-                first,
-                checkNotNull(goal.goal()).lastDay(first),
-                recorded.flatMap { it.dates.map { date -> date.toJavaLocalDate() } },
+                input.activitiesFrom.toKotlinLocalDate(),
+                first.toKotlinLocalDate(),
+                checkNotNull(goal.goal()).lastDay(first).toKotlinLocalDate(),
+                recorded.flatMap { it.dates },
             )
         val held =
             input.planIntent
@@ -315,7 +315,7 @@ object Realigner {
                         } else {
                             plannedVPre(plan, input.planIntent, held, stretch)
                         }
-                    known?.let { stretch.first.toJavaLocalDate() to it }
+                    known?.let { stretch.first to it }
                 }.toMap()
         val basis = basis(input, plan.method, layoff)
         val request =
@@ -461,7 +461,13 @@ object Realigner {
                     },
             )
         val last = moved.workouts.maxOfOrNull { it.date } ?: first
-        val resolved = PlanAvailability.around(input.calendarSpans, input.activitiesFrom, first, last)
+        val resolved =
+            PlanAvailability.around(
+                input.calendarSpans,
+                input.activitiesFrom.toKotlinLocalDate(),
+                first.toKotlinLocalDate(),
+                last.toKotlinLocalDate(),
+            )
         val basis = basis(input, plan.method, layoff)
         val intent = shiftedIntent(input, plan, layoff, resolved, basis, start, first, last, shift)
         var encodable = true

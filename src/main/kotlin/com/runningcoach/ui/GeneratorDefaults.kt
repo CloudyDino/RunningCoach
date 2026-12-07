@@ -496,7 +496,12 @@ internal object GeneratorDefaults {
     ): PlanAvailability {
         val day = loaded.today ?: return PlanAvailability.NONE
         val last = goal.goal()?.let { planLastDay(it, start) } ?: return PlanAvailability.NONE
-        return PlanAvailability.around(loaded.spans, eventsFrom(day), start, last)
+        return PlanAvailability.around(
+            loaded.spans,
+            eventsFrom(day).toKotlinLocalDate(),
+            start.toKotlinLocalDate(),
+            last.toKotlinLocalDate(),
+        )
     }
 
     /**

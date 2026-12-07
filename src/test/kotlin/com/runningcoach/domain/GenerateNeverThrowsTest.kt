@@ -1,6 +1,8 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -146,13 +148,15 @@ class GenerateNeverThrowsTest {
             (0 until random.nextInt(0, 3))
                 .associate { DayOfWeek.entries[random.nextInt(DayOfWeek.entries.size)] to cap(random) }
                 .filterKeys { it != base.longRunDay }
-        return base.copy(availability = PlanAvailability(days), limitedWeekdays = limitedWeekdays)
+        return base.copy(availability = PlanAvailability(days.mapKeys { it.key.toKotlinLocalDate() }), limitedWeekdays = limitedWeekdays)
     }
 
     /** [request]'s sampled fields, its availability as runs of equal days. */
     private fun describe(request: PlanRequest): String {
         val spans =
-            request.availability.days.entries
+            request.availability.days
+                .mapKeys { it.key.toJavaLocalDate() }
+                .entries
                 .sortedBy { it.key }
                 .fold(mutableListOf<Triple<LocalDate, LocalDate, DayAvailability>>()) { runs, (date, day) ->
                     val last = runs.lastOrNull()

@@ -117,6 +117,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -1087,7 +1088,7 @@ class ScreenshotsTest {
                 initial.spec.copy(
                     availability =
                         PlanAvailability(
-                            days = awayDays.associateWith { DayAvailability(Availability.UNAVAILABLE) },
+                            days = awayDays.associate { it.toKotlinLocalDate() to DayAvailability(Availability.UNAVAILABLE) },
                         ),
                 ),
             )

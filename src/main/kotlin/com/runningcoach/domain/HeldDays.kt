@@ -55,7 +55,8 @@ internal class HeldDays(
     private val volumeUnit = spec.method.volumeUnit
 
     /** Whether [date] holds no run: an away day other than race day, as the race is exempt (SPEC AC 25, 208). */
-    fun away(date: LocalDate): Boolean = date != spec.raceDate && spec.availability.at(date).availability == Availability.UNAVAILABLE
+    fun away(date: LocalDate): Boolean =
+        date != spec.raceDate && spec.availability.at(date.toKotlinLocalDate()).availability == Availability.UNAVAILABLE
 
     /**
      * How a run on [date] is held, or null when it is not (SPEC AC 32–37, 50–52, 58): on a limited day, a weekday-limited
@@ -65,7 +66,7 @@ internal class HeldDays(
      * race is exempt (AC 208) and an away day holds nothing.
      */
     fun hold(date: LocalDate): Hold? {
-        val day = spec.availability.at(date)
+        val day = spec.availability.at(date.toKotlinLocalDate())
         if (date == spec.raceDate || day.availability == Availability.UNAVAILABLE) return null
         val weekday = weekdayHold(date.dayOfWeek)
         val datedLimited = day.availability == Availability.LIMITED
@@ -133,7 +134,7 @@ internal class HeldDays(
      * ([PlanAvailability.earlierVPre]) comes first, and the plan's current volume when there is none.
      */
     private fun vPre(window: ReturnWindow): Double =
-        spec.availability.earlierVPre[window.stretch.first.toJavaLocalDate()]
+        spec.availability.earlierVPre[window.stretch.first]
             ?: GradedReturn.vPre(volumes, weekIndexFrom(spec.folderStart, window.stretch.first.toJavaLocalDate()), heldWeeks)
             ?: spec.currentVolume
 

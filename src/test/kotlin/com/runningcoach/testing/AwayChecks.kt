@@ -55,9 +55,20 @@ object AwayChecks {
         val unit = method.volumeUnit
         val schedule = schedule(spec)
         val availability = spec.availability
-        val unavailable = availability.days.filterValues { it.availability == Availability.UNAVAILABLE }.keys
+        val unavailable =
+            availability.days
+                .filterValues { it.availability == Availability.UNAVAILABLE }
+                .keys
+                .map { it.toJavaLocalDate() }
+                .toSet()
         val awayDates = unavailable - setOfNotNull(spec.raceDate)
-        val datedLimited = availability.days.filterValues { it.availability == Availability.LIMITED }.keys - setOfNotNull(spec.raceDate)
+        val datedLimited =
+            availability.days
+                .filterValues { it.availability == Availability.LIMITED }
+                .keys
+                .map { it.toJavaLocalDate() }
+                .toSet() -
+                setOfNotNull(spec.raceDate)
         val windows = PlanIntent(awayStretches = availability.awayStretches()).returnWindows(spec.startDate)
         val inWindow = { date: LocalDate -> windows.any { it.covers(date.toKotlinLocalDate()) } }
         val limited = { date: LocalDate -> date in datedLimited || (date != spec.raceDate && date.dayOfWeek in spec.limitedWeekdays) }
@@ -65,7 +76,7 @@ object AwayChecks {
         // A run held to a cap: on a capped limited weekday or dated limited day, or in a halves or thirds window (AC 33, 51, 58).
         val capped = { date: LocalDate ->
             spec.limitedWeekdays[date.dayOfWeek] != null ||
-                availability.at(date).let { it.availability == Availability.LIMITED && it.capSec != null } ||
+                availability.at(date.toKotlinLocalDate()).let { it.availability == Availability.LIMITED && it.capSec != null } ||
                 windows.any { GradedReturn.share(it, date.toKotlinLocalDate()) != null }
         }
         val raceWeek = spec.weeks - 1
@@ -147,7 +158,11 @@ object AwayChecks {
                                 unit,
                             )
                         }
-                    val capSec = listOfNotNull(availability.at(date).capSec, spec.limitedWeekdays[date.dayOfWeek]).minOrNull()
+                    val capSec =
+                        listOfNotNull(
+                            availability.at(date.toKotlinLocalDate()).capSec,
+                            spec.limitedWeekdays[date.dayOfWeek],
+                        ).minOrNull()
                     val cap =
                         capSec
                             ?.let {
@@ -272,7 +287,11 @@ object AwayChecks {
         val spec = plan.spec
         val method = spec.method
         for ((date, runs) in plan.workouts.filter { limited(it.date) }.groupBy { it.date }) {
-            val capSec = listOfNotNull(spec.availability.at(date).capSec, spec.limitedWeekdays[date.dayOfWeek]).minOrNull()
+            val capSec =
+                listOfNotNull(
+                    spec.availability.at(date.toKotlinLocalDate()).capSec,
+                    spec.limitedWeekdays[date.dayOfWeek],
+                ).minOrNull()
             val cap =
                 capSec?.let {
                     ProgressionRule.capVolume(it, method.volumeUnit, plan.bands.e.slowSecPerMi, DistanceUnit.MI) *

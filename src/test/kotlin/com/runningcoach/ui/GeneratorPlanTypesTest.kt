@@ -32,6 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -103,7 +104,7 @@ class GeneratorPlanTypesTest {
             assertEquals(
                 dates(away, away.plusDays(2), DayAvailability(Availability.UNAVAILABLE)) +
                     dates(sick, sick.plusDays(1), DayAvailability(Availability.LIMITED, CAP_SEC)),
-                availability.days,
+                availability.days.mapKeys { it.key.toJavaLocalDate() },
             )
             assertEquals(listOf(earlier), availability.earlierStretches)
             assertNull(holder.state.value.calendarNote)
@@ -167,7 +168,8 @@ class GeneratorPlanTypesTest {
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}")
             assertEquals(
                 dates(race.minusDays(1), race.plusDays(1), DayAvailability(Availability.UNAVAILABLE)).filterKeys { it <= race },
-                plan.spec.availability.days,
+                plan.spec.availability.days
+                    .mapKeys { it.key.toJavaLocalDate() },
             )
             // A plan inside the read window starts no load.
             holder.setRaceDate(race.minusWeeks(2))
@@ -243,7 +245,13 @@ class GeneratorPlanTypesTest {
             holder.setRaceDate(bed.raceDate.plusWeeks(1))
             waitForPreview()
             val moved = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec.availability
-            assertEquals(mapOf(afterRace to DayAvailability(Availability.UNAVAILABLE)), moved.days, "inside the longer plan")
+            assertEquals(
+                mapOf(afterRace to DayAvailability(Availability.UNAVAILABLE)),
+                moved.days.mapKeys {
+                    it.key.toJavaLocalDate()
+                },
+                "inside the longer plan",
+            )
             session.close()
         }
 
@@ -260,7 +268,11 @@ class GeneratorPlanTypesTest {
             waitForPreview()
 
             val preview = assertNotNull(holder.state.value.preview)
-            assertEquals(mapOf(away to DayAvailability(Availability.UNAVAILABLE)), preview.spec.availability.days)
+            assertEquals(
+                mapOf(away to DayAvailability(Availability.UNAVAILABLE)),
+                preview.spec.availability.days
+                    .mapKeys { it.key.toJavaLocalDate() },
+            )
             assertEquals(GeneratorHolder.CALENDAR_UNREAD_NOTE, holder.state.value.calendarNote)
             session.close()
         }

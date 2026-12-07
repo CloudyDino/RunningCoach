@@ -366,7 +366,8 @@ class ReturnLimitedPlanTest {
         capSec: Int?,
     ) {
         val runDays = schedule(spec(athleteRequest(method))).runDays.filter { it != SUNDAY }.take(2)
-        val limited = PlanAvailability(runDays.associate { day(4, it) to DayAvailability(Availability.LIMITED, capSec) })
+        val limited =
+            PlanAvailability(runDays.associate { day(4, it).toKotlinLocalDate() to DayAvailability(Availability.LIMITED, capSec) })
         val (plan, plain) = plans(athleteRequest(method, availability = limited))
         val unit = method.volumeUnit
         val cap =
@@ -581,8 +582,8 @@ class ReturnLimitedPlanTest {
         val week4 =
             PlanAvailability(
                 mapOf(
-                    day(4, TUESDAY) to DayAvailability(Availability.UNAVAILABLE),
-                    day(4, THURSDAY) to DayAvailability(Availability.LIMITED, TWO_AND_A_HALF_HOURS),
+                    day(4, TUESDAY).toKotlinLocalDate() to DayAvailability(Availability.UNAVAILABLE),
+                    day(4, THURSDAY).toKotlinLocalDate() to DayAvailability(Availability.LIMITED, TWO_AND_A_HALF_HOURS),
                 ),
             )
         val (plan, plain) = plans(athleteRequest(method, runs = 3, availability = week4))

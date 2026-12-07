@@ -1,8 +1,8 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /**
  * The resolved availability a plan is built around (SPEC AC 24): [days] holds every plan date that is not NORMAL, and
@@ -23,7 +23,7 @@ data class PlanAvailability(
      */
     fun awayStretches(): List<DateStretch> =
         stretchesOf(
-            days.filterValues { it.availability == Availability.UNAVAILABLE }.keys.map { it.toKotlinLocalDate() } +
+            days.filterValues { it.availability == Availability.UNAVAILABLE }.keys +
                 earlierStretches.flatMap { it.dates },
         )
 
@@ -33,8 +33,7 @@ data class PlanAvailability(
             days
                 .filterValues {
                     it.availability == Availability.LIMITED
-                }.keys
-                .map { it.toKotlinLocalDate() },
+                }.keys,
         )
 
     /** The [limitedStretches] split where their cap changes, each with its cap in seconds (null: none), as a record stores them (SPEC AC 185). */
@@ -43,7 +42,7 @@ data class PlanAvailability(
             .filterValues { it.availability == Availability.LIMITED }
             .entries
             .groupBy({ it.value.capSec }, { it.key })
-            .flatMap { (capSec, dates) -> stretchesOf(dates.map { it.toKotlinLocalDate() }).map { it to capSec } }
+            .flatMap { (capSec, dates) -> stretchesOf(dates).map { it to capSec } }
             .sortedBy { it.first.first }
 
     companion object {
@@ -62,27 +61,18 @@ data class PlanAvailability(
             last: LocalDate,
             away: Collection<LocalDate> = emptyList(),
         ): PlanAvailability {
-            val planDays =
-                Availabilities
-                    .resolveRange(
-                        spans,
-                        start.toKotlinLocalDate(),
-                        last.toKotlinLocalDate(),
-                    ).mapKeys { it.key.toJavaLocalDate() }
-            val before =
-                Availabilities.resolveRange(spans, from.toKotlinLocalDate(), start.minusDays(1).toKotlinLocalDate()).mapKeys {
-                    it.key.toJavaLocalDate()
-                }
+            val planDays = Availabilities.resolveRange(spans, start, last)
+            val before = Availabilities.resolveRange(spans, from, start.minus(1, DateTimeUnit.DAY))
             val unavailable = (before + planDays).filterValues { it.availability == Availability.UNAVAILABLE }.keys
             val earlier =
-                stretchesOf((unavailable + away.filter { it < start }).map { it.toKotlinLocalDate() })
+                stretchesOf(unavailable + away.filter { it < start })
                     .filter {
-                        it.first < start.toKotlinLocalDate() &&
+                        it.first < start &&
                             (
-                                it.last >= start.toKotlinLocalDate() ||
-                                    GradedReturn.window(it)?.let { w -> w.last >= start.toKotlinLocalDate() } == true
+                                it.last >= start ||
+                                    GradedReturn.window(it)?.let { w -> w.last >= start } == true
                             )
-                    }.map { it.copy(last = minOf(it.last, start.minusDays(1).toKotlinLocalDate())) }
+                    }.map { it.copy(last = minOf(it.last, start.minus(1, DateTimeUnit.DAY))) }
             return PlanAvailability(planDays, earlier)
         }
     }

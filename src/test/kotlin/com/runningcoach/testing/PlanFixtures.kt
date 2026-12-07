@@ -281,7 +281,7 @@ object PlanFixtures {
         PlanAvailability(
             ranges
                 .flatMap { range -> generateSequence(range.start) { it.plusDays(1) }.takeWhile { it <= range.endInclusive }.toList() }
-                .associateWith { DayAvailability(availability, capSec) },
+                .associate { it.toKotlinLocalDate() to DayAvailability(availability, capSec) },
         )
 
     /**
