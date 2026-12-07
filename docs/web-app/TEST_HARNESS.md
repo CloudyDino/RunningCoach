@@ -15,47 +15,102 @@ change only the fields sent, and JSON null clears a field, as on the real API.
 coached runner who has not allowed coach apps (OAuth gets 403), and an
 uncoached athlete (403).
 
-Every request is recorded in `exchanges` with its result.
-`overlappingWrites` lists writes to the same athlete that were in flight
-together. `edit { }` changes state as another client would. `script(...)`
-places a `Faults` behaviour in front of the matching requests. The available
-faults are status codes (401/403/404/429 with `Retry-After`, 5xx, Cloudflare
-HTML), `delay`, `hang`, `pause`, `transportFailure`, `landThenFail`,
-`landThenDisconnect`, `unreadableBody`, `dropWrite`,
-`externalEditBefore/After` (for concurrent edits and read-back mismatches)
-and `rewriteJson`. The `skip`/`times` arguments target the nth write (for
-partial failure), and `ANY_WRITE` matches every non-GET request.
+The fake records every request in `exchanges`, with three things for each:
+the response the caller saw, what the stateful handler itself served, and
+whether the write landed. `landedWrites()` lists the writes that changed
+state, even when a fault hid the response from the caller.
+
+`overlappingWrites` lists writes that were in flight together and conflict
+the way `BrowserWriteGuard` locks them: the same athlete, or the same
+credential owner (whose owner library every guarded write also locks).
+
+`edit { }` changes state as another client would. `script(...)` places a
+`Faults` behaviour in front of the matching requests. A script that answers
+without proceeding hides the request from later scripts. The `skip`/`times`
+arguments target the nth write, and `ANY_WRITE` matches every non-GET request.
+The available faults are:
+
+- status codes: 401/403/404/429 with `Retry-After`, 5xx, and Cloudflare HTML
+- `delay`, `hang` and `pause`
+- `transportFailure`
+- writes that land and then lose their response: `landThenFail`,
+  `landThenCloudflare` and `landThenDisconnect`
+- `unreadableBody`
+- `dropWrite`, which undoes only its own request
+- `externalEditBefore` and `externalEditAfter`, for concurrent edits and
+  read-back mismatches
+- `rewriteJson`
+
+The fake decodes and encodes through the production DTOs, so it checks routes,
+authentication and state changes, not field names by itself. To catch a wrong
+`@SerialName`, `WireFields` lists the intervals.icu field names literally. Write
+body fields outside those lists are recorded in `unknownWriteFields()`, and
+`FakeIntervalsUpstreamTest` pins response keys against the same lists.
 
 Adapters:
 
 - Desktop: `upstream.client(credential)` builds the production
   `IntervalsClient` on a `MockEngine` (`src/test/.../testing/UpstreamMockEngine.kt`).
-  `FakeUpstreamClientTest` uses it to check that the fake serves the shapes the
-  client reads and writes.
+  The adapter records the body's `Content-Type` too. `FakeUpstreamClientTest`
+  drives every client route through it and checks the write fields.
 - Browser: `upstream.serveFetch { }` replaces `globalThis.fetch` in Node and
-  Chrome. Any other origin fails with a `TypeError`, as a network or CORS
-  failure would. `fetchUpstream(...)` calls the fake through `fetch`.
+  Chrome. Any other origin is refused with a `TypeError` and never reaches the
+  real `fetch`. As with a real cross-origin response, the caller can read only
+  CORS-safelisted response headers plus those passed in `exposedHeaders`. That
+  defaults to none, because which headers intervals.icu exposes (for example
+  `Retry-After`) has not been verified. `fetchUpstream(...)` calls the fake
+  through `fetch`.
 
 ## Write-path matrix
 
-`src/wasmJsTest/.../testing/` provides `withWriteHarness { }`, which gives a
-fresh IndexedDB database, the fake served through `fetch`, and `tab(name)`
-browsing contexts. All tabs share the origin's storage and Web Locks, but each
-has its own `WriteCoordinator`, `BrowserWriteGuard` and
-`BrowserPreferencesStore`. The available fault switches are
-`withQuotaExceeded`, `withStorageUnavailable`, `corruptStoredRecord`,
-`withoutWebLocks` and, in Chrome only, `holdInOtherBrowsingContext`, which
-holds a real lock from a separate iframe document.
+`src/wasmJsTest/.../testing/` provides `withWriteHarness { }`. It gives each
+scenario a fresh IndexedDB database, the fake served through `fetch`, and
+`tab(name)` browsing contexts. All tabs share the origin's storage and Web
+Locks, but each has its own `WriteCoordinator`, `BrowserWriteGuard` and
+`BrowserPreferencesStore`. The harness refuses to start if an earlier test
+leaked a write lock.
 
-To add a write service, implement `WritePathUnderTest` (seed, review, guarded
-write, an external edit that makes the review stale, and success checks), then
-copy `WritePathMatrixTest` with one `@Test` per scenario. The scenarios cover:
-success with read-back, two tabs, a lock held by another document, stale
-review, read-back mismatch, each write rejected, each write landing with its
-response lost, quota failure, unavailable storage, corrupt or missing safety
-history, missing Web Locks, and a cancelled (crashed) write. `ReferenceMoveWrite`
-is a test-only example built from the existing primitives; it is not the
-production move.
+The available fault switches are `withQuotaExceeded`, `withStorageUnavailable`,
+`corruptStoredRecord` and `withoutWebLocks`. In Chrome only,
+`holdInOtherBrowsingContext` holds a real lock from a separate iframe document.
+
+To add a write service:
+
+1. Implement `WritePathUnderTest`: seed, review, a guarded write, an external
+   edit that makes the review stale, `verifySucceeded`, and
+   `verifyUncertainRecorded`.
+2. Copy `WritePathMatrixTest`, with one `@Test` per scenario.
+
+The adapter must map every expected failure to a `WriteOutcome`; an exception
+that escapes fails the matrix.
+
+Fault scenarios judge each outcome by what actually landed upstream:
+
+- After any landed write, only SUCCEEDED (checked with `verifySucceeded`) or
+  UNCERTAIN is allowed.
+- With nothing landed, only FAILED, BLOCKED or UNCERTAIN is allowed.
+- An UNCERTAIN outcome must be durably recorded. A fresh review in a new tab
+  must then reconcile it to SUCCEEDED without replaying a POST that has not
+  been checked.
+- BUSY or STALE means the fault was never reached, so it fails. Each scenario
+  also checks that its fault fired.
+
+The scenarios are:
+
+- success with read-back
+- two tabs, and a lock held by another document
+- stale review, and read-back mismatch
+- each write rejected (5xx and 4xx)
+- each write landing with its response lost: disconnect, 502, 504, Cloudflare
+  524, or an unreadable body
+- a crash after commit, and a crash before commit
+- quota failure, unavailable storage, corrupt or missing safety history, and
+  missing Web Locks
+
+`ReferenceSwapWrite` is a test-only example built from the existing
+primitives. It swaps two events, so partial failure is real; it is not the
+production move. `WritePathMatrixSelfTest` runs ten deliberately unsafe
+variants of it and checks that the scenario meant to catch each one fails.
 
 ## Running
 
@@ -65,7 +120,15 @@ production move.
 ```
 
 Node uses fake-indexeddb and an in-memory Web Locks stand-in. Chrome uses its
-real IndexedDB and Web Locks and runs the separate-document lock scenario.
+real IndexedDB and Web Locks. Test classes named `BrowserOnly*` need a second
+real document: `wasmJsNodeTest` excludes them, and they fail rather than pass
+when no browser is present. No CI job runs the Chrome tests yet.
+
+Use `runHarnessTest` for harness tests, not plain `runTest`. Under `runTest`,
+virtual time jumps ahead while the test waits on IndexedDB, Web Locks or
+`fetch`, so a `withTimeout` or `delay` in the code under test can fire
+spuriously; `FetchUpstreamTest` demonstrates this. `runHarnessTest` runs the
+body in real time.
 
 ## Known gaps
 
@@ -74,8 +137,8 @@ real IndexedDB and Web Locks and runs the separate-document lock scenario.
   `UpstreamOptions(workoutDoc = ...)`.
 - Plan application adds one event per folder workout. The real server's
   handling of existing and past events is not modelled.
-- Retry timing follows the client's fixed backoff; the fake only sends
-  `Retry-After`.
+- The CORS-exposed response headers of intervals.icu are unverified. Code that
+  depends on `Retry-After` must also work when it is absent.
 - A real second tab cannot run Kotlin code. Tab-to-tab tests share one Wasm
   instance, and only lock ownership is checked across real documents.
 - Tests cannot model external writers on other devices or desktop at the same
