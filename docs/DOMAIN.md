@@ -3,6 +3,23 @@
 How the coach reasons about plans, paces and the intervals.icu API, in this project's own words. Each entry links
 the code that implements it and the test that pins it. Sources are cited by book and chapter only.
 
+## Existing plans on the web: edit setup requirements
+
+Browser editing of an existing plan requires a setup step before writes are enabled. Its record begins when the
+browser starts tracking the plan; it is not evidence of earlier desktop or cleared-browser history. The setup and
+the checks below are requirements, not an indication that browser Calendar editing has shipped.
+
+| Move and delete input | Required source or conservative treatment |
+| --- | --- |
+| Owner, athlete, applied folder, sharing, folder start, workouts and linked events | Fresh intervals.icu reads; verify identities and application again under the write guard. Never identify an unlinked event by date or name. If browser history cannot map it, refuse the affected edit. |
+| Athlete's today, completed runs, race events and availability events | Read from intervals.icu, using the athlete's valid time zone. Refuse when a required read or the time zone is unavailable. |
+| Training method, plan type, race date and walk counting | Show only unambiguous values found in the plan as found; the user confirms or supplies the rest. Validate before storing a browser-origin record. No unsupported inference establishes plan intent. |
+| Away periods and injury reports previously kept only on the device | Read availability events from intervals.icu. An empty local list is not proof that earlier away or injury data did not exist; a check may use a conservative default only when that is established to be safe, otherwise refuse that operation. |
+| Runs per week, volume ceiling and progression basis | Derive what the check can from current folder workouts, activities and availability events. A past user override, generated ceiling or injury-dependent basis is unknown unless established; do not call an absent override or report a safe default without proving the resulting check is conservative. |
+| Generated-plan intent, including lead-in, taper, down weeks, run caps and stretches | Confirm or derive only supported values. Unknown intent is not a generated plan's default intent; refuse any operation whose safety check cannot be made conservative without it. |
+| Moved and deleted workouts, accepted deviations | Begin browser bookkeeping explicitly at setup. Previously accepted deviations may be flagged again; they cannot be claimed known. Missing prior mappings are not permission to guess event identity. |
+| Reviewed state, unfinished writes and verification | Recheck the preview against fresh reads, record a durable reservation before sending, then reconcile without blindly resending. If the journal is lost, a previously sent request may still arrive after a fresh read. |
+
 ## Plan rules (§6)
 
 The rules engine only reads; every rule proposes edits that the athlete accepts or rejects one by one. An active

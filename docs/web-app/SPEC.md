@@ -133,15 +133,25 @@ corruption and failed migrations without overwriting existing state.
 Browser storage may be cleared or evicted. Ask for persistent storage where
 supported; do not promise it cannot be lost.
 
-Provide explicit import/export of plan records and associated safety state,
-without credentials. Validate schema, owner, athlete and plan identity; show
-the import and reject ambiguous or conflicting records instead of merging
-silently. A missing, corrupt, stale or uncertain safety record must not be
-treated as an empty one for writes. Fail closed with an actionable recovery
-message. Document that exporting is sensitive, that desktop and browser do
-not sync automatically, and that later edits on another device can make an
-export stale. Safe handling of existing plans with incomplete history is a
-release gate, not a reconstruction assumption.
+Browser and desktop histories do not sync. Before the first browser edit of an
+existing plan without a browser record, including after local data has been
+cleared, require the user to set up that plan for the web. Show values found in
+the plan and ask the user to confirm or supply its method, plan type, race date
+where applicable, and whether walks count. Create a record marked as browser
+history with its starting date only after confirmation, and never represent it
+as complete earlier history. State that desktop changes and changes before
+browser data was cleared are not known here, and that previously accepted
+deviations may be flagged again. Unmappable unlinked events are refused; do not
+reconstruct their identity from title or date. Each history-dependent check
+must use a conservative input or refuse the affected operation when that cannot
+be established. Corrupt or uncertain records remain errors, not new records.
+Read-only views must continue to omit facts the partial record cannot establish.
+This setup and its conservative checks are required before browser editing ships.
+
+Loss of the journal is a residual risk: a request sent before browser data was
+cleared can still arrive after a later fresh read. Persistent storage reduces
+eviction risk but does not prevent clearing or guarantee retention. Never claim
+that a missing journal or a fresh read proves an earlier request cannot arrive.
 
 Keep the current process/tab per-athlete immediate-busy coordinator, including
 read-back and `ReplaceToken` stale-review checks, and use Web Locks for a
