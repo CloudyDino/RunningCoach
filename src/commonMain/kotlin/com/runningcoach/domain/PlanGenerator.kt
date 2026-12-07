@@ -1188,7 +1188,8 @@ internal class PlanContext(
                 val cap = if (even) available else shareCap
                 val maxRun = limitUnits?.let { minOf(cap, it) } ?: cap
                 // The long run grows past its share only as far as the easy runs need to stay under it.
-                val grown = maxOf(floorUnits(LONG_RUN_SHARE * target), Math.ceilDiv(available, easyCount + 1))
+                val divisor = easyCount + 1
+                val grown = maxOf(floorUnits(LONG_RUN_SHARE * target), available / divisor + if (available % divisor == 0) 0 else 1)
                 val longRun =
                     roles.long?.let {
                         it to

@@ -501,11 +501,11 @@ and chapter) or is marked as the app's own choice.
   app default (no book source)
 
 Source: [ProgressionRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/ProgressionRule.kt),
-[NewTerritory.kt](/src/main/kotlin/com/runningcoach/domain/NewTerritory.kt),
+[NewTerritory.kt](/src/commonMain/kotlin/com/runningcoach/domain/NewTerritory.kt),
 [Analytics.kt](/src/commonMain/kotlin/com/runningcoach/domain/Analytics.kt),
 [WeekVolume.kt](/src/commonMain/kotlin/com/runningcoach/domain/WeekVolume.kt),
 [VolumeHistory.kt](/src/commonMain/kotlin/com/runningcoach/domain/VolumeHistory.kt),
-[PlanGenerator.kt](/src/main/kotlin/com/runningcoach/domain/PlanGenerator.kt),
+[PlanGenerator.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanGenerator.kt),
 [TrainingMethod.kt](/src/commonMain/kotlin/com/runningcoach/domain/TrainingMethod.kt)
 Test: [ProgressionTest.kt](/src/test/kotlin/com/runningcoach/domain/ProgressionTest.kt),
 [NewTerritoryTest.kt](/src/test/kotlin/com/runningcoach/domain/NewTerritoryTest.kt),
@@ -738,8 +738,8 @@ Method. Every item names its book source (author, book and chapter) or is marked
 
 Source: [Availabilities.kt](/src/commonMain/kotlin/com/runningcoach/domain/Availabilities.kt),
 [GradedReturn.kt](/src/commonMain/kotlin/com/runningcoach/domain/GradedReturn.kt),
-[DownWeeks.kt](/src/main/kotlin/com/runningcoach/domain/DownWeeks.kt),
-[HeldDays.kt](/src/main/kotlin/com/runningcoach/domain/HeldDays.kt),
+[DownWeeks.kt](/src/commonMain/kotlin/com/runningcoach/domain/DownWeeks.kt),
+[HeldDays.kt](/src/commonMain/kotlin/com/runningcoach/domain/HeldDays.kt),
 [PostRace.kt](/src/commonMain/kotlin/com/runningcoach/domain/PostRace.kt),
 [PlanGoal.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanGoal.kt),
 [Realigner.kt](/src/main/kotlin/com/runningcoach/domain/Realigner.kt),
