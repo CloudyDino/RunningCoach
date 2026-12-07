@@ -121,18 +121,26 @@ cut, before and after, and the week total before and after; one Accept applies t
 weekday and date and how far over the limit it is ("Week of Mon 8 Feb has 48.2 mi scheduled, 10.7 mi over the 37.5 mi
 ceiling"), then says in plain sentences why that limit holds: the weekly level going in and whether the progression
 rule holds it or allows one step up and by how much, a part week's share and its races on top, or the ceiling and the
-racing it leaves out. The cut is spread in a fixed order. First, what a run must lose anyway: a long run over the
-method's long-run share of the limit (rule 2), in a week the share holds, so the cut never leaves a share violation
-behind; on a calendar schedule, a run over the per-run step too. Then the easy runs, in proportion to their size, none
-below 2 mi in a mile plan or 3 km in a kilometre plan (app default (no book source); never below the method's
-shortest run, which is a time plan's floor); an easy run already at or below it is left alone. Then the long run, by
-the smallest amount that closes the gap, never so short that a later week's run, within its per-run limit now, would
-exceed the limit chained from it. Then the sessions, each keeping its work and at least the method's shortest run of
-warm-up and cool-down. Every run loses only its top-level easy running, written in whole tenths, so the week lands on
-the limit within rounding; races and the workouts the rules never edit are left alone. A rule 1 or rule 2 card about a
-run the week card changes is dropped, as the week card already cuts it. Only when the runs left cannot take the rest,
-every one at its floor or without steps to edit, does the card say what is left over and why, and with no run to cut
-it is advice alone (Daniels ch. 4; Copeland ch. 4; Daniels ch. 13). A change whose text can't be rewritten exactly is
+racing it leaves out. The cut is spread in a fixed order, one tenth (a minute in a time plan) of easy running at a time,
+so the week lands on the limit itself: never over it, and under it by less than the last tenth taken. First, what a run
+must lose anyway: on a calendar schedule, a run over the per-run step; and a long run rule 2 would flag (a plan week
+past the method's non-consecutive exceptions, or a calendar week of 4 or more runs over the share) is cut to the share
+of the limit. Then the easy runs, in proportion to their size, none below 2 mi in a mile plan or 3 km in a kilometre
+plan (app default (no book source); never below the method's shortest run, which is a time plan's floor); an easy run
+already at or below it is left alone, and one that stops at its floor leaves the rest to the others. Then the long run.
+Then the sessions, each keeping its work and at least the method's shortest run of warm-up and cool-down (a step's
+zone read as the schedule was classified, by its pace on a calendar schedule, so an unlabelled tempo is never cut).
+No cut leaves the week's longest run shorter than a later week's run, within its per-run limit now, steps up from: the
+week's own runs, cut by the same card, never stand in for it. A long run is never left over its share of the week as
+cut: when the cuts so far leave it over, it gives up more, and the other runs get back what the week then no longer
+needs to lose. A plan week rule 2 excuses (an exception or a recorded away week) is held only to its long run's share
+now, so the cut never makes it worse but need not fix what rule 2 allows; a lead-in, a plan type without long runs or
+a week of too few runs is held to no share. Every run loses only its top-level easy running; races and the workouts
+the rules never edit are left alone. A rule 1 or rule 2 card about a run a week card still shown changes is dropped, as
+the week card already cuts it; once the athlete dismisses the week card, those cards come back, and a plan's checks
+(the plan builder's and Realign's) always report rule 2 by its own finding. Only when the runs left cannot take the
+rest, every one at its floor, held for a later week, or without steps to edit, does the card say what is left over and
+why, and with no run to cut it is advice alone (Daniels ch. 4; Copeland ch. 4; Daniels ch. 13). A change whose text can't be rewritten exactly is
 listed for the athlete to make in intervals.icu, and the card says how far short of the full cut Accept leaves the
 week until they do. Decision (user): the rebuild-style single card was chosen over one card per workout; fingerprints
 hash every change, so a card dismissed before this change, of one trim, does not hide the new week card. A run longer than the
@@ -1007,8 +1015,8 @@ unless a rule names its source.
   intent need a method, a race or a plan, and the page says "Not part of a plan: method-specific checks don't apply".
   Readiness stays advice only (see Wellness readiness), so it adds no caution here either.
 - **Accept**: a fix is a `CalendarEdit`, or a `TrimWeek` week card (rule 1). A week card's Accept, under the athlete's
-  write lock, re-reads every event it changes first and writes none unless each is still a loose run WORKOUT holding
-  the name and text the card showed (else the card is analysed again, Stale); it PUTs them one by one by date, then reads
+  write lock, re-reads every event it changes first and writes none unless each is still a loose run WORKOUT on its own
+  day holding the name and text the card showed (else the card is analysed again, Stale); it PUTs them one by one by date, then reads
   all of them back. A failed PUT, one whose response was lost, a read-back that differs, or a cancellation restores the
   ones already sent, the last first, under `NonCancellable`, each only while it still holds its edit, by the same rules
   as one event's restore below; the receipt lists each workout as written, restored, not restored or uncertain. A
@@ -1196,7 +1204,10 @@ nothing: both objects are reported as written but unverified, in a Failure namin
 not applied edits the folder workout only, and its receipt names the folder, not the calendar. A rule 1 week card's
 Accept checks every workout it changes this way before writing any, then writes them one by one by date, each as above
 (workout, plan, event, read-back); once one fails, it restores itself as above and the workouts written before it are
-restored too, the last first, under `NonCancellable`, by the same rules, and the read-back verifies all of them.
+restored too, the last first, under `NonCancellable`, by the same rules, and the read-back verifies all of them, failing
+if any written workout is missing from the folder. A read-back GET that fails restores nothing, as for one workout and
+for a calendar week card: the workouts before it, already read back, and that one stay written, the last unverified,
+and the ones after it are not sent; the receipt says which.
 Decision (user, 2026-12-07): the in-place pattern was chosen over a Realign-style new plan version, as a week's trims
 change no dates or structure, an external plan has no revision, and a revision would delete and re-create every
 planned workout from today. See

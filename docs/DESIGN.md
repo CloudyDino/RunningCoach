@@ -155,8 +155,8 @@ a title or meta line. A week over its volume limit is one card titled by the wee
 cut), the week total before and after, and any change the athlete must make themselves; one Accept writes them all.
 Several such week cards are one row ("Trim 9 easy runs across 4 weeks (−14.6 mi)") whose Review lists them: each week is
 accepted on its own, since accepting one changes its week and the later ones are worked out again. The row's total is
-the sum of the cards' cuts, in the plan's own measure, so an external or pre-QA-24 plan's walks outside repeats count
-(COR-1).
+the sum of the cuts as the cards' rows show them, each before less after rounded to a tenth, in the plan's own measure,
+so an external or pre-QA-24 plan's walks outside repeats count (COR-1).
 Advisory suggestions sit in a collapsed "For information" group whose one line says why RunningCoach won't write them
 (`informationReason`); a card repeats it only when its own reason differs. Reject and Dismiss are ghost buttons.
 Once the last card of the filtered kind is gone the list goes back to To review with a one-line note saying so, and an
