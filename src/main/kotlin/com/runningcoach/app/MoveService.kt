@@ -12,7 +12,6 @@ import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.MoveCheckInput
-import com.runningcoach.domain.MoveCheckResult
 import com.runningcoach.domain.MoveExpectedEvent
 import com.runningcoach.domain.MoveExpectedSlot
 import com.runningcoach.domain.MoveVerificationInput
@@ -35,69 +34,6 @@ import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-
-/** A checked move, ready to show; or why the plan's workouts cannot be moved; or what could not be read. */
-sealed interface MovePreviewResult {
-    data class Ready(
-        val preview: MovePreview,
-    ) : MovePreviewResult
-
-    data class Disabled(
-        val reason: String,
-    ) : MovePreviewResult
-
-    data class Failure(
-        val message: String,
-    ) : MovePreviewResult
-}
-
-/**
- * The move of folder [folderId]'s workout [sourceWorkoutId] to [destination] for [athleteId], with its [check];
- * [snapshotFingerprint] stands for every input the check read, every event field the move overwrites and the check
- * itself, so Save writes only while all of them are unchanged (move SPEC AC 88). Save never writes from [check]: it
- * checks the move again under the lock and writes that check, once it equals this one. [lapsing] are the moved sessions'
- * accepted deviations that apply now, which lapse on their new dates (AC 126).
- */
-data class MovePreview(
-    val folderId: Long,
-    val athleteId: String,
-    val sourceWorkoutId: Long,
-    val destination: LocalDate,
-    val check: MoveCheckResult,
-    val snapshotFingerprint: String,
-    val lapsing: List<AcceptedDeviation> = emptyList(),
-)
-
-sealed interface MoveSaveResult {
-    /** Written, and read back as written. */
-    data class Success(
-        val report: VerificationReport,
-    ) : MoveSaveResult
-
-    /** Written, but the read-back failed a check; nothing was written after it. */
-    data class VerificationFailed(
-        val report: VerificationReport,
-    ) : MoveSaveResult
-
-    /** [failedCall] failed; [message] says what was written, restored or left disagreeing. */
-    data class Failure(
-        val failedCall: String,
-        val message: String,
-    ) : MoveSaveResult
-
-    /** An input changed since the preview: nothing was written, and [refreshedPreview] is the move checked again. */
-    data class Stale(
-        val refreshedPreview: MovePreview,
-    ) : MoveSaveResult
-
-    /** The move may not be written, for [reason]; nothing was sent. */
-    data class NotWritable(
-        val reason: String,
-    ) : MoveSaveResult
-
-    /** Another write for the athlete was in flight; nothing was sent (AC 87). */
-    data object Busy : MoveSaveResult
-}
 
 /**
  * Moves a plan workout to another day, or swaps it with the one there, in place (move SPEC C1, REQUEST decision 2): the
@@ -203,7 +139,7 @@ class MoveService(
     ): MoveSaveResult {
         val read = session.readPlan(preview.folderId, athleteId) ?: return MoveSaveResult.NotWritable(NOT_FOUND)
         read.refusal?.let { return MoveSaveResult.NotWritable(it) }
-        val fresh = checked(read, preview.sourceWorkoutId, preview.destination, athleteId)
+        val fresh = checked(read, preview.sourceWorkoutId, preview.destination.toJavaLocalDate(), athleteId)
         if (fresh.preview != preview) return MoveSaveResult.Stale(fresh.preview)
         val check = fresh.preview.check
         check.hardBlocks.firstOrNull()?.let { return MoveSaveResult.NotWritable(it) }
@@ -790,7 +726,7 @@ class MoveService(
         // The accepted deviations that apply now and involve a moved session lapse once it is on its new date (AC 126).
         val moved = check.changes.map { it.workoutId }.toSet()
         val lapsing = PlanDeviations.live(DtoMapping.acceptedDeviations(record), plan).filter { d -> d.involved.keys.any { it in moved } }
-        val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination, check, fingerprint, lapsing)
+        val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination.toKotlinLocalDate(), check, fingerprint, lapsing)
         return Checked(preview, events, slotEvents)
     }
 

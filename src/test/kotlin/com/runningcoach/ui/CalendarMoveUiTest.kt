@@ -230,7 +230,7 @@ class CalendarMoveUiTest {
             PLAN_ID,
             OWNER,
             changes.first().workoutId,
-            changes.first().to.toJavaLocalDate(),
+            changes.first().to,
             MoveCheckResult(null, changes, emptyList(), emptyList(), emptyList()),
             "",
         )
