@@ -73,12 +73,13 @@ object PlanRevision {
         plan: AnalysedPlan,
         ops: List<RevisionOp>,
         start: LocalDate,
-    ): Map<Int, Double> {
-        val runs = plan.workouts.filter { it.kind != WorkoutKind.RACE }
-        val changed = ops.mapNotNull { op -> runs.firstOrNull { it.workout.id == op.workoutId } }.map { weekIndexFrom(start, it.date) }
-        val longest = changed.toSet().associateWith { i -> runs.filter { weekIndexFrom(start, it.date) == i }.maxOf { it.volume } }
-        return (rebased.keys + longest.keys).associateWith { maxOf(rebased[it] ?: 0.0, longest[it] ?: 0.0) }
-    }
+    ): Map<Int, Double> =
+        com.runningcoach.domain.withChangedLongestRuns(
+            rebased,
+            plan.workouts.filter { it.kind != WorkoutKind.RACE }.map { RevisionRun(it.workout.id, it.date.toKotlinLocalDate(), it.volume) },
+            ops,
+            start.toKotlinLocalDate(),
+        )
 
     /**
      * The levels a revised plan whose full week 1 starts on [revisedWeek1] and which has [revisedWeeks] full weeks is held
