@@ -2,12 +2,16 @@ package com.runningcoach.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.io.encoding.Base64
 
 /** The intervals.icu API key or OAuth token; `toString()` never reveals it. */
 class ApiCredentials(
     val apiKey: String,
     val oauth: Boolean = false,
 ) {
+    internal fun authorizationHeader(): String =
+        if (oauth) "Bearer $apiKey" else "Basic " + Base64.Default.encode("API_KEY:$apiKey".encodeToByteArray())
+
     override fun toString(): String = "ApiCredentials(secret=***, oauth=$oauth)"
 }
 

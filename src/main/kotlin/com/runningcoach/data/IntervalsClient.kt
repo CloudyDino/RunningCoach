@@ -28,7 +28,6 @@ import kotlinx.serialization.json.jsonObject
 import java.io.Closeable
 import java.io.IOException
 import java.nio.channels.UnresolvedAddressException
-import java.util.Base64
 
 /** Application identity sent to intervals.icu. */
 object AppInfo {
@@ -63,12 +62,7 @@ class IntervalsClient(
 ) : Closeable {
     private val http = HttpClient(engine)
     private val oauth = credentials.oauth
-    private val authorization =
-        if (credentials.oauth) {
-            "Bearer ${credentials.apiKey}"
-        } else {
-            "Basic " + Base64.getEncoder().encodeToString("API_KEY:${credentials.apiKey}".toByteArray())
-        }
+    private val authorization = credentials.authorizationHeader()
 
     private val mutableStatus = MutableStateFlow(ConnectionStatus.UNKNOWN)
 

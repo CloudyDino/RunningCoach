@@ -7,6 +7,12 @@ import kotlin.test.assertFalse
 
 class IntervalsAuthTest {
     @Test
+    fun authorizationUsesUtf8BasicOrBearerCredentials() {
+        assertEquals("Basic QVBJX0tFWTpjYWbDqQ==", ApiCredentials("caf\u00e9").authorizationHeader())
+        assertEquals("Bearer synthetic-token", ApiCredentials("synthetic-token", oauth = true).authorizationHeader())
+    }
+
+    @Test
     fun credentialsAndTokenNeverPrintTheirSecrets() {
         val secret = "synthetic-secret"
         assertFalse(ApiCredentials(secret).toString().contains(secret))
