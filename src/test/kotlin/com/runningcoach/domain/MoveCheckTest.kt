@@ -611,6 +611,33 @@ class MoveCheckTest {
     }
 
     @Test
+    fun `a move into a week over its ceiling quotes the week card's problem alone and covers every workout the card changes`() {
+        val plan = weeks(listOf(8.0, 7.0, 4.0, 9.0), listOf(8.0, 7.0, 4.0, 9.0), listOf(8.0, 7.0, 4.0, 9.0))
+        val volume =
+            check(baseInput(plan, dec(18), dec(10)).copy(effectiveCeiling = mi(30.0))).violations.single {
+                it.label ==
+                    Rule.R1.checkName
+            }
+
+        // The card's problem: its scheduled volume and how far over; never the changes it proposes, which the warning
+        // does not show (review WT-9).
+        assertTrue("scheduled, 2.0 mi over the 30.0 mi ceiling" in volume.reason, volume.reason)
+        listOf("changes below", "change below", "Easy runs are cut first", "bringing the week").forEach {
+            assertTrue(it !in volume.reason, volume.reason)
+        }
+        // Each workout of the moved week the card would change is one the deviation answers for.
+        val moved =
+            plan.workouts
+                .filter { it.weekIndex == 0 && it.date != dec(18) }
+                .map { it.workout.id }
+                .toSet() +
+                plan.workouts
+                    .single { it.date == dec(18) }
+                    .workout.id
+        assertTrue(volume.targets.keys.isNotEmpty() && moved.containsAll(volume.targets.keys), "${volume.targets} of $moved")
+    }
+
+    @Test
     fun `user feedback 2026-12-05 a stored deviation's rule check name reads as its problem, any other label as it is`() {
         assertTrue(Rule.entries.filter { it.checkName != null }.all { it.violation != null && it.violation != it.checkName })
         assertEquals("Weekly volume above its limits", Rule.problemOf(checkNotNull(Rule.R1.checkName)))

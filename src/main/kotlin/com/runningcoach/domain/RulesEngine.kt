@@ -38,13 +38,22 @@ object RulesEngine {
 
     /**
      * The suggestions for [input], ordered for display, with past-dated and rejected ones dropped, and none that would edit
-     * a workout a rule 1 week card already changes ([withoutWeekCovered]); a finding (`planFindings`) still counts each.
+     * a workout a rule 1 week card still shown already changes ([withoutWeekCovered]); a finding (`planFindings`) and a
+     * plan check (`planChecks`) still count each.
      */
-    fun analyse(input: AnalysisInput): List<Suggestion> =
-        withoutWeekCovered(drafts(input))
+    fun analyse(input: AnalysisInput): List<Suggestion> = analyse(input, consolidated = true)
+
+    /** [analyse], with the rule 1 and 2 cards a week card covers kept when not [consolidated], as each rule's check reads them. */
+    private fun analyse(
+        input: AnalysisInput,
+        consolidated: Boolean,
+    ): List<Suggestion> =
+        drafts(input)
             .filter { draft -> draft.target.let { it == null || it.date >= input.today } }
-            .map { suggestion(it, input) }
-            .filter { it.fingerprint !in input.rejectedFingerprints }
+            .map { it to suggestion(it, input) }
+            .filter { it.second.fingerprint !in input.rejectedFingerprints }
+            .let { if (consolidated) withoutWeekCovered(it) else it }
+            .map { it.second }
             .sortedWith(displayOrder)
 
     /**
@@ -66,8 +75,10 @@ object RulesEngine {
                 // A rule 1 week card is about the loose workouts it edits, never the plan's (WeekSpreads.spread skips them).
                 (about == null || about.workout.id !in input.fixedWorkoutIds) && (!withPlan || about != null || draft.edits.isNotEmpty())
             }.filter { draft -> draft.target.let { it == null || it.date >= input.today } }
-            .map { suggestion(it, input, calendar = true) }
-            .filter { it.fingerprint !in input.rejectedFingerprints }
+            .map { it to suggestion(it, input, calendar = true) }
+            .filter { it.second.fingerprint !in input.rejectedFingerprints }
+            .let(::withoutWeekCovered)
+            .map { it.second }
             .sortedWith(displayOrder)
 
     /**
@@ -94,19 +105,19 @@ object RulesEngine {
             CalendarRules::hardDays,
             CalendarRules::paces,
         ).flatMap { it(input) }
-            .let(::withoutWeekCovered)
     }
 
     /**
-     * [drafts] without the rule 1 and 2 drafts about a workout a rule 1 week card already changes ([RuleDraft.edits]): the
-     * card cuts a long run within its share and, on a calendar schedule, a run to its per-run limit, so their own cards
-     * would edit the same workout again.
+     * [built] suggestions, each with its draft, without the rule 1 and 2 ones about a workout a rule 1 week card among them
+     * already changes ([RuleDraft.edits]): the card cuts a long run within its share and, on a calendar schedule, a run to
+     * its per-run limit, so their own cards would edit the same workout again. Only a week card still shown covers them, so
+     * once the athlete dismisses it, the cards it stood in for come back.
      */
-    private fun withoutWeekCovered(drafts: List<RuleDraft>): List<RuleDraft> {
-        val covered = drafts.flatMap { d -> d.edits.map { it.run.workout.id } }.toSet()
-        if (covered.isEmpty()) return drafts
+    private fun withoutWeekCovered(built: List<Pair<RuleDraft, Suggestion>>): List<Pair<RuleDraft, Suggestion>> {
+        val covered = built.flatMap { (d, _) -> d.edits.map { it.run.workout.id } }.toSet()
+        if (covered.isEmpty()) return built
         val volumeRules = setOf(RuleIds.rule(1), RuleIds.rule(2))
-        return drafts.filterNot { d -> d.edits.isEmpty() && d.ruleId in volumeRules && d.about?.workout?.id in covered }
+        return built.filterNot { (d, _) -> d.edits.isEmpty() && d.ruleId in volumeRules && d.about?.workout?.id in covered }
     }
 
     /**
@@ -144,7 +155,12 @@ object RulesEngine {
         basis: ProgressionBasis,
         intent: PlanIntent,
     ): List<RuleCheck> {
-        val byRule = analyse(planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, basis, intent)).groupBy { it.ruleId }
+        // Unconsolidated, so a long run a week card also cuts still fails rule 2's check (review COR-W7).
+        val byRule =
+            analyse(
+                planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, basis, intent),
+                consolidated = false,
+            ).groupBy { it.ruleId }
         return Rule.entries
             .filter { it.checks(plan.method.id, intent.planType) }
             .map { RuleCheck(it, byRule[it.id]?.firstOrNull(), checkNotNull(it.checkName(intent))) }
@@ -390,6 +406,7 @@ object RulesEngine {
         val unit = plan.distanceUnit
         val v = { x: Double -> formatVolume(plan.method, x, unit) }
         val planWritable = calendar || (input.methodKnown && input.fullyLabelled)
+        val shown = { x: Double -> shownVolume(plan.method, unit, x) }
         val built =
             draft.edits.map { cut ->
                 val edit = editedWorkout(cut.run, cut.steps, plan.method, unit)
@@ -404,14 +421,14 @@ object RulesEngine {
                     volumeAfter = cut.run.volume - cut.cut,
                     volumeUnit = plan.method.volumeUnit,
                     writable = edit.written != null && planWritable,
+                    // Each row's figures as shown, its cut their difference, so the rows add up as the reason's do.
+                    shownCut = shown(cut.run.volume) - shown(cut.run.volume - cut.cut),
                 ) to "${cut.run.workout.id}:$stable"
             }
         val edits = built.map { it.first }
         val writable = edits.any { it.writable }
-        val shown = { x: Double -> shownVolume(plan.method, unit, x) }
         val volumes = draft.edits.associate { it.run.workout.id to it.run.volume }
-        // Each row's figures as shown, its cut their difference, so the rows add up as the reason's do.
-        val shownCut = { e: WeekEdit -> shown(volumes.getValue(e.workoutId)) - shown(e.volumeAfter) }
+        val shownCut = { e: WeekEdit -> e.shownCut }
         val rows =
             edits.map { e ->
                 val yourself = if (e.writable) "" else ", yourself"

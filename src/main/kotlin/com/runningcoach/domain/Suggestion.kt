@@ -172,8 +172,9 @@ sealed interface SuggestionAction {
 
 /**
  * One workout a [SuggestionAction.TrimWeek] card changes: workout or calendar event [workoutId] of [kind] on [date], from
- * [before] to [after], [cut] shorter in the plan method's unit ([volumeUnit]), [volumeAfter] long once edited. It is
- * written only when [writable]: its edit can be written exactly; otherwise the card shows it for the athlete to make.
+ * [before] to [after], [cut] shorter in the plan method's unit ([volumeUnit]), [volumeAfter] long once edited; [shownCut]
+ * is the cut as its card's row shows it, its before less its after each rounded as shown. It is written only when
+ * [writable]: its edit can be written exactly; otherwise the card shows it for the athlete to make.
  */
 data class WeekEdit(
     val workoutId: Long,
@@ -185,6 +186,7 @@ data class WeekEdit(
     val volumeAfter: Double,
     val volumeUnit: VolumeUnit,
     val writable: Boolean,
+    val shownCut: Double = cut,
 )
 
 /**

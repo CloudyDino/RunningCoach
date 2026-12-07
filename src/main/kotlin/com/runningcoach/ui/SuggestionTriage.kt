@@ -151,7 +151,8 @@ internal fun trimBatch(group: SuggestionGroup): TrimBatch? {
         suggestions = weeks,
         runs = edits.size,
         weeks = weeks.size,
-        cut = edits.sumOf { it.cut },
+        // As the cards' rows show each cut, so the row's total is the sum of what the cards say they take off.
+        cut = edits.sumOf { it.shownCut },
         unit = edits.map { it.volumeUnit }.distinct().singleOrNull(),
         easyOnly = edits.all { it.kind == WorkoutKind.EASY },
         first = edits.firstOrNull()?.let { it.before.name to it.after.name },

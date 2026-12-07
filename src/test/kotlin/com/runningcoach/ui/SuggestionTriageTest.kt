@@ -116,7 +116,7 @@ class SuggestionTriageTest {
             listOf(
                 suggestion(RuleIds.AWAY, "a2", action = second),
                 suggestion(RuleIds.AWAY, "a1", action = away),
-                trim("t1", thursday, 4.0, 2.2),
+                week("t1", edit(thursday, 4.0, 2.2), edit(thursday.plusDays(2), 4.0, 3.0)),
                 trim("t2", thursday.plusWeeks(1), 5.0, 4.0),
                 suggestion(RuleIds.rule(2), "l", writable = false),
             )
@@ -126,11 +126,17 @@ class SuggestionTriageTest {
         assertEquals(
             listOf(
                 SummaryRow("2 away periods", "12–15 Dec next"),
-                SummaryRow("Trim 2 easy runs", "−2.8 mi over 2 weeks"),
+                SummaryRow("Trim 3 easy runs", "−3.8 mi over 2 weeks"),
                 SummaryRow("For information", "1 suggestion RunningCoach won't write"),
             ),
             rows,
         )
+        // The cut is summed as the cards' rows show each run's, not as cut exactly.
+        val shownApart =
+            suggestions.map { s ->
+                if (s.fingerprint == "t2") s.copy(weekEdits = s.weekEdits.map { it.copy(shownCut = 0.9 * METERS_PER_MILE) }) else s
+            }
+        assertEquals(SummaryRow("Trim 3 easy runs", "−3.7 mi over 2 weeks"), suggestionSummary(shownApart, null, Units.MILES)[1])
         // One away period has no "next"; a kind's lone card is its own row; at most three rows.
         assertEquals(SummaryRow("1 away period", "12–15 Dec"), suggestionSummary(suggestions.drop(1).take(1), null, Units.MILES).single())
         val quality = suggestion(RuleIds.rule(3), "q")
