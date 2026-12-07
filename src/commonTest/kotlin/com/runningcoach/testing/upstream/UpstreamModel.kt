@@ -59,14 +59,24 @@ class UpstreamTransportFailure(
     message: String,
 ) : Exception(message)
 
-/** One request the fake received and, once [completed], what it answered: an HTTP [status] or a transport [failure]. */
+/**
+ * One request the fake received and, once [completed], what the caller got: an HTTP [status] or a transport [failure].
+ * [servedStatus] is what the stateful fake itself answered, before any script replaced the response; [committed] is
+ * true when that was a successful write whose change was kept.
+ */
 data class UpstreamExchange(
     val sequence: Int,
     val request: UpstreamRequest,
     val status: Int? = null,
     val failure: String? = null,
     val completed: Boolean = false,
-)
+    val servedStatus: Int? = null,
+    val committed: Boolean = false,
+    val unknownFields: List<String> = emptyList(),
+) {
+    /** The write changed upstream state, whatever response (if any) the caller saw. */
+    val landed: Boolean get() = committed
+}
 
 /**
  * A synthetic intervals.icu credential. [secret] is never a real key or token. It can read its [ownerId] and every

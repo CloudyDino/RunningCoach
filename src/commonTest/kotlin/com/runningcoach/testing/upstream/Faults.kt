@@ -88,14 +88,8 @@ object Faults {
             response.copy(status = 200, body = "<synthetic unreadable body>")
         }
 
-    /** Answers as if the write succeeded but keeps nothing: read-back finds the old state. */
-    fun dropWrite() =
-        UpstreamBehavior {
-            val before = upstream.state
-            val response = proceed()
-            upstream.edit { before.copy(nextId = it.nextId) }
-            response
-        }
+    /** Answers as if the write succeeded but keeps nothing: read-back finds the old state. Other changes are kept. */
+    fun dropWrite() = UpstreamBehavior { proceedWithoutCommitting() }
 
     /** Another writer changes state just before this request is handled, for example between a review read and a write. */
     fun externalEditBefore(change: (UpstreamState) -> UpstreamState) =

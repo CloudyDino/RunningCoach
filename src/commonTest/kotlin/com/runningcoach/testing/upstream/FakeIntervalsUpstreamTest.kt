@@ -20,6 +20,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -62,6 +63,7 @@ class FakeIntervalsUpstreamTest {
     fun eventPutChangesOnlySentFieldsAndNullClears() =
         runTest {
             val upstream = upstream()
+            upstream.edit { it.editEvent(RUNNER, HOLIDAY_EVENT) { event -> event.copy(maxTrainingTime = 1800) } }
             val response =
                 upstream.handle(
                     upstreamRequest(
@@ -72,6 +74,7 @@ class FakeIntervalsUpstreamTest {
                 )
             assertEquals(200, response.status)
             val stored = upstream.state.event(RUNNER, HOLIDAY_EVENT)
+            assertNull(stored.maxTrainingTime)
             assertEquals("Renamed", stored.name)
             assertEquals("LIMITED", stored.trainingAvailability)
             assertEquals("2026-12-27T00:00:00", stored.endDateLocal)
@@ -190,20 +193,172 @@ class FakeIntervalsUpstreamTest {
         }
 
     @Test
-    fun overlappingWritesToOneAthleteAreDetected() =
+    fun overlappingWritesConflictByAthleteOrCredentialOwner() =
         runTest {
             val upstream = upstream()
+            val privateKey = FakeCredential("synthetic-private-runner-key", BLOCKING_RUNNER)
+            upstream.edit { it.withCredential(privateKey) }
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
             upstream.script("PUT", behavior = Faults.pause(entered, release))
             val first = async { upstream.handle(upstreamRequest("PUT", "/athlete/$RUNNER/events/$HOLIDAY_EVENT", body = "{}")) }
             entered.await()
-            upstream.handle(upstreamRequest("PUT", "/athlete/$COACH/workouts/5001", body = "{}"))
+            // Another athlete and another owner: no shared guard resource.
+            upstream.handle(upstreamRequest("PUT", "/athlete/$BLOCKING_RUNNER/sport-settings/503", privateKey, body = "{}"))
             assertTrue(upstream.overlappingWrites.isEmpty())
-            upstream.handle(upstreamRequest("DELETE", "/athlete/$RUNNER/events/${SyntheticIntervals.NOTE_EVENT}"))
+            // The coach's own library: a different athlete, but the same owner-library lock.
+            upstream.handle(upstreamRequest("PUT", "/athlete/$COACH/workouts/5001", body = "{}"))
+            // The same athlete through another owner's key.
+            upstream.handle(upstreamRequest("DELETE", "/athlete/$RUNNER/events/${SyntheticIntervals.NOTE_EVENT}", runnerKey(upstream)))
             release.complete(Unit)
             first.await()
-            assertEquals(listOf(0 to 2), upstream.overlappingWrites)
+            assertEquals(listOf(0 to 2, 0 to 3), upstream.overlappingWrites)
+        }
+
+    @Test
+    fun landedWritesAreTrackedSeparatelyFromWhatTheCallerSaw() =
+        runTest {
+            val upstream = upstream()
+            upstream.script("DELETE", behavior = Faults.landThenDisconnect())
+            upstream.script("PUT", behavior = Faults.serverError())
+            assertFailsWith<UpstreamTransportFailure> {
+                upstream.handle(
+                    upstreamRequest("DELETE", "/athlete/$RUNNER/events/$HOLIDAY_EVENT"),
+                )
+            }
+            upstream.handle(upstreamRequest("PUT", "/athlete/$RUNNER/events/${SyntheticIntervals.NOTE_EVENT}", body = "{}"))
+            upstream.handle(upstreamRequest("PUT", "/athlete/$RUNNER/events/${SyntheticIntervals.NOTE_EVENT}", body = "{}"))
+            assertEquals(listOf(0, 2), upstream.landedWrites().map { it.sequence })
+            assertEquals(listOf(null, 503, 200), upstream.exchanges.map { it.status })
+            assertEquals(listOf(200, null, 200), upstream.exchanges.map { it.servedStatus })
+        }
+
+    @Test
+    fun dropWriteUndoesOnlyItsOwnRequest() =
+        runTest {
+            val upstream = upstream()
+            upstream.script("PUT", behavior = Faults.dropWrite())
+            upstream.script("PUT", behavior = Faults.externalEditAfter { it.withoutEvent(RUNNER, SyntheticIntervals.NOTE_EVENT) })
+            val response = upstream.handle(upstreamRequest("PUT", "/athlete/$RUNNER/events/$HOLIDAY_EVENT", body = """{"name":"Mine"}"""))
+            assertEquals("Mine", IntervalsJson.decodeFromString(EventDto.serializer(), response.body).name)
+            assertEquals("Synthetic holiday", upstream.state.event(RUNNER, HOLIDAY_EVENT).name)
+            assertNull(upstream.state.events[RUNNER]?.get(SyntheticIntervals.NOTE_EVENT))
+            assertTrue(upstream.landedWrites().isEmpty())
+        }
+
+    @Test
+    fun unreadableBodiesLandOnlyWhenAsked() =
+        runTest {
+            val upstream = upstream()
+            upstream.script("PUT", behavior = Faults.unreadableBody(land = true))
+            upstream.script("PUT", skip = 1, behavior = Faults.unreadableBody(land = false))
+            val landed = upstream.handle(upstreamRequest("PUT", "/athlete/$RUNNER/events/$HOLIDAY_EVENT", body = """{"name":"Landed"}"""))
+            val notLanded = upstream.handle(upstreamRequest("PUT", "/athlete/$RUNNER/events/$HOLIDAY_EVENT", body = """{"name":"Lost"}"""))
+            assertEquals(listOf(200, 200), listOf(landed.status, notLanded.status))
+            assertFailsWith<IllegalArgumentException> { IntervalsJson.parseToJsonElement(landed.body) }
+            assertEquals("Landed", upstream.state.event(RUNNER, HOLIDAY_EVENT).name)
+            assertEquals(listOf(0), upstream.landedWrites().map { it.sequence })
+        }
+
+    @Test
+    fun rewriteJsonChangesTheResponseButNotStoredState() =
+        runTest {
+            val upstream = upstream()
+            upstream.script("GET", behavior = Faults.rewriteJson { JsonObject(it.jsonObject + ("name" to JsonPrimitive("Rewritten"))) })
+            val body = upstream.handle(upstreamRequest("GET", "/athlete/$RUNNER")).body
+            assertEquals("Rewritten", IntervalsJson.decodeFromString(AthleteDto.serializer(), body).name)
+            assertEquals(
+                "Synthetic Runner",
+                upstream.state.athletes
+                    .getValue(RUNNER)
+                    .name,
+            )
+        }
+
+    @Test
+    fun externalEditBeforeIsVisibleToTheHandledRequest() =
+        runTest {
+            val upstream = upstream()
+            upstream.script("GET", behavior = Faults.externalEditBefore { it.withoutEvent(RUNNER, HOLIDAY_EVENT) })
+            val body = upstream.handle(upstreamRequest("GET", "/athlete/$RUNNER/events", query = range)).body
+            assertFalse(IntervalsJson.decodeFromString(ListSerializer(EventDto.serializer()), body).any { it.id == HOLIDAY_EVENT })
+        }
+
+    @Test
+    fun delayAdvancesVirtualTimeBeforeServing() =
+        runTest {
+            val upstream = upstream()
+            upstream.script(behavior = Faults.delay(1_500))
+            val started = testScheduler.currentTime
+            assertEquals(200, upstream.handle(upstreamRequest("GET", "/athlete/$RUNNER")).status)
+            assertEquals(1_500, testScheduler.currentTime - started)
+        }
+
+    @Test
+    fun unknownWriteFieldsAreRecorded() =
+        runTest {
+            val upstream = upstream()
+            upstream.handle(
+                upstreamRequest("PUT", "/athlete/$RUNNER/events/$HOLIDAY_EVENT", body = """{"name":"x","startDateLocal":"2027-01-01"}"""),
+            )
+            upstream.handle(
+                upstreamRequest("PUT", "/athlete/$RUNNER/events/$HOLIDAY_EVENT", body = """{"start_date_local":"2027-01-01T00:00:00"}"""),
+            )
+            assertEquals(mapOf(0 to listOf("startDateLocal")), upstream.unknownWriteFields())
+        }
+
+    @Test
+    fun responsesUseOnlyLiteralWireFieldNames() =
+        runTest {
+            val upstream = upstream()
+            upstream.edit {
+                it.withEvent(
+                    RUNNER,
+                    EventDto(
+                        1,
+                        "SICK",
+                        "2027-01-01T00:00:00",
+                        "n",
+                        2,
+                        3,
+                        "2027-01-02T00:00:00",
+                        "d",
+                        "LIMITED",
+                        60,
+                        listOf("Run"),
+                        "Run",
+                        1.0,
+                        2.0,
+                    ),
+                )
+            }
+
+            suspend fun keys(
+                route: String,
+                query: Map<String, String> = emptyMap(),
+            ): Set<String> {
+                val element = IntervalsJson.parseToJsonElement(upstream.handle(upstreamRequest("GET", route, query = query)).body)
+                val objects = if (element is JsonArray) element.map { it.jsonObject } else listOf(element.jsonObject)
+                return objects.flatMap { it.keys }.toSet()
+            }
+            assertEquals(
+                WireFields.EVENT_RESPONSE,
+                keys("/athlete/$RUNNER/events", mapOf("oldest" to "2027-01-01", "newest" to "2027-01-01")),
+            )
+            assertTrue(WireFields.WORKOUT_RESPONSE.containsAll(keys("/athlete/$COACH/workouts")))
+            assertEquals(WireFields.FOLDER_RESPONSE, keys("/athlete/$COACH/folders"))
+            assertEquals(WireFields.TRAINING_PLAN_RESPONSE, keys("/athlete/$RUNNER/training-plan"))
+            assertEquals(
+                WireFields.ACTIVITY_RESPONSE - "paired_event_id",
+                keys(
+                    "/athlete/$RUNNER/activities",
+                    mapOf(
+                        "oldest" to "2026-11-01",
+                    ),
+                ),
+            )
+            assertEquals(WireFields.SPORT_SETTINGS_RESPONSE, keys("/athlete/$RUNNER/sport-settings"))
+            assertEquals(WireFields.ATHLETE_RESPONSE, keys("/athlete/$RUNNER"))
         }
 
     @Test
@@ -239,11 +394,14 @@ class FakeIntervalsUpstreamTest {
     fun wellnessKeepsRawRecords() =
         runTest {
             val body = upstream().handle(upstreamRequest("GET", "/athlete/$RUNNER/wellness", query = range)).body
-            val records = IntervalsJson.parseToJsonElement(body) as kotlinx.serialization.json.JsonArray
+            val records = IntervalsJson.parseToJsonElement(body) as JsonArray
             assertEquals(8, records.size)
             assertEquals(JsonPrimitive("synthetic"), (records.first() as JsonObject)["comments"])
             assertFalse(records.any { it.jsonObject["id"] == JsonPrimitive("2026-11-29") })
         }
 
     private fun upstream() = SyntheticIntervals.upstream()
+
+    private fun runnerKey(upstream: FakeIntervalsUpstream): FakeCredential =
+        FakeCredential("synthetic-runner-key", RUNNER).also { key -> upstream.edit { it.withCredential(key) } }
 }

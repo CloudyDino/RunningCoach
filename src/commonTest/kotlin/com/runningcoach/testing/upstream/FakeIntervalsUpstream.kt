@@ -36,9 +36,17 @@ fun interface UpstreamBehavior {
 class UpstreamCall internal constructor(
     val request: UpstreamRequest,
     val upstream: FakeIntervalsUpstream,
-    private val next: suspend () -> UpstreamResponse,
+    private val committing: Boolean,
+    private val next: suspend (commit: Boolean) -> UpstreamResponse,
 ) {
-    suspend fun proceed(): UpstreamResponse = next()
+    suspend fun proceed(): UpstreamResponse = next(committing)
+
+    /**
+     * Continues like [proceed], but the stateful fake handles the request on a scratch copy of its state and discards
+     * it: the response is the one a committed write would get, and nothing else (inner scripts' edits, concurrent
+     * requests) is undone.
+     */
+    suspend fun proceedWithoutCommitting(): UpstreamResponse = next(false)
 }
 
 /** A registered script; [matched] counts matching requests that reached it and [applied] those it answered. */
@@ -91,7 +99,7 @@ class FakeIntervalsUpstream(
     private var current = initial
     private val rules = mutableListOf<ScriptRule>()
     private val log = mutableListOf<UpstreamExchange>()
-    private val inFlightWrites = mutableMapOf<Int, String>()
+    private val inFlightWrites = mutableMapOf<Int, Set<String>>()
     private val overlaps = mutableListOf<Pair<Int, Int>>()
 
     val state: UpstreamState get() = lock.withLock { current }
@@ -110,8 +118,21 @@ class FakeIntervalsUpstream(
     /** Every request that could change intervals.icu state, including ones a script failed. */
     fun writes(): List<UpstreamRequest> = requests.filter { it.isWrite }
 
-    /** Pairs of exchange sequence numbers whose writes to the same athlete or library were in flight together. */
+    /** Writes whose request the stateful fake committed: they changed state, whatever response the caller then saw. */
+    fun landedWrites(): List<UpstreamExchange> = exchanges.filter { it.landed }
+
+    /**
+     * Pairs of exchange sequence numbers whose writes were in flight together and conflict as `BrowserWriteGuard` sees
+     * it: the same athlete, or the same credential owner (whose library every guarded write also locks).
+     */
     val overlappingWrites: List<Pair<Int, Int>> get() = lock.withLock { overlaps.toList() }
+
+    /** Write-body fields the fake does not recognise for their route, by exchange; see [WireFields]. */
+    fun unknownWriteFields(): Map<Int, List<String>> =
+        exchanges.filter { it.unknownFields.isNotEmpty() }.associate {
+            it.sequence to
+                it.unknownFields
+        }
 
     /**
      * Answers matching requests with [behavior]. [method] null matches any method and [ANY_WRITE] every non-GET; [route] must match the whole path
@@ -128,19 +149,19 @@ class FakeIntervalsUpstream(
     fun clearScripts() = lock.withLock { rules.clear() }
 
     suspend fun handle(request: UpstreamRequest): UpstreamResponse {
-        val resource = writeResource(request)
         val (sequence, candidates) =
             lock.withLock {
                 val sequence = log.size
-                log += UpstreamExchange(sequence, request)
-                if (resource != null) {
-                    inFlightWrites.filterValues { it == resource }.keys.forEach { overlaps += it to sequence }
-                    inFlightWrites[sequence] = resource
+                log += UpstreamExchange(sequence, request, unknownFields = WireFields.unknown(request))
+                val resources = writeResources(request)
+                if (resources.isNotEmpty()) {
+                    inFlightWrites.filterValues { it.any(resources::contains) }.keys.forEach { overlaps += it to sequence }
+                    inFlightWrites[sequence] = resources
                 }
                 sequence to rules.toList()
             }
         try {
-            val response = chain(request, candidates, 0)
+            val response = chain(request, sequence, candidates, 0, commit = true)
             complete(sequence) { it.copy(status = response.status, completed = true) }
             return response
         } catch (e: UpstreamTransportFailure) {
@@ -157,17 +178,25 @@ class FakeIntervalsUpstream(
     /** Offers [request] to each remaining script in turn; a script sees only requests earlier scripts passed on. */
     private suspend fun chain(
         request: UpstreamRequest,
+        sequence: Int,
         candidates: List<ScriptRule>,
         from: Int,
+        commit: Boolean,
     ): UpstreamResponse {
         for (index in from until candidates.size) {
             val rule = candidates[index]
             if (lock.withLock { rule.offer(request) }) {
-                val call = UpstreamCall(request, this) { chain(request, candidates, index + 1) }
+                val call = UpstreamCall(request, this, commit) { next -> chain(request, sequence, candidates, index + 1, next) }
                 return with(rule.behavior) { call.respond() }
             }
         }
-        return lock.withLock { serve(request) }
+        return lock.withLock {
+            val before = current
+            val response = serve(request)
+            if (!commit) current = before
+            log[sequence] = log[sequence].copy(servedStatus = response.status, committed = commit && request.isWrite && response.isSuccess)
+            response
+        }
     }
 
     private fun complete(
@@ -175,10 +204,12 @@ class FakeIntervalsUpstream(
         change: (UpstreamExchange) -> UpstreamExchange,
     ) = lock.withLock { log[sequence] = change(log[sequence]) }
 
-    private fun writeResource(request: UpstreamRequest): String? {
-        if (!request.isWrite) return null
+    private fun writeResources(request: UpstreamRequest): Set<String> {
+        if (!request.isWrite) return emptySet()
         val segments = segments(request)
-        return if (segments.size >= 2 && segments[0] == "athlete") "athlete:${segments[1]}" else request.route
+        val target = if (segments.size >= 2 && segments[0] == "athlete") "athlete:${segments[1]}" else "route:${request.route}"
+        val owner = current.credentials.firstOrNull { it.authorization == request.header("Authorization") }?.ownerId
+        return setOfNotNull(target, owner?.let { "owner:$it" })
     }
 
     private fun segments(request: UpstreamRequest): List<String> =
