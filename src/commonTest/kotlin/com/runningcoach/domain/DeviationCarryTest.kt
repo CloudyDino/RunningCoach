@@ -11,6 +11,19 @@ class DeviationCarryTest {
     private val deviation = AcceptedDeviation(1, date, "check", null, "reason")
 
     @Test
+    fun `plan facade retains only live unchanged deviations`() {
+        val classified = ClassifiedWorkout(session, date, 0, WorkoutKind.EASY, emptyMap(), emptyMap(), 0.0, false, false, true)
+        val plan = AnalysedPlan(FolderSnapshot(2, "Plan", date), DanielsMethod(), emptyMap(), listOf(classified))
+        val changed = deviation.copy(date = LocalDate(2026, 12, 2))
+        assertEquals(listOf(deviation), PlanDeviations.live(listOf(deviation, changed), plan))
+        assertEquals(listOf(IndexedValue(0, deviation)), PlanDeviations.carry(listOf(deviation), plan, listOf(replacement)).carried)
+        assertEquals(
+            listOf(deviation),
+            PlanDeviations.carry(listOf(deviation), plan, listOf(replacement.copy(description = "changed"))).dropped,
+        )
+    }
+
+    @Test
     fun `only live unchanged sessions are carried`() {
         val sessions = mapOf(1L to (session to date))
         val otherDay = LocalDate(2026, 12, 2)

@@ -144,7 +144,7 @@ private class Away(
     private val acknowledged =
         PlanDeviations.live(input.acceptedDeviations, plan).let { live ->
             plan.workouts
-                .filter { PlanDeviations.acknowledges(live, Rule.AWAY, it.workout.id, it.date.toJavaLocalDate()) }
+                .filter { PlanDeviations.acknowledges(live, Rule.AWAY, it.workout.id, it.date) }
                 .map { it.workout.id }
                 .toSet()
         }

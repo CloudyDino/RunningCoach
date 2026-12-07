@@ -1128,7 +1128,7 @@ class CalendarHolder(
         val calendar = folder?.let { f -> CalendarMapper.folderCalendar(f, workouts) }
         // Only those that apply: a deviation lapses while a workout it involves is on another date than the one stored
         // (move SPEC AC 126).
-        val dates = (calendar as? FolderCalendar.Aligned)?.dated.orEmpty().associate { (w, date) -> w.id to date.toJavaLocalDate() }
+        val dates = (calendar as? FolderCalendar.Aligned)?.dated.orEmpty().associate { (w, date) -> w.id to date }
         val deviations =
             PlanDeviations
                 .live(folderId?.let(records::get)?.let(DtoMapping::acceptedDeviations).orEmpty(), dates)

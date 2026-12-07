@@ -1,7 +1,6 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 object PlanDeviations {
     /** The most characters a deviation's reason holds (move SPEC AC 66). */
@@ -40,7 +39,7 @@ object PlanDeviations {
     fun live(
         deviations: List<AcceptedDeviation>,
         dates: Map<Long, LocalDate>,
-    ): List<AcceptedDeviation> = AcceptedDeviations.live(deviations, dates.mapValues { it.value.toKotlinLocalDate() })
+    ): List<AcceptedDeviation> = AcceptedDeviations.live(deviations, dates)
 
     /** Those of [deviations] that involve workout [workoutId], which an edit rewriting it drops (AC 150, 152). */
     fun involving(
@@ -68,7 +67,7 @@ object PlanDeviations {
             live,
             rule,
             workoutId,
-            date?.toKotlinLocalDate(),
+            date,
             intent,
         )
 

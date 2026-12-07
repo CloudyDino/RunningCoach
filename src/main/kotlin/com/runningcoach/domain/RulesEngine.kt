@@ -193,7 +193,7 @@ object RulesEngine {
         }.filterNot { draft ->
             val about = draft.about
             Rule.of(draft.ruleId)?.let {
-                PlanDeviations.acknowledges(live, it, about?.workout?.id, about?.date?.toJavaLocalDate() ?: draft.date, input.planIntent)
+                PlanDeviations.acknowledges(live, it, about?.workout?.id, about?.date ?: draft.date?.toKotlinLocalDate(), input.planIntent)
             } == true
         }
     }
