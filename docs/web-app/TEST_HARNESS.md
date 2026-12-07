@@ -152,6 +152,10 @@ for pushes to `main`, pull requests and manual runs. If Chrome's sandbox cannot
 start on the runner, switch Karma to `useChromeHeadlessNoSandbox()` for CI
 only.
 
+Release checks of the built pages in Chromium, Firefox and WebKit (Pages
+subpath, CSP, narrow screens, keyboard, accessibility) are separate and opt-in;
+see [RELEASE_CHECKS.md](RELEASE_CHECKS.md).
+
 Use `runHarnessTest` for harness tests, not plain `runTest`. Under `runTest`,
 virtual time jumps ahead while the test waits on IndexedDB, Web Locks or
 `fetch`, so a `withTimeout` or `delay` in the code under test can fire

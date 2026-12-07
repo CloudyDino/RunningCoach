@@ -198,6 +198,15 @@ python3 -m http.server 8080 --directory build/dist/wasmJs/preview
 
 The preview makes no intervals.icu requests and stores nothing.
 
+Opt-in release checks load both Wasm builds under the GitHub Pages `/RunningCoach/` path and the production
+Content-Security-Policy in Chromium, Firefox and WebKit, and check narrow screens, keyboard focus and accessibility.
+They need Node.js and Playwright's browsers, not Chrome; see [docs/web-app/RELEASE_CHECKS.md](docs/web-app/RELEASE_CHECKS.md):
+
+```bash
+cd web-tests && npm ci && npx playwright install chromium firefox webkit
+npm run build && npm test
+```
+
 ## Lint
 
 ```bash
