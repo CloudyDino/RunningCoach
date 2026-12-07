@@ -2,20 +2,6 @@ package com.runningcoach.domain
 
 import java.time.LocalDate
 
-/**
- * Rule ids a suggestion carries: `R/AGENTS.md` §6 rules 0–8, the injury-confirm advisory, the threshold advisory,
- * the Away and Limited cards on time away and limited days (SPEC AC 61, 80) and the Realign card (AC 133).
- */
-object RuleIds {
-    fun rule(n: Int): String = "§6 rule $n"
-
-    const val INJURY_CONFIRM = "§6 rule 8 confirm"
-    const val THRESHOLD = "threshold"
-    const val AWAY = "away"
-    const val LIMITED = "limited"
-    const val REALIGN = "realign"
-}
-
 /** Wellness `injury` at or above this, on intervals.icu's 1–4 scale, counts as a niggle worth reporting. */
 const val INJURY_NIGGLE_THRESHOLD = 2.0
 
@@ -70,23 +56,6 @@ data class PlanDiffLine(
     val now: String,
     val proposed: String?,
 )
-
-/** What a revised plan does to its workout [workoutId] (SPEC AC 63–67). */
-sealed interface RevisionOp {
-    val workoutId: Long
-
-    /** Drops the workout. */
-    data class Remove(
-        override val workoutId: Long,
-    ) : RevisionOp
-
-    /** Keeps the workout's date with [name] and the workout text [description] in its place. */
-    data class Replace(
-        override val workoutId: Long,
-        val name: String,
-        val description: String,
-    ) : RevisionOp
-}
 
 /**
  * What accepting a suggestion does; a suggestion without one is advisory. Only a [WorkoutEdit] depends on the edit
