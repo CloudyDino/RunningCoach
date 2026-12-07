@@ -14,9 +14,11 @@ import com.runningcoach.app.MoveRecovery
 import com.runningcoach.app.MoveSaveResult
 import com.runningcoach.app.MoveService
 import com.runningcoach.app.PendingEditResult
+import com.runningcoach.app.PendingEdits
 import com.runningcoach.app.PendingMove
 import com.runningcoach.app.PendingWorkoutDelete
 import com.runningcoach.app.PreferencesServices
+import com.runningcoach.app.WorkoutDeletePhase
 import com.runningcoach.app.WorkoutDeleteRecovery
 import com.runningcoach.app.WorkoutDeleteService
 import com.runningcoach.app.WriteAccess
@@ -36,6 +38,7 @@ import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
 import com.runningcoach.testing.upstream.SyntheticIntervals
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.BLOCKING_RUNNER
@@ -44,6 +47,7 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_START
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
+import com.runningcoach.testing.upstream.UpstreamBehavior
 import com.runningcoach.testing.upstream.UpstreamExchange
 import com.runningcoach.testing.upstream.UpstreamState
 import kotlinx.coroutines.CancellationException
@@ -63,19 +67,28 @@ internal const val SWAPPED_EVENT = 6_005L
 internal val MOVE_DESTINATION = LocalDate(2026, 12, 10)
 internal val SWAP_DESTINATION = LocalDate(2026, 12, 13)
 
-/** Deliberately unsafe ways to run the production services; each must fail a matrix scenario. */
+/** Deliberately unsafe ways to run the production services; each must fail the scenario named for it. */
 internal enum class CalendarEditMutant {
-    /** No durable recovery: desktop semantics, which restore after a failure and keep no browser record. */
+    /** No durable recovery: desktop semantics, which report a failure after a write landed and keep no browser record. */
     DESKTOP_SEMANTICS,
 
     /** The in-tab coordinator only, without the cross-tab Web Locks guard. */
     IN_TAB_LOCK_ONLY,
+
+    /**
+     * The in-tab coordinator only, and progress kept only in memory: nothing stops a second tab's move. A second tab's
+     * deletion is still refused by the plan record's pending deletion, so this shows harm for moves only.
+     */
+    NO_CROSS_TAB_GUARD,
 
     /** Progress is kept only in the tab's memory, which a crash loses. */
     IN_MEMORY_ONLY,
 
     /** A result the next review cannot establish is released as if the user had checked intervals.icu. */
     AUTO_CONFIRMS_UNRESOLVED,
+
+    /** The writes a move or a folder removal sends are recorded only once its first request has completed. */
+    RECORDS_AFTER_THE_FIRST_WRITE,
 }
 
 /** Safety history for the synthetic runner's applied plan, as an earlier session stored it. */
@@ -174,11 +187,17 @@ internal sealed interface CalendarEditReview<out P> {
     data object Pending : CalendarEditReview<Nothing>
 }
 
-/** Shared adapter plumbing: the tab's client, guard, preferences and the session over them. */
+/**
+ * Shared adapter plumbing: the tab's client, guard, preferences and the session over them. Only a failure to enter the
+ * write guard (no Web Locks) maps to BLOCKED; any other exception escapes and fails the scenario.
+ */
 internal abstract class CalendarEditPath<P>(
     protected val mutant: CalendarEditMutant?,
 ) : WritePathUnderTest<CalendarEditReview<P>> {
     override val athleteId: String = RUNNER
+
+    /** How many upstream writes the path sends when nothing fails. */
+    abstract val writesOnSuccess: Int
 
     override suspend fun seed(harness: WriteHarness) = harness.seedPreferences(calendarEditPreferences())
 
@@ -213,15 +232,7 @@ internal abstract class CalendarEditPath<P>(
             }
         return withClient(tab) { client ->
             CalendarEditReview.Checked(
-                preview(
-                    calendarEditSession(
-                        client,
-                        tab.coordinator,
-                        ReviewPreferences(
-                            stored ?: calendarEditPreferences(),
-                        ),
-                    ),
-                ),
+                preview(calendarEditSession(client, tab.coordinator, ReviewPreferences(stored ?: calendarEditPreferences()))),
             )
         }
     }
@@ -231,28 +242,52 @@ internal abstract class CalendarEditPath<P>(
         reviewed: CalendarEditReview<P>,
     ): WriteOutcome =
         withClient(tab) { client ->
+            var entered = false
+            val base =
+                if (mutant in IN_TAB_ONLY) tab.coordinator else BrowserWriteCoordinator(COACH, tab.coordinator, tab.guard)
+            val writes =
+                object : WriteAccess by base {
+                    override suspend fun <T> runOrBusy(
+                        athleteId: String,
+                        busy: T,
+                        block: suspend () -> T,
+                    ): T =
+                        base.runOrBusy(athleteId, busy) {
+                            entered = true
+                            block()
+                        }
+                }
+            val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(tab.harness.databaseName), COACH)
             try {
-                val writes =
-                    if (mutant ==
-                        CalendarEditMutant.IN_TAB_LOCK_ONLY
-                    ) {
-                        tab.coordinator
-                    } else {
-                        BrowserWriteCoordinator(COACH, tab.coordinator, tab.guard)
-                    }
-                val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(tab.harness.databaseName), COACH)
                 write(tab, calendarEditSession(client, writes, preferences), reviewed)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // Only the cross-tab guard itself may fail here (Web Locks unavailable): fail closed.
+                if (entered) throw e
                 WriteOutcome.BLOCKED
             }
         }
 
-    /** BUSY while another tab still holds the athlete's lock, which a reconcile would otherwise report as unsettled. */
-    protected suspend fun busy(tab: HarnessTab): Boolean = tab.guarded(RUNNER, true) { false }
-
     protected fun journal(harness: WriteHarness) = BrowserWriteJournal(harness.databaseName, COACH)
+
+    /** Runs [record] only once the next upstream write has landed, before its answer reaches the caller, for the mutant. */
+    protected suspend fun <T> deferredUntilFirstWrite(
+        harness: WriteHarness,
+        record: suspend () -> Unit,
+        block: suspend () -> T,
+    ): T {
+        harness.upstream.script(
+            ANY_WRITE,
+            behavior =
+                UpstreamBehavior {
+                    val response = proceed()
+                    record()
+                    response
+                },
+        )
+        return block()
+    }
 
     private suspend fun <T> withClient(
         tab: HarnessTab,
@@ -265,12 +300,43 @@ internal abstract class CalendarEditPath<P>(
             client.close()
         }
     }
+
+    private companion object {
+        val IN_TAB_ONLY = setOf(CalendarEditMutant.IN_TAB_LOCK_ONLY, CalendarEditMutant.NO_CROSS_TAB_GUARD)
+    }
 }
 
-/** No write was sent twice to one path: nothing that may have landed is replayed, PUT and DELETE included. */
-internal fun assertNoWriteReplay(exchanges: List<UpstreamExchange>) {
-    val writes = exchanges.filter { it.request.isWrite }.map { "${it.request.method} ${it.request.path}" }
-    assertEquals(writes.distinct(), writes, "A write was sent again")
+/**
+ * No write that may have landed is sent again without the user. A second PUT or DELETE to the same path is allowed only
+ * when the first did not land and a successful GET of its collection followed it, or after a user confirmation at one
+ * of the [confirmedAt] request counts.
+ */
+internal fun assertNoUnsafeResend(
+    exchanges: List<UpstreamExchange>,
+    confirmedAt: Set<Int> = emptySet(),
+) {
+    val last = mutableMapOf<String, UpstreamExchange>()
+    exchanges.forEach { exchange ->
+        val request = exchange.request
+        if (!request.isWrite) return@forEach
+        val key = "${request.method} ${request.path}"
+        last[key]?.let { first ->
+            val confirmed = confirmedAt.any { it in first.sequence + 1..exchange.sequence }
+            val collection = request.path.substringBeforeLast('/')
+            val checked =
+                !first.landed &&
+                    exchanges.any {
+                        it.sequence in first.sequence + 1 until exchange.sequence &&
+                            it.request.method == "GET" &&
+                            it.request.path == collection &&
+                            it.status in 200..299
+                    }
+            if (!confirmed && !checked) {
+                fail("$key was sent again after exchange ${first.sequence} without the user or a read showing it had not landed")
+            }
+        }
+        last[key] = exchange
+    }
 }
 
 /** The browser move ([swap] false: workout 5004 to 10 December) or swap (with 13 December's long run) under the matrix. */
@@ -279,12 +345,20 @@ internal class MoveWritePath(
     mutant: CalendarEditMutant? = null,
 ) : CalendarEditPath<MovePreview>(mutant) {
     private val destination = if (swap) SWAP_DESTINATION else MOVE_DESTINATION
+    override val writesOnSuccess = if (swap) 4 else 2
+
+    /** The first review, made against the seeded state: what every success must record. */
+    private var expected: MovePreview? = null
 
     override suspend fun hasPending(harness: WriteHarness) = BrowserMoveRecovery(journal(harness)).pending(RUNNER).isNotEmpty()
 
     override suspend fun preview(session: CalendarEditSession): MovePreview =
         when (val result = MoveService(session, null).preview(PLAN_FOLDER, EDITED_WORKOUT, destination, RUNNER)) {
-            is MovePreviewResult.Ready -> result.preview.also { check(it.check.hardBlocks.isEmpty()) { "Blocked: ${it.check.hardBlocks}" } }
+            is MovePreviewResult.Ready ->
+                result.preview.also {
+                    check(it.check.hardBlocks.isEmpty()) { "Blocked: ${it.check.hardBlocks}" }
+                    if (expected == null) expected = it
+                }
             else -> fail("The synthetic move could not be reviewed: $result")
         }
 
@@ -295,21 +369,17 @@ internal class MoveWritePath(
     ): WriteOutcome {
         val service = MoveService(session, recovery(tab.harness))
         return when (reviewed) {
-            is CalendarEditReview.Checked ->
-                outcome(
-                    service.save(reviewed.preview, accepted = true, reason = "Synthetic reason", athleteId = RUNNER),
-                )
+            is CalendarEditReview.Checked -> outcome(service.save(reviewed.preview, accepted = true, reason = REASON, athleteId = RUNNER))
             CalendarEditReview.Pending -> {
-                if (busy(tab)) return WriteOutcome.BUSY
                 val results =
                     if (mutant == CalendarEditMutant.AUTO_CONFIRMS_UNRESOLVED) {
-                        service.pendingMoves(RUNNER).map { service.confirmCheckedMove(it.id, RUNNER) }
+                        listed(service.pendingMoves()).map { service.confirmCheckedMove(it.id) }
                     } else {
-                        service.reconcile(RUNNER)
+                        service.reconcile()
                     }
                 when {
                     PendingEditResult.Busy in results -> WriteOutcome.BUSY
-                    service.pendingMoves(RUNNER).isNotEmpty() -> WriteOutcome.UNCERTAIN
+                    listed(service.pendingMoves()).isNotEmpty() -> WriteOutcome.UNCERTAIN
                     PendingEditResult.Settled in results -> WriteOutcome.SUCCEEDED
                     // Nothing had been sent: the user reviews and saves again.
                     else -> write(tab, review(tab))
@@ -332,30 +402,24 @@ internal class MoveWritePath(
         val browser = BrowserMoveRecovery(journal(harness))
         return when (mutant) {
             CalendarEditMutant.DESKTOP_SEMANTICS -> null
-            CalendarEditMutant.IN_MEMORY_ONLY ->
-                object : MoveRecovery {
-                    override suspend fun pending(athleteId: String) = emptyList<PendingMove>()
-
-                    override suspend fun begin(
-                        athleteId: String,
-                        ownerId: String,
-                        folderId: Long,
-                        sourceWorkoutId: Long,
-                        destination: LocalDate,
-                        slots: List<Long>,
-                    ) = PendingMove("in-memory", athleteId, ownerId, folderId, sourceWorkoutId, destination, slots)
+            CalendarEditMutant.IN_MEMORY_ONLY, CalendarEditMutant.NO_CROSS_TAB_GUARD -> InMemoryMoves()
+            CalendarEditMutant.RECORDS_AFTER_THE_FIRST_WRITE ->
+                object : MoveRecovery by browser {
+                    private var deferred: Pair<PendingMove, PendingMove>? = null
 
                     override suspend fun expand(
                         pending: PendingMove,
                         next: PendingMove,
-                    ) = next
-
-                    override suspend fun finish(pending: PendingMove) = true
+                    ): PendingMove = next.also { deferred = pending to next }
 
                     override suspend fun <T> withPending(
                         pending: PendingMove,
                         block: suspend () -> T,
-                    ) = block()
+                    ): T {
+                        val (before, after) = deferred?.takeIf { it.second == pending } ?: return browser.withPending(pending, block)
+                        deferred = null
+                        return deferredUntilFirstWrite(harness, { browser.expand(before, after) }) { browser.withPending(pending, block) }
+                    }
                 }
             else -> browser
         }
@@ -373,28 +437,61 @@ internal class MoveWritePath(
         val state = harness.upstream.state
         val original = SyntheticIntervals.state()
         val workout = { id: Long -> state.workoutsOf(COACH, PLAN_FOLDER).single { it.id == id } }
-        if (swap) {
-            assertEquals(original.event(RUNNER, SWAPPED_EVENT).name, state.event(RUNNER, EDITED_EVENT).name)
-            assertEquals(original.event(RUNNER, EDITED_EVENT).name, state.event(RUNNER, SWAPPED_EVENT).name)
-            assertEquals(original.event(RUNNER, SWAPPED_EVENT).name, workout(EDITED_WORKOUT).name)
-            assertEquals(original.event(RUNNER, EDITED_EVENT).name, workout(SWAPPED_WORKOUT).name)
-        } else {
-            assertEquals("${MOVE_DESTINATION}T00:00:00", state.event(RUNNER, EDITED_EVENT).startDateLocal)
-            assertEquals(10, workout(EDITED_WORKOUT).day)
-        }
+        val event = { id: Long -> state.event(RUNNER, id) }
+        // The swapped slots and events keep their dates and trade sessions; a move changes only its slot's day and date.
+        val dates =
+            if (swap) {
+                assertEquals(original.event(RUNNER, SWAPPED_EVENT).name, event(EDITED_EVENT).name)
+                assertEquals(original.event(RUNNER, EDITED_EVENT).name, event(SWAPPED_EVENT).name)
+                assertEquals(original.event(RUNNER, SWAPPED_EVENT).name, workout(EDITED_WORKOUT).name)
+                assertEquals(original.event(RUNNER, EDITED_EVENT).name, workout(SWAPPED_WORKOUT).name)
+                assertEquals("2026-12-08T00:00:00", event(EDITED_EVENT).startDateLocal)
+                assertEquals("2026-12-13T00:00:00", event(SWAPPED_EVENT).startDateLocal)
+                assertEquals(listOf(8, 13), listOf(workout(EDITED_WORKOUT).day, workout(SWAPPED_WORKOUT).day))
+                mapOf(EDITED_WORKOUT to "2026-12-08", SWAPPED_WORKOUT to "2026-12-13")
+            } else {
+                assertEquals("${MOVE_DESTINATION}T00:00:00", event(EDITED_EVENT).startDateLocal)
+                assertEquals(10, workout(EDITED_WORKOUT).day)
+                mapOf(EDITED_WORKOUT to "$MOVE_DESTINATION")
+            }
         val record = checkNotNull(harness.storedPreferences()).plans.getValue("$PLAN_FOLDER")
-        val slots = if (swap) setOf(EDITED_WORKOUT, SWAPPED_WORKOUT) else setOf(EDITED_WORKOUT)
-        assertEquals(slots, record.movedWorkouts.keys, "The move is not recorded")
+        assertEquals(dates, record.movedWorkouts, "The move is not recorded with its dates")
+        val violations = checkNotNull(expected).check.violations
+        assertEquals(
+            violations.flatMap { v -> v.workoutIds.map { Triple(it, dates.getValue(it), v.label) } }.toSet(),
+            record.acceptedDeviations.map { Triple(it.workoutId, it.date, it.label) }.toSet(),
+            "The accepted deviations are not the reviewed violations on their new dates",
+        )
+        assertTrue(record.acceptedDeviations.all { REASON in it.reason }, "${record.acceptedDeviations}")
         assertTrue(journal(harness).pending().isEmpty())
-        assertNoWriteReplay(harness.upstream.exchanges)
+        assertNoUnsafeResend(harness.upstream.exchanges)
     }
 
     override suspend fun verifyUncertainRecorded(
         harness: WriteHarness,
         reviewed: CalendarEditReview<MovePreview>,
     ) {
-        assertEquals(1, BrowserMoveRecovery(journal(harness)).pending(RUNNER).size, "The move is not recorded as pending")
-        assertNoWriteReplay(harness.upstream.exchanges)
+        val pending = BrowserMoveRecovery(journal(harness)).pending(RUNNER)
+        assertEquals(1, pending.size, "The move is not recorded as pending")
+        val move = pending.single()
+        val sent =
+            harness.upstream
+                .writes()
+                .map { it.path.substringAfterLast('/').toLong() }
+                .toSet()
+        if (sent.isNotEmpty()) {
+            assertTrue(move.sending && move.recordAfter != null, "The move does not record the requests it sent")
+            assertEquals(writesOnSuccess, move.workoutPuts.size + move.eventPuts.size, "The move does not record every write")
+            assertTrue(
+                sent.all { id -> move.workoutPuts.any { it.workoutId == id } || move.eventPuts.any { it.eventId == id } },
+                "The move does not record the requests it sent",
+            )
+        }
+        assertNoUnsafeResend(harness.upstream.exchanges)
+    }
+
+    private companion object {
+        const val REASON = "Synthetic reason"
     }
 }
 
@@ -402,6 +499,8 @@ internal class MoveWritePath(
 internal class WorkoutDeleteWritePath(
     mutant: CalendarEditMutant? = null,
 ) : CalendarEditPath<DeletePreview>(mutant) {
+    override val writesOnSuccess = 2
+
     override suspend fun hasPending(harness: WriteHarness) = BrowserWorkoutDeleteRecovery(journal(harness)).pending(RUNNER).isNotEmpty()
 
     override suspend fun preview(session: CalendarEditSession): DeletePreview =
@@ -424,12 +523,15 @@ internal class WorkoutDeleteWritePath(
         return when (reviewed) {
             is CalendarEditReview.Checked -> outcome(service.confirm(reviewed.preview, RUNNER))
             CalendarEditReview.Pending -> {
-                if (busy(tab)) return WriteOutcome.BUSY
-                if (mutant == CalendarEditMutant.AUTO_CONFIRMS_UNRESOLVED) {
-                    service.pendingDeletions(RUNNER).forEach { service.confirmCheckedDeletion(it.workoutId, RUNNER) }
-                }
+                val results =
+                    if (mutant == CalendarEditMutant.AUTO_CONFIRMS_UNRESOLVED) {
+                        listed(service.pendingDeletions()).map { service.confirmCheckedDeletion(it.id) }
+                    } else {
+                        service.reconcilePending()
+                    }
+                if (PendingEditResult.Busy in results) return WriteOutcome.BUSY
                 service.reconcile(RUNNER)
-                if (service.pendingDeletions(RUNNER).isNotEmpty()) return WriteOutcome.UNCERTAIN
+                if (listed(service.pendingDeletions()).isNotEmpty()) return WriteOutcome.UNCERTAIN
                 when (deletion(tab.harness)?.state) {
                     DeletionState.COMPLETE -> WriteOutcome.SUCCEEDED
                     // The calendar event is gone: the user retries the folder workout's removal.
@@ -456,30 +558,31 @@ internal class WorkoutDeleteWritePath(
         val browser = BrowserWorkoutDeleteRecovery(journal(harness))
         return when (mutant) {
             CalendarEditMutant.DESKTOP_SEMANTICS -> null
-            CalendarEditMutant.IN_MEMORY_ONLY ->
-                object : WorkoutDeleteRecovery {
-                    override suspend fun pending(athleteId: String) = emptyList<PendingWorkoutDelete>()
-
-                    override suspend fun begin(
-                        athleteId: String,
-                        ownerId: String,
-                        folderId: Long,
-                        workoutId: Long,
-                        eventId: Long?,
-                    ) = PendingWorkoutDelete("in-memory", athleteId, ownerId, folderId, workoutId, eventId)
+            CalendarEditMutant.IN_MEMORY_ONLY, CalendarEditMutant.NO_CROSS_TAB_GUARD -> InMemoryDeletes()
+            CalendarEditMutant.RECORDS_AFTER_THE_FIRST_WRITE ->
+                object : WorkoutDeleteRecovery by browser {
+                    private var deferred: Pair<PendingWorkoutDelete, PendingWorkoutDelete>? = null
 
                     override suspend fun advance(
                         pending: PendingWorkoutDelete,
                         phase: String,
                         deletion: DeletedWorkoutRecord?,
-                    ) = pending.copy(phase = phase, deletion = deletion)
-
-                    override suspend fun finish(pending: PendingWorkoutDelete) = true
+                    ): PendingWorkoutDelete? {
+                        // The event removal needs its record first; the folder removal is the one recorded late.
+                        if (phase != WorkoutDeletePhase.WORKOUT) return browser.advance(pending, phase, deletion)
+                        return pending.copy(phase = phase, deletion = deletion).also { deferred = pending to it }
+                    }
 
                     override suspend fun <T> withPending(
                         pending: PendingWorkoutDelete,
                         block: suspend () -> T,
-                    ) = block()
+                    ): T {
+                        val (before, after) = deferred?.takeIf { it.second == pending } ?: return browser.withPending(pending, block)
+                        deferred = null
+                        return deferredUntilFirstWrite(harness, { browser.advance(before, after.phase, after.deletion) }) {
+                            browser.withPending(pending, block)
+                        }
+                    }
                 }
             else -> browser
         }
@@ -509,16 +612,86 @@ internal class WorkoutDeleteWritePath(
         val state = harness.upstream.state
         assertTrue(state.eventsOf(RUNNER).none { it.id == EDITED_EVENT }, "The event is still there")
         assertTrue(state.workoutsOf(COACH, PLAN_FOLDER).none { it.id == EDITED_WORKOUT }, "The folder workout is still there")
-        assertEquals(DeletionState.COMPLETE, deletion(harness)?.state)
+        val deletion = deletion(harness)
+        assertEquals(DeletionState.COMPLETE, deletion?.state)
+        assertEquals(EDITED_EVENT, deletion?.eventId)
         assertTrue(journal(harness).pending().isEmpty())
-        assertNoWriteReplay(harness.upstream.exchanges)
+        assertNoUnsafeResend(harness.upstream.exchanges)
     }
 
     override suspend fun verifyUncertainRecorded(
         harness: WriteHarness,
         reviewed: CalendarEditReview<DeletePreview>,
     ) {
-        assertEquals(1, BrowserWorkoutDeleteRecovery(journal(harness)).pending(RUNNER).size, "The deletion is not recorded as pending")
-        assertNoWriteReplay(harness.upstream.exchanges)
+        val pending = BrowserWorkoutDeleteRecovery(journal(harness)).pending(RUNNER)
+        assertEquals(1, pending.size, "The deletion is not recorded as pending")
+        val phase = pending.single().phase
+        val sent = harness.upstream.writes().map { it.path }
+        val recorded =
+            when {
+                sent.any { "/workouts/" in it } -> phase == WorkoutDeletePhase.WORKOUT
+                sent.any { "/events/" in it } -> phase != WorkoutDeletePhase.CHECKING && pending.single().deletion != null
+                else -> true
+            }
+        assertTrue(recorded, "The deletion does not record the requests it sent (phase $phase after $sent)")
+        assertNoUnsafeResend(harness.upstream.exchanges)
     }
+}
+
+private fun <T> listed(edits: PendingEdits<T>): List<T> =
+    when (edits) {
+        is PendingEdits.Listed -> edits.pending
+        is PendingEdits.Failure -> fail("Pending browser edits could not be read: ${edits.message}")
+    }
+
+/** A move recovery that keeps everything in the tab's memory. */
+private class InMemoryMoves : MoveRecovery {
+    override suspend fun pending(athleteId: String?) = emptyList<PendingMove>()
+
+    override suspend fun begin(
+        athleteId: String,
+        ownerId: String,
+        folderId: Long,
+        sourceWorkoutId: Long,
+        destination: LocalDate,
+        slots: List<Long>,
+    ) = PendingMove("in-memory", athleteId, ownerId, folderId, sourceWorkoutId, destination, slots)
+
+    override suspend fun expand(
+        pending: PendingMove,
+        next: PendingMove,
+    ) = next
+
+    override suspend fun finish(pending: PendingMove) = true
+
+    override suspend fun <T> withPending(
+        pending: PendingMove,
+        block: suspend () -> T,
+    ) = block()
+}
+
+/** A deletion recovery that keeps everything in the tab's memory. */
+private class InMemoryDeletes : WorkoutDeleteRecovery {
+    override suspend fun pending(athleteId: String?) = emptyList<PendingWorkoutDelete>()
+
+    override suspend fun begin(
+        athleteId: String,
+        ownerId: String,
+        folderId: Long,
+        workoutId: Long,
+        eventId: Long?,
+    ) = PendingWorkoutDelete("in-memory", athleteId, ownerId, folderId, workoutId, eventId)
+
+    override suspend fun advance(
+        pending: PendingWorkoutDelete,
+        phase: String,
+        deletion: DeletedWorkoutRecord?,
+    ) = pending.copy(phase = phase, deletion = deletion)
+
+    override suspend fun finish(pending: PendingWorkoutDelete) = true
+
+    override suspend fun <T> withPending(
+        pending: PendingWorkoutDelete,
+        block: suspend () -> T,
+    ) = block()
 }

@@ -4,25 +4,40 @@ import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.data.DeletedWorkoutRecord
+import com.runningcoach.data.DeletionState
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.testing.EDITED_EVENT
 import com.runningcoach.testing.EDITED_WORKOUT
+import com.runningcoach.testing.HarnessTab
 import com.runningcoach.testing.MOVE_DESTINATION
 import com.runningcoach.testing.SWAPPED_WORKOUT
+import com.runningcoach.testing.SWAP_DESTINATION
 import com.runningcoach.testing.WriteHarness
 import com.runningcoach.testing.calendarEditPreferences
 import com.runningcoach.testing.calendarEditSession
 import com.runningcoach.testing.runHarnessTest
+import com.runningcoach.testing.upstream.FakeIntervalsUpstream
 import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
 import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
+import com.runningcoach.testing.upstream.SyntheticIntervals.BLOCKING_RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import com.runningcoach.testing.upstream.SyntheticIntervals.OTHER_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.upstream.SyntheticIntervals.RUN_SETTINGS
+import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
+import com.runningcoach.testing.upstream.UpstreamBehavior
 import com.runningcoach.testing.withWriteHarness
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -34,14 +49,13 @@ class BrowserCalendarEditsTest {
         runHarnessTest {
             withEdits { session, _ ->
                 val moves = MoveService(session)
-                val preview =
-                    assertIs<MovePreviewResult.Ready>(
-                        moves.preview(PLAN_FOLDER, EDITED_WORKOUT, MOVE_DESTINATION, RUNNER),
-                    ).preview
+                val preview = moves.ready(MOVE_DESTINATION)
                 val deletes = WorkoutDeleteService(session)
-                val check = assertIs<DeletePreviewResult.Ready>(deletes.check(PLAN_FOLDER, EDITED_WORKOUT, RUNNER)).preview
-                assertEquals(MoveSaveResult.NotWritable(NOT_CONFIGURED), moves.save(preview, true, "Synthetic reason", RUNNER))
+                val check = deletes.ready()
+                assertEquals(MoveSaveResult.NotWritable(NOT_CONFIGURED), moves.save(preview, true, REASON, RUNNER))
                 assertEquals(DeleteResult.NotWritable(NOT_CONFIGURED), deletes.confirm(check, RUNNER))
+                assertIs<PendingEdits.Failure>(moves.pendingMoves())
+                assertIs<PendingEdits.Failure>(deletes.pendingDeletions())
                 assertTrue(upstream.writes().isEmpty())
             }
         }
@@ -51,25 +65,93 @@ class BrowserCalendarEditsTest {
         runHarnessTest {
             withEdits { session, journal ->
                 val edits = BrowserCalendarEdits(session, journal)
-                val preview =
-                    assertIs<MovePreviewResult.Ready>(edits.moves.preview(PLAN_FOLDER, EDITED_WORKOUT, MOVE_DESTINATION, RUNNER)).preview
+                val preview = edits.moves.ready(MOVE_DESTINATION)
                 // The workout PUT lands; the event PUT is refused and may still arrive.
                 upstream.script(ANY_WRITE, skip = 1, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
-                val saved = assertIs<MoveSaveResult.Failure>(edits.moves.save(preview, true, "Synthetic reason", RUNNER))
+                val saved = assertIs<MoveSaveResult.Failure>(edits.moves.save(preview, true, REASON, RUNNER))
                 assertTrue(saved.uncertain)
                 upstream.clearScripts()
                 val writes = upstream.writes().size
 
-                assertEquals(listOf(PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT)), edits.moves.reconcile(RUNNER))
-                val pending = edits.moves.pendingMoves(RUNNER).single()
+                val pending = edits.moves.listed().single()
+                assertEquals(listOf(PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)), edits.moves.reconcile())
                 assertEquals(listOf(EDITED_WORKOUT), pending.workoutPuts.map { it.workoutId })
-                assertIs<MoveSaveResult.NotWritable>(edits.moves.save(preview, true, "Synthetic reason", RUNNER))
+                assertIs<MoveSaveResult.NotWritable>(edits.moves.save(preview, true, REASON, RUNNER))
 
-                val checked = assertIs<PendingEditResult.Checked>(edits.moves.confirmCheckedMove(pending.id, RUNNER))
+                val checked = assertIs<PendingEditResult.Checked>(edits.moves.confirmCheckedMove(pending.id))
                 assertTrue("workout $EDITED_WORKOUT as moved" in checked.message && "event $EDITED_EVENT as before" in checked.message)
-                assertTrue(edits.moves.pendingMoves(RUNNER).isEmpty())
+                assertTrue(edits.moves.listed().isEmpty())
                 assertEquals(writes, upstream.writes().size, "Reconciling sent a write")
                 assertTrue(storedRecord().movedWorkouts.isEmpty(), "A partial move was recorded")
+            }
+        }
+
+    @Test
+    fun aLandedMoveWhoseAnswerWasLostIsSettledByTheNextReview() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                val edits = BrowserCalendarEdits(session, journal)
+                val preview = edits.moves.ready(MOVE_DESTINATION)
+                // Both PUTs land; the event's answer and every read after it fail.
+                upstream.script(
+                    ANY_WRITE,
+                    skip = 1,
+                    behavior =
+                        UpstreamBehavior {
+                            proceed()
+                            upstream.script("GET", times = Int.MAX_VALUE, behavior = Faults.serverError(503))
+                            FakeIntervalsUpstream.error(502)
+                        },
+                )
+                assertTrue(assertIs<MoveSaveResult.Failure>(edits.moves.save(preview, true, REASON, RUNNER)).uncertain)
+                upstream.clearScripts()
+                val writes = upstream.writes().size
+                val recordAfter =
+                    assertNotNull(
+                        edits.moves
+                            .listed()
+                            .single()
+                            .recordAfter,
+                    )
+
+                assertEquals(listOf(PendingEditResult.Settled), edits.moves.reconcile())
+                assertTrue(edits.moves.listed().isEmpty())
+                assertEquals(mapOf(EDITED_WORKOUT to "$MOVE_DESTINATION"), storedRecord().movedWorkouts)
+                assertEquals(recordAfter, MoveBookkeeping(storedRecord().movedWorkouts, storedRecord().acceptedDeviations))
+                assertEquals(writes, upstream.writes().size)
+            }
+        }
+
+    @Test
+    fun confirmingAPartlyWrittenSwapMapsAnEventThatLostItsPlanLink() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                val edits = BrowserCalendarEdits(session, journal)
+                val preview = edits.moves.ready(SWAP_DESTINATION)
+                // Both workout PUTs and the first event PUT land, but intervals.icu drops that event's plan link; the second
+                // event PUT is refused.
+                upstream.script(
+                    ANY_WRITE,
+                    skip = 2,
+                    behavior =
+                        Faults.externalEditAfter { s ->
+                            s.editEvent(RUNNER, EDITED_EVENT) { it.copy(planFolderId = null, planWorkoutId = null) }
+                        },
+                )
+                upstream.script(ANY_WRITE, skip = 3, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
+                assertTrue(assertIs<MoveSaveResult.Failure>(edits.moves.save(preview, true, REASON, RUNNER)).uncertain)
+                upstream.clearScripts()
+
+                assertIs<PendingEditResult.Checked>(
+                    edits.moves.confirmCheckedMove(
+                        edits.moves
+                            .listed()
+                            .single()
+                            .id,
+                    ),
+                )
+                assertEquals(mapOf(EDITED_EVENT to MovedEventRecord(EDITED_WORKOUT, RUNNER)), storedRecord().movedEvents)
+                assertTrue(storedRecord().movedWorkouts.isEmpty(), "A partial swap was recorded")
             }
         }
 
@@ -78,24 +160,19 @@ class BrowserCalendarEditsTest {
         runHarnessTest {
             withEdits { session, journal ->
                 val edits = BrowserCalendarEdits(session, journal)
-                val preview = assertIs<DeletePreviewResult.Ready>(edits.deletes.check(PLAN_FOLDER, EDITED_WORKOUT, RUNNER)).preview
+                val preview = edits.deletes.ready()
                 upstream.script(ANY_WRITE, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
                 assertTrue(assertIs<DeleteResult.Failure>(edits.deletes.confirm(preview, RUNNER)).uncertain)
                 upstream.clearScripts()
                 val writes = upstream.writes().size
 
-                edits.deletes.reconcile(RUNNER)
-                assertEquals(
-                    WorkoutDeletePhase.EVENT,
-                    edits.deletes
-                        .pendingDeletions(RUNNER)
-                        .single()
-                        .phase,
-                )
+                val pending = edits.deletes.listed().single()
+                assertEquals(listOf(PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)), edits.deletes.reconcilePending())
+                assertEquals(WorkoutDeletePhase.EVENT, pending.phase)
                 assertIs<DeleteResult.NotWritable>(edits.deletes.retry(PLAN_FOLDER, EDITED_WORKOUT, RUNNER))
 
-                assertIs<PendingEditResult.Checked>(edits.deletes.confirmCheckedDeletion(EDITED_WORKOUT, RUNNER))
-                assertTrue(edits.deletes.pendingDeletions(RUNNER).isEmpty())
+                assertIs<PendingEditResult.Checked>(edits.deletes.confirmCheckedDeletion(pending.id))
+                assertTrue(edits.deletes.listed().isEmpty())
                 assertNull(storedRecord().deletedWorkouts[EDITED_WORKOUT], "The refused deletion is still recorded")
                 assertNotNull(upstream.state.eventsOf(RUNNER).firstOrNull { it.id == EDITED_EVENT })
                 assertEquals(writes, upstream.writes().size, "Reconciling sent a write")
@@ -103,7 +180,124 @@ class BrowserCalendarEditsTest {
         }
 
     @Test
-    fun reservationsConflictWithOverlappingWritesAndSurviveAReload() =
+    fun anotherTabCannotSettleOrConfirmWhileAWriteIsInFlight() =
+        runHarnessTest {
+            withWriteHarness(SyntheticIntervals.upstream()) {
+                seedPreferences(calendarEditPreferences())
+                for (deleting in listOf(false, true)) {
+                    val (first, client) = edits(tab("A"))
+                    val (second, otherClient) = edits(tab("B"))
+                    try {
+                        val entered = CompletableDeferred<Unit>()
+                        val release = CompletableDeferred<Unit>()
+                        upstream.script(ANY_WRITE, behavior = Faults.pause(entered, release))
+                        coroutineScope {
+                            val running =
+                                async {
+                                    if (deleting) {
+                                        assertIs<DeleteResult.Success>(first.deletes.confirm(first.deletes.ready(), RUNNER))
+                                    } else {
+                                        assertIs<MoveSaveResult.Success>(
+                                            first.moves.save(first.moves.ready(MOVE_DESTINATION), true, REASON, RUNNER),
+                                        )
+                                    }
+                                }
+                            entered.await()
+                            val writes = upstream.writes().size
+                            if (deleting) {
+                                val pending = second.deletes.listed().single()
+                                assertEquals(PendingEditResult.Busy, second.deletes.confirmCheckedDeletion(pending.id))
+                                assertEquals(listOf(PendingEditResult.Busy), second.deletes.reconcilePending())
+                                assertFalse(second.deletes.reconcile(RUNNER))
+                                assertEquals(listOf(pending), second.deletes.listed())
+                            } else {
+                                val pending = second.moves.listed().single()
+                                assertEquals(PendingEditResult.Busy, second.moves.confirmCheckedMove(pending.id))
+                                assertEquals(listOf(PendingEditResult.Busy), second.moves.reconcile())
+                                assertEquals(listOf(pending), second.moves.listed())
+                            }
+                            assertEquals(writes, upstream.writes().size, "Another tab sent a write")
+                            release.complete(Unit)
+                            running.await()
+                        }
+                    } finally {
+                        client.close()
+                        otherClient.close()
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun reconcileSettlesEveryAthletesPendingEdits() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                // Reserved for another athlete, with nothing sent, while the runner is selected.
+                assertNotNull(BrowserMoveRecovery(journal).begin(BLOCKING_RUNNER, COACH, OTHER_FOLDER, 5_101L, TODAY, listOf(5_101L)))
+                assertNotNull(BrowserWorkoutDeleteRecovery(journal).begin(BLOCKING_RUNNER, COACH, PLAN_FOLDER, EDITED_WORKOUT, null))
+                val edits = BrowserCalendarEdits(session, journal)
+                assertEquals(listOf(PendingEditResult.Released), edits.moves.reconcile())
+                assertEquals(listOf(PendingEditResult.Released), edits.deletes.reconcilePending())
+                assertTrue(journal.pending().isEmpty())
+            }
+        }
+
+    @Test
+    fun anImportedDeletionWhoseReadFailsIsStillReleased() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                val pending = DeletedWorkoutRecord("2026-12-08", RUNNER, EDITED_EVENT, DeletionState.PENDING)
+                BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH).update { p ->
+                    val record = p.plans.getValue("$PLAN_FOLDER")
+                    p.copy(plans = p.plans + ("$PLAN_FOLDER" to record.copy(deletedWorkouts = mapOf(EDITED_WORKOUT to pending))))
+                }
+                upstream.script("GET", times = Int.MAX_VALUE, behavior = Faults.serverError(503))
+                val edits = BrowserCalendarEdits(session, journal)
+                assertFalse(edits.deletes.reconcile(RUNNER))
+                assertTrue(journal.pending().isEmpty(), "The settling reservation was left behind")
+                assertEquals(pending, storedRecord().deletedWorkouts[EDITED_WORKOUT])
+            }
+        }
+
+    @Test
+    fun recordingFailuresBeforeTheFirstRequestReleaseTheReservation() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                val moves = BrowserMoveRecovery(journal)
+                val committedThenFailed =
+                    object : MoveRecovery by moves {
+                        override suspend fun expand(
+                            pending: PendingMove,
+                            next: PendingMove,
+                        ): PendingMove? {
+                            moves.expand(pending, next)
+                            throw CalendarEditRecoveryException("Synthetic storage failure")
+                        }
+                    }
+                val move = MoveService(session, committedThenFailed)
+                assertIs<MoveSaveResult.NotWritable>(move.save(move.ready(MOVE_DESTINATION), true, REASON, RUNNER))
+                val deletes = BrowserWorkoutDeleteRecovery(journal)
+                val advancedThenFailed =
+                    object : WorkoutDeleteRecovery by deletes {
+                        override suspend fun advance(
+                            pending: PendingWorkoutDelete,
+                            phase: String,
+                            deletion: DeletedWorkoutRecord?,
+                        ): PendingWorkoutDelete? {
+                            deletes.advance(pending, phase, deletion)
+                            throw CalendarEditRecoveryException("Synthetic storage failure")
+                        }
+                    }
+                val delete = WorkoutDeleteService(session, advancedThenFailed)
+                val result = assertIs<DeleteResult.Failure>(delete.confirm(delete.ready(), RUNNER))
+                assertFalse(result.uncertain)
+                assertTrue(journal.pending().isEmpty(), "A reservation that sent nothing was left behind")
+                assertTrue(upstream.writes().isEmpty())
+            }
+        }
+
+    @Test
+    fun reservationsConflictOnlyWithOverlappingWritesAndSurviveAReload() =
         runHarnessTest {
             withWriteHarness {
                 seedPreferences(calendarEditPreferences())
@@ -118,6 +312,14 @@ class BrowserCalendarEditsTest {
                     BrowserSpanChangeRecovery(BrowserWriteJournal(databaseName, COACH)).find(RUNNER, EDITED_EVENT),
                     "An unrelated availability event was reserved",
                 )
+                // A move holds only its plan's preferences, so the athlete's threshold and other plans stay writable.
+                val threshold = BrowserThresholdRecovery(BrowserWriteJournal(databaseName, COACH))
+                assertTrue(
+                    threshold.finish(assertNotNull(threshold.begin(RUNNER, RUN_SETTINGS + 1, 4.0), "A move blocked a threshold change")),
+                )
+                val other =
+                    assertNotNull(moves.begin(RUNNER, COACH, OTHER_FOLDER, 5_101L, TODAY, listOf(5_101L)), "A move blocked another plan")
+                assertTrue(moves.finish(other))
                 assertEquals(listOf(move), BrowserMoveRecovery(BrowserWriteJournal(databaseName, COACH)).pending(RUNNER))
                 assertTrue(moves.finish(move))
                 val deletion = assertNotNull(deletes.begin(RUNNER, COACH, PLAN_FOLDER, EDITED_WORKOUT, EDITED_EVENT))
@@ -129,7 +331,29 @@ class BrowserCalendarEditsTest {
             }
         }
 
+    private suspend fun MoveService.ready(destination: kotlinx.datetime.LocalDate) =
+        assertIs<MovePreviewResult.Ready>(preview(PLAN_FOLDER, EDITED_WORKOUT, destination, RUNNER)).preview
+
+    private suspend fun WorkoutDeleteService.ready() =
+        assertIs<DeletePreviewResult.Ready>(check(PLAN_FOLDER, EDITED_WORKOUT, RUNNER)).preview
+
+    private suspend fun MoveService.listed() = assertIs<PendingEdits.Listed<PendingMove>>(pendingMoves()).pending
+
+    private suspend fun WorkoutDeleteService.listed() = assertIs<PendingEdits.Listed<PendingWorkoutDelete>>(pendingDeletions()).pending
+
     private suspend fun WriteHarness.storedRecord() = assertNotNull(storedPreferences()).plans.getValue("$PLAN_FOLDER")
+
+    /** [tab]'s browser services, guarded by its own coordinator and the origin's Web Locks, and the client to close. */
+    private fun WriteHarness.edits(tab: HarnessTab): Pair<BrowserCalendarEdits, IntervalsClient> {
+        val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+        val session =
+            calendarEditSession(
+                client,
+                BrowserWriteCoordinator(COACH, tab.coordinator, tab.guard),
+                BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH),
+            )
+        return BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH)) to client
+    }
 
     private suspend fun withEdits(block: suspend WriteHarness.(CalendarEditSession, BrowserWriteJournal) -> Unit) =
         withWriteHarness(SyntheticIntervals.upstream()) {
@@ -150,5 +374,6 @@ class BrowserCalendarEditsTest {
 
     private companion object {
         const val NOT_CONFIGURED = "Browser write recovery is not configured; no change was sent."
+        const val REASON = "Synthetic reason"
     }
 }

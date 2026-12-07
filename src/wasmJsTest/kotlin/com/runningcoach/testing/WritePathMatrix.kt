@@ -323,8 +323,11 @@ internal class WritePathMatrix<R>(
             }
         }
 
-    /** Every scenario that runs without a second real document, in order; for paths without a per-scenario test class. */
-    suspend fun runAll() {
+    /**
+     * Every scenario that runs without a second real document, in order; for paths without a per-scenario test class.
+     * [createPath] runs the POST-only cancellation scenario too; a path that only updates or removes leaves it out.
+     */
+    suspend fun runAll(createPath: Boolean = true) {
         succeeds()
         concurrentWritesInTwoTabsCannotOverlap()
         staleReviewIsRefusedWithoutWriting()
@@ -337,7 +340,7 @@ internal class WritePathMatrix<R>(
         corruptSafetyHistoryBlocksEveryWrite()
         missingSafetyHistoryBlocksEveryWrite()
         unavailableWebLocksBlockEveryWrite()
-        cancelledWriteReleasesItsGuards()
+        if (createPath) cancelledWriteReleasesItsGuards()
     }
 
     private suspend fun faultScenario(
