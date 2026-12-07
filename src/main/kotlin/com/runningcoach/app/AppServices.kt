@@ -4,7 +4,6 @@ import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.DesktopPreferencesAccess
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PreferencesAccess
-import com.runningcoach.data.PreferencesAccessException
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.SecretStore
 import io.ktor.client.engine.HttpClientEngine
@@ -29,23 +28,14 @@ class AppServices(
     val delayMillis: suspend (Long) -> Unit,
     val logger: (String) -> Unit,
     val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    val preferences: PreferencesAccess = DesktopPreferencesAccess(prefs, ioDispatcher),
-) {
+    override val preferences: PreferencesAccess = DesktopPreferencesAccess(prefs, ioDispatcher),
+) : PreferencesServices {
     /** A new intervals.icu client on a fresh engine; the caller owns and closes it. */
     fun clientFor(
         apiKey: String,
         oauth: Boolean = false,
     ): IntervalsClient = IntervalsClient(engineFactory(), ApiCredentials(apiKey, oauth), IntervalsClient.BASE_URL, delayMillis, logger)
 }
-
-/** The preferences file could not be read, written or parsed; [message] is shown to the user as it is. */
-class PreferencesException(
-    message: String,
-    cause: Throwable,
-) : Exception(message, cause)
-
-/** The failed call a write result names when the preferences file failed after a remote write. */
-const val PREFERENCES_CALL = "preferences"
 
 /**
  * Runs [block] on [AppServices.prefs] on the I/O dispatcher. Every caller handles the file failing the same way: an
@@ -55,21 +45,6 @@ suspend fun <T> AppServices.prefsIo(
     verb: String,
     block: (PreferencesStore) -> T,
 ): T = withContext(ioDispatcher) { prefsBlocking(verb, block) }
-
-/** Asynchronous counterpart for services that can use platform-backed preferences. */
-suspend fun <T> AppServices.preferencesIo(
-    verb: String,
-    block: suspend (PreferencesAccess) -> T,
-): T =
-    try {
-        block(preferences)
-    } catch (e: IOException) {
-        throw PreferencesException("Could not $verb the preferences file: ${e.message}", e)
-    } catch (e: SerializationException) {
-        throw PreferencesException("Could not $verb the preferences file: ${e.message}", e)
-    } catch (e: PreferencesAccessException) {
-        throw PreferencesException(e.message ?: "Preferences are unavailable", e)
-    }
 
 /** [prefsIo] on the calling thread; it blocks on file I/O. */
 fun <T> AppServices.prefsBlocking(
