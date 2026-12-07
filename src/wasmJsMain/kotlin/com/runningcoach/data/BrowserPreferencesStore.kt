@@ -16,6 +16,7 @@ internal class BrowserPreferencesStore(
     data class Snapshot(
         val revision: String,
         val preferences: AppPreferences,
+        val pending: String? = null,
     )
 
     suspend fun load(ownerId: String): Snapshot? {
@@ -24,6 +25,17 @@ internal class BrowserPreferencesStore(
         if (snapshot.pending != null) throw BrowserPendingWriteException()
         val preferences = BrowserPreferencesCodec.decode(snapshot.payload, ownerId)
         return Snapshot(snapshot.revision, preferences)
+    }
+
+    /** Loads only the exact pending intent owned by the active guarded write. */
+    suspend fun loadPending(
+        ownerId: String,
+        intent: String,
+    ): Snapshot {
+        require(ownerId.isNotBlank() && intent.isNotBlank())
+        val snapshot = records.load() ?: throw BrowserPendingWriteException()
+        if (snapshot.pending != intent) throw BrowserPendingWriteException()
+        return Snapshot(snapshot.revision, BrowserPreferencesCodec.decode(snapshot.payload, ownerId), intent)
     }
 
     /**
@@ -39,7 +51,12 @@ internal class BrowserPreferencesStore(
         preferences: AppPreferences,
     ): Boolean {
         require(snapshot.preferences.ownerAthleteId == preferences.ownerAthleteId) { "Cannot change preference owner" }
-        return records.replace(snapshot.revision, BrowserPreferencesCodec.encode(preferences))
+        val payload = BrowserPreferencesCodec.encode(preferences)
+        return if (snapshot.pending == null) {
+            records.replace(snapshot.revision, payload)
+        } else {
+            records.replacePending(snapshot.revision, payload, snapshot.pending)
+        }
     }
 }
 

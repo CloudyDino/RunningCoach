@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.await
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.js.Promise
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -141,6 +142,40 @@ class BrowserRecordStoreTest {
                 assertTrue(records.finishPending(afterUpdate.revision, intent))
                 assertNull(requireNotNull(records.load()).pending)
                 assertEquals(changed, access.load())
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun onlyTheActivePendingIntentCanUpdateSafetyHistory() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val records = BrowserRecordStore(name)
+                val access = BrowserPreferencesAccess(store, "i1")
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                val original = requireNotNull(records.load())
+                assertTrue(records.beginPending(original.revision, "active intent"))
+                withContext(BrowserPendingWriteContext("different intent")) {
+                    assertFailsWith<PreferencesAccessException> { access.load() }
+                    assertFailsWith<PreferencesAccessException> { access.update { it } }
+                }
+                val changed = preferences.copy(display = DisplayPrefs(theme = "DARK"))
+                withContext(BrowserPendingWriteContext("active intent")) {
+                    assertEquals(preferences, access.load())
+                    assertEquals(changed, access.update { changed })
+                }
+                assertFailsWith<PreferencesAccessException> { access.load() }
+                val pending = requireNotNull(records.load())
+                assertEquals("active intent", pending.pending)
+                assertTrue(records.finishPending(pending.revision, "active intent"))
+                assertEquals(changed, access.load())
+                withContext(BrowserPendingWriteContext("active intent")) {
+                    assertFailsWith<PreferencesAccessException> { access.load() }
+                }
             } finally {
                 deleteDatabase(name).await()
             }

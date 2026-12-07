@@ -1,5 +1,7 @@
 package com.runningcoach.data
 
+import kotlinx.coroutines.currentCoroutineContext
+
 /**
  * Requires an existing, independently verified safety record. A stale revision or missing record refuses the update;
  * a failed or cancelled transaction may have committed and must be read back before retrying.
@@ -34,7 +36,8 @@ internal class BrowserPreferencesAccess(
     private suspend fun snapshot(): BrowserPreferencesStore.Snapshot {
         val snapshot =
             try {
-                store.load(ownerId)
+                val intent = currentCoroutineContext()[BrowserPendingWriteContext]?.intent
+                if (intent == null) store.load(ownerId) else store.loadPending(ownerId, intent)
             } catch (e: IllegalArgumentException) {
                 throw PreferencesAccessException("Browser safety history is invalid; writes cannot continue", e)
             } catch (e: BrowserStorageException) {
