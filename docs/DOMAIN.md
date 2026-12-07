@@ -745,7 +745,7 @@ Source: [Availabilities.kt](/src/commonMain/kotlin/com/runningcoach/domain/Avail
 [RealignRule.kt](/src/main/kotlin/com/runningcoach/domain/rules/RealignRule.kt),
 [RaceReadiness.kt](/src/main/kotlin/com/runningcoach/domain/RaceReadiness.kt),
 [GoalPrediction.kt](/src/main/kotlin/com/runningcoach/domain/GoalPrediction.kt),
-[UpcomingRace.kt](/src/main/kotlin/com/runningcoach/domain/UpcomingRace.kt),
+[UpcomingRace.kt](/src/commonMain/kotlin/com/runningcoach/domain/UpcomingRace.kt),
 [PlanRevision.kt](/src/main/kotlin/com/runningcoach/domain/PlanRevision.kt)
 Test: [GradedReturnTest.kt](/src/test/kotlin/com/runningcoach/domain/GradedReturnTest.kt),
 [PlanGeneratorPropertiesTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanGeneratorPropertiesTest.kt),

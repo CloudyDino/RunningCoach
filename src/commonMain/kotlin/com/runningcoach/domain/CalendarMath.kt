@@ -5,6 +5,9 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 
+/** Inclusive permitted plan duration, counting the initial partial week. */
+val PLAN_WEEKS = 6..30
+
 /** The Monday on or before [date]. */
 fun mondayOnOrBefore(date: LocalDate): LocalDate = date.minus(date.dayOfWeek.ordinal, DateTimeUnit.DAY)
 

@@ -218,7 +218,7 @@ object PlanRequestValidator {
     val RUNS_PER_WEEK = 3..7
 
     /** The weeks a plan may run, as [planWeeks] counts them (SPEC "Generator input limits and constraints"). */
-    val PLAN_WEEKS = 6..30
+    val PLAN_WEEKS = com.runningcoach.domain.PLAN_WEEKS
 
     /** The full weeks a Base plan may run (SPEC AC 110), and its default (app default, no book source). */
     val BASE_WEEKS = 6..30

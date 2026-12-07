@@ -131,7 +131,7 @@ data class LoadedInputs(
                 historyRuns = runs,
                 reports = reports,
                 appliedRecord = appliedRecord,
-                upcomingRace = UpcomingRace.find(events.orEmpty(), today),
+                upcomingRace = UpcomingRace.find(events.orEmpty(), today.toKotlinLocalDate()),
                 readiness = readiness,
                 weekdays = weekdays,
                 pattern = pattern,
