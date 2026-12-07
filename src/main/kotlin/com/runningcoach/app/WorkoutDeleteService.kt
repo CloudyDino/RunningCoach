@@ -611,7 +611,7 @@ class WorkoutDeleteService(
         const val NO_TIME_ZONE = "Set your time zone in intervals.icu to delete workouts."
         const val NOT_APPLIED = "Only the applied plan's workouts can be deleted."
         const val NOT_FOUND = "This workout is no longer in the plan; refresh the calendar."
-        const val OTHER_ATHLETE = "This was opened for another athlete; open it again."
+        const val OTHER_ATHLETE = OTHER_SELECTED_ATHLETE
         const val NO_EVENT = "This workout's calendar event wasn't found on its date; check it in intervals.icu."
         const val COULD_NOT_REMOVE = "Couldn't delete the workout: "
         const val NOT_KNOWN = "Couldn't tell whether the workout was deleted; check again above the calendar. "

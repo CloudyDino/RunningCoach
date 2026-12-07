@@ -45,13 +45,14 @@ fun todayFor(
  * session owns [client] and closes it on [close].
  */
 class AthleteSession(
-    val client: IntervalsClient,
+    override val client: IntervalsClient,
     val ownerId: String,
     athleteIds: List<String>,
     val services: AppServices,
     /** The gate every intervals.icu write sequence runs under. */
-    val writes: WriteAccess = WriteCoordinator(),
-) : Closeable {
+    override val writes: WriteAccess = WriteCoordinator(),
+) : Closeable,
+    SelectedAthleteSession {
     init {
         requireValidIds(athleteIds)
     }
@@ -65,7 +66,7 @@ class AthleteSession(
     val athleteIds: List<String> get() = ids.value
 
     private val selected = MutableStateFlow(ownerId)
-    val selectedAthleteId: StateFlow<String> = selected.asStateFlow()
+    override val selectedAthleteId: StateFlow<String> = selected.asStateFlow()
 
     private val selections = AtomicLong()
 
@@ -73,7 +74,7 @@ class AthleteSession(
      * Counts the changes of the selected athlete, so a write that captured it sees a switch away and back (A→B→A) that
      * [selectedAthleteId] alone would not.
      */
-    val selectionEpoch: Long get() = selections.get()
+    override val selectionEpoch: Long get() = selections.get()
 
     private fun selectId(athleteId: String) {
         if (selected.value == athleteId) return

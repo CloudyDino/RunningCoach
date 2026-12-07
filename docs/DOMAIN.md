@@ -979,7 +979,7 @@ of an event made in intervals.icu with `can_train_sports` set and confirm its li
 the app refuses to edit such an event. A failure of 1 changes the end-date convention; a failure of 3 or 4 shows as a
 read-back difference.
 
-Source: [AvailabilityService.kt](/src/main/kotlin/com/runningcoach/app/AvailabilityService.kt),
+Source: [AvailabilityService.kt](/src/commonMain/kotlin/com/runningcoach/app/AvailabilityService.kt),
 [SpanEditorHolder.kt](/src/main/kotlin/com/runningcoach/ui/SpanEditorHolder.kt),
 [TimeOffHolder.kt](/src/main/kotlin/com/runningcoach/ui/TimeOffHolder.kt)
 Test: [AvailabilityServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AvailabilityServiceTest.kt),

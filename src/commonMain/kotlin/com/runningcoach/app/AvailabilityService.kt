@@ -22,7 +22,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * `IntervalsClient.createAvailabilityEvent` and `updateAvailabilityEvent`, with one call of `IntervalsClient.deleteEvent`.
  */
 class AvailabilityService(
-    private val session: AthleteSession,
+    private val session: SelectedAthleteSession,
 ) {
     /**
      * Adds [fields] to [athleteId]'s calendar, as selected at selection epoch [selection] (AC 19–30): a GET of the events
@@ -36,7 +36,7 @@ class AvailabilityService(
         locked(athleteId, selection) {
             val events = session.client.getEvents(athleteId, fields.first, fields.last)
             if (identical(events, fields) != null) return@locked SpanWriteResult.AlreadyThere
-            if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE)
+            if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
             val written =
                 try {
                     // Every event read before the POST is not the one it creates (SEC-1).
@@ -81,7 +81,7 @@ class AvailabilityService(
         return locked(athleteId, selection) {
             val events = session.client.getEvents(athleteId, from, to)
             unchanged(events, shown, editing = true)?.let { return@locked it }
-            if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE)
+            if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
             val written =
                 try {
                     session.client.updateAvailabilityEvent(athleteId, shown.eventId, body(fields, update = true))
@@ -107,7 +107,7 @@ class AvailabilityService(
             val (from, to) = around(shown.first, shown.last)
             val events = session.client.getEvents(athleteId, from, to)
             unchanged(events, shown, editing = false)?.let { return@locked it }
-            if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE)
+            if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
             val failed =
                 try {
                     session.client.deleteEvent(athleteId, shown.eventId)
@@ -139,7 +139,7 @@ class AvailabilityService(
         selection: Long,
         block: suspend () -> SpanWriteResult,
     ): SpanWriteResult {
-        if (!selected(athleteId, selection)) return SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE)
+        if (!selected(athleteId, selection)) return SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
         return session.writes.runOrBusy(athleteId, SpanWriteResult.Busy) {
             try {
                 block()
