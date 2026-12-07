@@ -333,16 +333,6 @@ class AnalysisService(
             workouts: List<PlanWorkout>,
             record: PlanRecord?,
             method: TrainingMethod = record.trainingMethod,
-        ): AnalysedPlan =
-            WorkoutClassifier.classify(
-                folder,
-                workouts.filterNot { it.id in record?.recordedDeletions.orEmpty() },
-                method,
-                record?.goalRaceDate?.let(kotlinx.datetime.LocalDate::parse),
-                requestedStartDate = record?.requestedStartDate?.let(kotlinx.datetime.LocalDate::parse),
-                external = record?.external ?: true,
-                distanceUnit = record.planUnit,
-                walksCounted = record.walksCountedIn,
-            )
+        ): AnalysedPlan = classifyPlan(folder, workouts, record, method)
     }
 }

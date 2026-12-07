@@ -6,14 +6,18 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RealignInput
 import com.runningcoach.domain.Realigner
 import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.methodFor
+import kotlinx.datetime.LocalDate
 
 /** The athlete's own volume ceiling in [unit], metres or seconds; null for the default. */
 internal fun AthleteSettings.ceiling(unit: VolumeUnit): Double? =
@@ -139,3 +143,21 @@ internal fun planCeiling(
 ): Double? =
     record?.takeIf { asBuilt && !it.external }?.peakCeiling
         ?: Analytics.effectiveCeiling(settings.ceiling(unit), plan?.takeIf { applied }, record?.peakCeiling)
+
+/** Classifies a folder without restoring workouts recorded as deleted, even if they remain in the remote folder. */
+internal fun classifyPlan(
+    folder: FolderSnapshot,
+    workouts: List<PlanWorkout>,
+    record: PlanRecord?,
+    method: TrainingMethod = record.trainingMethod,
+): AnalysedPlan =
+    WorkoutClassifier.classify(
+        folder,
+        workouts.filterNot { it.id in record?.recordedDeletions.orEmpty() },
+        method,
+        record?.goalRaceDate?.let(LocalDate::parse),
+        requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
+        external = record?.external ?: true,
+        distanceUnit = record.planUnit,
+        walksCounted = record.walksCountedIn,
+    )
