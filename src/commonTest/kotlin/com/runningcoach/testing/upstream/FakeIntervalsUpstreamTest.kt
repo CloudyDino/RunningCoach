@@ -330,6 +330,7 @@ class FakeIntervalsUpstreamTest {
                         "Run",
                         1.0,
                         2.0,
+                        externalId = "synthetic-identity",
                     ),
                 )
             }

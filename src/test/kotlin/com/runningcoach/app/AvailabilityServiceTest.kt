@@ -327,6 +327,16 @@ class AvailabilityServiceTest {
         }
 
     @Test
+    fun `read-back with a changed name remains unconfirmed`() =
+        runTest {
+            val session = session()
+            storeWith = mapOf("name" to JsonPrimitive("Changed elsewhere"))
+            val result = assertIs<SpanWriteResult.Unconfirmed>(AvailabilityService(session).create(fields(), OWNER, 0))
+            assertEquals("Saved, but intervals.icu shows it differently: name.", result.message)
+            session.close()
+        }
+
+    @Test
     fun `AC 30 a failed POST says why`() =
         runTest {
             refusePost = true

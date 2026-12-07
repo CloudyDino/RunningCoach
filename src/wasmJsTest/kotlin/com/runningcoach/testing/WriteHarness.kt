@@ -12,6 +12,7 @@ import com.runningcoach.data.indexedDB
 import com.runningcoach.testing.upstream.FakeCredential
 import com.runningcoach.testing.upstream.FakeIntervalsUpstream
 import com.runningcoach.testing.upstream.SyntheticIntervals
+import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.await
@@ -54,6 +55,7 @@ internal class WriteHarness(
     val upstream: FakeIntervalsUpstream,
     val databaseName: String,
     val credential: FakeCredential,
+    val engineFactory: () -> HttpClientEngine,
 ) {
     val ownerId: String get() = credential.ownerId
 
@@ -134,7 +136,7 @@ internal suspend fun <T> withWriteHarness(
 ): T {
     installIndexedDbIfNeeded(indexedDB, IDBObjectStore)
     installFakeLocksIfNeeded()
-    val harness = WriteHarness(upstream, "runningcoach-harness-${Uuid.random()}", credential)
+    val databaseName = "runningcoach-harness-${Uuid.random()}"
     // Synthetic ids are fixed, so a lock leaked by an earlier test would turn later writes BUSY.
     // Locks are released asynchronously, so allow a few macrotasks before calling one leaked.
     val resources =
@@ -149,10 +151,13 @@ internal suspend fun <T> withWriteHarness(
         leaked.isEmpty()
     }
     check(leaked.isEmpty()) { "Write locks leaked by an earlier test are still held: $leaked" }
-    try {
-        return upstream.serveFetch { harness.block() }
-    } finally {
-        deleteDatabase(harness.databaseName).await<JsAny?>()
+    return upstream.serveFetchWithClientEngine { engineFactory ->
+        val harness = WriteHarness(upstream, databaseName, credential, engineFactory)
+        try {
+            harness.block()
+        } finally {
+            deleteDatabase(databaseName).await<JsAny?>()
+        }
     }
 }
 

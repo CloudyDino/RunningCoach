@@ -307,7 +307,7 @@ class AvailabilityService(
         }
     }
 
-    /** Which of type, dates, availability, cap (LIMITED only) and note [span] holds otherwise than [fields] (AC 29). */
+    /** Which written fields [span] holds otherwise than [fields] (AC 29). */
     private fun differences(
         span: CalendarSpan,
         fields: SpanFields,
@@ -315,6 +315,7 @@ class AvailabilityService(
         listOfNotNull(
             TYPE.takeIf { span.kind.name != fields.category.name },
             DATES.takeIf { span.first != fields.first || span.last != fields.last },
+            NAME.takeIf { span.name != fields.name },
             AVAILABILITY.takeIf { span.availability != fields.availability },
             CAP.takeIf { fields.availability == Availability.LIMITED && span.capSec != fields.cap },
             NOTE.takeIf { span.note?.trim().orEmpty() != fields.note.orEmpty() },
@@ -362,6 +363,7 @@ class AvailabilityService(
         /** The read-back's names for what differs (AC 29). */
         const val TYPE = "type"
         const val DATES = "dates"
+        const val NAME = "name"
         const val AVAILABILITY = "availability"
         const val CAP = "cap"
         const val NOTE = "note"

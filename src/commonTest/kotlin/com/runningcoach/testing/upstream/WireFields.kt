@@ -24,6 +24,7 @@ object WireFields {
             "plan_workout_id",
             "distance",
             "distance_target",
+            "external_id",
         )
     val FOLDER_WRITE = setOf("type", "name", "description", "start_date_local", "activity_types", "workout_targets")
     val WORKOUT_WRITE = setOf("folder_id", "type", "day", "name", "description")
