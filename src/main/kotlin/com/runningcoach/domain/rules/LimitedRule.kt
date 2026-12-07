@@ -14,7 +14,6 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.formatVolume
-import kotlinx.datetime.toKotlinLocalDate
 
 /**
  * The Limited card (SPEC AC 80–83, 233): on a limited day, resolved from the athlete's away periods and LIMITED calendar
@@ -31,7 +30,7 @@ internal object LimitedRule {
         val spans = input.calendarSpans.filter { it.restricts }
         if (spans.isEmpty()) return emptyList()
         return plan.workouts
-            .filter { it.date >= input.today.toKotlinLocalDate() && it.kind != WorkoutKind.RACE && it.workout.doc != null }
+            .filter { it.date >= input.today && it.kind != WorkoutKind.RACE && it.workout.doc != null }
             .mapNotNull { workout ->
                 val day = Availabilities.resolve(spans, workout.date)
                 if (day.availability != Availability.LIMITED) return@mapNotNull null

@@ -104,13 +104,13 @@ class TooHardSinglesPlanTest {
         record: PlanRecord = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, OWNER),
     ): AnalysisInput =
         AnalysisInput(
-            today = today,
+            today = today.toKotlinLocalDate(),
             plan = analysed(plan),
             methodKnown = true,
             runsPerWeek = RUNS,
             volumeCeiling = plan.spec.volumeCeiling,
             activities = history,
-            activitiesFrom = today.minusWeeks(LOOKBACK_WEEKS.toLong()),
+            activitiesFrom = today.minusWeeks(LOOKBACK_WEEKS.toLong()).toKotlinLocalDate(),
             wellness = emptyList(),
             injuryReports = emptyList(),
             anchorVdot = null,

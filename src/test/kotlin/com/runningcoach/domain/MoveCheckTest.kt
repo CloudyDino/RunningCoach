@@ -535,13 +535,13 @@ class MoveCheckTest {
             }
         val analysis =
             AnalysisInput(
-                today = start,
+                today = start.toKotlinLocalDate(),
                 plan = without,
                 methodKnown = true,
                 runsPerWeek = 5,
                 volumeCeiling = null,
                 activities = emptyList(),
-                activitiesFrom = start,
+                activitiesFrom = start.toKotlinLocalDate(),
                 wellness = emptyList(),
                 injuryReports = emptyList(),
                 anchorVdot = null,
@@ -749,18 +749,18 @@ class MoveCheckTest {
         val accepted = AcceptedDeviation(id(dec(29)), dec(29), peak.label, null, PlanDeviations.DELETION_REASON)
         val analysis =
             AnalysisInput(
-                today = start,
+                today = start.toKotlinLocalDate(),
                 plan = without,
                 methodKnown = true,
                 runsPerWeek = 5,
                 volumeCeiling = null,
                 activities = emptyList(),
-                activitiesFrom = start,
+                activitiesFrom = start.toKotlinLocalDate(),
                 wellness = emptyList(),
                 injuryReports = emptyList(),
                 anchorVdot = null,
                 thresholdPaceSetting = null,
-                raceDate = half,
+                raceDate = half.toKotlinLocalDate(),
                 completedWorkouts = emptyList(),
                 rejectedFingerprints = emptySet(),
                 planBasis = ProgressionBasis(),

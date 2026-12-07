@@ -33,7 +33,7 @@ object RulesEngine {
     /** The suggestions for [input], ordered for display, with past-dated and rejected ones dropped. */
     fun analyse(input: AnalysisInput): List<Suggestion> =
         drafts(input)
-            .filter { draft -> draft.target.let { it == null || it.date >= input.today.toKotlinLocalDate() } }
+            .filter { draft -> draft.target.let { it == null || it.date >= input.today } }
             .map { suggestion(it, input) }
             .filter { it.fingerprint !in input.rejectedFingerprints }
             .sortedWith(
@@ -149,18 +149,18 @@ object RulesEngine {
         intent: PlanIntent,
     ): AnalysisInput =
         AnalysisInput(
-            today = today,
+            today = today.toKotlinLocalDate(),
             plan = plan,
             methodKnown = true,
             runsPerWeek = runsPerWeek,
             volumeCeiling = ceiling,
             activities = emptyList(),
-            activitiesFrom = today,
+            activitiesFrom = today.toKotlinLocalDate(),
             wellness = emptyList(),
             injuryReports = emptyList(),
             anchorVdot = null,
             thresholdPaceSetting = null,
-            raceDate = raceDate,
+            raceDate = raceDate?.toKotlinLocalDate(),
             completedWorkouts = emptyList(),
             rejectedFingerprints = emptySet(),
             athleteBasis = basis,
@@ -208,7 +208,7 @@ object RulesEngine {
         input.calendarSpans
             .filter { span ->
                 span.stopsTraining &&
-                    span.covers(input.today.toKotlinLocalDate()) &&
+                    span.covers(input.today) &&
                     input.injuryReports.none { it.active && span.covers(it.startDate) }
             }.map { InjuryReport(it.first, it.name, resolvedOn = null, fromCalendar = true) }
 
@@ -308,7 +308,7 @@ object RulesEngine {
                     target?.workout?.id,
                 )
             is SuggestionAction.ReviseForAway -> {
-                val first = input.firstChangeableDay
+                val first = input.firstChangeableDay.toJavaLocalDate()
                 val revised =
                     PlanRevision.workouts(
                         plan.workouts.map { it.workout to it.date },

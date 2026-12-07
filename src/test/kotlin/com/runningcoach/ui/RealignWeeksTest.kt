@@ -147,7 +147,7 @@ class RealignWeeksTest {
         ran: List<RunActivity> = emptyList(),
         realign: RealignInput? = null,
     ) = AnalysisInput(
-        today = today,
+        today = today.toKotlinLocalDate(),
         plan =
             WorkoutClassifier.classify(
                 applied.previewFolder,
@@ -160,12 +160,12 @@ class RealignWeeksTest {
         runsPerWeek = applied.spec.runsPerWeek,
         volumeCeiling = VOLUME_CEILING,
         activities = ran,
-        activitiesFrom = today.minusWeeks(4),
+        activitiesFrom = today.minusWeeks(4).toKotlinLocalDate(),
         wellness = emptyList(),
         injuryReports = emptyList(),
         anchorVdot = null,
         thresholdPaceSetting = null,
-        raceDate = applied.spec.raceDate?.toJavaLocalDate(),
+        raceDate = applied.spec.raceDate,
         completedWorkouts = emptyList(),
         rejectedFingerprints = emptySet(),
         calendarSpans = spans,

@@ -296,13 +296,13 @@ class AcceptServiceTest {
                 RulesEngine
                     .analyse(
                         AnalysisInput(
-                            today = today,
+                            today = today.toKotlinLocalDate(),
                             plan = plan,
                             methodKnown = true,
                             runsPerWeek = 1,
                             volumeCeiling = null,
                             activities = emptyList(),
-                            activitiesFrom = today,
+                            activitiesFrom = today.toKotlinLocalDate(),
                             wellness = emptyList(),
                             injuryReports = emptyList(),
                             anchorVdot = null,

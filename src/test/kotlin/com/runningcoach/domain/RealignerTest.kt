@@ -93,7 +93,7 @@ class RealignerTest {
         val spec = plan.spec
         val record = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, OWNER)
         return AnalysisInput(
-            today = day,
+            today = day.toKotlinLocalDate(),
             plan =
                 WorkoutClassifier.classify(
                     plan.previewFolder,
@@ -106,12 +106,12 @@ class RealignerTest {
             runsPerWeek = spec.runsPerWeek,
             volumeCeiling = spec.volumeCeiling,
             activities = history,
-            activitiesFrom = historyFrom,
+            activitiesFrom = historyFrom.toKotlinLocalDate(),
             wellness = emptyList(),
             injuryReports = emptyList(),
             anchorVdot = null,
             thresholdPaceSetting = null,
-            raceDate = spec.raceDate?.toJavaLocalDate(),
+            raceDate = spec.raceDate,
             completedWorkouts = emptyList(),
             rejectedFingerprints = emptySet(),
             calendarSpans = DtoMapping.awaySpans(periods),
@@ -500,7 +500,7 @@ class RealignerTest {
         val left =
             checkNotNull(analysed.plan)
                 .workouts
-                .filter { it.date >= first.toKotlinLocalDate() && it.kind != WorkoutKind.RACE }
+                .filter { it.date >= first && it.kind != WorkoutKind.RACE }
                 .groupBy { mondayOnOrBefore(it.date) }
                 .values
                 .maxOf { week -> week.sumOf { it.volume } }

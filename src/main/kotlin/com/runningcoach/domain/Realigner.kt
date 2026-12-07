@@ -53,7 +53,7 @@ object Realigner {
         val plan = checkNotNull(input.plan) { "A realigned plan has one to realign" }
         val type = input.planIntent.planType
         val layoff = LayoffRule.layoff(input)
-        val race = if (type.hasRace) raceDate ?: checkNotNull(input.raceDate) { "A Race plan has a race date" } else null
+        val race = if (type.hasRace) raceDate ?: checkNotNull(input.raceDate) { "A Race plan has a race date" }.toJavaLocalDate() else null
         // Rebuild comes first, so it is the option taken unless Shift later is asked for (too-hard SPEC AC 1–3).
         val shiftable =
             layoff != null &&
@@ -87,9 +87,9 @@ object Realigner {
                 proposed
                     ?.let {
                         realignDiff(
-                            upcoming(plan).filter { it.date >= input.firstChangeableDay.toKotlinLocalDate() },
+                            upcoming(plan).filter { it.date >= input.firstChangeableDay },
                             it,
-                            input.firstChangeableDay.toKotlinLocalDate(),
+                            input.firstChangeableDay,
                         ) { volume -> formatVolume(plan.method, volume, plan.distanceUnit) }
                     }.orEmpty(),
             failingChecks = built.failing,
@@ -126,7 +126,7 @@ object Realigner {
             PlanDeviations
                 .carry(input.acceptedDeviations, plan, revised)
                 .dropped
-                .filter { it.date >= input.firstChangeableDay.toKotlinLocalDate() },
+                .filter { it.date >= input.firstChangeableDay },
         )
     }
 
@@ -197,8 +197,8 @@ object Realigner {
         layoff: DateStretch?,
         lowerRace: Boolean,
     ): Built {
-        val today = input.today
-        val first = input.firstChangeableDay
+        val today = input.today.toJavaLocalDate()
+        val first = input.firstChangeableDay.toJavaLocalDate()
         val goal =
             when (input.planIntent.planType) {
                 PlanType.RACE -> {
@@ -221,7 +221,7 @@ object Realigner {
         val around =
             PlanAvailability.around(
                 input.calendarSpans,
-                input.activitiesFrom.toKotlinLocalDate(),
+                input.activitiesFrom,
                 first.toKotlinLocalDate(),
                 checkNotNull(goal.goal()).lastDay(first.toKotlinLocalDate()),
                 recorded.flatMap { it.dates },
@@ -360,8 +360,8 @@ object Realigner {
         plan: AnalysedPlan,
         layoff: DateStretch,
     ): Built {
-        val today = input.today
-        val first = input.firstChangeableDay
+        val today = input.today.toJavaLocalDate()
+        val first = input.firstChangeableDay.toJavaLocalDate()
         val start = mondayOnOrBefore(first)
         val shift = DAYS_PER_WEEK.toLong() * Math.ceilDiv(layoff.days, DAYS_PER_WEEK)
         val folder = FolderSnapshot(GeneratedPlan.PREVIEW_FOLDER_ID, plan.folder.name, start.toKotlinLocalDate())
@@ -391,7 +391,7 @@ object Realigner {
         val resolved =
             PlanAvailability.around(
                 input.calendarSpans,
-                input.activitiesFrom.toKotlinLocalDate(),
+                input.activitiesFrom,
                 first.toKotlinLocalDate(),
                 last.toKotlinLocalDate(),
             )
@@ -475,7 +475,7 @@ object Realigner {
             cappedStretches = resolved.limitedSpans().filter { it.second != null }.map { it.first },
             runCaps = null,
             levels = weeks.levels,
-            realignedLayoff = realigned(layoff, input.today),
+            realignedLayoff = realigned(layoff, input.today.toJavaLocalDate()),
         )
     }
 

@@ -86,7 +86,7 @@ internal object AwayRule {
             )
         return availability
             .awayStretches()
-            .filter { it.last.toJavaLocalDate() >= input.firstChangeableDay && it !in recorded.awayStretches }
+            .filter { it.last >= input.firstChangeableDay && it !in recorded.awayStretches }
             .mapNotNull { card(away, it) }
     }
 }
@@ -153,7 +153,7 @@ private class Away(
     fun revision(stretch: DateStretch): AwayRevision? {
         val upcoming =
             plan.workouts.filter {
-                it.date >= input.firstChangeableDay.toKotlinLocalDate() && it.kind != WorkoutKind.RACE && it.workout.id !in acknowledged
+                it.date >= input.firstChangeableDay && it.kind != WorkoutKind.RACE && it.workout.id !in acknowledged
             }
         val removed = upcoming.filter { it.date in stretch.first..stretch.last }
         val changes = removed.associate { it.workout.id to AwayChange(it) }.toMutableMap()
@@ -179,7 +179,7 @@ private class Away(
         // the plan is realigned at all (the analysis sets its realign input only then).
         val laterRace =
             input.raceDate?.takeIf { input.planIntent.planType.hasRace }?.let {
-                LaterRaceNote.forRace(it.toKotlinLocalDate(), input.planIntent.peakWeeksBeforeRace, listOfNotNull(window))
+                LaterRaceNote.forRace(it, input.planIntent.peakWeeksBeforeRace, listOfNotNull(window))
             }
         return RuleDraft(
             ruleId = RuleIds.AWAY,
@@ -281,7 +281,7 @@ private class Away(
         val target =
             plan.workouts
                 .filter {
-                    it.date >= input.firstChangeableDay.toKotlinLocalDate() &&
+                    it.date >= input.firstChangeableDay &&
                         mondayOnOrBefore(it.date) == week &&
                         it.kind == WorkoutKind.EASY &&
                         it.workout.id !in changes &&
@@ -319,7 +319,7 @@ private class Away(
                 plan.folder,
                 plan.workouts.mapNotNull { w -> changes[w.workout.id].let { if (it == null) w.workout else it.replacement } },
                 method,
-                input.raceDate?.toKotlinLocalDate(),
+                input.raceDate,
                 plan.paces,
                 plan.requestedStartDate,
                 plan.external,
@@ -332,7 +332,7 @@ private class Away(
         val spaced = revised.workouts.none { hardDaysNextTo(placed, it) }
         val tapered =
             input.raceDate?.let {
-                !HardDays.inRaceWindow(method, kind, placed.date, it.toKotlinLocalDate(), input.planIntent.raceWeek)
+                !HardDays.inRaceWindow(method, kind, placed.date, it, input.planIntent.raceWeek)
             } ?: true
         return share && caps && spaced && tapered
     }
@@ -347,7 +347,7 @@ private class Away(
         val race = input.raceDate ?: return null
         if (!input.planIntent.planType.hasRace ||
             stretch.days < GradedReturn.LAYOFF_MIN_DAYS ||
-            stretch.first.toJavaLocalDate() >= race
+            stretch.first >= race
         ) {
             return null
         }

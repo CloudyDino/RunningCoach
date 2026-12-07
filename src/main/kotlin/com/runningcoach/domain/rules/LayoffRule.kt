@@ -68,7 +68,7 @@ internal object LayoffRule {
         val runs =
             plan.workouts
                 .filter {
-                    it.date in maxOf(window.first, input.today.toKotlinLocalDate())..window.last &&
+                    it.date in maxOf(window.first, input.today)..window.last &&
                         it.workout.doc != null
                 }.mapNotNull { workout ->
                     val share = shareOn(workout.date)
@@ -108,8 +108,8 @@ internal object LayoffRule {
         missedStretches(input)
             .firstOrNull { it.days >= GradedReturn.LAYOFF_MIN_DAYS }
             ?.takeIf {
-                ReturnWindow(it).last >= input.today.toKotlinLocalDate() &&
-                    !input.planIntent.builtAfter(it, input.today.toKotlinLocalDate())
+                ReturnWindow(it).last >= input.today &&
+                    !input.planIntent.builtAfter(it, input.today)
             }
 
     /**
@@ -123,7 +123,7 @@ internal object LayoffRule {
      * it on record, so it is only kept when a span covers that first day (the span began before the window).
      */
     internal fun missedStretches(input: AnalysisInput): List<DateStretch> {
-        val yesterday = input.today.minusDays(1)
+        val yesterday = input.today.toJavaLocalDate().minusDays(1)
         val runDays =
             input.activities
                 .filter(Analytics::countsForVolume)
@@ -133,7 +133,7 @@ internal object LayoffRule {
             input.calendarSpans
                 .filter { it.stopsTraining }
                 .flatMap {
-                    it.days(input.activitiesFrom.toKotlinLocalDate(), yesterday.toKotlinLocalDate()).map { day ->
+                    it.days(input.activitiesFrom, yesterday.toKotlinLocalDate()).map { day ->
                         day.toJavaLocalDate()
                     }
                 }.toSet()
@@ -144,12 +144,12 @@ internal object LayoffRule {
         }
         val rest = prescribedRest(input, runDays)
         val missed =
-            generateSequence(input.activitiesFrom) { it.plusDays(1) }
+            generateSequence(input.activitiesFrom.toJavaLocalDate()) { it.plusDays(1) }
                 .takeWhile { it <= yesterday }
                 .filter { (it in illDays || (it !in runDays && it !in rest)) && !planned(it) }
                 .toList()
         return stretchesOf(missed.map { it.toKotlinLocalDate() })
-            .filter { it.first.toJavaLocalDate() != input.activitiesFrom || input.activitiesFrom in illDays }
+            .filter { it.first != input.activitiesFrom || input.activitiesFrom.toJavaLocalDate() in illDays }
             .reversed()
     }
 
@@ -175,8 +175,8 @@ internal object LayoffRule {
                 ?.toJavaLocalDate()
                 ?.plusDays(1)
                 ?.takeIf { it < start } ?: start
-        val yesterday = input.today.minusDays(1)
-        val done = { day: LocalDate -> day >= input.today || day in runDays }
+        val yesterday = input.today.toJavaLocalDate().minusDays(1)
+        val done = { day: LocalDate -> day >= input.today.toJavaLocalDate() || day in runDays }
         return generateSequence(first) { it.plusDays(1) }
             .takeWhile { it <= yesterday }
             .filter { day ->
@@ -199,7 +199,7 @@ internal object LayoffRule {
         val weeks =
             Analytics
                 .weeklyVolumes(input.activities, lastWeek.minusWeeks(PRE_BREAK_WEEKS - 1).toKotlinLocalDate(), lastWeek.toKotlinLocalDate())
-                .filter { it.weekStart >= input.activitiesFrom.toKotlinLocalDate() }
+                .filter { it.weekStart >= input.activitiesFrom }
         if (weeks.isEmpty()) return null
         return weeks.sumOf { it.volume(method.volumeUnit) } / weeks.size
     }

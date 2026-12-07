@@ -97,7 +97,7 @@ internal object InjuryRules {
     ): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
         val reportStart = report.startDate.toJavaLocalDate()
-        val from = maxOf(input.today, reportStart)
+        val from = maxOf(input.today.toJavaLocalDate(), reportStart)
         val to = reportStart.plusDays(REPORT_WINDOW_DAYS)
         // An accepted cut leaves a step marked with this report's start in the plan, so the report never cuts a long
         // run twice, even when the cut run stops being the week's long run and another one takes its place.
@@ -243,11 +243,11 @@ internal object InjuryRules {
     fun confirm(input: AnalysisInput): List<RuleDraft> {
         val latest =
             input.wellness
-                .filter { it.date <= input.today.toKotlinLocalDate() && INJURY_FIELD in it.values }
+                .filter { it.date <= input.today && INJURY_FIELD in it.values }
                 .maxByOrNull { it.date } ?: return emptyList()
         val score = latest.values.getValue(INJURY_FIELD)
         val latestDate = latest.date.toJavaLocalDate()
-        if (latestDate < input.today.minusDays(CONFIRM_WINDOW_DAYS) || score < INJURY_NIGGLE_THRESHOLD) return emptyList()
+        if (latestDate < input.today.toJavaLocalDate().minusDays(CONFIRM_WINDOW_DAYS) || score < INJURY_NIGGLE_THRESHOLD) return emptyList()
         return listOf(
             RuleDraft(
                 ruleId = RuleIds.INJURY_CONFIRM,
@@ -275,13 +275,15 @@ internal object InjuryRules {
         val injuryByDate = input.wellness.mapNotNull { r -> r.values[INJURY_FIELD]?.let { r.date.toJavaLocalDate() to it } }.toMap()
         val trigger =
             input.completedWorkouts
-                .filter { it.date.toJavaLocalDate() in input.today.minusDays(HILL_LOOKBACK_DAYS)..input.today }
-                .filter { byId[it.workoutId]?.hasHillSprints == true }
+                .filter {
+                    it.date.toJavaLocalDate() in
+                        input.today.toJavaLocalDate().minusDays(HILL_LOOKBACK_DAYS)..input.today.toJavaLocalDate()
+                }.filter { byId[it.workoutId]?.hasHillSprints == true }
                 .filter { (injuryByDate[it.date.toJavaLocalDate().plusDays(1)] ?: 0.0) >= INJURY_NIGGLE_THRESHOLD }
                 .maxWithOrNull(compareBy({ it.date }, { it.workoutId })) ?: return emptyList()
         val score = formatDecimal(injuryByDate.getValue(trigger.date.toJavaLocalDate().plusDays(1)))
         return plan.workouts
-            .filter { it.date >= input.today.toKotlinLocalDate() && it.hasHillSprints }
+            .filter { it.date >= input.today && it.hasHillSprints }
             .mapNotNull { workout ->
                 val steps = workout.workout.doc?.steps ?: return@mapNotNull null
                 RuleDraft(

@@ -142,7 +142,7 @@ internal object VolumeRules {
         var held = level?.let { ProgressionRule.holdWeeks(it, established) } ?: 0
         return (0 until plan.weekCount).map { i ->
             val share = fullWeekShare(input, plan, i)
-            if (weekStart(start, i).plusDays(DAYS_PER_WEEK - 1L) < input.today || share == null) return@map null
+            if (weekStart(start, i).plusDays(DAYS_PER_WEEK - 1L) < input.today.toJavaLocalDate() || share == null) return@map null
             if (i in exempt) {
                 if (level != null) held++
                 return@map null
@@ -200,7 +200,7 @@ internal object VolumeRules {
         rise: Rise?,
         currentVolume: Double?,
     ): List<RuleDraft> {
-        if (weekStart.plusDays(DAYS_PER_WEEK - 1L) < input.today) return emptyList()
+        if (weekStart.plusDays(DAYS_PER_WEEK - 1L) < input.today.toJavaLocalDate()) return emptyList()
         val method = plan.method
         val distanceUnit = plan.distanceUnit
         val volume = plan.weekVolume(i)
@@ -239,7 +239,7 @@ internal object VolumeRules {
         val easyRuns =
             plan.week(i).filter {
                 it.kind == WorkoutKind.EASY &&
-                    it.date >= input.today.toKotlinLocalDate() &&
+                    it.date >= input.today &&
                     it.workout.doc != null
             }
         // A run gives up only its top-level easy steps, and never drops below the method's shortest easy run.
@@ -345,7 +345,7 @@ internal object VolumeRules {
                 }
             longest?.let { earlierLongest = maxOf(before ?: 0.0, it) }
             if (limit == null) return@flatMap emptyList()
-            runs.filter { it.date >= input.today.toKotlinLocalDate() && it.volume > limit + VOLUME_EPSILON }.map { run ->
+            runs.filter { it.date >= input.today && it.volume > limit + VOLUME_EPSILON }.map { run ->
                 RuleDraft(
                     ruleId = RuleIds.rule(1),
                     reason =
@@ -399,7 +399,7 @@ internal object VolumeRules {
             plan
                 .week(
                     i,
-                ).filter { it.kind == WorkoutKind.LONG && it.date >= input.today.toKotlinLocalDate() && it.workout.doc != null }
+                ).filter { it.kind == WorkoutKind.LONG && it.date >= input.today && it.workout.doc != null }
                 .mapNotNull { long ->
                     val rest = weekVolume - long.volume
                     val target = cap * rest / (1 - cap)
@@ -479,7 +479,7 @@ internal object VolumeRules {
         val raceDate = input.raceDate ?: return emptyList()
         val start = plan.folder.startDate?.toJavaLocalDate() ?: return emptyList()
         if (!Rule.R5.appliesTo(plan.method.id)) return emptyList()
-        val raceWeek = weekIndexFrom(start, raceDate)
+        val raceWeek = weekIndexFrom(start, raceDate.toJavaLocalDate())
         val weeksOut = input.planIntent.peakWeeksBeforeRace
         val peak = raceWeek - weeksOut
         val last = minOf(raceWeek, plan.weekCount - 1)
@@ -492,7 +492,7 @@ internal object VolumeRules {
                         .week(
                             i,
                         ).filter { it.kind == WorkoutKind.RACE }
-                        .map { it.volume to (it.date == raceDate.toKotlinLocalDate()) }
+                        .map { it.volume to (it.date == raceDate) }
                 shapeVolume(plan.weekVolume(i), races, currentVolume)
             }
         val breaks = peakShapeBreaks(volumes, peak, exemptWeeks(input, plan, start), VOLUME_EPSILON)

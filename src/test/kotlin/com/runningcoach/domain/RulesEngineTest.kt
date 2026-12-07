@@ -109,13 +109,13 @@ internal object RuleFixtures {
         plan: AnalysedPlan?,
         today: LocalDate = START,
     ) = AnalysisInput(
-        today = today,
+        today = today.toKotlinLocalDate(),
         plan = plan,
         methodKnown = true,
         runsPerWeek = 5,
         volumeCeiling = null,
         activities = emptyList(),
-        activitiesFrom = today.minusWeeks(LOOKBACK_WEEKS.toLong()),
+        activitiesFrom = today.minusWeeks(LOOKBACK_WEEKS.toLong()).toKotlinLocalDate(),
         wellness = emptyList(),
         injuryReports = emptyList(),
         anchorVdot = null,
@@ -450,7 +450,7 @@ class RulesEngineTest {
     @Test
     fun `a rejected fingerprint hides its suggestion, and fingerprints ignore today (AC 65)`() {
         val first = RulesEngine.analyse(mixedInput(withWellness = false))
-        val shifted = RulesEngine.analyse(mixedInput(withWellness = false).copy(today = START.minusDays(2)))
+        val shifted = RulesEngine.analyse(mixedInput(withWellness = false).copy(today = START.minusDays(2).toKotlinLocalDate()))
 
         assertEquals(first.map { it.fingerprint }, shifted.map { it.fingerprint })
         first.forEach { assertTrue(it.fingerprint.startsWith("${it.ruleId}|${it.targetWorkoutId ?: "-"}|")) }
@@ -640,7 +640,7 @@ class RulesEngineTest {
 
         val rule4 =
             RulesEngine
-                .analyse(input(plan).copy(raceDate = START.plusDays(28)))
+                .analyse(input(plan).copy(raceDate = START.plusDays(28).toKotlinLocalDate()))
                 .filter { it.ruleId == RuleIds.rule(4) }
                 .associateBy { it.targetWorkoutId }
 
@@ -776,7 +776,7 @@ class RulesEngineTest {
         val spacing = AcceptedDeviation(2, w, "Back-to-back hard days", null, "Club night moved")
         val elsewhere = AcceptedDeviation(4, START.plusDays(4), "Limited day", null, "Short lunch run")
         val lapsed = AcceptedDeviation(2, w.plusDays(1), "Limited day", null, "Moved since")
-        val base = input(plan(sessions)).copy(raceDate = START.plusDays(28))
+        val base = input(plan(sessions)).copy(raceDate = START.plusDays(28).toKotlinLocalDate())
 
         fun rule4(deviations: List<AcceptedDeviation>) =
             RulesEngine.analyse(base.copy(acceptedDeviations = deviations)).single { it.ruleId == RuleIds.rule(4) }
@@ -985,7 +985,7 @@ class RulesEngineTest {
     @Test
     fun `move AC 145 and 146 an accepted race taper deviation hides rule 4 for its workout on every analysis, not for another`() {
         val sessions = listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep())), workout(3, 11, session(3, iRep())))
-        val analysis = input(plan(sessions)).copy(raceDate = START.plusDays(28))
+        val analysis = input(plan(sessions)).copy(raceDate = START.plusDays(28).toKotlinLocalDate())
         val taper = accepted(2, 9, Rule.R4, MoveCheck.RACE_TAPER)
 
         assertEquals(listOf(2L, 3L), analysis.targets(Rule.R4))

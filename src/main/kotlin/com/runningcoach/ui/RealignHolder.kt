@@ -188,7 +188,7 @@ class RealignHolder(
      * today's run is done) and 6 to 30 plan weeks from it, as the plan builder's race date (SPEC AC 139, 140; REQUEST 14).
      */
     fun raceDateSelectable(date: LocalDate): Boolean {
-        val first = (context ?: return false).input.firstChangeableDay
+        val first = (context ?: return false).input.firstChangeableDay.toJavaLocalDate()
         val weeks = PlanRequestValidator.PLAN_WEEKS
         return date > first && PlanRequestValidator.weeksBetween(first, date) in weeks.first.toLong()..weeks.last.toLong()
     }

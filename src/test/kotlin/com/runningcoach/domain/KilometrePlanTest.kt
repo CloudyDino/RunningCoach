@@ -279,7 +279,7 @@ class KilometrePlanTest {
                 .input(
                     analysed,
                     PlanFixtures.TODAY,
-                ).copy(calendarSpans = listOf(span), raceDate = plan.spec.raceDate?.toJavaLocalDate())
+                ).copy(calendarSpans = listOf(span), raceDate = plan.spec.raceDate)
         return RulesEngine.analyse(input).single { it.ruleId == RuleIds.LIMITED && it.targetWorkoutId == easy.workout.id }
     }
 

@@ -264,7 +264,7 @@ class PlanChecksTest {
         val spec = plan.spec
         val input =
             AnalysisInput(
-                today = PlanFixtures.TODAY,
+                today = PlanFixtures.TODAY.toKotlinLocalDate(),
                 plan =
                     WorkoutClassifier.classify(
                         plan.previewFolder,
@@ -277,12 +277,12 @@ class PlanChecksTest {
                 runsPerWeek = spec.runsPerWeek,
                 volumeCeiling = spec.volumeCeiling,
                 activities = emptyList(),
-                activitiesFrom = PlanFixtures.TODAY,
+                activitiesFrom = PlanFixtures.TODAY.toKotlinLocalDate(),
                 wellness = emptyList(),
                 injuryReports = emptyList(),
                 anchorVdot = null,
                 thresholdPaceSetting = null,
-                raceDate = spec.raceDate?.toJavaLocalDate(),
+                raceDate = spec.raceDate,
                 completedWorkouts = emptyList(),
                 rejectedFingerprints = emptySet(),
                 athleteBasis = spec.basis,

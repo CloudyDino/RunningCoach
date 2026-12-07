@@ -26,6 +26,7 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutKind
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -72,7 +73,7 @@ class LimitedRuleTest {
     ): List<Suggestion> =
         RulesEngine
             .analyse(
-                input(plan, on).copy(calendarSpans = spans.toList(), raceDate = raceDate),
+                input(plan, on).copy(calendarSpans = spans.toList(), raceDate = raceDate.toKotlinLocalDate()),
             ).filter { it.ruleId == RuleIds.LIMITED }
 
     private fun Suggestion.easyVolume(): Double {

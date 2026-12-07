@@ -93,7 +93,7 @@ class PlanDeletionRecordTest {
                 }
         val input = { plan: AnalysedPlan ->
             AnalysisInput(
-                today = today,
+                today = today.toKotlinLocalDate(),
                 plan = plan,
                 methodKnown = true,
                 runsPerWeek = 3,
@@ -102,8 +102,7 @@ class PlanDeletionRecordTest {
                 activitiesFrom =
                     plan.workouts
                         .first()
-                        .date
-                        .toJavaLocalDate(),
+                        .date,
                 wellness = emptyList(),
                 injuryReports = emptyList(),
                 anchorVdot = null,

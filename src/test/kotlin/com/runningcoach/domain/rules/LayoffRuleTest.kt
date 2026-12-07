@@ -96,7 +96,7 @@ class LayoffRuleTest {
         .analyse(
             input(plan, today).copy(
                 activities = activities,
-                activitiesFrom = activitiesFrom,
+                activitiesFrom = activitiesFrom.toKotlinLocalDate(),
                 runsPerWeek = 4,
                 calendarSpans = spans,
                 goalTimeSec = goal,
@@ -450,7 +450,11 @@ class LayoffRuleTest {
         activitiesFrom: LocalDate = nov(1),
     ): Int {
         val today = LocalDate.of(2026, 12, 1)
-        val input = input(null, today).copy(activities = runDays.map { run(it) }, activitiesFrom = activitiesFrom, calendarSpans = spans)
+        val input =
+            input(
+                null,
+                today,
+            ).copy(activities = runDays.map { run(it) }, activitiesFrom = activitiesFrom.toKotlinLocalDate(), calendarSpans = spans)
         return LayoffRule.missedStretches(input).firstOrNull()?.days ?: 0
     }
 
@@ -468,7 +472,7 @@ class LayoffRuleTest {
         .analyse(
             input(null, today).copy(
                 activities = runDays.map { run(it) },
-                activitiesFrom = LocalDate.of(2026, 6, 1),
+                activitiesFrom = LocalDate.of(2026, 6, 1).toKotlinLocalDate(),
                 calendarSpans = spans,
                 goalTimeSec = GOAL_52_00,
             ),
@@ -532,7 +536,7 @@ class LayoffRuleTest {
         val input =
             input(null, today).copy(
                 activities = dailyRuns(today, july).map { run(it) },
-                activitiesFrom = LocalDate.of(2026, 6, 1),
+                activitiesFrom = LocalDate.of(2026, 6, 1).toKotlinLocalDate(),
                 calendarSpans = sickDay,
             )
         assertEquals(listOf(1, 6), LayoffRule.missedStretches(input).map { it.days })
@@ -637,7 +641,10 @@ class LayoffRuleTest {
         revisable: Revisable = Revisable.YES,
     ) = RulesEngine
         .analyse(
-            input(plan, today).copy(activities = activities, activitiesFrom = preFrom, runsPerWeek = 4, revisable = revisable),
+            input(
+                plan,
+                today,
+            ).copy(activities = activities, activitiesFrom = preFrom.toKotlinLocalDate(), runsPerWeek = 4, revisable = revisable),
         ).filter { it.ruleId == RuleIds.rule(0) }
 
     @Test
@@ -666,7 +673,7 @@ class LayoffRuleTest {
                 .analyse(
                     input(plan, march(13)).copy(
                         activities = done,
-                        activitiesFrom = preFrom,
+                        activitiesFrom = preFrom.toKotlinLocalDate(),
                         runsPerWeek = 4,
                         revisable = Revisable.YES,
                         planIntent = intent,

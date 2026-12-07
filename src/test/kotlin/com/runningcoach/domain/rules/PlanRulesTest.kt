@@ -546,7 +546,10 @@ class PlanRulesTest {
 
         // Rule 1's ceiling drafts and rule 5's advisory for an athlete whose current week is [current] miles.
         fun flags(current: Double): List<String> {
-            val input = input(plan).copy(volumeCeiling = mi(25.0), raceDate = raceDate, athleteBasis = ProgressionBasis(mi(current)))
+            val input =
+                input(
+                    plan,
+                ).copy(volumeCeiling = mi(25.0), raceDate = raceDate.toKotlinLocalDate(), athleteBasis = ProgressionBasis(mi(current)))
             val suggestions = RulesEngine.analyse(input)
             return suggestions.filter { it.ruleId == RuleIds.rule(1) && "ceiling" in it.reason }.map { it.ruleId }.distinct() +
                 suggestions.filter { it.ruleId == RuleIds.rule(5) }.map { it.ruleId }
@@ -563,7 +566,7 @@ class PlanRulesTest {
         case: String,
     ) {
         val spec = (PlanRequestValidator.validate(request) as? PlanValidation.Ok)?.spec ?: error("$case does not validate")
-        val analysis = analysedGenerated(spec).copy(planBasis = spec.basis, raceDate = spec.raceDate?.toJavaLocalDate())
+        val analysis = analysedGenerated(spec).copy(planBasis = spec.basis, raceDate = spec.raceDate)
         val volumeRules = setOf(RuleIds.rule(1), RuleIds.rule(2), RuleIds.rule(5))
 
         assertEquals(emptyList(), RulesEngine.analyse(analysis).filter { it.ruleId in volumeRules }.map { it.reason }, case)
@@ -585,7 +588,7 @@ class PlanRulesTest {
             )
         val spec = PlanFixtures.spec(base.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(base)))
         val ceiling = checkNotNull(spec.volumeCeiling)
-        val analysis = analysedGenerated(spec, wirePaces = true).copy(planBasis = spec.basis, raceDate = spec.raceDate?.toJavaLocalDate())
+        val analysis = analysedGenerated(spec, wirePaces = true).copy(planBasis = spec.basis, raceDate = spec.raceDate)
         val plan = checkNotNull(analysis.plan)
         assertTrue((0 until plan.weekCount).any { plan.weekVolume(it) > ceiling }, "the read-back peak passes the ceiling by a hair")
 
@@ -900,7 +903,7 @@ class PlanRulesTest {
                     workout(3, 5, race(checkNotNull(D_BANDS.t)), "Race B"),
                 ),
             )
-        val result = RulesEngine.analyse(input(plan).copy(raceDate = START.plusDays(14)))
+        val result = RulesEngine.analyse(input(plan).copy(raceDate = START.plusDays(14).toKotlinLocalDate()))
 
         assertTrue(result.none { it.ruleId in qualityRules }, result.toString())
     }
@@ -909,7 +912,7 @@ class PlanRulesTest {
     fun `I work in the 3 weeks before race week is re-paced to the plan's T pace (AC 56)`() {
         val sessions = listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep())), workout(3, 29, session(3, iRep())))
         val plan = plan(sessions + workout(4, 4, session(2, tRep())))
-        val rule4 = analyse(input(plan).copy(raceDate = START.plusDays(28)), RuleIds.rule(4))
+        val rule4 = analyse(input(plan).copy(raceDate = START.plusDays(28).toKotlinLocalDate()), RuleIds.rule(4))
 
         assertEquals(listOf(2L), rule4.map { it.targetWorkoutId })
         val reps = afterLeaves(rule4.single()).filter { it.intensity == StepIntensity.INTERVAL }
@@ -922,7 +925,7 @@ class PlanRulesTest {
     @Test
     fun `late I work in a plan with no T-labelled step gets an advisory with no edit`() {
         val sessions = listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep())))
-        val rule4 = analyse(input(plan(sessions)).copy(raceDate = START.plusDays(28)), RuleIds.rule(4))
+        val rule4 = analyse(input(plan(sessions)).copy(raceDate = START.plusDays(28).toKotlinLocalDate()), RuleIds.rule(4))
 
         assertEquals(listOf(2L), rule4.map { it.targetWorkoutId })
         assertTrue(rule4.single().after == null && !rule4.single().writable, rule4.toString())
@@ -943,7 +946,7 @@ class PlanRulesTest {
                             workout(w + 1L, 7 * w, listOf(easyMi(m)))
                         },
                     ),
-                ).copy(raceDate = raceDate),
+                ).copy(raceDate = raceDate.toKotlinLocalDate()),
                 RuleIds.rule(5),
             )
 

@@ -114,9 +114,9 @@ internal object RealignRule {
     ): String? {
         val start = plan.folder.startDate?.toJavaLocalDate() ?: return null
         // Full plan weeks before today's week: a lead-in is part pre-plan, and pre-plan weeks were not run to this plan.
-        val completed = plan.leadInWeeks until minOf(weekIndexFrom(start, input.today), plan.weekCount)
+        val completed = plan.leadInWeeks until minOf(weekIndexFrom(start, input.today.toJavaLocalDate()), plan.weekCount)
         val upcoming =
-            (weekIndexFrom(start, input.firstChangeableDay) until plan.weekCount).map { i ->
+            (weekIndexFrom(start, input.firstChangeableDay.toJavaLocalDate()) until plan.weekCount).map { i ->
                 plan.week(i).filter { it.kind != WorkoutKind.RACE }.sumOf { it.volume }
             }
         if (completed.isEmpty() || upcoming.isEmpty()) return null
@@ -134,7 +134,7 @@ internal object RealignRule {
         val eligible =
             recent.zip(ran).filterNot { (i, week) ->
                 i in held ||
-                    Analytics.leftOutOfCurrentVolume(week, unit, input.calendarSpans, input.injuryReports, input.today.toKotlinLocalDate())
+                    Analytics.leftOutOfCurrentVolume(week, unit, input.calendarSpans, input.injuryReports, input.today)
             }
         val weeks = eligible.map { (i, week) -> plan.weekVolume(i) to week.volume(unit) }
         val basis = input.athleteBasis

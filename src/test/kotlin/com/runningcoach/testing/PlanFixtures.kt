@@ -454,7 +454,7 @@ object PlanFixtures {
         val spec = plan.spec
         return RulesEngine.analyse(
             AnalysisInput(
-                today = TODAY,
+                today = TODAY.toKotlinLocalDate(),
                 plan =
                     WorkoutClassifier.classify(
                         plan.previewFolder,
@@ -467,12 +467,12 @@ object PlanFixtures {
                 runsPerWeek = spec.runsPerWeek,
                 volumeCeiling = spec.volumeCeiling,
                 activities = emptyList(),
-                activitiesFrom = TODAY,
+                activitiesFrom = TODAY.toKotlinLocalDate(),
                 wellness = emptyList(),
                 injuryReports = emptyList(),
                 anchorVdot = null,
                 thresholdPaceSetting = null,
-                raceDate = raceDate,
+                raceDate = raceDate?.toKotlinLocalDate(),
                 completedWorkouts = emptyList(),
                 rejectedFingerprints = emptySet(),
                 athleteBasis = spec.basis,

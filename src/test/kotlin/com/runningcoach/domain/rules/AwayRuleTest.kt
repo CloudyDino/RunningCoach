@@ -431,7 +431,7 @@ class AwayRuleTest {
             easyDay: Int,
         ): Map<Long, String?> {
             val week = plan(others + removed + workout(100L + easyDay, easyDay, listOf(easyMi(5.0))) + raceRun, raceDate = race)
-            return analyse(week, listOf(away(date(removed.day)))) { it.copy(raceDate = race) }.away().single().changes()
+            return analyse(week, listOf(away(date(removed.day)))) { it.copy(raceDate = race.toKotlinLocalDate()) }.away().single().changes()
         }
 
         val long = workout(117, 17, listOf(longMi(10.0)), "Thu long")
@@ -455,7 +455,7 @@ class AwayRuleTest {
                 raceDate = race,
             )
 
-        val card = analyse(withRace, listOf(away(date(17), date(20)))) { it.copy(raceDate = race) }.away().single()
+        val card = analyse(withRace, listOf(away(date(17), date(20)))) { it.copy(raceDate = race.toKotlinLocalDate()) }.away().single()
 
         assertEquals(mapOf(117L to REMOVED, 118L to REMOVED, 120L to REMOVED), card.changes())
         assertTrue(card.planDiff.none { it.label == formatDisplayDate(race) }, "${card.planDiff}")
@@ -505,7 +505,7 @@ class AwayRuleTest {
                     SINGLES,
                     race,
                 )
-            return analyse(week, listOf(away(date(9)))) { it.copy(raceDate = race) }.away().single()
+            return analyse(week, listOf(away(date(9)))) { it.copy(raceDate = race.toKotlinLocalDate()) }.away().single()
         }
 
         assertEquals(mapOf(109L to REMOVED), card(easyDay = 12).changes())
@@ -532,7 +532,7 @@ class AwayRuleTest {
                     race,
                 )
             return analyse(week, listOf(away(date(9)))) {
-                it.copy(raceDate = race, planIntent = it.planIntent.copy(raceWeek = SINGLES.raceWeek(raceDistanceM)))
+                it.copy(raceDate = race.toKotlinLocalDate(), planIntent = it.planIntent.copy(raceWeek = SINGLES.raceWeek(raceDistanceM)))
             }.away().single().changes()
         }
 
@@ -655,7 +655,7 @@ class AwayRuleTest {
             last: Int,
             before: GoalBeforeLayoff? = null,
         ) = analyse(steady, listOf(away(date(9), date(last)))) {
-            it.copy(raceDate = race, goalTimeSec = GOAL_50_00, goalBeforeLayoff = before)
+            it.copy(raceDate = race.toKotlinLocalDate(), goalTimeSec = GOAL_50_00, goalBeforeLayoff = before)
         }.away().single()
 
         val fourteen = card(22)
@@ -686,7 +686,7 @@ class AwayRuleTest {
             raceDate: LocalDate = race,
             on: List<CalendarSpan> = spans,
             configure: (AnalysisInput) -> AnalysisInput = { it },
-        ) = analyse(steady, on) { configure(it.copy(raceDate = raceDate)) }.away().single().revise
+        ) = analyse(steady, on) { configure(it.copy(raceDate = raceDate.toKotlinLocalDate())) }.away().single().revise
 
         // The peak week must start after the window's last day: Monday 03-22 plus a week, then the race's three weeks on.
         val note = LaterRaceNote(LocalDate.of(2027, 4, 18).toKotlinLocalDate())
@@ -712,7 +712,10 @@ class AwayRuleTest {
         val spans = listOf(away(date(9), date(11)))
 
         fun note(taperWeeks: Int?) =
-            analyse(steady, spans) { it.copy(raceDate = date(27), planIntent = it.planIntent.copy(taperWeeks = taperWeeks)) }
+            analyse(
+                steady,
+                spans,
+            ) { it.copy(raceDate = date(27).toKotlinLocalDate(), planIntent = it.planIntent.copy(taperWeeks = taperWeeks)) }
                 .away()
                 .single()
                 .revise.laterRace
@@ -729,14 +732,14 @@ class AwayRuleTest {
     fun `past 28 days the goal line asks for a new race and moves nothing, and no goal, race or Race plan shows none (AC 216)`() {
         val race = date(27)
         val spans = listOf(away(date(9), date(37)))
-        val goal = { input: AnalysisInput -> input.copy(raceDate = race, goalTimeSec = GOAL_50_00) }
+        val goal = { input: AnalysisInput -> input.copy(raceDate = race.toKotlinLocalDate(), goalTimeSec = GOAL_50_00) }
 
         val long = analyse(steady, spans, configure = goal).away().single()
         assertEquals(listOf("Goal 50:00: choose a new race"), long.notes)
         assertNull(long.revise.goal)
 
         assertTrue(
-            analyse(steady, spans) { it.copy(raceDate = race) }
+            analyse(steady, spans) { it.copy(raceDate = race.toKotlinLocalDate()) }
                 .away()
                 .single()
                 .notes
@@ -752,7 +755,7 @@ class AwayRuleTest {
         )
         val afterRace = listOf(away(date(9), date(22)))
         assertTrue(
-            analyse(steady, afterRace) { goal(it).copy(raceDate = date(8)) }
+            analyse(steady, afterRace) { goal(it).copy(raceDate = date(8).toKotlinLocalDate()) }
                 .away()
                 .single()
                 .notes

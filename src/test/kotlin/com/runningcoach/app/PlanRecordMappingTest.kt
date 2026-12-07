@@ -288,7 +288,7 @@ class PlanRecordMappingTest {
         val basis = DtoMapping.progressionBasis(checkNotNull(record.basis))
         val input =
             AnalysisInput(
-                today = PlanFixtures.TODAY,
+                today = PlanFixtures.TODAY.toKotlinLocalDate(),
                 plan =
                     WorkoutClassifier.classify(
                         plan.previewFolder,
@@ -301,12 +301,12 @@ class PlanRecordMappingTest {
                 runsPerWeek = checkNotNull(record.runsPerWeek),
                 volumeCeiling = record.peakCeiling,
                 activities = emptyList(),
-                activitiesFrom = PlanFixtures.TODAY,
+                activitiesFrom = PlanFixtures.TODAY.toKotlinLocalDate(),
                 wellness = emptyList(),
                 injuryReports = emptyList(),
                 anchorVdot = null,
                 thresholdPaceSetting = null,
-                raceDate = raceDate,
+                raceDate = raceDate?.toKotlinLocalDate(),
                 completedWorkouts = emptyList(),
                 rejectedFingerprints = emptySet(),
                 athleteBasis = basis,

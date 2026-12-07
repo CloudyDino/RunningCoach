@@ -177,7 +177,7 @@ internal fun realignChart(
     proposal: RealignProposal,
 ): RealignChart? {
     val applied = input.plan ?: return null
-    val first = input.firstChangeableDay
+    val first = input.firstChangeableDay.toJavaLocalDate()
     val current = applied.workouts.filter { it.date >= first.toKotlinLocalDate() }.map(::dated)
     val generated = proposal.plan
     val proposed =
@@ -201,7 +201,7 @@ internal fun realignChart(
         input.calendarSpans
             .filter { it.kind == SpanKind.AWAY || it.effectiveAvailability == Availability.UNAVAILABLE }
             .map { DateStretch(it.first, it.last) }
-    val from = if (first == input.today) "today" else "tomorrow"
+    val from = if (first == input.today.toJavaLocalDate()) "today" else "tomorrow"
     return RealignChart(
         title = "Realign ${applied.folder.name} from $from",
         weeks = realignWeeks(current, proposed, first, { phases[it] }, away),
@@ -209,7 +209,7 @@ internal fun realignChart(
         ceiling = input.realignInput?.peakCeiling ?: input.volumeCeiling,
         firstDay = first,
         raceDate = proposal.raceDate?.toJavaLocalDate(),
-        raceBefore = input.raceDate,
+        raceBefore = input.raceDate?.toJavaLocalDate(),
         goalBefore = input.goalTimeSec,
         goalAfter = proposal.goal?.goalSec ?: input.goalTimeSec,
     )

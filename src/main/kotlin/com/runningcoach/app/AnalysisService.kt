@@ -385,18 +385,18 @@ class AnalysisService(
         val revisable = revisable(generated, applied, athleteId, session.ownerId)
         val input =
             AnalysisInput(
-                today = today,
+                today = today.toKotlinLocalDate(),
                 plan = plan,
                 methodKnown = methodId != null,
                 runsPerWeek = runsPerWeek,
                 volumeCeiling = ceiling,
                 activities = activities,
-                activitiesFrom = from,
+                activitiesFrom = from.toKotlinLocalDate(),
                 wellness = wellness,
                 injuryReports = injuryReports,
                 anchorVdot = currentVdot,
                 thresholdPaceSetting = DtoMapping.thresholdPaceSecPerMi(athlete),
-                raceDate = raceDate,
+                raceDate = raceDate?.toKotlinLocalDate(),
                 completedWorkouts = completed,
                 rejectedFingerprints = settings.rejectedFingerprints,
                 fullyLabelled = fullyLabelled,
