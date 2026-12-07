@@ -16,6 +16,9 @@ internal class FakeStorage : KeyValueStore {
     /** Fails only the writes this accepts, as a quota error on one particular record would. */
     var failWrite: (String) -> Boolean = { false }
 
+    /** The writes [failWrite] rejected, in order. */
+    val rejected = mutableListOf<String>()
+
     override fun get(key: String): String? = check().let { entries[key] }
 
     override fun set(
@@ -23,7 +26,10 @@ internal class FakeStorage : KeyValueStore {
         value: String,
     ) {
         check()
-        if (failWrite(value)) throw IllegalStateException("QuotaExceededError")
+        if (failWrite(value)) {
+            rejected += value
+            throw IllegalStateException("QuotaExceededError")
+        }
         entries[key] = value
     }
 

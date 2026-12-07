@@ -151,10 +151,10 @@ internal class BrowserCredentialStore(
     /** This tab's record, or the remembered one when the tab has none; unreadable data reads as none. */
     private fun current(): Record? = decode(session.get(RECORD_KEY)) ?: if (remember) decode(persistent.get(RECORD_KEY)) else null
 
+    /** A pending credential stays in this tab; it is remembered only once confirmed with its owner. */
     private fun save(record: Record) {
-        val text = encode(record)
-        session.set(RECORD_KEY, text)
-        if (remember) persistent.set(RECORD_KEY, text) else persistent.remove(RECORD_KEY)
+        session.set(RECORD_KEY, encode(record))
+        if (remember) persistent.set(RECORD_KEY, encode(record.copy(pending = null))) else persistent.remove(RECORD_KEY)
     }
 
     private fun encode(record: Record) = IntervalsJson.encodeToString(Record.serializer(), record)

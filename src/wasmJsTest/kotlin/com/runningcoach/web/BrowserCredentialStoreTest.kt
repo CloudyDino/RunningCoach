@@ -103,6 +103,19 @@ class BrowserCredentialStoreTest {
     }
 
     @Test
+    fun aPendingCredentialIsNeverRemembered() {
+        store.setRemember(true)
+        store.signIn("synthetic-key")
+
+        store.write(API_KEY_ACCOUNT, "synthetic-new-key")
+
+        assertFalse("synthetic-new-key" in persistent.entries.getValue(RECORD_KEY))
+        assertEquals("synthetic-key", BrowserCredentialStore(FakeStorage(), persistent).read(API_KEY_ACCOUNT))
+        store.updateAccount { it }
+        assertTrue("synthetic-new-key" in persistent.entries.getValue(RECORD_KEY))
+    }
+
+    @Test
     fun aCredentialPutBackAfterAFailedAccountSaveKeepsWorking() {
         store.signIn("synthetic-key")
         store.write(API_KEY_ACCOUNT, "synthetic-new-key")

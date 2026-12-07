@@ -242,6 +242,9 @@ class BrowserSignInTest {
                     tab.holder.state.value.keyError
                         .orEmpty()
                 assertTrue("The current key is kept." in error, error)
+                assertFalse("Could not save the API key" in error, "the key itself was stored as pending: $error")
+                assertEquals(1, tab.session.rejected.size, "only the account save, confirming the new key, was refused")
+                assertTrue("\"ownerId\":\"$COACH\"" in tab.session.rejected.single())
                 tab.session.failWrite = { false }
                 tab.holder.state.value.session
                     ?.close()
