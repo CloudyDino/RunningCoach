@@ -77,7 +77,7 @@ internal object VolumeRules {
                     start,
                 )
             } else {
-                intent.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate?.toKotlinLocalDate())
+                intent.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate)
             }
         val levels = planLevels(plan, intent, planBasis, input.runsPerWeek)
         val rises =
@@ -606,7 +606,7 @@ internal object VolumeRules {
         input: AnalysisInput,
         plan: AnalysedPlan,
         start: LocalDate,
-    ): Set<Int> = input.planIntent.exemptWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate?.toKotlinLocalDate())
+    ): Set<Int> = input.planIntent.exemptWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate)
 
     private fun ceilingCitation(method: TrainingMethod): String =
         when (method.id) {

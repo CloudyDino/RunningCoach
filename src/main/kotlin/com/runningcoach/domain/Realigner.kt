@@ -108,7 +108,7 @@ object Realigner {
         // Rebuild comes first, so it is the option taken unless Shift later is asked for (too-hard SPEC AC 1–3).
         val shiftable =
             layoff != null &&
-                layoff.first.toJavaLocalDate() >= (plan.requestedStartDate ?: checkNotNull(plan.folder.startDate).toJavaLocalDate())
+                layoff.first >= (plan.requestedStartDate ?: checkNotNull(plan.folder.startDate))
         val options =
             if (type.hasRace) emptyList() else listOfNotNull(RealignOption.REBUILD, RealignOption.SHIFT_LATER.takeIf { shiftable })
         val taken = option?.takeIf { it in options } ?: options.firstOrNull()
@@ -280,7 +280,7 @@ object Realigner {
         val held =
             input.planIntent
                 .copy(awayStretches = (input.planIntent.awayStretches + around.awayStretches()).distinct())
-                .heldWeekIndexes(checkNotNull(plan.folder.startDate), plan.requestedStartDate?.toKotlinLocalDate())
+                .heldWeekIndexes(checkNotNull(plan.folder.startDate), plan.requestedStartDate)
         val vPre =
             around.earlierStretches
                 .mapNotNull { stretch ->

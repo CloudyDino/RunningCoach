@@ -136,8 +136,8 @@ private class Away(
     private val held: PlanIntent,
 ) {
     private val method = plan.method
-    private val windows = held.returnWindows(plan.requestedStartDate?.toKotlinLocalDate())
-    private val heldWeeks = held.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate?.toKotlinLocalDate())
+    private val windows = held.returnWindows(plan.requestedStartDate)
+    private val heldWeeks = held.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate)
 
     // The workouts whose accepted unavailable or limited day applies: no card removes, changes or moves onto them (move
     // SPEC AC 123, 124).
@@ -321,7 +321,7 @@ private class Away(
                 method,
                 input.raceDate,
                 plan.paces,
-                plan.requestedStartDate,
+                plan.requestedStartDate?.toJavaLocalDate(),
                 plan.external,
                 plan.distanceUnit,
                 plan.walksCounted,

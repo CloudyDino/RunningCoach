@@ -6,53 +6,6 @@ import java.time.LocalDate
 import kotlin.math.abs
 
 /**
- * A folder's workouts classified under [method], in folder order; week 0 starts on the folder start date. [paces] are
- * the plan's own paces by zone ([WorkoutClassifier.labelledPaces]), which edits to it are written at.
- */
-data class AnalysedPlan(
-    val folder: FolderSnapshot,
-    val method: TrainingMethod,
-    val paces: Map<Zone, PaceBand>,
-    val workouts: List<ClassifiedWorkout>,
-    /** The bands the plan was classified against when a caller supplied them (the pace-based [WorkoutClassifier.classify]). */
-    val bands: MethodBands? = null,
-    /** The plan's stored start date, null when none is stored, so the plan starts on its folder start (SPEC AC 136). */
-    val requestedStartDate: LocalDate? = null,
-    /**
-     * Whether the plan is external, not one RunningCoach generated (no [PlanIntent]): its race week keeps its fallback
-     * long run ([WorkoutClassifier.classify]).
-     */
-    val external: Boolean = false,
-    /**
-     * The unit the plan is written in (QA-6): the titles, distance steps and paces its edits write, and the unit its
-     * reasons state distances in. A plan stored without one, and an external plan, is in miles.
-     */
-    val distanceUnit: DistanceUnit = DistanceUnit.MI,
-    /**
-     * Whether a walk's distance counts in the plan's volume ([LeafStep.volume]): true for a plan whose record predates
-     * QA-24, whose runs were sized with their walk backs counted, and for an external plan; false for one RunningCoach
-     * generated since, sized in running distance (COR-1). Every reading of the plan, and every edit to it, measures so.
-     */
-    val walksCounted: Boolean = false,
-) {
-    val weekCount: Int = (workouts.maxOfOrNull { it.weekIndex } ?: -1) + 1
-
-    /**
-     * 1 when [requestedStartDate] falls after the folder start within week 0, so week 0 is a partial lead-in before
-     * full week 1, else 0: the plan generator's `PlanSpec.leadInWeeks` read back from the folder (SPEC AC 134).
-     */
-    val leadInWeeks: Int = folder.startDate?.let { leadInWeeks(it, requestedStartDate?.toKotlinLocalDate()) } ?: 0
-
-    // Built once so per-week lookups across the plan stay linear in workouts, not weeks × workouts.
-    private val byWeek: Map<Int, List<ClassifiedWorkout>> = workouts.groupBy { it.weekIndex }
-
-    fun week(i: Int): List<ClassifiedWorkout> = byWeek[i].orEmpty()
-
-    /** Week [i]'s volume in the method's unit. */
-    fun weekVolume(i: Int): Double = week(i).sumOf { it.volume }
-}
-
-/**
  * 1 when a plan applied from [folderStart] was asked to start on [requestedStart], a later day in that first week, so
  * the week is a partial lead-in before full week 1, else 0: `PlanSpec.leadInWeeks` read back (SPEC AC 134, 144).
  */
@@ -147,7 +100,16 @@ object WorkoutClassifier {
     ): AnalysedPlan {
         val start =
             folder.startDate?.toJavaLocalDate()
-                ?: return AnalysedPlan(folder, method, paces, emptyList(), bands, requestedStartDate, external, walksCounted = walksCounted)
+                ?: return AnalysedPlan(
+                    folder,
+                    method,
+                    paces,
+                    emptyList(),
+                    bands,
+                    requestedStartDate?.toKotlinLocalDate(),
+                    external,
+                    walksCounted = walksCounted,
+                )
         val measure = Measure(method.volumeUnit, paces[Zone.E], walksCounted)
         val classified = workouts.map { classifyWorkout(it, start, measure, raceDate, zoneOf) }
         val raceWeek = raceDate?.takeUnless { external }?.let { weekIndexFrom(start, it) }
@@ -160,7 +122,16 @@ object WorkoutClassifier {
                 .mapNotNull { week -> strictlyLargestEasy(week) }
                 .toSet()
         val withLongs = classified.map { if (it in fallbackLongs) it.copy(kind = WorkoutKind.LONG) else it }
-        return AnalysedPlan(folder, method, paces, withLongs, bands, requestedStartDate, external, walksCounted = walksCounted)
+        return AnalysedPlan(
+            folder,
+            method,
+            paces,
+            withLongs,
+            bands,
+            requestedStartDate?.toKotlinLocalDate(),
+            external,
+            walksCounted = walksCounted,
+        )
     }
 
     /** [bands] as a plan's paces by zone: each zone's band, sub-T at its three-minute band. */
@@ -225,7 +196,7 @@ object WorkoutClassifier {
             val capped =
                 week.count {
                     it.kind == WorkoutKind.EASY &&
-                        intent.capsRun(it.date, it.volume, plan.requestedStartDate?.toKotlinLocalDate(), unit)
+                        intent.capsRun(it.date, it.volume, plan.requestedStartDate, unit)
                 }
             plan.weekVolume(i) > 0 &&
                 week.any { it.kind == WorkoutKind.LONG && !plan.method.longRunPassesShare(it.volume, volumes, capped) }
@@ -260,7 +231,7 @@ object WorkoutClassifier {
     ): List<Int> {
         val away =
             plan.folder.startDate
-                ?.let { intent.awayWeekIndexes(it, plan.requestedStartDate?.toKotlinLocalDate()) }
+                ?.let { intent.awayWeekIndexes(it, plan.requestedStartDate) }
                 .orEmpty()
         return flaggedLongRunWeeks(plan, away, intent)
     }

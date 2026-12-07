@@ -169,7 +169,7 @@ internal object LayoffRule {
         val plan = input.plan?.takeIf { input.revisable == Revisable.YES } ?: return emptySet()
         val planned = plan.workouts.map { it.date.toJavaLocalDate() }.toSortedSet()
         if (planned.isEmpty()) return emptySet()
-        val start = plan.requestedStartDate ?: planned.first()
+        val start = plan.requestedStartDate?.toJavaLocalDate() ?: planned.first()
         val first =
             input.planIntent.recoveryFrom
                 ?.toJavaLocalDate()

@@ -126,7 +126,7 @@ internal object RealignRule {
         val recent = completed.toList().takeLast(Analytics.CURRENT_VOLUME_WEEKS.toInt())
         val ran =
             Analytics.weeklyVolumes(input.activities, start.plusWeeks(recent.first().toLong()), start.plusWeeks(recent.last().toLong()))
-        val held = input.planIntent.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate?.toKotlinLocalDate())
+        val held = input.planIntent.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate)
         val eligible =
             recent.zip(ran).filterNot { (i, week) ->
                 i in held || Analytics.leftOutOfCurrentVolume(week, unit, input.calendarSpans, input.injuryReports, input.today)

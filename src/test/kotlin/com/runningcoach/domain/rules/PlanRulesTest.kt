@@ -59,6 +59,7 @@ import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.ThrowingSupplier
@@ -280,7 +281,7 @@ class PlanRulesTest {
     fun `the rise into full week 1 is measured from the lead-in as if it had every weekly run, and races never count`() {
         // A Thursday start: the lead-in has two 4 mi runs, 8 mi, which over 3 weekly runs is 12 mi; week 1 is 15 mi.
         val leadIn = listOf(workout(1, 4, listOf(easyMi(4.0))), workout(2, 6, listOf(longMi(4.0))))
-        val plan = plan(leadIn + rampWeek(1, 5.0, 5.0)).copy(requestedStartDate = START.plusDays(3))
+        val plan = plan(leadIn + rampWeek(1, 5.0, 5.0)).copy(requestedStartDate = START.plusDays(3).toKotlinLocalDate())
         val race = LeafStep(StepLabels.RACE, null, mi(26.2), DistanceUnit.MI, D_BANDS.m, StepIntensity.INTERVAL)
         val raceWeek = plan(rampWeek(0, 5.0, 5.0) + rampWeek(1, 3.0, 3.0).dropLast(1) + workout(13, 13, listOf(race), "Marathon"))
 

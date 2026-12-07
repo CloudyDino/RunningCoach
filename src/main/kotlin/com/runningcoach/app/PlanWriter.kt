@@ -144,7 +144,7 @@ data class FolderToWrite(
             FolderToWrite(
                 name = plan.folder.name,
                 folderStart = checkNotNull(plan.folder.startDate) { "A plan to write starts on a Monday" }.toJavaLocalDate(),
-                startDate = checkNotNull(plan.requestedStartDate) { "A plan to write has its requested start" },
+                startDate = checkNotNull(plan.requestedStartDate) { "A plan to write has its requested start" }.toJavaLocalDate(),
                 workouts = plan.folderWorkouts(),
                 method = plan.method,
                 raceDate = raceDate,

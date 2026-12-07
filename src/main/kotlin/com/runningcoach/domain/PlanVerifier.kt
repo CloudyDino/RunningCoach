@@ -261,7 +261,7 @@ object PlanVerifier {
             plan.folder,
             plan.workouts.map { it.workout },
             plan.method,
-            plan.requestedStartDate,
+            plan.requestedStartDate?.toJavaLocalDate(),
             raceDate,
             today,
             plan.bands,

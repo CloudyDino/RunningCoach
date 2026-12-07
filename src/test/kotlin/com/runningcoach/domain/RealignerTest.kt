@@ -887,7 +887,14 @@ class RealignerTest {
         // A workout after the layoff's window that the athlete renamed: Shift later moves it as it is.
         val renamed = analysed.workouts.last { it.kind == WorkoutKind.EASY }
         val workouts = analysed.workouts.map { if (it == renamed) it.workout.copy(name = "Renamed run") else it.workout }
-        val reread = WorkoutClassifier.classify(analysed.folder, workouts, method, null, requestedStartDate = analysed.requestedStartDate)
+        val reread =
+            WorkoutClassifier.classify(
+                analysed.folder,
+                workouts,
+                method,
+                null,
+                requestedStartDate = analysed.requestedStartDate?.toJavaLocalDate(),
+            )
 
         val proposal = Realigner.propose(input.copy(plan = reread), option = RealignOption.SHIFT_LATER)
 

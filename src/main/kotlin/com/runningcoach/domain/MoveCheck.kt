@@ -167,7 +167,7 @@ object MoveCheck {
         raceDay: LocalDate?,
     ): ClosedRange<LocalDate> =
         (
-            plan.requestedStartDate ?: plan.workouts
+            plan.requestedStartDate?.toJavaLocalDate() ?: plan.workouts
                 .minOf {
                     it.date
                 }.toJavaLocalDate()
@@ -260,7 +260,7 @@ object MoveCheck {
                 plan.method,
                 bands,
                 raceDate,
-                plan.requestedStartDate,
+                plan.requestedStartDate?.toJavaLocalDate(),
                 external,
                 plan.distanceUnit,
                 plan.walksCounted,
@@ -272,7 +272,7 @@ object MoveCheck {
                 plan.method,
                 raceDate,
                 plan.paces,
-                plan.requestedStartDate,
+                plan.requestedStartDate?.toJavaLocalDate(),
                 external,
                 plan.distanceUnit,
                 plan.walksCounted,
