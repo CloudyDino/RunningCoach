@@ -924,16 +924,20 @@ unless a rule names its source.
 - **Which workouts**: WORKOUT events of a run type (Run, TrailRun, VirtualRun) dated from today through the analysis
   window (366 days), with no plan link (`plan_folder_id` and `plan_workout_id` empty) and not mapped by the applied
   plan's record to a workout it moved. Notes, other sports and events with no type are not read. Races (RACE_A/B/C
-  events of a run type or none) are hard days for the hard-day check but never load; a WORKOUT named or labelled a race
-  counts as load and as a hard day and is never edited.
+  events of a run type or none) are hard days for the hard-day check but never load. A WORKOUT named or labelled a
+  race, or dated on a race event's day whatever its name (review RR-2), is that race: counted as rule 1 counts races,
+  a hard day, and never edited.
 - **Reading**: each event's steps are the `workout_doc` intervals.icu parsed from its description, mapped as a plan
   workout's are. A step is zoned by its label as a plan's are (`easy`, `long`, `warm up`, `T`, `I`, …), else by the
   band of the athlete's current fitness (the default anchor's VDOT) nearest its pace, else easy; kinds (easy, long,
   quality) and volume follow as for an external plan, walks counted. A workout whose steps can't be read (no steps, or
   a step with neither a distance nor a time) is listed as "couldn't read" and skipped, never guessed at. A pace target
   given as one value (`{"value": …, "units": "secs/km"}`, as a step written `- 8km 5:00/km Pace` may be stored) reads as
-  a band 1% either side of it, as the race-pace band; a trim that leaves its pace keeps the single pace as written, and
-  a re-pace writes the band. A target in units that name no distance (a pace zone, a percentage) stays unread.
+  a band 1% either side of it, as the race-pace band, for its volume and zone; the pace check judges and quotes the
+  pace as stated, not the band's fast edge (review RR-1). A trim that leaves its pace keeps the single pace as written,
+  and a re-pace writes the band. A target in units that name no distance (a pace zone, a percentage) stays unread.
+  Only calendar events are read so (review RR-3): a plan's folder workouts read a single value as no pace target, as
+  they always have.
 - **Schedule**: the athlete's run workouts from this week's Monday, calendar and plan alike, dated from the week of the
   first of them, in the method of the applied plan (Daniels with none) and its unit (the display unit with none). Runs
   per week is the busiest week's count, as for an external plan.

@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.domain.rules.CalendarRules
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
@@ -109,6 +110,48 @@ class CalendarWorkoutsTest {
             val limit = 10_000 + (w + 1) * METERS_PER_MILE
             assertTrue(checkNotNull(cut.afterVolume) in (limit - ROUNDING_M)..limit, "week $w: ${cut.afterVolume} vs $limit")
         }
+    }
+
+    @Test
+    fun `RR-5 a week with no long run banks no step, so the next long run steps up from the last one as shortened`() {
+        // Long runs of 14 km, none, then 17 km: chained from the 11.6 km cut, not 10 km plus three steps.
+        val longs = listOf(14.0, null, 17.0)
+        val weeks =
+            longs.flatMapIndexed { w, long ->
+                val monday = nextMonday.plusWeeks(w.toLong())
+                listOf(1 to 8.0, 2 to 8.0, 3 to 6.0, 5 to 8.0).map { (d, km) ->
+                    event(100L + 10 * w + d, monday.plusDays(d.toLong()), "Easy Run", easy(km))
+                } +
+                    listOfNotNull(long?.let { event(200L + w, monday.plusDays(6), "Long Run", easy(it, "Long")) })
+            }
+
+        val cuts =
+            analyse(weeks, history = history(longKm = 10)).second.filter {
+                it.ruleId == RuleIds.rule(1) &&
+                    it.change == ProposedChange.SHORTEN
+            }
+
+        assertEquals(listOf(200L, 202L), cuts.mapNotNull { it.targetWorkoutId })
+        val limit = 10_000 + 2 * METERS_PER_MILE
+        assertTrue(checkNotNull(cuts[1].afterVolume) in (limit - ROUNDING_M)..limit, "${cuts[1].afterVolume} vs $limit")
+    }
+
+    @Test
+    fun `RR-3 a 10-day list from a Monday covers two whole weeks, its sparse second one judged with its empty days as rest`() {
+        val first = reasonableWeek()
+        // The second week's Monday holds two runs, so its four runs are held to the long-run share.
+        val second =
+            listOf(0 to easy(3.0), 0 to easy(3.0), 1 to easy(3.0), 2 to easy(12.0, "Long"))
+                .mapIndexed { n, (d, text) -> event(60L + n, nextMonday.plusWeeks(1).plusDays(d.toLong()), "Run", text) }
+
+        val (schedule, suggestions) = analyse(first + second)
+
+        assertEquals(
+            DateStretch(nextMonday, nextMonday.plusDays(13)),
+            CalendarWorkouts.span(day(DayOfWeek.TUESDAY), nextMonday.plusDays(9), today),
+        )
+        assertEquals(setOf(0, 1), schedule.wholeWeeks)
+        assertEquals(63L, suggestions.single { it.ruleId == RuleIds.rule(2) }.targetWorkoutId)
     }
 
     @Test
@@ -304,6 +347,30 @@ class CalendarWorkoutsTest {
         assertTrue(suggestions.none { it.targetWorkoutId == 70L }, suggestions.joinToString { it.reason })
         // The Friday session before the race eases; the Sunday long run after it is asked to move.
         assertEquals(listOf(71L), suggestions.filter { it.ruleId == RuleIds.HARD_DAYS }.mapNotNull { it.targetWorkoutId })
+        val move = suggestions.single { it.ruleId == RuleIds.HARD_DAYS && it.targetWorkoutId == null }
+        assertTrue("Long Run" in move.reason && "the race Parkrun Race" in move.reason && !move.writable, move.reason)
+    }
+
+    @Test
+    fun `RR-2 a WORKOUT on a race event's day is the race, whatever its name, counted as a race and never edited`() {
+        val sunday = day(DayOfWeek.SUNDAY)
+        val race = CalendarEvent(90, CalendarEvent.RACE_A, sunday, "Chicago Marathon", null, null, type = "Run")
+        val marathon = event(91, sunday, "Chicago Marathon", "- 42.2km 4:45/km Pace")
+        val week = reasonableWeek().filterNot { it.id == 5L } + race + marathon
+
+        val (schedule, suggestions) = analyse(week, vdot = null, history = history(longKm = 32))
+
+        assertEquals(
+            WorkoutKind.RACE,
+            schedule.plan.workouts
+                .single { it.workout.id == 91L }
+                .kind,
+        )
+        assertTrue(91L !in schedule.loose && 91L in schedule.fixed)
+        assertTrue(
+            suggestions.none { it.targetWorkoutId == 91L || "Chicago Marathon is" in it.reason },
+            suggestions.joinToString { it.reason },
+        )
     }
 
     @Test
@@ -315,6 +382,20 @@ class CalendarWorkoutsTest {
 
         assertTrue(analyse(at(inside)).second.none { it.ruleId == RuleIds.PACE })
         assertEquals(1L, analyse(at(outside)).second.single { it.ruleId == RuleIds.PACE }.targetWorkoutId)
+        // Without a current fitness the paces are not judged.
+        assertTrue(analyse(at(outside), vdot = null).second.none { it.ruleId == RuleIds.PACE })
+    }
+
+    @Test
+    fun `RR-1 a single pace is judged and quoted as stated, so one at the easy band's edge is not flagged`() {
+        // The easy band's fast edge, slower than 8:20/mi, where 1% of the pace is more than the 5 s/mi tolerance.
+        val edge = "- Easy 10km ${formatPace(bands.e.fastSecPerMi * 1000 / METERS_PER_MILE)}/km Pace"
+        val at = { text: String -> reasonableWeek().filterNot { it.id == 1L } + event(1, day(DayOfWeek.TUESDAY), "Easy Run", text) }
+
+        assertTrue(bands.e.fastSecPerMi * DtoMapping.SINGLE_PACE_SPREAD > CalendarRules.PACE_TOLERANCE_SEC_PER_MI)
+        assertTrue(analyse(at(edge)).second.none { it.ruleId == RuleIds.PACE }, edge)
+        val fast = analyse(at("- Easy 10km 4:30/km Pace")).second.single { it.ruleId == RuleIds.PACE }
+        assertTrue("asks for 4:30/km," in fast.reason, fast.reason)
     }
 
     @Test
@@ -548,7 +629,7 @@ class CalendarWorkoutsTest {
         null,
         description = text,
         type = type,
-        doc = text?.let { DtoMapping.doc(IcuText.docDto(it, bothAmounts = true)) },
+        doc = text?.let { DtoMapping.doc(IcuText.docDto(it, bothAmounts = true), singlePaces = true) },
     )
 
     /** Six weeks of [HISTORY_KM] km: 6, 8, 6 and 8 km easy and a [longKm] km long run on Sunday, from the week before [until]'s. */

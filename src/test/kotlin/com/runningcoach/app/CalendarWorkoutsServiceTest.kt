@@ -119,7 +119,8 @@ class CalendarWorkoutsServiceTest {
     fun `Accept PUTs the target calendar event's name and text alone, reads it back, and leaves the event beside it alone`() =
         runTest {
             // A second loose run on the same day, as fast, so a wrong lookup by day or by first event would show.
-            val cal = fresh().apply { events += LooseCalendar.Event(OTHER_ID, event.date, "Easy Run", LooseCalendar.FAST_EASY) }
+            // Listed first, so reading the day's first event instead of the target's id would edit it.
+            val cal = fresh().apply { events.add(0, LooseCalendar.Event(OTHER_ID, event.date, "Easy Run", LooseCalendar.FAST_EASY)) }
             val context = analyse(cal)
 
             val result = assertIs<AcceptResult.Success>(acceptPace(context))
@@ -424,6 +425,48 @@ class CalendarWorkoutsServiceTest {
                 context.suggestions.none { it.calendarWorkout && it.ruleId == RuleIds.rule(1) },
                 "${context.suggestions.map { it.reason }}",
             )
+        }
+
+    @Test
+    fun `RR-4 beside an external plan each week is held to its ceiling or its walked rise, whichever is lower`() =
+        runTest {
+            // A 42 km external plan week; the athlete's history of 40 km walks to a rise of 40 km plus 5 one-mile steps.
+            val plan = LooseCalendar.Plan(PLAN_ID, nextMonday, planWeek(longKm = 6))
+            val external = record().copy(origin = PlanOrigin.EXTERNAL)
+
+            val capped =
+                analyse(
+                    fresh(plan).apply { looseEasyMonday(this) },
+                    plans =
+                        mapOf(
+                            "$PLAN_ID" to external.copy(peakCeiling = 45_000.0),
+                        ),
+                )
+            val risen =
+                analyse(
+                    fresh(plan).apply {
+                        looseEasyMonday(this)
+                        event.description = "- Easy 8km $easyBand Pace"
+                    },
+                    plans = mapOf("$PLAN_ID" to external.copy(peakCeiling = 60_000.0)),
+                )
+
+            val ceilingTrim = capped.suggestions.single { it.calendarWorkout && it.ruleId == RuleIds.rule(1) }
+            val riseTrim = risen.suggestions.single { it.calendarWorkout && it.ruleId == RuleIds.rule(1) }
+            assertTrue("2.0 km over the 45.0 km your plan allows that week" in ceilingTrim.reason, ceilingTrim.reason)
+            assertTrue("2.0 km over the 48.0 km your plan allows that week" in riseTrim.reason, riseTrim.reason)
+        }
+
+    @Test
+    fun `RR-4 beside a Post-race plan, which rule 1 holds to nothing, a week is held to its own planned volume`() =
+        runTest {
+            val plan = LooseCalendar.Plan(PLAN_ID, nextMonday, planWeek(longKm = 6))
+            val postRace = record().copy(planType = PlanType.POST_RACE.name, peakCeiling = 90_000.0)
+
+            val context = analyse(fresh(plan).apply { looseEasyMonday(this) }, plans = mapOf("$PLAN_ID" to postRace))
+
+            val trim = context.suggestions.single { it.calendarWorkout && it.ruleId == RuleIds.rule(1) }
+            assertTrue("5.0 km over the 42.0 km your plan allows that week" in trim.reason, trim.reason)
         }
 
     /** [cal]'s loose run moved to Monday as 5 km of easy running at the athlete's own easy band. */
