@@ -5,6 +5,7 @@ import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanRevision
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinTimeZone
 import java.io.Closeable
 import java.time.Clock
@@ -200,7 +202,8 @@ class AthleteSession(
         from: LocalDate,
         to: LocalDate,
         athleteId: String = selected.value,
-    ): List<CalendarEvent> = EventSpans.overlapping(eventsWithLookback(from, to, athleteId), from, to)
+    ): List<CalendarEvent> =
+        CalendarEventRanges.overlapping(eventsWithLookback(from, to, athleteId), from.toKotlinLocalDate(), to.toKotlinLocalDate())
 
     /** [athleteId]'s calendar events from [today] through [FUTURE_EVENT_YEARS] years on. */
     suspend fun futureEvents(

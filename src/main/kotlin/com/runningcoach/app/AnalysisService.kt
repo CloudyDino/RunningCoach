@@ -10,6 +10,7 @@ import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DistanceUnit
@@ -332,10 +333,11 @@ class AnalysisService(
         val eventsFrom = today.minusDays(ANALYSIS_EVENTS_BACK_DAYS)
         val eventsTo = today.plusDays(ANALYSIS_EVENTS_AHEAD_DAYS)
         val read = session.eventsWithLookback(eventsFrom, eventsTo)
-        val events = EventSpans.overlapping(read, eventsFrom, eventsTo)
+        val events = CalendarEventRanges.overlapping(read, eventsFrom.toKotlinLocalDate(), eventsTo.toKotlinLocalDate())
         val awaySpans = DtoMapping.awaySpans(settings.awayPeriods)
         // Rule 0 counts SICK and INJURED days back to the activity window's start, so its spans reach that far.
-        val calendarSpans = EventSpans.spans(EventSpans.overlapping(read, from, eventsTo)) + awaySpans
+        val calendarSpans =
+            EventSpans.spans(CalendarEventRanges.overlapping(read, from.toKotlinLocalDate(), eventsTo.toKotlinLocalDate())) + awaySpans
         val athlete = session.athlete()
 
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.

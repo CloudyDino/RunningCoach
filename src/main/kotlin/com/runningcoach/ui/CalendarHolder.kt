@@ -25,6 +25,7 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -1058,7 +1060,12 @@ class CalendarHolder(
         // The read span's own events, and in a read of their own those that began up to a year before the grid and may
         // still cover it (AC 148).
         val earlier = session.eventsWithLookback(MonthGrid.span(month).first, from.minusDays(1))
-        val events = EventSpans.overlapping((earlier + session.events(from, to)).distinctBy { it.id }, from, to)
+        val events =
+            CalendarEventRanges.overlapping(
+                (earlier + session.events(from, to)).distinctBy { it.id },
+                from.toKotlinLocalDate(),
+                to.toKotlinLocalDate(),
+            )
         val listed = if (from <= today) session.activities(from, minOf(to, today)) else emptyList()
         val activities = withWorkIntervals(listed, events)
         if (state.value.month != month) return

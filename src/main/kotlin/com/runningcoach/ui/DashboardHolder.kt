@@ -14,6 +14,7 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
@@ -223,7 +224,7 @@ class DashboardHolder(
         val last = monday.plusWeeks(PLANNED_WEEKS_AHEAD + 1L).minusDays(1)
         // Read once: the lookback before this week also holds the past weeks' workouts the runs were paired with.
         val read = session.eventsWithLookback(monday, last)
-        val events = EventSpans.overlapping(read, monday, last)
+        val events = CalendarEventRanges.overlapping(read, monday.toKotlinLocalDate(), last.toKotlinLocalDate())
         val thisWeeksRuns = activities.filter { it.startDateLocal.date.toJavaLocalDate() >= monday }
         val moved = MovedEvents.of(record, planId, session.ownerId, athleteId, read)
         val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today, moved, record.walksCountedIn)

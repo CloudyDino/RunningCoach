@@ -124,7 +124,11 @@ class CalendarTest {
 
         assertEquals(
             listOf(ongoing, inside, onLast),
-            EventSpans.overlapping(listOf(ongoing, ended, inside, after, onLast), monday, windowEnd),
+            CalendarEventRanges.overlapping(
+                listOf(ongoing, ended, inside, after, onLast),
+                monday.toKotlinLocalDate(),
+                windowEnd.toKotlinLocalDate(),
+            ),
         )
     }
 

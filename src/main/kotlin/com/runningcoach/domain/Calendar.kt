@@ -1,7 +1,6 @@
 package com.runningcoach.domain
 
 import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -87,13 +86,6 @@ object EventSpans {
         spans: List<CalendarSpan>,
         date: LocalDate,
     ): List<CalendarSpan> = spans.filter { it.covers(date) }.sortedWith(PRECEDENCE)
-
-    /** [events] whose covered range overlaps [from] through [to] inclusive (AC 148). */
-    fun overlapping(
-        events: List<CalendarEvent>,
-        from: LocalDate,
-        to: LocalDate,
-    ): List<CalendarEvent> = CalendarEventRanges.overlapping(events, from.toKotlinLocalDate(), to.toKotlinLocalDate())
 
     /**
      * One span per SICK, INJURED or HOLIDAY event, in event order, carrying the event's training availability (AC 8,
