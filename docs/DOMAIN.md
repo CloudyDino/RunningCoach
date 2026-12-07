@@ -11,7 +11,7 @@ event-to-workout dropped-link mappings, deletion bookkeeping and the write journ
 recovered from the folder is not evidence that local history exists. Updating the block on subsequent plan-detail
 edits remains necessary; until then the shared details can be stale.
 
-Planned detail edits must PUT every field from a fresh folder GET, changing only the description, then compare every
+Planned detail edits must PUT every field from the matching folder in a fresh folder-list GET, changing only the description, then compare every
 field on read-back. The public API schema does not guarantee that all returned fields are accepted or preserved.
 Before release, a user must test a disposable folder: read all its fields, PUT them back with a representative
 description containing surrounding text, Unicode and a realistically large block, then GET it again and verify the

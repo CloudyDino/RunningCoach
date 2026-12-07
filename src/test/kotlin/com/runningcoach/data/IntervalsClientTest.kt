@@ -43,10 +43,10 @@ class IntervalsClientTest {
         runTest {
             server.onJson(
                 HttpMethod.Get,
-                "/athlete/$ATHLETE/folders/42",
-                body = """{"id":42,"name":"Plan","owner":{"name":"Runner"},"visibility":"PRIVATE","future_field":[1,null]}""",
+                "/athlete/$ATHLETE/folders",
+                body = """[{"id":42,"name":"Plan","owner":{"name":"Runner"},"visibility":"PRIVATE","future_field":[1,null]}]""",
             )
-            val folder = client.getFolderDocument(ATHLETE, 42)
+            val folder = client.getFolderDocuments(ATHLETE).single()
             assertEquals("PRIVATE", folder.getValue("visibility").jsonPrimitive.content)
             assertEquals(
                 "Runner",
