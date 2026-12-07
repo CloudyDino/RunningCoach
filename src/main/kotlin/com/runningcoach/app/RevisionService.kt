@@ -369,7 +369,7 @@ class RevisionService(
         ): Boolean {
             val days = DtoMapping.stretch(stretch)
             val window = GradedReturn.window(days).takeIf { Availabilities.parse(stretch.availability) == Availability.UNAVAILABLE }
-            val reach = window?.last ?: days.last.toJavaLocalDate()
+            val reach = window?.last?.toJavaLocalDate() ?: days.last.toJavaLocalDate()
             return days.first.toJavaLocalDate() <= last && reach >= first
         }
     }

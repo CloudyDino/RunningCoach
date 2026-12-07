@@ -6,6 +6,8 @@ import com.runningcoach.testing.PlanFixtures.athleteRequest
 import com.runningcoach.testing.PlanFixtures.day
 import com.runningcoach.testing.PlanFixtures.plans
 import com.runningcoach.testing.PlanFixtures.spec
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -57,7 +59,10 @@ class ReturnLimitedPlanTest {
 
         assertEquals(listOf(DateStretch(first.start, second.endInclusive)), plan.intent.awayStretches)
         val window = plan.intent.returnWindows(plan.spec.startDate).single()
-        assertEquals(LocalDate.of(2027, 3, 17) to LocalDate.of(2027, 3, 23), window.first to window.last)
+        assertEquals(
+            LocalDate.of(2027, 3, 17) to LocalDate.of(2027, 3, 23),
+            window.first.toJavaLocalDate() to window.last.toJavaLocalDate(),
+        )
         assertEquals(listOf(3), PlanFixtures.away(first).awayStretches().map { it.days })
         assertEquals(listOf(4), PlanFixtures.away(second).awayStretches().map { it.days })
         AwayChecks.assertAwayPlan(plan, plain)
@@ -79,7 +84,7 @@ class ReturnLimitedPlanTest {
         // Thursday to Sunday of week 3: the window runs Monday to Thursday of week 4.
         val (plan, plain) = plans(athleteRequest(method, availability = PlanFixtures.away(day(3, THURSDAY)..day(3, SUNDAY))))
         val window = assertNotNull(plan.intent.returnWindows(plan.spec.startDate).singleOrNull())
-        val inWindow = { p: GeneratedPlan -> p.workouts.filter { window.covers(it.date) } }
+        val inWindow = { p: GeneratedPlan -> p.workouts.filter { window.covers(it.date.toKotlinLocalDate()) } }
 
         assertEquals(ReturnKind.EASY_ONLY, window.kind)
         assertTrue(inWindow(plain).any { it.kind == WorkoutKind.QUALITY }, "the plan without it has a session in the window")
@@ -123,8 +128,16 @@ class ReturnLimitedPlanTest {
         assertEquals(ReturnKind.THIRDS, window.kind)
         assertCaps(plan, window, PlanFixtures.weekStepVolume(plan, 0, method.volumeUnit), listOf(0.33, 0.50, 0.75))
         val withStrides =
-            plan.workouts.filter { window.covers(it.date) && PlanFixtures.leaves(it).any { leaf -> leaf.hasLabel(StepLabels.STRIDES) } }
-        withStrides.forEach { assertTrue(GradedReturn.stridesAllowed(window, it.date), "strides outside the last third: $it") }
+            plan.workouts.filter {
+                window.covers(it.date.toKotlinLocalDate()) &&
+                    PlanFixtures.leaves(it).any { leaf -> leaf.hasLabel(StepLabels.STRIDES) }
+            }
+        withStrides.forEach {
+            assertTrue(
+                GradedReturn.stridesAllowed(window, it.date.toKotlinLocalDate()),
+                "strides outside the last third: $it",
+            )
+        }
         assertEquals(withStrides.map { it.weekIndex }.distinct(), withStrides.map { it.weekIndex }, "one run a week with strides")
         assertEquals(method.id == MethodId.DANIELS, withStrides.isNotEmpty(), "strides in the last third")
         AwayChecks.assertAwayPlan(plan, plain)
@@ -184,14 +197,14 @@ class ReturnLimitedPlanTest {
         // on the first window's days 27-29 (75%).
         val first = day(1, MONDAY)..day(1, MONDAY).plusDays(29)
         val firstWindow = ReturnWindow(DateStretch(first.start, first.endInclusive))
-        val second = firstWindow.first.plusDays(20)..firstWindow.first.plusDays(25)
+        val second = firstWindow.first.toJavaLocalDate().plusDays(20)..firstWindow.first.toJavaLocalDate().plusDays(25)
         val (plan, plain) =
             plans(
                 athleteRequest(method, weeks = 18, ceilingFactor = UNCAPPED, availability = PlanFixtures.away(first, second)),
             )
         val windows = plan.intent.returnWindows(plan.spec.startDate)
         val vPre = PlanFixtures.weekStepVolume(plan, 0, method.volumeUnit)
-        val overlap = (26L..28L).map { firstWindow.first.plusDays(it) }
+        val overlap = (26L..28L).map { firstWindow.first.toJavaLocalDate().plusDays(it) }
         val runs = plan.workouts.filter { it.date in overlap }
 
         assertEquals(listOf(firstWindow, ReturnWindow(DateStretch(second.start, second.endInclusive))), windows)
@@ -230,7 +243,8 @@ class ReturnLimitedPlanTest {
             plan.intent
                 .returnWindows(plan.spec.startDate)
                 .single()
-                .last,
+                .last
+                .toJavaLocalDate(),
         )
         // The 10K peaks the week before race week, so the peak week of 7 Jun, after the window, races on 19 Jun.
         assertEquals(LaterRaceNote(LocalDate.of(2027, 6, 19)), plan.laterRaceNote)
@@ -600,7 +614,7 @@ class ReturnLimitedPlanTest {
         val (plan, plain) = plans(athleteRequest(DanielsMethod(), weeks = 18, downWeekEvery = 3, availability = away))
         val window = plan.intent.returnWindows(plan.spec.startDate).single()
 
-        assertEquals(day(2, MONDAY) to day(2, THURSDAY), window.first to window.last)
+        assertEquals(day(2, MONDAY) to day(2, THURSDAY), window.first.toJavaLocalDate() to window.last.toJavaLocalDate())
         assertEquals(listOf(4, 8, 12), plain.weeks.filter { it.downWeek }.map { it.fullWeek }, "candidate 4 is a down week without it")
         assertEquals(listOf(8, 12), plan.weeks.filter { it.downWeek }.map { it.fullWeek })
         AwayChecks.assertAwayPlan(plan, plain)
@@ -649,8 +663,8 @@ class ReturnLimitedPlanTest {
         shares: List<Double>,
     ) {
         val unit = plan.spec.method.volumeUnit
-        val runs = plan.workouts.filter { window.covers(it.date) && it.kind != WorkoutKind.RACE }
-        val byShare = runs.groupBy { assertNotNull(GradedReturn.share(window, it.date)) }
+        val runs = plan.workouts.filter { window.covers(it.date.toKotlinLocalDate()) && it.kind != WorkoutKind.RACE }
+        val byShare = runs.groupBy { assertNotNull(GradedReturn.share(window, it.date.toKotlinLocalDate())) }
 
         assertEquals(shares.toSet(), byShare.keys, "every part of the window holds a run")
         val cap = { share: Double ->

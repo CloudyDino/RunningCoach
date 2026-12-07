@@ -224,15 +224,15 @@ class RealignerTest {
                 ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M, DistanceUnit.MI)
         val window = assertNotNull(GradedReturn.window(layoff))
         val realigned = assertNotNull(proposal.plan)
-        val inWindow = realigned.workouts.filter { window.covers(it.date) }
+        val inWindow = realigned.workouts.filter { window.covers(it.date.toKotlinLocalDate()) }
         assertTrue(inWindow.isNotEmpty())
         for (w in inWindow) {
-            val cap = if (window.dayNumber(w.date) <= 5) half else threeQuarters
+            val cap = if (window.dayNumber(w.date.toKotlinLocalDate()) <= 5) half else threeQuarters
             assertTrue(w.volume <= cap + 1e-6, "${w.date}: ${w.volume} over $cap")
             assertEquals(1, w.steps.size, "${w.date}")
         }
         // 22-23 Mar, days 6-7, are three quarters; counted from tomorrow they would still be halves (TEST-3).
-        val days6and7 = inWindow.filter { window.dayNumber(it.date) in 6..7 }
+        val days6and7 = inWindow.filter { window.dayNumber(it.date.toKotlinLocalDate()) in 6..7 }
         assertTrue(days6and7.any { it.volume > half + 1e-6 }, "${days6and7.map { it.date to it.volume }} over $half")
         assertEquals(layoff, proposal.layoff)
         // Stored through the Accept day, which the plan leaves unplanned (COR-9).
@@ -400,7 +400,7 @@ class RealignerTest {
         assertEquals(mondayOnOrBefore(tomorrow), shifted.folder.startDate)
         val window = assertNotNull(GradedReturn.window(layoff))
         val mean = 7 * RUN_MILES * METERS_PER_MILE
-        val capped = shifted.workouts.filter { window.covers(it.date) }
+        val capped = shifted.workouts.filter { window.covers(it.date.toKotlinLocalDate()) }
         assertTrue(capped.isNotEmpty())
         for (w in capped) {
             val cap =
@@ -408,7 +408,7 @@ class RealignerTest {
                     GradedReturn
                         .cap(
                             window,
-                            w.date,
+                            w.date.toKotlinLocalDate(),
                             mean,
                             plan.spec.runsPerWeek,
                             VolumeUnit.DISTANCE_M,
@@ -674,7 +674,7 @@ class RealignerTest {
         val shifted = assertNotNull(proposal.shifted)
         assertEquals(emptyList(), shifted.workouts.filter { it.date.toKotlinLocalDate() in away.first..away.last }.map { it.date })
         val window = assertNotNull(GradedReturn.window(away))
-        val returning = shifted.workouts.filter { window.covers(it.date) }
+        val returning = shifted.workouts.filter { window.covers(it.date.toKotlinLocalDate()) }
         assertTrue(returning.isNotEmpty())
         assertTrue(returning.all { it.kind == WorkoutKind.EASY }, "${returning.map { it.kind }}")
         assertTrue(away in proposal.intent.awayStretches)

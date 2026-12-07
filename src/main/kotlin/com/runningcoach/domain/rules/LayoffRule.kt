@@ -56,7 +56,7 @@ internal object LayoffRule {
         val method = plan.method
         val mean = preBreakMean(input, method, layoff.first.toJavaLocalDate()) ?: return noBaseline(layoff, input)
 
-        fun shareOn(date: LocalDate) = checkNotNull(GradedReturn.share(window, date))
+        fun shareOn(date: kotlinx.datetime.LocalDate) = checkNotNull(GradedReturn.share(window, date))
 
         val distanceUnit = plan.distanceUnit
 
@@ -67,16 +67,20 @@ internal object LayoffRule {
         if (capFor(shareOn(window.first)) <= 0.0) return noBaseline(layoff, input)
         val runs =
             plan.workouts
-                .filter { it.date in maxOf(window.first, input.today)..window.last && it.workout.doc != null }
-                .mapNotNull { workout ->
-                    val share = shareOn(workout.date)
+                .filter {
+                    it.date.toKotlinLocalDate() in maxOf(window.first, input.today.toKotlinLocalDate())..window.last &&
+                        it.workout.doc != null
+                }.mapNotNull { workout ->
+                    val share = shareOn(workout.date.toKotlinLocalDate())
                     val cap = capFor(share)
                     val after = listOf(easyLeaf(plan, minOf(workout.volume, cap), ownEasyPace(plan, workout)))
                     if (after == workout.workout.doc?.steps) return@mapNotNull null
                     RuleDraft(
                         ruleId = RuleIds.rule(0),
                         reason =
-                            "Back from $days missed days: easy running only through ${formatShortDate(window.last)}, this run at most " +
+                            "Back from $days missed days: easy running only through ${formatShortDate(
+                                window.last.toJavaLocalDate(),
+                            )}, this run at most " +
                                 "${formatVolume(
                                     method,
                                     cap,
@@ -103,7 +107,7 @@ internal object LayoffRule {
     fun layoff(input: AnalysisInput): DateStretch? =
         missedStretches(input)
             .firstOrNull { it.days >= GradedReturn.LAYOFF_MIN_DAYS }
-            ?.takeIf { ReturnWindow(it).last >= input.today && !input.planIntent.builtAfter(it, input.today) }
+            ?.takeIf { ReturnWindow(it).last >= input.today.toKotlinLocalDate() && !input.planIntent.builtAfter(it, input.today) }
 
     /**
      * Every stretch of consecutive missed days before today in the window, latest first. A day is missed when it has no

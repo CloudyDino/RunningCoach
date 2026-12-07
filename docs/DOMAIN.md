@@ -735,7 +735,7 @@ Method. Every item names its book source (author, book and chapter) or is marked
   walked recovery, such as between Singles sub-threshold reps, is labelled `walk`. app default (no book source)
 
 Source: [Availabilities.kt](/src/main/kotlin/com/runningcoach/domain/Availabilities.kt),
-[GradedReturn.kt](/src/main/kotlin/com/runningcoach/domain/GradedReturn.kt),
+[GradedReturn.kt](/src/commonMain/kotlin/com/runningcoach/domain/GradedReturn.kt),
 [DownWeeks.kt](/src/main/kotlin/com/runningcoach/domain/DownWeeks.kt),
 [HeldDays.kt](/src/main/kotlin/com/runningcoach/domain/HeldDays.kt),
 [PostRace.kt](/src/commonMain/kotlin/com/runningcoach/domain/PostRace.kt),

@@ -11,6 +11,7 @@ import com.runningcoach.domain.weekIndexFrom
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.ui.theme.DarkExtended
 import com.runningcoach.ui.theme.LightExtended
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -92,7 +93,7 @@ class PlanPhasesTest {
                 .returnWindows(plan.spec.startDate)
                 .single()
                 .last
-        val finalReturnWeekIndex = weekIndexFrom(plan.spec.folderStart, returnLast)
+        val finalReturnWeekIndex = weekIndexFrom(plan.spec.folderStart, returnLast.toJavaLocalDate())
 
         val expected =
             held.weeks.indices.map {

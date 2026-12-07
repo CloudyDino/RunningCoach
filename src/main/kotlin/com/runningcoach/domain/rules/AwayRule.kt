@@ -34,6 +34,8 @@ import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.weekIndexFrom
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
@@ -154,7 +156,7 @@ private class Away(
         val vPre = vPre(stretch)
         if (window != null) {
             upcoming
-                .filter { window.covers(it.date) }
+                .filter { window.covers(it.date.toKotlinLocalDate()) }
                 .forEach { workout -> returned(workout, window, vPre)?.let { changes[workout.workout.id] = it } }
         }
         if (changes.isEmpty()) return null
@@ -219,8 +221,16 @@ private class Away(
         // Without a V_pre or with one too small to give a whole unit there is nothing to cap to; the run keeps its volume.
         val cap =
             vPre
-                ?.let { GradedReturn.cap(window, workout.date, it, input.runsPerWeek, method.volumeUnit, plan.distanceUnit) }
-                ?.takeIf { it > 0 }
+                ?.let {
+                    GradedReturn.cap(
+                        window,
+                        workout.date.toKotlinLocalDate(),
+                        it,
+                        input.runsPerWeek,
+                        method.volumeUnit,
+                        plan.distanceUnit,
+                    )
+                }?.takeIf { it > 0 }
                 ?.let { it * ProgressionRule.roundingUnit(method.volumeUnit, plan.distanceUnit) }
         val volume = cap?.let { minOf(workout.volume, it) } ?: workout.volume
         val single = steps.singleOrNull() as? LeafStep
@@ -286,7 +296,7 @@ private class Away(
     /** Whether [date] is away, limited or in a return window, where no workout moves (SPEC AC 67). */
     private fun blocked(date: LocalDate): Boolean =
         (held.awayStretches + held.limitedStretches).any { date.toKotlinLocalDate() in it.first..it.last } ||
-            windows.any { it.covers(date) }
+            windows.any { it.covers(date.toKotlinLocalDate()) }
 
     /**
      * Whether the plan with every one of [changes] applied keeps, for the [kind] of workout moved to [targetId] (SPEC
@@ -347,7 +357,9 @@ private class Away(
         val shares =
             window
                 ?.let { w ->
-                    generateSequence(w.first) { it.plusDays(1) }.takeWhile { it <= w.last }.mapNotNull { GradedReturn.share(w, it) }
+                    generateSequence(
+                        w.first,
+                    ) { it.plus(1, DateTimeUnit.DAY) }.takeWhile { it <= w.last }.mapNotNull { GradedReturn.share(w, it) }
                 }?.distinct()
                 ?.toList()
                 .orEmpty()

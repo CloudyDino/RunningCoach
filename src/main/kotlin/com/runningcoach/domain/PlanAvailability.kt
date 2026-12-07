@@ -68,7 +68,10 @@ data class PlanAvailability(
                 stretchesOf((unavailable + away.filter { it < start }).map { it.toKotlinLocalDate() })
                     .filter {
                         it.first < start.toKotlinLocalDate() &&
-                            (it.last >= start.toKotlinLocalDate() || GradedReturn.window(it)?.let { w -> w.last >= start } == true)
+                            (
+                                it.last >= start.toKotlinLocalDate() ||
+                                    GradedReturn.window(it)?.let { w -> w.last >= start.toKotlinLocalDate() } == true
+                            )
                     }.map { it.copy(last = minOf(it.last, start.minusDays(1).toKotlinLocalDate())) }
             return PlanAvailability(planDays, earlier)
         }

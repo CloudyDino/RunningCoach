@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -68,14 +69,23 @@ internal class HeldDays(
         if (date == spec.raceDate || day.availability == Availability.UNAVAILABLE) return null
         val weekday = weekdayHold(date.dayOfWeek)
         val datedLimited = day.availability == Availability.LIMITED
-        val windows = returnWindows.filter { it.covers(date) }
+        val windows = returnWindows.filter { it.covers(date.toKotlinLocalDate()) }
         if (!datedLimited && weekday == null && windows.isEmpty()) return null
         val caps =
             listOfNotNull(day.capSec?.let(::capUnits), weekday?.capUnits) +
-                windows.mapNotNull { GradedReturn.cap(it, date, vPre(it), spec.runsPerWeek, volumeUnit, spec.distanceUnit) }
+                windows.mapNotNull {
+                    GradedReturn.cap(
+                        it,
+                        date.toKotlinLocalDate(),
+                        vPre(it),
+                        spec.runsPerWeek,
+                        volumeUnit,
+                        spec.distanceUnit,
+                    )
+                }
         return Hold(
             caps.minOrNull(),
-            extra = !datedLimited && weekday == null && windows.all { GradedReturn.stridesAllowed(it, date) },
+            extra = !datedLimited && weekday == null && windows.all { GradedReturn.stridesAllowed(it, date.toKotlinLocalDate()) },
             dated = datedLimited || windows.isNotEmpty(),
         )
     }

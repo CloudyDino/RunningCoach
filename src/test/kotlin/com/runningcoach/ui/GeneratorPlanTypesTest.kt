@@ -131,7 +131,7 @@ class GeneratorPlanTypesTest {
             assertEquals(listOf(sick), plan.spec.availability.awayStretches())
             assertEquals(listOf(sick), plan.intent.awayStretches)
             val window = plan.intent.returnWindows(plan.spec.startDate).single()
-            val shares = (15..29).associate { it to GradedReturn.share(window, LocalDate.of(2027, 3, it)) }
+            val shares = (15..29).associate { it to GradedReturn.share(window, kotlinx.datetime.LocalDate(2027, 3, it)) }
             assertEquals((15..21).associateWith { 0.5 } + (22..28).associateWith { 0.75 } + mapOf(29 to null), shares)
             // The goal moves by the stretch's 2 full weeks (AC 217).
             val vdot = AnchorSelector.anchorVdot(assertNotNull(state.selectedAnchor))

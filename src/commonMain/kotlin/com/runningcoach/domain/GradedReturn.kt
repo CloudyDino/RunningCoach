@@ -1,8 +1,9 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toJavaLocalDate
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.plus
 
 /** How the days after an away stretch or a layoff are run (SPEC D4, D5). */
 enum class ReturnKind { NONE, EASY_ONLY, HALVES, THIRDS }
@@ -12,13 +13,13 @@ data class ReturnWindow(
     val stretch: DateStretch,
 ) {
     val kind: ReturnKind get() = GradedReturn.kind(stretch.days)
-    val first: LocalDate get() = stretch.last.toJavaLocalDate().plusDays(1)
-    val last: LocalDate get() = stretch.last.toJavaLocalDate().plusDays(stretch.days.toLong())
+    val first: LocalDate get() = stretch.last.plus(1, DateTimeUnit.DAY)
+    val last: LocalDate get() = stretch.last.plus(stretch.days, DateTimeUnit.DAY)
 
     fun covers(date: LocalDate): Boolean = date in first..last
 
     /** [date]'s day of the window, 1 on [first]. */
-    fun dayNumber(date: LocalDate): Int = ChronoUnit.DAYS.between(first, date).toInt() + 1
+    fun dayNumber(date: LocalDate): Int = first.daysUntil(date) + 1
 }
 
 /**
@@ -31,7 +32,7 @@ object GradedReturn {
     const val EASY_ONLY_MIN_DAYS = 3
 
     /** The shortest stretch that is a layoff, with capped return runs. */
-    const val LAYOFF_MIN_DAYS = MIN_LAYOFF_DAYS
+    const val LAYOFF_MIN_DAYS = 6
 
     /** A stretch longer than this returns in thirds. */
     const val THIRDS_AFTER_DAYS = 28
@@ -68,11 +69,11 @@ object GradedReturn {
         val d = window.stretch.days
         return when (window.kind) {
             ReturnKind.NONE, ReturnKind.EASY_ONLY -> null
-            ReturnKind.HALVES -> if (day <= Math.ceilDiv(d, HALVES)) HALF_SHARE else THREE_QUARTER_SHARE
+            ReturnKind.HALVES -> if (day <= ceilDiv(d, HALVES)) HALF_SHARE else THREE_QUARTER_SHARE
             ReturnKind.THIRDS ->
                 when {
-                    day <= Math.ceilDiv(d, THIRDS) -> THIRD_SHARE
-                    day <= Math.ceilDiv(2 * d, THIRDS) -> HALF_SHARE
+                    day <= ceilDiv(d, THIRDS) -> THIRD_SHARE
+                    day <= ceilDiv(2 * d, THIRDS) -> HALF_SHARE
                     else -> THREE_QUARTER_SHARE
                 }
         }
@@ -119,4 +120,9 @@ object GradedReturn {
         window: ReturnWindow,
         date: LocalDate,
     ): Boolean = window.kind == ReturnKind.THIRDS && share(window, date) == THREE_QUARTER_SHARE
+
+    private fun ceilDiv(
+        value: Int,
+        divisor: Int,
+    ): Int = value / divisor + if (value % divisor > 0) 1 else 0
 }

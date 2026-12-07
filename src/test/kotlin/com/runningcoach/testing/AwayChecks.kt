@@ -22,6 +22,7 @@ import com.runningcoach.domain.schedule
 import com.runningcoach.domain.volume
 import com.runningcoach.domain.weekIndexFrom
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.abs
@@ -58,14 +59,14 @@ object AwayChecks {
         val awayDates = unavailable - setOfNotNull(spec.raceDate)
         val datedLimited = availability.days.filterValues { it.availability == Availability.LIMITED }.keys - setOfNotNull(spec.raceDate)
         val windows = PlanIntent(awayStretches = availability.awayStretches()).returnWindows(spec.startDate)
-        val inWindow = { date: LocalDate -> windows.any { it.covers(date) } }
+        val inWindow = { date: LocalDate -> windows.any { it.covers(date.toKotlinLocalDate()) } }
         val limited = { date: LocalDate -> date in datedLimited || (date != spec.raceDate && date.dayOfWeek in spec.limitedWeekdays) }
         val blocked = { date: LocalDate -> date in awayDates || limited(date) || inWindow(date) }
         // A run held to a cap: on a capped limited weekday or dated limited day, or in a halves or thirds window (AC 33, 51, 58).
         val capped = { date: LocalDate ->
             spec.limitedWeekdays[date.dayOfWeek] != null ||
                 availability.at(date).let { it.availability == Availability.LIMITED && it.capSec != null } ||
-                windows.any { GradedReturn.share(it, date) != null }
+                windows.any { GradedReturn.share(it, date.toKotlinLocalDate()) != null }
         }
         val raceWeek = spec.weeks - 1
         val datesOf = { week: Int -> DayOfWeek.entries.map { PlanFixtures.day(week, it, spec.folderStart) } }
@@ -187,7 +188,7 @@ object AwayChecks {
         if (raced) {
             val peakMonday = spec.folderStart.plusWeeks(peak.toLong())
             val raceWeekSunday = spec.folderStart.plusWeeks(raceWeek.toLong()).plusDays(DayOfWeek.entries.size - 1L)
-            val intoPeak = windows.any { it.last >= peakMonday && it.first <= raceWeekSunday }
+            val intoPeak = windows.any { it.last >= peakMonday.toKotlinLocalDate() && it.first <= raceWeekSunday.toKotlinLocalDate() }
             assertEquals(intoPeak, plan.laterRaceNote != null, "AC 46 later-race note ${plan.laterRaceNote}")
         } else {
             assertNull(plan.laterRaceNote, "AC 49 later-race note")
@@ -230,15 +231,17 @@ object AwayChecks {
     ) {
         val spec = plan.spec
         val unit = spec.method.volumeUnit
-        val runs = plan.workouts.filter { it.kind != WorkoutKind.RACE && windows.any { w -> w.covers(it.date) } }
+        val runs = plan.workouts.filter { it.kind != WorkoutKind.RACE && windows.any { w -> w.covers(it.date.toKotlinLocalDate()) } }
         for (run in runs) {
-            val covering = windows.filter { it.covers(run.date) }
+            val covering = windows.filter { it.covers(run.date.toKotlinLocalDate()) }
             val leaves = PlanFixtures.leaves(run)
             assertEquals(WorkoutKind.EASY, run.kind, "AC 32-34 $run")
             assertTrue(leaves.first().hasLabel(StepLabels.EASY), "AC 32-34 $run")
             assertEquals(plan.bands.e, leaves.first().pace, "AC 36 $run")
             val strides =
-                spec.method.id == MethodId.DANIELS && !limited(run.date) && covering.all { GradedReturn.stridesAllowed(it, run.date) }
+                spec.method.id == MethodId.DANIELS &&
+                    !limited(run.date) &&
+                    covering.all { GradedReturn.stridesAllowed(it, run.date.toKotlinLocalDate()) }
             leaves.drop(1).forEach { leaf -> assertTrue(strides && STRIDE_LABELS.any { leaf.hasLabel(it) }, "AC 32-34 step $leaf in $run") }
             val cap =
                 covering
@@ -246,7 +249,7 @@ object AwayChecks {
                         GradedReturn
                             .cap(
                                 w,
-                                run.date,
+                                run.date.toKotlinLocalDate(),
                                 vPre(plan, off, w, held),
                                 spec.runsPerWeek,
                                 unit,
@@ -302,7 +305,7 @@ object AwayChecks {
         val guards = PlanFixtures.perRunGuards(plan)
         for (week in spec.leadInWeeks until spec.weeks - 1) {
             val dates = DayOfWeek.entries.map { PlanFixtures.day(week, it, spec.folderStart) }
-            val covering = windows.filter { w -> dates.any(w::covers) }
+            val covering = windows.filter { w -> dates.any { w.covers(it.toKotlinLocalDate()) } }
             if (!held(week) || covering.any { it.kind != ReturnKind.EASY_ONLY }) continue
             if (dates.any { it in awayDates || it in datedLimited || it.dayOfWeek in spec.limitedWeekdays }) continue
             val loss = ProgressionRule.roundingTolerance(unit)

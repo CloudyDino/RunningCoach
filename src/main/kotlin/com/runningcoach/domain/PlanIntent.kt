@@ -78,7 +78,7 @@ data class PlanIntent(
     ): Boolean =
         limitedWeekdays[date.dayOfWeek] != null ||
             cappedStretches.any { date.toKotlinLocalDate() in it.first..it.last } ||
-            returnWindows(startDate).any { GradedReturn.share(it, date) != null }
+            returnWindows(startDate).any { GradedReturn.share(it, date.toKotlinLocalDate()) != null }
 
     /**
      * The week indexes, from [folderStart], holding a day of an away stretch or its return window, which rule 2 leaves
@@ -90,7 +90,7 @@ data class PlanIntent(
     ): Set<Int> =
         weekIndexes(
             folderStart,
-            awayStretches + returnWindows(startDate).map { DateStretch(it.first.toKotlinLocalDate(), it.last.toKotlinLocalDate()) },
+            awayStretches + returnWindows(startDate).map { DateStretch(it.first, it.last) },
         )
 
     /**

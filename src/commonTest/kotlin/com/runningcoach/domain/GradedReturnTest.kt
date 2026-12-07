@@ -1,7 +1,10 @@
 package com.runningcoach.domain
 
-import org.junit.jupiter.api.Test
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -9,7 +12,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class GradedReturnTest {
-    private val first = LocalDate.of(2027, 3, 1)
+    private val first = LocalDate(2027, 3, 1)
+
+    private fun LocalDate.plusDays(days: Long): LocalDate = plus(days.toInt(), DateTimeUnit.DAY)
+
+    private fun LocalDate.minusDays(days: Long): LocalDate = minus(days.toInt(), DateTimeUnit.DAY)
 
     /** The window after a [days]-day stretch from [first]. */
     private fun window(days: Int) = assertNotNull(GradedReturn.window(DateStretch(first, first.plusDays(days - 1L))))
