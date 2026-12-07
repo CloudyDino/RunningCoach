@@ -1,15 +1,12 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AppPreferences
-import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Analytics
-import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
-import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.EventSpans
@@ -18,7 +15,6 @@ import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
-import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.RunActivity
@@ -65,49 +61,6 @@ internal suspend fun AthleteSession.windowActivities(
     val activities = if (detailIds.isEmpty()) listed else activities(from, today, detailIds, athleteId)
     return WindowActivities(from, listed, activities)
 }
-
-/**
- * The default fitness anchor as of [today] among [runs] and [settings]' marked hard efforts and hand-entered results:
- * the one selection the analysis and the threshold write both make.
- */
-internal fun currentAnchor(
-    runs: List<RunActivity>,
-    settings: AthleteSettings,
-    today: LocalDate,
-): AnchorCandidate? = AnchorSelector.defaultAnchor(anchorCandidates(runs, settings, today), today.toKotlinLocalDate())
-
-/** The fitness anchors as of [today] among [runs] and [settings]' marked hard efforts and hand-entered results. */
-internal fun anchorCandidates(
-    runs: List<RunActivity>,
-    settings: AthleteSettings,
-    today: LocalDate,
-): List<AnchorCandidate> =
-    AnchorSelector.candidates(
-        runs,
-        settings.hardEffortActivityIds,
-        settings.manualRaceResults.map(DtoMapping::manualRace),
-        today.toKotlinLocalDate(),
-    )
-
-/**
- * The athlete's progression basis in [unit] as of [today], as the analysis builds it (AC 40, 43, 56, 150): from the runs
- * among [activities], which reach back the [Analytics.ESTABLISHED_LOOKBACK_WEEKS] weeks before it ([basisActivities]),
- * [settings]' in-app injury reports and away periods, and the SICK, INJURED and HOLIDAY spans of [events].
- */
-internal fun historyBasis(
-    activities: List<RunActivity>,
-    today: LocalDate,
-    unit: VolumeUnit,
-    settings: AthleteSettings,
-    events: List<CalendarEvent>,
-): ProgressionBasis =
-    Analytics.volumeBasis(
-        activities.filter { it.type in RUN_TYPES },
-        today.toKotlinLocalDate(),
-        unit,
-        settings.injuryReports.map(DtoMapping::injuryReport),
-        EventSpans.spans(events) + DtoMapping.awaySpans(settings.awayPeriods),
-    )
 
 /**
  * [athleteId]'s activities [historyBasis] reads as of [today]: those the analysis reads, its [LOOKBACK_WEEKS] window and
@@ -161,7 +114,7 @@ class AnalysisService(
         val athlete = session.athlete()
 
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.
-        val effort = currentAnchor(runs, settings, today)
+        val effort = currentAnchor(runs, settings, today.toKotlinLocalDate())
         val currentVdot = effort?.let(AnchorSelector::anchorVdot)
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
@@ -196,7 +149,7 @@ class AnalysisService(
         val injuryReports = settings.injuryReports.map(DtoMapping::injuryReport)
         // Spans of the whole read, so those before the analysis window still cover the weeks current volume counts.
         // Established volume looks back further than the lookback.
-        val athleteBasis = historyBasis(listed + session.activitiesBefore(from, today), today, unit, settings, read)
+        val athleteBasis = historyBasis(listed + session.activitiesBefore(from, today), today.toKotlinLocalDate(), unit, settings, read)
         // A generated plan is judged by the basis it was built from and the intent it was built with, not by history read since.
         val generated = record?.takeUnless { it.external }
         val planBasis = generated?.basis?.let(DtoMapping::progressionBasis)

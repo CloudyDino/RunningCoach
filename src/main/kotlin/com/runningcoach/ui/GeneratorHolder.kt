@@ -271,7 +271,7 @@ class GeneratorHolder(
             val inputs = LoadedInputs.of(day, stored, history, events, through, applied, weekdays).copy(athleteFirstName = coached)
             loaded = inputs
             val runs = window.runs.sortedByDescending { it.startDateLocal }
-            val candidates = anchorCandidates(runs, stored, day)
+            val candidates = anchorCandidates(runs, stored, day.toKotlinLocalDate())
             inputVersion++
             // The anchors and ceiling may have changed, so an open replace prompt for the old preview is void.
             planWrite.clear()
@@ -556,7 +556,7 @@ class GeneratorHolder(
             // Another athlete's anchors are on screen now; they reload their own candidates.
             if (athleteId != session.selectedAthleteId.value) return@launch
             val day = state.value.today ?: return@launch
-            val candidates = anchorCandidates(state.value.recentRuns, loaded.settings, day)
+            val candidates = anchorCandidates(state.value.recentRuns, loaded.settings, day.toKotlinLocalDate())
             // A first real anchor replaces an estimate from the easy runs (QA-1).
             val chosen = state.value.selectedAnchor?.takeUnless { it.source == AnchorSource.EASY_RUNS }
             val anchor = chosen ?: AnchorSelector.defaultAnchor(candidates, day.toKotlinLocalDate()) ?: state.value.selectedAnchor

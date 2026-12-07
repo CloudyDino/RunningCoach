@@ -7,6 +7,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VerificationReport
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.toKotlinLocalDate
 import java.util.Locale
 import kotlin.math.abs
 
@@ -90,7 +91,7 @@ class ThresholdWriter(
         val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
         val athleteSettings = prefs.settings(athleteId)
         val window = session.windowActivities(athleteId, today, athleteSettings.hardEffortActivityIds)
-        return currentAnchor(window.runs, athleteSettings, today) == write.anchor
+        return currentAnchor(window.runs, athleteSettings, today.toKotlinLocalDate()) == write.anchor
     }
 
     private fun mps(value: Double): String = String.format(Locale.ROOT, "%.3f", value)

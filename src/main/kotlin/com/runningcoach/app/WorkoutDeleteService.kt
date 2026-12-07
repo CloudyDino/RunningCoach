@@ -653,7 +653,7 @@ class WorkoutDeleteService(
                 effectiveCeiling = planCeiling(read.settings, unit, plan, read.applied, record, asBuilt = true),
                 basis =
                     if (record.external) {
-                        historyBasis(session.basisActivities(athleteId, today), today, unit, read.settings, events)
+                        historyBasis(session.basisActivities(athleteId, today), today.toKotlinLocalDate(), unit, read.settings, events)
                     } else {
                         record.basis?.let(DtoMapping::progressionBasis) ?: ProgressionBasis()
                     },

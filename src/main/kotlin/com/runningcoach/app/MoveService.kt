@@ -779,7 +779,7 @@ class MoveService(
                 // first week alike); an external plan's is the athlete's history, as the analysis builds it.
                 basis =
                     if (record.external) {
-                        historyBasis(session.basisActivities(athleteId, today), today, unit, read.settings, events)
+                        historyBasis(session.basisActivities(athleteId, today), today.toKotlinLocalDate(), unit, read.settings, events)
                     } else {
                         record.basis?.let(DtoMapping::progressionBasis) ?: ProgressionBasis()
                     },
