@@ -1,5 +1,7 @@
 package com.runningcoach.domain
 
+internal const val MIN_LAYOFF_DAYS = 6
+
 /** A goal line for time away: [text] as cards show it, and [movedSec] the moved goal, null unless the goal moves. */
 data class GoalLine(
     val text: String,
@@ -38,7 +40,7 @@ object GoalMove {
     ): GoalLine {
         val goal = "Goal ${formatDuration(goalSec.toLong())}"
         if (stretchDays.any { it > NEW_RACE_AFTER_DAYS }) return GoalLine("$goal: choose a new race", null)
-        val weeks = stretchDays.filter { it >= GradedReturn.LAYOFF_MIN_DAYS }.sumOf(::weeksAway)
+        val weeks = stretchDays.filter { it >= MIN_LAYOFF_DAYS }.sumOf(::weeksAway)
         val moved = movedSec(beforeSec, weeks)
         return if (moved == goalSec) GoalLine("$goal stays", null) else GoalLine("$goal → ${formatDuration(moved.toLong())}", moved)
     }

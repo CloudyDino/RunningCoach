@@ -31,7 +31,7 @@ object GradedReturn {
     const val EASY_ONLY_MIN_DAYS = 3
 
     /** The shortest stretch that is a layoff, with capped return runs. */
-    const val LAYOFF_MIN_DAYS = 6
+    const val LAYOFF_MIN_DAYS = MIN_LAYOFF_DAYS
 
     /** A stretch longer than this returns in thirds. */
     const val THIRDS_AFTER_DAYS = 28
