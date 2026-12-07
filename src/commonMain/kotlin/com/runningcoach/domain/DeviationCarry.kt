@@ -16,7 +16,7 @@ internal fun carryDeviations(
     deviations: List<AcceptedDeviation>,
     sessions: Map<Long, Pair<PlanWorkout, LocalDate>>,
     revised: List<FolderWorkout>,
-    keepsDeviation: (String) -> Boolean,
+    keepsPlanCheck: (String) -> Boolean,
 ): DeviationCarry {
     val live = AcceptedDeviations.live(deviations, sessions.mapValues { it.value.second })
     val claimed = mutableMapOf<Long, Int?>()
@@ -38,7 +38,7 @@ internal fun carryDeviations(
     val dropped = mutableListOf<AcceptedDeviation>()
     val heldAt = mutableMapOf<Long, Int>()
     for (d in live) {
-        if (!keepsDeviation(d.label)) {
+        if (Rule.namesPeakCheck(d.label) && !keepsPlanCheck(d.label)) {
             dropped += d
             continue
         }

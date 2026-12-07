@@ -89,5 +89,6 @@ object PlanDeviations {
             deviations,
             plan.workouts.associate { it.workout.id to (it.workout to it.date.toKotlinLocalDate()) },
             revised,
-        ) { label -> !Rule.namesPeakCheck(label) || keepsPlanCheck(label) }
+            keepsPlanCheck,
+        )
 }

@@ -25,7 +25,12 @@ class DeviationCarryTest {
                 true
             }.dropped,
         )
-        assertEquals(listOf(deviation), carryDeviations(listOf(deviation), sessions, listOf(replacement)) { false }.dropped)
+        val peak = deviation.copy(label = checkNotNull(Rule.R5.checkName(PlanIntent(taperWeeks = 1))))
+        assertEquals(listOf(peak), carryDeviations(listOf(peak), sessions, listOf(replacement)) { false }.dropped)
+        assertEquals(
+            listOf(IndexedValue(0, deviation)),
+            carryDeviations(listOf(deviation), sessions, listOf(replacement)) { false }.carried,
+        )
     }
 
     @Test
