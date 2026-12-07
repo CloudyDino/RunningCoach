@@ -25,9 +25,9 @@ import com.runningcoach.domain.peakShapeBreaks
 import com.runningcoach.domain.planLevels
 import com.runningcoach.domain.shapeVolume
 import com.runningcoach.domain.weekIndexFrom
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /** `R/AGENTS.md` §6 rules 1 (weekly volume ceiling and progression), 2 (long-run share) and 5 (peak before the taper). */
 internal object VolumeRules {
@@ -64,7 +64,7 @@ internal object VolumeRules {
         val plan = input.plan ?: return emptyList()
         val intent = input.planIntent
         if (intent.planType == PlanType.POST_RACE) return emptyList()
-        val start = plan.folder.startDate?.toJavaLocalDate() ?: return emptyList()
+        val start = plan.folder.startDate ?: return emptyList()
         val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
         val planBasis = input.planBasis
         val basis = planBasis ?: input.athleteBasis
@@ -77,7 +77,7 @@ internal object VolumeRules {
                     start,
                 )
             } else {
-                intent.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate)
+                intent.heldWeekIndexes(start, plan.requestedStartDate)
             }
         val levels = planLevels(plan, intent, planBasis, input.runsPerWeek)
         val rises =
@@ -142,7 +142,7 @@ internal object VolumeRules {
         var held = level?.let { ProgressionRule.holdWeeks(it, established) } ?: 0
         return (0 until plan.weekCount).map { i ->
             val share = fullWeekShare(input, plan, i)
-            if (weekStart(start, i).plusDays(DAYS_PER_WEEK - 1L) < input.today.toJavaLocalDate() || share == null) return@map null
+            if (weekStart(start, i).plus(DAYS_PER_WEEK - 1, DateTimeUnit.DAY) < input.today || share == null) return@map null
             if (i in exempt) {
                 if (level != null) held++
                 return@map null
@@ -200,7 +200,7 @@ internal object VolumeRules {
         rise: Rise?,
         currentVolume: Double?,
     ): List<RuleDraft> {
-        if (weekStart.plusDays(DAYS_PER_WEEK - 1L) < input.today.toJavaLocalDate()) return emptyList()
+        if (weekStart.plus(DAYS_PER_WEEK - 1, DateTimeUnit.DAY) < input.today) return emptyList()
         val method = plan.method
         val distanceUnit = plan.distanceUnit
         val volume = plan.weekVolume(i)
@@ -350,7 +350,7 @@ internal object VolumeRules {
                     ruleId = RuleIds.rule(1),
                     reason =
                         "${run.workout.name} on ${formatShortDate(
-                            run.date.toJavaLocalDate(),
+                            run.date,
                         )} is ${formatVolume(method, run.volume, distanceUnit)}, longer than the " +
                             "${formatVolume(
                                 method,
@@ -365,7 +365,7 @@ internal object VolumeRules {
                         method,
                         run.volume,
                         distanceUnit,
-                    )} on ${formatShortDate(run.date.toJavaLocalDate())}",
+                    )} on ${formatShortDate(run.date)}",
                     proposedValue = "at most ${formatVolume(method, limit, distanceUnit)}",
                     groupKey = null,
                     comparedValues =
@@ -442,7 +442,7 @@ internal object VolumeRules {
         RuleDraft(
             ruleId = RuleIds.rule(2),
             reason =
-                "The long run on ${formatShortDate(long.date.toJavaLocalDate())} is ${percentageAboveLimit(
+                "The long run on ${formatShortDate(long.date)} is ${percentageAboveLimit(
                     long.volume / weekVolume,
                     method.longRunMaxShare,
                 )}% of its week, above ${wholePercent(method.longRunMaxShare)}%, " +
@@ -451,7 +451,7 @@ internal object VolumeRules {
             citation = longRunCitation(method),
             target = null,
             afterSteps = null,
-            currentValue = "long run ${formatVolume(method, long.volume, distanceUnit)} on ${formatShortDate(long.date.toJavaLocalDate())}",
+            currentValue = "long run ${formatVolume(method, long.volume, distanceUnit)} on ${formatShortDate(long.date)}",
             proposedValue = "long run at most ${formatVolume(method, target, distanceUnit)}",
             groupKey = LONG_RUN_GROUP,
             comparedValues =
@@ -477,9 +477,9 @@ internal object VolumeRules {
         val plan = input.plan ?: return emptyList()
         if (!input.planIntent.planType.hasRace) return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
-        val start = plan.folder.startDate?.toJavaLocalDate() ?: return emptyList()
+        val start = plan.folder.startDate ?: return emptyList()
         if (!Rule.R5.appliesTo(plan.method.id)) return emptyList()
-        val raceWeek = weekIndexFrom(start, raceDate.toJavaLocalDate())
+        val raceWeek = weekIndexFrom(start, raceDate)
         val weeksOut = input.planIntent.peakWeeksBeforeRace
         val peak = raceWeek - weeksOut
         val last = minOf(raceWeek, plan.weekCount - 1)
@@ -592,21 +592,21 @@ internal object VolumeRules {
                     formatVolume(method, volume, distanceUnit),
                     formatVolume(method, left, distanceUnit),
                 ),
-            date = weekStart.toKotlinLocalDate(),
+            date = weekStart,
             problem = problem,
         )
 
     private fun weekStart(
         start: LocalDate,
         week: Int,
-    ): LocalDate = start.plusDays(DAYS_PER_WEEK * week.toLong())
+    ): LocalDate = start.plus(week, DateTimeUnit.WEEK)
 
     /** The week indexes [plan]'s intent leaves out of week-to-week comparisons; none with [PlanIntent.NONE]. */
     private fun exemptWeeks(
         input: AnalysisInput,
         plan: AnalysedPlan,
         start: LocalDate,
-    ): Set<Int> = input.planIntent.exemptWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate)
+    ): Set<Int> = input.planIntent.exemptWeekIndexes(start, plan.requestedStartDate)
 
     private fun ceilingCitation(method: TrainingMethod): String =
         when (method.id) {
