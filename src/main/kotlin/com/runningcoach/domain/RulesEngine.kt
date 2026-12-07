@@ -311,10 +311,10 @@ object RulesEngine {
                 val first = input.firstChangeableDay
                 val revised =
                     PlanRevision.workouts(
-                        plan.workouts.map { it.workout to it.date.toJavaLocalDate() },
+                        plan.workouts.map { it.workout to it.date },
                         action.ops,
-                        first.minusDays(1),
-                        mondayOnOrBefore(first),
+                        first.minusDays(1).toKotlinLocalDate(),
+                        mondayOnOrBefore(first).toKotlinLocalDate(),
                     )
                 PlanDeviations.carry(input.acceptedDeviations, plan, revised).dropped.filter { it.date >= first.toKotlinLocalDate() }
             }

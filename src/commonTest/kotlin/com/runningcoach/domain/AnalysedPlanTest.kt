@@ -28,6 +28,7 @@ class AnalysedPlanTest {
         assertEquals(workouts.drop(1), plan.week(1))
         assertEquals(9.0, plan.weekVolume(1))
         assertEquals(0.0, plan.weekVolume(2))
+        assertEquals(workouts.map { FolderWorkout(it.workout.day, it.date, "Easy", "") }, plan.folderWorkouts())
         assertEquals(0, plan.copy(requestedStartDate = start).leadInWeeks)
         assertEquals(0, plan.copy(requestedStartDate = null).leadInWeeks)
     }

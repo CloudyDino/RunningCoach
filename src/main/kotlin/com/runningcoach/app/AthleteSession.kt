@@ -127,7 +127,8 @@ class AthleteSession(
     suspend fun firstChangeableDay(
         today: LocalDate,
         athleteId: String,
-    ): LocalDate = PlanRevision.firstChangeableDay(today, activities(today, today, athleteId = athleteId))
+    ): LocalDate =
+        PlanRevision.firstChangeableDay(today.toKotlinLocalDate(), activities(today, today, athleteId = athleteId)).toJavaLocalDate()
 
     /** The selected athlete's profile. */
     suspend fun athlete(): AthleteDto = client.getAthlete(selected.value)

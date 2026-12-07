@@ -1260,7 +1260,12 @@ class RevisionServiceTest {
                 FolderWorkout(1, wednesday.plusDays(2).toKotlinLocalDate(), "Easy 3.0 mi", "- easy 3mi"),
                 FolderWorkout(2, wednesday.plusDays(3).toKotlinLocalDate(), "Run 4", "text 4"),
             ),
-            PlanRevision.workouts(dated, ops, wednesday, wednesday.plusDays(1)),
+            PlanRevision.workouts(
+                dated.map { (workout, date) -> workout to date.toKotlinLocalDate() },
+                ops,
+                wednesday.toKotlinLocalDate(),
+                wednesday.plusDays(1).toKotlinLocalDate(),
+            ),
         )
         assertEquals(
             "Spring (revised Wed 31 Mar) 3",

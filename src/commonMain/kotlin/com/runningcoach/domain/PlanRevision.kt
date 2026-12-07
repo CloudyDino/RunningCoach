@@ -1,18 +1,8 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
-
-/** This generated plan's workouts as its folder holds them, in its order. */
-fun GeneratedPlan.folderWorkouts(): List<FolderWorkout> =
-    workouts.map {
-        FolderWorkout(it.day, it.date, it.name, it.description)
-    }
-
-/** This plan's workouts as a folder holds them, in its order; one without text holds an empty one. */
-fun AnalysedPlan.folderWorkouts(): List<FolderWorkout> =
-    workouts.map { FolderWorkout(it.workout.day, it.date, it.workout.name, it.workout.description.orEmpty()) }
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /**
  * A replaced plan's intent by week, rebased onto the folder that replaces it (SPEC AC 72, 219–221, 224): its down weeks,
@@ -39,10 +29,7 @@ object PlanRevision {
     fun firstChangeableDay(
         today: LocalDate,
         activities: List<RunActivity>,
-    ): LocalDate =
-        com.runningcoach.domain
-            .firstChangeableDay(today.toKotlinLocalDate(), activities)
-            .toJavaLocalDate()
+    ): LocalDate = com.runningcoach.domain.firstChangeableDay(today, activities)
 
     /**
      * The workouts of [dated], each with its date, that fall after [after], the day before the revision's first day
@@ -56,10 +43,10 @@ object PlanRevision {
         folderStart: LocalDate,
     ): List<FolderWorkout> =
         revisionWorkouts(
-            dated.map { (workout, date) -> workout to date.toKotlinLocalDate() },
+            dated,
             ops,
-            after.toKotlinLocalDate(),
-            folderStart.toKotlinLocalDate(),
+            after,
+            folderStart,
         )
 
     /**
@@ -78,7 +65,7 @@ object PlanRevision {
             rebased,
             plan.workouts.filter { it.kind != WorkoutKind.RACE }.map { RevisionRun(it.workout.id, it.date, it.volume) },
             ops,
-            start.toKotlinLocalDate(),
+            start,
         )
 
     /**
@@ -98,8 +85,8 @@ object PlanRevision {
     ): WeekLevels =
         com.runningcoach.domain.rebaseLevels(
             replaced,
-            replacedWeek1.toKotlinLocalDate(),
-            revisedWeek1.toKotlinLocalDate(),
+            replacedWeek1,
+            revisedWeek1,
             revisedWeeks,
             leadIn,
         )
@@ -127,8 +114,8 @@ object PlanRevision {
         shiftDays: Long = 0,
     ): RebasedWeeks {
         // The replaced plan's calendar, moved with its workouts.
-        val replacedStart = checkNotNull(plan.folder.startDate).toJavaLocalDate().plusDays(shiftDays)
-        val week = { index: Int -> weekIndexFrom(start, replacedStart.plusWeeks(index.toLong())) }
+        val replacedStart = checkNotNull(plan.folder.startDate).plus(shiftDays, DateTimeUnit.DAY)
+        val week = { index: Int -> weekIndexFrom(start, replacedStart.plus(index, DateTimeUnit.WEEK)) }
         val moved = { byWeek: Map<Int, Double> -> byWeek.mapKeys { week(it.key) }.filterKeys { it >= 0 } }
         val leadIn = leadInWeeks(start, requestedStart)
         val fullWeeks = weekIndexFrom(start, last) + 1 - leadIn
@@ -139,8 +126,8 @@ object PlanRevision {
                 val rebased =
                     rebaseLevels(
                         levels,
-                        replacedStart.plusWeeks(plan.leadInWeeks.toLong()),
-                        start.plusWeeks(leadIn.toLong()),
+                        replacedStart.plus(plan.leadInWeeks, DateTimeUnit.WEEK),
+                        start.plus(leadIn, DateTimeUnit.WEEK),
                         fullWeeks.coerceAtLeast(0),
                         leadIn = leadIn > 0,
                     )

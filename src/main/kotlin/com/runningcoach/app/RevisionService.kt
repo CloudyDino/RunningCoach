@@ -69,12 +69,12 @@ class RevisionService(
                             workouts,
                         )
                 ) {
-                    is FolderCalendar.Aligned -> calendar.dated.map { (workout, date) -> workout to date.toJavaLocalDate() }
+                    is FolderCalendar.Aligned -> calendar.dated
                     is FolderCalendar.Misaligned -> return failure(calendar.error)
                 }
             // Manual check M1: applying from a Monday before today keeps every past planned event (SPEC AC 69, D1).
             val start = mondayOnOrBefore(first)
-            val revised = PlanRevision.workouts(dated, action.ops, first.minusDays(1), start)
+            val revised = PlanRevision.workouts(dated, action.ops, first.minusDays(1).toKotlinLocalDate(), start.toKotlinLocalDate())
             val plan = analysed(ctx, folder, replaced)
             val carry = PlanDeviations.carry(DtoMapping.acceptedDeviations(replaced), plan, revised)
             FolderToWrite(
@@ -299,7 +299,16 @@ class RevisionService(
             val last = maxOf(first, workouts.maxOfOrNull { it.date }?.toJavaLocalDate() ?: first)
             val replacedBasis = replaced.basis?.let(DtoMapping::progressionBasis)
             val weeks =
-                PlanRevision.rebase(plan, DtoMapping.planIntent(replaced), replacedBasis, basis, runsPerWeek, start, first, last)
+                PlanRevision.rebase(
+                    plan,
+                    DtoMapping.planIntent(replaced),
+                    replacedBasis,
+                    basis,
+                    runsPerWeek,
+                    start.toKotlinLocalDate(),
+                    first.toKotlinLocalDate(),
+                    last.toKotlinLocalDate(),
+                )
             return replaced
                 .copy(
                     folderId = folderId,
@@ -308,7 +317,8 @@ class RevisionService(
                     requestedStartDate = first.toString(),
                     basis = basis?.let(DtoMapping::progressionBasisRecord),
                     downWeekIndexes = weeks.downWeekIndexes.sorted(),
-                    replacedLongestRuns = PlanRevision.withChangedLongestRuns(weeks.replacedLongestRuns, plan, action.ops, start),
+                    replacedLongestRuns =
+                        PlanRevision.withChangedLongestRuns(weeks.replacedLongestRuns, plan, action.ops, start.toKotlinLocalDate()),
                     replacedVolumes = weeks.replacedVolumes,
                     stretches =
                         replaced.stretches.filter { touches(it, start, last) } +

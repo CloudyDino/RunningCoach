@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -15,7 +16,7 @@ class PlanRevisionTest {
         weeks: Int,
         leadIn: Boolean = false,
         levels: WeekLevels = replaced,
-    ) = PlanRevision.rebaseLevels(levels, week1, week1.plusWeeks(offset), weeks, leadIn)
+    ) = PlanRevision.rebaseLevels(levels, week1.toKotlinLocalDate(), week1.plusWeeks(offset).toKotlinLocalDate(), weeks, leadIn)
 
     @Test
     fun `each revised week takes the replaced level of its calendar week, before week 1 its level before, past the last its last`() {

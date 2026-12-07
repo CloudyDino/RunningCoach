@@ -504,7 +504,18 @@ object Realigner {
         last: LocalDate,
         shift: Long,
     ): PlanIntent {
-        val weeks = PlanRevision.rebase(plan, input.planIntent, input.planBasis, basis, input.runsPerWeek, start, first, last, shift)
+        val weeks =
+            PlanRevision.rebase(
+                plan,
+                input.planIntent,
+                input.planBasis,
+                basis,
+                input.runsPerWeek,
+                start.toKotlinLocalDate(),
+                first.toKotlinLocalDate(),
+                last.toKotlinLocalDate(),
+                shift,
+            )
         return input.planIntent.copy(
             downWeekIndexes = weeks.downWeekIndexes,
             replacedLongestRuns = weeks.replacedLongestRuns,

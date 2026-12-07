@@ -1,5 +1,7 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /**
@@ -110,7 +112,7 @@ data class AnalysisInput(
      * The first day an Away or Realign card's plan changes: today, or tomorrow once [activities] hold today's run
      * ([PlanRevision.firstChangeableDay], REQUEST 14).
      */
-    val firstChangeableDay: LocalDate get() = PlanRevision.firstChangeableDay(today, activities)
+    val firstChangeableDay: LocalDate get() = PlanRevision.firstChangeableDay(today.toKotlinLocalDate(), activities).toJavaLocalDate()
 }
 
 /**
