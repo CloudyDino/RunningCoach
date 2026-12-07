@@ -26,10 +26,10 @@ import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.leaves
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
-import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.test.assertEquals

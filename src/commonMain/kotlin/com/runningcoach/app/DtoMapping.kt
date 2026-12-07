@@ -39,7 +39,7 @@ import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
-import java.time.DayOfWeek
+import kotlinx.datetime.DayOfWeek
 
 /** Maps intervals.icu DTOs and stored preference records to the plain domain types the rules, classifier and verifier read. */
 object DtoMapping {
@@ -66,7 +66,7 @@ object DtoMapping {
     fun weekdayAvailability(
         athlete: AthleteDto,
         log: (String) -> Unit,
-    ): Map<DayOfWeek, DayAvailability> = AthleteMapping.weekdayAvailability(athlete, log).mapKeys { DayOfWeek.valueOf(it.key.name) }
+    ): Map<DayOfWeek, DayAvailability> = AthleteMapping.weekdayAvailability(athlete, log)
 
     /** A plan folder; its start date is null when intervals.icu stores none. */
     fun folder(dto: FolderDto): FolderSnapshot = CalendarMapping.folder(dto)

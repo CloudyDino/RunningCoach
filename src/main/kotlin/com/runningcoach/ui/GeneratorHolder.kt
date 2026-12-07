@@ -262,7 +262,10 @@ class GeneratorHolder(
                     null
                 }
             val profile = readAthlete()
-            val weekdays = profile?.let { DtoMapping.weekdayAvailability(it, session.services.logger) }
+            val weekdays =
+                profile?.let {
+                    DtoMapping.weekdayAvailability(it, session.services.logger).mapKeys { (day, _) -> DayOfWeek.valueOf(day.name) }
+                }
             // A coached athlete's default plan name carries their first name.
             val coached = profile?.name?.let(::firstName)?.takeIf { it.isNotBlank() && athleteId != session.ownerId }
             val inputs = LoadedInputs.of(day, stored, history, events, through, applied, weekdays).copy(athleteFirstName = coached)
