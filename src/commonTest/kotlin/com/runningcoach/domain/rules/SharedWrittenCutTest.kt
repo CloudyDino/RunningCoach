@@ -1,0 +1,40 @@
+package com.runningcoach.domain.rules
+
+import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.StepLabels
+import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutDoc
+import kotlinx.datetime.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class SharedWrittenCutTest {
+    @Test
+    fun `multiple easy steps are cut without exceeding the requested volume`() {
+        val steps =
+            listOf(
+                LeafStep(StepLabels.EASY, null, 0.7 * METERS_PER_MILE, DistanceUnit.MI, null, StepIntensity.ACTIVE),
+                LeafStep(StepLabels.EASY, null, 2.9 * METERS_PER_MILE, DistanceUnit.MI, null, StepIntensity.ACTIVE),
+            )
+        val workout = PlanWorkout(7, 10, 0, "Easy", null, WorkoutDoc(steps))
+        val plan = WorkoutClassifier.classify(FolderSnapshot(10, "Plan", LocalDate(2027, 3, 1)), listOf(workout), DanielsMethod(), null)
+        val cut = assertNotNull(shortened(plan, plan.workouts.single(), steps, 0.9 * METERS_PER_MILE))
+        val distances = cut.map { (it as LeafStep).distanceM!! / METERS_PER_MILE }
+        assertEquals(listOf(0.53, 2.17), distances.map { kotlin.math.round(it * 100) / 100 })
+        assertTrue(distances.sum() <= 2.7 + 1e-9)
+    }
+
+    @Test
+    fun `percentage rounding keeps a small violation visible`() {
+        assertEquals("35.4", percentageAboveLimit(0.3531, 0.35))
+        assertEquals("36", percentageAboveLimit(0.358, 0.35))
+    }
+}

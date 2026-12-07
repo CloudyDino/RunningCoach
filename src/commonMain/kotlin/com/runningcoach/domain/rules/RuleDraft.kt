@@ -2,6 +2,7 @@ package com.runningcoach.domain.rules
 
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.ClassifiedWorkout
+import com.runningcoach.domain.DecimalRounding
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
@@ -24,14 +25,13 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutTextEditor
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.ceilingOneDecimal
 import com.runningcoach.domain.isWalk
 import com.runningcoach.domain.midSecPerMi
+import com.runningcoach.domain.roundIntegralDecimal
 import com.runningcoach.domain.statedAmount
 import com.runningcoach.domain.volume
-import java.math.BigDecimal
-import java.math.RoundingMode
-import java.time.LocalDate
-import java.util.IdentityHashMap
+import kotlinx.datetime.LocalDate
 import kotlin.math.roundToInt
 
 /**
@@ -89,11 +89,7 @@ internal fun percentageAboveLimit(
     val percent = share * PERCENT
     val limitPercent = limit * PERCENT
     if (percent.roundToInt() != limitPercent.roundToInt()) return percent.roundToInt().toString()
-    return BigDecimal
-        .valueOf(percent)
-        .setScale(1, RoundingMode.CEILING)
-        .stripTrailingZeros()
-        .toPlainString()
+    return ceilingOneDecimal(percent)
 }
 
 /**
@@ -180,9 +176,12 @@ internal fun shortened(
         val amount = amounts[j].second
         own[j] = amount.roundedDown(own[j] - over / amount.perOwn)
     }
-    val cut = IdentityHashMap<LeafStep, LeafStep?>()
-    amounts.forEachIndexed { i, (leaf, amount) -> cut[leaf] = amount.takeIf { own[i] > 0.0 }?.withOwn(own[i]) }
-    return steps.mapNotNull { node -> if (node is LeafStep && cut.containsKey(node)) cut[node] else node }.ifEmpty { null }
+    val cut = amounts.mapIndexed { i, (leaf, amount) -> leaf to amount.takeIf { own[i] > 0.0 }?.withOwn(own[i]) }
+    return steps
+        .mapNotNull { node ->
+            val replacement = cut.lastOrNull { (leaf, _) -> leaf === node }
+            if (replacement != null) replacement.second else node
+        }.ifEmpty { null }
 }
 
 /**
@@ -198,9 +197,8 @@ private fun writtenForms(workout: ClassifiedWorkout): (LeafStep) -> LeafStep {
         workout.workout.description
             ?.let { WorkoutTextEditor.asWritten(it, steps) }
             .orEmpty()
-    val forms = IdentityHashMap<LeafStep, LeafStep>()
-    steps.zip(lines).forEach { (node, form) -> if (node is LeafStep && form != null) forms[node] = form }
-    return { leaf -> forms[leaf] ?: leaf }
+    val forms = steps.zip(lines).mapNotNull { (node, form) -> if (node is LeafStep && form != null) node to form else null }
+    return { leaf -> forms.lastOrNull { it.first === leaf }?.second ?: leaf }
 }
 
 /**
@@ -222,17 +220,17 @@ internal class WrittenAmount private constructor(
     fun volumeOf(amount: Double): Double = amount * perOwn
 
     /** [amount] as the encoder writes it: half-up to a hundredth of the unit, or a whole second. */
-    fun nearest(amount: Double): Double = onGrid(amount, RoundingMode.HALF_UP)
+    fun nearest(amount: Double): Double = onGrid(amount, DecimalRounding.HALF_UP)
 
     /** [amount] rounded down to what the encoder can write. */
-    fun roundedDown(amount: Double): Double = onGrid(amount + (grid ?: 0.0) * UNIT_SLACK, RoundingMode.FLOOR)
+    fun roundedDown(amount: Double): Double = onGrid(amount + (grid ?: 0.0) * UNIT_SLACK, DecimalRounding.FLOOR)
 
     private fun onGrid(
         amount: Double,
-        mode: RoundingMode,
+        mode: DecimalRounding,
     ): Double {
         val step = grid ?: return amount
-        return BigDecimal.valueOf(amount / step).setScale(0, mode).toDouble() * step
+        return roundIntegralDecimal(amount / step, mode) * step
     }
 
     /** [leaf] with [amount] as its written amount, any other amount it carries scaled alike. */

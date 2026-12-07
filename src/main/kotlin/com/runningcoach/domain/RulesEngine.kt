@@ -126,7 +126,7 @@ object RulesEngine {
             .filter { draft -> draft.target.let { it == null || it.date >= today.toKotlinLocalDate() } }
             .forEach { draft ->
                 val rule = Rule.of(draft.ruleId)?.takeIf { it in checked } ?: return@forEach
-                val finding = PlanFinding(rule, (draft.target?.date ?: draft.date?.toKotlinLocalDate())?.let(::mondayOnOrBefore))
+                val finding = PlanFinding(rule, (draft.target?.date ?: draft.date)?.let(::mondayOnOrBefore))
                 val workouts = targets.getOrPut(finding) { mutableMapOf() }
                 draft.about?.let { workouts[it.workout.id] = it.date }
                 draft.problem?.let { problems.getOrPut(finding) { linkedSetOf() } += it }
@@ -193,7 +193,7 @@ object RulesEngine {
         }.filterNot { draft ->
             val about = draft.about
             Rule.of(draft.ruleId)?.let {
-                PlanDeviations.acknowledges(live, it, about?.workout?.id, about?.date ?: draft.date?.toKotlinLocalDate(), input.planIntent)
+                PlanDeviations.acknowledges(live, it, about?.workout?.id, about?.date ?: draft.date, input.planIntent)
             } == true
         }
     }

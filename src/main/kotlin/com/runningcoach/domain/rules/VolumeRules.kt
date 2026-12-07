@@ -374,7 +374,7 @@ internal object VolumeRules {
                             formatVolume(method, run.volume, distanceUnit),
                             formatVolume(method, limit, distanceUnit),
                         ),
-                    date = run.date.toJavaLocalDate(),
+                    date = run.date,
                     problem = RUN_ABOVE_RISE,
                 )
             }
@@ -461,7 +461,7 @@ internal object VolumeRules {
                     formatDecimal(method.longRunMaxShare),
                     formatVolume(method, rest, distanceUnit),
                 ),
-            date = long.date.toJavaLocalDate(),
+            date = long.date,
             subject = long,
         )
 
@@ -592,7 +592,7 @@ internal object VolumeRules {
                     formatVolume(method, volume, distanceUnit),
                     formatVolume(method, left, distanceUnit),
                 ),
-            date = weekStart,
+            date = weekStart.toKotlinLocalDate(),
             problem = problem,
         )
 
