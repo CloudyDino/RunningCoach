@@ -37,6 +37,8 @@ class ThresholdWriter(
             } catch (e: IntervalsApiException) {
                 val call = "${e.method} ${e.path}"
                 return AcceptResult.Failure(call, emptyList(), "$call failed (${e.message}); the threshold pace was not sent.")
+            } catch (e: PreferencesException) {
+                return AcceptResult.Failure(PREFERENCES_CALL, emptyList(), "${e.message}; the threshold pace was not sent.")
             }
         if (!holds) return AcceptResult.Stale
         val sentMps = METERS_PER_MILE / write.tPaceSecPerMi
@@ -87,7 +89,7 @@ class ThresholdWriter(
             }
         if (!unchanged) return false
         val today = session.today(session.trainingPlan(athleteId))
-        val prefs = session.services.preferences.load()
+        val prefs = session.services.preferencesIo("read") { it.load() }
         val athleteSettings = prefs.settings(athleteId)
         val window = session.windowActivities(athleteId, today, athleteSettings.hardEffortActivityIds)
         return currentAnchor(window.runs, athleteSettings, today.toKotlinLocalDate()) == write.anchor

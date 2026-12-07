@@ -23,7 +23,7 @@ internal suspend fun AthleteSession.analysedFolder(
     val folder = ownerFolders().firstOrNull { it.id == ctx.folderId } ?: return null
     val workouts = folderWorkouts(folder.id)
     if (folder.startDate != ctx.preEditStartDate || workouts != ctx.analysedWorkouts) return null
-    val prefs = services.preferences.load()
+    val prefs = services.preferencesIo("read") { it.load() }
     val record = prefs.plans[ctx.folderId.toString()]
     if (prefs.settings(athleteId).forAccept() != ctx.analysedSettings || record != ctx.analysedRecord) return null
     return AnalysedRead(folder, workouts, record)

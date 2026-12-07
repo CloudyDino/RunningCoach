@@ -38,7 +38,7 @@ class VerificationRunner(
         val applied = AppliedPlanRef(planDto.trainingPlanId, planDto.trainingPlanStartDate?.let(kotlinx.datetime.LocalDate::parse))
         val futureEvents =
             if (applied.trainingPlanId == folderId) session.futureEvents(today, athleteId) else null
-        val prefs = session.services.preferences.load()
+        val prefs = session.services.preferencesIo("read") { it.load() }
         val record = prefs.plans[folderId.toString()]
         return PlanVerifier.verify(
             VerificationInput(

@@ -61,7 +61,12 @@ class AcceptService(
         if (date == null || date < today) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
         // An edit built from inputs that changed since [ctx]'s analysis (any workout, notes included, the athlete's settings
         // or the folder's record) must not be written, nor one whose workout no longer reads as the suggestion saw it.
-        val read = session.analysedFolder(ctx, athleteId) ?: return AcceptResult.Stale
+        val read =
+            try {
+                session.analysedFolder(ctx, athleteId)
+            } catch (e: PreferencesException) {
+                return AcceptResult.Failure(PREFERENCES_CALL, emptyList(), "${e.message}; nothing was written.")
+            } ?: return AcceptResult.Stale
         val current = read.workouts.firstOrNull { it.id == workoutId } ?: return AcceptResult.Stale
         val before = RulesEngine.snapshot(current)
         val unchanged =
@@ -127,6 +132,8 @@ class AcceptService(
             } catch (e: IntervalsApiException) {
                 val call = "${e.method} ${e.path}"
                 AcceptResult.Failure(call, written, "$call failed after the workout was written (${e.message}).")
+            } catch (e: PreferencesException) {
+                AcceptResult.Failure(PREFERENCES_CALL, written, "${e.message}; the workout was written but could not be verified.")
             }
         return if (dropped) result else result.withDeviationsUnstored()
     }

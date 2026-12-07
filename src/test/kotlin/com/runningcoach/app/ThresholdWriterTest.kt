@@ -6,6 +6,7 @@ import com.runningcoach.data.DesktopPreferencesAccess
 import com.runningcoach.data.IntervalsClient.Companion.MAX_ATTEMPTS
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.PreferencesAccess
+import com.runningcoach.data.PreferencesAccessException
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
@@ -36,7 +37,6 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -125,12 +125,14 @@ class ThresholdWriterTest {
             athleteReads()
             val unavailable =
                 object : PreferencesAccess {
-                    override suspend fun load(): AppPreferences = error("safety history is missing")
+                    override suspend fun load(): AppPreferences = throw PreferencesAccessException("safety history is missing")
 
                     override suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences = error("unexpected update")
                 }
             val writer = writer(preferences = unavailable)
-            assertFailsWith<IllegalStateException> { writer.write(COACHED, write) }
+            val failure = assertIs<AcceptResult.Failure>(writer.write(COACHED, write))
+            assertEquals(PREFERENCES_CALL, failure.failedCall)
+            assertTrue("safety history is missing" in failure.message)
             assertTrue(server.writes().isEmpty())
         }
 

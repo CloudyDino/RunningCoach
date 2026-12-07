@@ -1,9 +1,13 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.DesktopPreferencesAccess
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesAccess
+import com.runningcoach.data.PreferencesAccessException
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.WeekLevelsRecord
@@ -26,6 +30,7 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -168,8 +173,8 @@ class PlanWriterTest {
         return write(folder, CreateMode.CREATE_AND_APPLY, token = prompt.token)
     }
 
-    private fun writer(): PlanWriter {
-        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {})
+    private fun writer(preferences: PreferencesAccess = DesktopPreferencesAccess(store, Dispatchers.IO)): PlanWriter {
+        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, preferences = preferences)
         session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
         session.select(COACHED)
         return PlanWriter(session, VerificationRunner(session))
@@ -181,6 +186,39 @@ class PlanWriterTest {
                 .parseToJsonElement(it.body)
                 .jsonObject["day"]!!
                 .jsonPrimitive.int
+        }
+
+    @Test
+    fun `missing safety history refuses plan creation before any remote write`() =
+        runTest {
+            Intervals()
+            val backing = DesktopPreferencesAccess(store, Dispatchers.IO)
+            val access =
+                object : PreferencesAccess by backing {
+                    override suspend fun load(): AppPreferences = throw PreferencesAccessException("safety history is missing")
+                }
+            val result = assertIs<CreateResult.Failure>(writer(access).create(plan, CreateMode.CREATE_ONLY))
+            assertEquals(PREFERENCES_CALL, result.failedCall)
+            assertTrue("safety history is missing" in result.message)
+            assertTrue(server.writes().isEmpty())
+        }
+
+    @Test
+    fun `a failed safety record after applying reports what was written and stops before deletion`() =
+        runTest {
+            val intervals = Intervals()
+            val backing = DesktopPreferencesAccess(store, Dispatchers.IO)
+            val access =
+                object : PreferencesAccess by backing {
+                    override suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences =
+                        throw PreferencesAccessException("safety history changed")
+                }
+            val result = assertIs<CreateResult.Failure>(writer(access).create(plan, CreateMode.CREATE_AND_APPLY))
+            assertEquals(PREFERENCES_CALL, result.failedCall)
+            assertTrue("safety history changed" in result.message)
+            assertTrue("plan was applied" in result.message)
+            assertEquals(FOLDER_ID, intervals.appliedPlanId)
+            assertTrue(server.writes().none { it.method == "DELETE" })
         }
 
     @Test

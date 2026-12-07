@@ -78,6 +78,11 @@ class PlanWriter(
         athleteId: String,
     ): CreateResult {
         folder.preflight?.invoke()?.let { return CreateResult.Failure(PREFLIGHT_CALL, it) }
+        try {
+            session.services.preferencesIo("read") { it.load() }
+        } catch (e: PreferencesException) {
+            return CreateResult.Failure(PREFERENCES_CALL, "${e.message}; nothing was written.")
+        }
         val names = session.ownerFolderNames
         var held = true
         names.lock()
@@ -188,17 +193,30 @@ class PlanWriter(
                 DtoMapping.acceptedDeviationRecord(d.copy(workoutId = createdIds.getValue(i), targets = targets))
             }
         val record = folder.record(folderId).copy(acceptedDeviations = deviations)
-        session.services.preferences.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
+        try {
+            session.services.preferencesIo("write") { access ->
+                access.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
+            }
+        } catch (e: PreferencesException) {
+            val appliedNotice = if (applying) "; the plan was applied, and the replaced plan's workouts were not deleted" else ""
+            return failure(PREFERENCES_CALL, folderId, workoutIds, "failed (${e.message})$appliedNotice")
+        }
         val deleteFailure = if (applying && applied != null) deleteReplaced(athleteId, applied, planDto, confirmed) else null
         val report =
-            verifier.run(
-                folderId,
-                folder.workouts.size,
-                folder.method,
-                folder.raceDate,
-                VerificationScope.AfterCreate,
-                athleteId,
-            )
+            try {
+                verifier.run(
+                    folderId,
+                    folder.workouts.size,
+                    folder.method,
+                    folder.raceDate,
+                    VerificationScope.AfterCreate,
+                    athleteId,
+                )
+            } catch (e: PreferencesException) {
+                val appliedNotice = if (applying) "; the plan was applied" else ""
+                val deleteNotice = deleteFailure?.let { " $it" }.orEmpty()
+                return failure(PREFERENCES_CALL, folderId, workoutIds, "failed to verify (${e.message})$appliedNotice$deleteNotice")
+            }
         return CreateResult.Success(folderId, workoutIds.toList(), applying, report, deleteFailure, folder.name)
     }
 

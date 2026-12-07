@@ -1,14 +1,18 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
+import com.runningcoach.data.DesktopPreferencesAccess
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesAccess
+import com.runningcoach.data.PreferencesAccessException
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
@@ -224,8 +228,22 @@ class AcceptServiceTest {
         return AcceptService(session, VerificationRunner(session))
     }
 
-    private fun services(io: CoroutineDispatcher = Dispatchers.IO): AppServices =
-        AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {}, io)
+    private fun services(
+        io: CoroutineDispatcher = Dispatchers.IO,
+        preferences: PreferencesAccess? = null,
+    ): AppServices {
+        val store = PreferencesStore(dir.resolve("preferences.json"))
+        return AppServices(
+            { server.engine },
+            InMemorySecretStore(),
+            store,
+            clock,
+            {},
+            {},
+            io,
+            preferences ?: DesktopPreferencesAccess(store, io),
+        )
+    }
 
     private fun suggestion(name: String = derivedTitle) =
         syntheticSuggestion(
@@ -322,6 +340,41 @@ class AcceptServiceTest {
                 listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
                 server.writes().map { "${it.method} ${it.path}" },
             )
+        }
+
+    @Test
+    fun `missing safety history before Accept refuses the edit`() =
+        runTest {
+            Intervals()
+            val backing = DesktopPreferencesAccess(PreferencesStore(dir.resolve("preferences.json")), Dispatchers.IO)
+            val access =
+                object : PreferencesAccess by backing {
+                    override suspend fun load(): AppPreferences = throw PreferencesAccessException("safety history is missing")
+                }
+            val result = assertIs<AcceptResult.Failure>(service(services(preferences = access)).accept(suggestion(), context))
+            assertEquals(PREFERENCES_CALL, result.failedCall)
+            assertTrue(result.written.isEmpty())
+            assertTrue(server.writes().isEmpty())
+        }
+
+    @Test
+    fun `unavailable safety history during verification reports the completed Accept`() =
+        runTest {
+            Intervals()
+            val backing = DesktopPreferencesAccess(PreferencesStore(dir.resolve("preferences.json")), Dispatchers.IO)
+            var reads = 0
+            val access =
+                object : PreferencesAccess by backing {
+                    override suspend fun load(): AppPreferences {
+                        if (++reads > 1) throw PreferencesAccessException("safety history is missing")
+                        return backing.load()
+                    }
+                }
+            val result = assertIs<AcceptResult.Failure>(service(services(preferences = access)).accept(suggestion(), context))
+            assertEquals(PREFERENCES_CALL, result.failedCall)
+            assertTrue(result.written.isNotEmpty())
+            assertTrue("written but could not be verified" in result.message)
+            assertTrue(server.writes().isNotEmpty())
         }
 
     @Test
