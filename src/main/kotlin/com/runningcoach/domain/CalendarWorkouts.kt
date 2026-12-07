@@ -88,7 +88,8 @@ object CalendarWorkouts {
      * first run among them, classified under [method] at
      * [bands] (the athlete's current fitness, null without one) in [unit]; null when no loose workout is dated from
      * [today] to [last]. [planned] are the events a plan record maps to its moved workouts. A loose workout named or
-     * labelled a race is counted, as a race is, and never edited.
+     * labelled a race, or dated on one of the athlete's race events' days, is that race: counted as races are, and never
+     * edited.
      */
     fun schedule(
         events: List<CalendarEvent>,
@@ -110,9 +111,19 @@ object CalendarWorkouts {
                 .filter { isReadable(it.doc) }
                 .sortedWith(compareBy({ it.date }, { it.id }))
                 .map { PlanWorkout(it.id, FOLDER_ID, ChronoUnit.DAYS.between(start, it.date).toInt(), it.name, it.description, it.doc) }
-        val plan = WorkoutClassifier.classifyCalendar(FolderSnapshot(FOLDER_ID, FOLDER_NAME, start), workouts, method, bands, unit)
+        val races =
+            events
+                .filter { it.category in RACE_CATEGORIES && (it.type == null || it.type in RUN_TYPES) && it.date in start..last }
+                .associate { it.date to it.name }
+        // A run on a race day is the race (RR-2): counted as races are, and never edited.
+        val plan =
+            WorkoutClassifier.classifyCalendar(FolderSnapshot(FOLDER_ID, FOLDER_NAME, start), workouts, method, bands, unit, races.keys)
         val looseIds = loose.map { it.id }.toSet()
-        val editable = workouts.filter { it.id in looseIds && !WorkoutClassifier.isLabelledRace(it) }.map { it.id }.toSet()
+        val editable =
+            plan.workouts
+                .filter { it.workout.id in looseIds && it.kind != WorkoutKind.RACE }
+                .map { it.workout.id }
+                .toSet()
         val span = span(upcoming.minOf { it.date }, upcoming.maxOf { it.date }, today)
         val unreadWeeks = runs.filterNot { isReadable(it.doc) }.map { weekIndexFrom(start, it.date) }.toSet()
         val whole =
@@ -121,10 +132,6 @@ object CalendarWorkouts {
                     val monday = start.plusWeeks(i.toLong())
                     monday >= span.first && monday.plusDays(DAYS_PER_WEEK - 1L) <= span.last && i !in unreadWeeks
                 }.toSet()
-        val races =
-            events
-                .filter { it.category in RACE_CATEGORIES && (it.type == null || it.type in RUN_TYPES) && it.date in start..last }
-                .associate { it.date to it.name }
         return CalendarSchedule(plan, editable, upcoming.size, upcoming.filterNot { isReadable(it.doc) }, whole, races)
     }
 

@@ -11,6 +11,7 @@ import com.runningcoach.data.FolderDto
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.ManualRaceRecord
+import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
@@ -145,7 +146,7 @@ object DtoMapping {
             type = dto.type,
             distanceM = dto.distance,
             distanceTargetM = dto.distanceTarget,
-            doc = doc(dto.workoutDoc),
+            doc = doc(dto.workoutDoc, singlePaces = true),
         )
     }
 
@@ -197,8 +198,15 @@ object DtoMapping {
             doc = doc(dto.workoutDoc),
         )
 
-    /** The server-parsed steps of a workout; the doc's own `distance` total is not mapped, volume comes from the steps. */
-    fun doc(dto: WorkoutDocDto?): WorkoutDoc? = dto?.let { WorkoutDoc(it.steps.map(::node)) }
+    /**
+     * The server-parsed steps of a workout; the doc's own `distance` total is not mapped, volume comes from the steps.
+     * With [singlePaces], as for a calendar event (DOMAIN "Calendar workouts"), a pace target given as one
+     * value is read too ([pace]); a plan's folder workouts are read as before, such a target unread.
+     */
+    fun doc(
+        dto: WorkoutDocDto?,
+        singlePaces: Boolean = false,
+    ): WorkoutDoc? = dto?.let { WorkoutDoc(it.steps.map { step -> node(step, singlePaces) }) }
 
     /** The athlete's first sport-settings record that covers `Run`: the one whose threshold pace is theirs for running. */
     fun runSportSettings(athlete: AthleteDto): SportSettingsDto? = runSportSettings(athlete.sportSettings)
@@ -419,30 +427,35 @@ object DtoMapping {
     /** A negative span id for the away period whose stable id is [id]. */
     private fun awaySpanId(id: String): Long = -1 - (UUID.nameUUIDFromBytes(id.toByteArray()).mostSignificantBits and Long.MAX_VALUE)
 
-    private fun node(step: StepDto): StepNode =
-        if (step.reps != null) RepeatBlock(step.reps, step.steps.orEmpty().map(::leaf)) else leaf(step)
+    private fun node(
+        step: StepDto,
+        singlePaces: Boolean,
+    ): StepNode =
+        if (step.reps != null) RepeatBlock(step.reps, step.steps.orEmpty().map { leaf(it, singlePaces) }) else leaf(step, singlePaces)
 
     /**
      * A read-back step in the unit its DTO states: a distance alone is a distance step, a duration alone a time step.
-     * A paced step comes back with both and nothing saying which was written, so it keeps both amounts and no unit.
+     * A paced step comes back with both and nothing saying which was written, so it keeps both amounts and no unit. With
+     * [singlePaces], a pace target of one value is read as [pace] reads it and kept as [LeafStep.statedPace].
      */
-    private fun leaf(step: StepDto): LeafStep =
-        LeafStep(
+    private fun leaf(
+        step: StepDto,
+        singlePaces: Boolean,
+    ): LeafStep {
+        val pace = pace(step, singlePaces)
+        val target = step.pace
+        val set = target != null && (target.start != null || target.end != null || (singlePaces && target.value != null))
+        return LeafStep(
             label = step.text,
             durationSec = step.duration?.roundToInt(),
             distanceM = step.distance,
             distanceUnit = step.distance?.takeIf { step.duration == null }?.let(::distanceUnit),
-            pace = pace(step),
+            pace = pace,
             intensity = StepIntensity.entries.firstOrNull { it.wire == step.intensity } ?: StepIntensity.ACTIVE,
-            unreadPaceUnits =
-                step.pace
-                    ?.takeIf {
-                        pace(
-                            step,
-                        ) == null &&
-                            (it.start != null || it.end != null || it.value != null)
-                    }?.let { it.units ?: "(none)" },
+            unreadPaceUnits = target?.takeIf { pace == null && set }?.let { it.units ?: "(none)" },
+            statedPace = singleValue(target).takeIf { singlePaces && pace != null },
         )
+    }
 
     private fun distanceUnit(distanceM: Double): DistanceUnit {
         val offGrid = abs(distanceM - (distanceM / KM_GRID_M).roundToInt() * KM_GRID_M)
@@ -450,19 +463,29 @@ object DtoMapping {
     }
 
     /**
-     * [step]'s pace target in sec/mi: its range, or a single [PaceTargetDto.value] as a band [SINGLE_PACE_SPREAD] either
-     * side of it; null without one, or in units that name no distance.
+     * [step]'s pace target in sec/mi: its range, or, with [singlePaces], a single [PaceTargetDto.value] as a band
+     * [SINGLE_PACE_SPREAD] either side of it; null without one, or in units that name no distance.
      */
-    private fun pace(step: StepDto): PaceBand? {
+    private fun pace(
+        step: StepDto,
+        singlePaces: Boolean,
+    ): PaceBand? {
         val target = step.pace ?: return null
         val perMile = target.units?.let(::secondsPerMileFactor) ?: return null
         val bounds = listOfNotNull(target.start, target.end).map { it * perMile }
-        val single = target.value?.let { it * perMile }
+        val single = singleValue(target)?.takeIf { singlePaces }
         return when {
             bounds.isNotEmpty() -> PaceBand(bounds.min(), bounds.max())
             single != null -> PaceBand(single * (1 - SINGLE_PACE_SPREAD), single * (1 + SINGLE_PACE_SPREAD))
             else -> null
         }
+    }
+
+    /** [target]'s one pace in sec/mi when it is given as a single value with no range; else null. */
+    private fun singleValue(target: PaceTargetDto?): Double? {
+        if (target == null || target.start != null || target.end != null) return null
+        val perMile = target.units?.let(::secondsPerMileFactor) ?: return null
+        return target.value?.let { it * perMile }
     }
 
     /** How far either side of a single pace target its band reaches: as the race-pace band, 1%. App default (no book source). */

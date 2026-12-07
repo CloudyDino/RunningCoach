@@ -194,7 +194,7 @@ internal object CalendarRules {
     /**
      * Paces for current fitness, with a current VDOT ([AnalysisInput.anchorVdot]) only: each loose workout from today whose
      * paced steps are faster than their band at that VDOT by more than [PACE_TOLERANCE_SEC_PER_MI] is re-paced to the
-     * band. A step's band is the zone its label states ([WorkoutClassifier.statedZone]), E for a warm-up or cool-down,
+     * band; a step stating one pace ([LeafStep.statedPace]) is judged, and quoted, by that pace. A step's band is the zone its label states ([WorkoutClassifier.statedZone]), E for a warm-up or cool-down,
      * and for a step that states none the fastest, R, so only a pace beyond all of the athlete's training paces is
      * flagged; recoveries, strides and hill sprints are never judged.
      */
@@ -212,13 +212,13 @@ internal object CalendarRules {
                         .mapNotNull { leaf -> bandOf(leaf, bands)?.let { (zone, band) -> Triple(leaf, zone, band) } }
                         .filter { (leaf, _, band) -> tooFast(leaf, band) }
                 if (fast.isEmpty()) return@mapNotNull null
-                val repaced = fast.associate { (leaf, _, band) -> leaf to leaf.copy(pace = band) }
-                val (leaf, zone, band) = fast.minBy { (leaf, _, band) -> checkNotNull(leaf.pace).fastSecPerMi - band.fastSecPerMi }
+                val repaced = fast.associate { (leaf, _, band) -> leaf to leaf.copy(pace = band, statedPace = null) }
+                val (leaf, zone, band) = fast.minBy { (leaf, _, band) -> fastest(leaf) - band.fastSecPerMi }
                 val unit = plan.distanceUnit
                 RuleDraft(
                     ruleId = RuleIds.PACE,
                     reason =
-                        "${workout.workout.name} on ${formatShortDate(workout.date)} asks for ${pace(checkNotNull(leaf.pace), unit)}, " +
+                        "${workout.workout.name} on ${formatShortDate(workout.date)} asks for ${pace(fastest(leaf), unit)}, " +
                             "faster than your current ${zoneName(zone)} pace of ${band.wireText(unit)} (VDOT ${formatOneDecimal(vdot)}" +
                             "${input.anchorName?.let { " from $it" }.orEmpty()}): run it at your current paces.",
                     citation = PACE_CITATION,
@@ -257,7 +257,10 @@ internal object CalendarRules {
     private fun tooFast(
         leaf: LeafStep,
         band: PaceBand,
-    ): Boolean = checkNotNull(leaf.pace).fastSecPerMi < band.fastSecPerMi - PACE_TOLERANCE_SEC_PER_MI
+    ): Boolean = fastest(leaf) < band.fastSecPerMi - PACE_TOLERANCE_SEC_PER_MI
+
+    /** The fastest pace [leaf] asks for in sec/mi: the one pace it states, else its range's fast edge. */
+    private fun fastest(leaf: LeafStep): Double = leaf.statedPace ?: checkNotNull(leaf.pace).fastSecPerMi
 
     private fun repace(
         node: StepNode,
@@ -269,9 +272,9 @@ internal object CalendarRules {
         }
 
     private fun pace(
-        band: PaceBand,
+        secPerMi: Double,
         unit: DistanceUnit,
-    ): String = "${formatPace(band.fastSecPerMi * unit.metres / METERS_PER_MILE)}/${unit.label}"
+    ): String = "${formatPace(secPerMi * unit.metres / METERS_PER_MILE)}/${unit.label}"
 
     private fun zoneName(zone: Zone): String =
         when (zone) {

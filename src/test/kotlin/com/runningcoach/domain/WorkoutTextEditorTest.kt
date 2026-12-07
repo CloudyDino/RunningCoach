@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import com.runningcoach.app.DtoMapping
 import com.runningcoach.testing.IcuText
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -177,7 +178,7 @@ class WorkoutTextEditorTest {
     @Test
     fun `a single pace written alone keeps its text when only the amount changes, and becomes a band when re-paced`() {
         val description = "- Easy 10km 6:00/km Pace"
-        val read = IcuText.doc(description).steps.single() as LeafStep
+        val read = checkNotNull(DtoMapping.doc(IcuText.docDto(description), singlePaces = true)).steps.single() as LeafStep
         val shorter = read.copy(distanceM = 8000.0)
 
         assertEquals("- Easy 8km 6:00/km Pace intensity=active", WorkoutTextEditor.edit(description, listOf(read), listOf(shorter)))
