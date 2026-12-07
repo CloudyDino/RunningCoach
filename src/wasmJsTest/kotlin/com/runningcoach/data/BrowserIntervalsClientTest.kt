@@ -89,25 +89,54 @@ class BrowserIntervalsClientTest {
         }
 
     @Test
-    fun lostPostResponseIsCheckedBeforeAnotherPost() =
+    fun lostPostResponseNeverTriggersAutomaticReplay() =
         runHarnessTest {
             val upstream = SyntheticIntervals.upstream()
             upstream.script(method = "POST", route = "/athlete/$COACH/folders", behavior = Faults.landThenDisconnect())
             upstream.serveFetchWithClientEngine { engine ->
                 val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 try {
-                    val folder =
-                        client.createFolder(
-                            COACH,
-                            FolderCreateDto(name = "Synthetic new plan", startDateLocal = "2026-12-07T00:00:00"),
-                        )
-                    assertEquals("Synthetic new plan", folder.name)
+                    val failure =
+                        assertFailsWith<IntervalsApiException> {
+                            client.createFolder(
+                                COACH,
+                                FolderCreateDto(name = "Synthetic new plan", startDateLocal = "2026-12-07T00:00:00"),
+                            )
+                        }
+                    assertTrue(failure.message.orEmpty().contains("uncertain outcome"))
                 } finally {
                     client.close()
                 }
             }
-            assertEquals(listOf("POST", "GET"), upstream.requests.map { it.method })
+            assertEquals(listOf("POST"), upstream.requests.map { it.method })
             assertEquals(1, upstream.landedWrites().size)
+        }
+
+    @Test
+    fun rejectedTransientPostNeverTriggersAutomaticReplay() =
+        runHarnessTest {
+            for (fault in listOf(Faults.transportFailure(), Faults.serverError(500))) {
+                val upstream = SyntheticIntervals.upstream()
+                upstream.script(method = "POST", route = "/athlete/$COACH/folders", behavior = fault)
+                val delays = mutableListOf<Long>()
+                upstream.serveFetchWithClientEngine { engine ->
+                    val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, { delays += it }, {})
+                    try {
+                        val failure =
+                            assertFailsWith<IntervalsApiException> {
+                                client.createFolder(
+                                    COACH,
+                                    FolderCreateDto(name = "Synthetic new plan", startDateLocal = "2026-12-07T00:00:00"),
+                                )
+                            }
+                        assertTrue(failure.message.orEmpty().contains("uncertain outcome"))
+                    } finally {
+                        client.close()
+                    }
+                }
+                assertEquals(listOf("POST"), upstream.requests.map { it.method })
+                assertTrue(delays.isEmpty())
+            }
         }
 
     @Test

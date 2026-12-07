@@ -310,9 +310,8 @@ class IntervalsClient(
         withRetry(HttpMethod.Put, path, query, JsonBody { IntervalsJson.encodeToString(body) }, { IntervalsJson.decodeFromString<T>(it) })
 
     /**
-     * POSTs [body] up to [MAX_ATTEMPTS] times. The server may have created the object even though the POST failed,
-     * so after every retryable failure and its backoff [findExisting] re-lists, and a match is returned instead of
-     * POSTing a duplicate.
+     * On desktop, POSTs [body] up to [MAX_ATTEMPTS] times, re-listing after every retryable failure. In a browser an
+     * uncertain POST is never retried here: even a negative re-list cannot prove the original has stopped running.
      */
     private suspend inline fun <reified T : Any, reified B : Any> postWithDuplicateCheck(
         path: String,
@@ -375,6 +374,16 @@ class IntervalsClient(
                     )
                 }
                 throw failure.toException(method, path, "failed")
+            }
+            if (findExisting != null && !replayUncertainCreates) {
+                if (failure.cause != null) mutableStatus.value = ConnectionStatus.OFFLINE
+                throw IntervalsApiException(
+                    method.value,
+                    path,
+                    failure.status,
+                    "POST $path has an uncertain outcome; check intervals.icu before retrying",
+                    failure.cause,
+                )
             }
             if (attempt < MAX_ATTEMPTS || findExisting != null) {
                 mutableStatus.value = ConnectionStatus.RECONNECTING
