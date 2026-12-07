@@ -185,8 +185,9 @@ its placeholder web distribution and run the Node.js tests, run:
 For the optional browser tests, install Chrome and run `./gradlew wasmJsBrowserTest -PenableBrowserTests=true`.
 Set `CHROME_BIN` to the Chrome executable if it is not found automatically.
 
-A development-only UI preview shows the shared theme, components and page layout with synthetic data, for checking them
-in a browser against the desktop app. It is a separate Wasm executable (`src/wasmJsPreview`), so the app's
+A development-only UI preview shows the shared theme, components and page layout, and the shared parts of the Dashboard,
+Calendar, plan builder and Suggestions screens, with a synthetic athlete, for checking them in a browser against the
+desktop app. It is a separate Wasm executable (`src/wasmJsPreview`), so the app's
 `wasmJsBrowserDistribution` never contains it. Build it, serve it locally and open
 `http://localhost:8080/preview.html`:
 

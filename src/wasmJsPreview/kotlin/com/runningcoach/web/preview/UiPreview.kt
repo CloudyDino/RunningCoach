@@ -152,7 +152,19 @@ fun UiPreview() {
                     .focusable(),
             ) {
                 CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalShortcuts provides shortcuts) {
-                    PreviewPage(mode) { mode = it }
+                    var screen by remember { mutableStateOf(PreviewScreen.COMPONENTS) }
+                    Column(Modifier.fillMaxSize()) {
+                        PreviewBar(screen, { screen = it }, mode) { mode = it }
+                        Box(Modifier.weight(1f)) {
+                            when (screen) {
+                                PreviewScreen.COMPONENTS -> PreviewPage()
+                                PreviewScreen.DASHBOARD -> DashboardPreview()
+                                PreviewScreen.CALENDAR -> CalendarPreview()
+                                PreviewScreen.PLAN -> PlanPreviewScreen()
+                                PreviewScreen.SUGGESTIONS -> SuggestionsPreview()
+                            }
+                        }
+                    }
                     if (shortcuts.helpOpen) {
                         ShortcutList(Modifier.align(Alignment.TopEnd).padding(Spacing.xxl)) { shortcuts.helpOpen = false }
                     }
@@ -162,26 +174,45 @@ fun UiPreview() {
     }
 }
 
+/** Which shared screen shows, and the theme, above every preview page. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PreviewPage(
+private fun PreviewBar(
+    screen: PreviewScreen,
+    onScreen: (PreviewScreen) -> Unit,
     mode: ThemeMode,
     onMode: (ThemeMode) -> Unit,
-) = Page(
-    title = "UI preview",
-    context = "Synthetic sample data",
-    contextDetail = "Development only",
-    actions = { Segmented(listOf(ThemeMode.LIGHT, ThemeMode.DARK), mode, { if (it == ThemeMode.LIGHT) "Light" else "Dark" }, onMode) },
 ) {
-    Notice(
-        "Shared code rendered in the browser. Screens that still need desktop-only services or java.time are not shown yet.",
-        tone = Tone.PRIMARY,
-    )
-    val stack = LocalWindowWidth.current < Breakpoints.Medium
-    Panes(stack = stack, weights = listOf(1f, 1f)) { index, modifier -> if (index == 0) Actions(modifier) else Labels(modifier) }
-    Charts()
-    Panes(stack = stack, weights = listOf(1f, 1f)) { index, modifier -> if (index == 0) Workouts(modifier) else Form(modifier) }
-    Table()
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.xxl, vertical = Spacing.m),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Segmented(PreviewScreen.entries, screen, PreviewScreen::label, onScreen)
+        Segmented(listOf(ThemeMode.LIGHT, ThemeMode.DARK), mode, { if (it == ThemeMode.LIGHT) "Light" else "Dark" }, onMode)
+        Muted("Development only · synthetic data")
+    }
+    Hairline()
 }
+
+@Composable
+private fun PreviewPage() =
+    Page(
+        title = "UI preview",
+        context = "Synthetic sample data",
+        contextDetail = "Development only",
+    ) {
+        Notice(
+            "Shared code rendered in the browser. Screens whose holders still need desktop-only services show their shared parts in the other tabs.",
+            tone = Tone.PRIMARY,
+        )
+        val stack = LocalWindowWidth.current < Breakpoints.Medium
+        Panes(stack = stack, weights = listOf(1f, 1f)) { index, modifier -> if (index == 0) Actions(modifier) else Labels(modifier) }
+        Charts()
+        Panes(stack = stack, weights = listOf(1f, 1f)) { index, modifier -> if (index == 0) Workouts(modifier) else Form(modifier) }
+        Table()
+    }
 
 /** ⌘/ (Ctrl+/ outside macOS) toggles the shortcut list and Esc closes it, as in the desktop shell. */
 private fun toggleHelp(
