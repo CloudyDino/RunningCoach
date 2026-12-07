@@ -1,0 +1,78 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.DateRangeRecord
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.StretchRecord
+import com.runningcoach.data.WeekLevelsRecord
+import com.runningcoach.domain.Availability
+import com.runningcoach.domain.AvailabilityRules
+import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanIntent
+import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.WeekLevels
+import com.runningcoach.domain.methodFor
+import com.runningcoach.domain.stretchesOf
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+
+/** Converts plan safety intent to and from durable records. */
+internal object PlanIntentMapping {
+    fun withIntent(
+        record: PlanRecord,
+        intent: PlanIntent,
+        limitedSpans: List<Pair<DateStretch, Int?>>,
+    ): PlanRecord =
+        record.copy(
+            planType = intent.planType.name,
+            taperWeeks = intent.taperWeeks,
+            downWeekIndexes = intent.downWeekIndexes.sorted(),
+            replacedLongestRuns = intent.replacedLongestRuns,
+            replacedVolumes = intent.replacedVolumes,
+            stretches =
+                intent.awayStretches.map { stretchRecord(it, Availability.UNAVAILABLE, null) } +
+                    limitedSpans.map { (dates, capSec) -> stretchRecord(dates, Availability.LIMITED, capSec) },
+            limitedWeekdays = intent.limitedWeekdays.mapKeys { it.key.name },
+            runCaps = intent.runCaps?.mapKeys { it.key.toString() },
+            levels = intent.levels?.let(::weekLevelsRecord),
+            realignedLayoff = intent.realignedLayoff?.let(::dateRangeRecord),
+            builtOn = intent.builtOn?.toString(),
+        )
+
+    fun planIntent(record: PlanRecord): PlanIntent {
+        val (away, limited) = record.stretches.partition { AvailabilityRules.parse(it.availability) == Availability.UNAVAILABLE }
+        val dates = { r: StretchRecord -> stretch(r).dates }
+        val raceDistanceM = record.raceDistanceMeters.takeIf { record.goalRaceDate != null }
+        val method = MethodId.entries.firstOrNull { it.name == record.method }
+        return PlanIntent(
+            planType = PlanType.valueOf(record.planType),
+            taperWeeks = record.taperWeeks,
+            raceWeek = method?.let { id -> raceDistanceM?.let(methodFor(id)::raceWeek) },
+            downWeekIndexes = record.downWeekIndexes.toSet(),
+            replacedLongestRuns = record.replacedLongestRuns,
+            replacedVolumes = record.replacedVolumes,
+            awayStretches = away.map(::stretch),
+            limitedStretches = stretchesOf(limited.flatMap(dates)),
+            cappedStretches = stretchesOf(limited.filter { it.capSec != null }.flatMap(dates)),
+            limitedWeekdays = record.limitedWeekdays.mapKeys { DayOfWeek.valueOf(it.key) },
+            runCaps = record.runCaps?.mapKeys { LocalDate.parse(it.key) },
+            levels = record.levels?.let { WeekLevels(it.beforeWeek1, it.weeks, it.leadIn, it.beforeLeadIn) },
+            realignedLayoff = record.realignedLayoff?.let { DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) },
+            builtOn = record.builtOn?.let(LocalDate::parse),
+            recoveryFrom = record.raceDate?.takeIf { record.planType == PlanType.POST_RACE.name }?.let(LocalDate::parse),
+        )
+    }
+
+    fun dateRangeRecord(dates: DateStretch): DateRangeRecord = DateRangeRecord(dates.first.toString(), dates.last.toString())
+
+    fun weekLevelsRecord(levels: WeekLevels): WeekLevelsRecord =
+        WeekLevelsRecord(levels.beforeWeek1, levels.weeks, levels.leadIn, levels.beforeLeadIn)
+
+    fun stretchRecord(
+        dates: DateStretch,
+        availability: Availability,
+        capSec: Int? = null,
+    ): StretchRecord = StretchRecord(dates.first.toString(), dates.last.toString(), availability.name, capSec)
+
+    fun stretch(record: StretchRecord): DateStretch = DateStretch(LocalDate.parse(record.first), LocalDate.parse(record.last))
+}

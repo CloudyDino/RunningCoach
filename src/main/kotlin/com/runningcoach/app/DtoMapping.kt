@@ -38,7 +38,6 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.ManualRaceResult
 import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.PlanIntent
-import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RunActivity
@@ -47,9 +46,7 @@ import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
-import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.schedule
-import com.runningcoach.domain.stretchesOf
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -243,22 +240,7 @@ object DtoMapping {
     fun PlanRecord.withIntent(
         intent: PlanIntent,
         limitedSpans: List<Pair<DateStretch, Int?>>,
-    ): PlanRecord =
-        copy(
-            planType = intent.planType.name,
-            taperWeeks = intent.taperWeeks,
-            downWeekIndexes = intent.downWeekIndexes.sorted(),
-            replacedLongestRuns = intent.replacedLongestRuns,
-            replacedVolumes = intent.replacedVolumes,
-            stretches =
-                intent.awayStretches.map { stretchRecord(it, Availability.UNAVAILABLE, null) } +
-                    limitedSpans.map { (dates, capSec) -> stretchRecord(dates, Availability.LIMITED, capSec) },
-            limitedWeekdays = intent.limitedWeekdays.mapKeys { it.key.name },
-            runCaps = intent.runCaps?.mapKeys { it.key.toString() },
-            levels = intent.levels?.let(::weekLevelsRecord),
-            realignedLayoff = intent.realignedLayoff?.let(::dateRangeRecord),
-            builtOn = intent.builtOn?.toString(),
-        )
+    ): PlanRecord = PlanIntentMapping.withIntent(this, intent, limitedSpans)
 
     /**
      * This record with the goal [update] moves, its goal before the layoff the goal before the stretches it moved for
@@ -273,31 +255,7 @@ object DtoMapping {
      * method plans it for the race distance. A record from before intents were stored reads as a Race plan with down weeks
      * Off and nothing else.
      */
-    fun planIntent(record: PlanRecord): PlanIntent {
-        val (away, limited) = record.stretches.partition { AvailabilityRules.parse(it.availability) == Availability.UNAVAILABLE }
-        val dates = { r: StretchRecord -> stretch(r).dates }
-        val raceDistanceM = record.raceDistanceMeters.takeIf { record.goalRaceDate != null }
-        return PlanIntent(
-            planType = PlanType.valueOf(record.planType),
-            taperWeeks = record.taperWeeks,
-            raceWeek = record.methodId?.let { id -> raceDistanceM?.let(methodFor(id)::raceWeek) },
-            downWeekIndexes = record.downWeekIndexes.toSet(),
-            replacedLongestRuns = record.replacedLongestRuns,
-            replacedVolumes = record.replacedVolumes,
-            awayStretches = away.map(::stretch),
-            limitedStretches = stretchesOf(limited.flatMap(dates)),
-            cappedStretches = stretchesOf(limited.filter { it.capSec != null }.flatMap(dates)),
-            limitedWeekdays = record.limitedWeekdays.mapKeys { kotlinx.datetime.DayOfWeek.valueOf(it.key) },
-            runCaps = record.runCaps?.mapKeys { kotlinx.datetime.LocalDate.parse(it.key) },
-            levels = record.levels?.let { WeekLevels(it.beforeWeek1, it.weeks, it.leadIn, it.beforeLeadIn) },
-            realignedLayoff =
-                record.realignedLayoff?.let {
-                    DateStretch(kotlinx.datetime.LocalDate.parse(it.first), kotlinx.datetime.LocalDate.parse(it.last))
-                },
-            builtOn = record.builtOn?.let(kotlinx.datetime.LocalDate::parse),
-            recoveryFrom = record.raceDate?.takeIf { record.planType == PlanType.POST_RACE.name }?.let(kotlinx.datetime.LocalDate::parse),
-        )
-    }
+    fun planIntent(record: PlanRecord): PlanIntent = PlanIntentMapping.planIntent(record)
 
     /**
      * The accepted deviations [record] stores (move SPEC AC 110), as the domain reads them; an entry whose dates do not
@@ -309,22 +267,20 @@ object DtoMapping {
     fun acceptedDeviationRecord(deviation: AcceptedDeviation): AcceptedDeviationRecord = DeviationMapping.acceptedDeviationRecord(deviation)
 
     /** [dates] as a record stores a realigned plan's layoff. */
-    fun dateRangeRecord(dates: DateStretch): DateRangeRecord = DateRangeRecord(dates.first.toString(), dates.last.toString())
+    fun dateRangeRecord(dates: DateStretch): DateRangeRecord = PlanIntentMapping.dateRangeRecord(dates)
 
     /** [levels] as a record stores them. */
-    fun weekLevelsRecord(levels: WeekLevels): WeekLevelsRecord =
-        WeekLevelsRecord(levels.beforeWeek1, levels.weeks, levels.leadIn, levels.beforeLeadIn)
+    fun weekLevelsRecord(levels: WeekLevels): WeekLevelsRecord = PlanIntentMapping.weekLevelsRecord(levels)
 
     /** [dates] as a record stores a stretch with its [availability] and, for a limited one, its cap in seconds. */
     internal fun stretchRecord(
         dates: DateStretch,
         availability: Availability,
         capSec: Int? = null,
-    ): StretchRecord = StretchRecord(dates.first.toString(), dates.last.toString(), availability.name, capSec)
+    ): StretchRecord = PlanIntentMapping.stretchRecord(dates, availability, capSec)
 
     /** The days a stored stretch [r] covers. */
-    internal fun stretch(r: StretchRecord): DateStretch =
-        DateStretch(kotlinx.datetime.LocalDate.parse(r.first), kotlinx.datetime.LocalDate.parse(r.last))
+    internal fun stretch(r: StretchRecord): DateStretch = PlanIntentMapping.stretch(r)
 
     /**
      * The athlete's away [periods] as AWAY spans, in stored order, each with a negative id, which no intervals.icu event
