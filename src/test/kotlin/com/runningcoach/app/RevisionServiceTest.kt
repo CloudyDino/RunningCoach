@@ -756,8 +756,8 @@ class RevisionServiceTest {
                 FolderSnapshot(OLD_ID, NAME, start),
                 oldWorkouts.map(DtoMapping::workout),
                 method,
-                plan.spec.raceDate?.toJavaLocalDate(),
-                requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
+                plan.spec.raceDate,
+                requestedStartDate = plan.spec.startDate,
             )
         val accepted = SuggestionAction.ReviseForAway(DateStretch(awayFirst, awayLast), emptyList(), null)
         // The revised folder runs through this workout's day.
@@ -776,8 +776,8 @@ class RevisionServiceTest {
                 FolderSnapshot(OLD_ID, NAME, start),
                 oldWorkouts.map(DtoMapping::workout),
                 method,
-                plan.spec.raceDate?.toJavaLocalDate(),
-                requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
+                plan.spec.raceDate,
+                requestedStartDate = plan.spec.startDate,
             )
         val accepted = SuggestionAction.ReviseForAway(DateStretch(awayFirst, awayLast), emptyList(), null)
         val lastRun = listOf(FolderWorkout(7, revisedStart.plusWeeks(1).toKotlinLocalDate(), "Easy", "- E 3mi"))

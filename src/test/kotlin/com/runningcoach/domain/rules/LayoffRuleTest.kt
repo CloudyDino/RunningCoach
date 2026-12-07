@@ -627,7 +627,7 @@ class LayoffRuleTest {
             },
             RuleFixtures.DANIELS,
             null,
-            requestedStartDate = requestedStart,
+            requestedStartDate = requestedStart.toKotlinLocalDate(),
         )
 
     private fun analyseApplied(

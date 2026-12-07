@@ -91,8 +91,8 @@ class TooHardPlanTest {
             plan.previewFolder,
             plan.written(),
             method,
-            spec.raceDate?.toJavaLocalDate(),
-            requestedStartDate = spec.startDate.toJavaLocalDate(),
+            spec.raceDate,
+            requestedStartDate = spec.startDate,
         )
     }
 
@@ -662,8 +662,8 @@ class TooHardPlanTest {
                 plan.previewFolder,
                 plan.written().filterNot { it.day in 7..13 },
                 method,
-                plan.spec.raceDate?.toJavaLocalDate(),
-                requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
+                plan.spec.raceDate,
+                requestedStartDate = plan.spec.startDate,
             )
         assertEquals(0.0, emptied.weekVolume(1))
         val history = pre + followed(emptied, 0.4, today)

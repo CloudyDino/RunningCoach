@@ -71,8 +71,8 @@ class KilometrePlanTest {
             plan.previewFolder,
             IcuText.readBack(plan),
             spec.method,
-            spec.raceDate?.toJavaLocalDate(),
-            requestedStartDate = spec.startDate.toJavaLocalDate(),
+            spec.raceDate,
+            requestedStartDate = spec.startDate,
             distanceUnit = unit,
         )
     }
@@ -235,8 +235,8 @@ class KilometrePlanTest {
                 plan.previewFolder,
                 plan.written(),
                 method,
-                plan.spec.raceDate?.toJavaLocalDate(),
-                requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
+                plan.spec.raceDate,
+                requestedStartDate = plan.spec.startDate,
             )
         val read = readBack(plan)
 

@@ -432,8 +432,8 @@ class PlanRulesTest {
                 folder,
                 workouts,
                 spec.method,
-                spec.raceDate?.toJavaLocalDate(),
-                requestedStartDate = spec.startDate.toJavaLocalDate(),
+                spec.raceDate,
+                requestedStartDate = spec.startDate,
             )
         return input(plan, today = spec.folderStart.toJavaLocalDate()).copy(
             runsPerWeek = spec.runsPerWeek,

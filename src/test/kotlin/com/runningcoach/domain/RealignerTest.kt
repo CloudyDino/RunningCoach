@@ -99,8 +99,8 @@ class RealignerTest {
                     plan.previewFolder,
                     plan.written(),
                     method,
-                    spec.raceDate?.toJavaLocalDate(),
-                    requestedStartDate = spec.startDate.toJavaLocalDate(),
+                    spec.raceDate,
+                    requestedStartDate = spec.startDate,
                 ),
             methodKnown = true,
             runsPerWeek = spec.runsPerWeek,
@@ -893,7 +893,7 @@ class RealignerTest {
                 workouts,
                 method,
                 null,
-                requestedStartDate = analysed.requestedStartDate?.toJavaLocalDate(),
+                requestedStartDate = analysed.requestedStartDate,
             )
 
         val proposal = Realigner.propose(input.copy(plan = reread), option = RealignOption.SHIFT_LATER)

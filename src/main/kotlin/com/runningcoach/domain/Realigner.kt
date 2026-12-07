@@ -422,7 +422,7 @@ object Realigner {
                 plan.method,
                 null,
                 plan.paces,
-                first,
+                first.toKotlinLocalDate(),
                 distanceUnit = plan.distanceUnit,
                 // Its workouts are the plan's, so measured as the plan's are, as its record keeps (COR-1).
                 walksCounted = plan.walksCounted,

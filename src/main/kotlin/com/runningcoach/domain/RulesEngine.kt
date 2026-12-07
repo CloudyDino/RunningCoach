@@ -58,8 +58,8 @@ object RulesEngine {
                 plan.previewFolder,
                 plan.written(),
                 spec.method,
-                spec.raceDate?.toJavaLocalDate(),
-                requestedStartDate = spec.startDate.toJavaLocalDate(),
+                spec.raceDate,
+                requestedStartDate = spec.startDate,
                 distanceUnit = spec.distanceUnit,
             )
         return planChecks(analysed, today, spec.runsPerWeek, spec.volumeCeiling, spec.raceDate?.toJavaLocalDate(), spec.basis, plan.intent)

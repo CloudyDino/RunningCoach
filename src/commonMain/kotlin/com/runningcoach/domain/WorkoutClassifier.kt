@@ -1,18 +1,9 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import kotlin.math.abs
-
-/**
- * 1 when a plan applied from [folderStart] was asked to start on [requestedStart], a later day in that first week, so
- * the week is a partial lead-in before full week 1, else 0: `PlanSpec.leadInWeeks` read back (SPEC AC 134, 144).
- */
-fun leadInWeeks(
-    folderStart: LocalDate,
-    requestedStart: LocalDate?,
-): Int = leadInWeeks(folderStart.toKotlinLocalDate(), requestedStart?.toKotlinLocalDate())
 
 /**
  * Reads kinds and zones back from workout step labels, never from paces: the one zone source for verifier and rules
@@ -99,14 +90,14 @@ object WorkoutClassifier {
         zoneOf: (LeafStep) -> Zone,
     ): AnalysedPlan {
         val start =
-            folder.startDate?.toJavaLocalDate()
+            folder.startDate
                 ?: return AnalysedPlan(
                     folder,
                     method,
                     paces,
                     emptyList(),
                     bands,
-                    requestedStartDate?.toKotlinLocalDate(),
+                    requestedStartDate,
                     external,
                     walksCounted = walksCounted,
                 )
@@ -128,7 +119,7 @@ object WorkoutClassifier {
             paces,
             withLongs,
             bands,
-            requestedStartDate?.toKotlinLocalDate(),
+            requestedStartDate,
             external,
             walksCounted = walksCounted,
         )
@@ -253,12 +244,12 @@ object WorkoutClassifier {
         val leaves = workout.doc?.leaves().orEmpty()
         val zoned = leaves.map { it to zoneOf(it) }
         val zones = zoned.map { it.second }.toSet()
-        val date = start.plusDays(workout.day.toLong())
+        val date = start.plus(workout.day, DateTimeUnit.DAY)
         val kind = WorkoutKindClassifier.classify(workout, zones, date == raceDate)
         return ClassifiedWorkout(
             workout = workout,
-            date = date.toKotlinLocalDate(),
-            weekIndex = Math.floorDiv(workout.day, DAYS_PER_WEEK),
+            date = date,
+            weekIndex = workout.day / DAYS_PER_WEEK - if (workout.day % DAYS_PER_WEEK < 0) 1 else 0,
             kind = kind,
             zoneDistanceM = zoneVolumes(zoned, measure.copy(unit = VolumeUnit.DISTANCE_M)),
             zoneTimeSec = zoneVolumes(zoned, measure.copy(unit = VolumeUnit.TIME_SEC)),

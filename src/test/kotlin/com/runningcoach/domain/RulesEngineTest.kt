@@ -101,7 +101,8 @@ internal object RuleFixtures {
         workouts: List<PlanWorkout>,
         method: TrainingMethod = DANIELS,
         raceDate: LocalDate? = null,
-    ): AnalysedPlan = WorkoutClassifier.classify(FolderSnapshot(FOLDER_ID, "Spring", START), workouts, method, raceDate)
+    ): AnalysedPlan =
+        WorkoutClassifier.classify(FolderSnapshot(FOLDER_ID, "Spring", START), workouts, method, raceDate?.toKotlinLocalDate())
 
     /** Input with nothing but [plan] and [today]: no ceiling, activities, wellness, reports or anchor. */
     fun input(

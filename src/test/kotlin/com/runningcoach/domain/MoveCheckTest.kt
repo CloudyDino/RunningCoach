@@ -82,8 +82,8 @@ class MoveCheckTest {
             FolderSnapshot(FOLDER_ID, "Winter", start),
             workouts.sortedBy { it.day },
             method,
-            raceDate,
-            requestedStartDate = requestedStart,
+            raceDate?.toKotlinLocalDate(),
+            requestedStartDate = requestedStart?.toKotlinLocalDate(),
         )
 
     /** [week] for each of the 15 weeks before race week, then a race week holding only the 10K on Sun 28 Mar 2027. */
@@ -809,8 +809,8 @@ class MoveCheckTest {
                 generated.written(),
                 method,
                 generated.bands,
-                raceDate,
-                spec.startDate.toJavaLocalDate(),
+                raceDate.toKotlinLocalDate(),
+                spec.startDate,
             )
         val move = { source: ClassifiedWorkout, destination: LocalDate ->
             MoveCheck.check(
@@ -883,8 +883,8 @@ class MoveCheckTest {
                 written,
                 DANIELS,
                 generated.bands,
-                raceDate,
-                spec.startDate.toJavaLocalDate(),
+                raceDate.toKotlinLocalDate(),
+                spec.startDate,
             )
         val long = plan.workouts.single { it.weekIndex == from && it.kind == WorkoutKind.LONG }
         val input =

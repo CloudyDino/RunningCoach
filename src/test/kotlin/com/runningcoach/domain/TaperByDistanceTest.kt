@@ -218,8 +218,8 @@ class TaperByDistanceTest {
                 plan.previewFolder,
                 plan.written(),
                 singles,
-                plan.spec.raceDate?.toJavaLocalDate(),
-                requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
+                plan.spec.raceDate,
+                requestedStartDate = plan.spec.startDate,
             )
         assertEquals(WorkoutKind.LONG, analysed.workouts.single { it.date == long.date }.kind)
         PlanFixtures.assertIntentHolds(plan)

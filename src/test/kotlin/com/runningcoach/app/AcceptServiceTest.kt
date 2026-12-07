@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -381,7 +382,7 @@ class AcceptServiceTest {
             val folder = FolderSnapshot(FOLDER_ID, "Spring block", FOLDER_START)
             val targetDate =
                 WorkoutClassifier
-                    .classify(folder, analysed(), method, null, requestedStartDate = wednesday)
+                    .classify(folder, analysed(), method, null, requestedStartDate = wednesday.toKotlinLocalDate())
                     .workouts
                     .single()
                     .date

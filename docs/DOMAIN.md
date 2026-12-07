@@ -21,7 +21,7 @@ labelled plan whose paces were changed by hand still reads by its labels, and ed
 paces. No anchor is stored for a plan, and the athlete never picks one. The current fitness anchor only drives
 advice about the athlete (the threshold pace setting). Verification after an Accept checks labels, structure and
 units, not anchor bands. This replaces per-plan anchor storage, which could trust an anchor that the plan's paces
-disagreed with. See [WorkoutClassifier.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutClassifier.kt) and
+disagreed with. See [WorkoutClassifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutClassifier.kt) and
 [WorkoutClassifierTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutClassifierTest.kt).
 
 ### §6 rule 0: Return after a layoff
@@ -136,7 +136,7 @@ known easy runs and shakeouts, while an external plan's race week does, so a rea
 (here and by rule 8).
 
 Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
-Source: [WorkoutClassifier.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutClassifier.kt)
+Source: [WorkoutClassifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutClassifier.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt),
 [WorkoutClassifierTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutClassifierTest.kt)
 

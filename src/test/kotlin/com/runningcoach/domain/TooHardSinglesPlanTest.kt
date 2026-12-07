@@ -73,7 +73,7 @@ class TooHardSinglesPlanTest {
             plan.written(),
             method,
             null,
-            requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
+            requestedStartDate = plan.spec.startDate,
         )
 
     /** A Base plan for an athlete with [history], from their basis then or a typed [current] volume, to [ceiling] or the default. */
