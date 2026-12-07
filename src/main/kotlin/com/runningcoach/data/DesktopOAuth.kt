@@ -36,7 +36,7 @@ internal fun pkceChallenge(verifier: String): String =
         MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)),
     )
 
-internal fun oauthEncode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8)
+internal actual fun oauthEncode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8)
 
 internal fun authorizationUrl(
     clientId: String,

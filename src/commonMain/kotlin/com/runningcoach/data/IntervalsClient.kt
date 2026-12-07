@@ -14,6 +14,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,9 +26,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
-import java.io.Closeable
-import java.io.IOException
-import java.nio.channels.UnresolvedAddressException
 
 private sealed interface RequestBody
 
@@ -49,7 +47,7 @@ class IntervalsClient(
     private val baseUrl: String,
     private val delayMillis: suspend (Long) -> Unit,
     private val logger: (String) -> Unit,
-) : Closeable {
+) : AutoCloseable {
     private val http = HttpClient(engine)
     private val oauth = credentials.oauth
     private val authorization = credentials.authorizationHeader()
@@ -117,7 +115,15 @@ class IntervalsClient(
                     "/athlete/${segment(athleteId)}/activities",
                     mapOf("oldest" to oldest.toString(), "newest" to cursor, "limit" to pageLimit.toString()),
                 )
-            val added = page.count { activities.putIfAbsent(it.id, it) == null }
+            val added =
+                page.count {
+                    if (it.id in activities) {
+                        false
+                    } else {
+                        activities[it.id] = it
+                        true
+                    }
+                }
             // A full page of already-seen activities means the cursor cannot move further back.
             if (page.size < pageLimit || added == 0) return activities.values.toList()
             cursor = page.minOf { it.startDateLocal }
@@ -434,7 +440,7 @@ class IntervalsClient(
                         this.method = method
                         query.forEach { (name, value) -> parameter(name, value) }
                         if (body !is OAuthForm) header(HttpHeaders.Authorization, authorization)
-                        header(HttpHeaders.UserAgent, AppInfo.USER_AGENT)
+                        outgoingUserAgent?.let { header(HttpHeaders.UserAgent, it) }
                         accept(ContentType.Application.Json)
                         if (body is OAuthForm) {
                             setBody(TextContent(body.text, ContentType.Application.FormUrlEncoded))
@@ -444,11 +450,10 @@ class IntervalsClient(
                     }
                 val status = response.status.value
                 if (response.status.isSuccess()) Outcome.Success(status, response.bodyAsText()) else Outcome.Failure(status, null)
-            } catch (e: IOException) {
-                Outcome.Failure(null, e)
-            } catch (e: UnresolvedAddressException) {
-                // The CIO engine reports a host it cannot resolve, the usual offline case, as this IllegalArgumentException.
-                Outcome.Failure(null, IOException("unresolved address", e))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Outcome.Failure(null, transportFailure(e) ?: throw e)
             }
         logger("${method.value} $path -> ${outcome.summary}")
         return outcome
@@ -468,7 +473,7 @@ class IntervalsClient(
 
         class Failure(
             val status: Int?,
-            val cause: IOException?,
+            val cause: Throwable?,
         ) : Outcome {
             override val summary = if (cause == null) "HTTP $status" else "${cause::class.simpleName}: ${cause.message}"
             val retryable = status == null || status in RETRYABLE_STATUSES
