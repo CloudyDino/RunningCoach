@@ -206,6 +206,24 @@ plan's pending write, unrelated preference saves during an edit, a pending
 deletion whose plan folder is gone, releasing a reservation that sent nothing, and the browser default that
 refuses to send.
 
+The production Accept runs the matrix through `AcceptWritePath`
+(`AcceptWritePaths.kt`) with `runAll(createPath = false)`, and the three
+`CalendarEditScenarios`. Its review is a real analysis and a synthetic
+suggestion that shortens one workout of the applied plan. `AcceptScenarios`
+adds two: the workout's event changed elsewhere between the PUTs puts the
+workout back, and a crash while that restore is in flight leaves it recorded,
+held until it lands, then settled with no write. `assertNoUnsafeAcceptResend`
+keeps `assertNoUnsafeResend`'s rule, except that a later write to the same path
+is allowed once a successful GET of its collection showed the earlier one
+applied (every field as sent), as the Accept requires before a restore.
+`AcceptMutantTest` checks that each unsafe variant fails for its pinned reason:
+desktop semantics, a blind re-PUT (a test-only engine that resends a failed PUT
+at once), a restore without its record, recording the writes only after the
+first PUT, progress in memory only, auto-confirmation while a write is in
+flight, and a journal that records another event than the one written.
+`BrowserAcceptServiceTest` covers an event without its plan link found through
+the plan record, the user's confirmation and the ready browser service.
+
 ## Running
 
 ```sh

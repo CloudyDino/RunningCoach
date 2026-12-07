@@ -224,8 +224,12 @@ reconciliation; a fresh read alone cannot establish that the earlier request has
 finished. The UI must warn that it can arrive after reconciliation.
 The shared plan writer currently refuses browser writes until durable recovery
 is implemented for its multi-request create and apply sequence.
-The shared Accept service likewise refuses browser writes until its workout and
-calendar edits have durable recovery.
+Accepting a suggestion has durable browser recovery too (see DOMAIN.md, the
+`day` trap). The browser service refuses to send unless built with
+`browserAcceptService`, which the web shell must give the session's
+`BrowserWriteCoordinator` and `BrowserPreferencesAccess` on the same journal
+database; Suggestions must reconcile every athlete's pending Accepts when they
+load, and offer the user's confirmation for any that stay pending.
 Moves, swaps and workout deletions have durable browser recovery: each
 reserves its plan slots, linked events and plan record before its first read,
 records each request before sending it, and keeps an uncertain outcome until a
