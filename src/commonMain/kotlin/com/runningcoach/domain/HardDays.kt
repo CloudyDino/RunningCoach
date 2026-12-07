@@ -1,23 +1,14 @@
 package com.runningcoach.domain
 
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
-import kotlin.math.abs
+import kotlinx.datetime.LocalDate
 
 /**
- * Where a long run or session may sit, as AwayRule's `fits` and MoveCheck both judge a workout placed on a day: never the
- * day before or after another one (an app default with no book source), and never inside the window before the race
+ * Where a long run or session may sit: never inside the window before the race
  * ([longRunWindow], `TrainingMethod.qualityMinDaysBeforeRace`).
  */
 internal object HardDays {
     /** Whether [kind] is a long run or session. */
     fun isHard(kind: WorkoutKind): Boolean = kind == WorkoutKind.LONG || kind == WorkoutKind.QUALITY
-
-    /** Whether [other], not [placed] itself, is a long run or session the day before or after [placed]. */
-    fun nextTo(
-        placed: ClassifiedWorkout,
-        other: ClassifiedWorkout,
-    ): Boolean = other !== placed && isHard(other.kind) && abs(ChronoUnit.DAYS.between(placed.date, other.date)) == 1L
 
     /**
      * The days before the race inside which [method] places no long run: [raceWeek]'s own window when race week keeps its
@@ -51,5 +42,5 @@ internal object HardDays {
         date: LocalDate,
         race: LocalDate,
         raceWeek: RaceWeekShape?,
-    ): Boolean = raceWindow(method, kind, raceWeek)?.let { ChronoUnit.DAYS.between(date, race) in 0 until it } ?: false
+    ): Boolean = raceWindow(method, kind, raceWeek)?.let { daysBetweenLong(date, race) in 0 until it } ?: false
 }

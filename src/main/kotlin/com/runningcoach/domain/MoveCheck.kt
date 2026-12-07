@@ -373,7 +373,16 @@ object MoveCheck {
     ): List<MoveViolation> {
         val race = raceDay ?: return emptyList()
         val window = HardDays.raceWindow(method, session.kind, raceWeek) ?: return emptyList()
-        if (!HardDays.inRaceWindow(method, session.kind, session.date, race, raceWeek)) return emptyList()
+        if (!HardDays.inRaceWindow(
+                method,
+                session.kind,
+                session.date.toKotlinLocalDate(),
+                race.toKotlinLocalDate(),
+                raceWeek,
+            )
+        ) {
+            return emptyList()
+        }
         val days = ChronoUnit.DAYS.between(session.date, race)
         return listOf(
             MoveViolation(
@@ -397,7 +406,7 @@ object MoveCheck {
             .filter { HardDays.isHard(it.kind) }
             .flatMap { moved ->
                 plan.workouts
-                    .filter { HardDays.nextTo(moved, it) }
+                    .filter { hardDaysNextTo(moved, it) }
                     .map { setOf(moved.workout.id, it.workout.id) }
             }.distinct()
             .map { ids ->
