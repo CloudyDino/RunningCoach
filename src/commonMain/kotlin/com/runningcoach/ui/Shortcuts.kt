@@ -62,7 +62,7 @@ data class KeyPress(
 )
 
 /** Whether the app runs on macOS, where shortcuts take ⌘ rather than Ctrl. */
-val isMac: Boolean = System.getProperty("os.name").orEmpty().startsWith("Mac")
+expect val isMac: Boolean
 
 /** [this] key event as a [KeyPress], ⌘ counting as the command key on macOS ([mac]) and Ctrl elsewhere. */
 fun KeyEvent.toPress(mac: Boolean = isMac): KeyPress =

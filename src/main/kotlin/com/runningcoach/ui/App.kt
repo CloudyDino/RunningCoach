@@ -32,7 +32,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -66,7 +64,6 @@ import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AppInfo
 import com.runningcoach.data.ConnectionStatus
-import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
 import com.runningcoach.ui.components.ExpandChevron
@@ -92,29 +89,6 @@ import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.ext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-
-/** Top-level pages shown once connected, in sidebar order. */
-enum class AppTab(
-    val title: String,
-    val icon: ImageVector,
-) {
-    DASHBOARD("Dashboard", AppIcons.Dashboard),
-    CALENDAR("Calendar", AppIcons.Calendar),
-    GENERATE("Plan", AppIcons.Plan),
-    SUGGESTIONS("Suggestions", AppIcons.Suggestions),
-    SETTINGS("Settings", AppIcons.Settings),
-}
-
-/** Window width classes at which layouts change; each use says what changes there. See the design spec. */
-object Breakpoints {
-    val Compact = 640.dp
-    val Medium = 900.dp
-    val Expanded = 1000.dp
-    val Wide = 1180.dp
-}
-
-/** The window's current width, for layout decisions below the shell. */
-val LocalWindowWidth = compositionLocalOf { 1280.dp }
 
 private val SidebarWidth = 236.dp
 private val RailWidth = 64.dp
