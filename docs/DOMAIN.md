@@ -113,11 +113,29 @@ holds it to (see Revised folders).
 A week passes its allowed volume, and the ceiling, by at most the rounding tolerance below. Decision (QA report,
 2026-12-05): the ceiling used to allow nothing, and a plan the app built with its peak weeks exactly on the ceiling was
 then cut on its first analysis, as its timed steps (strides, recoveries) read back at the whole-second paces the
-workout text states measure a few metres longer than the generator's estimate. The cut's reason names the week by
-weekday and date and how far over the limit it is ("Week of Mon 8 Feb plans 48.2 mi, 10.7 mi over the 37.5 mi
-ceiling"). A week over its limit sheds the excess, down to the limit itself, from its easy runs, in proportion to their size. No easy
-run drops below the method's shortest run; long runs, sessions and races are left alone. When the floors stop the cut
-short, an advisory names what is left over (Daniels ch. 4; Copeland ch. 4; Daniels ch. 13). A run longer than the
+workout text states measure a few metres longer than the generator's estimate.
+
+Decision (user, 2026-12-07): a week over its limit gets one card, titled by the week ("Week of 8 Feb: 48.2 mi
+scheduled, 37.5 mi allowed"), that brings it down to the limit itself and lists every workout it changes, each with its
+cut, before and after, and the week total before and after; one Accept applies them all. Its reason names the week by
+weekday and date and how far over the limit it is ("Week of Mon 8 Feb has 48.2 mi scheduled, 10.7 mi over the 37.5 mi
+ceiling"), then says in plain sentences why that limit holds: the weekly level going in and whether the progression
+rule holds it or allows one step up and by how much, a part week's share and its races on top, or the ceiling and the
+racing it leaves out. The cut is spread in a fixed order. First, what a run must lose anyway: a long run over the
+method's long-run share of the limit (rule 2), in a week the share holds, so the cut never leaves a share violation
+behind; on a calendar schedule, a run over the per-run step too. Then the easy runs, in proportion to their size, none
+below 2 mi in a mile plan or 3 km in a kilometre plan (app default (no book source); never below the method's
+shortest run, which is a time plan's floor); an easy run already at or below it is left alone. Then the long run, by
+the smallest amount that closes the gap, never so short that a later week's run, within its per-run limit now, would
+exceed the limit chained from it. Then the sessions, each keeping its work and at least the method's shortest run of
+warm-up and cool-down. Every run loses only its top-level easy running, written in whole tenths, so the week lands on
+the limit within rounding; races and the workouts the rules never edit are left alone. A rule 1 or rule 2 card about a
+run the week card changes is dropped, as the week card already cuts it. Only when the runs left cannot take the rest,
+every one at its floor or without steps to edit, does the card say what is left over and why, and with no run to cut
+it is advice alone (Daniels ch. 4; Copeland ch. 4; Daniels ch. 13). A change whose text can't be rewritten exactly is
+listed for the athlete to make in intervals.icu, and the card says how far short of the full cut Accept leaves the
+week until they do. Decision (user): the rebuild-style single card was chosen over one card per workout; fingerprints
+hash every change, so a card dismissed before this change, of one trim, does not hide the new week card. A run longer than the
 per-run step allows, from the same basis, gets an advisory only; without a current volume only earlier plan weeks
 bound it. A down week counts as the week it replaced, and a week an accepted Away card changed as running at least the
 longest run it held before, which the revised plan's record keeps: the weeks the card left were built from it.
@@ -963,8 +981,9 @@ unless a rule names its source.
   - Away and unavailable days: a loose workout on a day an away period or an UNAVAILABLE SICK, INJURED or HOLIDAY span
     covers gets an advisory to take it off the calendar or move it; no edit makes a day free.
   - Rule 1, weekly volume: each week held to the athlete's ceiling override (beside a plan, its effective ceiling)
-    and to the safe build rate walked from the athlete's current volume, as for an external plan; the loose easy runs
-    share the cut (Daniels ch. 13; Daniels ch. 4).
+    and to the safe build rate walked from the athlete's current volume, as for an external plan; one week card spreads
+    the cut over the loose runs as for a plan, a run over the per-run step cut to it first, and the long-run share held
+    only in a week of 4 or more runs, as rule 2 holds it here (Daniels ch. 13; Daniels ch. 4).
   - Rule 1, per-run step: a run longer than the athlete's longest recent run (or earlier schedule week's) plus one step
     is shortened to that limit by its easy running; where that can't take enough off it gets rule 1's advisory. Unlike a
     plan's long runs, which the generator builds up over weeks, a calendar workout is cut. Decision (review LC-2): the
@@ -987,7 +1006,14 @@ unless a rule names its source.
 - **Not applied**: rules 3 to 7, the threshold card, Away and Realign revisions, down weeks, tapers and every plan
   intent need a method, a race or a plan, and the page says "Not part of a plan: method-specific checks don't apply".
   Readiness stays advice only (see Wellness readiness), so it adds no caution here either.
-- **Accept**: a fix is a `CalendarEdit`. Accept writes, under the athlete's write lock, one
+- **Accept**: a fix is a `CalendarEdit`, or a `TrimWeek` week card (rule 1). A week card's Accept, under the athlete's
+  write lock, re-reads every event it changes first and writes none unless each is still a loose run WORKOUT holding
+  the name and text the card showed (else the card is analysed again, Stale); it PUTs them one by one by date, then reads
+  all of them back. A failed PUT, one whose response was lost, a read-back that differs, or a cancellation restores the
+  ones already sent, the last first, under `NonCancellable`, each only while it still holds its edit, by the same rules
+  as one event's restore below; the receipt lists each workout as written, restored, not restored or uncertain. A
+  read-back GET that fails leaves them written but unverified. Desktop only: the web app keeps this Accept disabled
+  until it has multi-workout recovery (web SPEC). A single fix's Accept writes, under the athlete's write lock, one
   `PUT /athlete/{athlete}/events/{eventId}` with the event's new `name` and `description` alone: no date, category or
   plan link is sent, and no plan, folder or workout is created or changed. The event is read again first and written
   only while it is still a run WORKOUT on its day with no plan link and the name and text the card showed, and the
@@ -1167,7 +1193,13 @@ the exact text it was read with (its description, or its steps encoded as the ap
 rebuilds them), its name always sent, only while it still holds what the Accept wrote, an event its name, description
 and plan links alike; one changed since is left and reported as not restored. A read-back GET that fails restores
 nothing: both objects are reported as written but unverified, in a Failure naming that GET. An Accept on a plan that is
-not applied edits the folder workout only, and its receipt names the folder, not the calendar. See
+not applied edits the folder workout only, and its receipt names the folder, not the calendar. A rule 1 week card's
+Accept checks every workout it changes this way before writing any, then writes them one by one by date, each as above
+(workout, plan, event, read-back); once one fails, it restores itself as above and the workouts written before it are
+restored too, the last first, under `NonCancellable`, by the same rules, and the read-back verifies all of them.
+Decision (user, 2026-12-07): the in-place pattern was chosen over a Realign-style new plan version, as a week's trims
+change no dates or structure, an external plan has no revision, and a revision would delete and re-create every
+planned workout from today. See
 [AcceptService.kt](/src/main/kotlin/com/runningcoach/app/AcceptService.kt) and
 [AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
 

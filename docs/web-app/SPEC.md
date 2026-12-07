@@ -128,6 +128,14 @@ by the lock.
 | Access | API key, coached athletes | API key and authorized coached athletes |
 | Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |
 
+Exception (decision 2026-12-07): the rule 1 week card's single Accept, which
+writes several workouts and restores the ones already written when one fails
+(DOMAIN "§6 rule 1"), stays disabled in the browser, which so far has
+single-workout Accept recovery only. The card is shown with its changes and an
+explanation, and each change can be made in intervals.icu. Enabling it needs the
+multi-workout recovery, its durable safety records and tests on Wasm; web
+support comes later.
+
 Parity includes the desktop's visual design, behavior and safety. Browser
 platform differences, including reserved keyboard shortcuts, require equivalent
 accessible alternatives rather than a different product experience.
