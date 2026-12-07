@@ -4,8 +4,11 @@ import com.runningcoach.app.BrowserPlanWriteRecovery
 import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PREFERENCES_CALL
+import com.runningcoach.app.PendingPlanWrite
 import com.runningcoach.app.PlanAbandonResult
+import com.runningcoach.app.PlanWriteMatching
 import com.runningcoach.app.PlanWriter
+import com.runningcoach.app.SafePlanWriteMatching
 import com.runningcoach.app.WriteReservations
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserPreferenceResources
@@ -408,6 +411,7 @@ internal class PlanWriteFaultScenarios(
                 )
             assertEquals(PREFERENCES_CALL, result.failedCall)
             assertNotNull(result.pendingWriteId)
+            assertTrue("nothing more was removed" in result.message, result.message)
             assertEquals(1, upstream.writes().count { it.method == "DELETE" })
             assertEquals(1, storedPlanWrites(this).size)
         }
@@ -429,6 +433,36 @@ internal class PlanWriteFaultScenarios(
             assertEquals(id, retried.pendingWriteId)
             assertTrue(PlanWriter.NOT_SENT_AGAIN_PASSED in retried.message, retried.message)
             assertTrue(storedPlanWrites(this).single().sent, "The unresolved removal is no longer recorded as sent")
+        }
+    }
+
+    /**
+     * The user sends an unresolved removal again while it is still removable, but the removals' recheck then keeps it
+     * ([keepsAll] stands in for a day changing between the two reads): it is not dropped, and the write stays unresolved.
+     */
+    suspend fun removalKeptBetweenReadsStaysUnresolved() {
+        val keepsAll =
+            PlanReplacePath(
+                matching =
+                    object : PlanWriteMatching by SafePlanWriteMatching {
+                        override fun kept(
+                            pending: PendingPlanWrite,
+                            left: List<Long>,
+                            eligible: List<Long>?,
+                        ) = left
+                    },
+            )
+        scenario {
+            upstream.script(ANY_WRITE, skip = 5, behavior = Faults.serverError(500))
+            val id = assertNotNull(assertIs<CreateResult.Failure>(withWriter(keepsAll) { write(it) }).pendingWriteId)
+            upstream.clearScripts()
+            val sent = upstream.writes().size
+            val retried =
+                assertIs<CreateResult.Failure>(withWriter(keepsAll, tab = tab("Recovery")) { it.resume(id, retryUnresolved = true) })
+            assertEquals(sent, upstream.writes().size)
+            assertEquals(id, retried.pendingWriteId)
+            assertTrue(PlanWriter.NOT_SENT_AGAIN_PASSED in retried.message, retried.message)
+            assertTrue(storedPlanWrites(this).single().sent, "The in-doubt removal is no longer recorded as sent")
         }
     }
 

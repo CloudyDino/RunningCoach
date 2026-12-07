@@ -692,6 +692,9 @@ class PlanWriter internal constructor(
 
         /** Whether the removals left were worked out in this run, as desktop does just before it sends them. */
         private var removalsChecked = false
+
+        /** The removal about to be sent again although its first request may still arrive, as the user allowed. */
+        private var resendingRemoval: Long? = null
         private val ownerId get() = stored.ownerId
 
         /** Sends [first], a write just checked, from its folder on; [releaseNameLock] once its folder POST is answered. */
@@ -852,6 +855,8 @@ class PlanWriter internal constructor(
             return try {
                 val (today, eligible) = eligibleRemovals(p)
                 val kept = matching.kept(p, toRemove.filter { it !in p.removed }, eligible)
+                // Read again since Send again found it removable: it is not dropped while its first request may arrive.
+                resendingRemoval?.takeIf { it in kept }?.let { return Stop(unresolved(stored, "remove event $it", NOT_SENT_AGAIN_PASSED)) }
                 removalsChecked = true
                 val next =
                     if (today == null) p.copy(keptNoZone = p.keptNoZone + kept) else p.copy(keptPassed = p.keptPassed + kept)
@@ -961,7 +966,7 @@ class PlanWriter internal constructor(
                             // Sent again only while it may still be removed; meanwhile the first removal request keeps it reserved.
                             eligibleRemovals(p).second?.contains(id) != true ->
                                 Stop(unresolved(p, "remove event $id", NOT_SENT_AGAIN_PASSED))
-                            else -> again
+                            else -> again.also { resendingRemoval = id }
                         }
                     }
                     PlanWriteStep.RECORD, PlanWriteStep.VERIFY -> Found(p.copy(sent = false))

@@ -85,4 +85,7 @@ class PlanWriteFaultTest {
     @Test
     fun checkAgainWithHistoryHeldElsewhereStaysUnresolved() =
         runHarnessTest { scenarios.checkAgainWithHistoryHeldElsewhereStaysUnresolved() }
+
+    @Test
+    fun removalKeptBetweenReadsStaysUnresolved() = runHarnessTest { scenarios.removalKeptBetweenReadsStaysUnresolved() }
 }
