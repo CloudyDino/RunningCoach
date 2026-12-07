@@ -7,8 +7,6 @@ import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserStorageException
 import com.runningcoach.data.BrowserWriteJournal
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlin.uuid.Uuid
 
@@ -30,8 +28,10 @@ internal class BrowserThresholdRecovery(
         settingsId: Long,
     ): PendingThresholdChange? =
         checked {
-            val resource = resource(athleteId, settingsId)
-            val intent = journal.pending().singleOrNull { "*" in it.resources || resource in it.resources } ?: return@checked null
+            val resource = WriteReservations.threshold(athleteId, settingsId)
+            val intent =
+                journal.pending().singleOrNull { it.resources.any { reserved -> WriteReservations.conflicts(reserved, resource) } }
+                    ?: return@checked null
             require(intent.operation == OPERATION) { "A conflicting operation must be reconciled first" }
             decode(intent)
         }
@@ -64,17 +64,13 @@ internal class BrowserThresholdRecovery(
         return BrowserScopedWriteIntent(
             id = pending.id,
             operation = OPERATION,
-            resources = listOf(resource(pending.athleteId, pending.settingsId), BrowserPreferenceResources.athlete(pending.athleteId)),
+            resources =
+                listOf(
+                    WriteReservations.threshold(pending.athleteId, pending.settingsId),
+                    BrowserPreferenceResources.athlete(pending.athleteId),
+                ),
             details = Json.encodeToString(PendingThresholdChange.serializer(), pending),
         )
-    }
-
-    private fun resource(
-        athleteId: String,
-        settingsId: Long,
-    ): String {
-        require(athleteId.isNotBlank() && settingsId > 0)
-        return "sport-settings:" + Json.encodeToString(ListSerializer(String.serializer()), listOf(athleteId, "$settingsId"))
     }
 
     private suspend fun <T> checked(block: suspend () -> T): T =

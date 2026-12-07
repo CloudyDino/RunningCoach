@@ -2,6 +2,7 @@ package com.runningcoach.data
 
 import com.runningcoach.app.BrowserWriteGuard
 import com.runningcoach.app.BrowserWriteResources
+import com.runningcoach.app.WriteReservations
 import com.runningcoach.app.installFakeLocksIfNeeded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -10,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.await
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import kotlin.js.Promise
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,6 +42,50 @@ class BrowserRecordStoreTest {
                         ),
                 ),
         )
+
+    @Test
+    fun scopedReservationConflictsAreCheckedAtomicallyInIndexedDb() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val journal = BrowserWriteJournal(name, "i1")
+                assertTrue(store.createAfterHistoryVerified(preferences))
+
+                fun intent(
+                    id: String,
+                    resource: String,
+                ) = BrowserScopedWriteIntent(id, "synthetic", listOf(resource), "synthetic")
+
+                val event = intent("event", WriteReservations.linkedCalendarEvent("i2", 9, "i1", 700, 10))
+                val sameEvent = intent("same-event", WriteReservations.calendarEvent("i2", 9))
+                val sameWorkout = intent("workout", WriteReservations.libraryWorkout("i1", 700, 10))
+                val otherWorkout = intent("other", WriteReservations.libraryWorkout("i1", 700, 11))
+                val plan = intent("plan", WriteReservations.plan("i1", 700))
+                assertTrue(journal.begin(event))
+                assertFalse(journal.begin(sameEvent))
+                assertFalse(journal.begin(sameWorkout))
+                assertTrue(journal.begin(otherWorkout))
+                assertFalse(journal.begin(plan))
+                assertTrue(journal.finish(event))
+                assertFalse(journal.begin(plan))
+                assertTrue(journal.finish(otherWorkout))
+                assertTrue(journal.begin(plan))
+                assertTrue(journal.finish(plan))
+                val oldSpan = intent("old-span", """availability-target:["i2","2027-01-01","2027-01-03"]""")
+                val overlap = intent("overlap", WriteReservations.availabilitySpan("i2", LocalDate(2027, 1, 3), LocalDate(2027, 1, 5)))
+                val separate = intent("separate", WriteReservations.availabilitySpan("i2", LocalDate(2027, 1, 4), LocalDate(2027, 1, 5)))
+                assertTrue(journal.begin(oldSpan))
+                assertFalse(journal.begin(overlap))
+                assertTrue(journal.begin(separate))
+                assertTrue(journal.finish(oldSpan))
+                assertTrue(journal.finish(separate))
+                assertFailsWith<BrowserStorageException> { journal.begin(intent("invalid", "library-folder:not-json")) }
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
 
     @Test
     fun preferencesAccessRefusesMissingHistoryAndPreservesExistingRecords() =

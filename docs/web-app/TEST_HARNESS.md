@@ -64,6 +64,19 @@ Adapters:
 
 ## Write-path matrix
 
+All browser write services must use `WriteReservations` for remote-resource
+identities and reserve the preference partitions they read or change as well.
+Folder and whole-plan reservations overlap every workout and linked calendar
+event in that folder; a workout overlaps an event linked to it. Supply the
+owner, folder and workout link when known: an unlinked event cannot imply a
+plan association. Whole-plan and folder writes must also reserve every
+affected event by its athlete and event ID, including any without a workout
+link, before sending a request. Calendar event identity, create intent,
+threshold settings and overlapping availability date ranges are athlete-scoped. The IndexedDB
+journal checks this same overlap function atomically; opaque preference
+partitions conflict by exact key. Existing availability and threshold keys
+retain their encoding so pending records remain recoverable.
+
 `src/wasmJsTest/.../testing/` provides `withWriteHarness { }`. It gives each
 scenario a fresh IndexedDB database, the fake served through `fetch`, and
 `tab(name)` browsing contexts. All tabs share the origin's storage and Web

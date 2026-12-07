@@ -25,9 +25,9 @@ internal class BrowserSpanChangeRecovery(
     ): PendingSpanChange? =
         browserRecoveryChecked {
             require(athleteId.isNotBlank())
-            val resource = BrowserSpanResources.event(athleteId, eventId)
+            val resource = WriteReservations.calendarEvent(athleteId, eventId)
             val intent =
-                journal.pending().singleOrNull { "*" in it.resources || resource in it.resources }
+                journal.pending().singleOrNull { it.resources.any { reserved -> WriteReservations.conflicts(reserved, resource) } }
                     ?: return@browserRecoveryChecked null
             require(intent.operation == OPERATION) { "A conflicting operation must be reconciled first" }
             decode(intent)
@@ -57,9 +57,9 @@ internal class BrowserSpanChangeRecovery(
         val shown = pending.shown
         val resources =
             listOfNotNull(
-                BrowserSpanResources.event(athleteId, shown.eventId),
-                BrowserSpanResources.target(athleteId, shown.first, shown.last),
-                pending.fields?.let { BrowserSpanResources.target(athleteId, it.first, it.last) },
+                WriteReservations.calendarEvent(athleteId, shown.eventId),
+                WriteReservations.availabilitySpan(athleteId, shown.first, shown.last),
+                pending.fields?.let { WriteReservations.availabilitySpan(athleteId, it.first, it.last) },
             ).distinct()
         return BrowserScopedWriteIntent(
             id = pending.id,

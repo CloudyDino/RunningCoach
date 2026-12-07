@@ -1,5 +1,6 @@
 package com.runningcoach.data
 
+import com.runningcoach.app.WriteReservations
 import kotlinx.coroutines.await
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -87,7 +88,14 @@ internal class BrowserRecordStore(
         intent: String = "",
     ): String {
         val result =
-            stringValue(storageOutcome(transact(databaseName, operation, expected, revision, payload, intent), STORAGE_FAILURE).await())
+            stringValue(
+                storageOutcome(
+                    transact(databaseName, operation, expected, revision, payload, intent) { first, second ->
+                        jsBoolean(WriteReservations.conflicts(first.toString(), second.toString()))
+                    },
+                    STORAGE_FAILURE,
+                ).await(),
+            )
         if (result == STORAGE_FAILURE) throw BrowserStorageException()
         return result
     }
@@ -101,6 +109,8 @@ internal class BrowserStorageException : Exception("Browser storage transaction 
 
 private fun stringValue(value: JsString): String = js("value")
 
+private fun jsBoolean(value: Boolean): JsBoolean = js("value")
+
 private fun storageOutcome(
     request: Promise<JsString>,
     failure: String,
@@ -113,6 +123,7 @@ private fun transact(
     revision: String,
     payload: String,
     intent: String,
+    resourceConflict: (JsString, JsString) -> JsBoolean,
 ): Promise<JsString> =
     js(
         """
@@ -155,10 +166,11 @@ private fun transact(
                                     new Set(value.resources).size !== value.resources.length) {
                                     throw new Error("Invalid scoped intent");
                                 }
+                                value.resources.forEach(resource => resourceConflict(resource, resource));
                                 return value;
                             };
                             const conflicts = (a, b) =>
-                                a.includes("*") || b.includes("*") || a.some(resource => b.includes(resource));
+                                a.some(first => b.some(second => resourceConflict(first, second)));
                             if (current !== undefined) {
                                 const basic = current !== null && typeof current === "object" &&
                                     typeof current.revision === "string" && current.revision &&
