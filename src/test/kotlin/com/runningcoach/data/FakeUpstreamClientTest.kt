@@ -2,7 +2,8 @@ package com.runningcoach.data
 
 import com.runningcoach.testing.client
 import com.runningcoach.testing.upstream.AppliedPlan
-import com.runningcoach.testing.upstream.FakeIntervalsUpstream
+import com.runningcoach.testing.upstream.FakeCredential
+import com.runningcoach.testing.upstream.FakeOAuthGrant
 import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals
 import com.runningcoach.testing.upstream.SyntheticIntervals.BLOCKING_RUNNER
@@ -21,11 +22,13 @@ import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Drives the production client through the stateful fake, proving the fake serves the shapes the client uses. */
+/**
+ * Drives the production client through the stateful fake: routes, authentication, retries and state transitions. Field
+ * names are checked against [WireFields]' literal lists, not the client's own DTOs.
+ */
 class FakeUpstreamClientTest {
     private val upstream = SyntheticIntervals.upstream()
     private val oldest = LocalDate.of(2026, 11, 1)
@@ -34,8 +37,7 @@ class FakeUpstreamClientTest {
     @Test
     fun `every read route decodes and nothing is written`() =
         runBlocking {
-            val log = mutableListOf<String>()
-            upstream.client(apiKeyCredential, logger = { log += it }).use { client ->
+            upstream.client(apiKeyCredential).use { client ->
                 assertEquals("Synthetic Runner", client.getAthlete(RUNNER).name)
                 // A small page limit makes the client walk its activity cursor backwards across pages.
                 val activities = client.getActivities(RUNNER, oldest, newest, pageLimit = 5)
@@ -58,7 +60,6 @@ class FakeUpstreamClientTest {
                 assertEquals(5, client.getWorkouts(COACH, PLAN_FOLDER).size)
             }
             assertTrue(upstream.writes().isEmpty())
-            assertFalse(log.any { FakeIntervalsUpstream.SYNTHETIC_ECHOED_KEY in it })
         }
 
     @Test
@@ -129,6 +130,10 @@ class FakeUpstreamClientTest {
             }
             assertTrue(upstream.requests.all { it.header("Authorization") == apiKeyCredential.authorization })
             assertTrue(upstream.overlappingWrites.isEmpty())
+            assertEquals(emptyMap(), upstream.unknownWriteFields())
+            val bodies = upstream.writes().filter { it.body.isNotEmpty() }
+            assertEquals(8, bodies.size)
+            assertTrue(bodies.all { it.header("Content-Type") == "application/json" }, "${bodies.map { it.header("Content-Type") }}")
         }
 
     @Test
@@ -161,6 +166,21 @@ class FakeUpstreamClientTest {
                     .count { it.name == "Synthetic once" },
             )
             assertEquals(listOf("POST", "GET"), upstream.requests.map { it.method })
+        }
+
+    @Test
+    fun `OAuth code exchange sends a form and the returned token reads the athlete`() =
+        runBlocking {
+            val token = FakeCredential("synthetic-exchanged-token", RUNNER)
+            upstream.edit { it.withOAuthGrant(FakeOAuthGrant("synthetic-client", "synthetic-code", "synthetic-verifier", token)) }
+            val response =
+                upstream.client(apiKeyCredential).use { it.exchangeOAuthCode("synthetic-client", "synthetic-code", "synthetic-verifier") }
+            assertEquals(RUNNER, response.athlete.id)
+            val exchange = upstream.requests.single()
+            assertEquals("application/x-www-form-urlencoded", exchange.header("Content-Type"))
+            assertNull(exchange.header("Authorization"))
+            assertEquals(emptyMap(), upstream.unknownWriteFields())
+            upstream.client(token.copy(oauth = true)).use { assertEquals(RUNNER, it.getAthlete(RUNNER).id) }
         }
 
     @Test

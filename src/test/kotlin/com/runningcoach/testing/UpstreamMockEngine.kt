@@ -10,6 +10,7 @@ import com.runningcoach.testing.upstream.UpstreamTransportFailure
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.headersOf
@@ -33,7 +34,13 @@ fun FakeIntervalsUpstream.mockEngine(): MockEngine =
                     request.url.parameters
                         .entries()
                         .associate { (name, values) -> name to values.joinToString(",") },
-                headers = request.headers.entries().associate { (name, values) -> name to values.joinToString(",") },
+                // Ktor keeps the body's content type and length on the body, not in the request headers.
+                headers =
+                    request.headers.entries().associate { (name, values) -> name to values.joinToString(",") } +
+                        listOfNotNull(
+                            request.body.contentType?.let { HttpHeaders.ContentType to it.toString() },
+                            request.body.contentLength?.let { HttpHeaders.ContentLength to it.toString() },
+                        ),
                 body = String(request.body.toByteArray()),
             )
         val response =
