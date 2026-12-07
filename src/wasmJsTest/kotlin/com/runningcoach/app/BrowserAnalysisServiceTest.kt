@@ -2,20 +2,26 @@ package com.runningcoach.app
 
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.BrowserPreferenceResources
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.BrowserScopedWriteIntent
+import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.runHarnessTest
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.upstream.SyntheticIntervals.RUN_SETTINGS
 import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
 import com.runningcoach.testing.withWriteHarness
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +42,9 @@ class BrowserAnalysisServiceTest {
                 val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
                 val session =
-                    object : AnalysisSession {
+                    object : AnalysisSession, ThresholdSession {
+                        override val client = client
+                        override val writes: WriteAccess = BrowserWriteCoordinator(COACH)
                         override val analysisOwnerId = COACH
                         override val analysisSelectedAthleteId = MutableStateFlow(RUNNER)
                         override val analysisAthleteIds = listOf(COACH, RUNNER)
@@ -50,6 +58,8 @@ class BrowserAnalysisServiceTest {
                         override fun verificationToday(plan: TrainingPlanDto) = TODAY
 
                         override fun analysisAthleteToday(plan: TrainingPlanDto) = TODAY
+
+                        override suspend fun currentThresholdAnchor(athleteId: String) = analysisCurrentThresholdAnchor(athleteId)
 
                         override suspend fun ownerFolders() = client.getFolders(COACH).map(DtoMapping::folder)
 
@@ -115,6 +125,17 @@ class BrowserAnalysisServiceTest {
                             .method,
                     )
                     assertTrue(upstream.writes().isEmpty())
+                    val anchor = assertNotNull(session.analysisCurrentThresholdAnchor(RUNNER))
+                    val journal = BrowserWriteJournal(databaseName, COACH)
+                    val unrelated =
+                        BrowserScopedWriteIntent("other", "display", listOf(BrowserPreferenceResources.DISPLAY), "synthetic")
+                    assertTrue(journal.begin(unrelated))
+                    val action = SuggestionAction.WriteThreshold(RUN_SETTINGS + 1, 450.0, anchor, METERS_PER_MILE / 4.0)
+                    val thresholdResult = ThresholdWriter(session, BrowserThresholdRecovery(journal)).write(RUNNER, action)
+                    assertTrue(thresholdResult is AcceptResult.Success)
+                    assertEquals(1, upstream.landedWrites().size)
+                    assertEquals(listOf(unrelated), journal.pending())
+                    assertTrue(journal.finish(unrelated))
                 } finally {
                     client.close()
                 }
