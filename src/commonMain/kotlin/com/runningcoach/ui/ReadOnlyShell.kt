@@ -23,6 +23,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,10 +55,12 @@ import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Segmented
 import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.Tag
+import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.components.firstName
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -98,6 +101,7 @@ internal fun ReadOnlyShell(
     planRecovery: WebPlanRecovery,
     generator: SharedGeneratorHolder,
     generatorSetup: WebGeneratorSetup,
+    timeOff: WebTimeOff,
 ) {
     var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
     var units by remember { mutableStateOf(initialUnits ?: Units.MILES) }
@@ -115,6 +119,9 @@ internal fun ReadOnlyShell(
     val editState by actions.state.collectAsState()
     val editStatus by actions.editStatus.collectAsState()
     val changes by actions.changes.collectAsState()
+    val timeOffChanges by timeOff.changes.collectAsState()
+    val spanRecoveryState by timeOff.spanRecovery.state.collectAsState()
+    val thresholdState by timeOff.threshold.state.collectAsState()
     val locked =
         editState.lockHint != null ||
             editState.retrying ||
@@ -186,6 +193,25 @@ internal fun ReadOnlyShell(
         if (generatorChanges > 0) refresh++
     }
 
+    LaunchedEffect(timeOffChanges) {
+        if (timeOffChanges > 0) refresh++
+    }
+
+    LaunchedEffect(timeOff, tab, athlete, refresh) {
+        when (tab) {
+            AppTab.CALENDAR, AppTab.SETTINGS -> inSession(sessionScope) { timeOff.spanRecovery.refresh() }
+            AppTab.SUGGESTIONS -> inSession(sessionScope) { timeOff.threshold.refresh() }
+            else -> Unit
+        }
+    }
+
+    SideEffect {
+        timeOff.calendar.select = { value ->
+            selection = value
+            calendar?.let { actions.select(null, it) }
+        }
+    }
+
     LaunchedEffect(planRecoveryState.result) {
         if (planRecoveryState.result != null) refresh++
     }
@@ -197,6 +223,7 @@ internal fun ReadOnlyShell(
     LaunchedEffect(calendar) {
         calendar?.let { loaded ->
             actions.calendarLoaded(loaded)
+            timeOff.calendar.calendarLoaded(loaded)
             val current = (selection as? CalendarSelection.Entry)?.entry
             if (current != null) {
                 loaded.weeks
@@ -239,6 +266,19 @@ internal fun ReadOnlyShell(
         }
     }
 
+    val spanPending: @Composable () -> Unit = {
+        PendingWritesPanel(
+            PENDING_SPAN_WRITES,
+            spanRecoveryState,
+            locked,
+            signInState::nameOf,
+            { sessionScope.launch { timeOff.spanRecovery.check(it) } },
+            { sessionScope.launch { timeOff.spanRecovery.release(it) } },
+            athlete,
+            selectedOnly = true,
+        )
+    }
+
     RunningCoachTheme(ThemeMode.SYSTEM) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -276,6 +316,11 @@ internal fun ReadOnlyShell(
                                             locked,
                                             ::editLocked,
                                             { confirmRemove = it },
+                                            {
+                                                spanPending()
+                                                Muted(WEB_TIME_OFF_NOTE)
+                                                TimeOffSection(timeOff.holder)
+                                            },
                                             { selected ->
                                                 try {
                                                     saveUnits(selected)
@@ -340,6 +385,14 @@ internal fun ReadOnlyShell(
                                         )
                                     tab == AppTab.SUGGESTIONS ->
                                         Page(tab.title, context = name) {
+                                            ThresholdRecoveryPanel(
+                                                thresholdState,
+                                                locked,
+                                                signInState::nameOf,
+                                                timeOff.threshold,
+                                                sessionScope,
+                                                athlete,
+                                            )
                                             Muted("Coming soon to the web; use the desktop app.")
                                             AppButton("Download desktop app", { uri.openUri(DESKTOP_DOWNLOAD) })
                                         }
@@ -364,12 +417,14 @@ internal fun ReadOnlyShell(
                                             selection,
                                             { value ->
                                                 if (!editLocked()) {
+                                                    timeOff.calendar.selectionChanged()
                                                     selection = value
                                                     actions.select((value as? CalendarSelection.Entry)?.entry, calendar!!)
                                                 }
                                             },
                                             {
                                                 if (!editLocked()) {
+                                                    timeOff.calendar.selectionChanged()
                                                     actions.select(null, calendar!!)
                                                     month = it
                                                 }
@@ -383,6 +438,9 @@ internal fun ReadOnlyShell(
                                             editStatus,
                                             locked,
                                             signInState::nameOf,
+                                            timeOff,
+                                            spanPending,
+                                            { if (!editLocked()) tab = AppTab.SETTINGS },
                                         )
                                     else -> Page("Loading", loading = true) {}
                                 }
@@ -481,6 +539,7 @@ private fun ReadOnlySettings(
     locked: Boolean,
     editLocked: () -> Boolean,
     onConfirmRemove: (Boolean) -> Unit,
+    timeOff: @Composable () -> Unit,
     onUnits: (Units) -> Unit,
 ) {
     val stacked = LocalWindowWidth.current < Breakpoints.Expanded
@@ -552,9 +611,7 @@ private fun ReadOnlySettings(
             AppButton("Add athlete", { signIn.addCoached() }, enabled = state.canAddAthlete(athletes), busy = state.athleteBusy)
         }
         Hairline()
-        Section("Time off and injuries", "Time off from intervals.icu and this app.", stacked) {
-            Muted("Coming soon to the web; use the desktop app.")
-        }
+        Section("Time off and injuries", "Time off from intervals.icu and this app.", stacked) { timeOff() }
         Hairline()
         Section("Display", null, stacked) {
             unitsError?.let { ErrorText(it) }
@@ -592,8 +649,15 @@ internal fun ReadOnlyCalendar(
     editStatus: WebCalendarEditStatus,
     locked: Boolean,
     athleteName: (String) -> String,
+    timeOff: WebTimeOff,
+    spanPending: @Composable () -> Unit,
+    onManageAway: () -> Unit,
 ) {
     val month = state.month ?: return
+    val spans = timeOff.calendar
+    val spanState by spans.state.collectAsState()
+    val editing by spans.spans.state.collectAsState()
+    val gesturesOpen = !locked && editState.move?.open != true && editState.delete?.open != true
     val width = LocalWindowWidth.current
     Page(
         month.format(Dates.monthYear),
@@ -628,6 +692,8 @@ internal fun ReadOnlyCalendar(
                 }
             }
         }
+        spanPending()
+        spanState.notice?.let { Notice(it, tone = Tone.ATTENTION) }
         if (state.awayUnreadable) Muted("Some plan details are only available in the desktop app.")
         state.error?.let { ErrorText(it) }
         val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
@@ -640,9 +706,19 @@ internal fun ReadOnlyCalendar(
             onSelection,
             { false },
             emptyList(),
-            null,
-            DayGestures({}, {}, {}, {}),
+            spanState.range?.days,
+            DayGestures(
+                { if (gesturesOpen) spans.clickDay(it) },
+                { if (gesturesOpen) spans.startRange(it) },
+                spans::rangeTo,
+                spans::endRange,
+            ),
         ) { _, _ -> }
+        val editor = editing.editor
+        if (editor != null) {
+            SpanEditorSection(editor, spans.spans)
+            return@Page
+        }
         when (val selected = selection) {
             is CalendarSelection.Entry ->
                 Panel(Modifier.fillMaxWidth()) {
@@ -691,8 +767,17 @@ internal fun ReadOnlyCalendar(
                     if (editState.delete?.open != true) editState.move?.let { MoveSection(it, actions) }
                     if (editState.move?.open != true) editState.delete?.let { DeleteSection(it, actions) }
                 }
-
-            is CalendarSelection.Span -> Text("${selected.entry.title}: ${selected.entry.dates}")
+            is CalendarSelection.Span ->
+                SpanDetail(
+                    selected.entry,
+                    spans.spans,
+                    editing.removal?.takeIf { it.span.eventId == selected.entry.span.eventId },
+                    spanState.receipt,
+                    { onSelection(null) },
+                    spans::edit,
+                    spans::delete,
+                    onManageAway,
+                )
             null -> Muted("Select a workout or span to see its date.")
         }
     }

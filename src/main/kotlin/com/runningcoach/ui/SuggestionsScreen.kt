@@ -52,7 +52,6 @@ import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.ChipSpec
-import com.runningcoach.ui.components.ConfirmDialog
 import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
@@ -167,7 +166,7 @@ fun SuggestionsScreen(
             RealignCard(realign, athleteName, onViewCalendar)
         }
     }
-    state.confirming?.let { ThresholdConfirm(it, holder) }
+    state.confirming?.let { ThresholdConfirm(it, { holder.confirmThreshold() }, holder::cancelThreshold) }
 }
 
 /**
@@ -424,21 +423,6 @@ private fun GoalEditor(
         )
         AppButton("Cancel", onDone, kind = ButtonKind.GHOST)
     }
-}
-
-/** Asks before writing the threshold card's T pace to intervals.icu (SPEC AC 88); nothing is sent until confirmed. */
-@Composable
-private fun ThresholdConfirm(
-    pending: PendingThreshold,
-    holder: SuggestionsHolder,
-) {
-    ConfirmDialog(
-        "Change the Run threshold pace?",
-        thresholdConfirmText(pending.write, LocalUnits.current),
-        "Change threshold",
-        { holder.confirmThreshold() },
-        holder::cancelThreshold,
-    )
 }
 
 /**

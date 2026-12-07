@@ -31,15 +31,19 @@ import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
+import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.ConnectScreen
 import com.runningcoach.ui.ReadOnlyShell
 import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SignInHolder
+import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.Units
+import com.runningcoach.ui.WebTimeOff
 import com.runningcoach.ui.browserReadErrorText
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.readLoadErrorText
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
@@ -49,6 +53,8 @@ import io.ktor.client.engine.js.Js
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -129,6 +135,34 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 }
             }
         val generatorSetup = remember(session, store) { BrowserGeneratorSetup(editSession, store, history, generatorLoadError) }
+        val timeOff =
+            remember(session, store) {
+                val database = "runningcoach.preferences.${session.ownerId}"
+                val journal = BrowserWriteJournal(database, session.ownerId)
+                val record = BrowserRecordPresence(database, session.ownerId)
+                val errorText = { e: IntervalsApiException ->
+                    val signedIn = signIn.state.value
+                    readLoadErrorText(e, signedIn.oauth, session.reads.athleteIds.drop(1), signedIn::nameOf)
+                        .replace("Settings → Account", "Settings")
+                }
+                val timeOffSession = BrowserTimeOffSession(editSession, session.reads, store, journal, record, errorText)
+                val changes = MutableStateFlow(0)
+                val changed = { changes.update { it + 1 } }
+                val holder = TimeOffHolder(timeOffSession, scope) { changed() }
+                WebTimeOff(
+                    holder,
+                    CalendarSpans(timeOffSession, scope) {
+                        changed()
+                        holder.load()
+                    },
+                    BrowserSpanRecovery(timeOffSession) {
+                        changed()
+                        holder.load()
+                    },
+                    BrowserThreshold(editSession, { session.reads.athleteIds }, { session.reads.selectedAthleteId.value }, journal, record),
+                    changes,
+                )
+            }
         val storage = remember { WebStorage("localStorage") }
         val savedUnits =
             remember {
@@ -173,6 +207,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             planRecovery,
             generator,
             generatorSetup,
+            timeOff,
         )
         return
     }

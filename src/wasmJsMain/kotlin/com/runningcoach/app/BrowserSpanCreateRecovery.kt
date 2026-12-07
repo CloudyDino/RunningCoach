@@ -34,9 +34,9 @@ internal class BrowserSpanCreateRecovery(
                 journal.pending().filter { existing ->
                     existing.resources.any { first -> resources.any { second -> WriteReservations.conflicts(first, second) } }
                 }
-            require(found.size <= 1) { "Several conflicting operations must be reconciled first" }
+            if (found.size > 1) throw SpanRecoveryException(PENDING_ON_THESE_DAYS)
             val intent = found.singleOrNull() ?: return@browserRecoveryChecked null
-            require(intent.operation == OPERATION) { "A conflicting operation must be reconciled first" }
+            if (intent.operation != OPERATION) throw SpanRecoveryException(PENDING_ON_THESE_DAYS)
             decode(intent)
         }
 
@@ -83,6 +83,9 @@ internal class BrowserSpanCreateRecovery(
         const val OPERATION = "availability-create"
     }
 }
+
+/** Why a span write is refused while another pending write holds some of its days or its event. */
+internal const val PENDING_ON_THESE_DAYS = "A change on these days is still pending; check it first."
 
 internal suspend fun <T> browserRecoveryChecked(block: suspend () -> T): T =
     try {

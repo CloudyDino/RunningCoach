@@ -110,7 +110,7 @@ class CalendarHolder(
      */
     val spans =
         SpanEditorHolder(
-            session,
+            DesktopTimeOffSession(session),
             scope,
             known = { EventSpans.spans(monthEvents) + awaySpans },
             onResult = ::spanWritten,

@@ -41,7 +41,9 @@ internal fun removalQuestion(
  * is [saving], and the last save's [notice] (the event changed, or the entry is there already) or [error]. [minutesTouched]
  * is set once the max minutes are typed in, so an untouched Limited cap is kept as it was (AC 38). [unconfirmed] holds a
  * new entry as sent once its save was not confirmed and no event is known to edit: Save is blocked until Check again
- * reads whether it is there (SEC-1).
+ * reads whether it is there (SEC-1). [intentId] is a new entry's create identity in the browser, kept across every save
+ * and Check again of this editor so a create left in doubt can be found again after a reload; [externalId] is that
+ * create's match key once sent, which Check again looks for even after the create settled elsewhere.
  */
 data class SpanEditor(
     val athleteId: String,
@@ -60,6 +62,8 @@ data class SpanEditor(
     val notice: String? = null,
     val error: String? = null,
     val unconfirmed: SpanFields? = null,
+    val intentId: String? = null,
+    val externalId: String? = null,
 ) {
     /** Whether the max minutes field applies: only a Limited entry has a cap (AC 12). */
     val maxMinutesEnabled: Boolean get() = availability == Availability.LIMITED

@@ -7,11 +7,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-internal class LoadRunner(
+/** A [LoadRunner] whose intervals.icu failures read as [session]'s loads say them. */
+internal fun LoadRunner(
     scope: CoroutineScope,
     session: AthleteSession,
     setStatus: (loading: Boolean, error: String?) -> Unit,
-) : PortableLoadRunner(scope, { loadErrorText(it, session) }, setStatus)
+): LoadRunner = LoadRunner(scope, { loadErrorText(it, session) }, setStatus)
 
 /**
  * What a load that [e] stopped says (QA-17): what went wrong in plain words, its HTTP status when there was one, and

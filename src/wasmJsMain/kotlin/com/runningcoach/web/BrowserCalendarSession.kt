@@ -6,6 +6,8 @@ import com.runningcoach.app.CalendarEditSession
 import com.runningcoach.app.FUTURE_EVENT_YEARS
 import com.runningcoach.app.PlanWriteSession
 import com.runningcoach.app.PreferencesServices
+import com.runningcoach.app.ThresholdSession
+import com.runningcoach.app.analysisCurrentThresholdAnchor
 import com.runningcoach.app.athleteDateAt
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
@@ -26,7 +28,8 @@ internal class BrowserCalendarSession(
     store: BrowserPreferencesStore,
     private val now: () -> Instant = { Clock.System.now() },
 ) : CalendarEditSession,
-    PlanWriteSession {
+    PlanWriteSession,
+    ThresholdSession {
     override val ownerId get() = reads.ownerId
     override val analysisOwnerId get() = ownerId
     override val selectedAthleteId get() = reads.selectedAthleteId
@@ -41,6 +44,8 @@ internal class BrowserCalendarSession(
         }
 
     override fun calendarEditLog(message: String) = Unit
+
+    override suspend fun currentThresholdAnchor(athleteId: String) = analysisCurrentThresholdAnchor(athleteId)
 
     override suspend fun verificationTrainingPlan(athleteId: String) = reads.trainingPlan(athleteId)
 

@@ -89,6 +89,8 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await expect(page.getByText("Coming soon to the web; use the desktop app.")).toBeVisible();
     await page.getByRole("tab", { name: "Settings" }).click({ force: true });
     if (viewport.width === 1280) {
+        await expect(page.getByText("Add from the Calendar: click a day or drag across days.")).toBeVisible();
+        await expect(page.getByText(/kept only in the desktop app aren't known here/)).toBeVisible();
         await expect(page.getByRole("tab", { name: "km", selected: true })).toBeVisible();
         await page.getByRole("tab", { name: "mi" }).click({ force: true });
         expect(await page.evaluate(() => localStorage.getItem("runningcoach.display.units"))).toBe("MILES");
