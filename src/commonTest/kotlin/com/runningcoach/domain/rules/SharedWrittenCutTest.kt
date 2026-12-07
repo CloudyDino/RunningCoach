@@ -18,6 +18,21 @@ import kotlin.test.assertTrue
 
 class SharedWrittenCutTest {
     @Test
+    fun `equal but distinct steps retain their own rounded cuts`() {
+        val first = LeafStep(StepLabels.EASY, null, METERS_PER_MILE, DistanceUnit.MI, null, StepIntensity.ACTIVE)
+        val steps =
+            listOf(
+                first,
+                first.copy(),
+                first.copy(distanceM = 0.7 * METERS_PER_MILE),
+            )
+        val workout = PlanWorkout(7, 10, 0, "Easy", null, WorkoutDoc(steps))
+        val plan = WorkoutClassifier.classify(FolderSnapshot(10, "Plan", LocalDate(2027, 3, 1)), listOf(workout), DanielsMethod(), null)
+        val cut = assertNotNull(shortened(plan, plan.workouts.single(), steps, 0.9 * METERS_PER_MILE))
+        assertEquals(listOf(0.67, 0.66, 0.47), cut.map { kotlin.math.round((it as LeafStep).distanceM!! / METERS_PER_MILE * 100) / 100 })
+    }
+
+    @Test
     fun `multiple easy steps are cut without exceeding the requested volume`() {
         val steps =
             listOf(

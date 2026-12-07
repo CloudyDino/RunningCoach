@@ -1035,7 +1035,7 @@ Sunday. The app reads 1 to 7 as ISO and 0 as Sunday too, so Sunday is right unde
 is ignored and logged once per profile read. The list itself may be missing or null; either leaves every weekday
 NORMAL.
 
-Source: [DtoMapping.kt](/src/main/kotlin/com/runningcoach/app/DtoMapping.kt)
+Source: [DtoMapping.kt](/src/commonMain/kotlin/com/runningcoach/app/DtoMapping.kt)
 Test: [DtoMappingTest.kt](/src/test/kotlin/com/runningcoach/app/DtoMappingTest.kt)
 
 ### Trap: `day` is an offset from the folder start
@@ -1110,7 +1110,7 @@ day, so a mile plan stays in miles for a runner who has since switched to kilome
 
 Source: [WorkoutEncoder.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutEncoder.kt),
 [TitleDeriver.kt](/src/commonMain/kotlin/com/runningcoach/domain/TitleDeriver.kt),
-[DtoMapping.kt](/src/main/kotlin/com/runningcoach/app/DtoMapping.kt)
+[DtoMapping.kt](/src/commonMain/kotlin/com/runningcoach/app/DtoMapping.kt)
 Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEncoderTest.kt),
 [KilometrePlanTest.kt](/src/test/kotlin/com/runningcoach/domain/KilometrePlanTest.kt),
 [PlanUnitRecordTest.kt](/src/test/kotlin/com/runningcoach/app/PlanUnitRecordTest.kt)
