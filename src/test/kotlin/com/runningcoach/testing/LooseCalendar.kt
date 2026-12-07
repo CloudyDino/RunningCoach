@@ -41,7 +41,8 @@ class LooseCalendar(
 ) {
     /**
      * A plan: folder [folderId] from the Monday [start], its [workouts] by day offset, name and description; applied, with
-     * its events on the calendar, unless [applied] is false.
+     * its events on the calendar, unless [applied] is false. The workouts of [stepsOnly], by index, are served with their
+     * steps alone and no description, as intervals.icu reads them back, both amounts on each step, until one is written.
      */
     class Plan(
         val folderId: Long,
@@ -49,6 +50,7 @@ class LooseCalendar(
         val workouts: List<Triple<Int, String, String>>,
         val otherFolder: Long? = null,
         val applied: Boolean = true,
+        val stepsOnly: Set<Int> = emptySet(),
     ) {
         /** Workout id of [workouts]' [i]th. */
         fun workoutId(i: Int): Long = WORKOUT_BASE + i
@@ -105,6 +107,9 @@ class LooseCalendar(
             ?.toMap(LinkedHashMap())
             ?: LinkedHashMap()
 
+    /** The applied plan's workouts served with their steps alone, by id, until written. */
+    private val stepsOnly: MutableSet<Long> = plan?.stepsOnly?.map(plan::workoutId)?.toMutableSet() ?: mutableSetOf()
+
     /** Workout [workoutId]'s description as intervals.icu now holds it. */
     fun workoutText(workoutId: Long): String? = planWorkouts[workoutId]?.second
 
@@ -153,6 +158,7 @@ class LooseCalendar(
             if (outcome in APPLIED) {
                 planWorkouts[id] = (body["name"]?.jsonPrimitive?.content ?: current.first) to
                     (body["description"]?.jsonPrimitive?.content ?: current.second)
+                stepsOnly -= id
             }
             when (outcome) {
                 Put.OK, Put.IGNORED ->
@@ -236,15 +242,16 @@ class LooseCalendar(
 
     private fun workoutsJson(p: Plan): String = p.workouts.indices.joinToString(",", "[", "]") { workoutJson(p, it) }
 
-    /** [p]'s [i]th workout as intervals.icu now holds it: its steps read back from its text. */
+    /** [p]'s [i]th workout as intervals.icu now holds it: its steps read back from its text, with it unless [stepsOnly]. */
     private fun workoutJson(
         p: Plan,
         i: Int,
     ): String {
         val (name, text) = planWorkouts.getValue(p.workoutId(i))
         val doc = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), IcuText.docDto(text, bothAmounts = true))
+        val description = JsonPrimitive(text.takeIf { p.workoutId(i) !in stepsOnly })
         return """{"id":${p.workoutId(i)},"folder_id":${p.folderId},"day":${p.workouts[i].first},"name":${JsonPrimitive(name)},""" +
-            """"description":${JsonPrimitive(text)},"workout_doc":$doc}"""
+            """"description":$description,"workout_doc":$doc}"""
     }
 
     private fun history(): String =

@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.PlanOrigin
@@ -85,10 +86,34 @@ class WeekAcceptTest {
         return AnalysisService(session).analyse(folderId, null)
     }
 
-    /** [PLAN_WEEK] from next Monday, applied unless [applied] is false, analysed. */
-    private suspend fun TestScope.analysePlan(applied: Boolean = true): AnalysisContext {
-        val plan = LooseCalendar.Plan(PLAN_ID, nextMonday, PLAN_WEEK, applied = applied)
-        return analyse(fresh(plan), plans = mapOf("$PLAN_ID" to record()), folderId = PLAN_ID)
+    /**
+     * [PLAN_WEEK] from next Monday, applied unless [applied] is false, its [stepsOnly] workouts served with steps alone,
+     * analysed with [record] stored.
+     */
+    private suspend fun TestScope.analysePlan(
+        applied: Boolean = true,
+        stepsOnly: Set<Int> = emptySet(),
+        record: PlanRecord = record(),
+    ): AnalysisContext {
+        val plan = LooseCalendar.Plan(PLAN_ID, nextMonday, PLAN_WEEK, applied = applied, stepsOnly = stepsOnly)
+        return analyse(fresh(plan), plans = mapOf("$PLAN_ID" to record), folderId = PLAN_ID)
+    }
+
+    /** The accepted deviations [PLAN_ID]'s stored record holds now. */
+    private fun storedDeviations(): List<AcceptedDeviationRecord> =
+        store
+            .load()
+            .plans
+            .getValue("$PLAN_ID")
+            .acceptedDeviations
+
+    /**
+     * Fails the read-back GET of the second slot's event: after the check before writing, the first slot's event read and
+     * read-back, and the second's event read.
+     */
+    private fun failSecondSlotReadBack() {
+        repeat(4) { calendar.gets += { true } }
+        calendar.gets += { false }
     }
 
     private fun planCard(context: AnalysisContext): Suggestion =
@@ -341,6 +366,35 @@ class WeekAcceptTest {
         }
 
     @Test
+    fun `a calendar event read back on another day than its own is a mismatch, and the events still on theirs are restored`() =
+        runTest {
+            val context = analyse()
+            val edits = weekCard(context).weekEdits.sortedBy { it.date }
+            val moved = edits[1]
+            val free = generateSequence(edits.first().date) { it.plusDays(1) }.first { day -> edits.none { it.date == day } }
+            // The check before writing is answered as it is; the read-back after the PUTs finds the second event, holding
+            // its edit, moved to a free day the read covers.
+            calendar.gets += { true }
+            calendar.gets += {
+                it.events.single { e -> e.id == moved.workoutId }.date = free
+                true
+            }
+
+            val result = assertIs<AcceptResult.Failure>(acceptWeek(context))
+
+            assertEquals("GET /athlete/$OWNER/events", result.failedCall)
+            assertTrue("Calendar event ${moved.workoutId} did not read back as written." in result.message, result.message)
+            // Off its day it is not the event the card wrote, so it is left; every other one is restored, the last first.
+            assertEquals(listOf(eventObject(moved.workoutId)), result.written)
+            assertEquals(edits.reversed().filterNot { it == moved }.map { eventObject(it.workoutId) }, result.restored)
+            assertEquals(
+                edits.map { it.workoutId } + edits.reversed().filterNot { it == moved }.map { it.workoutId },
+                calendar.sent.map { it.first },
+            )
+            edits.filterNot { it == moved }.forEach { assertEquals(it.before.text, event(it.workoutId).description) }
+        }
+
+    @Test
     fun `a plan week card edits each workout in place with its event, in date order, and restores them the last first`() =
         runTest {
             val plan = LooseCalendar.Plan(PLAN_ID, nextMonday, PLAN_WEEK)
@@ -526,6 +580,128 @@ class WeekAcceptTest {
                 writes(),
             )
             listOf(one, two).forEach { assertEquals(it.after.text, calendar.workoutText(it.workoutId)) }
+        }
+
+    @Test
+    fun `a plan week card with a steps-only workout its text would not restore exactly is not writable and sends nothing`() =
+        runTest {
+            // The first 8 km easy run, served with its steps alone, each with both a distance and a time, as intervals.icu
+            // reads them back: the text it would be restored from writes only one.
+            val context = analysePlan(stepsOnly = setOf(2))
+            val card = planCard(context)
+            val stepsOnly = LooseCalendar.Plan(PLAN_ID, nextMonday, PLAN_WEEK).workoutId(2)
+            // The analysis already lists its edit as not writable; the Accept refuses it under the lock all the same.
+            assertEquals(listOf(false), card.weekEdits.filter { it.workoutId == stepsOnly }.map { it.writable }, "${card.weekEdits}")
+            val forced = card.copy(weekEdits = card.weekEdits.map { if (it.workoutId == stepsOnly) it.copy(writable = true) else it })
+
+            assertEquals(
+                AcceptResult.NotWritable(AcceptService.UNRESTORABLE_REASON),
+                accept().accept(forced, checkNotNull(context.accept), OWNER),
+            )
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `a plan week card whose calendar can't be read before writing is not writable and sends nothing`() =
+        runTest {
+            val context = analysePlan()
+            calendar.gets += { false }
+
+            assertEquals(AcceptResult.NotWritable(AcceptService.EVENTS_UNREAD_REASON), acceptPlan(context))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `a plan week card with one workout's calendar event edited in intervals icu is not writable and sends nothing`() =
+        runTest {
+            val context = analysePlan()
+            val last = planCard(context).weekEdits.maxBy { it.date }
+            event(eventOf(last.workoutId)).description = "- easy 9km 5:44/km-6:22/km Pace"
+
+            assertEquals(AcceptResult.NotWritable(AcceptService.EVENT_CHANGED_REASON), acceptPlan(context))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `a plan slot that does not read back as written is restored, then the slots before it, event before workout`() =
+        runTest {
+            val context = analysePlan()
+            val (one, two, three) = planCard(context).weekEdits.sortedBy { it.date }
+            // The second workout PUT is answered but not applied; its event takes the edit.
+            calendar.workoutPuts += listOf(Put.OK, Put.IGNORED)
+
+            val result = assertIs<AcceptResult.Failure>(acceptPlan(context))
+
+            assertEquals("GET /athlete/$OWNER/workouts", result.failedCall)
+            assertTrue(result.message.startsWith("workout ${two.workoutId} did not read back as written."), result.message)
+            assertEquals(
+                listOf(eventObject(eventOf(two.workoutId)), eventObject(eventOf(one.workoutId)), workoutObject(one.workoutId)),
+                result.restored,
+            )
+            assertEquals(emptyList(), result.written)
+            // The second workout, which never took the edit, still holds its text and gets no restore PUT.
+            assertEquals(
+                listOf(
+                    workoutPut(one.workoutId),
+                    eventPut(eventOf(one.workoutId)),
+                    workoutPut(two.workoutId),
+                    eventPut(eventOf(two.workoutId)),
+                    eventPut(eventOf(two.workoutId)),
+                    eventPut(eventOf(one.workoutId)),
+                    workoutPut(one.workoutId),
+                ),
+                writes(),
+            )
+            listOf(one, two, three).forEach(::assertBefore)
+        }
+
+    @Test
+    fun `a slot's read-back GET that fails drops the deviations of every workout written and keeps the others`() =
+        runTest {
+            val ids = PLAN_WEEK.indices.map { LooseCalendar.Plan(PLAN_ID, nextMonday, PLAN_WEEK).workoutId(it) }
+            val deviations = ids.map { AcceptedDeviationRecord(it, "${nextMonday.plusDays(1)}", "Limited day", null, "Short day $it") }
+            val context = analysePlan(record = record().copy(acceptedDeviations = deviations))
+            val (one, two) = planCard(context).weekEdits.sortedBy { it.date }
+            failSecondSlotReadBack()
+
+            val result = assertIs<AcceptResult.Failure>(acceptPlan(context))
+
+            assertEquals("GET /athlete/$OWNER/events", result.failedCall)
+            assertEquals(emptyList(), result.restored)
+            // The first slot, read back, and the second, written but unverified, end theirs; the rest keep theirs.
+            assertEquals(deviations.filterNot { it.workoutId == one.workoutId || it.workoutId == two.workoutId }, storedDeviations())
+            assertTrue(!result.message.endsWith(AcceptService.DEVIATIONS_NOT_DROPPED), result.message)
+        }
+
+    @Test
+    fun `a slot's read-back GET that fails says so when the written workouts' deviations can't be dropped`() =
+        runTest {
+            // The first two easy runs, the slots written.
+            val written = listOf(0, 2).map { LooseCalendar.Plan(PLAN_ID, nextMonday, PLAN_WEEK).workoutId(it) }
+            val deviations = written.map { AcceptedDeviationRecord(it, "${nextMonday.plusDays(1)}", "Limited day", null, "Short day") }
+            val context = analysePlan(record = record().copy(acceptedDeviations = deviations))
+            assertEquals(
+                written,
+                planCard(context)
+                    .weekEdits
+                    .sortedBy { it.date }
+                    .take(2)
+                    .map { it.workoutId },
+            )
+            failSecondSlotReadBack()
+            // The preferences file still reads, but nothing can be written beside it.
+            assertTrue(dir.toFile().setWritable(false))
+            val result =
+                try {
+                    acceptPlan(context)
+                } finally {
+                    dir.toFile().setWritable(true)
+                }
+
+            val failure = assertIs<AcceptResult.Failure>(result)
+            assertTrue(failure.message.endsWith(" ${AcceptService.DEVIATIONS_NOT_DROPPED}"), failure.message)
+            assertEquals(4, failure.written.size, "${failure.written}")
+            assertEquals(deviations, storedDeviations())
         }
 
     @Test

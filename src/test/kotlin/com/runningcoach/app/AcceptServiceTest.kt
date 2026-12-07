@@ -1442,6 +1442,36 @@ class AcceptServiceTest {
         }
 
     @Test
+    fun `move AC 152 a read failing after the writes still drops the written workout's deviations, and keeps the others`() =
+        runTest {
+            val release = CompletableDeferred<Unit>()
+            val intervals = Intervals().apply { releaseEventPut = release }
+            val edited = AcceptedDeviationRecord(WORKOUT_ID, workoutDate.toString(), "Back-to-back hard days", null, "Club night")
+            val other = AcceptedDeviationRecord(OTHER_WORKOUT_ID, workoutDate.toString(), "Limited day", null, "Short day")
+            val record = PlanRecord(FOLDER_ID, OWNER, COACHED, MethodId.DANIELS.name, acceptedDeviations = listOf(edited, other))
+            val store = PreferencesStore(dir.resolve("preferences.json"))
+            store.update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+            // The reads before the event PUT are answered; every later one fails, so the edit is written but unverified.
+            val pending = async { service().accept(suggestion(), context.copy(analysedRecord = record)) }
+            intervals.eventPutStarted.await()
+            intervals.failEvents = true
+            release.complete(Unit)
+            val result = assertIs<AcceptResult.Failure>(pending.await())
+
+            assertEquals("GET /athlete/$COACHED/events", result.failedCall)
+            assertTrue(!result.message.endsWith(AcceptService.DEVIATIONS_NOT_DROPPED), result.message)
+            assertEquals(
+                listOf(other),
+                store
+                    .load()
+                    .plans
+                    .getValue(FOLDER_ID.toString())
+                    .acceptedDeviations,
+            )
+        }
+
+    @Test
     fun `a workout PUT answered with an unreadable success body is listed as written and nothing follows it`() =
         runTest {
             Intervals().apply { unreadablePut = true }

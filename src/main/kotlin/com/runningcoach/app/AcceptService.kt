@@ -144,7 +144,10 @@ class AcceptService(
                 return writeFailure("PUT /athlete/$ownerId/workouts/$workoutId", emptyList(), workout, e)
             }
         } else {
-            writeInPlace(InPlaceEdit(athleteId, pre, current, before, after, event))?.let { return it }
+            var unverified = false
+            val failure = writeInPlace(InPlaceEdit(athleteId, pre, current, before, after, event)) { unverified = true }
+            // Written but not read back: its deviations end with the edit all the same (move SPEC AC 152).
+            if (failure != null) return if (unverified) failure.withDeviationsDropped(ctx, listOf(workoutId)) else failure
         }
         val written = listOfNotNull(workout, event?.let { WrittenObject(WrittenObject.EVENT, it.id.toString()) })
         // The record follows the written workout before the read-back, so its report neither lists nor is waived by a
@@ -470,7 +473,10 @@ class AcceptService(
                 // read back as written, stay written too, and the later ones are not sent.
                 if (failure != null && unverified) {
                     val around = aroundUnverified(done.size, writes.size - done.size - 1)
-                    return failure.copy(written = done.flatMap { it.objects() } + failure.written, message = "${failure.message}$around")
+                    // The workouts written, the unverified one too, end their deviations as a full Accept would (review RR-3).
+                    return failure
+                        .copy(written = done.flatMap { it.objects() } + failure.written, message = "${failure.message}$around")
+                        .withDeviationsDropped(ctx, done.map { it.workout.id } + edit.workout.id)
                 }
                 if (failure != null) return withEarlierRestored(failure, done)
                 done += edit
@@ -916,6 +922,22 @@ class AcceptService(
 
     /** Whether this event has [read]'s plan links. */
     private fun EventDto.linkedAs(read: EventDto): Boolean = planFolderId == read.planFolderId && planWorkoutId == read.planWorkoutId
+
+    /**
+     * This Failure, of an Accept that wrote [workoutIds] but could not read one back, once their accepted deviations are
+     * dropped from [ctx]'s plan record; saying so when that fails.
+     */
+    private suspend fun AcceptResult.Failure.withDeviationsDropped(
+        ctx: AcceptContext,
+        workoutIds: List<Long>,
+    ): AcceptResult.Failure =
+        try {
+            workoutIds.forEach { dropDeviations(ctx, it) }
+            this
+        } catch (e: PreferencesException) {
+            session.services.logger("Accepted deviations of workouts $workoutIds not dropped: ${e.message}")
+            copy(message = "$message $DEVIATIONS_NOT_DROPPED")
+        }
 
     /** This result once the edited workout's accepted deviations could not be dropped from its plan record. */
     private fun AcceptResult.withDeviationsUnstored(): AcceptResult =
