@@ -1,0 +1,168 @@
+package com.runningcoach.web
+
+import com.runningcoach.app.AthleteReads
+import com.runningcoach.app.PlanDetailsBlock
+import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.PlanOrigin
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.domain.MethodId
+import com.runningcoach.testing.runHarnessTest
+import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
+import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
+import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.withWriteHarness
+import kotlinx.datetime.TimeZone
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+
+class BrowserGeneratorSetupTest {
+    @Test
+    fun externalRecordUpgradesWhenSharedDetailsAppear() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val setup = BrowserGeneratorSetup(session, store, BrowserPlanHistory(session, store))
+                    setup.refresh(RUNNER)
+                    setup.confirm(RUNNER, MethodId.DANIELS)
+                    val shared =
+                        PlanRecord(
+                            PLAN_FOLDER,
+                            COACH,
+                            RUNNER,
+                            "DANIELS",
+                            raceDate = "2027-03-01",
+                            raceDistanceMeters = 10000.0,
+                            requestedStartDate = "2026-12-07",
+                            runsPerWeek = 4,
+                            basis = ProgressionBasisRecord(currentVolume = 20.0),
+                            walksCounted = false,
+                        )
+                    upstream.edit { state ->
+                        val folder = requireNotNull(state.folders[COACH]?.get(PLAN_FOLDER))
+                        state.withFolder(COACH, folder.copy(description = PlanDetailsBlock.descriptionFor(shared, null)))
+                    }
+                    setup.refresh(RUNNER)
+                    assertTrue(setup.state.value.ready)
+                    assertEquals(
+                        shared.copy(browserHistoryStartedOn = "2026-12-07"),
+                        requireNotNull(store.load(COACH)).preferences.plans["$PLAN_FOLDER"],
+                    )
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun failedRefreshCannotReuseAStaleHistoryConfirmation() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val setup = BrowserGeneratorSetup(session, store, BrowserPlanHistory(session, store))
+                    setup.refresh(RUNNER)
+                    assertTrue(setup.state.value.needsHistory)
+                    withStorageUnavailable { setup.refresh(RUNNER) }
+                    assertFalse(setup.state.value.ready)
+                    assertFalse(setup.state.value.needsHistory)
+                    assertTrue(setup.state.value.error != null)
+                    setup.confirm(RUNNER, MethodId.DANIELS)
+                    assertNull(store.load(COACH))
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun existingPlanNeedsExplicitHistoryAndMethod() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val setup = BrowserGeneratorSetup(session, store, BrowserPlanHistory(session, store))
+                    setup.refresh(RUNNER)
+                    assertTrue(setup.state.value.needsHistory)
+                    assertTrue(setup.state.value.needsMethod)
+                    assertFalse(setup.state.value.ready)
+                    setup.confirm(RUNNER, null)
+                    assertNull(store.load(COACH))
+                    setup.confirm(RUNNER, MethodId.DANIELS)
+                    assertTrue(setup.state.value.ready)
+                    val record = requireNotNull(store.load(COACH)).preferences.plans.getValue("$PLAN_FOLDER")
+                    assertEquals(PlanOrigin.EXTERNAL, record.origin)
+                    assertEquals("DANIELS", record.method)
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun noPlanHistoryRequiresConfirmationAndRechecksAppliedPlan() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                val original = upstream.state.trainingPlans[RUNNER]
+                upstream.edit { it.withAppliedPlan(RUNNER, null) }
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val setup = BrowserGeneratorSetup(session, store, BrowserPlanHistory(session, store))
+                    setup.refresh(RUNNER)
+                    assertTrue(setup.state.value.needsHistory)
+                    assertNull(store.load(COACH))
+                    upstream.edit { it.withAppliedPlan(RUNNER, original) }
+                    setup.confirm(RUNNER, null)
+                    assertFalse(setup.state.value.ready)
+                    assertNull(store.load(COACH))
+                    assertTrue(
+                        setup.state.value.error
+                            .orEmpty()
+                            .contains("applied plan changed"),
+                    )
+                    upstream.edit { it.withAppliedPlan(RUNNER, null) }
+                    setup.refresh(RUNNER)
+                    setup.confirm(RUNNER, null)
+                    assertTrue(setup.state.value.ready)
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+}

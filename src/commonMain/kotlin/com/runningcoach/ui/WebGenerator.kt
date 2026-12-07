@@ -1,0 +1,98 @@
+package com.runningcoach.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.runningcoach.domain.LOOKBACK_WEEKS
+import com.runningcoach.domain.MethodId
+import com.runningcoach.ui.components.AppButton
+import com.runningcoach.ui.components.AppIcons
+import com.runningcoach.ui.components.ErrorText
+import com.runningcoach.ui.components.IconAction
+import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.Split
+import com.runningcoach.ui.theme.Spacing
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun WebGenerator(
+    holder: SharedGeneratorHolder,
+    setup: WebGeneratorSetupState,
+    recovery: WebPlanRecoveryState,
+    athleteId: String,
+    athleteName: String?,
+    locked: Boolean,
+    onCheck: (String, Boolean) -> Unit,
+    onAbandon: (String) -> Unit,
+    onConfirmHistory: (MethodId?) -> Unit,
+    onReloadSetup: () -> Unit,
+    onViewCalendar: () -> Unit,
+) {
+    val state by holder.state.collectAsState()
+    var method by remember(athleteId, setup.folderId) { mutableStateOf<MethodId?>(null) }
+    DisposableEffect(holder) { onDispose { holder.declineReplace() } }
+    LaunchedEffect(holder, athleteId, setup.ready, setup.busy) {
+        if (setup.athleteId == athleteId && setup.ready && !setup.busy) holder.load()
+    }
+    Page(
+        "New plan",
+        context = athleteName?.let { "for $it" },
+        loading = setup.busy || state.loading,
+        actions = {
+            Muted("Uses $LOOKBACK_WEEKS weeks of history")
+            IconAction(
+                AppIcons.Refresh,
+                "Reload athlete data",
+                { if (setup.ready) holder.load() else onReloadSetup() },
+                enabled = !locked && !setup.busy && !state.loading && !state.writing,
+            )
+        },
+    ) {
+        WebPlanRecoveryPanel(recovery.copy(busy = recovery.busy || locked), athleteId, onCheck, onAbandon)
+        setup.error?.let { ErrorText(it) }
+        if (setup.athleteId == athleteId && setup.needsHistory) {
+            Muted(
+                "RunningCoach on the web keeps its own record of changes in this browser. Changes made in the desktop app, or before this browser's data was cleared, aren't known here.",
+            )
+            Muted("Edit a plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.")
+            if (setup.needsMethod) {
+                Muted(methodQuestion(null))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    MethodId.entries.forEach { choice ->
+                        AppButton(choice.displayName, { method = choice }, enabled = !locked && !setup.busy)
+                    }
+                }
+                method?.let { Muted("Selected: ${it.displayName}") }
+                Muted(DESKTOP_SETTINGS_UNKNOWN)
+            }
+            AppButton("Continue", { onConfirmHistory(method) }, enabled = !locked && !setup.busy && (!setup.needsMethod || method != null))
+        }
+        if (setup.athleteId == athleteId && setup.ready && !setup.busy) {
+            Muted("Edit a plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.")
+            Muted(DESKTOP_SETTINGS_UNKNOWN)
+            state.error?.let { ErrorText(it) }
+            val stack = LocalWindowWidth.current < Breakpoints.Expanded
+            val displayState = state.copy(writing = state.writing || locked)
+            Split(stack, 5f, 6f, { FormCard(displayState, holder) }, {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
+                    PreviewCard(displayState, holder, athleteName, onViewCalendar)
+                }
+            })
+        }
+    }
+    if (setup.athleteId == athleteId && setup.ready) {
+        state.replacePrompt?.let { info ->
+            val review = newPlanReview(state.preview, athleteName)
+            ReplacePlanDialog(info, NEW_PLAN_REPLACES, { if (!locked) holder.confirmReplace() }, holder::declineReplace, review)
+        }
+    }
+}

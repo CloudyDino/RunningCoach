@@ -72,6 +72,10 @@ open class SharedGeneratorHolder(
 ) : GeneratorActions {
     private val mutableState = MutableStateFlow(GeneratorState())
     val state: StateFlow<GeneratorState> = mutableState.asStateFlow()
+    private val pendingWrites = MutableStateFlow(0)
+    val writeLaunches: StateFlow<Int> = pendingWrites.asStateFlow()
+    private val mutableChanges = MutableStateFlow(0L)
+    val changes: StateFlow<Long> = mutableChanges.asStateFlow()
     private val loads =
         PortableLoadRunner(scope, session::generatorLoadError) { loading, error ->
             // A load never hides the shown write's error; both are listed.
@@ -143,7 +147,7 @@ open class SharedGeneratorHolder(
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
             { athleteId, result, replaced ->
                 written(result)?.let { name -> loaded = loaded.copy(takenNames = loaded.takenNames + name) }
-                if (result is CreateResult.Success || result is CreateResult.Failure) onWritten()
+                if (result is CreateResult.Success || result is CreateResult.Failure) noteWritten()
                 if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {
                     deliver(WriteOutcome(athleteId, result, null, replaced))
                 }
@@ -153,7 +157,7 @@ open class SharedGeneratorHolder(
             },
             { athleteId, failure ->
                 // What was written is unknown.
-                onWritten()
+                noteWritten()
                 deliver(WriteOutcome(athleteId, null, "Creating the plan stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE"))
             },
             {
@@ -178,6 +182,11 @@ open class SharedGeneratorHolder(
 
     /** The outcome on screen now, until an edit, preview or new write dismisses it. */
     private var shownWrite: WriteOutcome? = null
+
+    private fun noteWritten() {
+        mutableChanges.update { it + 1 }
+        onWritten()
+    }
 
     /** Outcomes of athletes not selected now, shown when each is selected again. */
     private val unseenWrites = mutableMapOf<String, WriteOutcome>()
@@ -684,17 +693,27 @@ open class SharedGeneratorHolder(
      */
     private fun submit(mode: CreateMode): Job {
         mutableState.update { it.copy(formErrors = it.formErrors.submit()) }
-        return write(mode)
+        return trackWrite { write(mode) }
     }
 
     /**
      * Accepts replacing the applied plan and runs "Create and apply" again for the plan the prompt was raised for; does
      * nothing when that prompt belongs to an athlete no longer selected, or the inputs changed since.
      */
-    fun confirmReplace(): Job = planWrite.confirm { it.inputVersion == inputVersion }
+    fun confirmReplace(): Job = trackWrite { planWrite.confirm { it.inputVersion == inputVersion } }
 
     /** Dismisses the replace prompt without sending any request (AC 90). */
     fun declineReplace() = planWrite.decline()
+
+    private fun trackWrite(start: () -> Job): Job {
+        pendingWrites.update { it + 1 }
+        try {
+            return start().also { job -> job.invokeOnCompletion { pendingWrites.update { it - 1 } } }
+        } catch (e: Exception) {
+            pendingWrites.update { it - 1 }
+            throw e
+        }
+    }
 
     /**
      * Writes the preview in [mode] for the athlete selected now, whatever is selected by the time the write runs. The outcome is shown

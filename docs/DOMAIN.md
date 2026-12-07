@@ -1205,7 +1205,13 @@ Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFi
 Creating, applying, replacing, revising or realigning a plan is many requests: the folder, each workout, the apply,
 and the removal of each replaced workout. Desktop sends them in one go. In the browser a tab can close or crash part
 way and a request can land without its answer, so the browser records each step and finishes the plan from fresh
-reads rather than starting again. The browser's plan screens stay off until this recovery is wired into them.
+reads rather than starting again. The browser's New plan screen uses this recovery for creating and applying plans;
+revision and realignment remain unavailable there until their screens are wired to recovery.
+
+Before creating a plan, the browser checks for local safety history. If the applied plan has no browser record, the
+user must acknowledge that history starts here; an owned outside plan also needs a method choice. A later complete
+shared details block upgrades the outside record without discarding browser-local history. The screen warns that
+desktop-only settings are unknown and that edits from another device can race with a checked write.
 
 - **Reserve first**: under the athlete's and the owner's library write locks, before anything is read for the write,
   the browser saves its intent, reserving a create identity for the athlete, the whole plan it replaces and every
@@ -1239,7 +1245,9 @@ Source: [PlanWriter.kt](/src/commonMain/kotlin/com/runningcoach/app/PlanWriter.k
 [BrowserPlanWriteRecovery.kt](/src/wasmJsMain/kotlin/com/runningcoach/app/BrowserPlanWriteRecovery.kt)
 Test: [PlanWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/PlanWritePathTest.kt),
 [PlanWriteFaultTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/PlanWriteFaultTest.kt),
-[BrowserPlanWriterTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/app/BrowserPlanWriterTest.kt)
+[BrowserPlanWriterTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/app/BrowserPlanWriterTest.kt),
+[BrowserGeneratorTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/web/BrowserGeneratorTest.kt),
+[BrowserGeneratorSetupTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/web/BrowserGeneratorSetupTest.kt)
 
 ## intervals.icu traps (§8)
 

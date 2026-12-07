@@ -66,6 +66,7 @@ import com.runningcoach.ui.theme.ThemeMode
 import com.runningcoach.ui.theme.caption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.datetime.YearMonth
@@ -95,6 +96,8 @@ internal fun ReadOnlyShell(
     recovery: CalendarRecovery,
     actions: WebCalendarActions,
     planRecovery: WebPlanRecovery,
+    generator: SharedGeneratorHolder,
+    generatorSetup: WebGeneratorSetup,
 ) {
     var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
     var units by remember { mutableStateOf(initialUnits ?: Units.MILES) }
@@ -106,16 +109,27 @@ internal fun ReadOnlyShell(
     val signInState by signIn.state.collectAsState()
     val recoveryState by recovery.state.collectAsState()
     val planRecoveryState by planRecovery.state.collectAsState()
+    val generatorSetupState by generatorSetup.state.collectAsState()
+    val generatorWrites by generator.writeLaunches.collectAsState()
+    val generatorChanges by generator.changes.collectAsState()
     val editState by actions.state.collectAsState()
     val editStatus by actions.editStatus.collectAsState()
     val changes by actions.changes.collectAsState()
-    val locked = editState.lockHint != null || editState.retrying || editStatus.loading || planRecoveryState.busy
+    val locked =
+        editState.lockHint != null ||
+            editState.retrying ||
+            editStatus.loading ||
+            planRecoveryState.busy ||
+            generatorSetupState.busy ||
+            generatorWrites > 0
 
     fun editLocked(): Boolean =
         actions.state.value.lockHint != null ||
             actions.state.value.retrying ||
             actions.editStatus.value.loading ||
-            planRecovery.state.value.busy
+            planRecovery.state.value.busy ||
+            generatorSetup.state.value.busy ||
+            generator.writeLaunches.value > 0
     var month by remember(athlete) { mutableStateOf<YearMonth?>(null) }
     var selection by remember(athlete, month) { mutableStateOf<CalendarSelection?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -162,8 +176,16 @@ internal fun ReadOnlyShell(
         if (tab == AppTab.GENERATE) inSession(sessionScope) { planRecovery.refresh(athlete) }
     }
 
+    LaunchedEffect(generatorSetup, tab, athlete) {
+        if (tab == AppTab.GENERATE) inSession(sessionScope) { generatorSetup.refresh(athlete) }
+    }
+
     LaunchedEffect(changes) {
         if (changes > 0) refresh++
+    }
+
+    LaunchedEffect(generatorChanges) {
+        if (generatorChanges > 0) refresh++
     }
 
     LaunchedEffect(planRecoveryState.result) {
@@ -268,16 +290,57 @@ internal fun ReadOnlyShell(
                                             },
                                         )
                                     tab == AppTab.GENERATE ->
-                                        Page(tab.title, context = name) {
-                                            WebPlanRecoveryPanel(
-                                                planRecoveryState,
-                                                athlete,
-                                                { id, retry -> sessionScope.launch { planRecovery.check(id, athlete, retry) } },
-                                                { id -> sessionScope.launch { planRecovery.abandon(id, athlete) } },
-                                            )
-                                            Muted("Coming soon to the web; use the desktop app.")
-                                            AppButton("Download desktop app", { uri.openUri(DESKTOP_DOWNLOAD) })
-                                        }
+                                        WebGenerator(
+                                            generator,
+                                            generatorSetupState,
+                                            planRecoveryState,
+                                            athlete,
+                                            signInState.nameOf(athlete),
+                                            locked,
+                                            { id, retry ->
+                                                if (!editLocked()) {
+                                                    sessionScope.launch(
+                                                        start = CoroutineStart.UNDISPATCHED,
+                                                    ) {
+                                                        planRecovery.check(id, athlete, retry)
+                                                        if (reads.selectedAthleteId.value == athlete &&
+                                                            generatorSetup.state.value.ready
+                                                        ) {
+                                                            generator.load()
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            { id ->
+                                                if (!editLocked()) {
+                                                    sessionScope.launch(
+                                                        start = CoroutineStart.UNDISPATCHED,
+                                                    ) {
+                                                        planRecovery.abandon(id, athlete)
+                                                        if (reads.selectedAthleteId.value == athlete &&
+                                                            generatorSetup.state.value.ready
+                                                        ) {
+                                                            generator.load()
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            { method ->
+                                                if (!editLocked()) {
+                                                    sessionScope.launch(
+                                                        start = CoroutineStart.UNDISPATCHED,
+                                                    ) { generatorSetup.confirm(athlete, method) }
+                                                }
+                                            },
+                                            {
+                                                if (!editLocked()) {
+                                                    sessionScope.launch(
+                                                        start = CoroutineStart.UNDISPATCHED,
+                                                    ) { generatorSetup.refresh(athlete) }
+                                                }
+                                            },
+                                            { if (!editLocked()) tab = AppTab.CALENDAR },
+                                        )
                                     tab == AppTab.SUGGESTIONS ->
                                         Page(tab.title, context = name) {
                                             Muted("Coming soon to the web; use the desktop app.")
