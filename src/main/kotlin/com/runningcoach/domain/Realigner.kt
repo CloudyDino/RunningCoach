@@ -5,11 +5,12 @@ import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.LimitedRule
 import com.runningcoach.domain.rules.RuleDraft
 import com.runningcoach.domain.rules.plannedVPre
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import java.time.LocalDate as JavaLocalDate
 
 /**
  * Realigns an applied plan to the athlete as of today (SPEC AC 133–148, 228–230). A Race plan is generated again from
@@ -44,7 +45,7 @@ object Realigner {
      */
     fun propose(
         input: AnalysisInput,
-        raceDate: LocalDate? = null,
+        raceDate: JavaLocalDate? = null,
         option: RealignOption? = null,
         tooHard: Boolean = false,
         tooHardReason: String? = null,
@@ -53,7 +54,14 @@ object Realigner {
         val plan = checkNotNull(input.plan) { "A realigned plan has one to realign" }
         val type = input.planIntent.planType
         val layoff = LayoffRule.layoff(input)
-        val race = if (type.hasRace) raceDate ?: checkNotNull(input.raceDate) { "A Race plan has a race date" }.toJavaLocalDate() else null
+        val race =
+            if (type.hasRace) {
+                raceDate?.toKotlinLocalDate() ?: checkNotNull(
+                    input.raceDate,
+                ) { "A Race plan has a race date" }
+            } else {
+                null
+            }
         // Rebuild comes first, so it is the option taken unless Shift later is asked for (too-hard SPEC AC 1–3).
         val shiftable =
             layoff != null &&
@@ -78,7 +86,7 @@ object Realigner {
             listOfNotNull(
                 tooHardReason,
                 LayoffRule.NEW_RACE_ADVICE.takeIf { race != null && layoff != null && layoff.days > GoalMove.NEW_RACE_AFTER_DAYS },
-                race?.let { PlanNotes.raceDayNote(input.calendarSpans, it.toKotlinLocalDate()) },
+                race?.let { PlanNotes.raceDayNote(input.calendarSpans, it) },
             ) + built.notes + listOfNotNull(goal?.first) + droppedNotes(input, plan, built.realigned)
         return RealignProposal(
             realigned = built.realigned,
@@ -95,7 +103,7 @@ object Realigner {
             failingChecks = built.failing,
             options = options,
             option = taken,
-            raceDate = race?.toKotlinLocalDate(),
+            raceDate = race,
             notes = notes,
             goal = goal?.second,
             layoff = layoff,
@@ -179,7 +187,7 @@ object Realigner {
     private fun realigned(
         layoff: DateStretch?,
         today: LocalDate,
-    ): DateStretch? = layoff?.let { DateStretch(it.first, maxOf(it.last, today.toKotlinLocalDate())) }
+    ): DateStretch? = layoff?.let { DateStretch(it.first, maxOf(it.last, today)) }
 
     /**
      * [plan] generated again of its own type from its first day (SPEC AC 134, 135, 143; REQUEST 14): a Race plan to
@@ -197,8 +205,8 @@ object Realigner {
         layoff: DateStretch?,
         lowerRace: Boolean,
     ): Built {
-        val today = input.today.toJavaLocalDate()
-        val first = input.firstChangeableDay.toJavaLocalDate()
+        val today = input.today
+        val first = input.firstChangeableDay
         val goal =
             when (input.planIntent.planType) {
                 PlanType.RACE -> {
@@ -209,7 +217,7 @@ object Realigner {
                     if (date <= today || weeks < range.first) return Built(notes = listOf(TOO_CLOSE))
                     if (weeks > range.last) return Built(failing = listOf(PlanRequestValidator.planWeeksMessage(date, weeks)))
                     PlanGoalInput.Race(
-                        date.toKotlinLocalDate(),
+                        date,
                         checkNotNull(realign.raceDistanceM) { "A Race plan's record has its distance" },
                     )
                 }
@@ -222,8 +230,8 @@ object Realigner {
             PlanAvailability.around(
                 input.calendarSpans,
                 input.activitiesFrom,
-                first.toKotlinLocalDate(),
-                checkNotNull(goal.goal()).lastDay(first.toKotlinLocalDate()),
+                first,
+                checkNotNull(goal.goal()).lastDay(first),
                 recorded.flatMap { it.dates },
             )
         val held =
@@ -248,14 +256,14 @@ object Realigner {
                 method = plan.method,
                 anchor = input.anchor,
                 goal = goal,
-                startDate = first.toKotlinLocalDate(),
+                startDate = first,
                 runsPerWeek = input.runsPerWeek,
                 unavailableDays =
                     kotlinx.datetime.DayOfWeek.entries
                         .toSet() - realign.runDays,
                 longRunDay = realign.longRunDay,
                 volumeCeiling = realign.peakCeiling,
-                today = today.toKotlinLocalDate(),
+                today = today,
                 // A realigned plan builds from today's volumes, never from a typed one.
                 basis = basis.copy(currentVolumeEdited = false),
                 goalTimeSec = input.goalTimeSec.takeIf { race != null },
@@ -304,8 +312,8 @@ object Realigner {
                 val generated = PlanGenerator.generate(validation.spec)
                 val realigned = generated.copy(intent = generated.intent.copy(realignedLayoff = realigned(layoff, today)))
                 val checks =
-                    RulesEngine.planChecks(realigned, today).failing() +
-                        PlanVerifier.preWrite(realigned, today.toKotlinLocalDate()).failing.map { it.name }
+                    RulesEngine.planChecks(realigned, today.toJavaLocalDate()).failing() +
+                        PlanVerifier.preWrite(realigned, today).failing.map { it.name }
                 Built(
                     RealignedPlan.Rebuilt(realigned),
                     intent = realigned.intent,
@@ -328,7 +336,7 @@ object Realigner {
         first: LocalDate,
     ): Double? =
         plan.workouts
-            .filter { it.date >= first.toKotlinLocalDate() && it.kind != WorkoutKind.RACE }
+            .filter { it.date >= first && it.kind != WorkoutKind.RACE }
             .groupBy { mondayOnOrBefore(it.date) }
             .values
             .maxOfOrNull { week -> week.sumOf { it.volume } }
@@ -342,7 +350,7 @@ object Realigner {
         start: LocalDate,
     ): Int {
         val monday = mondayOnOrBefore(start)
-        val lastWeek = checkNotNull(plan.folder.startDate).toJavaLocalDate().plusWeeks(plan.weekCount - 1L)
+        val lastWeek = checkNotNull(plan.folder.startDate).plus(plan.weekCount - 1, DateTimeUnit.WEEK)
         return maxOf(weekIndexFrom(monday, lastWeek) + 1 - leadInWeeks(monday, start), PlanRequestValidator.BASE_WEEKS.first)
     }
 
@@ -360,11 +368,11 @@ object Realigner {
         plan: AnalysedPlan,
         layoff: DateStretch,
     ): Built {
-        val today = input.today.toJavaLocalDate()
-        val first = input.firstChangeableDay.toJavaLocalDate()
+        val today = input.today
+        val first = input.firstChangeableDay
         val start = mondayOnOrBefore(first)
-        val shift = DAYS_PER_WEEK.toLong() * Math.ceilDiv(layoff.days, DAYS_PER_WEEK)
-        val folder = FolderSnapshot(GeneratedPlan.PREVIEW_FOLDER_ID, plan.folder.name, start.toKotlinLocalDate())
+        val shift = DAYS_PER_WEEK.toLong() * ((layoff.days.toLong() + DAYS_PER_WEEK - 1) / DAYS_PER_WEEK)
+        val folder = FolderSnapshot(GeneratedPlan.PREVIEW_FOLDER_ID, plan.folder.name, start)
         val read = { workouts: List<PlanWorkout> ->
             WorkoutClassifier.classify(
                 folder,
@@ -372,7 +380,7 @@ object Realigner {
                 plan.method,
                 null,
                 plan.paces,
-                first.toKotlinLocalDate(),
+                first,
                 distanceUnit = plan.distanceUnit,
                 // Its workouts are the plan's, so measured as the plan's are, as its record keeps (COR-1).
                 walksCounted = plan.walksCounted,
@@ -381,19 +389,19 @@ object Realigner {
         val moved =
             read(
                 plan.workouts
-                    .map { it to it.date.toJavaLocalDate().plusDays(shift) }
+                    .map { it to it.date.plus(shift, DateTimeUnit.DAY) }
                     .filter { (workout, date) -> workout.date >= layoff.first && date >= first }
                     .map { (workout, date) ->
-                        workout.workout.copy(folderId = folder.id, day = ChronoUnit.DAYS.between(start, date).toInt())
+                        workout.workout.copy(folderId = folder.id, day = daysBetweenLong(start, date).toInt())
                     },
             )
-        val last = moved.workouts.maxOfOrNull { it.date }?.toJavaLocalDate() ?: first
+        val last = moved.workouts.maxOfOrNull { it.date } ?: first
         val resolved =
             PlanAvailability.around(
                 input.calendarSpans,
                 input.activitiesFrom,
-                first.toKotlinLocalDate(),
-                last.toKotlinLocalDate(),
+                first,
+                last,
             )
         val basis = basis(input, plan.method, layoff)
         val intent = shiftedIntent(input, plan, layoff, resolved, basis, start, first, last, shift)
@@ -424,8 +432,8 @@ object Realigner {
             )
         val ceiling = realign.peakCeiling ?: input.volumeCeiling
         val checks =
-            RulesEngine.planChecks(shifted, today, input.runsPerWeek, ceiling, null, basis, intent).failing() +
-                PlanVerifier.preWrite(shifted, null, intent, today.toKotlinLocalDate()).failing.map { it.name }
+            RulesEngine.planChecks(shifted, today.toJavaLocalDate(), input.runsPerWeek, ceiling, null, basis, intent).failing() +
+                PlanVerifier.preWrite(shifted, null, intent, today).failing.map { it.name }
         return Built(
             RealignedPlan.Shifted(shifted),
             intent = intent,
@@ -461,9 +469,9 @@ object Realigner {
                 input.planBasis,
                 basis,
                 input.runsPerWeek,
-                start.toKotlinLocalDate(),
-                first.toKotlinLocalDate(),
-                last.toKotlinLocalDate(),
+                start,
+                first,
+                last,
                 shift,
             )
         return input.planIntent.copy(
@@ -475,7 +483,7 @@ object Realigner {
             cappedStretches = resolved.limitedSpans().filter { it.second != null }.map { it.first },
             runCaps = null,
             levels = weeks.levels,
-            realignedLayoff = realigned(layoff, input.today.toJavaLocalDate()),
+            realignedLayoff = realigned(layoff, input.today),
         )
     }
 
@@ -520,7 +528,7 @@ object Realigner {
         val stretches =
             (listOfNotNull(layoff) + added).filter {
                 it.days >= GradedReturn.LAYOFF_MIN_DAYS &&
-                    it.first.toJavaLocalDate() < race
+                    it.first < race
             }
         if (stretches.isEmpty()) return null
         val (line, update) = GoalMove.forStretches(goal, input.goalBeforeLayoff, stretches)
