@@ -3,6 +3,8 @@ package com.runningcoach.app
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.loadScoped
+import com.runningcoach.data.updateScoped
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.AnchorSelector
@@ -50,7 +52,8 @@ class AnalysisService(
         val today = session.verificationToday(planDto)
         val folders = session.ownerFolders()
         val folder = folders.firstOrNull { it.id == (folderId ?: planDto.trainingPlanId) }
-        val prefs = session.verificationPreferences.preferencesIo("read") { it.load() }
+        val resources = preferenceReadResources(athleteId, session.analysisOwnerId, folder?.id)
+        val prefs = session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
         val settings = prefs.settings(athleteId)
         val record = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
         val methodId = record?.methodId
@@ -187,7 +190,8 @@ class AnalysisService(
      */
     suspend fun realignable(athleteId: String): Boolean {
         val applied = session.verificationTrainingPlan(athleteId).trainingPlanId ?: return false
-        val prefs = session.verificationPreferences.preferencesIo("read") { it.load() }
+        val resources = preferenceReadResources(athleteId, session.analysisOwnerId, applied)
+        val prefs = session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
         val generated = prefs.plans[applied.toString()]?.takeUnless { it.external }
         return realignInput(generated, applied = true, athleteId, session.analysisOwnerId) != null
     }
@@ -227,7 +231,7 @@ class AnalysisService(
                 origin = PlanOrigin.EXTERNAL,
             )
         session.verificationPreferences.preferencesIo("use") {
-            it.update { p ->
+            it.updateScoped(preferenceReadResources(athleteId, session.analysisOwnerId, folderId)) { p ->
                 p.copy(plans = p.plans + (folderId.toString() to record))
             }
         }

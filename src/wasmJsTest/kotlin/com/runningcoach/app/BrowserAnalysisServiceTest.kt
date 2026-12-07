@@ -34,6 +34,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -122,6 +123,15 @@ class BrowserAnalysisServiceTest {
                             .map(DtoMapping::event)
                     }
                 try {
+                    val journal = BrowserWriteJournal(databaseName, COACH)
+                    val independent =
+                        BrowserScopedWriteIntent(
+                            "other-athlete",
+                            "synthetic",
+                            listOf(BrowserPreferenceResources.athlete(COACH)),
+                            "synthetic",
+                        )
+                    assertTrue(journal.begin(independent))
                     val result = AnalysisService(session).analyse(null, MethodId.DANIELS)
                     assertEquals(TODAY, result.today)
                     assertEquals(PLAN_FOLDER, result.folderId)
@@ -132,6 +142,18 @@ class BrowserAnalysisServiceTest {
                     assertEquals(TODAY, read.today)
                     assertTrue(read.applied)
                     assertEquals(RUNNER, read.record?.athleteId)
+                    assertEquals(listOf(independent), journal.pending())
+                    assertTrue(journal.finish(independent))
+                    val conflicting =
+                        BrowserScopedWriteIntent(
+                            "same-plan",
+                            "synthetic",
+                            listOf(WriteReservations.libraryWorkout(COACH, PLAN_FOLDER, 5001)),
+                            "synthetic",
+                        )
+                    assertTrue(journal.begin(conflicting))
+                    assertFailsWith<PreferencesException> { session.sharedPlanRead(PLAN_FOLDER, RUNNER) }
+                    assertTrue(journal.finish(conflicting))
                     assertEquals(
                         MethodId.DANIELS.name,
                         preferences
@@ -142,7 +164,6 @@ class BrowserAnalysisServiceTest {
                     )
                     assertTrue(upstream.writes().isEmpty())
                     val anchor = assertNotNull(session.analysisCurrentThresholdAnchor(RUNNER))
-                    val journal = BrowserWriteJournal(databaseName, COACH)
                     val unrelated =
                         BrowserScopedWriteIntent("other", "display", listOf(BrowserPreferenceResources.DISPLAY), "synthetic")
                     assertTrue(journal.begin(unrelated))

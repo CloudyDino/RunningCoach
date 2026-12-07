@@ -59,7 +59,7 @@ fun DashboardContent(
         val readiness = state.readiness
         val cards =
             listOfNotNull<@Composable (Modifier) -> Unit>(
-                { m -> TodayCard(state, m) },
+                { m -> TodayCard(state, m, readOnly = !showSuggestions) },
                 readiness?.let { view ->
                     { m -> ReadinessCard(view, m, trends, if (tiles.isEmpty()) null else ({ trends = !trends })) }
                 },
@@ -68,7 +68,7 @@ fun DashboardContent(
         when {
             // Today, Readiness and Suggestions side by side when wide; Suggestions under the other two at medium widths.
             width >= Breakpoints.Wide -> Panes(false, TODAY_ROW_WEIGHTS.take(cards.size), equalHeight = true) { i, m -> cards[i](m) }
-            width >= Breakpoints.Medium && cards.size > 2 -> {
+            width >= Breakpoints.Medium && (showSuggestions || cards.size > 2) -> {
                 Panes(false, listOf(1f, 1f).take(cards.size - 1), equalHeight = true) { i, m -> cards[i](m) }
                 cards.last()(Modifier)
             }

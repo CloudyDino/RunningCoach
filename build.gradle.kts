@@ -105,12 +105,24 @@ kotlin {
     }
 }
 
+tasks.named<Copy>("wasmJsProcessResources") {
+    from("site") {
+        include("privacy.html", "style.css", "favicon.svg")
+    }
+}
+
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     // Scaffold tests read these repo files directly; declare them so edits re-run the tests.
     inputs
         .files(".gitignore", "README.md", "forge.config.json", "gradle/libs.versions.toml")
         .withPropertyName("scaffoldRepoFiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs
+        .files(
+            fileTree("src/commonMain"),
+            fileTree("src/wasmJsMain"),
+        ).withPropertyName("browserFontCoverageSources")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     // Mirrors RepoFiles.gradleKtsFiles(), which scans every *.gradle.kts outside skipped dirs.
     inputs

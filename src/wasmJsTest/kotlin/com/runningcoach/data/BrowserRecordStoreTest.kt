@@ -44,6 +44,63 @@ class BrowserRecordStoreTest {
         )
 
     @Test
+    fun scopedReadsAndUpdatesRespectPendingResources() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val records = BrowserRecordStore(name)
+                val access = BrowserPreferencesAccess(store, "i1")
+                val pending =
+                    BrowserScopedWriteIntent(
+                        "pending",
+                        "synthetic",
+                        listOf(
+                            PreferenceResources.athlete("i2"),
+                            WriteReservations.libraryWorkout("i1", 700, 10),
+                        ),
+                        "synthetic",
+                    )
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                assertTrue(records.beginScoped(requireNotNull(records.load()).revision, pending))
+                val unrelated = setOf(PreferenceResources.athlete("i3"), WriteReservations.plan("i1", 701))
+                assertEquals(preferences, access.loadScoped(unrelated))
+                assertFailsWith<PreferencesAccessException> { access.loadScoped(setOf(PreferenceResources.athlete("i2"))) }
+                assertFailsWith<PreferencesAccessException> { access.loadScoped(setOf(WriteReservations.plan("i1", 700))) }
+                assertFailsWith<PreferencesAccessException> { access.load() }
+                val stale = requireNotNull(records.load())
+                assertFalse(
+                    records.replaceIndependent(
+                        stale.revision,
+                        stale.payload,
+                        setOf(WriteReservations.libraryFolder("i1", 700)),
+                    ),
+                )
+                val updated =
+                    access.updateScoped(unrelated) {
+                        it.withAthlete("i3") { settings -> settings.copy(volumeCeilingMeters = 5000.0) }
+                    }
+                assertEquals(5000.0, updated.settings("i3").volumeCeilingMeters)
+                assertEquals(listOf(pending.encode()), requireNotNull(records.load()).scoped)
+                assertFalse(records.replaceIndependent(stale.revision, stale.payload, unrelated))
+                assertFailsWith<PreferencesAccessException> {
+                    access.updateScoped(unrelated) { it.withAthlete("i2") { settings -> settings.copy(volumeCeilingMeters = 4000.0) } }
+                }
+                assertFailsWith<PreferencesAccessException> {
+                    access.updateScoped(setOf(WriteReservations.libraryFolder("i1", 700))) { it }
+                }
+                assertTrue(records.finishScoped(requireNotNull(records.load()).revision, pending))
+                assertEquals(updated, access.load())
+                val revision = requireNotNull(records.load()).revision
+                assertTrue(records.beginPending(revision, "legacy"))
+                assertFailsWith<PreferencesAccessException> { access.loadScoped(unrelated) }
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
     fun scopedReservationConflictsAreCheckedAtomicallyInIndexedDb() =
         runTest {
             installIndexedDb(indexedDB, IDBObjectStore)

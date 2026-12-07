@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AppliedPlanRef
 import com.runningcoach.domain.FolderSnapshot
@@ -30,7 +31,8 @@ internal suspend fun AnalysisSession.sharedPlanRead(
     val planDto = verificationTrainingPlan(athleteId)
     val folder = ownerFolders().firstOrNull { it.id == folderId } ?: return null
     val workouts = folderWorkouts(folderId)
-    val prefs = verificationPreferences.preferencesIo("read") { it.load() }
+    val resources = preferenceReadResources(athleteId, analysisOwnerId, folderId)
+    val prefs = verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
     val record = prefs.plans[folderId.toString()]?.takeIf { it.ownerId == analysisOwnerId }
     val sharedWith =
         analysisAthleteIds.filter { it != athleteId }.firstOrNull {

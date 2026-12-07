@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.TrainingPlanDto
+import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.CalendarEvent
@@ -18,6 +19,7 @@ import kotlinx.datetime.minus
 /** Account reads and preferences used by plan analysis, with dates in the athlete's calendar. */
 interface AnalysisSession : VerificationSession {
     val analysisOwnerId: String
+    override val verificationOwnerId: String get() = analysisOwnerId
     val analysisSelectedAthleteId: StateFlow<String>
     val analysisAthleteIds: List<String>
 
@@ -78,7 +80,8 @@ internal suspend fun AnalysisSession.analysisBasisActivities(
 
 internal suspend fun AnalysisSession.analysisCurrentThresholdAnchor(athleteId: String): AnchorCandidate? {
     val today = verificationToday(verificationTrainingPlan(athleteId))
-    val settings = verificationPreferences.preferencesIo("read") { it.load() }.settings(athleteId)
+    val resources = preferenceReadResources(athleteId, analysisOwnerId)
+    val settings = verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }.settings(athleteId)
     val window = analysisWindowActivities(athleteId, today, settings.hardEffortActivityIds)
     return currentAnchor(window.runs, settings, today)
 }
