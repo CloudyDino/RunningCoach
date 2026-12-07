@@ -303,28 +303,10 @@ object DtoMapping {
      * The accepted deviations [record] stores (move SPEC AC 110), as the domain reads them; an entry whose dates do not
      * parse is left out rather than failing the record.
      */
-    fun acceptedDeviations(record: PlanRecord): List<AcceptedDeviation> =
-        record.acceptedDeviations.mapNotNull { r ->
-            val date = runCatching { kotlinx.datetime.LocalDate.parse(r.date) }.getOrNull() ?: return@mapNotNull null
-            val monday = r.weekMonday?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() ?: return@mapNotNull null }
-            val targets =
-                r.targets.mapValues { (_, d) ->
-                    runCatching { kotlinx.datetime.LocalDate.parse(d) }.getOrNull()
-                        ?: return@mapNotNull null
-                }
-            AcceptedDeviation(r.workoutId, date, r.label, monday, r.reason, targets)
-        }
+    fun acceptedDeviations(record: PlanRecord): List<AcceptedDeviation> = DeviationMapping.acceptedDeviations(record)
 
     /** [deviation] as a record stores it. */
-    fun acceptedDeviationRecord(deviation: AcceptedDeviation): AcceptedDeviationRecord =
-        AcceptedDeviationRecord(
-            deviation.workoutId,
-            deviation.date.toString(),
-            deviation.label,
-            deviation.weekMonday?.toString(),
-            deviation.reason,
-            deviation.targets.mapValues { it.value.toString() },
-        )
+    fun acceptedDeviationRecord(deviation: AcceptedDeviation): AcceptedDeviationRecord = DeviationMapping.acceptedDeviationRecord(deviation)
 
     /** [dates] as a record stores a realigned plan's layoff. */
     fun dateRangeRecord(dates: DateStretch): DateRangeRecord = DateRangeRecord(dates.first.toString(), dates.last.toString())
