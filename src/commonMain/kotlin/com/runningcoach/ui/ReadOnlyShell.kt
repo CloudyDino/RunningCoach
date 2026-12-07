@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AthleteReads
+import com.runningcoach.app.PENDING_CALENDAR_EDIT
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Zone
@@ -65,6 +66,7 @@ import com.runningcoach.ui.theme.caption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.format
 import kotlinx.datetime.minusMonth
@@ -89,6 +91,8 @@ internal fun ReadOnlyShell(
     initialUnits: Units?,
     initialUnitsError: String?,
     saveUnits: (Units) -> Unit,
+    recovery: CalendarRecovery,
+    actions: WebCalendarActions,
 ) {
     var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
     var units by remember { mutableStateOf(initialUnits ?: Units.MILES) }
@@ -98,7 +102,15 @@ internal fun ReadOnlyShell(
     val athletes by reads.athletes.collectAsState()
     val status by reads.status.collectAsState()
     val signInState by signIn.state.collectAsState()
+    val recoveryState by recovery.state.collectAsState()
+    val editState by actions.state.collectAsState()
+    val editStatus by actions.editStatus.collectAsState()
+    val changes by actions.changes.collectAsState()
+    val locked = editState.lockHint != null || editState.retrying || editStatus.loading
+
+    fun editLocked(): Boolean = actions.state.value.lockHint != null || actions.state.value.retrying || actions.editStatus.value.loading
     var month by remember(athlete) { mutableStateOf<YearMonth?>(null) }
+    var selection by remember(athlete, month) { mutableStateOf<CalendarSelection?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var name by remember(athlete) { mutableStateOf<String?>(null) }
     var dashboard by remember(athlete, refresh) { mutableStateOf<ReadOnlyDashboard?>(null) }
@@ -131,6 +143,32 @@ internal fun ReadOnlyShell(
             } catch (e: Exception) {
                 println("Could not read owner units: ${e::class.simpleName}")
                 if (!unitsChosen) unitsError = "Could not read your distance units from intervals.icu; choose them here."
+            }
+        }
+    }
+
+    LaunchedEffect(recovery, tab, athlete, refresh) {
+        if (tab == AppTab.CALENDAR) inSession(sessionScope) { recovery.refresh() }
+    }
+
+    LaunchedEffect(changes) {
+        if (changes > 0) refresh++
+    }
+
+    LaunchedEffect(athlete) {
+        actions.select(null, CalendarState())
+    }
+
+    LaunchedEffect(calendar) {
+        calendar?.let { loaded ->
+            actions.calendarLoaded(loaded)
+            val current = (selection as? CalendarSelection.Entry)?.entry
+            if (current != null) {
+                loaded.weeks
+                    .flatMap { it.days }
+                    .flatMap { it.entries }
+                    .firstOrNull { it.sameAs(current) }
+                    ?.let { selection = CalendarSelection.Entry(it) }
             }
         }
     }
@@ -172,15 +210,15 @@ internal fun ReadOnlyShell(
                 CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalUnits provides units) {
                     val rail = maxWidth < Breakpoints.Expanded
                     Row(Modifier.fillMaxSize()) {
-                        AppSidebar(tab, { tab = it }, rail, 0, status) {
-                            ReadOnlyAthleteSwitcher(reads, athletes, athlete, signInState::nameOf, rail) {
+                        AppSidebar(tab, { if (!editLocked()) tab = it }, rail, 0, status) {
+                            ReadOnlyAthleteSwitcher(reads, athletes, athlete, signInState::nameOf, rail, !locked, ::editLocked) {
                                 tab = AppTab.SETTINGS
                             }
                         }
                         VerticalDivider(color = MaterialTheme.colorScheme.outline)
                         Column(Modifier.weight(1f).fillMaxHeight()) {
                             Muted(
-                                "Editing your plan is coming soon; use the desktop app for now",
+                                "For everyday use, the desktop app is recommended.",
                                 Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s),
                             )
                             if (tab == AppTab.DASHBOARD && dashboard?.historyMissing == true) {
@@ -227,12 +265,36 @@ internal fun ReadOnlyShell(
                                             SuggestionsState(),
                                             name,
                                             { Clock.System.now() },
-                                            { refresh++ },
+                                            { if (!editLocked()) refresh++ },
                                             {},
                                             showSuggestions = false,
                                         )
                                     tab == AppTab.CALENDAR && calendar != null ->
-                                        ReadOnlyCalendar(calendar!!, name, { month = it }, { refresh++ })
+                                        ReadOnlyCalendar(
+                                            calendar!!,
+                                            name,
+                                            selection,
+                                            { value ->
+                                                if (!editLocked()) {
+                                                    selection = value
+                                                    actions.select((value as? CalendarSelection.Entry)?.entry, calendar!!)
+                                                }
+                                            },
+                                            {
+                                                if (!editLocked()) {
+                                                    actions.select(null, calendar!!)
+                                                    month = it
+                                                }
+                                            },
+                                            { if (!editLocked()) refresh++ },
+                                            recoveryState,
+                                            { if (!editLocked()) sessionScope.launch { recovery.refresh() } },
+                                            { edit -> if (!editLocked()) sessionScope.launch { recovery.confirmChecked(edit) } },
+                                            actions,
+                                            editState,
+                                            editStatus,
+                                            locked,
+                                        )
                                     else -> Page("Loading", loading = true) {}
                                 }
                             }
@@ -259,6 +321,8 @@ private fun ReadOnlyAthleteSwitcher(
     athlete: String,
     nameOf: (String) -> String,
     rail: Boolean,
+    enabled: Boolean,
+    editLocked: () -> Boolean,
     onManage: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -272,7 +336,7 @@ private fun ReadOnlyAthleteSwitcher(
                     .clip(MaterialTheme.shapes.medium)
                     .background(colors.surface)
                     .border(AthleteBorderWidth, if (expanded) colors.primary else colors.outline, MaterialTheme.shapes.medium)
-                    .clickable(role = Role.Button, onClickLabel = "Switch athlete") { expanded = true }
+                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Switch athlete") { expanded = true }
                     .padding(horizontal = Spacing.xs, vertical = Spacing.s),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -292,6 +356,7 @@ private fun ReadOnlyAthleteSwitcher(
                 nameOf(athlete),
                 { expanded = true },
                 expanded = expanded,
+                enabled = enabled,
                 fillWidth = true,
                 leading = { Avatar(nameOf(athlete), athleteColor(index)) },
                 subtitle = athleteSubtitle(athlete == reads.ownerId, athletes.size),
@@ -303,14 +368,14 @@ private fun ReadOnlyAthleteSwitcher(
             athletes.forEachIndexed { i, id ->
                 MenuRow(
                     nameOf(id),
-                    { reads.select(id) },
+                    { if (!editLocked()) reads.select(id) },
                     selected = id == athlete,
                     subtitle = switcherLine(id == reads.ownerId, null),
                     leading = { Avatar(nameOf(id), athleteColor(i), size = AthleteMenuAvatarSize) },
                 )
             }
             MenuDivider()
-            MenuAction("Manage athletes…", onManage)
+            MenuAction("Manage athletes…") { if (!editLocked()) onManage() }
         }
     }
 }
@@ -408,21 +473,50 @@ private suspend fun <T> inSession(
 private fun ReadOnlyCalendar(
     state: CalendarState,
     name: String?,
+    selection: CalendarSelection?,
+    onSelection: (CalendarSelection?) -> Unit,
     onMonth: (YearMonth) -> Unit,
     onRefresh: () -> Unit,
+    recovery: CalendarRecoveryState,
+    onCheck: () -> Unit,
+    onConfirmChecked: (CalendarPendingEdit) -> Unit,
+    actions: WebCalendarActions,
+    editState: CalendarState,
+    editStatus: WebCalendarEditStatus,
+    locked: Boolean,
 ) {
-    var selection by remember(state.month) { mutableStateOf<CalendarSelection?>(null) }
     val month = state.month ?: return
     val width = LocalWindowWidth.current
     Page(
         month.format(Dates.monthYear),
         context = name,
         actions = {
-            IconAction(AppIcons.ChevronLeft, "Previous month", { onMonth(month.minusMonth()) })
-            IconAction(AppIcons.ChevronRight, "Next month", { onMonth(month.plusMonth()) })
-            IconAction(AppIcons.Refresh, "Refresh", onRefresh)
+            IconAction(AppIcons.ChevronLeft, "Previous month", { onMonth(month.minusMonth()) }, enabled = !locked)
+            IconAction(AppIcons.ChevronRight, "Next month", { onMonth(month.plusMonth()) }, enabled = !locked)
+            IconAction(AppIcons.Refresh, "Refresh", onRefresh, enabled = !locked)
         },
     ) {
+        recovery.message?.let { Muted(it) }
+        editState.retryError?.let { ErrorText(it) }
+        if (selection !is CalendarSelection.Entry) editStatus.error?.let { ErrorText(it) }
+        state.unfinishedDeletes.forEach { UnfinishedDeleteNotice(it, editState.retrying, actions) }
+        if (recovery.pending.isNotEmpty()) {
+            Muted(PENDING_CALENDAR_EDIT)
+            recovery.pending.forEach { edit ->
+                Panel(Modifier.fillMaxWidth()) {
+                    Text(edit.label, style = MaterialTheme.typography.bodyMedium)
+                    Muted("The earlier request could still arrive after release.")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                        AppButton("Check again", onCheck, enabled = !recovery.busy && !locked)
+                        AppButton(
+                            "I've checked intervals.icu — release",
+                            { onConfirmChecked(edit) },
+                            enabled = !recovery.busy && !locked,
+                        )
+                    }
+                }
+            }
+        }
         if (state.awayUnreadable) Muted("Some plan details are only available in the desktop app.")
         state.error?.let { ErrorText(it) }
         val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
@@ -432,7 +526,7 @@ private fun ReadOnlyCalendar(
             selection,
             strips = width < Breakpoints.Expanded,
             Modifier.fillMaxWidth(),
-            { selection = it },
+            onSelection,
             { false },
             emptyList(),
             null,
@@ -448,6 +542,21 @@ private fun ReadOnlyCalendar(
                     selected.entry.activity
                         ?.distanceM
                         ?.let { Muted("Distance: ${LocalUnits.current.distanceWithUnit(it)}") }
+                    if (editStatus.loading) Muted("Checking this workout…")
+                    editStatus.error?.let { ErrorText(it) }
+                    if (editStatus.needsHistory) {
+                        Muted(
+                            "RunningCoach on the web keeps its own record of your changes in this browser. Changes made in the desktop app, or before this browser's data was cleared, aren't known here.",
+                        )
+                        AppButton("Continue", { actions.startHistory() })
+                    }
+                    if (editState.move?.preview != null || editState.delete?.preview != null) {
+                        Muted(
+                            "Away periods set only in the desktop app aren't known here. Add them in intervals.icu or in Settings on the web.",
+                        )
+                    }
+                    if (editState.delete?.open != true) editState.move?.let { MoveSection(it, actions) }
+                    if (editState.move?.open != true) editState.delete?.let { DeleteSection(it, actions) }
                 }
             is CalendarSelection.Span -> Text("${selected.entry.title}: ${selected.entry.dates}")
             null -> Muted("Select a workout or span to see its date.")
