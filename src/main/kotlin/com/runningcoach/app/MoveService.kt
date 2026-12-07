@@ -36,20 +36,6 @@ import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-/** Whether "Move to…" is offered for a plan workout, and if not why (move SPEC AC 1–10). */
-sealed interface MoveEntryStatus {
-    data object Enabled : MoveEntryStatus
-
-    data class Disabled(
-        val reason: String,
-    ) : MoveEntryStatus
-
-    /** What was needed could not be read. */
-    data class Failure(
-        val message: String,
-    ) : MoveEntryStatus
-}
-
 /** A checked move, ready to show; or why the plan's workouts cannot be moved; or what could not be read. */
 sealed interface MovePreviewResult {
     data class Ready(
