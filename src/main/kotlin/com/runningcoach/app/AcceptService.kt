@@ -17,7 +17,6 @@ import com.runningcoach.domain.leaves
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /** Writes an accepted suggestion back to its plan workout in the owner's library and verifies the folder afterwards. */
@@ -119,8 +118,8 @@ class AcceptService(
                         ctx.folderId,
                         ctx.expectedWorkoutCount,
                         ctx.method,
-                        ctx.raceDate,
-                        VerificationScope.AfterAccept(workoutId, ctx.preEditLongRunFlagged, ctx.preEditStartDate?.toKotlinLocalDate()),
+                        ctx.raceDate?.toJavaLocalDate(),
+                        VerificationScope.AfterAccept(workoutId, ctx.preEditLongRunFlagged, ctx.preEditStartDate),
                         athleteId,
                     )
                 if (report.passed) AcceptResult.Success(written, report) else AcceptResult.VerificationFailed(written, report)

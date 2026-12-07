@@ -29,6 +29,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -1125,7 +1126,7 @@ class MoveServiceTest {
                     raceDate = null,
                     expectedWorkoutCount = workouts.size,
                     preEditLongRunFlagged = 0,
-                    preEditStartDate = start,
+                    preEditStartDate = start.toKotlinLocalDate(),
                     analysedWorkouts = workouts,
                     analysedSettings = prefs.settings(COACHED).forAccept(),
                     analysedRecord = prefs.plans.getValue(FOLDER_ID.toString()),

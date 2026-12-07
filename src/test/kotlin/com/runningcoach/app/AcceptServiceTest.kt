@@ -247,7 +247,7 @@ class AcceptServiceTest {
             raceDate = null,
             expectedWorkoutCount = 1,
             preEditLongRunFlagged = 0,
-            preEditStartDate = FOLDER_START,
+            preEditStartDate = FOLDER_START.toKotlinLocalDate(),
             analysedWorkouts = analysed(),
         )
 

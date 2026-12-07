@@ -785,7 +785,7 @@ class WriteSafetyTest {
             val storedRecord = prefs.plans[CREATED_FOLDER_ID.toString()]
             val context =
                 acceptContext(CREATED_FOLDER_ID).copy(
-                    preEditStartDate = plan.spec.startDate.toJavaLocalDate(),
+                    preEditStartDate = plan.spec.startDate,
                     analysedWorkouts = session.folderWorkouts(CREATED_FOLDER_ID),
                     analysedRecord = storedRecord,
                 )

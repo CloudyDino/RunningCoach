@@ -44,29 +44,6 @@ internal const val ANALYSIS_EVENTS_BACK_DAYS = 28L
 private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 
 /**
- * What an Accept on the analysed folder needs: the read-back inputs (`VerificationScope.AfterAccept`), and the analysed
- * workouts, start date, settings and record, so an Accept after any of them changed is refused. [athleteBasis] is the
- * athlete's basis the analysis read, which a revised plan's record stores (SPEC AC 72), and [runsPerWeek] the weekly
- * runs rule 1 judged the plan by, which its levels are rebuilt with (AC 219).
- */
-data class AcceptContext(
-    val folderId: Long,
-    val method: TrainingMethod,
-    val raceDate: LocalDate?,
-    val expectedWorkoutCount: Int,
-    val preEditLongRunFlagged: Int,
-    val preEditStartDate: LocalDate?,
-    val analysedWorkouts: List<PlanWorkout>,
-    val analysedSettings: AthleteSettings = AthleteSettings(),
-    val analysedRecord: PlanRecord? = null,
-    val athleteBasis: ProgressionBasis? = null,
-    val runsPerWeek: Int = 1,
-)
-
-/** The settings an Accept must find unchanged: all but the rejected fingerprints, which only hide other suggestions. */
-fun AthleteSettings.forAccept(): AthleteSettings = copy(rejectedFingerprints = emptySet())
-
-/**
  * One analysis of [folderId] (null when none) among the owner's [folders]. [accept] is null with no folder or an unknown
  * method; without [fullyLabelled] (`WorkoutClassifier.isFullyLabelled`) every suggestion is advisory. [record] is the
  * folder's stored record, whose goal the plan view shows and edits; null for a folder the app has none for, which
@@ -290,10 +267,10 @@ class AnalysisService(
                 AcceptContext(
                     folderId = folder.id,
                     method = method,
-                    raceDate = raceDate,
+                    raceDate = raceDate?.toKotlinLocalDate(),
                     expectedWorkoutCount = plan.workouts.size,
                     preEditLongRunFlagged = WorkoutClassifier.longRunShareViolations(plan, planIntent).size,
-                    preEditStartDate = folder.startDate?.toJavaLocalDate(),
+                    preEditStartDate = folder.startDate,
                     analysedWorkouts = workouts,
                     analysedSettings = settings.forAccept(),
                     analysedRecord = record,

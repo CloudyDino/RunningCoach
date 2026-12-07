@@ -1157,7 +1157,7 @@ class SuggestionsHolderTest {
 
             // One violating week, which the method's exceptions would exempt from the flagged count.
             assertEquals(1, accept.preEditLongRunFlagged)
-            assertEquals(folderStart, accept.preEditStartDate)
+            assertEquals(folderStart.toKotlinLocalDate(), accept.preEditStartDate)
         }
 
     @Test

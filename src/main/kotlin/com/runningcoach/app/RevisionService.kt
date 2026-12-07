@@ -65,7 +65,7 @@ class RevisionService(
                 when (
                     val calendar =
                         CalendarMapper.folderCalendar(
-                            folder.copy(startDate = ctx.preEditStartDate?.toKotlinLocalDate()),
+                            folder.copy(startDate = ctx.preEditStartDate),
                             workouts,
                         )
                 ) {
@@ -83,7 +83,7 @@ class RevisionService(
                 startDate = first.toKotlinLocalDate(),
                 workouts = revised,
                 method = ctx.method,
-                raceDate = ctx.raceDate?.toKotlinLocalDate(),
+                raceDate = ctx.raceDate,
                 record = { folderId ->
                     revisedRecord(
                         replaced,
@@ -116,10 +116,10 @@ class RevisionService(
         replaced: PlanRecord,
     ): AnalysedPlan =
         WorkoutClassifier.classify(
-            folder.copy(startDate = ctx.preEditStartDate?.toKotlinLocalDate()),
+            folder.copy(startDate = ctx.preEditStartDate),
             ctx.analysedWorkouts.filterNot { it.id in replaced.recordedDeletions },
             ctx.method,
-            ctx.raceDate?.toKotlinLocalDate(),
+            ctx.raceDate,
             requestedStartDate = replaced.requestedStartDate?.let(kotlinx.datetime.LocalDate::parse),
             external = replaced.external,
             distanceUnit = replaced.planUnit,
