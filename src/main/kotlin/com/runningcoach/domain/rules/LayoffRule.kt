@@ -18,6 +18,7 @@ import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.stretchesOf
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /** `R/AGENTS.md` §6 rule 0: after six or more days missed, rebuild with easy running before anything else. */
@@ -53,7 +54,7 @@ internal object LayoffRule {
         val window = ReturnWindow(layoff)
         val plan = input.plan?.takeUnless { input.planIntent.realignedAround(layoff) } ?: return listOfNotNull(goalDraft(layoff, input))
         val method = plan.method
-        val mean = preBreakMean(input, method, layoff.first) ?: return noBaseline(layoff, input)
+        val mean = preBreakMean(input, method, layoff.first.toJavaLocalDate()) ?: return noBaseline(layoff, input)
 
         fun shareOn(date: LocalDate) = checkNotNull(GradedReturn.share(window, date))
 
@@ -128,7 +129,8 @@ internal object LayoffRule {
                 .toSet()
         val intent = input.planIntent
         val planned = { day: LocalDate ->
-            intent.awayStretches.any { day in it.first..it.last } && intent.realignedLayoff?.let { day in it.first..it.last } != true
+            intent.awayStretches.any { day.toKotlinLocalDate() in it.first..it.last } &&
+                intent.realignedLayoff?.let { day.toKotlinLocalDate() in it.first..it.last } != true
         }
         val rest = prescribedRest(input, runDays)
         val missed =
@@ -136,8 +138,8 @@ internal object LayoffRule {
                 .takeWhile { it <= yesterday }
                 .filter { (it in illDays || (it !in runDays && it !in rest)) && !planned(it) }
                 .toList()
-        return stretchesOf(missed)
-            .filter { it.first != input.activitiesFrom || input.activitiesFrom in illDays }
+        return stretchesOf(missed.map { it.toKotlinLocalDate() })
+            .filter { it.first.toJavaLocalDate() != input.activitiesFrom || input.activitiesFrom in illDays }
             .reversed()
     }
 
@@ -205,7 +207,9 @@ internal object LayoffRule {
         val weeks = GoalMove.weeksAway(layoff.days)
         val weeksMissed = "${countOf(weeks, "full week")} missed"
         val current = "Goal ${formatDuration(goal.toLong())}"
-        val detail = "$weeksMissed (${layoff.days} days, ${formatShortDate(layoff.first)} to ${formatShortDate(layoff.last)})"
+        val detail = "$weeksMissed (${layoff.days} days, ${formatShortDate(
+            layoff.first.toJavaLocalDate(),
+        )} to ${formatShortDate(layoff.last.toJavaLocalDate())})"
         if (layoff.days > GoalMove.NEW_RACE_AFTER_DAYS) {
             return goalCard(layoff, "$current, $detail. $NEW_RACE_ADVICE", current, NEW_RACE, goal)
         }
@@ -252,7 +256,9 @@ internal object LayoffRule {
             RuleDraft(
                 ruleId = RuleIds.rule(0),
                 reason =
-                    "${layoff.days} days missed (${formatShortDate(layoff.first)} to ${formatShortDate(layoff.last)}), but no complete " +
+                    "${layoff.days} days missed (${formatShortDate(
+                        layoff.first.toJavaLocalDate(),
+                    )} to ${formatShortDate(layoff.last.toJavaLocalDate())}), but no complete " +
                         "week of running " +
                         "before them to size the return from: run easy only for the next ${layoff.days} days and build gradually.",
                 citation = CITATION,

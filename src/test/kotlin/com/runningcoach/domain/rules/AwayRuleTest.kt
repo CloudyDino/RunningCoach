@@ -57,6 +57,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
@@ -375,7 +376,13 @@ class AwayRuleTest {
                 week,
                 spans,
                 on = date(7),
-            ).away().single { it.revise.stretch.first == date(9) }.changes().filterValues { it == "Wed T" }.keys
+            ).away()
+                .single {
+                    it.revise.stretch.first
+                        .toJavaLocalDate() == date(9)
+                }.changes()
+                .filterValues { it == "Wed T" }
+                .keys
         }
 
         assertEquals(setOf(108L), target(listOf(wednesday)), "a tie: the earlier")
@@ -552,7 +559,13 @@ class AwayRuleTest {
     fun `two stretches give two cards, each with its own fingerprint, and a NORMAL span none (AC 61, 78, 83)`() {
         val two = analyse(steady, listOf(away(date(14)), away(date(21)))).away()
 
-        assertEquals(listOf(date(14), date(21)), two.map { it.revise.stretch.first })
+        assertEquals(
+            listOf(date(14), date(21)),
+            two.map {
+                it.revise.stretch.first
+                    .toJavaLocalDate()
+            },
+        )
         assertNotEquals(two[0].fingerprint, two[1].fingerprint)
 
         val normal = analyse(steady, listOf(away(date(14), date(20), Availability.NORMAL)))
@@ -751,7 +764,7 @@ class AwayRuleTest {
                     method,
                     availability =
                         PlanFixtures.away(
-                            stretch.first..stretch.last,
+                            stretch.first.toJavaLocalDate()..stretch.last.toJavaLocalDate(),
                         ),
                 ),
             )
@@ -783,7 +796,7 @@ class AwayRuleTest {
             }
         }
 
-        val spans = listOf(away(stretch.first, stretch.last))
+        val spans = listOf(away(stretch.first.toJavaLocalDate(), stretch.last.toJavaLocalDate()))
         val card = PlanFixtures.analyse(without, without.intent, spans = spans).single { it.ruleId == RuleIds.AWAY }
         val raceId = without.written().single { it.day == race.day }.id
         assertTrue(card.revise.ops.none { it.workoutId == raceId }, "${card.revise.ops}")

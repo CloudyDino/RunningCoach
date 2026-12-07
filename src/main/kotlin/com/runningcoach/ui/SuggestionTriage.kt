@@ -14,6 +14,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volume
+import kotlinx.datetime.toJavaLocalDate
 
 /** The kind a Realign card is grouped under, and an Away card's. */
 internal const val REALIGN_KIND = "Realign"
@@ -197,9 +198,9 @@ internal fun rowTag(s: Suggestion): String? {
         return if (first.month ==
             last.month
         ) {
-            "${first.dayOfMonth}–${last.format(DAY_MONTH)}"
+            "${first.dayOfMonth}–${last.toJavaLocalDate().format(DAY_MONTH)}"
         } else {
-            "${first.format(DAY_MONTH)} – ${last.format(DAY_MONTH)}"
+            "${first.toJavaLocalDate().format(DAY_MONTH)} – ${last.toJavaLocalDate().format(DAY_MONTH)}"
         }
     }
     return s.targetDate?.format(Dates.weekdayDayMonth)

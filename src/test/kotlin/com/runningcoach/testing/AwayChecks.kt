@@ -21,6 +21,7 @@ import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.schedule
 import com.runningcoach.domain.volume
 import com.runningcoach.domain.weekIndexFrom
+import kotlinx.datetime.toJavaLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.abs
@@ -322,7 +323,7 @@ object AwayChecks {
         held: (Int) -> Boolean,
     ): Double {
         val spec = plan.spec
-        val before = weekIndexFrom(spec.folderStart, window.stretch.first)
+        val before = weekIndexFrom(spec.folderStart, window.stretch.first.toJavaLocalDate())
         val week = (spec.leadInWeeks until before).lastOrNull { !held(it) } ?: return spec.currentVolume
         return PlanFixtures.plannedWeekVolume(if (plan.weeks[week].downWeek) off else plan, week, spec.method.volumeUnit)
     }

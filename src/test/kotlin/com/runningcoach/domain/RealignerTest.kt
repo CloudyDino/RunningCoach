@@ -7,6 +7,7 @@ import com.runningcoach.data.PlanOrigin
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
@@ -72,7 +73,7 @@ class RealignerTest {
     private fun history(layoff: DateStretch? = null): List<RunActivity> =
         generateSequence(historyFrom) { it.plusDays(1) }
             .takeWhile { it < today }
-            .filter { layoff == null || it !in layoff.first..layoff.last }
+            .filter { layoff == null || it.toKotlinLocalDate() !in layoff.first..layoff.last }
             .map(::run)
             .toList()
 
@@ -167,10 +168,18 @@ class RealignerTest {
     @Test
     fun `AC 135, 228 after the accepted 10-16 Mar away period the runs to 23 Mar are easy halves then three quarters of V_pre`() {
         val away = DateStretch(LocalDate.of(2027, 3, 10), LocalDate.of(2027, 3, 16))
-        val plan = plan(availability = PlanFixtures.away(away.first..away.last))
+        val plan = plan(availability = PlanFixtures.away(away.first.toJavaLocalDate()..away.last.toJavaLocalDate()))
         assertEquals(listOf(away), plan.intent.awayStretches, "the plan was revised around it")
         // V_pre is the replaced plan's week of 1 Mar, the last full week before the stretch; today's basis is far below it.
-        val input = input(plan, periods = listOf(period(away.first, away.last)), basis = ProgressionBasis(30 * METERS_PER_MILE))
+        val input =
+            input(
+                plan,
+                periods = listOf(period(away.first.toJavaLocalDate(), away.last.toJavaLocalDate())),
+                basis =
+                    ProgressionBasis(
+                        30 * METERS_PER_MILE,
+                    ),
+            )
         val vPre = checkNotNull(input.plan).weekVolume(2)
         val runs = plan.spec.runsPerWeek
 
@@ -227,7 +236,7 @@ class RealignerTest {
         assertTrue(days6and7.any { it.volume > half + 1e-6 }, "${days6and7.map { it.date to it.volume }} over $half")
         assertEquals(layoff, proposal.layoff)
         // Stored through the Accept day, which the plan leaves unplanned (COR-9).
-        assertEquals(DateStretch(layoff.first, today), realigned.intent.realignedLayoff, "AC 224")
+        assertEquals(DateStretch(layoff.first, today.toKotlinLocalDate()), realigned.intent.realignedLayoff, "AC 224")
     }
 
     /**
@@ -357,14 +366,15 @@ class RealignerTest {
     fun `user feedback 2026-12-05 Shift later is offered only for a layoff that began on or after the plan's first day`() {
         // Eleven days missed through the day before yesterday, so still missed on the day a plan built during it is.
         val layoff = layoff(11)
-        val during = plan(PlanType.BASE, built = layoff.first.plusDays(4), start = layoff.first.plusDays(4))
+        val during =
+            plan(PlanType.BASE, built = layoff.first.toJavaLocalDate().plusDays(4), start = layoff.first.toJavaLocalDate().plusDays(4))
         val proposal = Realigner.propose(input(during, history(layoff)), option = RealignOption.SHIFT_LATER)
         assertEquals(layoff, proposal.layoff, "the plan was not built after it")
         assertEquals(listOf(RealignOption.REBUILD), proposal.options)
         assertEquals(RealignOption.REBUILD, proposal.option)
         assertNotNull(proposal.plan)
 
-        val onFirstDay = plan(PlanType.BASE, built = layoff.first.minusDays(5), start = layoff.first)
+        val onFirstDay = plan(PlanType.BASE, built = layoff.first.toJavaLocalDate().minusDays(5), start = layoff.first.toJavaLocalDate())
         assertEquals(
             listOf(RealignOption.REBUILD, RealignOption.SHIFT_LATER),
             Realigner.propose(input(onFirstDay, history(layoff))).options,
@@ -384,7 +394,7 @@ class RealignerTest {
         val expected =
             checkNotNull(input.plan).workouts.map { it.date.plusDays(14) }.filter {
                 it > today &&
-                    it.minusDays(14) >= layoff.first
+                    it.minusDays(14).toKotlinLocalDate() >= layoff.first
             }
         assertEquals(expected, shifted.workouts.map { it.date })
         assertEquals(mondayOnOrBefore(tomorrow), shifted.folder.startDate)
@@ -408,7 +418,7 @@ class RealignerTest {
             assertTrue(w.volume <= cap + 1e-6, "${w.date}: ${w.volume} over $cap")
             assertEquals(WorkoutKind.EASY, w.kind)
         }
-        assertEquals(DateStretch(layoff.first, today), proposal.intent.realignedLayoff)
+        assertEquals(DateStretch(layoff.first, today.toKotlinLocalDate()), proposal.intent.realignedLayoff)
         assertTrue(proposal.acceptable, "${proposal.failingChecks}")
     }
 
@@ -632,7 +642,7 @@ class RealignerTest {
         val proposal = Realigner.propose(input(plan(), history(layoff), goal = GOAL_50_00))
 
         assertEquals(
-            GoalUpdate(GOAL_50_30, GoalBeforeLayoff(layoff.first.toKotlinLocalDate(), GOAL_50_00, layoff.last.toKotlinLocalDate())),
+            GoalUpdate(GOAL_50_30, GoalBeforeLayoff(layoff.first, GOAL_50_00, layoff.last)),
             proposal.goal,
         )
         assertTrue("Goal 50:00 → 50:30" in proposal.notes, "${proposal.notes}")
@@ -643,7 +653,7 @@ class RealignerTest {
                     plan(),
                     history(layoff),
                     goal = GOAL_50_30,
-                ).copy(goalBeforeLayoff = GoalBeforeLayoff(layoff.first.toKotlinLocalDate(), GOAL_50_00, layoff.last.toKotlinLocalDate())),
+                ).copy(goalBeforeLayoff = GoalBeforeLayoff(layoff.first, GOAL_50_00, layoff.last)),
             )
         assertNull(moved.goal)
         assertTrue("Goal 50:30 stays" in moved.notes, "${moved.notes}")
@@ -656,13 +666,13 @@ class RealignerTest {
         val layoff = layoff(10)
         val away = DateStretch(LocalDate.of(2027, 4, 1), LocalDate.of(2027, 4, 7))
         val plan = plan(PlanType.BASE)
-        val input = input(plan, history(layoff), periods = listOf(period(away.first, away.last)))
+        val input = input(plan, history(layoff), periods = listOf(period(away.first.toJavaLocalDate(), away.last.toJavaLocalDate())))
         assertTrue(checkNotNull(input.plan).workouts.any { it.date in LocalDate.of(2027, 3, 18)..LocalDate.of(2027, 3, 24) })
 
         val proposal = Realigner.propose(input, option = RealignOption.SHIFT_LATER)
 
         val shifted = assertNotNull(proposal.shifted)
-        assertEquals(emptyList(), shifted.workouts.filter { it.date in away.first..away.last }.map { it.date })
+        assertEquals(emptyList(), shifted.workouts.filter { it.date.toKotlinLocalDate() in away.first..away.last }.map { it.date })
         val window = assertNotNull(GradedReturn.window(away))
         val returning = shifted.workouts.filter { window.covers(it.date) }
         assertTrue(returning.isNotEmpty())
@@ -769,7 +779,7 @@ class RealignerTest {
         val earlier = plan(PlanType.BASE)
         val after =
             input(earlier, history(layoff(10)), intent = DtoMapping.planIntent(DtoMapping.planRecord(earlier, FOLDER_ID, OWNER, OWNER)))
-        assertTrue(checkNotNull(after.planIntent.builtOn) < layoff(10).first)
+        assertTrue(checkNotNull(after.planIntent.builtOn).toKotlinLocalDate() < layoff(10).first)
         assertTrue(rule0(after).any { it.targetWorkoutId != null })
         assertEquals(1, realignCards(after).size)
     }
@@ -878,12 +888,18 @@ class RealignerTest {
         // A 10-day layoff to 16 Mar, then a 7-day trip in April the plan was not built around.
         val layoff = layoff(10)
         val trip = DateStretch(LocalDate.of(2027, 4, 12), LocalDate.of(2027, 4, 18))
-        val input = input(plan(), history(layoff), periods = listOf(period(trip.first, trip.last)), goal = GOAL_50_00)
+        val input =
+            input(
+                plan(),
+                history(layoff),
+                periods = listOf(period(trip.first.toJavaLocalDate(), trip.last.toJavaLocalDate())),
+                goal = GOAL_50_00,
+            )
 
         val proposal = Realigner.propose(input)
 
         // One full week each: 2%.
-        val moved = GoalUpdate(GOAL_51_00, GoalBeforeLayoff(layoff.first.toKotlinLocalDate(), GOAL_50_00, trip.last.toKotlinLocalDate()))
+        val moved = GoalUpdate(GOAL_51_00, GoalBeforeLayoff(layoff.first, GOAL_50_00, trip.last))
         assertEquals(moved, proposal.goal)
         // After Accept the record stores the moved goal and the realigned layoff; rule 0's goal card keeps it (COR-5).
         val accepted =
@@ -903,7 +919,7 @@ class RealignerTest {
         val layoff = layoff(10)
         val holiday = DateStretch(LocalDate.of(2027, 3, 17), LocalDate.of(2027, 3, 25))
         val plan = plan(PlanType.BASE)
-        val input = input(plan, history(layoff), periods = listOf(period(holiday.first, holiday.last)))
+        val input = input(plan, history(layoff), periods = listOf(period(holiday.first.toJavaLocalDate(), holiday.last.toJavaLocalDate())))
 
         val proposal = Realigner.propose(input, option = RealignOption.SHIFT_LATER)
 
@@ -937,26 +953,36 @@ class RealignerTest {
         val plan = plan(PlanType.BASE)
         val analysed = checkNotNull(input(plan).plan)
         val shift = 14L
-        val longDay = analysed.workouts.first { it.kind == WorkoutKind.LONG && it.date >= layoff.first.plusDays(7) }.date
+        val longDay = analysed.workouts.first { it.kind == WorkoutKind.LONG && it.date >= layoff.first.toJavaLocalDate().plusDays(7) }.date
         val away = DateStretch(longDay.plusDays(shift), longDay.plusDays(shift))
-        val session = analysed.workouts.first { it.kind == WorkoutKind.QUALITY && it.date.plusDays(shift) > away.last }
+        val session = analysed.workouts.first { it.kind == WorkoutKind.QUALITY && it.date.plusDays(shift).toKotlinLocalDate() > away.last }
         val limitedDay = session.date.plusDays(shift)
-        val periods = listOf(period(away.first, away.last), AwayPeriodRecord("$limitedDay", "$limitedDay", "LIMITED", maxMinutes = 30))
+        val periods =
+            listOf(
+                period(away.first.toJavaLocalDate(), away.last.toJavaLocalDate()),
+                AwayPeriodRecord("$limitedDay", "$limitedDay", "LIMITED", maxMinutes = 30),
+            )
         val input = input(plan, history(layoff), periods = periods)
 
         val proposal = Realigner.propose(input, option = RealignOption.SHIFT_LATER)
 
         val shifted = assertNotNull(proposal.shifted)
-        assertEquals(emptyList(), shifted.workouts.filter { it.date == away.first }.map { it.workout.name })
+        assertEquals(emptyList(), shifted.workouts.filter { it.date.toKotlinLocalDate() == away.first }.map { it.workout.name })
         // The long run landing on the away day moves to another day of its week.
-        val week = mondayOnOrBefore(away.first)
+        val week = mondayOnOrBefore(away.first.toJavaLocalDate())
         assertTrue(shifted.workouts.any { it.kind == WorkoutKind.LONG && mondayOnOrBefore(it.date) == week }, "${shifted.workouts}")
         // The session landing on the limited day becomes one easy step within its cap.
         val onLimited = shifted.workouts.single { it.date == limitedDay }
         assertEquals(WorkoutKind.EASY, onLimited.kind)
         val steps = checkNotNull(onLimited.workout.doc).steps
         assertEquals(1, steps.size)
-        assertTrue(limitedDay to 30 * 60 in proposal.limitedSpans.map { it.first.first to it.second }, "${proposal.limitedSpans}")
+        assertTrue(
+            limitedDay.toKotlinLocalDate() to 30 * 60 in
+                proposal.limitedSpans.map {
+                    it.first.first to it.second
+                },
+            "${proposal.limitedSpans}",
+        )
         assertTrue(proposal.acceptable, "${proposal.failingChecks}")
     }
 

@@ -77,6 +77,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -383,10 +384,15 @@ class RevisionServiceTest {
         val firstWeek = plan.workouts.filter { it.weekIndex == 0 }
         val before = (1..HISTORY_WEEKS).flatMap { w -> firstWeek.map { it.date.minusWeeks(w.toLong()) to it.volume } }
         val planned =
-            plan.workouts.filter { it.date <= today && missed?.let { m -> it.date in m.first..m.last } != true && it.date !in rested }.map {
-                it.date to
-                    it.volume
-            }
+            plan.workouts
+                .filter {
+                    it.date <= today &&
+                        missed?.let { m -> it.date.toKotlinLocalDate() in m.first..m.last } != true &&
+                        it.date !in rested
+                }.map {
+                    it.date to
+                        it.volume
+                }
         return (before + planned).mapIndexed { i, (date, metres) ->
             val seconds = (metres / METERS_PER_MILE * EASY_PACE_SEC).toInt()
             ActivityDto("a$i", "${date}T07:00:00", "Run", metres, seconds, seconds)
@@ -1683,7 +1689,7 @@ class RevisionServiceTest {
             assertEquals("$tomorrow", record.requestedStartDate)
             assertEquals(OLD_ID, record.revisedFrom)
             // Through the Accept day, which the realigned plan leaves unplanned (COR-9).
-            assertEquals(DtoMapping.dateRangeRecord(DateStretch(layoff.first, today)), record.realignedLayoff)
+            assertEquals(DtoMapping.dateRangeRecord(DateStretch(layoff.first, today.toKotlinLocalDate())), record.realignedLayoff)
             assertEquals(replacedRecord.raceDate, record.raceDate)
             assertEquals(GoalBeforeLayoffRecord("${layoff.first}", GOAL_50_00, "${layoff.last}"), record.goalBeforeLayoff)
             assertEquals(

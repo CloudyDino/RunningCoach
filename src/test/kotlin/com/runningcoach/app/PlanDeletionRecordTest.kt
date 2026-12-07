@@ -24,6 +24,7 @@ import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -106,7 +107,7 @@ class PlanDeletionRecordTest {
             )
         }
         val missedDays = { plan: AnalysedPlan ->
-            LayoffRule.missedStretches(input(plan)).flatMap { it.first.datesUntil(it.last.plusDays(1)).toList() }
+            LayoffRule.missedStretches(input(plan)).flatMap { it.dates.map { date -> date.toJavaLocalDate() } }
         }
 
         assertTrue(deleted.date !in missedDays(AnalysisService.classify(folder, written, record)))

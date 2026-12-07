@@ -34,6 +34,8 @@ import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.weekIndexFrom
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -79,7 +81,7 @@ internal object AwayRule {
             )
         return availability
             .awayStretches()
-            .filter { it.last >= input.firstChangeableDay && it !in recorded.awayStretches }
+            .filter { it.last.toJavaLocalDate() >= input.firstChangeableDay && it !in recorded.awayStretches }
             .mapNotNull { card(away, it) }
     }
 }
@@ -96,7 +98,7 @@ internal fun plannedVPre(
     stretch: DateStretch,
 ): Double? {
     val volumes = (plan.leadInWeeks until plan.weekCount).associateWith { intent.replacedVolumes[it] ?: plan.weekVolume(it) }
-    return GradedReturn.vPre(volumes, weekIndexFrom(checkNotNull(plan.folder.startDate), stretch.first), heldWeeks)
+    return GradedReturn.vPre(volumes, weekIndexFrom(checkNotNull(plan.folder.startDate), stretch.first.toJavaLocalDate()), heldWeeks)
 }
 
 /**
@@ -146,7 +148,7 @@ private class Away(
     fun revision(stretch: DateStretch): AwayRevision? {
         val upcoming =
             plan.workouts.filter { it.date >= input.firstChangeableDay && it.kind != WorkoutKind.RACE && it.workout.id !in acknowledged }
-        val removed = upcoming.filter { it.date in stretch.first..stretch.last }
+        val removed = upcoming.filter { it.date.toKotlinLocalDate() in stretch.first..stretch.last }
         val changes = removed.associate { it.workout.id to AwayChange(it) }.toMutableMap()
         val window = GradedReturn.window(stretch)
         val vPre = vPre(stretch)
@@ -283,7 +285,8 @@ private class Away(
 
     /** Whether [date] is away, limited or in a return window, where no workout moves (SPEC AC 67). */
     private fun blocked(date: LocalDate): Boolean =
-        (held.awayStretches + held.limitedStretches).any { date in it.first..it.last } || windows.any { it.covers(date) }
+        (held.awayStretches + held.limitedStretches).any { date.toKotlinLocalDate() in it.first..it.last } ||
+            windows.any { it.covers(date) }
 
     /**
      * Whether the plan with every one of [changes] applied keeps, for the [kind] of workout moved to [targetId] (SPEC
@@ -323,7 +326,12 @@ private class Away(
     private fun goalMove(stretch: DateStretch): Pair<String, GoalUpdate?>? {
         val goal = input.goalTimeSec ?: return null
         val race = input.raceDate ?: return null
-        if (!input.planIntent.planType.hasRace || stretch.days < GradedReturn.LAYOFF_MIN_DAYS || stretch.first >= race) return null
+        if (!input.planIntent.planType.hasRace ||
+            stretch.days < GradedReturn.LAYOFF_MIN_DAYS ||
+            stretch.first.toJavaLocalDate() >= race
+        ) {
+            return null
+        }
         val (line, update) = GoalMove.forStretch(goal, input.goalBeforeLayoff, stretch)
         return line.text to update
     }
@@ -354,7 +362,9 @@ private class Away(
                         ) { "${wholePercent(it)}%" }} of the ${formatVolume(method, vPre, plan.distanceUnit)} " +
                         "pre-away week over ${input.runsPerWeek} runs"
             }
-        return "Away ${stretch.first.format(DAY_MONTH)} – ${stretch.last.format(DAY_MONTH)} ($days): its workouts from " +
+        return "Away ${stretch.first.toJavaLocalDate().format(
+            DAY_MONTH,
+        )} – ${stretch.last.toJavaLocalDate().format(DAY_MONTH)} ($days): its workouts from " +
             "${if (input.firstChangeableDay == input.today) "today" else "tomorrow"} on are removed$moves$back."
     }
 

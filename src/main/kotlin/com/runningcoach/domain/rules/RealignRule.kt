@@ -14,6 +14,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.fingerprint
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.weekIndexFrom
+import kotlinx.datetime.toJavaLocalDate
 
 /**
  * The automatic Realign card (SPEC AC 133, 147, 235; too-hard SPEC AC 5–27): the applied plan built here realigned as
@@ -64,7 +65,9 @@ internal object RealignRule {
                     tooHardValues(tooHard)
             } else {
                 val missed = checkNotNull(layoff)
-                val days = "${missed.days} missed days (${formatShortDate(missed.first)} to ${formatShortDate(missed.last)})"
+                val days = "${missed.days} missed days (${formatShortDate(
+                    missed.first.toJavaLocalDate(),
+                )} to ${formatShortDate(missed.last.toJavaLocalDate())})"
                 val rebuilt =
                     if (proposal.shifted != null) {
                         "its workouts move later by whole weeks"

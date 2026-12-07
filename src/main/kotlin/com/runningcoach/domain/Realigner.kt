@@ -5,6 +5,8 @@ import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.LimitedRule
 import com.runningcoach.domain.rules.RuleDraft
 import com.runningcoach.domain.rules.plannedVPre
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -132,7 +134,7 @@ object Realigner {
         val layoff = LayoffRule.layoff(input)
         val race = if (type.hasRace) raceDate ?: checkNotNull(input.raceDate) { "A Race plan has a race date" } else null
         // Rebuild comes first, so it is the option taken unless Shift later is asked for (too-hard SPEC AC 1–3).
-        val shiftable = layoff != null && layoff.first >= (plan.requestedStartDate ?: checkNotNull(plan.folder.startDate))
+        val shiftable = layoff != null && layoff.first.toJavaLocalDate() >= (plan.requestedStartDate ?: checkNotNull(plan.folder.startDate))
         val options =
             if (type.hasRace) emptyList() else listOfNotNull(RealignOption.REBUILD, RealignOption.SHIFT_LATER.takeIf { shiftable })
         val taken = option?.takeIf { it in options } ?: options.firstOrNull()
@@ -243,7 +245,7 @@ object Realigner {
     ): ProgressionBasis {
         val todays = input.athleteBasis
         val window = layoff?.let(GradedReturn::window) ?: return todays
-        val vPre = LayoffRule.preBreakMean(input, method, layoff.first) ?: return todays
+        val vPre = LayoffRule.preBreakMean(input, method, layoff.first.toJavaLocalDate()) ?: return todays
         val returning = vPre * checkNotNull(GradedReturn.share(window, window.first))
         val current = todays.currentVolume
         return if (current != null && current >= returning) todays else todays.copy(currentVolume = returning)
@@ -256,7 +258,7 @@ object Realigner {
     private fun realigned(
         layoff: DateStretch?,
         today: LocalDate,
-    ): DateStretch? = layoff?.let { DateStretch(it.first, maxOf(it.last, today)) }
+    ): DateStretch? = layoff?.let { DateStretch(it.first, maxOf(it.last, today.toKotlinLocalDate())) }
 
     /**
      * [plan] generated again of its own type from its first day (SPEC AC 134, 135, 143; REQUEST 14): a Race plan to
@@ -298,7 +300,7 @@ object Realigner {
                 input.activitiesFrom,
                 first,
                 checkNotNull(goal.goal()).lastDay(first),
-                recorded.flatMap { it.dates },
+                recorded.flatMap { it.dates.map { date -> date.toJavaLocalDate() } },
             )
         val held =
             input.planIntent
@@ -309,11 +311,11 @@ object Realigner {
                 .mapNotNull { stretch ->
                     val known =
                         if (layoff != null && stretch.first <= layoff.last && stretch.last >= layoff.first) {
-                            LayoffRule.preBreakMean(input, plan.method, layoff.first)
+                            LayoffRule.preBreakMean(input, plan.method, layoff.first.toJavaLocalDate())
                         } else {
                             plannedVPre(plan, input.planIntent, held, stretch)
                         }
-                    known?.let { stretch.first to it }
+                    known?.let { stretch.first.toJavaLocalDate() to it }
                 }.toMap()
         val basis = basis(input, plan.method, layoff)
         val request =
@@ -453,7 +455,7 @@ object Realigner {
             read(
                 plan.workouts
                     .map { it to it.date.plusDays(shift) }
-                    .filter { (workout, date) -> workout.date >= layoff.first && date >= first }
+                    .filter { (workout, date) -> workout.date >= layoff.first.toJavaLocalDate() && date >= first }
                     .map { (workout, date) ->
                         workout.workout.copy(folderId = folder.id, day = ChronoUnit.DAYS.between(start, date).toInt())
                     },
@@ -571,7 +573,11 @@ object Realigner {
                 s !in input.planIntent.awayStretches &&
                     (layoff == null || s.last < layoff.first || s.first > layoff.last)
             }
-        val stretches = (listOfNotNull(layoff) + added).filter { it.days >= GradedReturn.LAYOFF_MIN_DAYS && it.first < race }
+        val stretches =
+            (listOfNotNull(layoff) + added).filter {
+                it.days >= GradedReturn.LAYOFF_MIN_DAYS &&
+                    it.first.toJavaLocalDate() < race
+            }
         if (stretches.isEmpty()) return null
         val (line, update) = GoalMove.forStretches(goal, input.goalBeforeLayoff, stretches)
         return line.text to update

@@ -28,7 +28,7 @@ class CalendarTest {
         val dates = listOf(5L, 0L, 1L, 4L, 2L, 9L).map(day)
 
         assertEquals(listOf(DateStretch(day(0), day(2)), DateStretch(day(4), day(5)), DateStretch(day(9), day(9))), stretchesOf(dates))
-        assertEquals(emptyList(), stretchesOf(emptyList()))
+        assertEquals(emptyList(), stretchesOf(emptyList<LocalDate>()))
     }
 
     @Test

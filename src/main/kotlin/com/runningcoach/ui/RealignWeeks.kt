@@ -15,6 +15,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wholeMinutes
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -101,7 +102,7 @@ internal fun realignWeeks(
         .takeWhile { it <= last }
         .map { monday ->
             val realigned = inWeek(proposed, monday)
-            val covered = (0L..6L).count { d -> awayStretches.any { monday.plusDays(d) in it.first..it.last } }
+            val covered = (0L..6L).count { d -> awayStretches.any { monday.plusDays(d).toKotlinLocalDate() in it.first..it.last } }
             RealignWeek(
                 monday,
                 inWeek(current, monday),
@@ -190,7 +191,7 @@ internal fun realignChart(
     val away =
         input.calendarSpans
             .filter { it.kind == SpanKind.AWAY || it.effectiveAvailability == Availability.UNAVAILABLE }
-            .map { DateStretch(it.first, it.last) }
+            .map { DateStretch(it.first.toKotlinLocalDate(), it.last.toKotlinLocalDate()) }
     val from = if (first == input.today) "today" else "tomorrow"
     return RealignChart(
         title = "Realign ${applied.folder.name} from $from",

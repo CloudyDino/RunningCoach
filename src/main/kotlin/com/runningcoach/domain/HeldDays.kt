@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -122,8 +123,8 @@ internal class HeldDays(
      * ([PlanAvailability.earlierVPre]) comes first, and the plan's current volume when there is none.
      */
     private fun vPre(window: ReturnWindow): Double =
-        spec.availability.earlierVPre[window.stretch.first]
-            ?: GradedReturn.vPre(volumes, weekIndexFrom(spec.folderStart, window.stretch.first), heldWeeks)
+        spec.availability.earlierVPre[window.stretch.first.toJavaLocalDate()]
+            ?: GradedReturn.vPre(volumes, weekIndexFrom(spec.folderStart, window.stretch.first.toJavaLocalDate()), heldWeeks)
             ?: spec.currentVolume
 
     companion object {

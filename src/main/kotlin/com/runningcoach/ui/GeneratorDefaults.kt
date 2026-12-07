@@ -470,7 +470,7 @@ internal object GeneratorDefaults {
             raceDate
                 ?.let { availability(PlanGoalInput.Race(it, form.raceDistanceM), start, loaded).awayStretches() }
                 .orEmpty()
-                .filter { it.days >= GradedReturn.LAYOFF_MIN_DAYS && it.first < raceDate }
+                .filter { it.days >= GradedReturn.LAYOFF_MIN_DAYS && it.first.toJavaLocalDate() < raceDate }
                 .sumOf { it.days / DAYS_PER_WEEK }
         return form
             .copy(goalTime = formatDuration(GoalPrediction.withAway(predicted.timeSec, weeksAway).toLong()), goalNote = null)

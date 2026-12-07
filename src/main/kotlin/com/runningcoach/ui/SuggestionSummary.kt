@@ -4,6 +4,7 @@ import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.countOf
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 
 /** One row of the Dashboard's suggestions summary: a kind's [title] and a one-line [detail]. */
@@ -52,7 +53,7 @@ private fun summaryRow(
         AWAY_KIND -> {
             val next =
                 group.suggestions.minByOrNull {
-                    (it.action as? SuggestionAction.ReviseForAway)?.stretch?.first ?: it.targetDate
+                    (it.action as? SuggestionAction.ReviseForAway)?.stretch?.first?.toJavaLocalDate() ?: it.targetDate
                         ?: LocalDate.MAX
                 }
             val tag = next?.let(::rowTag)

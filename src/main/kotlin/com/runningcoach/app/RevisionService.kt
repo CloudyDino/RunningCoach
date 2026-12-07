@@ -24,6 +24,7 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.mondayOnOrBefore
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 
 /**
@@ -368,8 +369,8 @@ class RevisionService(
         ): Boolean {
             val days = DtoMapping.stretch(stretch)
             val window = GradedReturn.window(days).takeIf { Availabilities.parse(stretch.availability) == Availability.UNAVAILABLE }
-            val reach = window?.last ?: days.last
-            return days.first <= last && reach >= first
+            val reach = window?.last ?: days.last.toJavaLocalDate()
+            return days.first.toJavaLocalDate() <= last && reach >= first
         }
     }
 }

@@ -355,7 +355,10 @@ object DtoMapping {
             limitedWeekdays = record.limitedWeekdays.mapKeys { DayOfWeek.valueOf(it.key) },
             runCaps = record.runCaps?.mapKeys { LocalDate.parse(it.key) },
             levels = record.levels?.let { WeekLevels(it.beforeWeek1, it.weeks, it.leadIn, it.beforeLeadIn) },
-            realignedLayoff = record.realignedLayoff?.let { DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) },
+            realignedLayoff =
+                record.realignedLayoff?.let {
+                    DateStretch(kotlinx.datetime.LocalDate.parse(it.first), kotlinx.datetime.LocalDate.parse(it.last))
+                },
             builtOn = record.builtOn?.let(LocalDate::parse),
             recoveryFrom = record.raceDate?.takeIf { record.planType == PlanType.POST_RACE.name }?.let(LocalDate::parse),
         )
@@ -399,7 +402,8 @@ object DtoMapping {
     ): StretchRecord = StretchRecord(dates.first.toString(), dates.last.toString(), availability.name, capSec)
 
     /** The days a stored stretch [r] covers. */
-    internal fun stretch(r: StretchRecord): DateStretch = DateStretch(LocalDate.parse(r.first), LocalDate.parse(r.last))
+    internal fun stretch(r: StretchRecord): DateStretch =
+        DateStretch(kotlinx.datetime.LocalDate.parse(r.first), kotlinx.datetime.LocalDate.parse(r.last))
 
     /**
      * The athlete's away [periods] as AWAY spans, in stored order, each with a negative id, which no intervals.icu event

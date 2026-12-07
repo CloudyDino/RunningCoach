@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /**
@@ -21,12 +22,19 @@ data class PlanAvailability(
      */
     fun awayStretches(): List<DateStretch> =
         stretchesOf(
-            days.filterValues { it.availability == Availability.UNAVAILABLE }.keys +
+            days.filterValues { it.availability == Availability.UNAVAILABLE }.keys.map { it.toKotlinLocalDate() } +
                 earlierStretches.flatMap { it.dates },
         )
 
     /** The maximal runs of consecutive LIMITED [days]: they add no return window (AC 38), but their weeks are held (AC 96). */
-    fun limitedStretches(): List<DateStretch> = stretchesOf(days.filterValues { it.availability == Availability.LIMITED }.keys)
+    fun limitedStretches(): List<DateStretch> =
+        stretchesOf(
+            days
+                .filterValues {
+                    it.availability == Availability.LIMITED
+                }.keys
+                .map { it.toKotlinLocalDate() },
+        )
 
     /** The [limitedStretches] split where their cap changes, each with its cap in seconds (null: none), as a record stores them (SPEC AC 185). */
     fun limitedSpans(): List<Pair<DateStretch, Int?>> =
@@ -34,7 +42,7 @@ data class PlanAvailability(
             .filterValues { it.availability == Availability.LIMITED }
             .entries
             .groupBy({ it.value.capSec }, { it.key })
-            .flatMap { (capSec, dates) -> stretchesOf(dates).map { it to capSec } }
+            .flatMap { (capSec, dates) -> stretchesOf(dates.map { it.toKotlinLocalDate() }).map { it to capSec } }
             .sortedBy { it.first.first }
 
     companion object {
@@ -57,9 +65,11 @@ data class PlanAvailability(
             val before = Availabilities.resolveRange(spans, from, start.minusDays(1))
             val unavailable = (before + planDays).filterValues { it.availability == Availability.UNAVAILABLE }.keys
             val earlier =
-                stretchesOf(unavailable + away.filter { it < start })
-                    .filter { it.first < start && (it.last >= start || GradedReturn.window(it)?.let { w -> w.last >= start } == true) }
-                    .map { it.copy(last = minOf(it.last, start.minusDays(1))) }
+                stretchesOf((unavailable + away.filter { it < start }).map { it.toKotlinLocalDate() })
+                    .filter {
+                        it.first < start.toKotlinLocalDate() &&
+                            (it.last >= start.toKotlinLocalDate() || GradedReturn.window(it)?.let { w -> w.last >= start } == true)
+                    }.map { it.copy(last = minOf(it.last, start.minusDays(1).toKotlinLocalDate())) }
             return PlanAvailability(planDays, earlier)
         }
     }

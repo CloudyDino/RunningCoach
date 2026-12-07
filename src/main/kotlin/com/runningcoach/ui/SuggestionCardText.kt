@@ -70,7 +70,7 @@ internal fun cardTitle(
 ): String {
     s.threshold?.let { return "Run threshold pace ${pace(it.settingSecPerMi, units)} → ${units.pace(it.tPaceSecPerMi)}" }
     (s.action as? SuggestionAction.ReviseForAway)?.stretch?.let { (first, last) ->
-        return "Away ${first.format(DAY_MONTH)} – ${last.format(DAY_MONTH)}"
+        return "Away ${first.toJavaLocalDate().format(DAY_MONTH)} – ${last.toJavaLocalDate().format(DAY_MONTH)}"
     }
     val after = s.after
     if (s.before == null || after == null) {

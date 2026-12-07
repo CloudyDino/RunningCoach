@@ -1,5 +1,7 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -75,7 +77,7 @@ data class PlanIntent(
         startDate: LocalDate?,
     ): Boolean =
         limitedWeekdays[date.dayOfWeek] != null ||
-            cappedStretches.any { date in it.first..it.last } ||
+            cappedStretches.any { date.toKotlinLocalDate() in it.first..it.last } ||
             returnWindows(startDate).any { GradedReturn.share(it, date) != null }
 
     /**
@@ -85,7 +87,11 @@ data class PlanIntent(
     fun awayWeekIndexes(
         folderStart: LocalDate,
         startDate: LocalDate?,
-    ): Set<Int> = weekIndexes(folderStart, awayStretches + returnWindows(startDate).map { DateStretch(it.first, it.last) })
+    ): Set<Int> =
+        weekIndexes(
+            folderStart,
+            awayStretches + returnWindows(startDate).map { DateStretch(it.first.toKotlinLocalDate(), it.last.toKotlinLocalDate()) },
+        )
 
     /**
      * The week indexes, from [folderStart], holding a day of an away stretch, a limited stretch or a return window: the
@@ -123,7 +129,7 @@ data class PlanIntent(
     fun builtAfter(
         layoff: DateStretch,
         today: LocalDate,
-    ): Boolean = layoff.last < today.minusDays(1) && builtOn?.let { layoff.last < it } == true
+    ): Boolean = layoff.last < today.minusDays(1).toKotlinLocalDate() && builtOn?.let { layoff.last < it.toKotlinLocalDate() } == true
 
     companion object {
         val NONE = PlanIntent()
@@ -134,7 +140,7 @@ data class PlanIntent(
             stretches: List<DateStretch>,
         ): Set<Int> =
             stretches
-                .flatMap { weekIndexFrom(folderStart, it.first)..weekIndexFrom(folderStart, it.last) }
+                .flatMap { weekIndexFrom(folderStart, it.first.toJavaLocalDate())..weekIndexFrom(folderStart, it.last.toJavaLocalDate()) }
                 .filter { it >= 0 }
                 .toSet()
 
@@ -144,7 +150,9 @@ data class PlanIntent(
             startDate: LocalDate,
         ): Boolean {
             val fullWeek1 = mondayOnOrBefore(startDate).plusWeeks(1)
-            return startDate != mondayOnOrBefore(startDate) && stretch.first >= startDate && stretch.last < fullWeek1
+            return startDate != mondayOnOrBefore(startDate) &&
+                stretch.first >= startDate.toKotlinLocalDate() &&
+                stretch.last < fullWeek1.toKotlinLocalDate()
         }
     }
 }

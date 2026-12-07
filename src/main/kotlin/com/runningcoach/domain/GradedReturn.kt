@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -11,8 +12,8 @@ data class ReturnWindow(
     val stretch: DateStretch,
 ) {
     val kind: ReturnKind get() = GradedReturn.kind(stretch.days)
-    val first: LocalDate get() = stretch.last.plusDays(1)
-    val last: LocalDate get() = stretch.last.plusDays(stretch.days.toLong())
+    val first: LocalDate get() = stretch.last.toJavaLocalDate().plusDays(1)
+    val last: LocalDate get() = stretch.last.toJavaLocalDate().plusDays(stretch.days.toLong())
 
     fun covers(date: LocalDate): Boolean = date in first..last
 
