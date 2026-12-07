@@ -97,7 +97,7 @@ class AcceptService(
         val ownerId = session.ownerId
         val pre = session.trainingPlan(athleteId)
         // Checked under the lock, so a Busy accept sends nothing; today reuses the pre-edit read.
-        val date = suggestion.targetDate
+        val date = suggestion.targetDate?.toJavaLocalDate()
         val today = session.today(pre)
         if (date == null || date < today) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
         // An edit built from inputs that changed since [ctx]'s analysis (any workout, notes included, the athlete's settings

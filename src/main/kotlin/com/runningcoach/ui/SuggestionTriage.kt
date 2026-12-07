@@ -203,7 +203,7 @@ internal fun rowTag(s: Suggestion): String? {
             "${first.toJavaLocalDate().format(DAY_MONTH)} – ${last.toJavaLocalDate().format(DAY_MONTH)}"
         }
     }
-    return s.targetDate?.format(Dates.weekdayDayMonth)
+    return s.targetDate?.toJavaLocalDate()?.format(Dates.weekdayDayMonth)
 }
 
 /**

@@ -268,7 +268,7 @@ object RulesEngine {
             reason = draft.reason,
             citation = draft.citation,
             targetWorkoutId = target?.workout?.id,
-            targetDate = target?.date?.toJavaLocalDate(),
+            targetDate = target?.date,
             groupId = draft.groupKey?.let { "${draft.ruleId}|$it" },
             writable = writable,
             before = panes?.first ?: before,

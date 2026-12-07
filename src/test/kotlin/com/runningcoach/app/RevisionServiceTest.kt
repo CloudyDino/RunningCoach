@@ -716,7 +716,7 @@ class RevisionServiceTest {
             storePrefs(replacedRecord.copy(levels = null, basis = null))
             val (before, _, result) = accepted(revisions())
             assertIs<CreateResult.Success>(result)
-            val leadIn = { s: Suggestion -> s.targetDate?.let { mondayOnOrBefore(it) == revisedStart } == true }
+            val leadIn = { s: Suggestion -> s.targetDate?.let { mondayOnOrBefore(it.toJavaLocalDate()) == revisedStart } == true }
             val rule1 = { c: AnalysisContext -> c.suggestions.filter { it.ruleId == RuleIds.rule(1) } }
             assertTrue(rule1(before).any(leadIn), "the replaced plan, walked from today's basis, cuts this week")
 
@@ -943,8 +943,9 @@ class RevisionServiceTest {
             fun cuts(context: AnalysisContext): Set<Pair<LocalDate?, Any?>> =
                 context.suggestions
                     .filter { it.ruleId == RuleIds.rule(1) }
-                    .filter { s -> s.targetDate.let { it == null || (it > today && mondayOnOrBefore(it) !in changedWeeks) } }
-                    .map { if (it.targetWorkoutId == null) null to it.groupId else it.targetDate to it.afterVolume }
+                    .filter { s ->
+                        s.targetDate?.toJavaLocalDate().let { it == null || (it > today && mondayOnOrBefore(it) !in changedWeeks) }
+                    }.map { if (it.targetWorkoutId == null) null to it.groupId else it.targetDate?.toJavaLocalDate() to it.afterVolume }
                     .filterNot { (_, key) -> key is String && LocalDate.parse(key.substringAfter('|')) in changedWeeks }
                     .toSet()
             assertTrue(cuts(before).any { it.first != null }, "the ceiling cuts some week of the replaced plan")

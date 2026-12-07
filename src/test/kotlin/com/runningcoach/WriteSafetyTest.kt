@@ -46,6 +46,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -847,7 +848,7 @@ class WriteSafetyTest {
         reason = "Week over the ceiling.",
         citation = "Daniels' Running Formula ch. 4",
         targetWorkoutId = workoutId,
-        targetDate = date,
+        targetDate = date.toKotlinLocalDate(),
         groupId = null,
         writable = true,
         before = WorkoutSnapshot("Easy 5.0 mi", null, "- Easy 50m"),

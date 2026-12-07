@@ -184,7 +184,7 @@ class PlanIntentRulesTest {
         val after = { intent: PlanIntent ->
             PlanFixtures
                 .analyse(raised, intent)
-                .filter { it.ruleId == R1 && it.targetDate?.let(::weekOf) == plain.spec.weekIndex(1) }
+                .filter { it.ruleId == R1 && it.targetDate?.toJavaLocalDate()?.let(::weekOf) == plain.spec.weekIndex(1) }
                 .map { it.reason }
                 .toSet()
         }
@@ -252,7 +252,7 @@ class PlanIntentRulesTest {
             PlanFixtures
                 .analyse(tooLong, intent)
                 .filter { it.ruleId == R2 }
-                .mapNotNull { it.targetDate?.let(::weekOf) }
+                .mapNotNull { it.targetDate?.toJavaLocalDate()?.let(::weekOf) }
                 .toSet()
         }
         val awayDay = monday(2).plusDays(2)

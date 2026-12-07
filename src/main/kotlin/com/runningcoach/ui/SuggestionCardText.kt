@@ -77,7 +77,8 @@ internal fun cardTitle(
         return if (s.currentValue != null && s.proposedValue != null) "${s.currentValue} → ${s.proposedValue}" else shortReason(s)
     }
     val kind = kindName(s.targetKind)
-    val workout = s.targetDate?.let { "${it.dayOfWeek.getDisplayName(TextStyle.FULL, DATE_LOCALE)}'s $kind" } ?: "the $kind"
+    val workout =
+        s.targetDate?.let { "${it.toJavaLocalDate().dayOfWeek.getDisplayName(TextStyle.FULL, DATE_LOCALE)}'s $kind" } ?: "the $kind"
     val volume = s.afterVolume?.let { v -> s.volumeUnit?.let { units.volume(it, v) } } ?: after.name
     val title =
         when (s.change) {
@@ -120,7 +121,11 @@ internal fun suggestionMeta(
 ): String {
     val acceptance = if (s.writable) ACTIONABLE else ADVISORY
     return if (onCard) {
-        listOfNotNull(ruleLabel(s), s.targetDate?.format(Dates.weekdayDayMonth), acceptance.takeUnless { s.writable }).joinToString(" · ")
+        listOfNotNull(
+            ruleLabel(s),
+            s.targetDate?.toJavaLocalDate()?.format(Dates.weekdayDayMonth),
+            acceptance.takeUnless { s.writable },
+        ).joinToString(" · ")
     } else {
         "${shortReason(s)} · $acceptance"
     }

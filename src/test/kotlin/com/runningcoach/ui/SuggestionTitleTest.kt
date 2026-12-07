@@ -16,6 +16,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.testing.syntheticSuggestion
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -49,7 +50,7 @@ class SuggestionTitleTest {
         miles: Double = 3.4,
         to: WorkoutSnapshot = after,
     ) = suggestion(before, to).copy(
-        targetDate = monday.plusDays(daysIn),
+        targetDate = monday.plusDays(daysIn).toKotlinLocalDate(),
         targetKind = kind,
         afterVolume = miles * METERS_PER_MILE,
         volumeUnit = VolumeUnit.DISTANCE_M,
@@ -162,7 +163,7 @@ class SuggestionTitleTest {
         assertEquals("Injury", categoryTag(suggestion().copy(ruleId = RuleIds.INJURY_CONFIRM)))
         assertEquals("Threshold", categoryTag(suggestion().copy(ruleId = RuleIds.THRESHOLD)))
 
-        val thursday = suggestion().copy(ruleId = RuleIds.rule(3), targetDate = LocalDate.of(2026, 12, 10))
+        val thursday = suggestion().copy(ruleId = RuleIds.rule(3), targetDate = LocalDate.of(2026, 12, 10).toKotlinLocalDate())
         assertEquals("§6 rule 3 · Thu 10 Dec", suggestionMeta(thursday, onCard = true))
         assertEquals("§6 rule 3 · Thu 10 Dec · advisory", suggestionMeta(thursday.copy(writable = false), onCard = true))
         assertEquals(

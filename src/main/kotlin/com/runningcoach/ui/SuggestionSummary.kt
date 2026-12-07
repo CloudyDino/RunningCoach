@@ -53,7 +53,7 @@ private fun summaryRow(
         AWAY_KIND -> {
             val next =
                 group.suggestions.minByOrNull {
-                    (it.action as? SuggestionAction.ReviseForAway)?.stretch?.first?.toJavaLocalDate() ?: it.targetDate
+                    (it.action as? SuggestionAction.ReviseForAway)?.stretch?.first?.toJavaLocalDate() ?: it.targetDate?.toJavaLocalDate()
                         ?: LocalDate.MAX
                 }
             val tag = next?.let(::rowTag)

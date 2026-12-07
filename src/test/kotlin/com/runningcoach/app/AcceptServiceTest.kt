@@ -389,7 +389,7 @@ class AcceptServiceTest {
                     .toJavaLocalDate()
             assertEquals(FOLDER_START.plusDays(WORKOUT_DAY.toLong()), targetDate)
 
-            val edit = suggestion().copy(targetDate = targetDate)
+            val edit = suggestion().copy(targetDate = targetDate.toKotlinLocalDate())
             val result = assertIs<AcceptResult.Success>(service().accept(edit, context.copy(analysedRecord = record)))
 
             assertEquals(
@@ -1274,7 +1274,7 @@ class AcceptServiceTest {
             val accept = service()
 
             listOf(null, today.minusDays(1)).forEach { date ->
-                val result = accept.accept(suggestion().copy(targetDate = date), context)
+                val result = accept.accept(suggestion().copy(targetDate = date?.toKotlinLocalDate()), context)
 
                 assertEquals(AcceptResult.NotWritable(AcceptService.PAST_WORKOUT_REASON), result, "date $date")
             }
@@ -1287,7 +1287,8 @@ class AcceptServiceTest {
             val day = FOLDER_START.until(today).days
             Intervals(workoutDay = day)
 
-            val result = service().accept(suggestion().copy(targetDate = today), context.copy(analysedWorkouts = analysed(day)))
+            val result =
+                service().accept(suggestion().copy(targetDate = today.toKotlinLocalDate()), context.copy(analysedWorkouts = analysed(day)))
 
             assertTrue(result is AcceptResult.Success || result is AcceptResult.VerificationFailed, "$result")
             assertTrue(server.writes().any { it.method == "PUT" && it.path == "/athlete/$OWNER/workouts/$WORKOUT_ID" })

@@ -3,6 +3,7 @@ package com.runningcoach.testing
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutSnapshot
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /**
@@ -29,7 +30,7 @@ fun syntheticSuggestion(
         reason = reason,
         citation = citation,
         targetWorkoutId = targetWorkoutId,
-        targetDate = targetDate,
+        targetDate = targetDate?.toKotlinLocalDate(),
         groupId = null,
         writable = writable,
         before = before,
