@@ -317,8 +317,10 @@ class MoveService(
             try {
                 recovery.expand(pending, next) ?: return released(recovery, pending, MoveSaveResult.NotWritable(PENDING_CALENDAR_EDIT))
             } catch (e: CalendarEditRecoveryException) {
-                // Either record may have been stored, and nothing was sent; the next reconcile reads which.
-                return MoveSaveResult.NotWritable(e.message.orEmpty())
+                // Either record may have been stored, and nothing was sent: whichever it is is released now.
+                val released = withContext(NonCancellable) { finish(recovery, next) || finish(recovery, pending) }
+                if (released) return MoveSaveResult.NotWritable("${e.message} Nothing was written.")
+                return MoveSaveResult.Failure(PREFERENCES_CALL, "${e.message} Nothing was written. $UNRELEASED", uncertain = true)
             }
         return recovery.withPending(sending) { sendRecorded(recovery, sending, ready, athleteId) }
     }
@@ -422,39 +424,55 @@ class MoveService(
         return result
     }
 
-    /** [athleteId]'s browser moves whose outcome is not yet established; none on desktop. */
-    suspend fun pendingMoves(athleteId: String = session.selectedAthleteId.value): List<PendingMove> =
-        recovery?.pending(athleteId).orEmpty()
+    /**
+     * The browser moves whose outcome is not yet established, [athleteId]'s or, when null, every athlete's; none on
+     * desktop.
+     */
+    suspend fun pendingMoves(athleteId: String? = null): PendingEdits<PendingMove> =
+        try {
+            PendingEdits.Listed(recovery?.pending(athleteId).orEmpty())
+        } catch (e: CalendarEditRecoveryException) {
+            PendingEdits.Failure(e.message.orEmpty())
+        }
 
     /**
-     * Settles [athleteId]'s pending browser moves from fresh reads, under their write lock and with GET requests only: one
-     * that sent nothing is released, and one whose every write reads back as sent is recorded and released. Any other
-     * stays pending, as a request may still arrive; [confirmCheckedMove] releases it once the user has checked
-     * intervals.icu. Desktop has none.
+     * Settles every athlete's pending browser moves from fresh reads, each under that athlete's write lock and with GET
+     * requests only: one that sent nothing is released, and one whose every write reads back as sent is recorded and
+     * released. Any other stays pending, as a request may still arrive; [confirmCheckedMove] releases it once the user
+     * has checked intervals.icu. Desktop has none.
      */
-    suspend fun reconcile(athleteId: String = session.selectedAthleteId.value): List<PendingEditResult> {
+    suspend fun reconcile(): List<PendingEditResult> {
         val recovery = recovery ?: return emptyList()
-        return session.writes.runOrBusy(athleteId, listOf(PendingEditResult.Busy)) {
-            val pending =
-                try {
-                    recovery.pending(athleteId)
-                } catch (e: CalendarEditRecoveryException) {
-                    return@runOrBusy listOf(PendingEditResult.Failure(e.message.orEmpty()))
-                }
-            pending.map { settle(recovery, it, checked = false) }
+        val athletes =
+            when (val listed = pendingMoves()) {
+                is PendingEdits.Failure -> return listOf(PendingEditResult.Failure(listed.message))
+                is PendingEdits.Listed -> listed.pending.map { it.athleteId }.distinct()
+            }
+        return athletes.flatMap { athleteId ->
+            session.writes.runOrBusy(athleteId, listOf(PendingEditResult.Busy)) {
+                val pending =
+                    try {
+                        recovery.pending(athleteId)
+                    } catch (e: CalendarEditRecoveryException) {
+                        return@runOrBusy listOf(PendingEditResult.Failure(e.message.orEmpty()))
+                    }
+                pending.map { settle(recovery, it, checked = false) }
+            }
         }
     }
 
     /**
-     * Only after the user has checked intervals.icu and accepts that the request could still arrive: releases [athleteId]'s
-     * pending move [id] with no write, recording it first when every write reads back as sent. The calendar is then
-     * reviewed again from what intervals.icu holds.
+     * Only after the user has checked intervals.icu and accepts that the request could still arrive: releases pending move
+     * [id] with no write, under its athlete's write lock, recording it first when every write reads back as sent. The
+     * calendar is then reviewed again from what intervals.icu holds.
      */
-    suspend fun confirmCheckedMove(
-        id: String,
-        athleteId: String = session.selectedAthleteId.value,
-    ): PendingEditResult {
+    suspend fun confirmCheckedMove(id: String): PendingEditResult {
         val recovery = recovery ?: return PendingEditResult.NotPending
+        val athleteId =
+            when (val listed = pendingMoves()) {
+                is PendingEdits.Failure -> return PendingEditResult.Failure(listed.message)
+                is PendingEdits.Listed -> listed.pending.firstOrNull { it.id == id }?.athleteId ?: return PendingEditResult.NotPending
+            }
         return session.writes.runOrBusy(athleteId, PendingEditResult.Busy) {
             val pending =
                 try {
@@ -499,17 +517,24 @@ class MoveService(
                 "event ${put.eventId}" to putState(read?.holds(put.after, pending.swap), read?.holds(put.before, pending.swap))
             }
         val states = workoutStates + eventStates
+        // An event read back without its plan link, or not read back, is mapped to its slot, as after a save (AC 101, 105).
+        val unlinked =
+            pending.eventPuts
+                .filter { put ->
+                    events.firstOrNull { it.id == put.eventId }?.let { it.planFolderId == null || it.planWorkoutId == null }
+                        ?: true
+                }.associate { it.eventId to it.slotId }
         if (states.all { it.second == SENT }) {
             if (!recordSettled(pending)) return PendingEditResult.Failure("The move landed, but its plan record could not be stored.")
-            // An event read back without its plan link is mapped to its slot, as after a save (AC 101).
-            val unlinked =
-                pending.eventPuts
-                    .filter { put -> events.first { it.id == put.eventId }.let { it.planFolderId == null || it.planWorkoutId == null } }
-                    .associate { it.eventId to it.slotId }
             mapMoved(pending.folderId, pending.athleteId, unlinked)?.let { session.calendarEditLog("Move ${pending.id}:$it") }
             return if (finish(recovery, pending)) PendingEditResult.Settled else unreleased
         }
-        if (!checked) return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT)
+        if (!checked) return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
+        mapMoved(
+            pending.folderId,
+            pending.athleteId,
+            unlinked,
+        )?.let { return PendingEditResult.Failure("Move ${pending.id} not released:$it") }
         if (!finish(recovery, pending)) return unreleased
         val found = states.joinToString { (what, state) -> "$what $state" }
         return PendingEditResult.Checked("Read back: $found. Fix any that disagree in intervals.icu. $CHECKED_CALENDAR_EDIT")
@@ -1067,6 +1092,7 @@ class MoveService(
                 "in intervals.icu."
         const val NO_DESCRIPTION = "A workout without a description can't be swapped; give it one in intervals.icu first."
 
+        private const val UNRELEASED = "Its browser safety record could not be released; reconcile it before retrying."
         private const val SENT = "as moved"
         private const val AS_BEFORE = "as before"
         private const val OTHERWISE = "changed or missing"

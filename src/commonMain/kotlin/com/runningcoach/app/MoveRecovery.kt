@@ -58,7 +58,8 @@ data class PendingMove(
 
 /** Persists a move before its first request and keeps it until its outcome is established. */
 interface MoveRecovery {
-    suspend fun pending(athleteId: String): List<PendingMove>
+    /** [athleteId]'s pending moves, or every athlete's when null. */
+    suspend fun pending(athleteId: String? = null): List<PendingMove>
 
     /** Reserves [slots] of folder [folderId]; null when an unresolved operation conflicts. */
     suspend fun begin(
@@ -100,9 +101,10 @@ sealed interface PendingEditResult {
     /** Nothing had been sent; it is released. */
     data object Released : PendingEditResult
 
-    /** Its outcome is not established, so it stays pending: check intervals.icu and confirm. */
+    /** Its outcome is not established, so pending operation [id] stays: check intervals.icu and confirm it. */
     data class Unresolved(
         val message: String,
+        val id: String,
     ) : PendingEditResult
 
     /** Released after the user checked intervals.icu; [message] says what was found. */
@@ -118,6 +120,17 @@ sealed interface PendingEditResult {
     data object NotPending : PendingEditResult
 
     data object Busy : PendingEditResult
+}
+
+/** Pending browser moves or deletions as listed, or why they could not be read. */
+sealed interface PendingEdits<out T> {
+    data class Listed<T>(
+        val pending: List<T>,
+    ) : PendingEdits<T>
+
+    data class Failure(
+        val message: String,
+    ) : PendingEdits<Nothing>
 }
 
 /** Shown while a move or deletion may still arrive. */

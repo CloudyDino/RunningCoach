@@ -430,12 +430,26 @@ class WorkoutDeleteService(
             try {
                 recovery.advance(pending, phase, deletion) ?: return settled(refused)
             } catch (e: CalendarEditRecoveryException) {
-                // Either record may have been stored; a later reconcile reads which.
-                return refused.stillPending()
+                // Either record may have been stored. Before the first removal nothing was sent, so whichever it is is
+                // released now; after it, the event removal may still arrive.
+                if (pending.phase != WorkoutDeletePhase.CHECKING) return refused.stillPending()
+                val unsent = pending.copy(phase = phase, deletion = deletion)
+                val released = withContext(NonCancellable) { finishQuietly(recovery, unsent) || finishQuietly(recovery, pending) }
+                return if (released) refused else refused.stillPending()
             }
         pending = next
         return recovery.withPending(next) { block() }
     }
+
+    private suspend fun finishQuietly(
+        recovery: WorkoutDeleteRecovery,
+        pending: PendingWorkoutDelete,
+    ): Boolean =
+        try {
+            recovery.finish(pending)
+        } catch (e: CalendarEditRecoveryException) {
+            false
+        }
 
     /** This result for a browser deletion that stays pending until it is reconciled. */
     private fun DeleteResult.stillPending(): DeleteResult =
@@ -447,28 +461,61 @@ class WorkoutDeleteService(
             else -> this
         }
 
-    /** [athleteId]'s browser deletions whose outcome is not yet established; none on desktop. */
-    suspend fun pendingDeletions(athleteId: String = session.selectedAthleteId.value): List<PendingWorkoutDelete> =
-        recovery?.pending(athleteId).orEmpty()
+    /**
+     * The browser deletions whose outcome is not yet established, [athleteId]'s or, when null, every athlete's; none on
+     * desktop.
+     */
+    suspend fun pendingDeletions(athleteId: String? = null): PendingEdits<PendingWorkoutDelete> =
+        try {
+            PendingEdits.Listed(recovery?.pending(athleteId).orEmpty())
+        } catch (e: CalendarEditRecoveryException) {
+            PendingEdits.Failure(e.message.orEmpty())
+        }
 
     /**
-     * Only after the user has checked intervals.icu and accepts that the request could still arrive: releases [athleteId]'s
-     * pending deletion of workout [workoutId] with no write. A removal read back as landed is recorded; an event still
-     * there drops the pending deletion, and a folder workout still there is left for Retry.
+     * Only after the user has checked intervals.icu and accepts that the request could still arrive: releases pending
+     * deletion [id] with no write, under its athlete's write lock. A removal read back as landed is recorded; an event
+     * still there drops the pending deletion, and a folder workout still there is left for Retry.
      */
-    suspend fun confirmCheckedDeletion(
-        workoutId: Long,
-        athleteId: String = session.selectedAthleteId.value,
-    ): PendingEditResult {
+    suspend fun confirmCheckedDeletion(id: String): PendingEditResult {
         val recovery = recovery ?: return PendingEditResult.NotPending
+        val athleteId =
+            when (val listed = pendingDeletions()) {
+                is PendingEdits.Failure -> return PendingEditResult.Failure(listed.message)
+                is PendingEdits.Listed -> listed.pending.firstOrNull { it.id == id }?.athleteId ?: return PendingEditResult.NotPending
+            }
         return session.writes.runOrBusy(athleteId, PendingEditResult.Busy) {
             val pending =
                 try {
-                    recovery.pending(athleteId).firstOrNull { it.workoutId == workoutId }
+                    recovery.pending(athleteId).firstOrNull { it.id == id }
                 } catch (e: CalendarEditRecoveryException) {
                     return@runOrBusy PendingEditResult.Failure(e.message.orEmpty())
                 }
             pending?.let { settlePending(recovery, it, checked = true) } ?: PendingEditResult.NotPending
+        }
+    }
+
+    /**
+     * Settles every athlete's pending browser deletions from fresh reads, each under that athlete's write lock
+     * ([settlePending]); the user confirms any that stay [PendingEditResult.Unresolved]. Desktop has none.
+     */
+    suspend fun reconcilePending(): List<PendingEditResult> {
+        val recovery = recovery ?: return emptyList()
+        val athletes =
+            when (val listed = pendingDeletions()) {
+                is PendingEdits.Failure -> return listOf(PendingEditResult.Failure(listed.message))
+                is PendingEdits.Listed -> listed.pending.map { it.athleteId }.distinct()
+            }
+        return athletes.flatMap { athleteId ->
+            session.writes.runOrBusy(athleteId, listOf(PendingEditResult.Busy)) {
+                val pending =
+                    try {
+                        recovery.pending(athleteId)
+                    } catch (e: CalendarEditRecoveryException) {
+                        return@runOrBusy listOf(PendingEditResult.Failure(e.message.orEmpty()))
+                    }
+                pending.map { settlePending(recovery, it, checked = false) }
+            }
         }
     }
 
@@ -510,8 +557,8 @@ class WorkoutDeleteService(
         if (pending.phase == WorkoutDeletePhase.CHECKING) return released(PendingEditResult.Released)
         val folderId = pending.folderId
         val workoutId = pending.workoutId
-        val read = session.readPlan(folderId, pending.athleteId) ?: return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT)
-        val record = read.record ?: return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT)
+        val read = session.readPlan(folderId, pending.athleteId) ?: return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
+        val record = read.record ?: return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
         // The event removal is sent only once its pending deletion is stored, so without one nothing was sent.
         val deletion =
             record.deletedWorkouts[workoutId]?.takeIf { it.athleteId == pending.athleteId }
@@ -521,7 +568,7 @@ class WorkoutDeleteService(
         val inFolder = read.workouts.any { it.id == workoutId }
         if (pending.phase == WorkoutDeletePhase.EVENT && deletion.state == DeletionState.PENDING) {
             if (left.isNotEmpty()) {
-                if (!checked) return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT)
+                if (!checked) return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
                 record(folderId) { it.copy(deletedWorkouts = it.deletedWorkouts - workoutId) }
                 return released(PendingEditResult.Checked("$EVENT_STILL_THERE $CHECKED_CALENDAR_EDIT"))
             }
@@ -531,7 +578,7 @@ class WorkoutDeleteService(
         }
         // A folder removal not read back done, or an event of the workout found again, is the user's to check.
         if (pending.phase == WorkoutDeletePhase.WORKOUT && (inFolder || left.isNotEmpty())) {
-            if (!checked) return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT)
+            if (!checked) return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
             val found = if (inFolder) "$NOT_FROM_FOLDER$STILL_IN_FOLDER" else EVENT_STILL_THERE
             return released(PendingEditResult.Checked("$found $CHECKED_CALENDAR_EDIT"))
         }
@@ -543,62 +590,81 @@ class WorkoutDeleteService(
     }
 
     /**
-     * The browser's [reconcile]: [athleteId]'s pending deletions settled under their write lock ([settlePending]), then
-     * the unfinished ones the plan records hold, as on desktop, each reserved while it is settled. The plan records can
-     * be read only once no browser write is pending.
+     * The browser's [reconcile], for every athlete: their pending deletions settled ([reconcilePending]), then the
+     * unfinished ones the plan records hold without a browser reservation, as on desktop, each reserved while it is
+     * settled and released however that ends. Preferences can be read for that only once no browser write is pending.
      */
-    private suspend fun reconcileRecovered(
+    private suspend fun reconcileRecovered(recovery: WorkoutDeleteRecovery): Boolean {
+        var changed = false
+        reconcilePending().forEach { result ->
+            when (result) {
+                PendingEditResult.Settled -> changed = true
+                is PendingEditResult.Unresolved, is PendingEditResult.Failure, PendingEditResult.Busy ->
+                    session.calendarEditLog("A browser workout deletion was not settled: $result")
+                else -> Unit
+            }
+        }
+        val prefs =
+            try {
+                session.verificationPreferences.preferencesIo("read") { it.load() }
+            } catch (e: PreferencesException) {
+                session.calendarEditLog("Workout deletions not settled: ${e.message}")
+                return changed
+            }
+        for ((athleteId, deletions) in unfinished(prefs.plans.values).groupBy({ it.first }, { it.second })) {
+            val settled =
+                session.writes.runOrBusy(athleteId, false) {
+                    var any = false
+                    for ((folderId, workoutId) in deletions) {
+                        if (settleImported(recovery, athleteId, folderId, workoutId)) any = true
+                    }
+                    any
+                }
+            if (settled) changed = true
+        }
+        return changed
+    }
+
+    /** Settles [athleteId]'s unfinished deletion of folder [folderId]'s workout [workoutId], reserved while it is read. */
+    private suspend fun settleImported(
         recovery: WorkoutDeleteRecovery,
         athleteId: String,
-    ): Boolean =
-        session.writes.runOrBusy(athleteId, false) {
-            val pending =
-                try {
-                    recovery.pending(athleteId)
-                } catch (e: CalendarEditRecoveryException) {
-                    session.calendarEditLog("Workout deletions not settled: ${e.message}")
-                    return@runOrBusy false
-                }
-            var changed = false
-            for (p in pending) {
-                when (val result = settlePending(recovery, p, checked = false)) {
-                    PendingEditResult.Settled -> changed = true
-                    is PendingEditResult.Unresolved, is PendingEditResult.Failure ->
-                        session.calendarEditLog("Workout ${p.workoutId}'s browser deletion in plan ${p.folderId} not settled: $result")
-                    else -> Unit
-                }
+        folderId: Long,
+        workoutId: Long,
+    ): Boolean {
+        val held =
+            try {
+                recovery.begin(athleteId, session.ownerId, folderId, workoutId, null)
+            } catch (e: CalendarEditRecoveryException) {
+                session.calendarEditLog("Workout $workoutId's deletion in plan $folderId not settled: ${e.message}")
+                return false
             }
-            val prefs =
-                try {
-                    session.verificationPreferences.preferencesIo("read") { it.load() }
-                } catch (e: PreferencesException) {
-                    session.calendarEditLog("Workout deletions not settled: ${e.message}")
-                    return@runOrBusy changed
-                }
-            for ((folderId, workoutId) in unfinished(prefs.plans.values, athleteId)) {
-                try {
-                    val held = recovery.begin(athleteId, session.ownerId, folderId, workoutId, null) ?: continue
-                    if (recovery.withPending(held) { settle(folderId, workoutId, athleteId) }) changed = true
-                    if (!recovery.finish(held)) session.calendarEditLog("Workout $workoutId's deletion check stays reserved")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    session.calendarEditLog("Workout $workoutId's deletion in plan $folderId not settled: ${e.message ?: e}")
-                }
-            }
-            changed
+        if (held == null) {
+            session.calendarEditLog("Workout $workoutId's deletion in plan $folderId not settled: another write holds it")
+            return false
         }
+        return try {
+            recovery.withPending(held) { settle(folderId, workoutId, athleteId) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            session.calendarEditLog("Workout $workoutId's deletion in plan $folderId not settled: ${e.message ?: e}")
+            false
+        } finally {
+            // Settling sends GET requests only, so the reservation is released however it ends.
+            if (!withContext(NonCancellable) { finishQuietly(recovery, held) }) {
+                session.calendarEditLog("Workout $workoutId's deletion check stays reserved until the next reconcile")
+            }
+        }
+    }
 
-    /** [athleteId]'s unfinished deletions of the owner's [records], as folder and workout ids. */
-    private fun unfinished(
-        records: Collection<PlanRecord>,
-        athleteId: String,
-    ): List<Pair<Long, Long>> =
+    /** The unfinished deletions of the owner's [records], as athlete to folder and workout ids. */
+    private fun unfinished(records: Collection<PlanRecord>): List<Pair<String, Pair<Long, Long>>> =
         records
             .filter { it.ownerId == session.ownerId }
-            .flatMap { r -> r.deletedWorkouts.map { (id, d) -> Triple(r.folderId, id, d) } }
-            .filter { (_, _, d) -> d.athleteId == athleteId && d.state != DeletionState.COMPLETE }
-            .map { (folderId, workoutId) -> folderId to workoutId }
+            .flatMap { r -> r.deletedWorkouts.map { (id, d) -> d.athleteId to (r.folderId to id) to d } }
+            .filter { (_, d) -> d.state != DeletionState.COMPLETE }
+            .map { it.first }
 
     /**
      * Settles [athleteId]'s unfinished deletions in every plan record, each under their write lock and from GET reads
@@ -606,10 +672,11 @@ class WorkoutDeleteService(
      * dropped; one whose event it does not find is recorded as removed from the calendar, with its bookkeeping (AC
      * 108–110, COR-3); one whose folder workout is gone too is complete. One whose reads fail, or that fails in any other
      * way, is logged and left as it is (SEC-2). Nothing is done while another write runs, nor when none is unfinished or
-     * the preferences cannot be read. Returns whether any deletion changed, so the plan read now differs (COR-6).
+     * the preferences cannot be read. Returns whether any deletion changed, so the plan read now differs (COR-6). In a
+     * browser it settles every athlete's, as a pending one blocks reads for all of them ([reconcileRecovered]).
      */
     suspend fun reconcile(athleteId: String = session.selectedAthleteId.value): Boolean {
-        recovery?.let { return reconcileRecovered(it, athleteId) }
+        recovery?.let { return reconcileRecovered(it) }
         val prefs =
             try {
                 session.verificationPreferences.preferencesIo("read") { it.load() }

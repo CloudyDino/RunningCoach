@@ -31,7 +31,8 @@ data class PendingWorkoutDelete(
 
 /** Persists a deletion before its first request and keeps it until its outcome is established. */
 interface WorkoutDeleteRecovery {
-    suspend fun pending(athleteId: String): List<PendingWorkoutDelete>
+    /** [athleteId]'s pending deletions, or every athlete's when null. */
+    suspend fun pending(athleteId: String? = null): List<PendingWorkoutDelete>
 
     /** Reserves the workout and [eventId]; null when an unresolved operation conflicts. */
     suspend fun begin(

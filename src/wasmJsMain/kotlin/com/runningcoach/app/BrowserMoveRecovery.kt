@@ -13,21 +13,21 @@ import kotlinx.serialization.json.Json
 import kotlin.uuid.Uuid
 
 /**
- * Durable browser recovery for a move or swap. The intent reserves the plan slots' library workouts, the plan record
- * and the athlete's preferences before the first read, then every event it writes, by its plan link, before the first
- * PUT.
+ * Durable browser recovery for a move or swap. The intent reserves the plan slots' library workouts and the plan
+ * record, the only preferences a move writes, before the first read, then every event it writes, by its plan link,
+ * before the first PUT.
  */
 internal class BrowserMoveRecovery(
     private val journal: BrowserWriteJournal,
 ) : MoveRecovery {
-    override suspend fun pending(athleteId: String): List<PendingMove> =
+    override suspend fun pending(athleteId: String?): List<PendingMove> =
         calendarEditChecked {
-            require(athleteId.isNotBlank())
+            require(athleteId == null || athleteId.isNotBlank())
             journal
                 .pending()
                 .filter { it.operation == OPERATION }
                 .map(::decode)
-                .filter { it.athleteId == athleteId }
+                .filter { athleteId == null || it.athleteId == athleteId }
         }
 
     override suspend fun begin(
@@ -77,7 +77,6 @@ internal class BrowserMoveRecovery(
         val resources =
             pending.slots.map { WriteReservations.libraryWorkout(pending.ownerId, pending.folderId, it) } +
                 BrowserPreferenceResources.plan(pending.folderId.toString()) +
-                BrowserPreferenceResources.athlete(pending.athleteId) +
                 pending.eventPuts.map {
                     WriteReservations.linkedCalendarEvent(pending.athleteId, it.eventId, pending.ownerId, pending.folderId, it.slotId)
                 }
@@ -94,18 +93,18 @@ internal class BrowserMoveRecovery(
     }
 }
 
-/** Durable browser recovery for a workout deletion, reserving the workout, its event and the plan record. */
+/** Durable browser recovery for a workout deletion, reserving the workout, its event and the plan record it writes. */
 internal class BrowserWorkoutDeleteRecovery(
     private val journal: BrowserWriteJournal,
 ) : WorkoutDeleteRecovery {
-    override suspend fun pending(athleteId: String): List<PendingWorkoutDelete> =
+    override suspend fun pending(athleteId: String?): List<PendingWorkoutDelete> =
         calendarEditChecked {
-            require(athleteId.isNotBlank())
+            require(athleteId == null || athleteId.isNotBlank())
             journal
                 .pending()
                 .filter { it.operation == OPERATION }
                 .map(::decode)
-                .filter { it.athleteId == athleteId }
+                .filter { athleteId == null || it.athleteId == athleteId }
         }
 
     override suspend fun begin(
@@ -156,7 +155,6 @@ internal class BrowserWorkoutDeleteRecovery(
                     WriteReservations.linkedCalendarEvent(pending.athleteId, it, pending.ownerId, pending.folderId, pending.workoutId)
                 },
                 BrowserPreferenceResources.plan(pending.folderId.toString()),
-                BrowserPreferenceResources.athlete(pending.athleteId),
             )
         return BrowserScopedWriteIntent(
             id = pending.id,

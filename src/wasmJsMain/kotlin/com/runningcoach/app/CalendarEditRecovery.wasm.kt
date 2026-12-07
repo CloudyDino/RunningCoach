@@ -8,7 +8,7 @@ private fun unavailable(): Nothing = throw CalendarEditRecoveryException("Browse
 /** Refuses every browser move until [BrowserCalendarEdits] supplies durable recovery. */
 internal actual fun defaultMoveRecovery(): MoveRecovery? =
     object : MoveRecovery {
-        override suspend fun pending(athleteId: String): List<PendingMove> = unavailable()
+        override suspend fun pending(athleteId: String?): List<PendingMove> = unavailable()
 
         override suspend fun begin(
             athleteId: String,
@@ -35,7 +35,7 @@ internal actual fun defaultMoveRecovery(): MoveRecovery? =
 /** Refuses every browser deletion until [BrowserCalendarEdits] supplies durable recovery. */
 internal actual fun defaultWorkoutDeleteRecovery(): WorkoutDeleteRecovery? =
     object : WorkoutDeleteRecovery {
-        override suspend fun pending(athleteId: String): List<PendingWorkoutDelete> = unavailable()
+        override suspend fun pending(athleteId: String?): List<PendingWorkoutDelete> = unavailable()
 
         override suspend fun begin(
             athleteId: String,
