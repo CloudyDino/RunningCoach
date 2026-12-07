@@ -738,6 +738,47 @@ class ScreenshotsTest {
     }
 
     /**
+     * Settings → Time off and injuries with entries that ended more than 90 days ago: current and upcoming first, then the
+     * past 90 days, each under its heading, and the older ones behind "Show older (2)"; then the same list with them shown.
+     */
+    @Test
+    fun `render time off with older entries collapsed and shown`() {
+        val settings =
+            AthleteSettings(
+                awayPeriods = AWAY_PERIODS.take(1),
+                injuryReports =
+                    listOf(
+                        InjuryReportRecord("2026-11-02", "Sore heel", resolvedOn = "2026-11-06"),
+                        InjuryReportRecord("2026-06-01", "Shin splints", resolvedOn = "2026-06-20"),
+                        InjuryReportRecord("2025-10-05", "Tight calf", resolvedOn = "2025-10-18"),
+                    ),
+            )
+        for (shownOlder in listOf(false, true)) {
+            var shown = false
+            render(
+                if (shownOlder) "dark-1440-settings-time-off-older-shown" else "dark-1440-settings-time-off-older",
+                1440,
+                960,
+                "DARK",
+                AppTab.SETTINGS,
+                ownerSettings = settings,
+                steps = if (shownOlder) listOf { it.click(it.bounds(TimeOffHolder.olderToggle(2, false)).center) } else emptyList(),
+                inspect = { scene ->
+                    shown =
+                        listOf(
+                            TimeOffHolder.CURRENT_HEADING.uppercase(),
+                            TimeOffHolder.RECENT_HEADING.uppercase(),
+                            TimeOffHolder.olderToggle(2, shownOlder),
+                            "Resolved Fri 6 Nov 2026 · This app",
+                        ).all { scene.has(it) } &&
+                        scene.has("Resolved Sat 20 Jun 2026 · This app") == shownOlder
+                },
+            )
+            assertTrue(shown, "older shown: $shownOlder")
+        }
+    }
+
+    /**
      * A December grid shading an away period from the preferences hatched, a LIMITED sick event with its cap and a NORMAL
      * holiday in the lighter tint, beside the UNAVAILABLE family trip (SPEC AC 20–22, 204).
      */

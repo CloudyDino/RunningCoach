@@ -1,13 +1,23 @@
 package com.runningcoach.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.runComposeUiTest
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
@@ -69,6 +79,7 @@ class TimeOffSectionUiTest {
 
     /** Runs [test] on the section, once its rows are listed. */
     private fun onSection(test: ComposeUiTest.(TimeOffHolder) -> Unit) {
+        val listed = events.size
         val store = PreferencesStore(dir.resolve("preferences.json")).also { it.save(AppPreferences()) }
         val clock = Clock.fixed(Instant.parse("2026-12-08T08:00:00Z"), ZoneOffset.UTC)
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {})
@@ -78,7 +89,7 @@ class TimeOffSectionUiTest {
             val holder = TimeOffHolder(session, scope)
             runComposeUiTest {
                 setContent { RunningCoachTheme(ThemeMode.DARK) { Column { TimeOffSection(holder) } } }
-                runBlocking { withTimeout(TIMEOUT_MS) { holder.state.first { it.events.size == 2 } } }
+                runBlocking { withTimeout(TIMEOUT_MS) { holder.state.first { it.events.size == listed } } }
                 waitForIdle()
                 test(holder)
             }
@@ -117,6 +128,44 @@ class TimeOffSectionUiTest {
 
             assertEquals(listOf("DELETE /athlete/$OWNER/events/21"), server.writes().map { "${it.method} ${it.path}" })
         }
+
+    @Test
+    fun `entries that ended more than 90 days ago are behind a Show older button that expands them in place`() {
+        events +=
+            """{"id":23,"category":"INJURED","start_date_local":"2026-06-01T00:00:00","end_date_local":"2026-06-04T00:00:00",""" +
+            """"name":"Calf","training_availability":"UNAVAILABLE"}"""
+        onSection { holder ->
+            onNodeWithText(TimeOffHolder.CURRENT_HEADING, ignoreCase = true).assertExists()
+            onNodeWithText(TimeOffHolder.RECENT_HEADING, ignoreCase = true).assertExists()
+            onNodeWithText("Injured ·", substring = true).assertDoesNotExist()
+            assertTrue(top(TimeOffHolder.CURRENT_HEADING.uppercase()) < top("Holiday ·"))
+            assertTrue(top("Holiday ·") < top(TimeOffHolder.RECENT_HEADING.uppercase()))
+            assertTrue(top(TimeOffHolder.RECENT_HEADING.uppercase()) < top("Sick ·"))
+
+            // A real button, reached and pressed from the keyboard.
+            val toggle = onNodeWithText("Show older (1)").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            toggle.requestFocus().assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            waitForIdle()
+
+            onNodeWithText("Hide older (1)").assertExists()
+            assertTrue(top("Hide older (1)") < top("Injured ·"))
+            assertTrue(top("Sick ·") < top("Hide older (1)"))
+            button("Delete", "Injured ·").let { assertTrue(it.config.contains(SemanticsActions.OnClick)) }
+            onAllNodesWithText("Edit")[2].assertIsEnabled().performClick()
+            waitForIdle()
+            assertEquals(
+                23L,
+                holder.spans.state.value.editor
+                    ?.shown
+                    ?.eventId,
+            )
+
+            onNodeWithText("Hide older (1)").performClick()
+            waitForIdle()
+            onNodeWithText("Injured ·", substring = true).assertDoesNotExist()
+            onNodeWithText("Show older (1)").assertExists()
+        }
+    }
 
     private companion object {
         const val OWNER = "i900001"
