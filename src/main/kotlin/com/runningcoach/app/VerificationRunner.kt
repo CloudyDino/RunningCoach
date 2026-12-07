@@ -10,8 +10,8 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VerificationInput
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
 
 /** Reads a just-written folder back from intervals.icu with GET requests only and verifies it. */
 class VerificationRunner(
@@ -48,7 +48,7 @@ class VerificationRunner(
                 method = method,
                 appliedPlan = applied,
                 requestedStartDate = record?.requestedStartDate?.let(kotlinx.datetime.LocalDate::parse),
-                raceDate = raceDate?.toKotlinLocalDate(),
+                raceDate = raceDate,
                 futureEvents = futureEvents,
                 today = today.toKotlinLocalDate(),
                 scope = scope,

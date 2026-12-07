@@ -9,7 +9,6 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.VerificationScope
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.plus
-import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
@@ -196,7 +195,7 @@ class PlanWriter(
                 folderId,
                 folder.workouts.size,
                 folder.method,
-                folder.raceDate?.toJavaLocalDate(),
+                folder.raceDate,
                 VerificationScope.AfterCreate,
                 athleteId,
             )

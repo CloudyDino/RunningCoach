@@ -119,7 +119,7 @@ class AcceptService(
                         ctx.folderId,
                         ctx.expectedWorkoutCount,
                         ctx.method,
-                        ctx.raceDate?.toJavaLocalDate(),
+                        ctx.raceDate,
                         VerificationScope.AfterAccept(workoutId, ctx.preEditLongRunFlagged, ctx.preEditStartDate),
                         athleteId,
                     )
