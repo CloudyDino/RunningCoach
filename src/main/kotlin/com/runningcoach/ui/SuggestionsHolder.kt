@@ -8,6 +8,8 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.RevisionService
@@ -39,8 +41,8 @@ private class Revision(
 
 /**
  * Analyses a plan folder for the selected athlete, and again whenever another athlete is selected. Analysis, reject,
- * injury reports and goals only read from intervals.icu (AC 95, 106); only [accept] writes, through [AcceptService],
- * except for a goal card, which it stores locally, and an Away card, which [RevisionService] writes, and
+ * injury reports and goals are stored locally; goal edits also synchronize shared plan details. [accept] writes through
+ * [AcceptService], except for a goal card, and an Away card, which [RevisionService] writes, and
  * [confirmThreshold], through [ThresholdWriter].
  */
 class SuggestionsHolder(
@@ -85,6 +87,7 @@ class SuggestionsHolder(
 
     // The folder the user chose with [selectFolder] since the analysis last followed the applied plan, if any (RR-1).
     private var picked: Long? = null
+    private var goalEditGeneration = 0L
 
     /** Each analysed athlete's writable suggestions in their last analysis, kept across athlete switches (SPEC AC 102). */
     val pendingWritable: StateFlow<Map<String, Int>> = writable.asStateFlow()
@@ -175,7 +178,7 @@ class SuggestionsHolder(
 
     /**
      * Does what accepting [s] does ([Suggestion.action]) and shows the result. A goal card's update is stored in the
-     * plan's record, with no request to intervals.icu and no pace band touched (SPEC AC 85); a threshold card only asks
+     * plan's record and shared folder details without touching pace bands; a threshold card only asks
      * for confirmation ([confirmThreshold]); an Away card's revised plan is written through [RevisionService] in the place
      * of what its card shows it replaces ([SuggestionsState.replace], SPEC AC 69), nothing while that is unread or was
      * read for another athlete; a calendar workout's edit is written to that calendar event alone
@@ -349,7 +352,37 @@ class SuggestionsHolder(
             state.value.context
                 ?.folderId
                 ?.toString() ?: return completedJob()
-        return updatePrefsThenAnalyse { p -> p.plans[key]?.let { p.copy(plans = p.plans + (key to transform(it))) } ?: p }
+        val athleteId = session.selectedAthleteId.value
+        val generation = ++goalEditGeneration
+        return scope.launch {
+            val saved =
+                try {
+                    session.services.prefsIo("use") { prefs ->
+                        prefs
+                            .update { p ->
+                                val record = p.plans[key]
+                                if (record != null && record.ownerId == session.ownerId && record.athleteId == athleteId) {
+                                    p.copy(plans = p.plans + (key to transform(record)))
+                                } else {
+                                    p
+                                }
+                            }.plans[key]
+                            ?.takeIf { it.ownerId == session.ownerId && it.athleteId == athleteId }
+                    }
+                } catch (e: PreferencesException) {
+                    if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(error = e.message) }
+                    return@launch
+                }
+            if (saved != null) {
+                val result = PlanDetailsWriter(session, null).updateGoal(saved)
+                if (generation == goalEditGeneration && athleteId == session.selectedAthleteId.value) {
+                    mutableState.update {
+                        it.copy(planDetailsNotice = PLAN_DETAILS_OUTDATED.takeUnless { result == PlanDetailsWriteResult.Verified })
+                    }
+                }
+            }
+            if (athleteId == session.selectedAthleteId.value) analyse().join()
+        }
     }
 
     private fun analyseWith(methodOverride: MethodId?): Job {
@@ -419,6 +452,8 @@ class SuggestionsHolder(
         copy(context = context?.copy(suggestions = emptyList(), accept = null), confirming = null, replace = null)
 
     companion object {
+        const val PLAN_DETAILS_OUTDATED = "Plan details in intervals.icu are out of date; they'll update on the next edit."
+
         /** [AcceptResult.NotWritable.reason] while the analysed plan's method is unknown (AC 63). */
         const val METHOD_UNKNOWN_REASON = "choose the plan's training method before accepting"
 

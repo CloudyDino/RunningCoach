@@ -9,6 +9,8 @@ import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanDetailsBlock
+import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
 import com.runningcoach.app.SpanFields
@@ -114,6 +116,7 @@ class SuggestionsHolderTest {
     private var appliedPlanId: Long? = FOLDER_ID
     private var failPlanRead = false
     private var athleteJson = """{"id":"$ATHLETE"}"""
+    private var folderJson = """{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${folderStart}T00:00:00"}"""
 
     init {
         server.on(HttpMethod.Get, "/athlete/$ATHLETE/training-plan") {
@@ -124,11 +127,7 @@ class SuggestionsHolderTest {
                 respondJson("""{"training_plan_id":$appliedPlanId,"training_plan_start_date":"$folderStart","timezone":"UTC"}""")
             }
         }
-        server.onJson(
-            HttpMethod.Get,
-            "/athlete/$ATHLETE/folders",
-            body = """[{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${folderStart}T00:00:00"}]""",
-        )
+        server.on(HttpMethod.Get, "/athlete/$ATHLETE/folders") { respondJson("[$folderJson]") }
         server.on(HttpMethod.Get, "/athlete/$ATHLETE/workouts") { respondJson(workoutsJson) }
         server.on(HttpMethod.Get, "/athlete/$ATHLETE/activities") { request ->
             // Each read gets the activities of the dates it asks for, as intervals.icu answers.
@@ -735,7 +734,7 @@ class SuggestionsHolderTest {
     private fun storedRecord(): PlanRecord? = PreferencesStore(prefsFile).load().plans[FOLDER_ID.toString()]
 
     @Test
-    fun `§0d AC 85 accepting the goal card stores the moved goal, sends no request and leaves the athlete's settings alone`() =
+    fun `accepting the goal card keeps the local goal when shared details cannot be verified`() =
         runTest {
             layoffBeforeToday()
             storeRecord(goal = GOAL_SEC)
@@ -755,12 +754,62 @@ class SuggestionsHolderTest {
                 GoalBeforeLayoffRecord(today.minusDays(3L + LAYOFF_DAYS).toString(), GOAL_SEC, today.minusDays(4).toString()),
                 record.goalBeforeLayoff,
             )
-            // The accept itself sends nothing: only the analysis after it reads, exactly as any analysis does.
-            assertEquals(analysisReads, server.requests.drop(sent).map { it.path })
+            assertEquals(listOf("/athlete/$ATHLETE/folders") + analysisReads, server.requests.drop(sent).map { it.path })
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(SuggestionsHolder.PLAN_DETAILS_OUTDATED, holder.state.value.planDetailsNotice)
             assertEquals(settings, PreferencesStore(prefsFile).load().athletes)
             assertNull(holder.state.value.result)
             assertNull(holder.goalCard().goalUpdate, "${holder.goalCard()}")
+        }
+
+    @Test
+    fun `setting a goal synchronizes the full folder and preserves user text`() =
+        runTest {
+            storeRecord(goal = GOAL_SEC)
+            folderJson =
+                """{"id":$FOLDER_ID,"athlete_id":"$ATHLETE","name":"Spring block","start_date_local":"${folderStart}T00:00:00","description":"My notes","extra":42}"""
+            server.on(HttpMethod.Put, "/athlete/$ATHLETE/folders/$FOLDER_ID") { request ->
+                folderJson = request.bodyText()
+                respondJson(folderJson)
+            }
+            val holder = holder()
+            holder.analyse().join()
+
+            holder.setGoal(GOAL_SEC - 60).join()
+
+            val sent = Json.parseToJsonElement(server.writes().single().body).jsonObject
+            assertEquals(JsonPrimitive(42), sent["extra"])
+            val description = sent.getValue("description").jsonPrimitive.content
+            assertTrue(description.startsWith("My notes\n"))
+            assertEquals(
+                GOAL_SEC - 60,
+                assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, ATHLETE, ATHLETE, FOLDER_ID)).record.goalTimeSec,
+            )
+            assertEquals(GOAL_SEC - 60, storedRecord()?.goalTimeSec)
+            assertNull(holder.state.value.planDetailsNotice)
+        }
+
+    @Test
+    fun `failed folder put leaves the local goal and shows a notice`() =
+        runTest {
+            storeRecord(goal = GOAL_SEC)
+            folderJson =
+                """{"id":$FOLDER_ID,"athlete_id":"$ATHLETE","name":"Spring block","start_date_local":"${folderStart}T00:00:00"}"""
+            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/folders/$FOLDER_ID", HttpStatusCode.BadGateway, "{}")
+            val holder = holder()
+            holder.analyse().join()
+
+            holder.setGoal(GOAL_SEC - 60).join()
+
+            assertEquals(GOAL_SEC - 60, storedRecord()?.goalTimeSec)
+            assertEquals(1, server.writes().size)
+            assertEquals(SuggestionsHolder.PLAN_DETAILS_OUTDATED, holder.state.value.planDetailsNotice)
+            assertEquals(
+                GOAL_SEC - 60,
+                holder.state.value.context
+                    ?.record
+                    ?.goalTimeSec,
+            )
         }
 
     @Test

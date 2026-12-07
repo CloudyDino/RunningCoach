@@ -149,7 +149,7 @@ object PlanOrigin {
  * a stored record from before it existed is read as [StoredPlanRecordSerializer] decides. [peakCeiling] is the ceiling a
  * generated plan was built under, in its method's unit, and [basis] the progression basis it was built from; each is
  * null for external plans and records written before it existed. [goalTimeSec] is the optional race goal in seconds,
- * kept here only (never on an intervals.icu event); [goalBeforeLayoff] is set while it stands moved by a layoff card.
+ * also shared in folder details (never on an intervals.icu event); [goalBeforeLayoff] is set while it stands moved by a layoff card.
  *
  * A generated plan's intent (SPEC AC 185, `PlanIntent`): its [planType] (a `PlanType` name), a race plan's [taperWeeks]
  * before race week (null in a record from before they were stored, read as the 2 every race plan then had), its

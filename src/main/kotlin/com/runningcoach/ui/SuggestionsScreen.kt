@@ -132,6 +132,7 @@ fun SuggestionsScreen(
         },
     ) {
         state.error?.let { ErrorText(it) }
+        state.planDetailsNotice?.let { Muted(it) }
         if (context != null) {
             WriteRule(athleteName)
             if (context.folderId != null && !context.methodKnown) MethodQuestion(planName, holder)

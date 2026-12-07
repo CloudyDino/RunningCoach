@@ -24,6 +24,7 @@ data class PendingThreshold(
 data class SuggestionsState(
     val loading: Boolean = false,
     val error: String? = null,
+    val planDetailsNotice: String? = null,
     val context: AnalysisContext? = null,
     val selectedFolderId: Long? = null,
     val result: AcceptResult? = null,
