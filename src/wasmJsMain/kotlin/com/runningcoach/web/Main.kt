@@ -41,6 +41,7 @@ import com.runningcoach.ui.AthleteSummaries
 import com.runningcoach.ui.Brand
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.ConnectScreen
+import com.runningcoach.ui.LocalScreenInsets
 import com.runningcoach.ui.ReadOnlyShell
 import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SignInHolder
@@ -109,7 +110,8 @@ fun main() {
                 }
             }
             if (fontsReady) {
-                CompositionLocalProvider(LocalUriHandler provides SafeBrowserUriHandler) {
+                val insets by BrowserInsets.state
+                CompositionLocalProvider(LocalUriHandler provides SafeBrowserUriHandler, LocalScreenInsets provides insets) {
                     BrowserApp(signIn)
                 }
             }
@@ -296,9 +298,14 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
         return
     }
     val uri = LocalUriHandler.current
+    val insets = LocalScreenInsets.current
     RunningCoachTheme(savedTheme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(start = insets.start, top = insets.top, end = insets.end, bottom = maxOf(insets.bottom, insets.keyboard)),
+            ) {
                 Box(Modifier.weight(1f)) {
                     if (state.starting) {
                         Text("Connecting…", Modifier.padding(Spacing.xxl))

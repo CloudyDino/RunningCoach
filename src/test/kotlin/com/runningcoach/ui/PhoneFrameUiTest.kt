@@ -1,0 +1,129 @@
+package com.runningcoach.ui
+
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import com.runningcoach.data.ConnectionStatus
+import com.runningcoach.ui.components.athleteColor
+import com.runningcoach.ui.theme.RunningCoachTheme
+import com.runningcoach.ui.theme.ThemeMode
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * The phone frame at 360×640 (PLAN phase 2): a bottom bar of four tabs switches pages, and the athlete avatar in each
+ * page's top bar opens the athlete sheet, the only way to Settings, with the links and connection status the desktop's
+ * footer holds.
+ */
+@OptIn(ExperimentalTestApi::class)
+class PhoneFrameUiTest {
+    private val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+
+    private fun ComposeUiTest.phoneShell(
+        onSettings: () -> Unit = {},
+        onSelect: (String) -> Unit = {},
+    ) = setContent {
+        RunningCoachTheme(ThemeMode.DARK) {
+            val size = DpSize(WIDTH.dp, HEIGHT.dp)
+            CompositionLocalProvider(LocalWindowSize provides size, LocalWindowWidth provides size.width) {
+                var shown by remember { mutableStateOf(AppTab.DASHBOARD) }
+                var sheet by remember { mutableStateOf(false) }
+                CompactFrame(
+                    WindowClass.of(size),
+                    shown,
+                    { shown = it },
+                    SUGGESTIONS,
+                    { AvatarButton("Alex Rivera", athleteColor(0), flag = true, enabled = true) { sheet = true } },
+                    null,
+                ) { Page(shown.title, context = "Alex Rivera") { Text("Body of ${shown.title}") } }
+                if (sheet) {
+                    AvatarSheet(
+                        listOf(
+                            SheetAthlete("i1", "Alex Rivera", "You · 1 of 5 runs this week", attention = false, flag = false),
+                            SheetAthlete("i2", "Jordan Kim", "2 missed this week", attention = true, flag = true),
+                        ),
+                        "i1",
+                        { athleteColor(it) },
+                        SheetStatus(ConnectionStatus.CONNECTED, null),
+                        onSelect,
+                        onSettings,
+                        {},
+                        {},
+                        {},
+                    ) { sheet = false }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the bottom bar holds four tabs and switches the page, with no Settings tab and nothing of the rail`() =
+        runDesktopComposeUiTest(WIDTH, HEIGHT) {
+            phoneShell()
+
+            val tabs = onAllNodes(tab).fetchSemanticsNodes()
+            assertEquals(PhoneTabs.size, tabs.size, "four tabs")
+            assertTrue(onAllNodes(tab and hasText("Settings")).fetchSemanticsNodes().isEmpty(), "Settings is not a tab")
+            onNode(tab and hasText("Dashboard")).assertIsSelected()
+            tabs.forEach { assertTrue(it.boundsInRoot.height >= MIN_BAR * density.density, "each tab is at least 56 dp tall") }
+            assertTrue(tabs.all { it.boundsInRoot.bottom >= (HEIGHT - 1) * density.density - 1 }, "the bar sits at the bottom")
+
+            onNode(tab and hasText("Calendar")).performClick()
+            onNodeWithText("Body of Calendar").assertIsDisplayed()
+            onNode(tab and hasText("Calendar")).assertIsSelected()
+            onNode(tab and hasText("Suggestions")).performClick()
+            onNodeWithText("Body of Suggestions").assertIsDisplayed()
+        }
+
+    @Test
+    fun `the avatar opens the athlete sheet, which lists Settings, the footer's links and the connection, and leads to Settings`() =
+        runDesktopComposeUiTest(WIDTH, HEIGHT) {
+            var settings = 0
+            phoneShell(onSettings = { settings++ })
+
+            onNodeWithContentDescription(AVATAR_LABEL).performClick()
+            listOf("Jordan Kim", "Settings", "Time off", DOWNLOAD_LABEL, PRIVACY_LABEL, "Connected to intervals.icu").forEach {
+                onNodeWithText(it).assertIsDisplayed()
+            }
+            onNodeWithText("Settings").performClick()
+            assertEquals(1, settings)
+            assertTrue(onAllNodes(hasText("Jordan Kim")).fetchSemanticsNodes().isEmpty(), "the sheet closes")
+        }
+
+    @Test
+    fun `choosing another athlete in the sheet switches to them and closes it`() =
+        runDesktopComposeUiTest(WIDTH, HEIGHT) {
+            val chosen = mutableListOf<String>()
+            phoneShell(onSelect = { chosen += it })
+
+            onNodeWithContentDescription(AVATAR_LABEL).performClick()
+            onNodeWithText("Jordan Kim").performClick()
+            assertEquals(listOf("i2"), chosen)
+            assertTrue(onAllNodes(hasText("Settings")).fetchSemanticsNodes().isEmpty(), "the sheet closes")
+        }
+
+    private companion object {
+        const val WIDTH = 360
+        const val HEIGHT = 640
+        const val SUGGESTIONS = 3
+        const val MIN_BAR = 56
+    }
+}

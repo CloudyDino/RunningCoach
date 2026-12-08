@@ -10,27 +10,24 @@
     "textbox i123456"
   ],
   "dashboard": [
-    "button Download desktop app",
-    "button Privacy",
+    "button Dismiss",
     "button Refresh"
   ],
   "calendar": [
-    "button Download desktop app",
     "button Easy 8 km",
     "button Next month",
     "button Past missed",
+    "button Plan Old plan",
     "button Previous month",
-    "button Privacy",
     "button Refresh",
+    "button Today",
     "button Unrelated",
     "button done"
   ],
   "plan": [
     "button Continue",
     "button Daniels",
-    "button Download desktop app",
     "button Norwegian Singles",
-    "button Privacy",
     "button Reload athlete data"
   ],
   "review sheet": [
@@ -39,11 +36,9 @@
     "button Cancel",
     "button Create and apply",
     "button Create only",
-    "button Download desktop app",
     "button Fewer runs per week",
     "button More runs per week",
     "button Pick a date",
-    "button Privacy",
     "button Reload athlete data",
     "button Show all 16 runs",
     "button Show all weeks",
@@ -66,13 +61,18 @@
   ],
   "settings": [
     "button Add athlete",
-    "button Disconnect",
-    "button Download desktop app",
-    "button Privacy",
-    "button Remove all local data",
+    "button Log out",
+    "button Replace key",
     "checkbox Remember me on this device",
-    "tab km",
-    "tab mi",
-    "textbox "
+    "tab Dark",
+    "tab Kilometres",
+    "tab Light",
+    "tab Match system",
+    "tab Miles",
+    "textbox Athlete id, for example i123456"
+  ],
+  "athlete sheet": [
+    "button Dismiss",
+    "button Refresh"
   ]
 }

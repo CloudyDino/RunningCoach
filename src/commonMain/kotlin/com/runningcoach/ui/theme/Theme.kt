@@ -371,3 +371,9 @@ fun RunningCoachTheme(
         )
     }
 }
+
+/** A page title in a phone's top bar: one step under [Typography.titleLarge]. */
+val Typography.phoneTitle: TextStyle get() = titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp)
+
+/** A bottom tab's label. */
+val Typography.tabLabel: TextStyle get() = labelMedium.copy(lineHeight = 16.sp)

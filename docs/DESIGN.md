@@ -51,7 +51,9 @@ season strip's countdown is set in `Typography.countdown`. `FormSize` holds the 
 buttons, `ChecklistSize` the empty preview's checklist marks, `ShortcutSize` the keyboard shortcut list, `FitnessSize`
 the Fitness card (the form block's width, its zone scale and the chart's height), and `PickerSize` the date picker: Material's
 size, the window it needs before it is constrained, and the constrained dialog's margin and button spacing. The card's form is set in
-`Typography.formFigure`.
+`Typography.formFigure`. On a phone (see Phones), `PhoneSpacing` replaces the page padding and section gap,
+`TouchTarget` sets the least size of a control, and `PhoneFrameSize` holds the bottom bar, top bar, sheets and the
+short window's rail; a phone's page title is `Typography.phoneTitle` and a tab's label `Typography.tabLabel`.
 
 ## Dates
 
@@ -318,3 +320,24 @@ Suggestions moves under Today and Readiness, and below the Medium width every ca
   coached athlete, "Coached by you" (QA-29).
 - Below the Expanded width the sidebar becomes an icon rail; its athlete button shows the avatar, the first name
   (ellipsized) and the chevron.
+
+## Phones
+
+The browser has two more window classes (`WindowClass`, from `LocalWindowSize`): **phone**, under 600 dp wide, and
+**short**, under 480 dp tall, as a phone held sideways. The desktop app's minimum window (640×600) is neither, so phone
+layouts never change a desktop render; `Breakpoints` keeps its values.
+
+- On a phone the sidebar and footer give way to a bottom bar of four tabs (Dashboard, Calendar, Plan, Suggestions with
+  its count), each an icon over its label, 56 dp tall above the safe area. A short window has a compact rail instead:
+  the avatar, then the four tabs as icons, scrolling when it is too short, so nothing is clipped.
+- Each page's header becomes a top bar that scrolls with the page: the title, the athlete and plan on one muted line,
+  and the athlete's avatar at its end, with its attention dot when another athlete needs attention. The page's actions
+  sit beside the title when they take little room, else on their own row under it, so none is ever squeezed.
+- The avatar opens the athlete sheet (from the bottom): the athletes to switch between, then Settings, Time off,
+  Download desktop app and Privacy, then the connection status and when the data was last read. Settings opens only
+  from here. "Desktop app recommended" moves to the end of Settings; the Dashboard's note about plan settings known
+  only to the desktop app is one line above the page, which ✕ hides for the session.
+- The page keeps clear of the browser's safe area (`viewport-fit=cover`, read through `env(safe-area-inset-*)`), and the
+  bottom bar gives way while the on-screen keyboard is up or a field has focus, so it never covers what is typed.
+- After a touch, hover tooltips stay off (and any showing closes) until a mouse moves again; a tooltip's text is also
+  its control's accessible name.

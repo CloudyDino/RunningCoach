@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,10 +57,10 @@ import com.runningcoach.ui.theme.ext
 
 /**
  * How many text inputs have focus, so app-wide single-key shortcuts stay quiet while the user types (DESIGN "Keyboard
- * shortcuts").
+ * shortcuts"), and a phone's bottom bar gives way to the on-screen keyboard. Observable in composition.
  */
 class TextFocus {
-    private var count = 0
+    private var count by mutableIntStateOf(0)
 
     val focused: Boolean get() = count > 0
 

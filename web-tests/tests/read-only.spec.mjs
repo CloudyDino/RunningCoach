@@ -6,6 +6,8 @@ test.use({ timezoneId: "UTC" });
 for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 700 }]) {
 test(`connects a synthetic athlete and shows read-only views at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
+    // Below 600 px the phone frame shows: a bottom bar, and Settings only from the athlete sheet.
+    const phone = viewport.width < 600;
     await page.addInitScript(() => {
         window.__persistenceRequests = 0;
         // WebKit can recreate the storage wrapper, losing an override on the instance.
@@ -63,7 +65,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     expect(await page.evaluate(() => window.__persistenceRequests)).toBe(1);
     await expect(page.getByText("Synthetic run").first()).toBeVisible();
     expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).not.toContain("runningcoach.preferences.i900002");
-    await expect(page.getByText("For everyday use, the desktop app is recommended.")).toBeVisible();
+    if (!phone) await expect(page.getByText("For everyday use, the desktop app is recommended.")).toBeVisible();
     // The suggestions card, analysed read-only before this browser keeps any record, as the desktop's.
     await expect(page.getByText("Suggestions", { exact: true }).last()).toBeVisible();
     await expect(page.getByText("No plan is applied.", { exact: true })).toBeVisible();
@@ -92,7 +94,13 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     )).toBeVisible();
     await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
     await expect(page.getByText("RunningCoach on the web keeps its own record in this browser; changes made elsewhere aren't known here.")).toBeVisible();
-    await page.getByRole("tab", { name: "Settings" }).click({ force: true });
+    if (phone) {
+        await page.getByRole("button", { name: "Athletes and settings" }).click({ force: true });
+        await page.getByRole("button", { name: "Settings", exact: true }).click({ force: true });
+        await expect(page.getByText("For everyday use, the desktop app is recommended.")).toBeAttached();
+    } else {
+        await page.getByRole("tab", { name: "Settings" }).click({ force: true });
+    }
     if (viewport.width === 1280) {
         await expect(page.getByText("Add from the Calendar: tap or click a day, or press and hold, then drag across days.")).toBeVisible();
         await expect(page.getByText(/kept only in the desktop app aren't known here/)).toBeVisible();

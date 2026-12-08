@@ -2,11 +2,12 @@
 // touch-target minimum against a per-project allow-list (tests/phone-targets/<project>.json), failing only on new ones,
 // and fails on any control laid out but clipped: under 1 px wide or tall, or partly beyond the viewport's sides.
 // Compose draws on a canvas, so controls are read from the accessibility DOM it exports. Regenerate the allow-lists with
-// UPDATE_PHONE_TARGETS=1 once targets are fixed (PLAN phase 3).
+// UPDATE_PHONE_TARGETS=1 when targets are fixed; they may only shrink.
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { PRODUCTION_URL, waitForCompose } from "./support.mjs";
+import { tap } from "./touch.mjs";
 import { openReview, openSignedIn, syntheticUpstream } from "./upstream.mjs";
 
 test.use({ timezoneId: "UTC" });
@@ -72,9 +73,16 @@ const SCREENS = {
         await openSignedIn(page);
         await openReview(page);
     },
+    "athlete sheet": async (page) => {
+        await openSignedIn(page);
+        await tap(page, page.getByRole("button", { name: "Athletes and settings" }));
+        await expect(page.getByRole("button", { name: "Privacy", exact: true })).toBeAttached({ timeout: 30_000 });
+    },
+    // A phone reaches Settings only from the athlete sheet.
     settings: async (page) => {
         await openSignedIn(page);
-        await page.getByRole("tab", { name: "Settings", exact: true }).tap({ force: true });
+        await tap(page, page.getByRole("button", { name: "Athletes and settings" }));
+        await tap(page, page.getByRole("button", { name: "Settings", exact: true }));
         await expect(page.getByText("Time off and injuries")).toBeAttached({ timeout: 30_000 });
     },
 };

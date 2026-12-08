@@ -32,6 +32,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeViewport
 import com.runningcoach.domain.Availability
@@ -41,6 +42,7 @@ import com.runningcoach.ui.AppTab
 import com.runningcoach.ui.Breakpoints
 import com.runningcoach.ui.FormErrors
 import com.runningcoach.ui.LocalShortcuts
+import com.runningcoach.ui.LocalWindowSize
 import com.runningcoach.ui.LocalWindowWidth
 import com.runningcoach.ui.Page
 import com.runningcoach.ui.Shortcut
@@ -151,7 +153,11 @@ fun UiPreview() {
                     .focusRequester(focus)
                     .focusable(),
             ) {
-                CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalShortcuts provides shortcuts) {
+                CompositionLocalProvider(
+                    LocalWindowWidth provides maxWidth,
+                    LocalWindowSize provides DpSize(maxWidth, maxHeight),
+                    LocalShortcuts provides shortcuts,
+                ) {
                     var screen by remember { mutableStateOf(PreviewScreen.COMPONENTS) }
                     Column(Modifier.fillMaxSize()) {
                         PreviewBar(screen, { screen = it }, mode) { mode = it }

@@ -58,4 +58,17 @@ object AppIcons {
     val Plus = icon("plus", "M12 5v14", "M5 12h14")
     val ArrowRight = icon("arrowRight", "M5 12h14", "M13 6l6 6-6 6")
     val Warning = icon("warning", "M12 3l9 16H3z", "M12 10v4", "M12 17h.01")
+    val Download = icon("download", "M12 3v12", "M7 10l5 5 5-5", "M5 21h14")
+    val Shield = icon("shield", "M12 3l8 3v6c0 5-3.4 8.3-8 9-4.6-.7-8-4-8-9V6z")
+    val External = icon("external", "M14 4h6v6", "M20 4l-9 9", "M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5")
+    val TimeOff =
+        icon(
+            "timeOff",
+            "M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+            "M3 9h18",
+            "M8 2v4",
+            "M16 2v4",
+            "M10 13l4 4",
+            "M14 13l-4 4",
+        )
 }

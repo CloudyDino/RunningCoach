@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisService
@@ -88,7 +89,8 @@ fun App(
         CompositionLocalProvider(LocalUnits provides displayState.units) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalWindowWidth provides maxWidth) {
+                    // The desktop's minimum window (640×600) is never a phone's, so no phone layout applies here.
+                    CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalWindowSize provides DpSize(maxWidth, maxHeight)) {
                         val session = connectState.session
                         when {
                             session != null -> {
