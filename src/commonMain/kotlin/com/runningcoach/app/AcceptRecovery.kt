@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.EventUpdateDto
+import com.runningcoach.data.WorkoutUpdateDto
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 
@@ -67,6 +68,68 @@ interface AcceptRecovery {
 
     suspend fun <T> withPending(
         pending: PendingAccept,
+        block: suspend () -> T,
+    ): T
+}
+
+@Serializable
+enum class PendingAcceptTarget {
+    WORKOUT,
+    EVENT,
+}
+
+/** One intended browser write in a week or calendar-workout Accept, recorded before the batch starts. */
+@Serializable
+data class PendingAcceptWrite(
+    val target: PendingAcceptTarget,
+    val id: Long,
+    val date: LocalDate,
+    val workoutAfter: WorkoutUpdateDto? = null,
+    val workoutBefore: WorkoutUpdateDto? = null,
+    val eventAfter: EventUpdateDto? = null,
+    val eventBefore: EventUpdateDto? = null,
+)
+
+/**
+ * A browser week/calendar Accept. Every target and payload is journaled before the first PUT. Progress records which
+ * writes have answered; an in-flight write is never resent after interruption.
+ */
+@Serializable
+data class PendingAcceptBatch(
+    val id: String,
+    val athleteId: String,
+    val ownerId: String,
+    val folderId: Long? = null,
+    val planResourceFolderId: Long? = folderId,
+    val analysedToday: LocalDate? = null,
+    val workoutIds: List<Long> = emptyList(),
+    val eventIds: List<Long> = emptyList(),
+    val dates: List<LocalDate>,
+    val writes: List<PendingAcceptWrite> = emptyList(),
+    val completedWrites: Int = 0,
+    val inFlightWrite: Int? = null,
+)
+
+/** Durable recovery for browser Accepts that affect more than one resource or a loose calendar event. */
+interface AcceptBatchRecovery {
+    suspend fun pending(athleteId: String? = null): List<PendingAcceptBatch>
+
+    suspend fun begin(pending: PendingAcceptBatch): PendingAcceptBatch?
+
+    suspend fun expand(
+        pending: PendingAcceptBatch,
+        next: PendingAcceptBatch,
+    ): PendingAcceptBatch?
+
+    suspend fun advance(
+        pending: PendingAcceptBatch,
+        next: PendingAcceptBatch,
+    ): PendingAcceptBatch?
+
+    suspend fun finish(pending: PendingAcceptBatch): Boolean
+
+    suspend fun <T> withPending(
+        pending: PendingAcceptBatch,
         block: suspend () -> T,
     ): T
 }

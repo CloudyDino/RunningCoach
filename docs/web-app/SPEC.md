@@ -238,7 +238,10 @@ with checks and releases for the selected athlete only. The browser threshold ca
 after the shared confirmation. Browser Suggestions can also accept single-workout plan edits and goal-adjustment
 cards, and edit a race goal manually. Goal edits reserve the local plan record and folder, save locally first, and
 verify the full folder after the update. An uncertain update remains pending until explicitly released after the user checks
-intervals.icu; the panel warns that the request could still arrive. Other writable suggestions remain desktop-only.
+intervals.icu; the panel warns that the request could still arrive. Suggestions also supports browser Accept for week
+cards and unplanned calendar workouts. Batch targets are durably journaled before any PUT; unresolved or partial batches
+remain pending for read-only Check again or explicit release after the user checks intervals.icu. Browser Accept never
+sends compensating writes. Other writable suggestions remain desktop-only.
 Reject and Dismiss are stored in the browser's athlete settings, not shared across devices. A pending write keeps
 Analyse again available and checking or releasing an Accept refreshes setup and analysis.
 The shared plan writer records browser plan writes step by step, finishes an
@@ -283,14 +286,6 @@ by the lock.
 | Persistence | File and OS keyring | IndexedDB safety records, optional saved credentials, export/import and failure recovery |
 | Access | API key and OAuth; coached athletes | API key and OAuth; authorized coached athletes |
 | Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |
-
-Exception (decision 2026-12-07): the rule 1 week card's single Accept, which
-writes several workouts and restores the ones already written when one fails
-(DOMAIN "§6 rule 1"), stays disabled in the browser, which so far has
-single-workout Accept recovery only. The card is shown with its changes and an
-explanation, and each change can be made in intervals.icu. Enabling it needs the
-multi-workout recovery, its durable safety records and tests on Wasm; web
-support comes later.
 
 Parity includes the desktop's visual design, behavior and safety. Browser
 platform differences, including reserved keyboard shortcuts, require equivalent

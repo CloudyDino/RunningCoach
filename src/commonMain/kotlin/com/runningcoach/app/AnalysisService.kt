@@ -239,7 +239,10 @@ class AnalysisService(
                 today = today,
                 realignableInput = input.takeIf { it.realignInput != null },
                 appliedFolderId = planDto.trainingPlanId,
-                calendar = schedule?.let { CalendarCheck(it.upcoming, it.unreadable, withPlan, settings.forAccept()) },
+                calendar =
+                    schedule?.let {
+                        CalendarCheck(it.upcoming, it.unreadable, withPlan, settings.forAccept(), planDto.trainingPlanId, today)
+                    },
             )
         return context to edited
     }

@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.app.CalendarCheck
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.data.GoalBeforeLayoffRecord
@@ -35,6 +36,12 @@ internal interface WebSuggestionsSession {
         context: AcceptContext,
         athleteId: String,
     ): AcceptResult
+
+    suspend fun acceptCalendar(
+        suggestion: Suggestion,
+        check: CalendarCheck,
+        athleteId: String,
+    ): AcceptResult = AcceptResult.NotWritable("Calendar workout Accept is unavailable.")
 
     suspend fun threshold(
         athleteId: String,
@@ -122,6 +129,26 @@ internal class WebSuggestionsHolder(
                 val acceptContext = context.accept ?: return
                 write(current.athleteId, { session.accept(suggestion, acceptContext, current.athleteId) }) { st, result ->
                     st.copy(result = result)
+                }
+            }
+            SuggestionAction.CalendarEdit -> {
+                if (!suggestion.calendarWorkout) return
+                val calendar = context.calendar ?: return
+                write(current.athleteId, { session.acceptCalendar(suggestion, calendar, current.athleteId) }) { st, result ->
+                    st.copy(result = result)
+                }
+            }
+            SuggestionAction.TrimWeek -> {
+                if (suggestion.calendarWorkout) {
+                    val calendar = context.calendar ?: return
+                    write(current.athleteId, { session.acceptCalendar(suggestion, calendar, current.athleteId) }) { st, result ->
+                        st.copy(result = result)
+                    }
+                } else {
+                    val acceptContext = context.accept ?: return
+                    write(current.athleteId, { session.accept(suggestion, acceptContext, current.athleteId) }) { st, result ->
+                        st.copy(result = result)
+                    }
                 }
             }
             is SuggestionAction.StoreGoal -> {

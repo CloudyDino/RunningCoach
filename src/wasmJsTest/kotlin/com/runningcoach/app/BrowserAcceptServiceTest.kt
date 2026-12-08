@@ -39,17 +39,14 @@ import kotlin.test.assertTrue
 
 class BrowserAcceptServiceTest {
     @Test
-    fun browserRefusesWeekAndCalendarAcceptWithoutWriting() =
+    fun aServiceWithoutBatchRecoveryRefusesWeekAndCalendarAcceptWithoutWriting() =
         runHarnessTest {
             withAccepts { service, review, _ ->
                 val week = review.suggestion.copy(action = SuggestionAction.TrimWeek)
-                val weekResult = assertIs<AcceptResult.NotWritable>(service.accept(week, review.ctx, RUNNER))
-                assertTrue("not yet available in the browser" in weekResult.reason)
-                val calendarResult =
-                    assertIs<AcceptResult.NotWritable>(
-                        service.acceptCalendar(review.suggestion, CalendarCheck(0, emptyList(), false, AthleteSettings()), RUNNER),
-                    )
-                assertTrue("not yet available in the browser" in calendarResult.reason)
+                assertIs<AcceptResult.NotWritable>(service.accept(week, review.ctx, RUNNER))
+                assertIs<AcceptResult.NotWritable>(
+                    service.acceptCalendar(review.suggestion, CalendarCheck(0, emptyList(), false, AthleteSettings()), RUNNER),
+                )
                 assertTrue(upstream.writes().isEmpty())
             }
         }
