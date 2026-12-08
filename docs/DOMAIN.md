@@ -5,24 +5,30 @@ the code that implements it and the test that pins it. Sources are cited by book
 
 ## Shared plan details and browser editing requirements
 
-The folder description block shares plan intent across devices when a plan is created, revised, realigned or its goal is edited.
-Moved workout dates, accepted deviations,
+The `runningcoach:v1` folder description block shares plan intent, the selected generated-plan fitness anchor and VDOT,
+and plan-specific volume-ceiling overrides across devices. Moved workout dates, accepted deviations,
 event-to-workout dropped-link mappings, deletion bookkeeping and the write journal stay device-local. A record
-recovered from the folder is not evidence that local history exists. Updating the block on subsequent plan-detail
-edits is guarded and verified; if it fails, local changes remain and a notice says shared details are stale.
+recovered from the folder is not evidence that local history exists. The new fields are optional when reading older v1
+blocks; unknown fields remain invalid, so an older reader refuses to overwrite a block it cannot understand. Updating
+the block on subsequent plan-detail edits is guarded and verified; if it fails, local changes remain and a notice says
+shared details are stale.
 
 On the web, an owned folder without complete valid shared details can be checked as an external plan after the user
 chooses its training method and starts browser-local history. The same external-plan checks and hard blocks as desktop
 apply; missing generated intent is not guessed. The workout card explains this limitation. On a later load, complete
 valid generated details replace the external intent while keeping that browser's moves, accepted deviations, dropped
 links, deletions and history start date. If an upgrade fails, the already-read browser record remains visible and the
-upgrade is retried on a later load. Desktop-only away periods and settings remain unknown on the web.
+upgrade is retried on a later load. Away periods and legacy injury reports remain local; new Suggestions injury and
+illness reports are shared SICK/INJURED calendar events. Hard-effort ticks and manual results remain local to the plan
+builder. A generated plan's shared anchor supplies the analysis paces; older and external plans keep their previous
+local-anchor fallback. Generated-plan ceiling overrides are shared; a legacy local ceiling remains the fallback until
+that plan's override is explicitly set.
 
-Read-only views do not need the plan's details. Without a browser record for the applied plan, the web Dashboard and
+Read-only views use valid shared details when available. Without complete details for the applied plan, the web Dashboard and
 Calendar derive planned distances, paces, plan week, season, weekly split and ceiling from the plan's workouts exactly
 as the desktop does without a plan record (walks counted, the default method), refined by a valid shared details block
-where one exists. A short muted note says that some plan settings are only known to the desktop app, so planned figures
-may differ. Edits still need the details or an explicit method choice, as above.
+where one exists. A short muted note explains that default-based planned figures may differ. Edits still need the details
+or an explicit method choice, as above.
 
 Planned detail edits must PUT only the matching folder's id, name and updated description from a fresh folder-list GET,
 then compare every field of the full folder on read-back. Folder responses can include a share token; do not log or persist
@@ -38,8 +44,8 @@ the live API.
 | Owner, athlete, applied folder, sharing, folder start, workouts and linked events | Fresh intervals.icu reads; verify identities and application again under the write guard. Never identify an unlinked event by date or name. If browser history cannot map it, refuse the affected edit. |
 | Athlete's today, completed runs, race events and availability events | Read from intervals.icu, using the athlete's valid time zone. Refuse when a required read or the time zone is unavailable. |
 | Training method, plan type, race date and walk counting | Read a valid identity-matched folder block; otherwise use local details or refuse web edits that need them. Do not infer missing intent. |
-| Away periods and athlete settings previously kept only on the device | Read availability events from intervals.icu and local web Settings. Desktop-only away periods are unknown on web; move and delete previews explain this user-accepted difference and recommend adding them in intervals.icu. For external plans, desktop-only ceiling overrides, injury reports, hard efforts and manual races are also unknown; the card and previews disclose that warnings may be fewer. Hard blocks remain unchanged. Other operations must not treat an empty list as proof the information never existed: use a conservative default only when safe, otherwise refuse. |
-| Runs per week, volume ceiling, progression basis and generated intent | Read from the validated folder block or local record. Unknown intent is not a generated plan's default; refuse an operation if its check cannot be made conservative without it. |
+| Device-local settings and shared plan details | Read availability events from intervals.icu and local web Settings. Away periods and legacy injury reports remain local; new Suggestions injury/illness reports use shared SICK/INJURED events. Hard-effort ticks and manual race results remain local to plan building; a shared generated-plan anchor supplies analysis paces. Generated-plan ceiling overrides are shared in the folder block; older local ceilings remain a fallback until explicitly set for that plan. Other operations must not treat an empty list as proof the information never existed: use a conservative default only when safe, otherwise refuse. |
+| Runs per week, volume ceiling, progression basis and generated intent | Read from the validated folder block or local record. An explicit plan ceiling (including an explicit clear) takes precedence; for older records, preserve the existing local ceiling then stored peak then highest-week fallback. Unknown intent is not a generated plan's default; refuse an operation if its check cannot be made conservative without it. |
 | Moved workouts, accepted deviations, dropped-link mappings and deletion bookkeeping | Stay device-local; accepted deviations from another device may be flagged again. Missing prior mappings are not permission to guess event identity. |
 | Reviewed state, unfinished writes and verification | Recheck the preview against fresh reads, record a durable reservation before sending, then reconcile without blindly resending. If the journal is lost, a previously sent request may still arrive after a fresh read. |
 
@@ -58,10 +64,11 @@ step is a rest or carries one of these labels (or `race` or an injury-cut marker
 always write them. Only a fully labelled plan gets writable suggestions. Any other plan (built by a script, imported or
 hand-edited) is external: every suggestion on it is advisory, with a note that the app did not build it. A fully
 labelled plan whose paces were changed by hand still reads by its labels, and edits use the plan's own labelled
-paces. No anchor is stored for a plan, and the athlete never picks one. The current fitness anchor only drives
-advice about the athlete (the threshold pace setting). Verification after an Accept checks labels, structure and
-units, not anchor bands. This replaces per-plan anchor storage, which could trust an anchor that the plan's paces
-disagreed with. See [WorkoutClassifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutClassifier.kt) and
+paces. A generated plan's shared details store the chosen anchor (source, date, effort and VDOT); analysis uses that
+anchor and VDOT for pace advice and the threshold card on every device. Hard-effort ticks and manual results remain
+local and are used by the plan builder. Older blocks and external plans without an anchor retain the previous local
+anchor behaviour. Verification after an Accept checks labels, structure and units, not anchor bands. See
+[WorkoutClassifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutClassifier.kt) and
 [WorkoutClassifierTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutClassifierTest.kt).
 
 ### §6 rule 0: Return after a layoff
@@ -1263,8 +1270,10 @@ app default (no book source)
   sent before anything is sent again. A delete whose answer failed counts as done once the GET no longer finds the
   event; one answered but not read back closes its confirmation and says so. app default (no book source)
 - **Settings**: Time off and injuries lists the athlete's span events from 365 days before today to 730 after it, the
-  away periods and the injury reports, with Edit and Delete; away periods and injury reports stay in the app and are
-  never moved to intervals.icu (an open injury report drives rule 8 as no INJURED event can). Each source is read on
+  away periods and legacy injury reports, with Edit and Delete; away periods and legacy reports stay in the app.
+  New Suggestions reports create a SICK or INJURED event through the span editor, and Mark resolved edits that event's
+  last day. Existing local injury reports remain readable, editable, and part of analysis without automatic migration.
+  Each source is read on
   its own, so one that fails leaves the others listed. An away period is deleted by its stable id, and an injury report
   edited or deleted only while it still reads as listed. A change made there, or on the calendar, reloads the plan
   builder and stales Suggestions. The list shows first the entries whose last day is today or later (an open injury
@@ -1296,7 +1305,9 @@ without that release, and nothing is sent again before it. A new entry or edit o
 holds is refused with "A change on these days is still pending; check it first." Away periods and injury reports are kept in the browser's own record, in the
 athlete's partition, never in desktop's file. The list says that those kept only in the desktop app aren't known
 there. The browser creates its record for them when it has none. A pending write that reserves the athlete's
-partition, such as a threshold change, refuses their saves until it is settled. app default (no book source)
+partition, such as a threshold change, refuses their saves until it is settled. Suggestions reports use this journaled
+span path; legacy local injury reports remain visible and editable, and resolving one of those changes its local record.
+app default (no book source)
 
 Source: [AvailabilityService.kt](/src/commonMain/kotlin/com/runningcoach/app/AvailabilityService.kt),
 [SpanEditorHolder.kt](/src/commonMain/kotlin/com/runningcoach/ui/SpanEditorHolder.kt),
@@ -1361,7 +1372,9 @@ edits, Accept, time off, threshold and plan-details writes are checked in both
 directions. A lost or partial write stays pending for Check again or explicit
 release after checking intervals.icu; the recovery panel warns that an earlier
 request could still arrive. The web uses only its own away periods and
-intervals.icu availability events, so desktop-only away periods remain unknown.
+intervals.icu availability events, so desktop-only away periods remain unknown. New injury or illness reports on
+Suggestions are SICK or INJURED calendar events shared by desktop and web; Mark resolved edits their last covered day.
+Older local `injuryReports` remain readable and continue to drive analysis, but are not automatically migrated.
 
 Before creating a plan, the browser checks for local safety history. If the applied plan has no browser record, the
 user must acknowledge that history starts here; an owned outside plan also needs a method choice. A later complete

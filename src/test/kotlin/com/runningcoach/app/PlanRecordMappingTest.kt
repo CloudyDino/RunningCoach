@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.DateRangeRecord
+import com.runningcoach.data.FitnessAnchorRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.ProgressionBasisRecord
@@ -154,6 +155,17 @@ class PlanRecordMappingTest {
                 builtOn = "${PlanFixtures.TODAY}",
                 // Sized in running distance, walks counting none (COR-1).
                 walksCounted = false,
+                fitnessAnchor =
+                    spec.anchor?.let {
+                        FitnessAnchorRecord(
+                            it.source.name,
+                            it.date.toString(),
+                            it.distanceM,
+                            it.timeSec,
+                            spec.anchorVdot,
+                            it.activityId,
+                        )
+                    },
             ),
             record,
         )

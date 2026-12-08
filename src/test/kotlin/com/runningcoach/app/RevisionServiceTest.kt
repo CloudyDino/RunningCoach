@@ -428,6 +428,18 @@ class RevisionServiceTest {
         it.copy(plans = mapOf("$OLD_ID" to record)).withAthlete(OWNER) { s -> s.copy(awayPeriods = periods) }
     }
 
+    private fun storeSharedRecord(
+        library: Library,
+        record: PlanRecord,
+    ) {
+        store.update { it.copy(plans = it.plans + (record.folderId.toString() to record)) }
+        val index = library.folders.indexOfFirst { it.id == record.folderId }
+        if (index >= 0) {
+            val folder = library.folders[index]
+            library.folders[index] = folder.copy(description = PlanDetailsBlock.descriptionFor(record, folder.description))
+        }
+    }
+
     private suspend fun analyse(): AnalysisContext = AnalysisService(session).analyse(null, null)
 
     private fun AnalysisContext.away(): Suggestion = suggestions.single { it.ruleId == RuleIds.AWAY }
@@ -714,7 +726,7 @@ class RevisionServiceTest {
     fun `AC 220 a legacy record with neither levels nor basis accepted midweek holds its lead-in to the replaced week`() =
         runTest {
             shortTrip(WEDNESDAY_OF_WEEK_6)
-            Library()
+            val library = Library()
             storePrefs(replacedRecord.copy(levels = null, basis = null))
             val (before, _, result) = accepted(revisions())
             assertIs<CreateResult.Success>(result)
@@ -734,7 +746,7 @@ class RevisionServiceTest {
             val planned = plan.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
             assertEquals(planned, record.levels?.leadIn)
             // Every later week is judged as the record without levels judges it, from its basis.
-            store.update { it.copy(plans = it.plans + ("$REVISED_ID" to record.copy(levels = null))) }
+            storeSharedRecord(library, record.copy(levels = null))
             val unheld = analyse()
             assertTrue(rule1(unheld).any(leadIn), "without them the lead-in is held to a share of full week 1, and cut")
             assertEquals(rule1(unheld).filterNot(leadIn).map { it.reason }, rule1(after).filterNot(leadIn).map { it.reason })
@@ -911,15 +923,15 @@ class RevisionServiceTest {
     fun `the 3-day trip's revised plan held to the replaced plan's levels un-rebased gets rule 1 cuts, so the fixture discriminates`() =
         runTest {
             shortTrip(WEDNESDAY_OF_WEEK_6)
-            Library()
+            val library = Library()
             storePrefs()
             assertIs<CreateResult.Success>(accepted(revisions()).third)
             val record = store.load().plans.getValue("$REVISED_ID")
             val rule1 = { analysis: AnalysisContext -> analysis.suggestions.filter { it.ruleId == RuleIds.rule(1) } }
 
-            store.update { it.copy(plans = it.plans + ("$REVISED_ID" to record.copy(levels = replacedRecord.levels))) }
+            storeSharedRecord(library, record.copy(levels = replacedRecord.levels))
             assertTrue(rule1(analyse()).isNotEmpty(), "un-rebased levels flag the build weeks")
-            store.update { it.copy(plans = it.plans + ("$REVISED_ID" to record)) }
+            storeSharedRecord(library, record)
             assertEquals(emptyList(), rule1(analyse()).map { it.reason })
         }
 

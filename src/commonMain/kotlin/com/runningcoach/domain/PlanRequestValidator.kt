@@ -353,6 +353,7 @@ object PlanRequestValidator {
                 limitedWeekdays = req.limitedWeekdays,
                 builtOn = req.today,
                 anchorEstimated = anchor.source == AnchorSource.EASY_RUNS,
+                anchor = anchor,
                 distanceUnit = req.distanceUnit,
             ),
         )

@@ -9,4 +9,9 @@ interface ThresholdSession {
     val writes: WriteAccess
 
     suspend fun currentThresholdAnchor(athleteId: String): AnchorCandidate?
+
+    suspend fun currentThresholdAnchor(
+        athleteId: String,
+        planFolderId: Long?,
+    ): AnchorCandidate? = currentThresholdAnchor(athleteId)
 }

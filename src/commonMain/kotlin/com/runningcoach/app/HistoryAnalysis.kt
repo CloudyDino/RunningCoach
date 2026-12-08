@@ -1,9 +1,11 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.FitnessAnchorRecord
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.ProgressionBasis
@@ -31,6 +33,25 @@ internal fun anchorCandidates(
         settings.manualRaceResults.map(DtoMapping::manualRace),
         today,
     )
+
+/** A validated shared plan anchor; null keeps legacy plans on the device-local selection path. */
+internal fun FitnessAnchorRecord.toCandidateOrNull(): AnchorCandidate? =
+    runCatching {
+        val source = AnchorSource.entries.firstOrNull { it.name == this.source } ?: return null
+        if (!distanceMeters.isFinite() ||
+            distanceMeters <= 0.0 ||
+            !timeSeconds.isFinite() ||
+            timeSeconds <= 0.0 ||
+            !vdot.isFinite() ||
+            vdot <= 0.0 ||
+            (activityId != null && activityId.isBlank())
+        ) {
+            return null
+        }
+        AnchorCandidate(source, LocalDate.parse(date), distanceMeters, timeSeconds, activityId).also {
+            if (kotlin.math.abs(AnchorSelector.anchorVdot(it) - vdot) > 0.000000001) return null
+        }
+    }.getOrNull()
 
 /**
  * The athlete's progression basis as of [today], including in-app injuries and away periods and calendar spans.

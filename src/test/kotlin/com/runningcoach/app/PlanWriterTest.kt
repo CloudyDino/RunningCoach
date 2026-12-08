@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.DesktopPreferencesAccess
+import com.runningcoach.data.FitnessAnchorRecord
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
@@ -1238,6 +1239,17 @@ class PlanWriterTest {
                     buildPeakWeek = spec.basis.peakWeek ?: 0.0,
                     builtOn = "${PlanFixtures.TODAY}",
                     walksCounted = false,
+                    fitnessAnchor =
+                        spec.anchor?.let {
+                            FitnessAnchorRecord(
+                                it.source.name,
+                                it.date.toString(),
+                                it.distanceM,
+                                it.timeSec,
+                                spec.anchorVdot,
+                                it.activityId,
+                            )
+                        },
                 )
             assertEquals(expected, store.load().plans["$FOLDER_ID"])
             assertEquals(expected, assertNotNull(intervals.plansAtFirstVerification)["$FOLDER_ID"])

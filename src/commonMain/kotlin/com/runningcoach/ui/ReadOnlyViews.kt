@@ -5,7 +5,6 @@ import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PlanDetailsBlock
-import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.app.methodId
 import com.runningcoach.app.planCeiling
 import com.runningcoach.app.trainingMethod
@@ -61,19 +60,19 @@ internal class ReadOnlyViews(
         val prefs = preferences(athleteId, planId)
         val record = planId?.let { prefs?.plans?.get(it.toString()) }
         val details =
-            record ?: planId?.let { id ->
+            planId?.let { id ->
                 try {
                     val folder = reads.ownerFolders().firstOrNull { it.id == id }
                     if (folder?.athleteId == reads.ownerId) {
-                        (PlanDetailsBlock.read(folder.description, reads.ownerId, athleteId, id) as? PlanDetailsRead.Found)?.record
+                        PlanDetailsBlock.withSharedDetails(record, folder.description, reads.ownerId, athleteId, id)
                     } else {
-                        null
+                        record
                     }
                 } catch (e: IntervalsApiException) {
                     println("Plan details read failed: IntervalsApiException HTTP ${e.status ?: "network"}")
-                    null
+                    record
                 }
-            }
+            } ?: record
         var planFailure: String? = null
         val workouts =
             try {

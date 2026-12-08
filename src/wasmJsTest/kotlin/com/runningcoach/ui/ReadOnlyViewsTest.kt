@@ -70,7 +70,7 @@ class ReadOnlyViewsTest {
                             now,
                         ).dashboard(RUNNER)
                     assertTrue(!localView.historyMissing)
-                    assertTrue(localView.state.plan?.pacesEstimated == false)
+                    assertTrue(localView.state.plan?.pacesEstimated == true)
                 } finally {
                     client.close()
                 }

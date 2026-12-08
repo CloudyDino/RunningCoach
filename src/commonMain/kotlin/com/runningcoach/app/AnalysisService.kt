@@ -78,7 +78,11 @@ class AnalysisService(
                 analysisAvailabilityReservation(athleteId, today)
         val prefs = session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
         val settings = prefs.settings(athleteId)
-        val record = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
+        val localRecord = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
+        val record =
+            folder?.let { f ->
+                PlanDetailsBlock.withSharedDetails(localRecord, f.description, session.analysisOwnerId, athleteId, f.id)
+            }
         val methodId = record?.methodId
         val method = record.trainingMethod
 
@@ -99,8 +103,11 @@ class AnalysisService(
         val athlete = session.analysisAthlete()
 
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.
-        val effort = currentAnchor(runs, settings, today)
-        val currentVdot = effort?.let(AnchorSelector::anchorVdot)
+        val localEffort = currentAnchor(runs, settings, today)
+        val sharedAnchorRecord = record?.fitnessAnchor
+        val sharedAnchor = sharedAnchorRecord?.toCandidateOrNull()
+        val effort = sharedAnchor ?: localEffort
+        val currentVdot = sharedAnchor?.let { sharedAnchorRecord?.vdot } ?: effort?.let(AnchorSelector::anchorVdot)
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
         val storedRaceDate = record?.goalRaceDate?.let(LocalDate::parse)
@@ -165,6 +172,7 @@ class AnalysisService(
                 anchor = anchor,
                 anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
                 thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
+                thresholdAnchorFolderId = folder?.id.takeIf { sharedAnchor != null },
                 planIntent = planIntent,
                 revisable = revisable,
                 // Only the applied plan built here for this athlete is realigned, as only it is revised.
@@ -225,7 +233,7 @@ class AnalysisService(
                     analysedToday = today,
                 )
             }
-        val activeInjury = injuryReports.filter { it.active }.maxByOrNull { it.startDate }
+        val activeInjury = RulesEngine.activeInjury(input)
         val context =
             AnalysisContext(
                 folders = folders,
@@ -272,10 +280,14 @@ class AnalysisService(
         workouts: List<PlanWorkout>,
         prefs: AppPreferences,
     ): Double? {
-        val record = folderId?.let { prefs.plans[it.toString()] }
+        val local = folderId?.let { prefs.plans[it.toString()] }
+        val folder = folderId?.let { id -> session.ownerFolders().firstOrNull { it.id == id } }
+        val record =
+            folder?.let {
+                PlanDetailsBlock.withSharedDetails(local, it.description, session.analysisOwnerId, athleteId, it.id)
+            } ?: local
         val method = record.trainingMethod
         if (method.volumeUnit != VolumeUnit.DISTANCE_M) return null
-        val folder = folderId?.let { id -> session.ownerFolders().firstOrNull { it.id == id } }
         val plan = folder?.let { classify(it, workouts, record, method) }
         return planCeiling(prefs.settings(athleteId), method.volumeUnit, plan, applied = true, record)
     }

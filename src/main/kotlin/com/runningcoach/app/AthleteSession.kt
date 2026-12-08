@@ -113,6 +113,11 @@ class AthleteSession(
 
     override suspend fun currentThresholdAnchor(athleteId: String): AnchorCandidate? = analysisCurrentThresholdAnchor(athleteId)
 
+    override suspend fun currentThresholdAnchor(
+        athleteId: String,
+        planFolderId: Long?,
+    ): AnchorCandidate? = analysisCurrentThresholdAnchor(athleteId, planFolderId)
+
     /**
      * The first day [athleteId]'s plan may be changed on [today], their own today: [today], or tomorrow once they have a
      * run dated today, whose planned workout then stays ([PlanRevision.firstChangeableDay], REQUEST 14).

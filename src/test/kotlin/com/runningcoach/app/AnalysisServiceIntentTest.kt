@@ -1,11 +1,13 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
+import com.runningcoach.data.FitnessAnchorRecord
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorCandidate
+import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DistanceUnit
@@ -30,6 +32,7 @@ import com.runningcoach.testing.weekEditIds
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -55,6 +58,73 @@ class AnalysisServiceIntentTest {
     private val today = PlanFixtures.TODAY
     private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
     private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
+
+    @Test
+    fun `analysis uses the anchor in shared plan details instead of the local anchor`() =
+        runTest {
+            val sharedCandidate =
+                AnchorCandidate(
+                    AnchorSource.MANUAL,
+                    kotlinx.datetime.LocalDate.parse(today.minusDays(10).toString()),
+                    5000.0,
+                    1200.0,
+                    null,
+                )
+            val sharedAnchor =
+                FitnessAnchorRecord(
+                    "MANUAL",
+                    today.minusDays(10).toString(),
+                    5000.0,
+                    1200.0,
+                    AnchorSelector.anchorVdot(sharedCandidate),
+                )
+            val sharedRecord =
+                PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name, peakCeiling = PEAK_M, fitnessAnchor = sharedAnchor)
+            val description = PlanDetailsBlock.descriptionFor(sharedRecord, null)
+            appliedFolderOverItsCeiling(folderDescription = description)
+            store.update {
+                it.copy(
+                    plans =
+                        mapOf(
+                            "$APPLIED_ID" to
+                                PlanRecord(
+                                    APPLIED_ID,
+                                    OWNER,
+                                    OWNER,
+                                    MethodId.DANIELS.name,
+                                    peakCeiling = PEAK_M,
+                                    fitnessAnchor =
+                                        FitnessAnchorRecord(
+                                            "MANUAL",
+                                            today.minusDays(20).toString(),
+                                            10000.0,
+                                            3000.0,
+                                            AnchorSelector.anchorVdot(
+                                                AnchorCandidate(
+                                                    AnchorSource.MANUAL,
+                                                    kotlinx.datetime.LocalDate.parse(today.minusDays(20).toString()),
+                                                    10000.0,
+                                                    3000.0,
+                                                    null,
+                                                ),
+                                            ),
+                                        ),
+                                ),
+                        ),
+                )
+            }
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+            try {
+                val threshold = AnalysisService(session).analyse(null, null).suggestions.single { it.ruleId == RuleIds.THRESHOLD }
+                assertEquals(sharedAnchor.vdot, threshold.threshold?.vdot)
+                assertEquals(sharedAnchor.date, threshold.threshold?.anchorDate.toString())
+                assertEquals("Entered by hand", threshold.threshold?.anchorName)
+            } finally {
+                session.close()
+            }
+        }
 
     @Test
     fun `a generated Post-race record exempts the applied plan from rule 1, and the same intent on an external record does not`() =
@@ -248,7 +318,10 @@ class AnalysisServiceIntentTest {
      * The owner's applied folder from this Monday, whose week from today holds an 8 km easy run and a 14 km long run: over
      * a 20 km stored peak; the owner's [activities] as listed.
      */
-    private fun appliedFolderOverItsCeiling(activities: String = "[]") {
+    private fun appliedFolderOverItsCeiling(
+        activities: String = "[]",
+        folderDescription: String? = null,
+    ) {
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":$APPLIED_ID,"timezone":"UTC"}""")
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = activities)
@@ -258,7 +331,9 @@ class AnalysisServiceIntentTest {
         server.onJson(
             HttpMethod.Get,
             "/athlete/$OWNER/folders",
-            body = """[{"id":$APPLIED_ID,"name":"Recovery","start_date_local":"${monday}T00:00:00"}]""",
+            body = """[{"id":$APPLIED_ID,"name":"Recovery","start_date_local":"${monday}T00:00:00"${
+                folderDescription?.let { ",\"description\":${JsonPrimitive(it)}" }.orEmpty()
+            }}]""",
         )
         server.onJson(
             HttpMethod.Get,
