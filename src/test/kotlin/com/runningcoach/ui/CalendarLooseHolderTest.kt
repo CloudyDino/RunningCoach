@@ -130,7 +130,10 @@ class CalendarLooseHolderTest {
             assertEquals(MOVED_AND_VERIFIED, loose.outcome)
             assertTrue(loose.verified && loose.preview == null && !loose.saving)
             assertEquals(wednesday.toKotlinLocalDate(), loose.date)
-            assertEquals(listOf(wednesday.toKotlinLocalDate()), shownLooseMove(loose, holder.state.value.weeks, holder::draggable).map { it.to })
+            assertEquals(
+                listOf(wednesday.toKotlinLocalDate()),
+                shownLooseMove(loose, holder.state.value.weeks, holder::draggable).map { it.to },
+            )
             holder.refresh().join()
             assertTrue(shownLooseMove(holder.state.value.loose, holder.state.value.weeks, holder::draggable).isEmpty())
             assertEquals(wednesday, calendar.event.date)

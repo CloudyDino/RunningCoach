@@ -556,8 +556,7 @@ private fun DayCell(
                         .semantics { chipAlpha = alpha }
                         .onGloballyPositioned { bounds ->
                             (entry.workout?.id ?: entry.event?.id)?.let { chips[entry.date to it] = bounds.boundsInRoot() }
-                        }
-                        .dragToMove(entry, chipDrag),
+                        }.dragToMove(entry, chipDrag),
                     compact = compact,
                     selected = entry == selectedEntry,
                     onClick = { onSelect(CalendarSelection.Entry(entry)) },

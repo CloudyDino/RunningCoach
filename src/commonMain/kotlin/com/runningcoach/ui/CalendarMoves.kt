@@ -6,6 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import com.runningcoach.domain.AcceptedDeviation
+import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveViolation
 import com.runningcoach.domain.MoveWeekVolume
@@ -94,7 +96,11 @@ internal fun shownLooseMove(
     movable: (DayEntry) -> Boolean,
 ): List<MoveChange> {
     if (loose == null || !loose.overlaid) return emptyList()
-    val preview = loose.preview?.takeUnless { it.delete }?.changes?.let(::looseSwapSlots)
+    val preview =
+        loose.preview
+            ?.takeUnless { it.delete }
+            ?.changes
+            ?.let(::looseSwapSlots)
     return shownChanges(preview, loose.checking, loose.to, loose.date, loose.eventId, loose.landing, weeks, movable)
 }
 
@@ -114,8 +120,11 @@ private fun shownChanges(
 }
 
 internal fun looseSwapSlots(changes: List<MoveChange>): List<MoveChange> =
-    if (changes.size == 2) changes.mapIndexed { index, change -> change.copy(receivingWorkoutId = changes[1 - index].workoutId) }
-    else changes
+    if (changes.size == 2) {
+        changes.mapIndexed { index, change -> change.copy(receivingWorkoutId = changes[1 - index].workoutId) }
+    } else {
+        changes
+    }
 
 /**
  * [weeks] with each week's planned distance as it would be after [changes], the sessions the grid shows on their new
@@ -151,8 +160,9 @@ internal fun guessedMove(
     movable: (DayEntry) -> Boolean,
 ): List<MoveChange> {
     val entry = chipOf(weeks, from, workoutId) ?: return emptyList()
-    val partner = swapPartner(weeks, to, entry, movable)
-        ?: return listOf(MoveChange(workoutId, workoutId, entry.title, from, to))
+    val partner =
+        swapPartner(weeks, to, entry, movable)
+            ?: return listOf(MoveChange(workoutId, workoutId, entry.title, from, to))
     val partnerId =
         (partner.workout?.id ?: partner.event?.id)
             ?: return listOf(MoveChange(workoutId, workoutId, entry.title, from, to))
@@ -180,9 +190,17 @@ internal fun swapPartner(
             .flatMap { it.days }
             .filter { it.date == day }
             .flatMap { it.entries }
-            .filter { it.workout != null || it.event?.category == com.runningcoach.domain.CalendarEvent.WORKOUT }
-            .toList()
-    return workouts.singleOrNull()?.takeIf(movable)
+            .filter {
+                if (moved.workout != null) {
+                    it.workout != null
+                } else {
+                    it.workout != null || it.event?.category == CalendarEvent.WORKOUT
+                }
+            }.toList()
+    return workouts.singleOrNull()?.takeIf {
+        (moved.workout != null || it.workout == null && it.event?.let { event -> CalendarWorkouts.isLoose(event, emptySet()) } == true) &&
+            movable(it)
+    }
 }
 
 /**

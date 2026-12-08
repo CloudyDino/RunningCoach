@@ -886,8 +886,16 @@ class CalendarHolder(
         looseCheckJob?.cancel()
         updateLoose(loose.eventId) {
             it.copy(
-                picking = false, checking = true, preview = null, notice = null, error = null, outcome = null,
-                verified = false, to = destination, landing = emptyList(), overlaid = true,
+                picking = false,
+                checking = true,
+                preview = null,
+                notice = null,
+                error = null,
+                outcome = null,
+                verified = false,
+                to = destination,
+                landing = emptyList(),
+                overlaid = true,
             )
         }
         return scope
@@ -960,8 +968,15 @@ class CalendarHolder(
                     done.copy(outcome = WORKOUT_DELETED, verified = true, deleted = true)
                 } else {
                     done.copy(
-                        outcome = MOVED_AND_VERIFIED, verified = true, date = preview?.destination ?: date,
-                        landing = preview?.changes?.let(::looseSwapSlots)?.takeIf { rereadSeen < landingAfter }.orEmpty(),
+                        outcome = MOVED_AND_VERIFIED,
+                        verified = true,
+                        date = preview?.destination ?: date,
+                        landing =
+                            preview
+                                ?.changes
+                                ?.let(::looseSwapSlots)
+                                ?.takeIf { rereadSeen < landingAfter }
+                                .orEmpty(),
                     )
                 }
             is LooseSaveResult.Failure -> done.copy(error = result.message)

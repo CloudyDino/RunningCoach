@@ -1,18 +1,21 @@
 package com.runningcoach.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.MoveChange
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -31,13 +34,13 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.ZoneOffset
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The drawer's preview of a calendar workout's move in Compose (DOMAIN "Moving and deleting calendar workouts"): its week
@@ -62,6 +65,53 @@ class CalendarLooseUiTest {
     fun `RR-3 the picker's range runs a year on and carries both years`() {
         preview(Units.MILES, "Wed 3 Mar 2027 to Fri 3 Mar 2028", picker = true)
     }
+
+    @Test
+    fun `plan drag considers only plan workouts for its hover and guessed swap`() {
+        val source = tuesday.toKotlinLocalDate()
+        val target = tuesday.plusDays(1).toKotlinLocalDate()
+        val plan = gridEntry(source, 101, plan = true)
+        val partner = gridEntry(target, 102, plan = true)
+        val loose = gridEntry(target, 103, plan = false)
+        val from = Rect(0f, 0f, 80f, 20f)
+        val to = Rect(100f, 0f, 180f, 20f)
+        val drag = ChipDrag.start(plan, from, androidx.compose.ui.geometry.Offset.Zero)
+        val chips = mapOf((source to 101L) to from, (target to 102L) to to, (target to 103L) to to)
+        val mixed = gridWeeks(plan, partner, loose)
+        assertEquals(SwapFlight(partner, to, from), hoverFlight(drag, target, mixed, chips) { true })
+        assertEquals(listOf(102L, 101L), guessedMove(mixed, source, 101, target) { true }.map { it.receivingWorkoutId })
+
+        val looseOnly = gridWeeks(plan, loose)
+        assertEquals(null, hoverFlight(drag, target, looseOnly, chips) { true })
+        assertEquals(listOf(MoveChange(101, 101, plan.title, source, target)), guessedMove(looseOnly, source, 101, target) { true })
+    }
+
+    @Test
+    fun `loose drag does not guess a swap on a day holding multiple workouts`() {
+        val source = tuesday.toKotlinLocalDate()
+        val target = tuesday.plusDays(1).toKotlinLocalDate()
+        val loose = gridEntry(source, 101, plan = false)
+        val other = gridEntry(target, 102, plan = false)
+        val plan = gridEntry(target, 103, plan = true)
+        assertEquals(
+            listOf(MoveChange(101, 101, loose.title, source, target)),
+            guessedMove(gridWeeks(loose, other, plan), source, 101, target) { true },
+        )
+    }
+
+    private fun gridEntry(
+        date: kotlinx.datetime.LocalDate,
+        id: Long,
+        plan: Boolean,
+    ): DayEntry {
+        val title = "Workout $id"
+        val event = CalendarEvent(id, CalendarEvent.WORKOUT, date, title, null, null, type = "Run")
+        val workout = if (plan) PlanWorkout(id, 1, 0, title, null, null) else null
+        return DayEntry(date, title, EntryState.PLANNED, null, false, null, null, event, workout, null)
+    }
+
+    private fun gridWeeks(vararg entries: DayEntry): List<CalendarWeek> =
+        listOf(CalendarWeek(entries.first().date, entries.map { CalendarDay(it.date, true, false, listOf(it)) }, 0.0, 0.0, 0, 0, 0))
 
     @Test
     fun `loose move previews at its destination and cancel restores the chip`() =
@@ -102,7 +152,10 @@ class CalendarLooseUiTest {
             assertTrue(titled("Tempo").none { (it.topLeft - easy.topLeft).getDistance() < 2f })
         }
 
-    private fun onLooseCalendar(swap: Boolean = false, test: ComposeUiTest.(CalendarHolder) -> Unit) {
+    private fun onLooseCalendar(
+        swap: Boolean = false,
+        test: ComposeUiTest.(CalendarHolder) -> Unit,
+    ) {
         val server = FakeIntervalsServer()
         val calendar = LooseCalendar(server, OWNER, today)
         if (swap) calendar.events += LooseCalendar.Event(8802, tuesday.plusDays(2), "Tempo", null)
@@ -113,7 +166,13 @@ class CalendarLooseUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val holder = CalendarHolder(session, scope)
-            runBlocking { withTimeout(TIMEOUT_MS) { holder.state.first { s -> s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } } } } }
+            runBlocking {
+                withTimeout(TIMEOUT_MS) {
+                    holder.state.first { s ->
+                        s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } }
+                    }
+                }
+            }
             runComposeUiTest {
                 setContent {
                     CompositionLocalProvider(LocalWindowWidth provides WIDTH.dp) {
@@ -130,9 +189,15 @@ class CalendarLooseUiTest {
     }
 
     private fun looseEntry(holder: CalendarHolder): DayEntry =
-        holder.state.value.weeks.flatMap { it.days }.flatMap { it.entries }.single { it.event?.id == LooseCalendar.EVENT_ID }
+        holder.state.value.weeks
+            .flatMap { it.days }
+            .flatMap { it.entries }
+            .single { it.event?.id == LooseCalendar.EVENT_ID }
 
-    private fun ComposeUiTest.awaitState(holder: CalendarHolder, done: (CalendarState) -> Boolean) {
+    private fun ComposeUiTest.awaitState(
+        holder: CalendarHolder,
+        done: (CalendarState) -> Boolean,
+    ) {
         runBlocking { withTimeout(TIMEOUT_MS) { holder.state.first(done) } }
         waitForIdle()
     }
