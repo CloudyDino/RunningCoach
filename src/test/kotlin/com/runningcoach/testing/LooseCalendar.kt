@@ -26,9 +26,13 @@ import java.time.LocalDate
  * (DOMAIN "Calendar workouts"): by default one, [EVENT_ID], an easy run paced far too fast for them. Six weeks of 40 km
  * are on record (none with [history] false), and [settings] holds a 5K of 21:57 entered by hand, about VDOT 45. The
  * calendar is stateful: a PUT changes an event's name and description, intervals.icu reads its steps back from the text,
- * and GET /events lists only the events its `oldest` to `newest` range holds. Each PUT and GET takes the next scripted
- * outcome from [puts] and [gets], else answers as asked. With [plan], that plan is applied: its folder and workouts are
- * the owner's (the athlete themself), and [planEvents] puts each of its workouts on the calendar, linked to it.
+ * and GET /events lists only the events its `oldest` to `newest` range holds. Each event PUT and GET takes the next
+ * scripted outcome from [puts] and [gets], else answers as asked; a PUT carrying `start_date_local` moves the event to
+ * that date (DOMAIN "Moving and deleting calendar workouts"), and a DELETE removes it, taking the next outcome from
+ * [deletes]. With [plan], that plan's folder and workouts are the owner's (the athlete themself), and, applied
+ * ([Plan.applied]), [planEvents] puts each of its workouts on the calendar, linked to it. A workout PUT changes its name
+ * and description ([workoutText]), taking the next scripted outcome from [workoutPuts] as an event PUT takes one from
+ * [puts]. With [ranToday] the athlete has a run dated today; [timezone] is their time zone as intervals.icu sends it.
  */
 class LooseCalendar(
     private val server: FakeIntervalsServer,
@@ -36,13 +40,21 @@ class LooseCalendar(
     private val today: LocalDate,
     history: Boolean = true,
     private val plan: Plan? = null,
+    ranToday: Boolean = false,
+    timezone: String = "UTC",
 ) {
-    /** An applied plan: folder [folderId] from the Monday [start], its [workouts] by day offset, name and description. */
+    /**
+     * A plan: folder [folderId] from the Monday [start], its [workouts] by day offset, name and description; applied, with
+     * its events on the calendar, unless [applied] is false. The workouts of [stepsOnly], by index, are served with their
+     * steps alone and no description, as intervals.icu reads them back, both amounts on each step, until one is written.
+     */
     class Plan(
         val folderId: Long,
         val start: LocalDate,
         val workouts: List<Triple<Int, String, String>>,
         val otherFolder: Long? = null,
+        val applied: Boolean = true,
+        val stepsOnly: Set<Int> = emptySet(),
     ) {
         /** Workout id of [workouts]' [i]th. */
         fun workoutId(i: Int): Long = WORKOUT_BASE + i
@@ -58,6 +70,10 @@ class LooseCalendar(
         var category: String = "WORKOUT",
         var planFolderId: Long? = null,
         var planWorkoutId: Long? = null,
+        var time: String = "00:00:00",
+        var distanceM: Double? = null,
+        /** `end_date_local` as intervals.icu holds it, a local date-time; none for most workouts. */
+        var end: String? = null,
     )
 
     /** How the next PUT answers: applied or not, and with what. */
@@ -74,15 +90,53 @@ class LooseCalendar(
     /** Scripted PUT outcomes, one per request (a retry takes the next); OK once empty. */
     val puts = ArrayDeque<Put>()
 
+    /** Scripted workout PUT outcomes, one per request (a retry takes the next); OK once empty. */
+    val workoutPuts = ArrayDeque<Put>()
+
     /** Scripted GET /events steps, one per request: false answers HTTP 400; true answers, after any change it made. */
     val gets = ArrayDeque<(LooseCalendar) -> Boolean>()
 
-    /** Each PUT as sent: event id, name and description. */
+    /** Each PUT of a name and description as sent: event id, name and description. */
     val sent = mutableListOf<Triple<Long, String, String>>()
 
-    /** Holds the next PUT, once applied, until completed; [putStarted] completes when it is held. */
+    /** Each PUT of a date as sent: event id and its body, as JSON. */
+    val datesSent = mutableListOf<Pair<Long, String>>()
+
+    /** Scripted DELETE outcomes, one per request (a retry takes the next); OK once empty. */
+    val deletes = ArrayDeque<Put>()
+
+    /** Each DELETE as sent, by event id. */
+    val deleted = mutableListOf<Long>()
+
+    /**
+     * Holds the next event PUT, once applied, until completed, or with [holdPutNumber] the event PUT of that number in
+     * [sent], from 1; [putStarted] completes when it is held.
+     */
     var releasePut: CompletableDeferred<Unit>? = null
+    var holdPutNumber: Int? = null
     val putStarted = CompletableDeferred<Unit>()
+
+    /** The applied plan's workouts as intervals.icu holds them, by id: name and description. */
+    private val planWorkouts: MutableMap<Long, Pair<String, String>> =
+        plan
+            ?.workouts
+            ?.mapIndexed { i, (_, name, text) -> plan.workoutId(i) to (name to text) }
+            ?.toMap(LinkedHashMap())
+            ?: LinkedHashMap()
+
+    /** The applied plan's workouts served with their steps alone, by id, until written. */
+    private val stepsOnly: MutableSet<Long> = plan?.stepsOnly?.map(plan::workoutId)?.toMutableSet() ?: mutableSetOf()
+
+    /** Workout [workoutId]'s description as intervals.icu now holds it. */
+    fun workoutText(workoutId: Long): String? = planWorkouts[workoutId]?.second
+
+    /** Gives workout [workoutId] the description [text], as an edit made in intervals.icu does. */
+    fun editWorkout(
+        workoutId: Long,
+        text: String,
+    ) {
+        planWorkouts[workoutId] = planWorkouts.getValue(workoutId).first to text
+    }
 
     /** The current easy band's text, which a re-paced step is written at. */
     val easyBand: String = DanielsMethod().bands(Vdot.vdot(FIVE_K_M, FIVE_K_SEC)).e.wireText(DistanceUnit.KM)
@@ -91,12 +145,15 @@ class LooseCalendar(
     val settings = AthleteSettings(manualRaceResults = listOf(ManualRaceRecord("${today.minusDays(10)}", FIVE_K_M, FIVE_K_SEC)))
 
     init {
-        val applied = plan?.let { """{"training_plan_id":${it.folderId},"training_plan_start_date":"${it.start}","timezone":"UTC"}""" }
+        val applied =
+            plan
+                ?.takeIf { it.applied }
+                ?.let { """{"training_plan_id":${it.folderId},"training_plan_start_date":"${it.start}","timezone":"$timezone"}""" }
         server.onJson(
             HttpMethod.Get,
             "/athlete/$athleteId/training-plan",
             body =
-                applied ?: """{"training_plan_id":null,"timezone":"UTC"}""",
+                applied ?: """{"training_plan_id":null,"timezone":"$timezone"}""",
         )
         server.onJson(HttpMethod.Get, "/athlete/$athleteId", body = """{"id":"$athleteId"}""")
         val folders =
@@ -105,15 +162,40 @@ class LooseCalendar(
                 .orEmpty()
                 .joinToString(",", "[", "]") { """{"id":$it,"name":"Plan $it","start_date_local":"${plan!!.start}T00:00:00"}""" }
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/folders", body = folders)
-        server.onJson(HttpMethod.Get, "/athlete/$athleteId/workouts", body = plan?.let(::workoutsJson) ?: "[]")
-        plan?.let { events += planEvents(it) }
-        server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities", body = if (history) history() else "[]")
+        server.on(HttpMethod.Get, "/athlete/$athleteId/workouts") { respondJson(plan?.let(::workoutsJson) ?: "[]") }
+        server.on(HttpMethod.Put, "/athlete/$athleteId/workouts/\\d+") { request ->
+            val id =
+                request.url.encodedPath
+                    .substringAfterLast('/')
+                    .toLong()
+            val current = planWorkouts[id] ?: return@on respondJson("{}", HttpStatusCode.NotFound)
+            val body = Json.parseToJsonElement(request.bodyText()).jsonObject
+            val outcome = workoutPuts.removeFirstOrNull() ?: Put.OK
+            if (outcome in APPLIED) {
+                planWorkouts[id] = (body["name"]?.jsonPrimitive?.content ?: current.first) to
+                    (body["description"]?.jsonPrimitive?.content ?: current.second)
+                stepsOnly -= id
+            }
+            when (outcome) {
+                Put.OK, Put.IGNORED ->
+                    respondJson(
+                        workoutJson(checkNotNull(plan), plan.workouts.indices.single { plan.workoutId(it) == id }),
+                    )
+                Put.REJECT -> respondJson("{}", HttpStatusCode.BadRequest)
+                Put.FAIL_APPLIED, Put.FAIL_IGNORED -> respondJson("{}", HttpStatusCode.ServiceUnavailable)
+                Put.LOST_APPLIED, Put.LOST_IGNORED -> throw IOException("timed out")
+            }
+        }
+        plan?.takeIf { it.applied }?.let { events += planEvents(it) }
+        val runs = listOfNotNull(history().takeIf { history }?.removeSurrounding("[", "]"), todayRun().takeIf { ranToday })
+        server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities", body = runs.joinToString(",", "[", "]"))
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/wellness", body = "[]")
         server.on(HttpMethod.Get, "/athlete/$athleteId/events") { request ->
             val answer = gets.removeFirstOrNull()?.invoke(this@LooseCalendar) ?: true
             if (!answer) return@on respondJson("{}", HttpStatusCode.BadRequest)
             val oldest = request.url.parameters["oldest"]?.let(LocalDate::parse) ?: LocalDate.MIN
             val newest = request.url.parameters["newest"]?.let(LocalDate::parse) ?: LocalDate.MAX
+            // By start date alone, as intervals.icu lists them (AC 148): a span that began earlier is not listed.
             respondJson(events.filter { it.date in oldest..newest }.joinToString(",", "[", "]", transform = ::json))
         }
         server.on(HttpMethod.Put, "/athlete/$athleteId/events/\\d+") { request ->
@@ -121,17 +203,26 @@ class LooseCalendar(
                 request.url.encodedPath
                     .substringAfterLast('/')
                     .toLong()
-            val body = Json.parseToJsonElement(server.requests.last().body).jsonObject
-            val name = body["name"]!!.jsonPrimitive.content
-            val text = body["description"]!!.jsonPrimitive.content
-            sent += Triple(id, name, text)
+            val raw = request.bodyText()
+            val body = Json.parseToJsonElement(raw).jsonObject
+            val name = body["name"]?.jsonPrimitive?.content
+            val text = body["description"]?.jsonPrimitive?.content
+            val start = body["start_date_local"]?.jsonPrimitive?.content
+            val end = body["end_date_local"]?.jsonPrimitive?.content
+            if (name != null && text != null) sent += Triple(id, name, text)
+            if (start != null) datesSent += id to raw
             val outcome = puts.removeFirstOrNull() ?: Put.OK
             val target = events.firstOrNull { it.id == id } ?: return@on respondJson("{}", HttpStatusCode.NotFound)
-            if (outcome in setOf(Put.OK, Put.FAIL_APPLIED, Put.LOST_APPLIED)) {
-                target.name = name
-                target.description = text
+            if (outcome in APPLIED) {
+                name?.let { target.name = it }
+                text?.let { target.description = it }
+                start?.let {
+                    target.date = LocalDate.parse(it.take(DATE_LENGTH))
+                    target.time = it.drop(DATE_LENGTH + 1)
+                }
+                end?.let { target.end = it }
             }
-            releasePut?.let {
+            releasePut?.takeIf { holdPutNumber.let { n -> n == null || n == sent.size } }?.let {
                 releasePut = null
                 putStarted.complete(Unit)
                 it.await()
@@ -145,8 +236,30 @@ class LooseCalendar(
         }
     }
 
+    init {
+        server.on(HttpMethod.Delete, "/athlete/$athleteId/events/\\d+") { request ->
+            val id =
+                request.url.encodedPath
+                    .substringAfterLast('/')
+                    .toLong()
+            deleted += id
+            val outcome = deletes.removeFirstOrNull() ?: Put.OK
+            val target = events.firstOrNull { it.id == id } ?: return@on respondJson("{}", HttpStatusCode.NotFound)
+            if (outcome in setOf(Put.OK, Put.FAIL_APPLIED, Put.LOST_APPLIED)) events.remove(target)
+            when (outcome) {
+                Put.OK, Put.IGNORED -> respondJson("{}")
+                Put.REJECT -> respondJson("{}", HttpStatusCode.BadRequest)
+                Put.FAIL_APPLIED, Put.FAIL_IGNORED -> respondJson("{}", HttpStatusCode.ServiceUnavailable)
+                Put.LOST_APPLIED, Put.LOST_IGNORED -> throw IOException("timed out")
+            }
+        }
+    }
+
     /** Scripts every attempt of the next PUT, retries included, to answer [outcome]. */
     fun failEveryAttempt(outcome: Put) = repeat(IntervalsClient.MAX_ATTEMPTS) { puts += outcome }
+
+    /** Scripts every attempt of the next workout PUT, retries included, to answer [outcome]. */
+    fun failEveryWorkoutAttempt(outcome: Put) = repeat(IntervalsClient.MAX_ATTEMPTS) { workoutPuts += outcome }
 
     private fun json(e: Event): String {
         val doc =
@@ -157,7 +270,8 @@ class LooseCalendar(
             e.planFolderId?.let { ""","plan_folder_id":$it""" }.orEmpty() +
                 e.planWorkoutId?.let { ""","plan_workout_id":$it""" }.orEmpty()
         val type = e.type?.let { ""","type":"$it"""" }.orEmpty()
-        return """{"id":${e.id},"category":"${e.category}"$type,"start_date_local":"${e.date}T00:00:00",""" +
+        val distance = e.distanceM?.let { ""","distance":$it""" }.orEmpty() + e.end?.let { ""","end_date_local":"$it"""" }.orEmpty()
+        return """{"id":${e.id},"category":"${e.category}"$type$distance,"start_date_local":"${e.date}T${e.time}",""" +
             """"name":${JsonPrimitive(e.name)},"description":${JsonPrimitive(e.description)}${doc.orEmpty()}$link}"""
     }
 
@@ -173,13 +287,19 @@ class LooseCalendar(
             )
         }
 
-    private fun workoutsJson(p: Plan): String =
-        p.workouts
-            .mapIndexed { i, (day, name, text) ->
-                val doc = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), IcuText.docDto(text, bothAmounts = true))
-                """{"id":${p.workoutId(i)},"folder_id":${p.folderId},"day":$day,"name":${JsonPrimitive(name)},""" +
-                    """"description":${JsonPrimitive(text)},"workout_doc":$doc}"""
-            }.joinToString(",", "[", "]")
+    private fun workoutsJson(p: Plan): String = p.workouts.indices.joinToString(",", "[", "]") { workoutJson(p, it) }
+
+    /** [p]'s [i]th workout as intervals.icu now holds it: its steps read back from its text, with it unless [stepsOnly]. */
+    private fun workoutJson(
+        p: Plan,
+        i: Int,
+    ): String {
+        val (name, text) = planWorkouts.getValue(p.workoutId(i))
+        val doc = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), IcuText.docDto(text, bothAmounts = true))
+        val description = JsonPrimitive(text.takeIf { p.workoutId(i) !in stepsOnly })
+        return """{"id":${p.workoutId(i)},"folder_id":${p.folderId},"day":${p.workouts[i].first},"name":${JsonPrimitive(name)},""" +
+            """"description":$description,"workout_doc":$doc}"""
+    }
 
     private fun history(): String =
         (1..HISTORY_WEEKS)
@@ -192,8 +312,17 @@ class LooseCalendar(
                 }
             }.joinToString(",", "[", "]")
 
+    private fun todayRun(): String =
+        """{"id":"rtoday","start_date_local":"${today}T07:00:00","type":"Run","distance":5000,""" +
+            """"moving_time":${5 * EASY_SEC_PER_KM},"elapsed_time":${5 * EASY_SEC_PER_KM}}"""
+
     companion object {
         const val EVENT_ID = 9100L
+
+        /** The PUT outcomes that change what intervals.icu holds. */
+        private val APPLIED = setOf(Put.OK, Put.FAIL_APPLIED, Put.LOST_APPLIED)
+
+        private const val DATE_LENGTH = 10
         private const val PLAN_EVENT_BASE = 9200L
         private const val WORKOUT_BASE = 300L
 

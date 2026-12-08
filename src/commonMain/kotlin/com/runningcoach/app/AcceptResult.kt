@@ -33,6 +33,7 @@ sealed interface AcceptResult {
         val message: String,
         val uncertain: List<WrittenObject> = emptyList(),
         val pending: Boolean = false,
+        val restored: List<WrittenObject> = emptyList(),
     ) : AcceptResult
 
     /** The suggestion cannot be written, for [reason]; no request was sent. */

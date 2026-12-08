@@ -3,15 +3,12 @@ package com.runningcoach.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.runningcoach.domain.LeafStep
-import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.countOf
-import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volume
 import kotlinx.datetime.format
 
@@ -131,44 +128,36 @@ private fun withoutLeadIn(notice: String): String =
         .replaceFirstChar { it.uppercase() }
 
 /**
- * Several volume trims shown as one row: [suggestions] trim [runs] in [weeks] Mon–Sun weeks by [cut] in [unit] all
- * told (null when a workout's volume before cannot be read), every one an easy run when [easyOnly].
+ * Several week cards shown as one row: [suggestions], rule 1 cards that each bring a week to its limit, trim [runs] in
+ * [weeks] weeks by [cut] in [unit] all told, every one an easy run when [easyOnly]; [first] is the first change's title
+ * before and after.
  */
 internal data class TrimBatch(
     val suggestions: List<Suggestion>,
+    val runs: Int,
     val weeks: Int,
     val cut: Double?,
     val unit: VolumeUnit?,
     val easyOnly: Boolean,
-) {
-    val runs: Int get() = suggestions.size
-}
+    val first: Pair<String, String>?,
+)
 
-/** The trims of [group] that collapse into one row, a volume group's workout edits that trim a run; null for fewer than two. */
+/** The week cards of [group] that collapse into one row, a volume group's writable ones; null for fewer than two. */
 internal fun trimBatch(group: SuggestionGroup): TrimBatch? {
     if (group.kind != VOLUME_KIND) return null
-    val trims = group.suggestions.filter { it.change == ProposedChange.TRIM && it.action == SuggestionAction.WorkoutEdit }
-    if (trims.size < 2) return null
-    val cuts = trims.map { s -> s.afterVolume?.let { after -> volumeBefore(s)?.let { it - after } } }
-    val weeks = trims.mapNotNull { it.targetDate?.let(::mondayOnOrBefore) }.distinct().size
+    val weeks = group.suggestions.filter { it.action == SuggestionAction.TrimWeek && it.weekEdits.isNotEmpty() }
+    if (weeks.size < 2) return null
+    val edits = weeks.flatMap { it.weekEdits }
     return TrimBatch(
-        suggestions = trims,
-        weeks = weeks,
-        cut = if (cuts.any { it == null }) null else cuts.sumOf { it ?: 0.0 },
-        unit = trims.map { it.volumeUnit }.distinct().singleOrNull(),
-        easyOnly = trims.all { it.targetKind == WorkoutKind.EASY },
+        suggestions = weeks,
+        runs = edits.size,
+        weeks = weeks.size,
+        // As the cards' rows show each cut, so the row's total is the sum of what the cards say they take off.
+        cut = edits.sumOf { it.shownCut },
+        unit = edits.map { it.volumeUnit }.distinct().singleOrNull(),
+        easyOnly = edits.all { it.kind == WorkoutKind.EASY },
+        first = edits.firstOrNull()?.let { it.before.name to it.after.name },
     )
-}
-
-/**
- * The running volume of [s]'s workout before the edit, outside repeat blocks, as its [Suggestion.afterVolume] counts it
- * after: in the plan's measure, so an external or pre-QA-24 plan's walks count on both sides (COR-1); null without the
- * workout's steps or the plan's unit.
- */
-private fun volumeBefore(s: Suggestion): Double? {
-    val unit = s.volumeUnit ?: return null
-    val steps = s.before?.steps ?: return null
-    return steps.filterIsInstance<LeafStep>().sumOf { it.volume(unit, s.walksCounted) }
 }
 
 /** The batch row's title in [units], as in "Trim 9 easy runs across 4 weeks (−14.6 mi)". */
@@ -182,9 +171,9 @@ internal fun trimBatchTitle(
     return "Trim ${batch.runs} $runs across $weeks$cut"
 }
 
-/** Why a batch of trims has no "Accept all": accepting one changes the week, so the others are worked out again. */
+/** Why a batch of week cards has no "Accept all": accepting one changes its week, so the later weeks are worked out again. */
 internal const val TRIM_BATCH_NOTE =
-    "Accept each on its own: accepting one changes its week, so RunningCoach works the others out again."
+    "Accept each week on its own: accepting one changes its week, so RunningCoach works the others out again."
 
 /**
  * The line under the batch row's title: the volume problem the trims address, by the drafts' specific limits, with the

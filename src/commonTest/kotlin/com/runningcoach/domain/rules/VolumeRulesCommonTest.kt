@@ -56,6 +56,8 @@ class VolumeRulesCommonTest {
                 completedWorkouts = emptyList(),
                 rejectedFingerprints = emptySet(),
             )
-        assertEquals(listOf(2L), VolumeRules.rule1(input).mapNotNull { it.target?.workout?.id })
+        val drafts = VolumeRules.rule1(input)
+        assertEquals(listOf(LocalDate(2027, 3, 8)), drafts.map { it.date })
+        assertEquals(listOf(2L), drafts.flatMap { it.edits }.map { it.run.workout.id })
     }
 }

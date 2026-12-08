@@ -132,13 +132,20 @@ class WriteSafetyTest {
                 Allowed(
                     "HttpMethod.Delete",
                     "\"/athlete/\${segment(athleteId)}/events/\$eventId\", emptyMap(), null",
-                    setOf("app/PlanWriter.kt", "app/WorkoutDeleteService.kt", "app/AvailabilityService.kt"),
+                    // A calendar workout's deletion (DOMAIN "Moving and deleting calendar workouts").
+                    setOf(
+                        "app/PlanWriter.kt",
+                        "app/WorkoutDeleteService.kt",
+                        "app/AvailabilityService.kt",
+                        "app/CalendarWorkoutEditService.kt",
+                    ),
                 ),
             "updateEvent" to
                 Allowed(
                     "put(",
                     "\"/athlete/\${segment(athleteId)}/events/\$eventId\", body",
-                    setOf("app/AcceptService.kt", "app/MoveService.kt"),
+                    // A calendar workout's move: its date alone, and that date's restore.
+                    setOf("app/AcceptService.kt", "app/MoveService.kt", "app/CalendarWorkoutEditService.kt"),
                 ),
             "createAvailabilityEvent" to
                 Allowed("postWithDuplicateCheck(", "\"/athlete/\${segment(athleteId)}/events\", body", setOf("app/AvailabilityService.kt")),
@@ -320,6 +327,7 @@ class WriteSafetyTest {
                 "app/MoveService.kt",
                 "app/WorkoutDeleteService.kt",
                 "app/AvailabilityService.kt",
+                "app/CalendarWorkoutEditService.kt",
                 "ui/ConnectHolder.kt",
             ),
             matching(all, writeCall),
@@ -343,7 +351,7 @@ class WriteSafetyTest {
     }
 
     @Test
-    fun `move AC 137 and 138 the event update changes one event by id with no query, called only from Move and Accept`() {
+    fun `move AC 137 and 138 the event update changes one event by id with no query, called only from Move, Accept and loose edits`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
 
         assertTrue("put(\"/athlete/\${segment(athleteId)}/events/\$eventId\", body)" in clientBodies(client).getValue("updateEvent"))
@@ -351,11 +359,16 @@ class WriteSafetyTest {
         // its definition and MoveService's and AcceptService's sends and restores name it.
         assertEquals(
             listOf(
-                "app/AcceptService.kt: Restore.of { session.client.updateEvent(edit.athleteId, edit.event.id, original) }",
-                // A calendar workout's Accept and its restore (DOMAIN "Calendar workouts").
+                // A calendar workout's restore (DOMAIN "Calendar workouts"), then a plan workout's event's.
                 "app/AcceptService.kt: Restore.of { session.client.updateEvent(edit.athleteId, edit.eventId, edit.body(edit.before)) }",
-                "app/AcceptService.kt: session.client.updateEvent(athleteId, edit.event.id, body)",
+                "app/AcceptService.kt: Restore.of { session.client.updateEvent(edit.athleteId, read.id, original) }",
+                // A calendar workout's Accept, one event's and a week card's, then a plan workout's event's.
+                "app/AcceptService.kt: session.client.updateEvent(athleteId, checkNotNull(edit.event).id, body)",
                 "app/AcceptService.kt: session.client.updateEvent(athleteId, edit.eventId, edit.body(edit.after))",
+                "app/AcceptService.kt: session.client.updateEvent(athleteId, edit.eventId, edit.body(edit.after))",
+                // A calendar workout's move of its date, and its restore only while it holds the move.
+                "app/CalendarWorkoutEditService.kt: if (runCatchingApi { session.client.updateEvent(write.athleteId, write.eventId, write.original) } != null) {",
+                "app/CalendarWorkoutEditService.kt: session.client.updateEvent(athleteId, write.eventId, write.body)",
                 "app/MoveService.kt: restore = { session.client.updateEvent(athleteId, event.id, original) },",
                 "app/MoveService.kt: send = { session.client.updateEvent(athleteId, event.id, body) },",
                 "data/IntervalsClient.kt: suspend fun updateEvent(",
@@ -464,6 +477,7 @@ class WriteSafetyTest {
         assertEquals(
             listOf(
                 "app/AvailabilityService.kt: session.client.deleteEvent(athleteId, shown.eventId)",
+                "app/CalendarWorkoutEditService.kt: session.client.deleteEvent(athleteId, event.id)",
                 "app/PlanWriter.kt: session.client.deleteEvent(athleteId, id)",
                 "app/WorkoutDeleteService.kt: session.client.deleteEvent(athleteId, event.id)",
                 "app/WorkoutDeleteService.kt: session.client.deleteWorkout(session.ownerId, workoutId)",

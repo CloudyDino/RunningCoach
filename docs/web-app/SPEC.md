@@ -283,11 +283,33 @@ by the lock.
 | Access | API key and OAuth; coached athletes | API key and OAuth; authorized coached athletes |
 | Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |
 
+Exception (decision 2026-12-07): the rule 1 week card's single Accept, which
+writes several workouts and restores the ones already written when one fails
+(DOMAIN "§6 rule 1"), stays disabled in the browser, which so far has
+single-workout Accept recovery only. The card is shown with its changes and an
+explanation, and each change can be made in intervals.icu. Enabling it needs the
+multi-workout recovery, its durable safety records and tests on Wasm; web
+support comes later.
+
 Parity includes the desktop's visual design, behavior and safety. Browser
 platform differences, including reserved keyboard shortcuts, require equivalent
 accessible alternatives rather than a different product experience.
 `README.md`, `docs/DOMAIN.md` and
 `docs/DESIGN.md` are the behavioral baseline, including manual checks M4/M5.
+
+### Calendar workouts
+
+Moving and deleting a calendar workout that is not part of a plan (DOMAIN
+"Moving and deleting calendar workouts", 7 December 2026) ships on desktop
+first. In the browser both drawer actions stay visible but disabled, saying
+"Coming soon in the browser", and the service refuses them, until browser
+recovery exists. `AppServices.calendarWorkoutEdits` defaults to false and only
+the desktop's `Main.kt` sets it to true, so the browser's services get false
+by leaving it out. A
+follow-up adds that recovery with the existing move and delete journal
+pattern: record each date PUT, swap and event removal durably before sending
+it, settle an uncertain one from reads alone after a reload or a crashed tab,
+and never resend it blindly. Until then this is an accepted parity gap.
 
 ## Portability inventory
 

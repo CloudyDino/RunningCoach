@@ -182,6 +182,10 @@ fun AcceptResultView(
                     Muted("Already written to intervals.icu before it stopped:")
                     result.written.forEach { Muted("${it.type} ${it.id}") }
                 }
+                if (result.restored.isNotEmpty()) {
+                    Muted("Written, then restored to the text before the edit:")
+                    result.restored.forEach { Muted("${it.type} ${it.id}") }
+                }
                 if (result.uncertain.isNotEmpty()) {
                     Muted("May have been changed in intervals.icu; check the workout and the applied plan:")
                     result.uncertain.forEach { Muted("${it.type} ${it.id}") }

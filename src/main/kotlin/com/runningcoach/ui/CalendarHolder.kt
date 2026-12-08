@@ -1,10 +1,14 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.ANALYSIS_EVENTS_AHEAD_DAYS
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.CalendarWorkoutEditService
 import com.runningcoach.app.DeletePreviewResult
 import com.runningcoach.app.DeleteResult
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.LoosePreviewResult
+import com.runningcoach.app.LooseSaveResult
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.MovePreviewResult
 import com.runningcoach.app.MoveSaveResult
@@ -25,6 +29,7 @@ import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.MoveCheck
@@ -68,6 +73,7 @@ class CalendarHolder(
     private val deletes: WorkoutDeleteService = WorkoutDeleteService(session),
     private val onDeleted: () -> Unit = {},
     private val onSpansChanged: () -> Unit = {},
+    private val looseEdits: CalendarWorkoutEditService = CalendarWorkoutEditService(session),
     private val onMoved: () -> Unit = {},
 ) : CalendarEditActions {
     private val mutableState = MutableStateFlow(CalendarState())
@@ -100,6 +106,11 @@ class CalendarHolder(
     private var previewJob: Job? = null
     private var deleteStatusJob: Job? = null
     private var deleteCheckJob: Job? = null
+    private var looseStatusJob: Job? = null
+    private var looseCheckJob: Job? = null
+
+    // The applied plan's events on the grid that its record maps to its workouts: never a loose calendar workout.
+    private var appliedMovedEvents: Set<Long> = emptySet()
 
     // The leftover folder workouts, by athlete, plan and workout, that Retry refused as dated before today (RR-3).
     private val pastLeftovers = mutableSetOf<Triple<String, Long, Long>>()
@@ -130,7 +141,7 @@ class CalendarHolder(
             // The owner's folders and their methods stay; nothing of the previous athlete is shown under the new selection.
             listOf(refreshes, folderLoads, monthLoads, awayLoads).forEach(LoadRunner::cancel)
             // An open picker, preview or delete check closes with nothing sent (move SPEC AC 73).
-            listOfNotNull(statusJob, previewJob, deleteStatusJob, deleteCheckJob).forEach(Job::cancel)
+            listOfNotNull(statusJob, previewJob, deleteStatusJob, deleteCheckJob, looseStatusJob, looseCheckJob).forEach(Job::cancel)
             statuses.clear()
             mutableState.update { CalendarState(folders = it.folders, methods = it.methods, month = it.month) }
             monthEvents = emptyList()
@@ -195,9 +206,19 @@ class CalendarHolder(
                 month = it.month ?: today.yearMonth,
                 move = it.move.takeUnless { switched },
                 delete = it.delete.takeUnless { switched },
+                loose = it.loose.takeUnless { switched },
             )
         }
-        if (switched) listOfNotNull(statusJob, previewJob, deleteStatusJob, deleteCheckJob).forEach(Job::cancel)
+        if (switched) {
+            listOfNotNull(
+                statusJob,
+                previewJob,
+                deleteStatusJob,
+                deleteCheckJob,
+                looseStatusJob,
+                looseCheckJob,
+            ).forEach(Job::cancel)
+        }
         loadCalendar(selected, rebuild = false)
         monthLoads.launch { rereading(writes) { loadMonth(writes) } }.join()
     }
@@ -292,8 +313,8 @@ class CalendarHolder(
     fun selectFolder(id: Long): Job {
         if (state.value.lockHint != null) return Job().apply { complete() }
         if (id != state.value.selectedFolderId) {
-            listOfNotNull(statusJob, previewJob, deleteStatusJob, deleteCheckJob).forEach(Job::cancel)
-            mutableState.update { it.copy(move = null, delete = null, unfinishedDeletes = emptyList(), retryError = null) }
+            listOfNotNull(statusJob, previewJob, deleteStatusJob, deleteCheckJob, looseStatusJob, looseCheckJob).forEach(Job::cancel)
+            mutableState.update { it.copy(move = null, delete = null, loose = null, unfinishedDeletes = emptyList(), retryError = null) }
         }
         mutableState.update { it.copy(selectedFolderId = id, dismissed = false) }
         return folderLoads.launch { loadCalendar(id) }
@@ -305,6 +326,7 @@ class CalendarHolder(
         mutableState.update { it.copy(selection = selection, dismissed = false, spanReceipt = null, spanNotice = null) }
         startMove((selection as? CalendarSelection.Entry)?.entry)
         startDelete((selection as? CalendarSelection.Entry)?.entry)
+        startLoose((selection as? CalendarSelection.Entry)?.entry)
     }
 
     /** Opens [entry]'s detail. */
@@ -318,6 +340,7 @@ class CalendarHolder(
         if (state.value.selection != null) return
         startMove((shown as? CalendarSelection.Entry)?.entry)
         startDelete((shown as? CalendarSelection.Entry)?.entry)
+        startLoose((shown as? CalendarSelection.Entry)?.entry)
     }
 
     /**
@@ -329,6 +352,7 @@ class CalendarHolder(
         mutableState.update { it.copy(selection = null, dismissed = true, spanReceipt = null) }
         startMove(null)
         startDelete(null)
+        startLoose(null)
     }
 
     /**
@@ -339,10 +363,12 @@ class CalendarHolder(
     fun escape() {
         val move = state.value.move
         val delete = state.value.delete
+        val loose = state.value.loose
         when {
             state.value.range != null -> mutableState.update { it.copy(range = null) }
             spans.state.value.open -> spans.cancel()
-            move?.saving == true || delete?.deleting == true -> Unit
+            move?.saving == true || delete?.deleting == true || loose?.saving == true -> Unit
+            loose?.open == true -> cancelLoose()
             delete?.open == true -> cancelDelete()
             move?.preview != null || move?.checking == true -> cancelMove()
             move?.picking == true -> updateMove(move.workoutId) { it.copy(picking = false) }
@@ -365,7 +391,7 @@ class CalendarHolder(
     }
 
     /** Whether [entry]'s chip can be dragged: a movable workout other than the race (move SPEC AC 19). */
-    fun draggable(entry: DayEntry): Boolean = movable(entry) && !entry.race
+    fun draggable(entry: DayEntry): Boolean = (movable(entry) || looseWorkout(entry)) && !entry.race
 
     /**
      * The move of [entry], the drawer's workout now, when it is movable; the move being saved stays as it is, and so does
@@ -469,7 +495,7 @@ class CalendarHolder(
     ): Job? {
         if (date == null || date == entry.date || !draggable(entry)) return null
         select(entry)
-        return chooseMoveDate(date)
+        return if (looseWorkout(entry)) chooseLooseDate(date) else chooseMoveDate(date)
     }
 
     /** Clears the preview and the picker, sending nothing (move SPEC AC 69); not while a save runs (AC 72). */
@@ -783,8 +809,163 @@ class CalendarHolder(
         if (session.selectedAthleteId.value == athleteId && it.selectedFolderId == folderId) it.copy(retryError = error) else it
     }
 
+    /**
+     * Whether [entry] is a calendar workout that is not part of a plan, today or later (DOMAIN "Moving and deleting calendar
+     * workouts"): a planned run WORKOUT event with no plan link that neither the selected plan's record nor the applied
+     * plan's maps to a moved workout. A disabled one still shows its actions with why ([LooseState.status]).
+     */
+    fun looseWorkout(entry: DayEntry): Boolean {
+        val today = state.value.today ?: return false
+        val event = entry.event ?: return false
+        return entry.state == EntryState.PLANNED &&
+            !entry.notApplied &&
+            entry.date >= today &&
+            CalendarWorkouts.isLoose(event, movedEvents.keys + appliedMovedEvents)
+    }
+
+    /**
+     * The move or deletion of [entry], the drawer's workout now, when it is a loose calendar workout; one being saved stays
+     * as it is, and so does that of the workout already shown.
+     */
+    private fun startLoose(entry: DayEntry?) {
+        val current = state.value.loose
+        if (current?.saving == true) return
+        val event = entry?.takeIf(::looseWorkout)?.event
+        if (event != null && current?.eventId == event.id) return
+        listOfNotNull(looseStatusJob, looseCheckJob).forEach(Job::cancel)
+        val today = state.value.today
+        if (entry == null || event == null || today == null) {
+            mutableState.update { it.copy(loose = null) }
+            return
+        }
+        val last = today.plus(ANALYSIS_EVENTS_AHEAD_DAYS, DateTimeUnit.DAY)
+        mutableState.update { it.copy(loose = LooseState(event.id, entry.title, entry.date, today, last)) }
+        looseStatusJob =
+            scope.launch {
+                looseEdits.entryStatus(event.id, entry.date).let { s -> updateLoose(event.id) { it.copy(status = s) } }
+            }
+    }
+
+    /** [transform]s the loose workout's edit of event [eventId], if it is still the one shown. */
+    private fun updateLoose(
+        eventId: Long,
+        transform: (LooseState) -> LooseState,
+    ) = mutableState.update { s -> s.copy(loose = s.loose?.takeIf { it.eventId == eventId }?.let(transform) ?: s.loose) }
+
+    /** Opens the loose workout's date picker when its actions are enabled. */
+    fun openLoosePicker() {
+        val loose = state.value.loose ?: return
+        if (loose.status != MoveEntryStatus.Enabled || loose.open || loose.deleted) return
+        updateLoose(loose.eventId) { it.copy(picking = true, notice = null, error = null, outcome = null, verified = false) }
+    }
+
+    /** Previews the loose workout's move to [date]: its own date closes the picker; any other is checked, offered or not. */
+    fun chooseLooseDate(date: LocalDate): Job? {
+        val loose = state.value.loose ?: return null
+        if (loose.saving || loose.deleted) return null
+        if (date == loose.date) {
+            updateLoose(loose.eventId) { it.copy(picking = false) }
+            return null
+        }
+        return checkLoose(loose, date)
+    }
+
+    /** Previews the loose workout's deletion when its actions are enabled. */
+    fun openLooseDelete(): Job? {
+        val loose = state.value.loose ?: return null
+        if (loose.status != MoveEntryStatus.Enabled || loose.open || loose.deleted) return null
+        return checkLoose(loose, null)
+    }
+
+    /** Checks [loose]'s move to [destination], or with none its deletion, showing its preview. */
+    private fun checkLoose(
+        loose: LooseState,
+        destination: LocalDate?,
+    ): Job {
+        looseCheckJob?.cancel()
+        updateLoose(loose.eventId) {
+            it.copy(picking = false, checking = true, preview = null, notice = null, error = null, outcome = null, verified = false)
+        }
+        return scope
+            .launch {
+                val result = looseEdits.preview(loose.eventId, loose.date, destination)
+                updateLoose(loose.eventId) {
+                    when (result) {
+                        is LoosePreviewResult.Ready -> it.copy(checking = false, preview = result.preview)
+                        is LoosePreviewResult.Disabled -> it.copy(checking = false, error = result.reason)
+                        is LoosePreviewResult.Failure -> it.copy(checking = false, error = result.message)
+                    }
+                }
+            }.also { looseCheckJob = it }
+    }
+
+    /** Closes the loose workout's picker or preview, sending nothing; not while it saves. */
+    fun cancelLoose() {
+        val loose = state.value.loose ?: return
+        if (loose.saving) return
+        looseCheckJob?.cancel()
+        updateLoose(loose.eventId) { it.copy(picking = false, checking = false, preview = null, notice = null, error = null) }
+    }
+
+    /**
+     * Saves the previewed move or deletion of the loose workout: the exact preview goes to [looseEdits], whose write then
+     * refreshes the grid. A stale preview is replaced by the fresh one; a result for an athlete no longer selected is
+     * dropped. Saving ends on every outcome; an exception shows as the error, a cancellation goes on. [onMoved] or
+     * [onDeleted] marks the analysis out of date after any result that may have written.
+     */
+    fun saveLoose(): Job? {
+        val loose = state.value.loose ?: return null
+        val preview = loose.preview
+        if (preview == null || !loose.canSave) return null
+        updateLoose(loose.eventId) { it.copy(saving = true, notice = null, error = null) }
+        val athleteId = session.selectedAthleteId.value
+        val changed = if (preview.delete) onDeleted else onMoved
+        return scope.launch {
+            try {
+                val result = looseEdits.save(preview, athleteId)
+                if (result is LooseSaveResult.Success || result is LooseSaveResult.Failure) changed()
+                if (session.selectedAthleteId.value == athleteId) updateLoose(loose.eventId) { it.saved(result) }
+            } catch (e: CancellationException) {
+                changed()
+                throw e
+            } catch (e: Exception) {
+                session.services.logger("Calendar workout edit failed: $e")
+                changed()
+                if (session.selectedAthleteId.value == athleteId) {
+                    updateLoose(loose.eventId) {
+                        it.copy(error = looseFailed(e))
+                    }
+                }
+            } finally {
+                updateLoose(loose.eventId) { it.copy(saving = false) }
+            }
+        }
+    }
+
+    /** The loose edit's error once its save stopped on [e], which no result describes: what it wrote may need checking. */
+    private fun looseFailed(e: Exception): String =
+        "Saving failed unexpectedly (${e.message ?: e::class.simpleName}). Check this workout in intervals.icu."
+
+    /** This edit once its save returned [result]. */
+    private fun LooseState.saved(result: LooseSaveResult): LooseState {
+        val done = copy(saving = false, preview = null)
+        return when (result) {
+            is LooseSaveResult.Success ->
+                if (preview?.delete == true) {
+                    done.copy(outcome = WORKOUT_DELETED, verified = true, deleted = true)
+                } else {
+                    done.copy(outcome = MOVED_AND_VERIFIED, verified = true, date = preview?.destination ?: date)
+                }
+            is LooseSaveResult.Failure -> done.copy(error = result.message)
+            is LooseSaveResult.Stale -> done.copy(preview = result.refreshedPreview, notice = STALE_DELETE)
+            is LooseSaveResult.NotWritable -> done.copy(error = result.reason)
+            LooseSaveResult.Busy -> copy(saving = false, error = CHANGE_BUSY)
+        }
+    }
+
     /** Whether a click or drag on empty day space may open the editor: not while a move or a delete check is open (AC 9). */
-    private val dayGesturesOpen: Boolean get() = state.value.move?.open != true && state.value.delete?.open != true
+    private val dayGesturesOpen: Boolean
+        get() = state.value.move?.open != true && state.value.delete?.open != true && state.value.loose?.open != true
 
     /** A click on [date]'s empty day space, a past day's or another month's included: the editor on that day (AC 1, 6, 9). */
     fun clickDay(date: LocalDate) = openSpanEditor(date, date)
@@ -974,6 +1155,7 @@ class CalendarHolder(
                     )
                 }
         movedEvents = movedOf(folderId)
+        appliedMovedEvents = movedOf(st.appliedPlanId).keys
         // The selected plan's chips measured as its record says, so its week totals agree with its checks (COR-1).
         val walksCounted = folderId?.let(records::get).walksCountedIn
         val weeks =

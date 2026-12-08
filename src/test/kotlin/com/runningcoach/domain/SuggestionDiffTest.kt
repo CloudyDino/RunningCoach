@@ -5,10 +5,13 @@ import com.runningcoach.domain.RuleFixtures.afterLeaves
 import com.runningcoach.domain.RuleFixtures.easyMi
 import com.runningcoach.domain.RuleFixtures.easyMin
 import com.runningcoach.domain.RuleFixtures.input
+import com.runningcoach.domain.RuleFixtures.limitedDays
 import com.runningcoach.domain.RuleFixtures.longMi
 import com.runningcoach.domain.RuleFixtures.mi
 import com.runningcoach.domain.RuleFixtures.plan
 import com.runningcoach.domain.RuleFixtures.workout
+import com.runningcoach.testing.afterLeaves
+import com.runningcoach.testing.weekEdits
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -93,10 +96,11 @@ class SuggestionDiffTest {
                 ),
             )
 
+        // A limited day trims the run on its own, a single-workout edit with its own diff.
         val cut =
             RulesEngine
-                .analyse(input(analysed).copy(volumeCeiling = mi(16.0)))
-                .single { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId == 1L }
+                .analyse(input(analysed).copy(calendarSpans = listOf(limitedDays(0))))
+                .single { it.ruleId == RuleIds.LIMITED && it.targetWorkoutId == 1L }
         val diff = cut.diff()
 
         assertFalse(cut.writable)
@@ -132,8 +136,8 @@ class SuggestionDiffTest {
     private val stridesRun = listOf(easyMi(6.0), stridesBlock)
 
     /**
-     * Rule 1's cut of Tuesday's 6 mi easy run with strides, titled as the app titles it, whose description, as another
-     * tool wrote it, is [description].
+     * A limited day's trim of Tuesday's 6 mi easy run with strides, a single-workout edit, titled as the app titles it,
+     * whose description, as another tool wrote it, is [description].
      */
     private fun stridesCut(description: String?): Suggestion {
         val analysed =
@@ -146,8 +150,8 @@ class SuggestionDiffTest {
                 ),
             )
         return RulesEngine
-            .analyse(input(analysed).copy(volumeCeiling = mi(16.0)))
-            .single { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId == 1L }
+            .analyse(input(analysed).copy(calendarSpans = listOf(limitedDays(1))))
+            .single { it.ruleId == RuleIds.LIMITED && it.targetWorkoutId == 1L }
     }
 
     /** Every highlighted span of [diff], as text. */
@@ -200,28 +204,26 @@ class SuggestionDiffTest {
 
     @Test
     fun `COORD-2 a trim is rounded down to a tenth of a mile, so the text and the title agree and the week stays within the rule`() {
-        val cuts =
-            RulesEngine
-                .analyse(
-                    input(
-                        plan(
-                            listOf(
-                                workout(1, 1, listOf(easyMi(6.3))),
-                                workout(2, 3, listOf(easyMi(5.7))),
-                                workout(3, 6, listOf(longMi(8.0))),
-                            ),
-                        ),
-                    ).copy(volumeCeiling = mi(16.0)),
-                ).filter { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId != null }
+        val analysed =
+            plan(
+                listOf(
+                    workout(1, 1, listOf(easyMi(6.3))),
+                    workout(2, 3, listOf(easyMi(5.7))),
+                    workout(3, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val cuts = RulesEngine.analyse(input(analysed).copy(volumeCeiling = mi(16.0))).weekEdits()
 
-        assertEquals(2, cuts.size)
+        // The long run is cut to its share of the week, and the easy runs share the rest.
+        assertEquals(listOf(1L, 2L, 3L), cuts.map { it.workoutId })
         for (cut in cuts) {
-            val miles = checkNotNull(afterLeaves(cut).single().distanceM) / METERS_PER_MILE
+            val miles = checkNotNull(cut.afterLeaves().single().distanceM) / METERS_PER_MILE
             assertEquals(Math.round(miles * 10) / 10.0, miles, 1e-9, "$miles")
-            assertEquals(miles, checkNotNull(cut.afterVolume) / METERS_PER_MILE, 1e-9)
-            assertTrue(" ${formatDecimal(miles)}mi " in checkNotNull(cut.after).text, cut.after?.text)
+            assertEquals(miles, cut.volumeAfter / METERS_PER_MILE, 1e-9)
+            assertTrue(" ${formatDecimal(miles)}mi " in cut.after.text, cut.after.text)
+            assertTrue(cut.after.name.contains(formatDecimal(miles)), cut.after.name)
         }
-        val week = 8.0 + cuts.sumOf { checkNotNull(it.afterVolume) / METERS_PER_MILE }
+        val week = cuts.sumOf { it.volumeAfter / METERS_PER_MILE }
         assertTrue(week <= 16.0 + 1e-9, "$week")
     }
 
@@ -240,9 +242,10 @@ class SuggestionDiffTest {
                             SINGLES,
                         ),
                     ).copy(volumeCeiling = 150 * 60.0),
-                ).first { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId == 1L }
+                ).weekEdits()
+                .single { it.workoutId == 1L }
 
-        val seconds = checkNotNull(afterLeaves(cut).single().durationSec)
+        val seconds = checkNotNull(cut.afterLeaves().single().durationSec)
         assertEquals(0, seconds % 60, "$seconds")
         assertTrue(seconds < 53 * 60)
     }
@@ -269,11 +272,11 @@ class SuggestionDiffTest {
                 workout(3, 3, listOf(easyMi(4.0))).copy(description = null),
                 workout(4, 6, listOf(longMi(8.0))),
             )
-        // 20 mi against a 17 mi ceiling: each easy run is trimmed to a whole 3 mi.
+        // Each easy run is on a day limited to 3 mi, so each is trimmed on its own to a whole 3 mi.
         val cuts =
             RulesEngine
-                .analyse(input(plan(runs)).copy(volumeCeiling = mi(17.0)))
-                .filter { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId != null }
+                .analyse(input(plan(runs)).copy(calendarSpans = listOf(limitedDays(1, 3))))
+                .filter { it.ruleId == RuleIds.LIMITED && it.targetWorkoutId != null }
 
         assertEquals(listOf(1L, 2L, 3L), cuts.map { it.targetWorkoutId })
         val nowSteps = cuts.map { checkNotNull(it.before).shown.lines().drop(1) }

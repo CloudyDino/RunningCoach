@@ -12,6 +12,7 @@ import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import com.runningcoach.domain.WeekLevels
@@ -20,6 +21,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.formatEnglishDayMonth
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.peakShapeBreaks
@@ -44,7 +46,7 @@ internal object VolumeRules {
     private const val ABOVE_CEILING = "Weekly volume above the ceiling"
     private const val ABOVE_RISE = "Weekly volume above the safe build rate"
     private const val ABOVE_BOTH = "Weekly volume above the ceiling and the safe build rate"
-    private const val RUN_ABOVE_RISE = "Run above the safe build rate"
+    internal const val RUN_ABOVE_RISE = "Run above the safe build rate"
 
     private const val PEAK_CITATION =
         "Daniels' Running Formula ch. 13 (peak, then cut volume each week and keep the intensity); Pfitzinger, Faster Road " +
@@ -77,11 +79,21 @@ internal object VolumeRules {
         val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
         val basis = input.planBasis ?: input.athleteBasis
         val rises = rises(input, plan, start, step)
+        val chain = perRunChain(input, plan, basis, step)
+        // On a calendar schedule a run over the per-run limit is cut to it, so a week's card cuts it at least that far.
+        val perRunLimits = if (perRun) emptyMap() else chain.over.associate { (run, limit) -> run.workout.id to limit }
+        val trims =
+            WeekTrims(
+                calendar = !perRun,
+                mustCut = { run -> perRunLimits[run.workout.id]?.let { run.volume - it } ?: 0.0 },
+                chainNeed = { i -> chainNeed(input, plan, chain, i, step) },
+                judged = if (perRun) WorkoutClassifier.judgedLongRunWeeks(plan, input.planIntent).toSet() else emptySet(),
+            )
         val cuts =
             (0 until plan.weekCount)
                 .filter { input.judgesWeek(it) }
-                .flatMap { weekCuts(input, plan, weekStart(start, it), it, rises[it], basis.currentVolume) }
-        return if (perRun) cuts + perRunAdvisories(input, plan, basis, step) else cuts
+                .flatMap { weekCuts(input, plan, weekStart(start, it), it, rises[it], basis.currentVolume, trims) }
+        return if (perRun) cuts + chain.over.map { (run, limit) -> perRunAdvisory(plan, run, limit) } else cuts
     }
 
     /**
@@ -129,7 +141,7 @@ internal object VolumeRules {
 
     /**
      * Rule 1's per-run check on a calendar schedule (DOMAIN "Calendar workouts"): each run from today longer than the
-     * per-run limit ([overLongRuns]) is shortened to it, its easy running cut as rule 2 cuts a long run, or, when that
+     * per-run limit ([perRunChain]) is shortened to it, its easy running cut as rule 2 cuts a long run, or, when that
      * cannot take enough off, or the run is one the rules never edit ([AnalysisInput.fixedWorkoutIds]), gets rule 1's
      * advisory. A plan's runs are never cut so (AC 79): the generator builds its long runs up to the limit over weeks.
      */
@@ -139,7 +151,7 @@ internal object VolumeRules {
         val basis = input.planBasis ?: input.athleteBasis
         val method = plan.method
         val distanceUnit = plan.distanceUnit
-        return overLongRuns(input, plan, basis, step).map { (run, limit) ->
+        return perRunChain(input, plan, basis, step).over.map { (run, limit) ->
             val runSteps = run.workout.doc?.steps
             val needed = run.volume - limit
             val steps =
@@ -151,8 +163,8 @@ internal object VolumeRules {
                 ruleId = RuleIds.rule(1),
                 reason =
                     "${run.workout.name} on ${formatShortDate(run.date)} is ${formatVolume(method, run.volume, distanceUnit)}, longer " +
-                        "than the ${formatVolume(method, limit, distanceUnit)} a run may be: your longest recent run plus one " +
-                        "step. Shorten it to ${formatVolume(method, runningVolume(plan, run, steps), distanceUnit)}.",
+                        "than the ${formatVolume(method, limit, distanceUnit)} a single run may be. That limit is your longest " +
+                        "recent run plus one step. Shorten it to ${formatVolume(method, runningVolume(plan, run, steps), distanceUnit)}.",
                 citation = PER_RUN_CITATION,
                 target = run,
                 afterSteps = steps,
@@ -166,10 +178,16 @@ internal object VolumeRules {
         }
     }
 
-    /** The most a week may hold by the progression rule, its races included, and the level it rises from. */
+    /**
+     * The most a week may hold by the progression rule, [limit], and how it is reached, for its reason text: the [level]
+     * a full week may reach after [from], scaled to a part week's [runs] (null for a full week), plus its [races].
+     */
     private class Rise(
         val limit: Double,
         val from: Double,
+        val level: Double,
+        val runs: Int?,
+        val races: Double,
     )
 
     /**
@@ -189,10 +207,10 @@ internal object VolumeRules {
         val leadIn = levels.leadIn
         return (0 until plan.weekCount).map { i ->
             if (i in exempt) return@map null
-            if (i < plan.leadInWeeks && leadIn != null) return@map riseOf(plan, i, leadIn, levels.beforeLeadIn ?: leadIn)
+            if (i < plan.leadInWeeks && leadIn != null) return@map riseOf(plan, i, leadIn, 1.0, levels.beforeLeadIn ?: leadIn)
             val share = fullWeekShare(input, plan, i) ?: return@map null
             val w = (i - plan.leadInWeeks).coerceAtLeast(0)
-            riseOf(plan, i, level(w) * share, if (w == 0) levels.beforeWeek1 else level(w - 1))
+            riseOf(plan, i, level(w), share, if (w == 0) levels.beforeWeek1 else level(w - 1))
         }
     }
 
@@ -238,17 +256,22 @@ internal object VolumeRules {
             } else {
                 held++
             }
-            riseOf(plan, i, allowed * share, from)
+            riseOf(plan, i, allowed, share, from)
         }
     }
 
-    /** Week [i]'s [Rise] for the [allowed] volume of its runs after [from]: its races added. */
+    /** Week [i]'s [Rise] for a full week's [level] after [from], scaled to the [share] of a full week it holds: its races added. */
     private fun riseOf(
         plan: AnalysedPlan,
         i: Int,
-        allowed: Double,
+        level: Double,
+        share: Double,
         from: Double,
-    ): Rise = Rise(allowed + plan.week(i).filter { it.kind == WorkoutKind.RACE }.sumOf { it.volume }, from)
+    ): Rise {
+        val races = plan.week(i).filter { it.kind == WorkoutKind.RACE }.sumOf { it.volume }
+        val runs = plan.week(i).count { it.kind != WorkoutKind.RACE }.takeIf { share < 1.0 }
+        return Rise(level * share + races, from, level, runs, races)
+    }
 
     /**
      * The share of a full week week [i] holds, races left out: 1, or for a partial lead-in its runs over the weekly
@@ -275,34 +298,42 @@ internal object VolumeRules {
         i: Int,
         rise: Rise?,
         currentVolume: Double?,
+        trims: WeekTrims,
     ): List<RuleDraft> {
         if (weekStart.plus(DAYS_PER_WEEK - 1, DateTimeUnit.DAY) < input.today) return emptyList()
         val method = plan.method
         val distanceUnit = plan.distanceUnit
         val volume = plan.weekVolume(i)
+        val v = { x: Double -> formatVolume(method, x, distanceUnit) }
         // Beside a plan, a calendar week is held to what the plan's own rule 1 holds its week to, so only the load the
         // loose workouts add is judged, never what history would allow the plan (DOMAIN "Calendar workouts").
         val planLimit =
             input.planWeekLimits[weekStart]?.let {
-                it to Bound("the ${formatVolume(method, it, distanceUnit)} your plan allows that week", PROGRESSION_CITATION)
+                it to
+                    Bound(
+                        "the ${v(it)} your plan allows that week",
+                        PROGRESSION_CITATION,
+                        "Your calendar workouts count toward it along with the plan's own.",
+                    )
             }
         // Each bound with the limit it sets: the ceiling, plus any race left out of the week's volume, and the rise.
         val ceilingBound =
             input.volumeCeiling?.takeIf { planLimit == null }?.let { ceiling ->
-                ceiling + leftOutRaces(plan, i, currentVolume) to
-                    Bound("the ${formatVolume(method, ceiling, distanceUnit)} ceiling", ceilingCitation(method))
+                val races = leftOutRaces(plan, i, currentVolume)
+                ceiling + races to
+                    if (races > VOLUME_EPSILON) {
+                        Bound(
+                            "the ${v(ceiling + races)} allowed",
+                            ceilingCitation(method),
+                            "That is your ${v(ceiling)} ceiling plus ${v(races)} of racing, which the ceiling leaves out.",
+                        )
+                    } else {
+                        Bound("the ${v(ceiling)} ceiling", ceilingCitation(method))
+                    }
             }
         val riseBound =
             planLimit ?: rise?.let {
-                it.limit to
-                    Bound(
-                        "the ${formatVolume(
-                            method,
-                            it.limit,
-                            distanceUnit,
-                        )} the progression rule allows after ${formatVolume(method, it.from, distanceUnit)}",
-                        PROGRESSION_CITATION,
-                    )
+                it.limit to Bound("the ${v(it.limit)} the progression rule allows", PROGRESSION_CITATION, riseWhy(it, input.runsPerWeek, v))
             }
         // Both limits allow the rounding tolerance: a week built exactly at the ceiling reads back a hair above it once its
         // timed steps (strides, recoveries) are measured at the whole-second paces the workout text states (QA-3).
@@ -310,7 +341,12 @@ internal object VolumeRules {
         // The workouts the rules never edit (a plan's beside loose calendar workouts) are never cut for their own excess:
         // the week is held to at least what they hold, so a cut takes only what the editable runs add.
         val fixed = plan.week(i).filter { it.workout.id in input.fixedWorkoutIds }.sumOf { it.volume }
-        val fixedBound = Bound("the ${formatVolume(method, fixed, distanceUnit)} your plan already holds that week", PROGRESSION_CITATION)
+        val fixedBound =
+            Bound(
+                "the ${v(fixed)} your plan already holds that week",
+                PROGRESSION_CITATION,
+                "Your plan's own workouts already reach its limit for that week, so your calendar workouts can add nothing to it.",
+            )
         val raised = { b: Pair<Double, Bound>? -> b?.let { if (fixed > it.first) fixed to fixedBound else it } }
         val ceilingHeld = raised(ceilingBound)
         val riseHeld = raised(riseBound)
@@ -325,51 +361,201 @@ internal object VolumeRules {
                 overCeiling -> ABOVE_CEILING
                 else -> ABOVE_RISE
             }
-        val easyRuns =
-            plan.week(i).filter {
-                it.kind == WorkoutKind.EASY &&
-                    it.date >= input.today &&
-                    it.workout.doc != null &&
-                    it.workout.id !in input.fixedWorkoutIds
+        val spread = WeekSpreads.spread(input, plan, i, limit, spreadLimits(input, plan, i, trims))
+        return listOf(weekDraft(plan, weekStart, volume, limit, bound, problem, spread))
+    }
+
+    /**
+     * How rule 1 spreads a week's cut on [calendar] workouts or a plan: what a run [mustCut] lose, the length a week's
+     * longest run must keep for later weeks ([chainNeed]), and, on a plan, the weeks rule 2 flags ([judged]).
+     */
+    private class WeekTrims(
+        val calendar: Boolean,
+        val mustCut: (ClassifiedWorkout) -> Double,
+        val chainNeed: (Int) -> Double,
+        val judged: Set<Int>,
+    )
+
+    /**
+     * What holds week [i]'s spread beside its limit: a long run's share of the week after the cuts as rule 2 judges it, so
+     * the card never leaves a share violation behind. On a calendar schedule a week of [CALENDAR_SHARE_MIN_RUNS] runs or
+     * more is held to the method's share, its long run cut to it first when it is over now, as calendar rule 2 would cut
+     * it. On a plan, a week rule 2 flags ([WeekTrims.judged]) is held to the share and cut to it first; any other week, an
+     * exception, an away week or one within the share, is held to the larger of the share and its long run's share now,
+     * so the cut never makes it worse; a lead-in, a plan type without long runs, or a week of too few runs, capped runs
+     * counted as runs fewer, to none.
+     */
+    private fun spreadLimits(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        i: Int,
+        trims: WeekTrims,
+    ): SpreadLimits {
+        val method = plan.method
+        val week = plan.week(i)
+        val runs = week.count { it.kind != WorkoutKind.RACE }
+        val longs = week.filter { it.kind == WorkoutKind.LONG }
+        val volumes = week.map { it.volume }
+        val base = SpreadLimits(trims.mustCut, trims.chainNeed(i))
+        val cap = method.longRunMaxShare
+        if (longs.isEmpty()) return base
+        if (trims.calendar) {
+            if (runs < CALENDAR_SHARE_MIN_RUNS || !method.longRunShareBinds(runs)) return base
+            val over = longs.any { !method.longRunPassesShare(it.volume, volumes) }
+            return SpreadLimits(trims.mustCut, base.chainNeed, cap, 0, shareFirst = over)
+        }
+        if (!input.planIntent.planType.hasLongRuns || i < plan.leadInWeeks) return base
+        val unit = method.volumeUnit
+        val capped =
+            week.count { it.kind == WorkoutKind.EASY && input.planIntent.capsRun(it.date, it.volume, plan.requestedStartDate, unit) }
+        if (!method.longRunShareBinds(runs - capped)) return base
+        if (i in trims.judged) return SpreadLimits(trims.mustCut, base.chainNeed, cap, capped, shareFirst = true)
+        val now = longs.maxOf { it.volume } / plan.weekVolume(i)
+        return SpreadLimits(trims.mustCut, base.chainNeed, maxOf(cap, now), capped)
+    }
+
+    /**
+     * Rule 1's one card for the over-limit week [weekStart] of [plan] (DOMAIN "§6 rule 1"): its [volume] over [limit]
+     * by [bound], titled by both, and the workouts [spread] changes, or, when no run can be cut, advice to cut the week
+     * by hand. It says what the changes take off and why any excess is left.
+     */
+    private fun weekDraft(
+        plan: AnalysedPlan,
+        weekStart: LocalDate,
+        volume: Double,
+        limit: Double,
+        bound: Bound,
+        problem: String,
+        spread: WeekSpread,
+    ): RuleDraft {
+        val method = plan.method
+        val v = { x: Double -> formatVolume(method, x, plan.distanceUnit) }
+        val shown = { x: Double -> shownVolume(method, plan.distanceUnit, x) }
+        val n = spread.cuts.size
+        // The cut as its rows show it, summed, and the week less it, so the figures add up exactly as shown (review RR-4).
+        val cut = spread.cuts.sumOf { shown(it.run.volume) - shown(it.run.volume - it.cut) }
+        val after = shown(volume) - cut
+        val leftOver = (after - shown(limit)).takeIf { spread.left > 0.0 && it > VOLUME_EPSILON }
+        val floor = v(spread.easyFloor)
+        val held = spread.shareCap?.let { it > method.longRunMaxShare + VOLUME_EPSILON } == true
+        // What the long run is held to: the method's share, or, in a week rule 2 excuses, its share now.
+        val within =
+            if (held) {
+                "keep its share of the week no larger than now"
+            } else {
+                "stay within ${wholePercent(
+                    method.longRunMaxShare,
+                )}% of the week"
             }
-        // A run gives up only its top-level easy steps, and never drops below the method's shortest easy run.
-        val floors =
-            easyRuns.associateWith { run ->
-                maxOf(method.easyRunMinimum, run.volume - easyVolume(plan, checkNotNull(run.workout.doc).steps))
+        val short = spread.overShare.isNotEmpty()
+        val changes =
+            if (n > 0) {
+                val what = if (n == 1) "The change below takes" else "The $n changes below take"
+                val share =
+                    if (short) {
+                        "the long run is cut toward ${wholePercent(method.longRunMaxShare)}% of the week, but can't get there"
+                    } else {
+                        "the long run is cut to ${wholePercent(method.longRunMaxShare)}% of the week"
+                    }
+                val perRun = "runs over the single-run limit are cut to it"
+                val first =
+                    when {
+                        FirstCut.SHARE in spread.first && FirstCut.PER_RUN in spread.first -> "First $share, and $perRun."
+                        FirstCut.SHARE in spread.first -> "First $share."
+                        FirstCut.PER_RUN in spread.first -> "First $perRun."
+                        else -> null
+                    }
+                val order =
+                    if (first == null) {
+                        "Easy runs are cut first, none below $floor, then the long run, then sessions."
+                    } else {
+                        "After that, easy runs are cut, none below $floor, then the long run, then sessions."
+                    }
+                val alongside =
+                    when {
+                        FirstCut.SHARE in spread.first -> null
+                        short -> "The long run can't be cut far enough to $within."
+                        spread.shareAlongside -> "The long run is cut alongside them to $within."
+                        else -> null
+                    }
+                listOfNotNull("$what ${v(cut)} off, bringing the week to ${v(after)}.", first, order, alongside).joinToString(" ")
+            } else {
+                null
             }
-        val targets = waterFill(easyRuns, volume - limit, floors)
-        var cut = 0.0
-        val cuts =
-            easyRuns.mapNotNull { run ->
-                val target = targets.getValue(run)
-                if (target >= run.volume - VOLUME_EPSILON) return@mapNotNull null
-                val runSteps = checkNotNull(run.workout.doc).steps
-                val steps = shortened(plan, run, runSteps, run.volume - target) ?: return@mapNotNull null
-                // Only easy steps shrink, so a run with less easy volume than its share leaves the rest over.
-                cut += run.volume - workoutVolume(plan, run, steps)
-                RuleDraft(
-                    ruleId = RuleIds.rule(1),
-                    reason =
-                        "Week of ${formatShortDate(weekStart)} plans ${formatVolume(method, volume, distanceUnit)}, " +
-                            "${formatVolume(
-                                method,
-                                volume - limit,
-                                distanceUnit,
-                            )} over ${bound.text}: the easy runs share the cut, this one " +
-                            "to ${formatVolume(method, runningVolume(plan, run, steps), distanceUnit)}.",
-                    citation = bound.citation,
-                    target = run,
-                    afterSteps = steps,
-                    currentValue = null,
-                    proposedValue = null,
-                    groupKey = weekStart.toString(),
-                    comparedValues = listOf(limit.toString(), formatVolume(method, volume, distanceUnit)),
-                    problem = problem,
+        val why =
+            if (!spread.anyRun) {
+                listOf("No run is left to cut this week.")
+            } else {
+                listOfNotNull(
+                    when {
+                        spread.editable == 0 -> null
+                        spread.chainHeld ->
+                            "Its easy runs are at $floor or less, and its longest run keeps the length a later week's long " +
+                                "run steps up from."
+                        else -> "Its easy runs are at $floor or less, and its long runs and sessions have no more easy running to cut."
+                    },
+                    spread.unreadable.takeIf { it > 0 }?.let { "${countOf(it, "run")} can't be read or edited here." },
                 )
+            }.joinToString(" ")
+        val problemText =
+            listOfNotNull(
+                "Week of ${formatShortDate(weekStart)} has ${v(volume)} scheduled, ${v(shown(volume) - shown(limit))} over ${bound.text}.",
+                bound.why,
+            ).joinToString(" ")
+        val left =
+            when {
+                n == 0 -> "None of its runs can be shortened. $why To fix it, drop a run or shorten a session yourself."
+                leftOver != null -> "That still leaves ${v(leftOver)} over. $why To fix the rest, drop a run or shorten a session yourself."
+                else -> null
             }
-        val left = volume - limit - cut
-        if (left <= VOLUME_EPSILON) return cuts
-        return cuts + leftoverDraft(method, distanceUnit, weekStart, volume, limit, bound, left, problem)
+        return RuleDraft(
+            ruleId = RuleIds.rule(1),
+            reason = listOfNotNull(problemText, changes, left).joinToString(" "),
+            finding = problemText,
+            citation = bound.citation,
+            target = null,
+            afterSteps = null,
+            currentValue = null,
+            proposedValue = null,
+            groupKey = weekStart.toString(),
+            comparedValues = listOf(weekStart.toString(), limit.toString(), formatVolume(method, volume, plan.distanceUnit)),
+            action = SuggestionAction.TrimWeek.takeIf { n > 0 },
+            notes = listOfNotNull("Week total: ${v(volume)} → ${v(after)}, with ${v(limit)} allowed.".takeIf { n > 0 }),
+            // A finding's week is its first change's calendar week, as a cut workout's was, or the week's own.
+            date =
+                spread.cuts
+                    .firstOrNull()
+                    ?.run
+                    ?.date ?: weekStart,
+            problem = problem,
+            title = "Week of ${formatEnglishDayMonth(weekStart)}: ${v(volume)} scheduled, ${v(limit)} allowed",
+            edits = spread.cuts,
+            // A long run left over its share keeps its own rule 2 card: the week card does not fix it.
+            uncovered = spread.overShare,
+        )
+    }
+
+    /**
+     * Why a week is held to [rise], in plain sentences: the level it comes in at, held or raised by one step of the
+     * progression rule, then any share of a part week of fewer than [runsPerWeek] runs and its races on top, in [v].
+     */
+    private fun riseWhy(
+        rise: Rise,
+        runsPerWeek: Int,
+        v: (Double) -> String,
+    ): String {
+        val step = rise.level - rise.from
+        val progression =
+            when {
+                step > VOLUME_EPSILON -> "the progression rule allows one step up of ${v(step)}"
+                step < -VOLUME_EPSILON -> "your plan's progression sets this week's level at ${v(rise.level)}"
+                else -> "the progression rule holds each level for a few weeks before raising it"
+            }
+        return listOfNotNull(
+            "Your weekly level going in is ${v(rise.from)}, and $progression.",
+            rise.runs?.let { "This week has only ${countOf(it, "run")} of your $runsPerWeek a week, so it is held to that share." },
+            "The ${v(rise.races)} of racing that week comes on top.".takeIf { rise.races > VOLUME_EPSILON },
+        ).joinToString(" ")
     }
 
     /** The volume of week [i]'s races longer than [currentVolume], which the ceiling leaves out. */
@@ -383,39 +569,31 @@ internal object VolumeRules {
             .filter { it.kind == WorkoutKind.RACE && ProgressionRule.raceLeftOutOfVolume(it.volume, currentVolume) }
             .sumOf { it.volume }
 
-    /** What rule 1 holds a week to, for its reason text, and the source of that limit. */
+    /** What rule 1 holds a week to, for its reason text: [text] names the limit, [why] explains it when it needs it. */
     private class Bound(
         val text: String,
         val citation: String,
+        val why: String? = null,
     )
 
     /**
-     * One advisory for each run from today, race excluded, longer than [ProgressionRule.perRunLimit] of [basis]'s
-     * recent-run baseline (floored as the generator floors it for a typed current volume) and every earlier plan week's
-     * longest run (AC 56, 79). Without a current volume there is no baseline, so a week is checked only against earlier
-     * plan weeks, and the first week with runs not at all. A down week the plan's intent names stands for the week it
-     * replaced, as the generator guards later weeks by that one (SPEC AC 95, 99): its own runs never count, and it counts
-     * as running that week's longest run as the intent stores it, or, for an intent without it, up to its own limit, the
-     * most the week it replaced could run. A week an accepted Away card changed counts as running at least the longest
-     * run it held before, which the intent stores too, as the weeks the card left were built from it (SPEC AC 220, 221).
+     * The per-run limits of [plan]'s weeks (AC 56, 79): each week's [limits], [ProgressionRule.perRunLimit] of [basis]'s
+     * recent-run [baseline] (floored as the generator floors it for a typed current volume) and every earlier week's
+     * [longest] run, and the runs from today, race excluded, longer than their week's limit ([over]), each with it, as
+     * rule 1's advisories judge them. Without a current volume there is no baseline, so a week is checked only against
+     * earlier plan weeks, and the first week with runs not at all. A down week the plan's intent names stands for the week
+     * it replaced, as the generator guards later weeks by that one (SPEC AC 95, 99): its own runs never count, and it
+     * counts as running that week's longest run as the intent stores it, or, for an intent without it, up to its own
+     * limit, the most the week it replaced could run. A week an accepted Away card changed counts as running at least the
+     * longest run it held before, which the intent stores too, as the weeks the card left were built from it (SPEC AC
+     * 220, 221).
      */
-    private fun perRunAdvisories(
+    private fun perRunChain(
         input: AnalysisInput,
         plan: AnalysedPlan,
         basis: ProgressionBasis,
         step: Double,
-    ): List<RuleDraft> = overLongRuns(input, plan, basis, step).map { (run, limit) -> perRunAdvisory(plan, run, limit) }
-
-    /**
-     * Each run from today, race excluded, longer than [ProgressionRule.perRunLimit] of [basis]'s recent-run baseline and
-     * every earlier plan week's longest run, with that limit, as [perRunAdvisories] judges them.
-     */
-    private fun overLongRuns(
-        input: AnalysisInput,
-        plan: AnalysedPlan,
-        basis: ProgressionBasis,
-        step: Double,
-    ): List<Pair<ClassifiedWorkout, Double>> {
+    ): PerRunChain {
         val method = plan.method
         val baseline =
             basis.currentVolume?.let {
@@ -431,28 +609,72 @@ internal object VolumeRules {
         val downWeeks = input.planIntent.downWeekIndexes
         val replaced = input.planIntent.replacedLongestRuns
         var earlierLongest: Double? = null
-        return (0 until plan.weekCount).flatMap { i ->
-            val runs = plan.week(i).filter { it.kind != WorkoutKind.RACE }
-            val before = earlierLongest
-            val limit = if (baseline == null && before == null) null else ProgressionRule.perRunLimit(baseline ?: 0.0, before ?: 0.0, step)
-            // On a calendar schedule a loose run from today over the limit counts as cut to it, as its card proposes, so
-            // later weeks step up from what the athlete runs once the earlier cards are accepted (LC-2).
-            val counted = { run: ClassifiedWorkout ->
-                val cut = limit != null && input.chainsPerRun && run.date >= input.today && run.workout.id !in input.fixedWorkoutIds
-                if (cut) minOf(run.volume, checkNotNull(limit)) else run.volume
-            }
-            val longest =
-                if (i in
-                    downWeeks
-                ) {
-                    replaced[i] ?: limit
-                } else {
-                    listOfNotNull(runs.maxOfOrNull(counted), replaced[i]).maxOrNull()
+        val limits = mutableListOf<Double?>()
+        val longests = mutableListOf<Double?>()
+        val over =
+            (0 until plan.weekCount).flatMap { i ->
+                val runs = plan.week(i).filter { it.kind != WorkoutKind.RACE }
+                val before = earlierLongest
+                val limit =
+                    if (baseline == null && before == null) null else ProgressionRule.perRunLimit(baseline ?: 0.0, before ?: 0.0, step)
+                // On a calendar schedule a loose run from today over the limit counts as cut to it, as its card proposes,
+                // so later weeks step up from what the athlete runs once the earlier cards are accepted (LC-2).
+                val counted = { run: ClassifiedWorkout ->
+                    val cut = limit != null && input.chainsPerRun && run.date >= input.today && run.workout.id !in input.fixedWorkoutIds
+                    if (cut) minOf(run.volume, checkNotNull(limit)) else run.volume
                 }
-            longest?.let { earlierLongest = maxOf(before ?: 0.0, it) }
-            if (limit == null) return@flatMap emptyList()
-            runs.filter { it.date >= input.today && it.volume > limit + VOLUME_EPSILON }.map { it to limit }
-        }
+                val longest =
+                    if (i in
+                        downWeeks
+                    ) {
+                        replaced[i] ?: limit
+                    } else {
+                        listOfNotNull(runs.maxOfOrNull(counted), replaced[i]).maxOrNull()
+                    }
+                longest?.let { earlierLongest = maxOf(before ?: 0.0, it) }
+                limits += limit
+                longests += longest
+                if (limit == null) return@flatMap emptyList()
+                runs.filter { it.date >= input.today && it.volume > limit + VOLUME_EPSILON }.map { it to limit }
+            }
+        return PerRunChain(baseline, limits, longests, over)
+    }
+
+    /** [perRunChain]'s result: the [baseline], each week's [limits] and [longest] run counted, and the runs [over] it. */
+    private class PerRunChain(
+        val baseline: Double?,
+        val limits: List<Double?>,
+        val longest: List<Double?>,
+        val over: List<Pair<ClassifiedWorkout, Double>>,
+    )
+
+    /**
+     * The length week [i]'s longest run must keep so that no later week's run, from today and within its per-run limit
+     * now, goes past the limit [chain] would give it once week [i]'s runs are shorter: the limit chains from the longest
+     * earlier run, so the week may lose only what a later week's runs do not need of it. 0 when nothing later leans on it
+     * (the baseline, another earlier week or the longest run the plan's intent records for week [i] covers it), or in a
+     * down week, whose own runs never count.
+     */
+    private fun chainNeed(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        chain: PerRunChain,
+        i: Int,
+        step: Double,
+    ): Double {
+        if (i in input.planIntent.downWeekIndexes) return 0.0
+        val recorded = input.planIntent.replacedLongestRuns[i]
+        return (i + 1 until plan.weekCount).maxOfOrNull { j ->
+            val limit = chain.limits[j] ?: return@maxOfOrNull 0.0
+            val needed =
+                plan
+                    .week(j)
+                    .filter { it.kind != WorkoutKind.RACE && it.date >= input.today && it.volume <= limit + VOLUME_EPSILON }
+                    .maxOfOrNull { it.volume } ?: return@maxOfOrNull 0.0
+            val others =
+                listOfNotNull(chain.baseline, recorded, (0 until j).filter { it != i }.mapNotNull { chain.longest[it] }.maxOrNull())
+            if ((others.maxOrNull() ?: 0.0) + step >= needed - VOLUME_EPSILON) 0.0 else needed - step
+        } ?: 0.0
     }
 
     /** Rule 1's advisory on [run], longer than the per-run [limit] (AC 79), about [subject] when given. */
@@ -467,15 +689,9 @@ internal object VolumeRules {
         return RuleDraft(
             ruleId = RuleIds.rule(1),
             reason =
-                "${run.workout.name} on ${formatShortDate(
-                    run.date,
-                )} is ${formatVolume(method, run.volume, distanceUnit)}, longer than the " +
-                    "${formatVolume(
-                        method,
-                        limit,
-                        distanceUnit,
-                    )} a run may be: your longest recent or earlier plan run plus one step. " +
-                    "Build up to it over more weeks, or shorten it.",
+                "${run.workout.name} on ${formatShortDate(run.date)} is ${formatVolume(method, run.volume, distanceUnit)}, longer " +
+                    "than the ${formatVolume(method, limit, distanceUnit)} a single run may be. That limit is your longest " +
+                    "recent or earlier plan run plus one step. Build up to it over more weeks, or shorten it.",
             citation = PER_RUN_CITATION,
             target = null,
             afterSteps = null,
@@ -543,7 +759,13 @@ internal object VolumeRules {
         val method = plan.method
         val distanceUnit = plan.distanceUnit
         val cap = method.longRunMaxShare
-        val beyond = if (exceptions) ", in more weeks than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow" else ""
+        val beyond =
+            if (exceptions) {
+                " A plan may go over it in up to ${countOf(method.longRunExceptionAllowance, "week")} that aren't back to back, " +
+                    "and this week isn't one of them."
+            } else {
+                ""
+            }
         return weeks.flatMap { i ->
             val weekVolume = plan.weekVolume(i)
             plan
@@ -566,10 +788,8 @@ internal object VolumeRules {
                     RuleDraft(
                         ruleId = RuleIds.rule(2),
                         reason =
-                            "The long run is ${percentageAboveLimit(
-                                long.volume / weekVolume,
-                                cap,
-                            )}% of its week, above ${wholePercent(cap)}%$beyond: shorten it to " +
+                            "The long run is ${percentageAboveLimit(long.volume / weekVolume, cap)}% of its week, above the " +
+                                "${wholePercent(cap)}% limit.$beyond Shorten it to " +
                                 "${formatVolume(method, runningVolume(plan, long, steps), distanceUnit)}.",
                         citation = longRunCitation(method),
                         target = long,
@@ -595,12 +815,10 @@ internal object VolumeRules {
         RuleDraft(
             ruleId = RuleIds.rule(2),
             reason =
-                "The long run on ${formatShortDate(long.date)} is ${percentageAboveLimit(
-                    long.volume / weekVolume,
-                    method.longRunMaxShare,
-                )}% of its week, above ${wholePercent(method.longRunMaxShare)}%$beyond, " +
-                    "and its easy running " +
-                    "cannot be cut to ${formatVolume(method, target, distanceUnit)}: restructure the run or add easy volume to the week.",
+                "The long run on ${formatShortDate(long.date)} is " +
+                    "${percentageAboveLimit(long.volume / weekVolume, method.longRunMaxShare)}% of its week, above the " +
+                    "${wholePercent(method.longRunMaxShare)}% limit.$beyond Cutting its easy running can't bring it down to " +
+                    "${formatVolume(method, target, distanceUnit)}, so restructure the run or add easy volume to the week.",
             citation = longRunCitation(method),
             target = null,
             afterSteps = null,
@@ -679,75 +897,6 @@ internal object VolumeRules {
             ),
         )
     }
-
-    /**
-     * Each run's new volume after taking [excess] off [runs] in proportion to their size, a run that would fall below
-     * its floor in [floors] stopping there and the rest sharing what it could not take.
-     */
-    private fun waterFill(
-        runs: List<ClassifiedWorkout>,
-        excess: Double,
-        floors: Map<ClassifiedWorkout, Double>,
-    ): Map<ClassifiedWorkout, Double> {
-        val targets = runs.associateWith { it.volume }.toMutableMap()
-        var remaining = excess
-        var active = runs.filter { it.volume > floors.getValue(it) + VOLUME_EPSILON }
-        while (remaining > VOLUME_EPSILON && active.isNotEmpty()) {
-            val total = active.sumOf { targets.getValue(it) }
-            val share = remaining / total
-            val floored = active.filter { targets.getValue(it) * (1 - share) < floors.getValue(it) }
-            if (floored.isEmpty()) {
-                active.forEach { targets[it] = targets.getValue(it) * (1 - share) }
-                remaining = 0.0
-            } else {
-                floored.forEach {
-                    remaining -= targets.getValue(it) - floors.getValue(it)
-                    targets[it] = floors.getValue(it)
-                }
-                active = active - floored.toSet()
-            }
-        }
-        return targets
-    }
-
-    private fun leftoverDraft(
-        method: TrainingMethod,
-        distanceUnit: DistanceUnit,
-        weekStart: LocalDate,
-        volume: Double,
-        limit: Double,
-        bound: Bound,
-        left: Double,
-        problem: String,
-    ): RuleDraft =
-        RuleDraft(
-            ruleId = RuleIds.rule(1),
-            reason =
-                "Week of ${formatShortDate(
-                    weekStart,
-                )} stays ${formatVolume(method, left, distanceUnit)} over ${bound.text} even with the easy " +
-                    "runs cut as far " +
-                    "as they go (none below ${formatVolume(
-                        method,
-                        method.easyRunMinimum,
-                        distanceUnit,
-                    )}): drop a run or shorten a session.",
-            citation = bound.citation,
-            target = null,
-            afterSteps = null,
-            currentValue = formatVolume(method, volume, distanceUnit),
-            proposedValue = formatVolume(method, limit, distanceUnit),
-            groupKey = weekStart.toString(),
-            comparedValues =
-                listOf(
-                    weekStart.toString(),
-                    limit.toString(),
-                    formatVolume(method, volume, distanceUnit),
-                    formatVolume(method, left, distanceUnit),
-                ),
-            date = weekStart,
-            problem = problem,
-        )
 
     private fun weekStart(
         start: LocalDate,

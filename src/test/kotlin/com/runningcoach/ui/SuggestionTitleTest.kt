@@ -15,7 +15,10 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.formatShortDate
+import com.runningcoach.testing.afterLeaves
 import com.runningcoach.testing.syntheticSuggestion
+import com.runningcoach.testing.weekEdits
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -100,7 +103,7 @@ class SuggestionTitleTest {
     }
 
     @Test
-    fun `AC 117 the engine's rule 1 cut is titled with its weekday, kind and the volume its reason and its text name`() {
+    fun `AC 117 the engine's rule 1 week card is titled by its week, and each row names the volume its workout's text writes`() {
         val plan =
             RuleFixtures.plan(
                 listOf(
@@ -109,18 +112,20 @@ class SuggestionTitleTest {
                     RuleFixtures.workout(3, 6, listOf(RuleFixtures.longMi(8.0))),
                 ),
             )
-        val cut =
+        val card =
             RulesEngine
                 .analyse(RuleFixtures.input(plan).copy(volumeCeiling = RuleFixtures.mi(16.0)))
-                .first { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId == 1L }
+                .single { it.ruleId == RuleIds.rule(1) }
 
-        val volume = Units.MILES.distance(checkNotNull(cut.afterVolume))
-        assertEquals(WorkoutKind.EASY, cut.targetKind)
-        assertEquals(ProposedChange.TRIM, cut.change)
-        assertEquals("Trim Tuesday's easy run to $volume mi", title(cut))
-        assertTrue("this one to $volume mi." in cut.reason, cut.reason)
-        val text = checkNotNull(cut.after).text
-        assertTrue(" ${formatDecimal(checkNotNull(cut.afterVolume) / METERS_PER_MILE)}mi " in text, text)
+        assertEquals("Week of 1 Mar: 20.0 mi scheduled, 16.0 mi allowed", title(card))
+        assertEquals(listOf(1L, 2L, 3L), card.weekEdits.map { it.workoutId })
+        assertEquals(card.weekEdits.size, card.planDiff.size)
+        card.weekEdits.zip(card.planDiff).forEach { (edit, row) ->
+            val volume = Units.MILES.distance(edit.volumeAfter)
+            assertEquals("${formatShortDate(edit.date)} · ${edit.before.name}", row.label)
+            assertTrue(checkNotNull(row.proposed).startsWith("$volume mi (−"), "$row")
+            assertTrue(" ${formatDecimal(edit.volumeAfter / METERS_PER_MILE)}mi " in edit.after.text, edit.after.text)
+        }
     }
 
     @Test
@@ -141,15 +146,24 @@ class SuggestionTitleTest {
                     RuleFixtures.workout(3, 6, listOf(RuleFixtures.longMi(8.0))),
                 ),
             )
-        val cut =
+        // Rule 1's week card trims it with the week's other runs; a limited day trims it on its own.
+        val week =
             RulesEngine
                 .analyse(RuleFixtures.input(plan).copy(volumeCeiling = RuleFixtures.mi(16.0)))
-                .first { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId == 1L }
+                .weekEdits()
+                .single { it.workoutId == 1L }
+        val easyInWeek = checkNotNull(week.afterLeaves().first().distanceM) / METERS_PER_MILE
+        val shownInWeek = Units.MILES.distance(easyInWeek * METERS_PER_MILE)
+        assertEquals("Easy $shownInWeek mi + 6 Strides", week.after.name)
+        assertTrue(" ${formatDecimal(easyInWeek)}mi " in week.after.text, week.after.text)
 
+        val cut =
+            RulesEngine
+                .analyse(RuleFixtures.input(plan).copy(calendarSpans = listOf(RuleFixtures.limitedDays(1))))
+                .single { it.ruleId == RuleIds.LIMITED && it.targetWorkoutId == 1L }
         val easy = checkNotNull(RuleFixtures.afterLeaves(cut).first().distanceM) / METERS_PER_MILE
         val shown = Units.MILES.distance(easy * METERS_PER_MILE)
-        assertEquals("Trim Tuesday's easy run to $shown mi", title(cut))
-        assertTrue("this one to $shown mi." in cut.reason, cut.reason)
+        assertEquals("Shorten Tuesday's easy run to $shown mi", title(cut))
         assertTrue("Easy $shown mi + 6 Strides" == cut.after?.name, cut.after?.name)
         assertTrue(" ${formatDecimal(easy)}mi " in checkNotNull(cut.after).text, cut.after?.text)
     }

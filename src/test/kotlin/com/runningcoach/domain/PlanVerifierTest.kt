@@ -381,6 +381,19 @@ class PlanVerifierTest {
     }
 
     @Test
+    fun `AfterAccept of several workouts fails title, duration and pace-target naming only a written workout missing from the folder`() {
+        val both = VerificationScope.AfterAccept(setOf(2L, 3L), 0, start)
+        val missing = input(plan.filterNot { it.id == 3L }).copy(scope = both)
+
+        for (name in listOf(CheckNames.TITLE, CheckNames.DURATION, CheckNames.PACE_TARGET)) {
+            val result = check(missing, name)
+            assertEquals(CheckStatus.FAIL, result.status, name)
+            assertEquals("written workout 3 not in the folder", result.detail, name)
+            assertEquals(CheckStatus.PASS, check(input().copy(scope = both), name).status, name)
+        }
+    }
+
+    @Test
     fun `AfterAccept long-run fails only above the larger of the pre-edit flagged count and the allowance (AC 26)`() {
         val threeViolations = input(workouts(listOf(7.0, 5.0, 7.0, 5.0, 7.0).withIndex().flatMap { (i, miles) -> trainingWeek(i, miles) }))
 

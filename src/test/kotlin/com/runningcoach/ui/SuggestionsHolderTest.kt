@@ -49,6 +49,8 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.WeekEdit
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatDecimal
@@ -62,6 +64,9 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
+import com.runningcoach.testing.weekCards
+import com.runningcoach.testing.weekEditIds
+import com.runningcoach.testing.weekEdits
 import com.runningcoach.ui.components.DateInputState
 import com.runningcoach.ui.components.withCurrentDate
 import io.ktor.http.HttpMethod
@@ -493,7 +498,7 @@ class SuggestionsHolderTest {
             val withOverride = analysedOverCeilingRule1(CEILING_M, peakCeiling = null)
             val withPeak = analysedOverCeilingRule1(null, peakCeiling = CEILING_M)
 
-            assertEquals(listOf(EASY_ID), withPeak.mapNotNull { it.targetWorkoutId })
+            assertEquals(listOf(EASY_ID), withPeak.weekEditIds())
             assertEquals(withOverride.map { it.reason }, withPeak.map { it.reason })
         }
 
@@ -523,7 +528,7 @@ class SuggestionsHolderTest {
 
             holder.selectFolder(FOLDER_ID).join()
 
-            assertEquals(listOf(EASY_ID), applied.mapNotNull { it.targetWorkoutId })
+            assertEquals(listOf(EASY_ID), applied.weekEditIds())
             val context = assertNotNull(holder.state.value.context, "${holder.state.value}")
             assertEquals(FOLDER_ID, context.folderId)
             assertEquals(emptyList(), context.suggestions.filter { it.ruleId == RuleIds.rule(1) }.map { it.reason })
@@ -549,7 +554,7 @@ class SuggestionsHolderTest {
     }
 
     /**
-     * Rule 1's cuts of the applied plan under [record]: each of [weeks] is two easy runs of that many metres, on the
+     * Rule 1's week cards on the applied plan under [record]: each of [weeks] is two easy runs of that many metres, on the
      * Friday and Sunday of its week.
      */
     private suspend fun TestScope.rule1Cuts(
@@ -567,7 +572,7 @@ class SuggestionsHolderTest {
         val holder = holder()
         holder.analyse().join()
         val context = assertNotNull(holder.state.value.context, "${holder.state.value}")
-        return context.suggestions.filter { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId != null }
+        return context.suggestions.weekCards()
     }
 
     private val externalRecord =
@@ -589,10 +594,12 @@ class SuggestionsHolderTest {
 
             // Only the build rise is left: 20 km plus 1 mi for each of the plan's 2 weekly runs, each cut run rounded down
             // to a whole tenth of its km.
-            val week1 = 30000.0 - injured.sumOf { 15000.0 - checkNotNull((checkNotNull(it.after?.steps).single() as LeafStep).distanceM) }
+            val week1 =
+                30000.0 -
+                    injured.weekEdits().sumOf { 15000.0 - checkNotNull((checkNotNull(it.after.steps).single() as LeafStep).distanceM) }
             val allowed = 20000.0 + 2 * METERS_PER_MILE
             assertTrue(week1 <= allowed && week1 > allowed - ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M), "$week1")
-            assertTrue("allows after 12.4 mi" in injured.first().reason, injured.first().reason)
+            assertTrue("weekly level going in is 12.4 mi" in injured.first().reason, injured.first().reason)
         }
 
     @Test
@@ -1106,10 +1113,7 @@ class SuggestionsHolderTest {
             assertEquals(before, holder.state.value.context)
             holder.analyseIfStale().join()
             assertFalse(holder.state.value.stale)
-            val cuts =
-                assertNotNull(holder.state.value.context).suggestions.filter {
-                    it.ruleId == RuleIds.rule(1) && it.targetWorkoutId != null
-                }
+            val cuts = assertNotNull(holder.state.value.context).suggestions.weekCards()
             assertEquals(emptyList(), cuts.map { it.reason })
             // An analysis that is not stale is not run again.
             val requests = server.requests.size
@@ -1144,7 +1148,7 @@ class SuggestionsHolderTest {
             val context = analysedOverCeiling()
 
             assertTrue(context.fullyLabelled)
-            assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
+            assertTrue(context.suggestions.weekEdits().any { it.writable }, "${context.suggestions}")
         }
 
     @Test
@@ -1187,7 +1191,7 @@ class SuggestionsHolderTest {
             val context = analysedOverCeiling(quality = StepLabels.T to e)
 
             assertTrue(context.fullyLabelled)
-            assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
+            assertTrue(context.suggestions.weekEdits().any { it.writable }, "${context.suggestions}")
         }
 
     @Test
@@ -1197,7 +1201,7 @@ class SuggestionsHolderTest {
             val context = analysedOverCeiling(quality = "injury cut march first" to e)
 
             assertTrue(context.fullyLabelled)
-            assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
+            assertTrue(context.suggestions.weekEdits().any { it.writable }, "${context.suggestions}")
         }
 
     @Test
@@ -1207,8 +1211,9 @@ class SuggestionsHolderTest {
             val context = analysedOverCeiling(races = listOf(recentRace), quality = "Tempo" to t)
 
             assertFalse(context.fullyLabelled)
-            assertTrue(context.suggestions.any { it.targetWorkoutId != null }, "${context.suggestions}")
+            assertTrue(context.suggestions.weekEdits().isNotEmpty(), "${context.suggestions}")
             assertTrue(context.suggestions.none { it.writable }, "${context.suggestions}")
+            assertTrue(context.suggestions.weekEdits().none { it.writable }, "${context.suggestions}")
         }
 
     @Test
@@ -1270,6 +1275,51 @@ class SuggestionsHolderTest {
             assertTrue("PUT" to "/athlete/$ATHLETE/workouts/$WORKOUT_ID" in writes, "$writes")
             assertTrue("PUT" to "/athlete/$ATHLETE/events/$EVENT_ID" in writes, "$writes")
             assertTrue(server.requests.none { OTHER_ATHLETE in it.path && it.method != "GET" }, "${server.requests}")
+        }
+
+    @Test
+    fun `accepting a plan's week card from Suggestions writes each workout and its calendar event in place`() =
+        runTest {
+            val record = PlanRecord(folderId = FOLDER_ID, ownerId = ATHLETE, athleteId = ATHLETE, method = MethodId.DANIELS.name)
+            PreferencesStore(prefsFile).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+            routeWorkoutPut()
+            workoutsJson =
+                """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":${folderStart.until(today).days},""" +
+                """"name":"Easy 5.0 mi","description":"- Easy 50m"}]"""
+            serveWorkoutEvent()
+            val holder = holder()
+            holder.analyse().join()
+            // Cut to a paced 4 mi, which reads back with its title and pace target.
+            val after = WorkoutSnapshot("Easy 4.0 mi", null, "- easy 4mi 9:20/mi-9:40/mi Pace")
+            val card =
+                edit(today).copy(
+                    action = SuggestionAction.TrimWeek,
+                    targetWorkoutId = null,
+                    after = null,
+                    weekEdits =
+                        listOf(
+                            WeekEdit(
+                                workoutId = WORKOUT_ID,
+                                date = today.toKotlinLocalDate(),
+                                kind = WorkoutKind.EASY,
+                                before = WorkoutSnapshot("Easy 5.0 mi", null, "- Easy 50m"),
+                                after = after,
+                                cut = METERS_PER_MILE,
+                                volumeAfter = 4 * METERS_PER_MILE,
+                                volumeUnit = VolumeUnit.DISTANCE_M,
+                                writable = true,
+                            ),
+                        ),
+                )
+
+            holder.accept(card).join()
+
+            assertEquals(
+                listOf("PUT /athlete/$ATHLETE/workouts/$WORKOUT_ID", "PUT /athlete/$ATHLETE/events/$EVENT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertIs<AcceptResult.Success>(holder.state.value.result, "${holder.state.value}")
+            assertTrue(eventsJson.contains(after.text), eventsJson)
         }
 
     @Test

@@ -25,6 +25,7 @@ import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.wireText
@@ -41,8 +42,9 @@ import kotlin.test.assertTrue
 /**
  * RR-1: a cut to a run with more than one easy step is written step by step, each amount rounded as the encoder writes
  * it. Rules 1, 2 and 8 propose amounts whose written total, read back from the accepted text, is within the rule (so
- * re-analysing raises no repeat suggestion, and rule 8's cut is never short) and is the total the title and reason name.
- * Each amount is one that per-step rounding of the scaled steps alone wrote over the target.
+ * re-analysing raises no repeat suggestion, and rule 8's cut is never short) and is the total the card names: a single
+ * edit's title and reason, or the row of rule 1's week card. Each amount is one that per-step rounding of the scaled
+ * steps alone wrote over the target.
  */
 class WrittenCutTest {
     /** How the run's steps are written: in miles or kilometres for Daniels, in minutes for Singles. */
@@ -129,16 +131,14 @@ class WrittenCutTest {
         }
     }
 
-    /** [workouts] after accepting [cuts], each target read back from the text Accept writes, as [intervals] reads it. */
+    /** [workouts] after accepting each workout's text in [afters], read back from the text Accept writes, as [intervals] reads it. */
     private fun accept(
         workouts: List<PlanWorkout>,
-        cuts: List<Suggestion>,
+        afters: Map<Long, WorkoutSnapshot>,
         intervals: Boolean,
     ): List<PlanWorkout> =
         workouts.map { w ->
-            val cut = cuts.firstOrNull { it.targetWorkoutId == w.id } ?: return@map w
-            assertTrue(cut.writable, "${cut.ruleId} on ${w.id} must be written")
-            val after = checkNotNull(cut.after)
+            val after = afters[w.id] ?: return@map w
             stored(w.copy(name = after.name, description = after.text, doc = WorkoutDoc(parse(after.text))), intervals)
         }
 
@@ -154,7 +154,8 @@ class WrittenCutTest {
         input: (List<PlanWorkout>) -> AnalysisInput,
     ): Pair<List<Suggestion>, List<PlanWorkout>> {
         assertTrue(cuts.isNotEmpty())
-        val accepted = accept(workouts, cuts, intervals)
+        cuts.forEach { assertTrue(it.writable, "${it.ruleId} on ${it.targetWorkoutId} must be written") }
+        val accepted = accept(workouts, cuts.associate { checkNotNull(it.targetWorkoutId) to checkNotNull(it.after) }, intervals)
         val analysed = plan(accepted, written.method)
         for (cut in cuts) {
             val readBack = analysed.workouts.single { it.workout.id == cut.targetWorkoutId }.volume
@@ -173,10 +174,12 @@ class WrittenCutTest {
         intervals: Boolean,
     ) {
         // Two runs of a short and a long easy step, cut to 0.75 or 0.675 of their size: each step's scaled amount rounds up.
+        // The long run is within its share of the ceiling, so the week card cuts the easy runs alone, none to their floor.
         val (small, large, long, ceiling) =
             when (written) {
-                Written.TIMED -> listOf(7.0, 33.0, 80.0, 134.0)
-                else -> listOf(0.7, 2.9, 8.0, 13.4)
+                Written.MI -> listOf(0.7, 2.9, 2.9, 8.3)
+                Written.KM -> listOf(1.4, 5.8, 5.8, 16.6)
+                Written.TIMED -> listOf(7.0, 33.0, 29.0, 83.0)
             }
         val workouts =
             listOf(
@@ -186,12 +189,24 @@ class WrittenCutTest {
             ).map { stored(it, intervals) }
         val input = { ws: List<PlanWorkout> -> input(plan(ws, written.method)).copy(volumeCeiling = ceiling * written.size) }
 
-        val cuts = RulesEngine.analyse(input(workouts)).filter { it.ruleId == RuleIds.rule(1) }
+        val card = RulesEngine.analyse(input(workouts)).single { it.ruleId == RuleIds.rule(1) }
 
-        assertEquals(listOf(1L, 2L), cuts.map { it.targetWorkoutId })
-        val (again, accepted) = acceptAndReanalyse(written, workouts, cuts, intervals, input)
+        // In kilometres the week is shown in miles: bringing the week to its limit as shown also takes a tenth off the long
+        // run to keep it within its share, as the card says.
+        val edited = if (written == Written.KM) listOf(1L, 2L, 3L) else listOf(1L, 2L)
+        assertEquals(edited, card.weekEdits.map { it.workoutId }, card.reason + card.planDiff)
+        card.weekEdits.forEach { assertTrue(it.writable, "rule 1 on ${it.workoutId} must be written") }
+        val accepted = accept(workouts, card.weekEdits.associate { it.workoutId to it.after }, intervals)
+        val analysed = plan(accepted, written.method)
+        card.weekEdits.zip(card.planDiff).forEach { (edit, row) ->
+            val readBack = analysed.workouts.single { it.workout.id == edit.workoutId }.volume
+            assertEquals(readBack, edit.volumeAfter, 1e-6, "rule 1 on ${edit.workoutId}")
+            val shown = formatVolume(written.method, readBack)
+            assertTrue(checkNotNull(row.proposed).startsWith("$shown ("), "${row.proposed} vs $shown")
+        }
+        val again = RulesEngine.analyse(input(accepted))
         assertTrue(again.none { it.ruleId == RuleIds.rule(1) }, "${again.filter { it.ruleId == RuleIds.rule(1) }.map { it.reason }}")
-        assertTrue(plan(accepted, written.method).weekVolume(0) <= ceiling * written.size + 1e-6)
+        assertTrue(analysed.weekVolume(0) <= ceiling * written.size + 1e-6)
     }
 
     @ParameterizedTest(name = "{0}, read back as intervals.icu does: {1}")

@@ -51,6 +51,10 @@ internal const val NOT_PART_OF_A_PLAN = "Not part of a plan: method-specific che
 /** The muted line a calendar workout's card shows above its citation. */
 internal const val CALENDAR_CARD_NOTE = "Calendar workout, not part of a plan: Accept edits this workout on the calendar only."
 
+/** The muted line a calendar week card shows above its citation: Accept edits each workout it lists, and nothing else. */
+internal const val CALENDAR_WEEK_CARD_NOTE =
+    "Calendar workouts, not part of a plan: Accept edits each workout listed on the calendar only, all at once."
+
 /**
  * The Suggestions page's line on the calendar workouts [check] read: that they are not part of a plan, how many from today
  * were checked against the athlete's recent running and how, and, beside a plan, that they count as extra load.
@@ -86,7 +90,7 @@ internal fun cardButton(s: Suggestion): CardButton =
     when (s.action) {
         null -> CardButton.NONE
         SuggestionAction.WorkoutEdit, is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold,
-        is SuggestionAction.ReviseForAway, is SuggestionAction.Realign, SuggestionAction.CalendarEdit,
+        is SuggestionAction.ReviseForAway, is SuggestionAction.Realign, SuggestionAction.CalendarEdit, SuggestionAction.TrimWeek,
         -> CardButton.ACCEPT
     }
 
@@ -94,7 +98,8 @@ internal fun cardButton(s: Suggestion): CardButton =
  * [s]'s plain-language title, on its card and in the dashboard preview, with volumes in the user's display [units]
  * (SPEC AC 117): the verb of the change it proposes, the target's weekday and kind, and the key change, as in "Trim
  * Tuesday's easy run to 3.4 mi". A threshold card states the pace change, an Away card its stretch ("Away 10 Mar – 16
- * Mar", SPEC AC 62); a suggestion with no proposed workout states its value change, else the reason's first sentence.
+ * Mar", SPEC AC 62); an advisory with its own [Suggestion.title] states it; a suggestion with no proposed workout
+ * states its value change, else the reason's first sentence.
  */
 internal fun cardTitle(
     s: Suggestion,
@@ -104,6 +109,7 @@ internal fun cardTitle(
     (s.action as? SuggestionAction.ReviseForAway)?.stretch?.let { (first, last) ->
         return "Away ${first.format(Dates.dayMonth)} – ${last.format(Dates.dayMonth)}"
     }
+    s.title?.let { return it }
     val after = s.after
     if (s.before == null || after == null) {
         return if (s.currentValue != null && s.proposedValue != null) "${s.currentValue} → ${s.proposedValue}" else shortReason(s)

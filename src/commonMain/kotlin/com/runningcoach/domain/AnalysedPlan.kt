@@ -24,6 +24,8 @@ data class AnalysedPlan(
      * external plans, false for newer generated plans. Every read and edit measures it the same way (COR-1).
      */
     val walksCounted: Boolean = false,
+    /** Whether calendar step labels take precedence over their pace when zoning. */
+    val labelsFirst: Boolean = false,
 ) {
     val weekCount: Int = (workouts.maxOfOrNull { it.weekIndex } ?: -1) + 1
 

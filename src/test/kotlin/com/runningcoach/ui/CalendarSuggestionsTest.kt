@@ -19,6 +19,7 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.WorkoutSnapshot
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.LooseCalendar
@@ -144,6 +145,41 @@ class CalendarSuggestionsTest {
             )
         }
 
+    @Test
+    fun `accepting a calendar week card from Suggestions writes each of its calendar events and nothing else`() =
+        runTest {
+            val server = FakeIntervalsServer()
+            val calendar = LooseCalendar(server, ATHLETE, today)
+            // Five 13 km easy runs next week at the athlete's easy band, far over their recent 40 km.
+            calendar.events.clear()
+            val monday = mondayOnOrBefore(today).plusWeeks(1)
+            listOf(0, 1, 2, 3, 5).forEachIndexed { i, day ->
+                calendar.events +=
+                    LooseCalendar.Event(WEEK_BASE + i, monday.plusDays(day.toLong()), "Easy Run", "- Easy 13km ${calendar.easyBand} Pace")
+            }
+            val holder = holder(server, calendar)
+            holder.analyse().join()
+            val card =
+                holder.state
+                    .first { it.context != null }
+                    .context!!
+                    .suggestions
+                    .single { it.ruleId == RuleIds.rule(1) && it.action == SuggestionAction.TrimWeek }
+            assertTrue(card.calendarWorkout, "$card")
+            val edits = card.weekEdits.sortedBy { it.date }
+            assertTrue(edits.size >= 2, "$edits")
+
+            holder.accept(card).join()
+            advanceUntilIdle()
+
+            assertIs<AcceptResult.Success>(holder.state.value.result, "${holder.state.value}")
+            assertEquals(
+                edits.map { "PUT /athlete/$ATHLETE/events/${it.workoutId}" },
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            edits.forEach { e -> assertEquals(e.after.text, calendar.events.single { it.id == e.workoutId }.description) }
+        }
+
     private fun TestScope.holder(
         server: FakeIntervalsServer,
         calendar: LooseCalendar,
@@ -165,5 +201,6 @@ class CalendarSuggestionsTest {
 
     private companion object {
         const val ATHLETE = "i700002"
+        const val WEEK_BASE = 9400L
     }
 }

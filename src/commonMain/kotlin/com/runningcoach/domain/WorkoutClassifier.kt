@@ -145,7 +145,24 @@ object WorkoutClassifier {
         val paces = bands?.let(::bandPaces) ?: labelledPaces(workouts)
         return classifyWith(folder, workouts, method, null, paces, bands, null, external = true, walksCounted = true, raceDays) { leaf ->
             statedZone(leaf) ?: bands?.let { leafZone(leaf, it) } ?: Zone.E
-        }.copy(distanceUnit = distanceUnit)
+        }.copy(distanceUnit = distanceUnit, labelsFirst = true)
+    }
+
+    /**
+     * [leaf]'s zone as [plan] was classified: by its label, then its pace against the plan's bands, on a calendar schedule
+     * ([AnalysedPlan.labelsFirst]); by its pace against them when the plan was read against bands ([classify] with
+     * them); else by its label, E without one.
+     */
+    fun zoneIn(
+        plan: AnalysedPlan,
+        leaf: LeafStep,
+    ): Zone {
+        val bands = plan.bands
+        return when {
+            plan.labelsFirst -> statedZone(leaf) ?: bands?.let { leafZone(leaf, it) } ?: Zone.E
+            bands != null -> leafZone(leaf, bands)
+            else -> leafZone(leaf)
+        }
     }
 
     /** [leaf]'s zone as its rest intensity or label states it ([leafZone] without its E default); null when neither does. */

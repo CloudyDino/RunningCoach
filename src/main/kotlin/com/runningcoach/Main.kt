@@ -10,6 +10,7 @@ import com.runningcoach.app.AppServices
 import com.runningcoach.data.AppInfo
 import com.runningcoach.data.KeyringSecretStore
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.data.SecretStore
 import com.runningcoach.data.defaultAppDataDir
 import com.runningcoach.resources.Res
 import com.runningcoach.resources.app_icon
@@ -29,17 +30,27 @@ import javax.imageio.ImageIO
 private const val MIN_WIDTH = 640
 private const val MIN_HEIGHT = 600
 
+/**
+ * The desktop's services on [secretStore] and [prefs]: the production HTTP engine, the system clock, and calendar
+ * workout edits on, as the desktop can recover an interrupted one (DOMAIN "Moving and deleting calendar workouts").
+ */
+internal fun desktopServices(
+    secretStore: SecretStore,
+    prefs: PreferencesStore,
+): AppServices =
+    AppServices(
+        { CIO.create() },
+        secretStore,
+        prefs,
+        Clock.systemDefaultZone(),
+        { delay(it) },
+        { System.err.println(it) },
+        calendarWorkoutEdits = true,
+    )
+
 /** Launches the RunningCoach desktop window; the only place the production HTTP engine and services are built. */
 fun main() {
-    val services =
-        AppServices(
-            { CIO.create() },
-            KeyringSecretStore(AppInfo.NAME),
-            PreferencesStore(defaultAppDataDir().resolve("preferences.json")),
-            Clock.systemDefaultZone(),
-            { delay(it) },
-            { System.err.println(it) },
-        )
+    val services = desktopServices(KeyringSecretStore(AppInfo.NAME), PreferencesStore(defaultAppDataDir().resolve("preferences.json")))
     setDockIcon()
     val shortcuts = ShortcutRouter()
     application {

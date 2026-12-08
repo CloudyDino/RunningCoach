@@ -40,7 +40,8 @@ class WebSuggestionsUiTest {
                     override val athleteId = "runner"
                     override val selectionEpoch = 0L
 
-                    override suspend fun analyse() =                     AnalysisContext(emptyList(), 1, true, emptyList(), null, true, null, record = record, today = date)
+                    override suspend fun analyse() =
+                        AnalysisContext(emptyList(), 1, true, emptyList(), null, true, null, record = record, today = date)
 
                     override suspend fun accept(
                         suggestion: Suggestion,

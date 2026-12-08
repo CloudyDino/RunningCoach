@@ -57,6 +57,9 @@ import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.afterLeaves
+import com.runningcoach.testing.weekCards
+import com.runningcoach.testing.weekEdits
 import com.runningcoach.testing.withBasis
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
@@ -115,6 +118,7 @@ class PlanRulesTest {
     @Test
     fun `over the ceiling, future easy runs shrink proportionally to it, none below the minimum, others untouched (AC 45)`() {
         val race = LeafStep(StepLabels.RACE, null, 5000.0, DistanceUnit.KM, D_BANDS.t, StepIntensity.INTERVAL)
+        // The 7 mi long run is within its share of the week once cut, so the easy runs alone take the cut.
         val daniels =
             plan(
                 listOf(
@@ -122,79 +126,99 @@ class PlanRulesTest {
                     workout(2, 1, session(2, tRep())),
                     workout(3, 2, listOf(easyMi(3.0))),
                     workout(5, 5, listOf(race), "Race 5K"),
-                    workout(4, 6, listOf(longMi(8.0))),
+                    workout(4, 6, listOf(longMi(7.0))),
                 ),
             )
-        val ceiling = daniels.weekVolume(0) - mi(3.0)
-        val cuts = analyse(input(daniels).copy(volumeCeiling = ceiling), RuleIds.rule(1))
+        val ceiling = daniels.weekVolume(0) - mi(1.5)
+        val card = analyse(input(daniels).copy(volumeCeiling = ceiling), RuleIds.rule(1)).weekCards().single()
 
-        assertEquals(listOf(1L, 3L), cuts.map { it.targetWorkoutId })
-        assertTrue(cuts.all { it.problem == "Weekly volume above the ceiling" }, cuts.toString())
-        val (six, three) = cuts.map(::distance)
+        assertEquals(listOf(1L, 3L), card.weekEdits.map { it.workoutId })
+        assertEquals("Weekly volume above the ceiling", card.problem)
+        val (six, three) = card.weekEdits.map { checkNotNull(it.afterLeaves().single().distanceM) }
         assertEquals(2.0, six / three, 1e-9)
         assertEquals(ceiling, daniels.weekVolume(0) - mi(9.0) + six + three, 1e-6)
-        assertTrue(three >= DANIELS.easyRunMinimum)
+        assertTrue(three >= WeekSpreads.easyFloor(DANIELS, DistanceUnit.MI))
 
-        // Singles: the 25 min run stops at the 20 min minimum and the 60 min run takes the rest of the 30 min cut.
+        // Singles: the 25 min run stops at the 20 min minimum and the 60 min runs share the rest of the 35 min cut; the
+        // 40 min long run is within its share of the week, so it is untouched.
         val singles =
             plan(
                 listOf(
                     workout(1, 0, listOf(easyMin(25))),
                     workout(2, 2, listOf(easyMin(60))),
-                    workout(3, 6, listOf(easyMin(60, StepLabels.LONG))),
+                    workout(4, 4, listOf(easyMin(60))),
+                    workout(3, 6, listOf(easyMin(40, StepLabels.LONG))),
                 ),
                 SINGLES,
             )
-        val singlesCuts = analyse(input(singles).copy(volumeCeiling = 115.0 * 60), RuleIds.rule(1))
-        assertEquals(SINGLES.easyRunMinimum.toInt(), afterLeaves(singlesCuts[0]).single().durationSec)
-        assertEquals(35 * 60, afterLeaves(singlesCuts[1]).single().durationSec)
-        assertEquals(listOf(1L, 2L), singlesCuts.map { it.targetWorkoutId })
+        val singlesCard = analyse(input(singles).copy(volumeCeiling = 150.0 * 60), RuleIds.rule(1)).weekCards().single()
+        assertEquals(listOf(1L, 2L, 4L), singlesCard.weekEdits.map { it.workoutId })
+        val minutes = singlesCard.weekEdits.map { it.afterLeaves().single().durationSec }
+        assertEquals(listOf(SINGLES.easyRunMinimum.toInt(), 45 * 60, 45 * 60), minutes)
     }
 
     @Test
-    fun `when the minimum stops the cut short, rule 1 adds one advisory naming the excess left (AC 46)`() {
-        val plan = plan(listOf(workout(1, 0, listOf(easyMi(2.0))), workout(2, 2, listOf(easyMi(2.0))), workout(3, 6, listOf(longMi(8.0)))))
-        val rule1 = analyse(input(plan).copy(volumeCeiling = mi(8.0)), RuleIds.rule(1))
+    fun `when the floors stop the cut short, rule 1's one week card names the excess left (AC 46)`() {
+        // The 2 mi easy run is at the floor already; the 3 mi easy run and the 3 mi long run stop at it, 1 mi short.
+        val plan = plan(listOf(workout(1, 0, listOf(easyMi(2.0))), workout(2, 2, listOf(easyMi(3.0))), workout(3, 6, listOf(longMi(3.0)))))
+        val rule1 = analyse(input(plan).copy(volumeCeiling = mi(5.0)), RuleIds.rule(1))
 
-        assertEquals(listOf(1L, 2L, null), rule1.map { it.targetWorkoutId })
-        rule1.take(2).forEach { assertEquals(DANIELS.easyRunMinimum, distance(it), 1e-6) }
-        val advisory = rule1.last()
-        assertTrue("2.0 mi" in advisory.reason, advisory.reason)
-        assertNotNull(advisory.currentValue)
-        assertNotNull(advisory.proposedValue)
+        val card = rule1.single()
+        assertNull(card.targetWorkoutId)
+        assertEquals(listOf(2L, 3L), card.weekEdits.map { it.workoutId })
+        card.weekEdits.forEach { assertEquals(WeekSpreads.easyFloor(DANIELS, DistanceUnit.MI), it.volumeAfter, 1e-6) }
+        assertTrue("That still leaves 1.0 mi over" in card.reason, card.reason)
+        assertTrue("Its easy runs are at 2.0 mi or less" in card.reason, card.reason)
+        assertEquals("Week of 1 Mar: 8.0 mi scheduled, 5.0 mi allowed", card.title)
     }
 
     @Test
     fun `rule 1 cuts only what runs can give, the rest from other runs, then the leftover, and advisories of equal weeks differ (AC 46)`() {
-        // Run 1 can give only its 1 mi top-level step (repeat blocks keep their size), so run 2 takes the rest.
+        // Run 1 can give only its 1 mi top-level step (repeat blocks keep their size), so run 2 takes the rest. The 5 mi
+        // long run is within its share of the 14.5 mi limit, so it keeps its length.
         fun week(
             run1: List<StepNode>,
             run2Miles: Double,
-        ) = plan(listOf(workout(1, 0, run1), workout(2, 2, listOf(easyMi(run2Miles))), workout(3, 6, listOf(longMi(8.0)))))
+            longMiles: Double,
+        ) = plan(listOf(workout(1, 0, run1), workout(2, 2, listOf(easyMi(run2Miles))), workout(3, 6, listOf(longMi(longMiles)))))
         val blockedReps = RepeatBlock(2, listOf(easyMi(2.5)))
-        val partly = analyse(input(week(listOf(easyMi(1.0), blockedReps), 6.0)).copy(volumeCeiling = mi(16.0)), RuleIds.rule(1))
+        val partly =
+            analyse(input(week(listOf(easyMi(1.0), blockedReps), 6.0, 5.0)).copy(volumeCeiling = mi(14.5)), RuleIds.rule(1)).single()
 
-        assertEquals(listOf(1L, 2L), partly.map { it.targetWorkoutId })
+        assertEquals(listOf(1L, 2L), partly.weekEdits.map { it.workoutId })
         // Its whole easy step goes, rather than staying as a 0 mi step.
-        assertEquals(listOf<StepNode>(blockedReps), partly[0].after?.steps)
-        assertEquals(mi(3.0), distance(partly[1]), 1e-6)
+        assertEquals(listOf<StepNode>(blockedReps), partly.weekEdits[0].after.steps)
+        assertEquals(
+            mi(4.5),
+            checkNotNull(
+                partly.weekEdits[1]
+                    .afterLeaves()
+                    .single()
+                    .distanceM,
+            ),
+            1e-6,
+        )
 
-        // Fully blocked run 1 and a 2 mi run 2 that stops at the 1 mi minimum: 1 mi of the 2 mi excess is left.
-        val stuck = analyse(input(week(listOf(blockedReps), 2.0)).copy(volumeCeiling = mi(13.0)), RuleIds.rule(1))
-        assertEquals(listOf(2L, null), stuck.map { it.targetWorkoutId })
-        assertTrue("stays 1.0 mi over" in stuck.last().reason, stuck.last().reason)
+        // Fully blocked run 1, a 2 mi run 2 already at the floor and a 2.5 mi long run that stops at it: 1 mi of the
+        // 1.5 mi excess is left, stated on the same card.
+        val stuck = analyse(input(week(listOf(blockedReps), 2.0, 2.5)).copy(volumeCeiling = mi(8.0)), RuleIds.rule(1))
+        assertEquals(listOf(3L), stuck.single().weekEdits.map { it.workoutId })
+        assertTrue("That still leaves 1.0 mi over" in stuck.single().reason, stuck.single().reason)
 
+        // Equal weeks with nothing to cut give one advisory each, told apart.
         val twoWeeks =
             plan(
                 listOf(0, 7).flatMap { d ->
                     listOf(
                         workout(d + 1L, d, listOf(easyMi(2.0))),
                         workout(d + 2L, d + 2, listOf(easyMi(2.0))),
-                        workout(d + 3L, d + 6, listOf(longMi(8.0))),
+                        workout(d + 3L, d + 6, listOf(RepeatBlock(3, listOf(easyMi(1.0))))),
                     )
                 },
             )
-        val advisories = analyse(input(twoWeeks).copy(volumeCeiling = mi(8.0)), RuleIds.rule(1)).filter { it.targetWorkoutId == null }
+        val advisories = analyse(input(twoWeeks).copy(volumeCeiling = mi(5.0)), RuleIds.rule(1))
+        assertEquals(2, advisories.size, "$advisories")
+        assertTrue(advisories.all { it.action == null && it.weekEdits.isEmpty() && it.targetWorkoutId == null }, "$advisories")
         assertEquals(2, advisories.map { it.fingerprint }.toSet().size)
     }
 
@@ -232,14 +256,18 @@ class PlanRulesTest {
             ),
     )
 
-    /** Week [week]'s volume once [cuts] are applied. */
+    /** Week [week]'s volume once the changes of rule 1's week cards among [suggestions] are applied. */
     private fun cutVolume(
         plan: AnalysedPlan,
         week: Int,
-        cuts: List<Suggestion>,
+        suggestions: List<Suggestion>,
     ): Double =
         plan.weekVolume(week) -
-            cuts.sumOf { s -> plan.workouts.single { it.workout.id == s.targetWorkoutId }.volume - distance(s) }
+            suggestions.weekEdits().filter { e -> plan.workouts.single { it.workout.id == e.workoutId }.weekIndex == week }.sumOf { it.cut }
+
+    /** Each run [suggestions]' week cards change, by id, with its volume after, in miles to a hundredth. */
+    private fun milesAfter(suggestions: List<Suggestion>): Map<Long, Double> =
+        suggestions.weekEdits().associate { it.workoutId to Math.round(it.volumeAfter / mi(1.0) * 100) / 100.0 }
 
     @Test
     fun `a rise the progression rule allows, at or under the ceiling, is no rule 1 violation (AC 76)`() {
@@ -257,15 +285,21 @@ class PlanRulesTest {
         val plan = plan(rampWeek(0, 5.0, 5.0) + rampWeek(1, 8.0, 8.0))
 
         // Its 8 mi runs are also past the 7 mi per-run limit; those advisories are left out here.
-        val cuts = analyse(rampInput(plan).copy(volumeCeiling = mi(30.0)), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+        val cuts = analyse(rampInput(plan).copy(volumeCeiling = mi(30.0)), RuleIds.rule(1))
+        val card = cuts.weekCards().single()
 
-        assertEquals(listOf(11L, 12L), cuts.map { it.targetWorkoutId })
+        // The easy runs share the cut, and the long run gives enough with them to stay within 35% of the 18 mi week.
+        assertEquals(mapOf(11L to 5.9, 12L to 5.8, 13L to 6.3), milesAfter(cuts))
         assertEquals(mi(15.0 + 3 * 1.0), cutVolume(plan, 1, cuts), 1e-6)
-        assertTrue("progression rule allows after 15.0 mi" in cuts.first().reason, cuts.first().reason)
+        assertTrue(
+            "weekly level going in is 15.0 mi, and the progression rule allows one step up of 3.0 mi" in card.reason,
+            card.reason,
+        )
 
-        val toCeiling = analyse(rampInput(plan).copy(volumeCeiling = mi(17.0)), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+        val toCeiling = analyse(rampInput(plan).copy(volumeCeiling = mi(17.0)), RuleIds.rule(1))
         assertEquals(mi(17.0), cutVolume(plan, 1, toCeiling), 1e-6)
-        assertTrue("17.0 mi ceiling" in toCeiling.first().reason, toCeiling.first().reason)
+        assertEquals(mapOf(11L to 5.6, 12L to 5.5, 13L to 5.9), milesAfter(toCeiling))
+        assertTrue("17.0 mi ceiling" in toCeiling.weekCards().single().reason, toCeiling.weekCards().single().reason)
     }
 
     @Test
@@ -274,7 +308,9 @@ class PlanRulesTest {
 
         val cuts = analyse(rampInput(plan).copy(volumeCeiling = mi(17.0)), RuleIds.rule(1))
 
+        assertEquals(1, cuts.weekCards().size, "$cuts")
         assertEquals(mi(17.0), cutVolume(plan, 1, cuts), 1e-6)
+        assertEquals(mapOf(11L to 5.6, 12L to 5.5, 13L to 5.9), milesAfter(cuts))
     }
 
     @Test
@@ -288,14 +324,21 @@ class PlanRulesTest {
         assertEquals(1, plan.leadInWeeks)
         assertTrue(analyse(rampInput(plan, current = 12.0), RuleIds.rule(1)).isEmpty())
         // From 10 mi, the lead-in's 12 mi rate is a rise, so week 1 must hold it: cut to 12 mi.
-        val afterLeadIn = analyse(rampInput(plan, current = 10.0), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+        val afterLeadIn = analyse(rampInput(plan, current = 10.0), RuleIds.rule(1))
         assertEquals(mi(12.0), cutVolume(plan, 1, afterLeadIn), 1e-6)
-        assertTrue("allows after 12.0 mi" in afterLeadIn.first().reason, afterLeadIn.first().reason)
+        assertEquals(mapOf(11L to 3.9, 12L to 3.9, 13L to 4.2), milesAfter(afterLeadIn))
+        val leadInCard = afterLeadIn.weekCards().single()
+        assertTrue("weekly level going in is 12.0 mi, and the progression rule holds" in leadInCard.reason, leadInCard.reason)
         // Read as a full week, the same 8 mi is under the 10 mi level, so week 1 may rise one step from it: 13 mi.
         val fullWeek = plan.copy(requestedStartDate = null)
-        val afterFullWeek = analyse(rampInput(fullWeek, current = 10.0), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+        val afterFullWeek = analyse(rampInput(fullWeek, current = 10.0), RuleIds.rule(1))
         assertEquals(mi(13.0), cutVolume(fullWeek, 1, afterFullWeek), 1e-6)
-        assertTrue("allows after 10.0 mi" in afterFullWeek.first().reason, afterFullWeek.first().reason)
+        assertEquals(mapOf(11L to 4.3, 12L to 4.2, 13L to 4.5), milesAfter(afterFullWeek))
+        val fullWeekCard = afterFullWeek.weekCards().single()
+        assertTrue(
+            "weekly level going in is 10.0 mi, and the progression rule allows one step up of 3.0 mi" in fullWeekCard.reason,
+            fullWeekCard.reason,
+        )
         assertTrue(analyse(rampInput(raceWeek), RuleIds.rule(1)).isEmpty())
     }
 
@@ -312,9 +355,10 @@ class PlanRulesTest {
         suggestions: List<Suggestion>,
     ): Map<Int, Double> =
         suggestions
-            .filter { it.targetWorkoutId != null }
-            .groupBy { s -> plan.workouts.single { it.workout.id == s.targetWorkoutId }.weekIndex }
-            .mapValues { (week, cuts) -> cutVolume(plan, week, cuts) }
+            .weekEdits()
+            .map { e -> plan.workouts.single { it.workout.id == e.workoutId }.weekIndex }
+            .distinct()
+            .associateWith { week -> cutVolume(plan, week, suggestions) }
 
     @Test
     fun `an external plan rising a step every week is cut back to the held level, holds included (AC 77)`() {
@@ -337,10 +381,12 @@ class PlanRulesTest {
         // Established 40 mi: tiers at 13.3, 20, 30 and 40 mi. From 29 mi the next tier is 30 mi, not 40 mi.
         val plan = plan(rampWeek(0, 9.5, 10.0) + rampWeek(1, 13.0, 14.0))
 
-        val cuts = analyse(rampInput(plan, current = 29.0, established = 40.0), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+        val cuts = analyse(rampInput(plan, current = 29.0, established = 40.0), RuleIds.rule(1))
 
         assertEquals(mi(30.0), cutVolume(plan, 1, cuts), 1e-6)
-        assertTrue("allows after 29.0 mi" in cuts.first().reason, cuts.first().reason)
+        assertEquals(mapOf(11L to 9.8, 12L to 9.7, 13L to 10.5), milesAfter(cuts))
+        val card = cuts.weekCards().single()
+        assertTrue("weekly level going in is 29.0 mi, and the progression rule allows one step up of 1.0 mi" in card.reason, card.reason)
     }
 
     @Test
@@ -350,8 +396,8 @@ class PlanRulesTest {
         val atTolerance = plan(rampWeek(0, 5.0, 5.0) + rampWeek(1, 6.0 + tolerance / mi(2.0), 6.0))
         val past = plan(rampWeek(0, 5.0, 5.0) + rampWeek(1, 6.0 + (tolerance + mi(0.02)) / mi(2.0), 6.0))
 
-        assertTrue(analyse(rampInput(atTolerance), RuleIds.rule(1)).none { it.targetWorkoutId != null })
-        val cuts = analyse(rampInput(past), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+        assertTrue(analyse(rampInput(atTolerance), RuleIds.rule(1)).weekCards().isEmpty())
+        val cuts = analyse(rampInput(past), RuleIds.rule(1))
         assertEquals(mi(18.0), cutVolume(past, 1, cuts), 1e-6)
     }
 
@@ -373,9 +419,9 @@ class PlanRulesTest {
         fun cutTo(week1Minutes: Int): Double? {
             val plan = singlesWeeks(week1Minutes)
             val athlete = input(plan).copy(runsPerWeek = 3, athleteBasis = ProgressionBasis(currentVolume = 120.0 * 60))
-            val cuts = analyse(athlete, RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+            val cuts = analyse(athlete, RuleIds.rule(1)).weekEdits()
             return cuts.takeIf { it.isNotEmpty() }?.let { c ->
-                plan.weekVolume(1) - c.sumOf { s -> 60.0 * (week1Minutes / 3) - checkNotNull(afterLeaves(s).single().durationSec) }
+                plan.weekVolume(1) - c.sumOf { e -> 60.0 * (week1Minutes / 3) - checkNotNull(e.afterLeaves().single().durationSec) }
             }
         }
         val allowed = 120 + 3 * stepMinutes
@@ -602,7 +648,7 @@ class PlanRulesTest {
 
         val cut = analyse(input(plan).copy(volumeCeiling = mi(20.0)), RuleIds.rule(1)).first()
 
-        assertTrue(cut.reason.startsWith("Week of Mon 1 Mar plans 22.0 mi, 2.0 mi over the 20.0 mi ceiling"), cut.reason)
+        assertTrue(cut.reason.startsWith("Week of Mon 1 Mar has 22.0 mi scheduled, 2.0 mi over the 20.0 mi ceiling"), cut.reason)
         assertFalse(START.toString() in cut.reason, cut.reason)
     }
 
@@ -651,9 +697,9 @@ class PlanRulesTest {
         val nearLimit = analyse(input(longRunWeeksAtShare(0.354)), RuleIds.rule(2))
 
         assertTrue(ordinary.isNotEmpty())
-        assertTrue(ordinary.all { "39% of its week, above 35%" in it.reason }, ordinary.toString())
+        assertTrue(ordinary.all { "39% of its week, above the 35% limit" in it.reason }, ordinary.toString())
         assertTrue(nearLimit.isNotEmpty())
-        assertTrue(nearLimit.all { "35.4% of its week, above 35%" in it.reason }, nearLimit.toString())
+        assertTrue(nearLimit.all { "35.4% of its week, above the 35% limit" in it.reason }, nearLimit.toString())
     }
 
     @Test

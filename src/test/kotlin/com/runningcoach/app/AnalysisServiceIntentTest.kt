@@ -26,6 +26,7 @@ import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.testClient
+import com.runningcoach.testing.weekEditIds
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -74,7 +75,7 @@ class AnalysisServiceIntentTest {
 
             assertEquals(emptyList(), rule1(PlanOrigin.GENERATED).map { it.reason }, "the record's Post-race intent (AC 180)")
             // An external record's intent is never read, so the week over the stored peak is cut as for any plan.
-            assertEquals(listOf(1L), rule1(PlanOrigin.EXTERNAL).map { it.targetWorkoutId })
+            assertEquals(listOf(1L), rule1(PlanOrigin.EXTERNAL).weekEditIds())
         }
 
     @Test

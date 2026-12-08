@@ -1,10 +1,12 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.testing.ACCEPT_AFTER
 import com.runningcoach.testing.AcceptReview
 import com.runningcoach.testing.EDITED_DEVIATION
@@ -36,6 +38,22 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class BrowserAcceptServiceTest {
+    @Test
+    fun browserRefusesWeekAndCalendarAcceptWithoutWriting() =
+        runHarnessTest {
+            withAccepts { service, review, _ ->
+                val week = review.suggestion.copy(action = SuggestionAction.TrimWeek)
+                val weekResult = assertIs<AcceptResult.NotWritable>(service.accept(week, review.ctx, RUNNER))
+                assertTrue("not yet available in the browser" in weekResult.reason)
+                val calendarResult =
+                    assertIs<AcceptResult.NotWritable>(
+                        service.acceptCalendar(review.suggestion, CalendarCheck(0, emptyList(), false, AthleteSettings()), RUNNER),
+                    )
+                assertTrue("not yet available in the browser" in calendarResult.reason)
+                assertTrue(upstream.writes().isEmpty())
+            }
+        }
+
     @Test
     fun anotherTabCannotSettleOrConfirmWhileAWriteIsInFlight() =
         runHarnessTest {

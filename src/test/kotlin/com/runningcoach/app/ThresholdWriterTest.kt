@@ -77,7 +77,8 @@ class ThresholdWriterTest {
         preferences: PreferencesAccess = DesktopPreferencesAccess(prefs, Dispatchers.IO),
     ): ThresholdWriter {
         val clock = Clock.fixed(day.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
-        val services = AppServices({ server.engine }, InMemorySecretStore(), prefs, clock, {}, {}, Dispatchers.IO, preferences)
+        val services =
+            AppServices({ server.engine }, InMemorySecretStore(), prefs, clock, {}, {}, Dispatchers.IO, preferences = preferences)
         session = AthleteSession(testClient(server, delays = delays), OWNER, listOf(OWNER, COACHED), services)
         session.select(COACHED)
         return ThresholdWriter(session)

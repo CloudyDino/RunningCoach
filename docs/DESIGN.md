@@ -150,10 +150,13 @@ grouped by kind (`triage`, SuggestionTriage.kt): Realign, Away and Volume first,
 of rows behind a row of `FilterPill`s ("To review 13", one per kind, "For information 38"). Only those count, on the
 pill and on the sidebar badge (`actionableCount`). Each row is its date `Tag`, its plain title and short reason, and
 Review, which opens its card; the rule's citation stays inside the open card as small muted text, never a rule code in
-a title or meta line. Several volume trims are one row ("Trim 9 easy runs across 4 weeks (−14.6 mi)") whose Review
-lists them: each is accepted on its own, since accepting one changes its week and the others are worked out again. The
-row's total is each run's before less its card's after, both in the plan's own measure, so an external or pre-QA-24
-plan's walks outside repeats count on both sides (COR-1).
+a title or meta line. A week over its volume limit is one card titled by the week ("Week of 8 Feb: 48.2 mi scheduled,
+37.5 mi allowed") whose body lists each workout it changes as a plan diff row (date and name, now → after with its
+cut), the week total before and after, and any change the athlete must make themselves; one Accept writes them all.
+Several such week cards are one row ("Trim 9 easy runs across 4 weeks (−14.6 mi)") whose Review lists them: each week is
+accepted on its own, since accepting one changes its week and the later ones are worked out again. The row's total is
+the sum of the cuts as the cards' rows show them, each before less after rounded to a tenth, in the plan's own measure,
+so an external or pre-QA-24 plan's walks outside repeats count (COR-1).
 Advisory suggestions sit in a collapsed "For information" group whose one line says why RunningCoach won't write them
 (`informationReason`); a card repeats it only when its own reason differs. Reject and Dismiss are ghost buttons.
 Once the last card of the filtered kind is gone the list goes back to To review with a one-line note saying so, and an
@@ -161,7 +164,8 @@ Away card's Realign action shows To review, where the Realign card sits.
 Calendar workouts that are not part of a plan (DOMAIN "Calendar workouts") are said once, in a notice under the write
 rule: "Not part of a plan: method-specific checks don't apply", how many were checked and how, with an attention notice
 naming any it couldn't read. Their fixes are one kind, "Calendar workouts", never mixed into a plan's groups; each row's
-muted line starts "Calendar workout ·" and its card says Accept edits that workout on the calendar only. With no plan
+muted line starts "Calendar workout ·" and its card says Accept edits that workout on the calendar only, or, on a
+week card, each workout listed, all at once. With no plan
 and nothing to change the empty list says the calendar workouts pass, not that no plan is applied, and the Dashboard's
 Suggestions card counts their changes ("6 calendar workout changes").
 
@@ -273,6 +277,13 @@ Suggestions moves under Today and Readiness, and below the Medium width every ca
 - An activity the intervals.icu API shares without its type (a Strava import) is a "Strava activity" chip, outlined in
   the theme's `outline` with no figure or check, so it never reads as a run; its tooltip and the drawer say its details
   aren't shared through the API.
+- A calendar workout that is not part of a plan (DOMAIN "Moving and deleting calendar workouts") says so in a muted
+  line in its drawer, "Calendar workout, not part of a plan", above **Move to…** and **Delete workout** side by side, each
+  disabled with one muted reason when it can't be used (in the browser, "Coming soon in the browser…"). Its preview is
+  laid out as a plan workout's, the week lines, hard blocks as danger notices, then each warning as a `ViolationRow`
+  with one muted line saying they only warn; there is no Accept deviation or reason, so Save (or Delete) needs neither.
+  Its chip drags onto a day as a plan workout's does, opening the same preview. The picker's range carries the year at
+  both ends, as it runs a year on; once deleted, the drawer shows the receipt alone, with no action left.
 - Empty day space is for time off: a click (the day number included) opens the span editor in the drawer on that day,
   and a drag past the platform's drag slop marks the days it crosses in the drop-target tint (`DROP_TARGET_ALPHA`) and
   opens the editor on them when let go. A press on a chip or a span bar stays theirs, so chips still drag to move. The

@@ -156,11 +156,44 @@ holds it to (see Revised folders).
 A week passes its allowed volume, and the ceiling, by at most the rounding tolerance below. Decision (QA report,
 2026-12-05): the ceiling used to allow nothing, and a plan the app built with its peak weeks exactly on the ceiling was
 then cut on its first analysis, as its timed steps (strides, recoveries) read back at the whole-second paces the
-workout text states measure a few metres longer than the generator's estimate. The cut's reason names the week by
-weekday and date and how far over the limit it is ("Week of Mon 8 Feb plans 48.2 mi, 10.7 mi over the 37.5 mi
-ceiling"). A week over its limit sheds the excess, down to the limit itself, from its easy runs, in proportion to their size. No easy
-run drops below the method's shortest run; long runs, sessions and races are left alone. When the floors stop the cut
-short, an advisory names what is left over (Daniels ch. 4; Copeland ch. 4; Daniels ch. 13). A run longer than the
+workout text states measure a few metres longer than the generator's estimate.
+
+Decision (user, 2026-12-07): a week over its limit gets one card, titled by the week ("Week of 8 Feb: 48.2 mi
+scheduled, 37.5 mi allowed"), that brings it down to the limit itself and lists every workout it changes, each with its
+cut, before and after, and the week total before and after; one Accept applies them all. Its reason names the week by
+weekday and date and how far over the limit it is ("Week of Mon 8 Feb has 48.2 mi scheduled, 10.7 mi over the 37.5 mi
+ceiling"), then says in plain sentences why that limit holds: the weekly level going in and whether the progression
+rule holds it or allows one step up and by how much, a part week's share and its races on top, or the ceiling and the
+racing it leaves out. The cut is spread in a fixed order, one tenth (a minute in a time plan) of easy running at a time,
+so the week lands on the limit itself: never over it, and under it by less than the last tenth taken. First, what a run
+must lose anyway: on a calendar schedule, a run over the per-run step; and a long run rule 2 would flag (a plan week
+past the method's non-consecutive exceptions, or a calendar week of 4 or more runs over the share) is cut to the share
+of the limit. Then the easy runs, in proportion to their size, none below 2 mi in a mile plan or 3 km in a kilometre
+plan (app default (no book source); never below the method's shortest run, which is a time plan's floor); an easy run
+already at or below it is left alone, and one that stops at its floor leaves the rest to the others. Then the long run.
+Then the sessions, each keeping its work and at least the method's shortest run of warm-up and cool-down. Decision
+(review RR-1): a step's zone is read exactly as the schedule was classified, its label first: a T, I, R or sub-T step
+is work at any pace, and an easy, long, warm-up or cool-down step is easy running at any pace, so an easy run paced
+like a marathon is still an easy run and is trimmed as one (its pace card says the pace is too fast); on a calendar
+schedule only an unlabelled step is read by its pace, so an unlabelled tempo is work and is never cut.
+No cut leaves the week's longest run shorter than a later week's run, within its per-run limit now, steps up from: the
+week's own runs, cut by the same card, never stand in for it. A long run is never left over its share of the week as
+cut: when the cuts so far leave it over, it gives up more, and the other runs get back what the week then no longer
+needs to lose; the card says the long run is cut alongside the easy runs for its share. When the long run can't get
+there (its floor, steps that never shrink, or a later week's step-up), the card says so and rule 2's own card on it
+still shows, though no rule 1 card on it does, as the week card already makes its cut. Its figures add up as shown: each row's cut is its before less its after, each to a tenth, the card's cut
+their sum, and the week it comes to the scheduled week less that cut; the spread keeps cutting until that shown week,
+too, is at or under the limit as shown. A plan week rule 2 excuses (an exception or a recorded away week) is held only to its long run's share
+now, so the cut never makes it worse but need not fix what rule 2 allows; a lead-in, a plan type without long runs or
+a week of too few runs is held to no share. Every run loses only its top-level easy running; races and the workouts
+the rules never edit are left alone. A rule 1 or rule 2 card about a run a week card still shown changes is dropped, as
+the week card already cuts it; once the athlete dismisses the week card, those cards come back, and a plan's checks
+(the plan builder's and Realign's) always report rule 2 by its own finding. Only when the runs left cannot take the
+rest, every one at its floor, held for a later week, or without steps to edit, does the card say what is left over and
+why, and with no run to cut it is advice alone (Daniels ch. 4; Copeland ch. 4; Daniels ch. 13). A change whose text can't be rewritten exactly is
+listed for the athlete to make in intervals.icu, and the card says how far short of the full cut Accept leaves the
+week until they do. Decision (user): the rebuild-style single card was chosen over one card per workout; fingerprints
+hash every change, so a card dismissed before this change, of one trim, does not hide the new week card. A run longer than the
 per-run step allows, from the same basis, gets an advisory only; without a current volume only earlier plan weeks
 bound it. A down week counts as the week it replaced, and a week an accepted Away card changed as running at least the
 longest run it held before, which the revised plan's record keeps: the weeks the card left were built from it.
@@ -917,7 +950,8 @@ Test: [MoveCheckTest.kt](/src/test/kotlin/com/runningcoach/domain/MoveCheckTest.
 The calendar drawer's **Delete workout** action deletes one planned workout of the athlete's applied plan, shown with
 that plan selected, dated today or later in the athlete's own time zone, with no paired run. It is not offered for a
 completed or past workout, a note or race event, an unplanned run, another folder's workout, or a plan that is selected
-but not applied. It is shown disabled, with the reason, for the race ("The race is fixed."), today's workout once the
+but not applied. A calendar workout that is not part of a plan has its own move and deletion (Moving and deleting
+calendar workouts). It is shown disabled, with the reason, for the race ("The race is fixed."), today's workout once the
 athlete has run today, a plan without a plan record, a plan also applied to another connected athlete, and an athlete
 without a valid time zone. Past workouts stay missed; there is no skip and no undo. app default (no book source)
 
@@ -1049,8 +1083,9 @@ unless a rule names its source.
   - Away and unavailable days: a loose workout on a day an away period or an UNAVAILABLE SICK, INJURED or HOLIDAY span
     covers gets an advisory to take it off the calendar or move it; no edit makes a day free.
   - Rule 1, weekly volume: each week held to the athlete's ceiling override (beside a plan, its effective ceiling)
-    and to the safe build rate walked from the athlete's current volume, as for an external plan; the loose easy runs
-    share the cut (Daniels ch. 13; Daniels ch. 4).
+    and to the safe build rate walked from the athlete's current volume, as for an external plan; one week card spreads
+    the cut over the loose runs as for a plan, a run over the per-run step cut to it first, and the long-run share held
+    only in a week of 4 or more runs, as rule 2 holds it here (Daniels ch. 13; Daniels ch. 4).
   - Rule 1, per-run step: a run longer than the athlete's longest recent run (or earlier schedule week's) plus one step
     is shortened to that limit by its easy running; where that can't take enough off it gets rule 1's advisory. Unlike a
     plan's long runs, which the generator builds up over weeks, a calendar workout is cut. Decision (review LC-2): the
@@ -1073,7 +1108,14 @@ unless a rule names its source.
 - **Not applied**: rules 3 to 7, the threshold card, Away and Realign revisions, down weeks, tapers and every plan
   intent need a method, a race or a plan, and the page says "Not part of a plan: method-specific checks don't apply".
   Readiness stays advice only (see Wellness readiness), so it adds no caution here either.
-- **Accept**: a fix is a `CalendarEdit`. Accept writes, under the athlete's write lock, one
+- **Accept**: a fix is a `CalendarEdit`, or a `TrimWeek` week card (rule 1). A week card's Accept, under the athlete's
+  write lock, re-reads every event it changes first and writes none unless each is still a loose run WORKOUT on its own
+  day holding the name and text the card showed (else the card is analysed again, Stale); it PUTs them one by one by date, then reads
+  all of them back. A failed PUT, one whose response was lost, a read-back that differs, or a cancellation restores the
+  ones already sent, the last first, under `NonCancellable`, each only while it still holds its edit, by the same rules
+  as one event's restore below; the receipt lists each workout as written, restored, not restored or uncertain. A
+  read-back GET that fails leaves them written but unverified. Desktop only: the web app keeps this Accept disabled
+  until it has multi-workout recovery (web SPEC). A single fix's Accept writes, under the athlete's write lock, one
   `PUT /athlete/{athlete}/events/{eventId}` with the event's new `name` and `description` alone: no date, category or
   plan link is sent, and no plan, folder or workout is created or changed. The event is read again first and written
   only while it is still a run WORKOUT on its day with no plan link and the name and text the card showed, and the
@@ -1101,6 +1143,72 @@ Source: [CalendarWorkouts.kt](/src/main/kotlin/com/runningcoach/domain/CalendarW
 Test: [CalendarWorkoutsTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarWorkoutsTest.kt),
 [CalendarWorkoutsServiceTest.kt](/src/test/kotlin/com/runningcoach/app/CalendarWorkoutsServiceTest.kt),
 [CalendarSuggestionsTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarSuggestionsTest.kt)
+
+## Moving and deleting calendar workouts
+
+Decision (user request, 2026-12-07): a calendar workout that is not part of a plan (Calendar workouts, "Which
+workouts": a run WORKOUT event with no plan link that the applied plan's record does not map to a moved workout), dated
+today or later, can be moved to another date or deleted from the calendar drawer, which labels it "Calendar workout, not
+part of a plan" and offers **Move to…** (the date picker, from today through the analysis window, or a drag of its
+chip) and **Delete workout**. The preview, Save or Delete, Cancel, Esc and the receipt work as a plan workout's do
+(Moving workouts, Deleting workouts). Nothing touches a plan, a folder, a workout or a plan record. app default (no
+book source) for each decision below.
+
+- **Hard blocks**: no edit is saved to or from a date before today ("Dates before today can't be changed."), to or from
+  today once the athlete has run today, onto a day covered by a RACE_A, RACE_B or RACE_C event or holding a race
+  workout ("Race day (…)"), onto a day already holding a WORKOUT, or without the athlete's time zone ("Set your time zone
+  in intervals.icu to move workouts.", "… to delete workouts."). A race-classified loose workout (named or labelled a
+  race, or on a race event's day, as the analysis reads it) is fixed: "The race is fixed.". One that is no longer loose
+  when read again is refused.
+- **Swaps**: decision (request 2026-12-07, its recommended default): a day holding exactly one other loose workout, not
+  a race, swaps the two, each event moving to the other's date. The partner lands on the workout's own day, which is held
+  to the same blocks as a destination (review LEC-1): no race event or race workout there, and no WORKOUT but the two.
+  Its refusal names that day, not the one chosen (review RR-1): "Swapping would put Tempo on Tue 9 Mar, which holds a
+  plan workout; move this workout to a free day instead.", "… which holds another workout; …", or "… on a race day
+  (Parkrun, Tue 9 Mar); …".
+  A day holding a plan workout is refused ("That day holds
+  a plan workout, which a calendar workout can't swap with yet; choose another day."), as is one holding any other
+  WORKOUT or more than one ("That day already has a workout; choose another day.").
+- **Warnings**: the preview lists each finding of the calendar-workout checks (Calendar workouts, "Rules applied") that
+  the calendar as the edit would leave it has and the calendar as read does not: back-to-back hard days and an away,
+  unavailable or limited day (each by its workout and date), a week over its volume limit and a long run over its share
+  of the week (each by its week), and a run over the per-run step (by its workout). Both are judged by one analysis of
+  the calendar read now, beside the applied plan as Suggestions judges it, with no rejection applied. Paces, a layoff's
+  return and an open injury do not depend on the date and are left out. Decision: these are warnings only, with no
+  "Accept deviation" and no reason: a calendar workout has no plan record to keep a reason in, and once the edit is
+  saved Suggestions lists what to change, so Save stays enabled whatever they say. The preview also shows the planned
+  distance of each week it touches before and after, as the calendar's week column reads it.
+- **Move write**: under the athlete's write lock the event (and a swap's partner), the dates it leaves and enters
+  (with the events of a year before them, as a plan move reads, so a race that began earlier and still covers a date is
+  seen; review LEC-2), today, today's run and the plan record's map are read again; a hard block now refuses it, and any other difference
+  from what the preview read sends nothing and shows the preview checked again ("This changed since you looked; check it
+  again."). Then one `PUT /athlete/{athlete}/events/{eventId}` per event (the client's own retries of that same request
+  on a 429, a 5xx or a transport failure aside; the app never issues it again once the client gives up; review LEC-4)
+  carries its `start_date_local` (and an
+  `end_date_local` it has) the same days later at the same time of day, and nothing else: no name, description,
+  category or plan link. A swap writes the moved event first, then its partner. A PUT that fails, or whose answer is
+  lost, is read once: an event that holds the move is put back on its old date, one on its old date was not moved, one
+  elsewhere changed since and is left, and one that cannot be read is reported as unknown and never sent again; a swap's
+  first event is restored the same way once its second PUT fails. Once every PUT landed the events are read back: each
+  must be on its new date and time with its name, description, type and category as read and still no plan link, else
+  the move is restored the same way; a read-back that fails leaves it written and says it is unverified. A stop
+  restores what it may have written before the lock goes.
+- **Delete write**: under the write lock the event is read again and must match the preview, as for a move; an event
+  already gone sends nothing ("This workout is no longer on your calendar on that day; refresh the calendar."). Then one
+  `DELETE /athlete/{athlete}/events/{eventId}`, by id with no query and no body (the client's own retries of that same
+  request aside), and, answered or not, one read of the athlete's events ten years either side of today and its date:
+  gone is deleted, still there (on any date) is not, and a read that fails says it couldn't tell. The app never issues
+  it again once the client gives up.
+- **Browser**: the web app shows both actions disabled, "Coming soon in the browser…", until it can recover an
+  interrupted write (web SPEC "Calendar workouts"). `AppServices.calendarWorkoutEdits` is off unless a platform turns it
+  on, and only the desktop's `Main.kt` does (review LEC-3), so a new platform fails closed.
+
+Source: [CalendarWorkoutEdits.kt](/src/main/kotlin/com/runningcoach/domain/CalendarWorkoutEdits.kt),
+[CalendarWorkoutEditService.kt](/src/main/kotlin/com/runningcoach/app/CalendarWorkoutEditService.kt),
+[CalendarLoose.kt](/src/main/kotlin/com/runningcoach/ui/CalendarLoose.kt)
+Test: [CalendarWorkoutEditsTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarWorkoutEditsTest.kt),
+[CalendarWorkoutEditServiceTest.kt](/src/test/kotlin/com/runningcoach/app/CalendarWorkoutEditServiceTest.kt),
+[CalendarLooseHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarLooseHolderTest.kt)
 
 ## Availability from the calendar
 
@@ -1323,7 +1431,17 @@ the exact text it was read with (its description, or its steps encoded as the ap
 rebuilds them), its name always sent, only while it still holds what the Accept wrote, an event its name, description
 and plan links alike; one changed since is left and reported as not restored. A read-back GET that fails restores
 nothing: both objects are reported as written but unverified, in a Failure naming that GET. An Accept on a plan that is
-not applied edits the folder workout only, and its receipt names the folder, not the calendar. See
+not applied edits the folder workout only, and its receipt names the folder, not the calendar. A rule 1 week card's
+Accept checks every workout it changes this way before writing any, then writes them one by one by date, each as above
+(workout, plan, event, read-back); once one fails, it restores itself as above and the workouts written before it are
+restored too, the last first, under `NonCancellable`, by the same rules, and the read-back verifies all of them, failing
+if any written workout is missing from the folder. A read-back GET that fails restores nothing, as for one workout and
+for a calendar week card: the workouts before it, already read back, and that one stay written, the last unverified,
+and the ones after it are not sent; the receipt says which. The accepted deviations of every workout it wrote, the
+unverified one too, are dropped as after a full Accept, as for a single Accept whose read-back GET fails.
+Decision (user, 2026-12-07): the in-place pattern was chosen over a Realign-style new plan version, as a week's trims
+change no dates or structure, an external plan has no revision, and a revision would delete and re-create every
+planned workout from today. See
 [AcceptService.kt](/src/commonMain/kotlin/com/runningcoach/app/AcceptService.kt) and
 [AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
 

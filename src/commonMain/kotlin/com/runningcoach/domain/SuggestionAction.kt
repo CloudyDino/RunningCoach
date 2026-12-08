@@ -46,4 +46,7 @@ sealed interface SuggestionAction {
 
     /** Writes a loose calendar workout's event in place, without changing a plan. */
     data object CalendarEdit : SuggestionAction
+
+    /** A week card writes its individual workout edits together. */
+    data object TrimWeek : SuggestionAction
 }
