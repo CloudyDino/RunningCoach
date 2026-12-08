@@ -20,7 +20,8 @@ internal data class WebSuggestionsSummaryState(
  * The web counterpart of what the desktop's suggestions holder gives the Dashboard, the sidebar and the athlete switcher:
  * the selected athlete's analysis, run with GET requests only as each athlete is selected and after a change made here
  * ([load]), or taken from the Suggestions page's newer one ([show]); and each analysed athlete's writable suggestions,
- * kept across switches, which flag that athlete (SPEC AC 101, 102). A load for an athlete no longer current is dropped.
+ * kept across switches, which flag that athlete (SPEC AC 101, 102). One analysis runs at a time: a new load, or the
+ * page's newer analysis of the same athlete, cancels the one in progress, as switching athletes does on the desktop.
  */
 internal class WebSuggestionsSummary(
     private val scope: CoroutineScope,
@@ -34,8 +35,10 @@ internal class WebSuggestionsSummary(
     /** Each analysed athlete's writable suggestions in their last analysis. */
     val pendingWritable: StateFlow<Map<String, Int>> = writable.asStateFlow()
     private var generation = 0L
+    private var running: Job? = null
 
     fun load(athleteId: String): Job {
+        running?.cancel()
         val current = ++generation
         mutable.update {
             WebSuggestionsSummaryState(
@@ -43,24 +46,36 @@ internal class WebSuggestionsSummary(
                 SuggestionsState(loading = true, context = it.suggestions.context.takeIf { _ -> it.athleteId == athleteId }),
             )
         }
-        return scope.launch {
-            try {
-                val context = analyse(athleteId)
-                if (current == generation) show(athleteId, context)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (current == generation) mutable.value = WebSuggestionsSummaryState(athleteId, SuggestionsState(error = errorText(e)))
-            }
-        }
+        return scope
+            .launch {
+                try {
+                    val context = analyse(athleteId)
+                    if (current == generation) present(athleteId, context)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (current == generation) {
+                        mutable.value = WebSuggestionsSummaryState(athleteId, SuggestionsState(error = errorText(e)))
+                    }
+                }
+            }.also { running = it }
     }
 
-    /** Shows [context], [athleteId]'s analysis, and counts its writable suggestions. */
+    /** Shows [context], the selected [athleteId]'s analysis from the Suggestions page, in place of any load still running. */
     fun show(
         athleteId: String,
         context: AnalysisContext,
     ) {
-        if (mutable.value.athleteId == athleteId) mutable.value = WebSuggestionsSummaryState(athleteId, SuggestionsState(context = context))
+        running?.cancel()
+        generation++
+        present(athleteId, context)
+    }
+
+    private fun present(
+        athleteId: String,
+        context: AnalysisContext,
+    ) {
+        mutable.value = WebSuggestionsSummaryState(athleteId, SuggestionsState(context = context))
         writable.update { it + (athleteId to actionableCount(context.suggestions)) }
     }
 

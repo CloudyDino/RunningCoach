@@ -268,8 +268,22 @@ internal fun ReadOnlyShell(
     }
 
     // As the desktop analyses each athlete as they are selected and again after a change made here, for the Dashboard's
-    // suggestions card, the sidebar count and the switcher's flags; the Suggestions page's own newer analysis replaces it.
-    LaunchedEffect(summary, athlete, analysisStale) { summary?.load(athlete) }
+    // suggestions card, the sidebar count and the switcher's flags. On the Suggestions page, the page's own analysis is
+    // that analysis, so each selection or change costs one, as on the desktop; until the page's setup settles it's unknown
+    // whether the page will analyse, so neither starts yet.
+    var summaryAnalysed by remember(summary, athlete) { mutableStateOf<Int?>(null) }
+    val pageAnalyses =
+        when {
+            tab != AppTab.SUGGESTIONS -> false
+            generatorSetupState.athleteId != athlete || generatorSetupState.busy -> null
+            else -> generatorSetupState.ready
+        }
+    LaunchedEffect(summary, athlete, analysisStale, pageAnalyses) {
+        if (summary != null && summaryAnalysed != analysisStale && pageAnalyses == false) {
+            summaryAnalysed = analysisStale
+            summary.load(athlete)
+        }
+    }
 
     LaunchedEffect(summary, suggestionsState.context, suggestionsState.loading) {
         val context = suggestionsState.context
@@ -279,6 +293,7 @@ internal fun ReadOnlyShell(
             suggestionsState.athleteId == athlete &&
             suggestionsState.selectionEpoch == reads.selectionEpoch
         ) {
+            summaryAnalysed = analysisStale
             summary.show(athlete, context)
         }
     }
