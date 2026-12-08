@@ -114,9 +114,16 @@ private fun shownChanges(
     weeks: List<CalendarWeek>,
     movable: (DayEntry) -> Boolean,
 ): List<MoveChange> {
-    if (preview != null) return preview
-    if (checking && to != null) return guessedMove(weeks, from, id, to, movable)
-    return landing
+    val changes =
+        when {
+            preview != null -> preview
+            checking && to != null -> guessedMove(weeks, from, id, to, movable)
+            else -> landing
+        }
+    return changes
+        .takeUnless { shown ->
+            shown.isNotEmpty() && shown.all { chipOf(weeks, it.to, it.workoutId) != null }
+        }.orEmpty()
 }
 
 internal fun looseSwapSlots(changes: List<MoveChange>): List<MoveChange> =
