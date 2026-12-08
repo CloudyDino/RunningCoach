@@ -2,8 +2,13 @@ package com.runningcoach.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
@@ -26,6 +31,8 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
@@ -55,6 +62,89 @@ class CalendarLooseUiTest {
     fun `RR-3 the picker's range runs a year on and carries both years`() {
         preview(Units.MILES, "Wed 3 Mar 2027 to Fri 3 Mar 2028", picker = true)
     }
+
+    @Test
+    fun `loose move previews at its destination and cancel restores the chip`() =
+        onLooseCalendar { holder ->
+            val original = titled("Easy Run").minBy { it.left }
+            val target = dayNumber("10")
+            val next = dayNumber("11")
+            holder.select(looseEntry(holder))
+            awaitState(holder) { it.loose?.status != null }
+            holder.chooseLooseDate(tuesday.plusDays(1).toKotlinLocalDate())
+            awaitState(holder) { it.loose?.preview != null }
+            assertTrue(titled("Easy Run").any { it.left > original.right && it.right < next.left && it.top > target.bottom })
+            assertEquals(1, faint("Easy Run"))
+            holder.cancelLoose()
+            waitForIdle()
+            assertTrue(titled("Easy Run").none { it.left > original.right && it.right < next.left })
+            assertEquals(0, faint("Easy Run"))
+        }
+
+    @Test
+    fun `loose swap previews both chips in exchanged positions and cancel restores them`() =
+        onLooseCalendar(swap = true) { holder ->
+            val easy = titled("Easy Run").minBy { it.left }
+            val tempo = titled("Tempo").minBy { it.left }
+            holder.select(looseEntry(holder))
+            awaitState(holder) { it.loose?.status != null }
+            holder.chooseLooseDate(tuesday.plusDays(2).toKotlinLocalDate())
+            awaitState(holder) { it.loose?.preview != null }
+            assertTrue(titled("Easy Run").any { (it.topLeft - tempo.topLeft).getDistance() < 2f })
+            assertTrue(titled("Tempo").any { (it.topLeft - easy.topLeft).getDistance() < 2f })
+            assertEquals(1, faint("Easy Run"))
+            assertEquals(1, faint("Tempo"))
+            holder.cancelLoose()
+            waitForIdle()
+            assertEquals(0, faint("Easy Run"))
+            assertEquals(0, faint("Tempo"))
+            assertTrue(titled("Easy Run").none { (it.topLeft - tempo.topLeft).getDistance() < 2f })
+            assertTrue(titled("Tempo").none { (it.topLeft - easy.topLeft).getDistance() < 2f })
+        }
+
+    private fun onLooseCalendar(swap: Boolean = false, test: ComposeUiTest.(CalendarHolder) -> Unit) {
+        val server = FakeIntervalsServer()
+        val calendar = LooseCalendar(server, OWNER, today)
+        if (swap) calendar.events += LooseCalendar.Event(8802, tuesday.plusDays(2), "Tempo", null)
+        val store = PreferencesStore(Files.createTempDirectory(dir, "loose-ui").resolve("preferences.json"))
+        store.update { it.copy(ownerAthleteId = OWNER, athletes = mapOf(OWNER to calendar.settings)) }
+        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, calendarWorkoutEdits = true)
+        val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val holder = CalendarHolder(session, scope)
+            runBlocking { withTimeout(TIMEOUT_MS) { holder.state.first { s -> s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } } } } }
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalWindowWidth provides WIDTH.dp) {
+                        RunningCoachTheme(ThemeMode.DARK) { CalendarScreen(holder) }
+                    }
+                }
+                waitForIdle()
+                test(holder)
+            }
+        } finally {
+            scope.cancel()
+            session.close()
+        }
+    }
+
+    private fun looseEntry(holder: CalendarHolder): DayEntry =
+        holder.state.value.weeks.flatMap { it.days }.flatMap { it.entries }.single { it.event?.id == LooseCalendar.EVENT_ID }
+
+    private fun ComposeUiTest.awaitState(holder: CalendarHolder, done: (CalendarState) -> Boolean) {
+        runBlocking { withTimeout(TIMEOUT_MS) { holder.state.first(done) } }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.dayNumber(day: String): Rect =
+        onAllNodesWithText(day).fetchSemanticsNodes().map { it.boundsInRoot }.minBy { it.top }
+
+    private fun ComposeUiTest.titled(title: String): List<Rect> =
+        onAllNodesWithText(title, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+
+    private fun ComposeUiTest.faint(title: String): Int =
+        onAllNodes(hasText(title) and SemanticsMatcher.expectValue(ChipAlpha, MOVING_ALPHA)).fetchSemanticsNodes().size
 
     /** The docked drawer in [units] showing the 8 km loose run's move a week on, or with [picker] its date picker, with each of [lines]. */
     private fun preview(

@@ -251,6 +251,9 @@ data class LooseState(
     val outcome: String? = null,
     val verified: Boolean = false,
     val deleted: Boolean = false,
+    val to: LocalDate? = null,
+    val landing: List<MoveChange> = emptyList(),
+    val overlaid: Boolean = true,
 ) {
     /** Whether the picker offers [date]. */
     fun selectable(date: LocalDate): Boolean = date in first..last

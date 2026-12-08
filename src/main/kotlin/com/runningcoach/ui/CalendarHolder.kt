@@ -244,7 +244,7 @@ class CalendarHolder(
 
     /** This state once a reread begun after [writes] finished writes ended: a saved move it covers has landed. */
     private fun CalendarState.reread(writes: Long): CalendarState =
-        if (writes >= landingAfter) copy(move = move?.copy(landing = emptyList())) else this
+        if (writes >= landingAfter) copy(move = move?.copy(landing = emptyList()), loose = loose?.copy(landing = emptyList())) else this
 
     /**
      * Reads the selected athlete's away periods again and rebuilds the grid with them, after a change in Settings; the
@@ -281,7 +281,8 @@ class CalendarHolder(
     fun showMonth(month: YearMonth): Job {
         mutableState.update { st ->
             val move = st.move?.takeIf { month != st.month }?.copy(landing = emptyList(), overlaid = false) ?: st.move
-            st.copy(month = month, dismissed = false, move = move)
+            val loose = st.loose?.takeIf { month != st.month }?.copy(landing = emptyList(), overlaid = false) ?: st.loose
+            st.copy(month = month, dismissed = false, move = move, loose = loose)
         }
         return monthLoads.launch { loadMonth() }
     }
@@ -884,7 +885,10 @@ class CalendarHolder(
     ): Job {
         looseCheckJob?.cancel()
         updateLoose(loose.eventId) {
-            it.copy(picking = false, checking = true, preview = null, notice = null, error = null, outcome = null, verified = false)
+            it.copy(
+                picking = false, checking = true, preview = null, notice = null, error = null, outcome = null,
+                verified = false, to = destination, landing = emptyList(), overlaid = true,
+            )
         }
         return scope
             .launch {
@@ -923,6 +927,7 @@ class CalendarHolder(
         return scope.launch {
             try {
                 val result = looseEdits.save(preview, athleteId)
+                if (result is LooseSaveResult.Success && !preview.delete) landingAfter = session.writes.finishedWrites.value
                 if (result is LooseSaveResult.Success || result is LooseSaveResult.Failure) changed()
                 if (session.selectedAthleteId.value == athleteId) updateLoose(loose.eventId) { it.saved(result) }
             } catch (e: CancellationException) {
@@ -954,7 +959,10 @@ class CalendarHolder(
                 if (preview?.delete == true) {
                     done.copy(outcome = WORKOUT_DELETED, verified = true, deleted = true)
                 } else {
-                    done.copy(outcome = MOVED_AND_VERIFIED, verified = true, date = preview?.destination ?: date)
+                    done.copy(
+                        outcome = MOVED_AND_VERIFIED, verified = true, date = preview?.destination ?: date,
+                        landing = preview?.changes?.let(::looseSwapSlots)?.takeIf { rereadSeen < landingAfter }.orEmpty(),
+                    )
                 }
             is LooseSaveResult.Failure -> done.copy(error = result.message)
             is LooseSaveResult.Stale -> done.copy(preview = result.refreshedPreview, notice = STALE_DELETE)

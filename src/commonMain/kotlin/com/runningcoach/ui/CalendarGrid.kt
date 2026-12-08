@@ -554,7 +554,9 @@ private fun DayCell(
                         .fillMaxWidth()
                         .alpha(alpha)
                         .semantics { chipAlpha = alpha }
-                        .onGloballyPositioned { bounds -> entry.workout?.let { chips[entry.date to it.id] = bounds.boundsInRoot() } }
+                        .onGloballyPositioned { bounds ->
+                            (entry.workout?.id ?: entry.event?.id)?.let { chips[entry.date to it] = bounds.boundsInRoot() }
+                        }
                         .dragToMove(entry, chipDrag),
                     compact = compact,
                     selected = entry == selectedEntry,
