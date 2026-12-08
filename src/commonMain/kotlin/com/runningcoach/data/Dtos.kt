@@ -27,6 +27,7 @@ data class AthleteDto(
      * null, which must not fail the whole profile. Read only, never sent.
      */
     @SerialName("training_availability") val trainingAvailability: List<AthleteTrainingAvailabilityDto>? = null,
+    val timezone: String? = null,
 )
 
 /** One weekday of the OpenAPI `AthleteTrainingAvailability` schema. */

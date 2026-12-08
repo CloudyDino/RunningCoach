@@ -1,10 +1,12 @@
 package com.runningcoach.web
 
+import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
@@ -14,16 +16,66 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.upstream.UpstreamBehavior
 import com.runningcoach.testing.withWriteHarness
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class BrowserGeneratorSetupTest {
+    @Test
+    fun profileZoneEnablesGeneratorAndAnalysisWhenPlanZoneIsMissing() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                upstream.edit { state ->
+                    state
+                        .withAthlete(state.athletes.getValue(RUNNER).copy(timezone = "America/Chicago"))
+                        .withAppliedPlan(RUNNER, null)
+                }
+                upstream.script(
+                    "GET",
+                    "/athlete/$RUNNER/training-plan",
+                    times = Int.MAX_VALUE,
+                    behavior =
+                        UpstreamBehavior {
+                            val response = proceed()
+                            val plan = IntervalsJson.parseToJsonElement(response.body).jsonObject
+                            response.copy(body = JsonObject(plan + ("timezone" to JsonNull)).toString())
+                        },
+                )
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T04:30:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val setup = BrowserGeneratorSetup(session, store, BrowserPlanHistory(session, store))
+                    setup.refresh(RUNNER)
+                    assertTrue(setup.state.value.needsHistory)
+                    setup.confirm(RUNNER, null)
+                    assertTrue(setup.state.value.ready)
+                    val plan = session.verificationTrainingPlan(RUNNER)
+                    assertEquals("America/Chicago", plan.timezone)
+                    assertEquals(LocalDate(2026, 12, 6), BrowserGeneratorSession(session, { "error" }, {}).generatorToday(plan))
+                    assertEquals(LocalDate(2026, 12, 6), AnalysisService(session).analyse(null, null).today)
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun missingTimeZoneBlocksGeneratorWithoutWrites() =
         runHarnessTest {
@@ -43,6 +95,7 @@ class BrowserGeneratorSetupTest {
                     setup.refresh(RUNNER)
                     assertFalse(setup.state.value.ready)
                     assertEquals(GENERATOR_TIME_ZONE_REQUIRED, setup.state.value.error)
+                    assertFailsWith<IllegalArgumentException> { AnalysisService(session).analyse(null, null) }
                     assertTrue(upstream.writes().isEmpty())
                 } finally {
                     client.close()

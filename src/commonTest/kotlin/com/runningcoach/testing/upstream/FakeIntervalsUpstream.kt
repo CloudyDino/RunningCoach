@@ -307,6 +307,7 @@ class FakeIntervalsUpstream(
                 name = athlete.name,
                 sportSettings = current.sportSettings[athlete.id].orEmpty(),
                 trainingAvailability = athlete.trainingAvailability,
+                timezone = athlete.timezone,
             )
         val encoded = IntervalsJson.encodeToJsonElement(AthleteDto.serializer(), dto).jsonObject
         // The real profile echoes the caller's key; the client must strip it before decoding or logging.

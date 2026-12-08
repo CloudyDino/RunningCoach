@@ -126,7 +126,7 @@ class CalendarHolderTest {
                     .map { it.path }
                     .filterNot { it.startsWith("/athlete/$OWNER/") }
             assertEquals(
-                setOf("/athlete/$COACHED/training-plan", "/athlete/$COACHED/activities", "/athlete/$COACHED/events"),
+                setOf("/athlete/$COACHED", "/athlete/$COACHED/training-plan", "/athlete/$COACHED/activities", "/athlete/$COACHED/events"),
                 athletePaths.toSet(),
             )
             session.close()

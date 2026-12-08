@@ -387,6 +387,10 @@ credential exposure and eviction of safety records; lost/uncertain remote
 writes and other clients outside Web Locks; performance/accessibility of the
 Wasm UI; upstream CORS or permission changes. Cross-device sync and globally safe
 multi-client editing would require a materially different architecture.
+When the training-plan response has a null or blank time zone, the shared client uses the athlete profile's time zone.
+If the profile read fails, or the resulting zone is missing or invalid, web operations that require the athlete's day
+continue to refuse rather than use the browser's zone. Desktop fallback to the system zone remains available where it
+was already used.
 The browser does not use the platform time-zone database: the bundled js-joda
 timezone package supplies it (IANA 2026f as of December 2026), and it must be
 refreshed and re-verified before each web release. The JVM desktop app uses the

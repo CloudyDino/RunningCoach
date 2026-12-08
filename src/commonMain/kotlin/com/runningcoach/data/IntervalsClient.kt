@@ -161,8 +161,19 @@ class IntervalsClient(
         newest: LocalDate,
     ): List<EventDto> = get("/athlete/${segment(athleteId)}/events", mapOf("oldest" to oldest.toString(), "newest" to newest.toString()))
 
-    /** Fetches the plan currently applied to an athlete. */
-    suspend fun getTrainingPlan(athleteId: String): TrainingPlanDto = get("/athlete/${segment(athleteId)}/training-plan")
+    /** Fetches the applied plan, using the profile zone when the plan response omits it. */
+    suspend fun getTrainingPlan(athleteId: String): TrainingPlanDto {
+        val plan = get<TrainingPlanDto>("/athlete/${segment(athleteId)}/training-plan")
+        if (!plan.timezone.isNullOrBlank()) return plan
+        val profileZone =
+            try {
+                getAthlete(athleteId).timezone
+            } catch (e: IntervalsApiException) {
+                logger("Could not read athlete profile time zone: ${e.status ?: "network error"}")
+                null
+            }
+        return plan.copy(timezone = profileZone?.takeUnless { it.isBlank() })
+    }
 
     /** Fetches every sport-settings record of [athleteId]. */
     suspend fun getSportSettings(athleteId: String): List<SportSettingsDto> = get("/athlete/${segment(athleteId)}/sport-settings")

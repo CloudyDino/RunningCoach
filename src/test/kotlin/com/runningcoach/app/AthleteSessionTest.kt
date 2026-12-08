@@ -140,6 +140,7 @@ class AthleteSessionTest {
             // The plan context's events read is athlete-scoped too; the applied plan "{}" has no folder to read.
             assertEquals(
                 setOf(
+                    "/athlete/$COACHED",
                     "/athlete/$COACHED/training-plan",
                     "/athlete/$COACHED/activities",
                     "/athlete/$COACHED/wellness",
@@ -191,6 +192,20 @@ class AthleteSessionTest {
 
             assertEquals(LocalDate.of(2027, 3, 4), session.today())
             assertEquals(LocalDate.of(2027, 3, 4), todayFor("Pacific/Auckland", clock))
+            session.close()
+        }
+
+    @Test
+    fun `profile timezone takes precedence over system timezone when the plan has none`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":null}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER","timezone":"Pacific/Auckland"}""")
+            val session = session()
+            val plan = session.trainingPlan()
+
+            assertEquals(LocalDate.of(2027, 3, 4), session.today(plan))
+            assertEquals(LocalDate.of(2027, 3, 4), session.athleteToday(plan))
+            assertEquals(LocalDate.of(2027, 3, 4), session.today())
             session.close()
         }
 

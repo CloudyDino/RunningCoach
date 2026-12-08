@@ -1580,7 +1580,8 @@ written and the card shows the new count. After the apply the calendar is read a
 counted that still match are deleted, so the deletions never exceed the count shown. Each is deleted on its own with `DELETE /athlete/{id}/events/{eventId}`, never with its
 `others` or `notBefore` options, which reach other events added with it, nor with the bulk or date-range deletes. A
 failed delete stops the deletions, and the new plan stays applied; the result says how many were left to remove in
-intervals.icu. "Today" is judged only in the athlete's own `timezone` from `/training-plan`, never the computer's:
+intervals.icu. "Today" is judged only in the athlete's own `timezone` from `/training-plan`, or from the athlete
+profile when that value is null or blank, never the computer's:
 when it is missing or names no known zone, the prompt or card counts nothing and says the old workouts won't be deleted,
 and nothing is deleted.
 

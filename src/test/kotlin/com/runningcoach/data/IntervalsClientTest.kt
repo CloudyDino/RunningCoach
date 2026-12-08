@@ -39,6 +39,34 @@ class IntervalsClientTest {
     private val athleteJson = """{"id":"$ATHLETE","name":"Test Runner","icu_api_key":"$TEST_API_KEY","sportSettings":[]}"""
 
     @Test
+    fun `missing or blank plan zone uses the profile zone while a present plan zone takes precedence`() =
+        runTest {
+            val planPath = "/athlete/$ATHLETE/training-plan"
+            server.onJson(HttpMethod.Get, planPath, body = """{"timezone":null}""")
+            server.onJson(HttpMethod.Get, planPath, body = """{"timezone":"  "}""")
+            server.onJson(HttpMethod.Get, planPath, body = """{"timezone":"Europe/London"}""")
+            server.onJson(HttpMethod.Get, planPath, body = """{"timezone":"invalid-zone"}""")
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = """{"id":"$ATHLETE","timezone":"America/Chicago"}""")
+
+            assertEquals("America/Chicago", client.getTrainingPlan(ATHLETE).timezone)
+            assertEquals("America/Chicago", client.getTrainingPlan(ATHLETE).timezone)
+            assertEquals("Europe/London", client.getTrainingPlan(ATHLETE).timezone)
+            assertEquals("invalid-zone", client.getTrainingPlan(ATHLETE).timezone)
+            assertEquals(2, server.requests.count { it.path == "/athlete/$ATHLETE" })
+        }
+
+    @Test
+    fun `missing or failed profile leaves the plan zone unknown`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/training-plan", body = """{"timezone":null}""")
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = """{"id":"$ATHLETE","timezone":null}""")
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", HttpStatusCode.Forbidden, "{}")
+
+            assertNull(client.getTrainingPlan(ATHLETE).timezone)
+            assertNull(client.getTrainingPlan(ATHLETE).timezone)
+        }
+
+    @Test
     fun `folder document retains fields not represented by the folder DTO`() =
         runTest {
             server.onJson(

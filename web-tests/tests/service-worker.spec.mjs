@@ -1,7 +1,7 @@
 // The Pages origin is shared with the account's other Pages sites, and RunningCoach registers no service worker, so
 // a page controlled by one must refuse to start. Playwright supplies the worker script in place of another site's.
 import { expect, test } from "@playwright/test";
-import { PRODUCTION_URL, watch } from "./support.mjs";
+import { PRODUCTION_URL, waitForCompose, watch } from "./support.mjs";
 
 const WORKER = `${PRODUCTION_URL}foreign-worker.js`;
 
@@ -12,6 +12,7 @@ test("refuses to start when a foreign service worker controls the page", async (
         route.fulfill({ contentType: "text/javascript", body: "self.addEventListener('activate', (e) => e.waitUntil(clients.claim()));" }),
     );
     await page.goto(PRODUCTION_URL);
+    await waitForCompose(page);
     await page.evaluate(async (url) => {
         await navigator.serviceWorker.register(url);
         await navigator.serviceWorker.ready;
