@@ -204,6 +204,28 @@ class TimeOffHolder(
         return storeReports { reports -> reports + InjuryReportRecord(startDate.toString(), note.trim()) }
     }
 
+    /** Marks active injury reports resolved, refusing a date before the active injury or after the analysis's today. */
+    fun resolveInjury(
+        injuryStart: LocalDate,
+        resolvedOn: LocalDate,
+        today: LocalDate,
+    ): Job {
+        if (write?.isActive == true) {
+            mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
+            return completedJob()
+        }
+        val errors =
+            buildMap {
+                if (resolvedOn > today) put(FIELD_RESOLVED, RESOLVED_AFTER_TODAY)
+                if (resolvedOn < injuryStart) put(FIELD_RESOLVED, RESOLVED_BEFORE_START)
+            }
+        mutableState.update { it.copy(fieldErrors = errors, error = null, notice = null) }
+        if (errors.isNotEmpty()) return completedJob()
+        return storeReports { reports ->
+            reports.map { report -> if (report.resolvedOn == null) report.copy(resolvedOn = resolvedOn.toString()) else report }
+        }
+    }
+
     private fun editReport(transform: (InjuryReportDraft) -> InjuryReportDraft) =
         mutableState.update { s -> s.copy(report = s.report?.let(transform)) }
 

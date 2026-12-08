@@ -24,6 +24,7 @@ import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
@@ -33,6 +34,7 @@ import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -42,6 +44,7 @@ class WebSuggestionsUiTest {
         runComposeUiTest {
             val today = LocalDate(2026, 12, 8)
             var submitted: Pair<LocalDate, String>? = null
+            var reanalyses = 0
             var closed = false
             setContent {
                 var reporting by remember { mutableStateOf(false) }
@@ -56,6 +59,7 @@ class WebSuggestionsUiTest {
                             { true },
                             { date, note ->
                                 submitted = date to note
+                                reanalyses++
                                 true
                             },
                             {
@@ -73,7 +77,52 @@ class WebSuggestionsUiTest {
             onNodeWithText("Report").performClick()
             waitUntil(timeoutMillis = 5_000) { submitted != null && closed }
             assertEquals(today.minusDays(2) to "sore calf", submitted)
+            assertEquals(1, reanalyses)
             assertTrue(closed)
+        }
+
+    @Test
+    fun `active injury row opens its bounded resolution form and closes after success`() =
+        runComposeUiTest {
+            val today = LocalDate(2026, 12, 8)
+            val start = today.minusDays(1)
+            val active = InjuryReport(start, "sore calf", null)
+            var opened by mutableStateOf(false)
+            var resolved: LocalDate? = null
+            var closed by mutableStateOf(false)
+            setContent {
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsActiveInjury(active) { opened = true }
+                    if (opened) {
+                        WebSuggestionsResolveForm(
+                            active,
+                            today,
+                            null,
+                            null,
+                            false,
+                            { true },
+                            {
+                                resolved = it
+                                true
+                            },
+                            { closed = true },
+                        )
+                    }
+                }
+            }
+
+            onNodeWithText("Injury or illness since Mon 7 Dec 2026: sore calf").assertExists()
+            onNodeWithText("Mark resolved").performClick()
+            onNodeWithText("Resolved on").assertExists()
+            onNodeWithText("Choose a date").performTextInput("2026-12-08")
+            onNodeWithText("Resolve").performClick()
+            waitUntil(timeoutMillis = 5_000) { resolved != null && closed }
+
+            assertEquals(today, resolved)
+            assertTrue(injuryDateSelectable(start, today, start))
+            assertTrue(injuryDateSelectable(today, today, start))
+            assertFalse(injuryDateSelectable(start.minusDays(1), today, start))
+            assertFalse(injuryDateSelectable(today.plusDays(1), today, start))
         }
 
     @Test

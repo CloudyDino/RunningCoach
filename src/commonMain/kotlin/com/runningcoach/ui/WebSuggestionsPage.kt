@@ -18,9 +18,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.runningcoach.app.valueChange
+import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.ui.components.AppButton
@@ -33,6 +35,7 @@ import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -75,6 +78,7 @@ internal fun WebSuggestionsPage(
     refresh: Int,
     onConfirmHistory: (MethodId?) -> Unit,
     onReload: () -> Unit,
+    onOpenReport: () -> Unit = {},
 ) {
     val state by holder.state.collectAsState()
     var method by remember(athleteId, setup.folderId) { mutableStateOf<MethodId?>(null) }
@@ -126,14 +130,22 @@ internal fun WebSuggestionsPage(
     if (state.athleteId != athleteId) return
     if (state.loading) Muted("Analysing…")
     val context = state.context ?: return
+    var previousActiveInjury by remember(holder, athleteId) { mutableStateOf(context.activeInjury) }
+    LaunchedEffect(context.activeInjury) {
+        if (previousActiveInjury != context.activeInjury && context.activeInjury != null && reporting) onCloseReport()
+        previousActiveInjury = context.activeInjury
+    }
     if (reporting && timeOff != null) {
         InjuryReportForm(
             timeOff,
             context.today,
+            context.activeInjury,
             locked || state.loading || state.writing,
             isReportCurrent,
             onCloseReport,
         )
+    } else {
+        context.activeInjury?.let { WebSuggestionsActiveInjury(it, onOpenReport) }
     }
     context.record?.takeIf { record -> PlanType.entries.firstOrNull { it.name == record.planType }?.hasRace == true }?.let { record ->
         var editing by remember(athleteId, record.folderId) { mutableStateOf(false) }
@@ -210,6 +222,26 @@ internal fun WebSuggestionsPage(
 }
 
 @Composable
+internal fun WebSuggestionsActiveInjury(
+    activeInjury: InjuryReport,
+    onMarkResolved: () -> Unit,
+) {
+    Notice(
+        "Injury or illness since ${formatDisplayDate(activeInjury.startDate)}: ${activeInjury.note}",
+        tone = Tone.ATTENTION,
+        icon = AppIcons.Heart,
+    ) {
+        AppButton("Mark resolved", onMarkResolved)
+    }
+}
+
+internal fun injuryDateSelectable(
+    date: LocalDate,
+    today: LocalDate,
+    injuryStart: LocalDate?,
+): Boolean = date <= today && (injuryStart == null || date >= injuryStart)
+
+@Composable
 internal fun WebSuggestionsReportAction(
     activeInjury: Boolean,
     reporting: Boolean,
@@ -227,24 +259,92 @@ internal fun WebSuggestionsReportAction(
 private fun InjuryReportForm(
     holder: TimeOffHolder,
     today: LocalDate,
+    activeInjury: InjuryReport?,
     locked: Boolean,
     isCurrent: () -> Boolean,
     onClose: () -> Unit,
 ) {
     val state by holder.state.collectAsState()
-    WebSuggestionsReportForm(
-        today,
-        state.fieldErrors[TimeOffHolder.FIELD_START],
-        state.error,
-        locked,
-        isCurrent,
-        { start, note ->
-            holder.reportInjury(start, note, today).join()
-            val after = holder.state.value
-            after.error == null && after.fieldErrors[TimeOffHolder.FIELD_START] == null
-        },
-        onClose,
-    )
+    if (activeInjury == null) {
+        WebSuggestionsReportForm(
+            today,
+            state.fieldErrors[TimeOffHolder.FIELD_START],
+            state.error,
+            locked,
+            isCurrent,
+            { start, note ->
+                holder.reportInjury(start, note, today).join()
+                val after = holder.state.value
+                after.error == null && after.fieldErrors[TimeOffHolder.FIELD_START] == null
+            },
+            onClose,
+        )
+    } else {
+        WebSuggestionsResolveForm(
+            activeInjury,
+            today,
+            state.fieldErrors[TimeOffHolder.FIELD_RESOLVED],
+            state.error,
+            locked,
+            isCurrent,
+            { date ->
+                holder.resolveInjury(activeInjury.startDate, date, today).join()
+                val after = holder.state.value
+                after.error == null && after.fieldErrors[TimeOffHolder.FIELD_RESOLVED] == null
+            },
+            onClose,
+        )
+    }
+}
+
+@Composable
+internal fun WebSuggestionsResolveForm(
+    activeInjury: InjuryReport,
+    today: LocalDate,
+    dateError: String?,
+    error: String?,
+    locked: Boolean,
+    isCurrent: () -> Boolean,
+    onResolve: suspend (LocalDate) -> Boolean,
+    onClose: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var date by remember(activeInjury, today) { mutableStateOf<LocalDate?>(null) }
+    var saving by remember(activeInjury, today) { mutableStateOf(false) }
+    Panel(Modifier.fillMaxWidth()) {
+        Text("Mark resolved", style = MaterialTheme.typography.titleSmall)
+        Muted("Reporting one pauses quality sessions and adds return-to-run suggestions.")
+        DateField(
+            "Resolved on",
+            date,
+            { date = it },
+            { injuryDateSelectable(it, today, activeInjury.startDate) },
+            error = dateError,
+        )
+        error?.let { ErrorText(it) }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            AppButton(
+                "Resolve",
+                {
+                    val resolvedOn = date
+                    if (resolvedOn != null && isCurrent()) {
+                        saving = true
+                        scope.launch {
+                            try {
+                                if (isCurrent() && onResolve(resolvedOn) && isCurrent()) onClose()
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    }
+                },
+                kind = ButtonKind.PRIMARY,
+                enabled = date != null && !locked && isCurrent() && !saving,
+                busy = saving,
+            )
+            AppButton("Cancel", onClose, kind = ButtonKind.GHOST, enabled = !saving)
+        }
+    }
 }
 
 @Composable
@@ -269,7 +369,7 @@ internal fun WebSuggestionsReportForm(
                 "Start date",
                 date,
                 { date = it },
-                { it <= today },
+                { injuryDateSelectable(it, today, null) },
                 Modifier.weight(1f),
                 error = startError,
             )

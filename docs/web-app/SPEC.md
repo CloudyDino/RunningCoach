@@ -231,9 +231,10 @@ The web shell wires availability writes in Settings → Time off and injuries an
 editor, list grouping, drawer and receipts. Pending creates, edits and deletions are listed on load and on Refresh,
 each with Check again and an explicit release after checking intervals.icu. Away periods and injury reports are kept
 in the browser's record; those kept only on desktop are not known there, and the list says so.
-Suggestions also offers the desktop's "Report injury or illness" header action. It stores a report through this same
-browser-local time-off settings path, refuses stale athlete selections, and analyses the selected athlete again after
-the report is saved.
+Suggestions also offers the desktop's "Report injury or illness" header action and active injury row, including
+"Mark resolved". Reports are stored through this same browser-local time-off settings path, refuse stale athlete
+selections, constrain dates to the active injury and analysis day, and analyse the selected athlete again after a
+report is saved or resolved.
 Threshold-pace writes likewise reserve their athlete and sport-settings record.
 They also reserve the athlete's preference partition before checking the
 anchor, allowing unrelated pending preference partitions to proceed.

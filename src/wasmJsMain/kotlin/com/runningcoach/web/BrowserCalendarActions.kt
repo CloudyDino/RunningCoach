@@ -290,21 +290,30 @@ internal class BrowserCalendarActions(
         date: LocalDate?,
         calendar: CalendarState,
     ) {
-        if (date == null || date == entry.date || !draggable(entry, calendar)) return
+        dropDestination = null
+        if (date == null ||
+            date == entry.date ||
+            selected?.date != entry.date ||
+            selected?.event?.id != entry.event?.id ||
+            !draggable(entry, calendar)
+        ) {
+            return
+        }
         if (isPlanWorkout(entry, calendar)) {
             val workoutId = entry.workout?.id ?: return
-            dropDestination = date
             val move = state.value.move?.takeIf { it.workoutId == workoutId }
             if (move != null) {
-                dropDestination = null
                 if (move.status == MoveEntryStatus.Enabled) chooseMoveDate(date)
+            } else {
+                dropDestination = date
             }
             return
         }
-        dropDestination = date
-        if (state.value.loose?.eventId == entry.event?.id && state.value.loose?.status == MoveEntryStatus.Enabled) {
-            dropDestination = null
-            chooseLooseDate(date)
+        val loose = state.value.loose?.takeIf { it.eventId == entry.event?.id }
+        if (loose != null) {
+            if (loose.status == MoveEntryStatus.Enabled) chooseLooseDate(date)
+        } else {
+            dropDestination = date
         }
     }
 

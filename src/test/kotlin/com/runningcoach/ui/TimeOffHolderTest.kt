@@ -91,10 +91,11 @@ class TimeOffHolderTest {
     private suspend fun TestScope.holder(
         away: List<AwayPeriodRecord> = listOf(trip),
         reports: List<InjuryReportRecord> = listOf(calf, knee),
+        athleteIds: List<String> = listOf(OWNER),
     ): Pair<AthleteSession, TimeOffHolder> {
         store.save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(injuryReports = reports, awayPeriods = away))))
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
-        val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+        val session = AthleteSession(testClient(server), OWNER, athleteIds, services)
         val holder = TimeOffHolder(session, backgroundScope) { changes++ }
         testScheduler.runCurrent()
         holder.load().join()
@@ -285,8 +286,58 @@ class TimeOffHolderTest {
 
             holder.reportInjury(today.minusDays(2), " sore calf ", today).join()
             assertEquals(listOf(InjuryReportRecord("2026-12-06", "sore calf")), stored().injuryReports)
+            assertNull(holder.state.value.report)
             assertEquals(1, changes)
             assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `Suggestions resolving an active injury stores it and notifies analysis consumers`() =
+        runTest {
+            val olderActive = InjuryReportRecord("2026-12-05", "Ankle")
+            val (session, holder) = holder(reports = listOf(calf, olderActive, knee))
+            val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
+            val started = LocalDate.of(2026, 12, 7).toKotlinLocalDate()
+
+            holder.resolveInjury(started, started.minusDays(1), today).join()
+            assertEquals(TimeOffHolder.RESOLVED_BEFORE_START, holder.state.value.fieldErrors[TimeOffHolder.FIELD_RESOLVED])
+            holder.resolveInjury(started, today.plusDays(1), today).join()
+            assertEquals(TimeOffHolder.RESOLVED_AFTER_TODAY, holder.state.value.fieldErrors[TimeOffHolder.FIELD_RESOLVED])
+            assertEquals(listOf(calf, olderActive, knee), stored().injuryReports)
+            assertEquals(0, changes)
+
+            holder.resolveInjury(started, today, today).join()
+
+            assertEquals(
+                listOf(
+                    calf.copy(resolvedOn = "2026-12-08"),
+                    olderActive.copy(resolvedOn = "2026-12-08"),
+                    knee,
+                ),
+                stored().injuryReports,
+            )
+            assertEquals(1, changes)
+            session.close()
+        }
+
+    @Test
+    fun `selection epoch changing after a report click prevents its store and state update`() =
+        runTest {
+            val other = "i900002"
+            val (session, holder) = holder(reports = emptyList(), athleteIds = listOf(OWNER, other))
+            val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
+            val write = holder.reportInjury(today, "sore calf", today)
+
+            session.select(other)
+            testScheduler.runCurrent()
+            val afterSelection = holder.state.value
+            write.join()
+            testScheduler.runCurrent()
+
+            assertEquals(afterSelection, holder.state.value)
+            assertTrue(stored().injuryReports.isEmpty())
+            assertEquals(0, changes)
             session.close()
         }
 

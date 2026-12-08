@@ -253,6 +253,14 @@ class CalendarMoveUiTest {
         assertNull(hoverFlight(drag, mar(4), crowded, chips, movable), "a day holding two workouts, which the check blocks")
     }
 
+    @Test
+    fun `a plan workout never chooses a loose workout as its swap partner`() {
+        val plan = chipOn(mar(4), 81, "Easy 4 mi")
+        val loose = looseChipOn(mar(5), 92, "Loose workout")
+
+        assertNull(swapPartner(weeksOf(plan, loose), loose.date, plan) { true })
+    }
+
     /** A planned chip of workout [workoutId] on [date], titled [title]. */
     private fun chipOn(
         date: LocalDate,

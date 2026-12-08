@@ -564,6 +564,9 @@ internal fun ReadOnlyShell(
                                                         }
                                                     }
                                                 },
+                                                onOpenReport = {
+                                                    if (!editLocked()) reportTarget = athlete to suggestions.selectionEpoch
+                                                },
                                             )
                                         }
                                     error != null ->
@@ -783,7 +786,8 @@ internal fun ReadOnlyCalendar(
     val spans = timeOff.calendar
     val spanState by spans.state.collectAsState()
     val editing by spans.spans.state.collectAsState()
-    val gesturesOpen = !locked && editState.move?.open != true && editState.delete?.open != true && editState.loose?.open != true
+    val gesturesOpen =
+        !locked && !loading && editState.move?.open != true && editState.delete?.open != true && editState.loose?.open != true
     val shownPlanChanges = shownMove(editState.move, state.weeks) { actions.draggable(it, state) }
     val shownLooseChanges = shownLooseMove(editState.loose, state.weeks) { actions.draggable(it, state) }
     val shownChanges = shownPlanChanges + shownLooseChanges
