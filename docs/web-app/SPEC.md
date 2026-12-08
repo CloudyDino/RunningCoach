@@ -165,10 +165,9 @@ operation. These guarantees are prerequisites for shipping browser edits.
 The public [intervals.icu OpenAPI schema](https://intervals.icu/api/v1/docs)
 declares `Folder.description` as a string and folder POST, GET and PUT routes,
 but does not state an exact size limit, byte-preservation guarantee, or whether
-a folder PUT preserves omitted fields. Planned detail edits must send every
-field from the matching folder in the fresh folder-list GET, changing only `description`, and compare all
-fields on read-back. The fake upstream is not evidence that the live service
-accepts or preserves those fields. Before release, the user must perform the
+a folder PUT preserves omitted fields. Planned detail edits send only `id`, `name` and the updated
+`description`, then compare all fields on read-back. The fake upstream is not evidence that the live service
+preserves omitted fields. Before release, the user must perform the
 disposable-folder check in [DOMAIN.md](../DOMAIN.md#shared-plan-details-and-browser-editing-requirements).
 Do not perform this check with real credentials as part of automated tests.
 
@@ -238,7 +237,7 @@ finished. The UI must warn that it can arrive after reconciliation. Suggestions 
 with checks and releases for the selected athlete only. The browser threshold card calls `WebThreshold.write` only
 after the shared confirmation. Browser Suggestions can also accept single-workout plan edits and goal-adjustment
 cards, and edit a race goal manually. Goal edits reserve the local plan record and folder, save locally first, and
-verify the full folder update. An uncertain update remains pending until explicitly released after the user checks
+verify the full folder after the update. An uncertain update remains pending until explicitly released after the user checks
 intervals.icu; the panel warns that the request could still arrive. Other writable suggestions remain desktop-only.
 Reject and Dismiss are stored in the browser's athlete settings, not shared across devices. A pending write keeps
 Analyse again available and checking or releasing an Accept refreshes setup and analysis.

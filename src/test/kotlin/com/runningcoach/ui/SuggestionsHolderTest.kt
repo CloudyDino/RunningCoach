@@ -770,13 +770,16 @@ class SuggestionsHolderTest {
         }
 
     @Test
-    fun `setting a goal synchronizes the full folder and preserves user text`() =
+    fun `setting a goal synchronizes the description and preserves user text`() =
         runTest {
             storeRecord(goal = GOAL_SEC)
             folderJson =
                 """{"id":$FOLDER_ID,"athlete_id":"$ATHLETE","name":"Spring block","start_date_local":"${folderStart}T00:00:00","description":"My notes","extra":42}"""
             server.on(HttpMethod.Put, "/athlete/$ATHLETE/folders/$FOLDER_ID") { request ->
-                folderJson = request.bodyText()
+                folderJson =
+                    JsonObject(
+                        Json.parseToJsonElement(folderJson).jsonObject + Json.parseToJsonElement(request.bodyText()).jsonObject,
+                    ).toString()
                 respondJson(folderJson)
             }
             val holder = holder()
@@ -785,7 +788,7 @@ class SuggestionsHolderTest {
             holder.setGoal(GOAL_SEC - 60).join()
 
             val sent = Json.parseToJsonElement(server.writes().single().body).jsonObject
-            assertEquals(JsonPrimitive(42), sent["extra"])
+            assertEquals(setOf("id", "name", "description"), sent.keys)
             val description = sent.getValue("description").jsonPrimitive.content
             assertTrue(description.startsWith("My notes\n"))
             assertEquals(

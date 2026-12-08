@@ -40,7 +40,7 @@ sealed interface PlanDetailsCheckResult {
 }
 
 /**
- * Writes only plan intent, using a fresh complete folder document and verifying every field. The caller saves a local
+ * Writes only plan intent, reading the complete folder and verifying every field. The caller saves a local
  * edit first. Browser callers must supply durable recovery on the same database as their preferences and write gate.
  */
 class PlanDetailsWriter(
@@ -211,6 +211,10 @@ class PlanDetailsWriter(
             return beforeSendFailure(pending, "The selected athlete changed. Check the saved goal; no plan details were sent.")
         }
         if (after == before) return if (finish(pending)) PlanDetailsWriteResult.Verified else PlanDetailsWriteResult.Uncertain(PENDING)
+        val name = before["name"] as? JsonPrimitive
+        if (name == null || !name.isString) return beforeSendFailure(pending, "The folder's name is missing; no plan details were sent.")
+        val body =
+            JsonObject(mapOf("id" to JsonPrimitive(record.folderId), "name" to name, "description" to JsonPrimitive(nextDescription)))
         val sending =
             try {
                 if (pending == null) {
@@ -225,7 +229,7 @@ class PlanDetailsWriter(
             return beforeSendFailure(sending, "The selected athlete changed. Check the saved goal; no plan details were sent.")
         }
         try {
-            session.client.updateFolderDocument(record.ownerId, record.folderId, after)
+            session.client.updateFolderDocument(record.ownerId, record.folderId, body)
             val read = ownedFolder(record.ownerId, record.folderId)
             if (read != after) return PlanDetailsWriteResult.Uncertain(VERIFY)
         } catch (e: IntervalsApiException) {

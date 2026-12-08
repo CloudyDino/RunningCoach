@@ -18,11 +18,11 @@ valid generated details replace the external intent while keeping that browser's
 links, deletions and history start date. If an upgrade fails, the already-read browser record remains visible and the
 upgrade is retried on a later load. Desktop-only away periods and settings remain unknown on the web.
 
-Planned detail edits must PUT every field from the matching folder in a fresh folder-list GET, changing only the
-description, then compare every field on read-back. Folder responses can include a share token; do not log or persist
+Planned detail edits must PUT only the matching folder's id, name and updated description from a fresh folder-list GET,
+then compare every field of the full folder on read-back. Folder responses can include a share token; do not log or persist
 the raw document in the recovery journal. The public API schema does not guarantee that all returned fields are accepted
 or preserved.
-Before release, a user must test a disposable folder: read all its fields, PUT them back with a representative
+Before release, a user must test a disposable folder: read all its fields, PUT only id, name and a representative
 description containing surrounding text, Unicode and a realistically large block, then GET it again and verify the
 description matches exactly and every other field is unchanged. Delete the disposable folder afterward. Automated
 tests must not use real credentials or call the live API.
@@ -113,7 +113,7 @@ instead. With no goal set there is no goal card: the rule's other cards say noth
 or changed at any time from the plan view on the Suggestions page. A goal is at most 24 hours.
 
 The browser goal-edit primitive reserves both the plan's local record and the folder before checking the reviewed record;
-it saves locally under that reservation, then journals the full-document folder PUT before sending. A changed record is
+it saves locally under that reservation, then journals the folder PUT before sending. A changed record is
 refused, and an uncertain folder PUT keeps both resources reserved until the user checks and releases it.
 On the web, Suggestions offers manual goal editing and the goal-adjustment card. A pending folder change is listed
 there for every athlete; only the selected athlete's change can be released after checking intervals.icu. The panel

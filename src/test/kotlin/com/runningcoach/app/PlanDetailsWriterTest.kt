@@ -49,11 +49,11 @@ class PlanDetailsWriterTest {
     }
 
     @Test
-    fun `goal write preserves the entire fresh folder and verifies read back`() =
+    fun `goal write sends only id name and description and verifies every field`() =
         runTest {
             server.on(HttpMethod.Get, "/athlete/owner/folders") { respondJson("[$folder]") }
             server.on(HttpMethod.Put, "/athlete/owner/folders/42") { request ->
-                folder = IntervalsJson.parseToJsonElement(request.bodyText()).jsonObject
+                folder = JsonObject(folder + IntervalsJson.parseToJsonElement(request.bodyText()).jsonObject)
                 respondJson(folder.toString())
             }
             val (writer) = writer()
@@ -61,7 +61,7 @@ class PlanDetailsWriterTest {
             assertEquals(PlanDetailsWriteResult.Verified, writer.updateGoal(record))
             val sent = IntervalsJson.parseToJsonElement(server.writes().single().body).jsonObject
             assertEquals(JsonPrimitive("Plan"), sent["name"])
-            assertEquals(IntervalsJson.parseToJsonElement("""{"setting":true}"""), sent["future"])
+            assertEquals(setOf("id", "name", "description"), sent.keys)
             val description = (sent["description"] as JsonPrimitive).content
             assertTrue(description.startsWith("Personal notes\n"))
             assertEquals(
@@ -88,7 +88,7 @@ class PlanDetailsWriterTest {
             server.on(HttpMethod.Get, "/athlete/owner/folders") { respondJson("[$folder]") }
             server.on(HttpMethod.Put, "/athlete/owner/folders/42") { request ->
                 val sent = IntervalsJson.parseToJsonElement(request.bodyText()).jsonObject
-                folder = JsonObject(sent + ("name" to JsonPrimitive("Changed remotely")))
+                folder = JsonObject(folder + sent + ("future" to JsonPrimitive("Changed remotely")))
                 respondJson(folder.toString())
             }
             server.onJson(HttpMethod.Put, "/athlete/owner/folders/42", HttpStatusCode.BadGateway, "{}")
@@ -97,6 +97,16 @@ class PlanDetailsWriterTest {
             assertIs<PlanDetailsWriteResult.Uncertain>(writer.updateGoal(record))
             assertIs<PlanDetailsWriteResult.Uncertain>(writer.updateGoal(record.copy(goalTimeSec = 3400)))
             assertEquals(2, server.writes().size)
+        }
+
+    @Test
+    fun `a missing folder name refuses to send`() =
+        runTest {
+            folder = JsonObject(folder - "name")
+            server.on(HttpMethod.Get, "/athlete/owner/folders") { respondJson("[$folder]") }
+            val (writer) = writer()
+            assertIs<PlanDetailsWriteResult.Refused>(writer.updateGoal(record))
+            assertTrue(server.writes().isEmpty())
         }
 
     @Test
