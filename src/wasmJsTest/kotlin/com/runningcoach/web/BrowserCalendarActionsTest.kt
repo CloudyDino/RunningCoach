@@ -63,6 +63,11 @@ class BrowserCalendarActionsTest {
                     assertEquals(null, actions.startHistory())
                     actions.chooseMethod(MethodId.DANIELS)
                     assertTrue(actions.editStatus.value.needsHistory)
+                    actions.calendarLoaded(calendar.copy(appliedPlanId = null))
+                    assertEquals(null, actions.startHistory())
+                    assertTrue(!actions.editStatus.value.loading)
+                    assertTrue(actions.editStatus.value.needsHistory)
+                    actions.calendarLoaded(calendar)
                     assertNotNull(actions.startHistory()).join()
                     assertTrue(actions.editStatus.value.external)
                     assertEquals(

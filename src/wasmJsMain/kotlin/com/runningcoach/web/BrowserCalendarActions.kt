@@ -183,6 +183,7 @@ internal class BrowserCalendarActions(
     override fun startHistory(): Job? {
         val entry = selected ?: return null
         val folderId = state.value.appliedPlanId
+        if (folderId == null && !selectedLoose) return null
         val athlete = session.selectedAthleteId.value
         val epoch = session.selectionEpoch
         val current = generation
