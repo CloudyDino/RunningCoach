@@ -369,6 +369,7 @@ class WriteSafetyTest {
                 // A calendar workout's move of its date, and its restore only while it holds the move.
                 "app/CalendarWorkoutEditService.kt: if (runCatchingApi { session.client.updateEvent(write.athleteId, write.eventId, write.original) } != null) {",
                 "app/CalendarWorkoutEditService.kt: session.client.updateEvent(athleteId, write.eventId, write.body)",
+                "app/CalendarWorkoutEditService.kt: session.client.updateEvent(pending.athleteId, write.eventId, write.body)",
                 "app/MoveService.kt: restore = { session.client.updateEvent(athleteId, event.id, original) },",
                 "app/MoveService.kt: send = { session.client.updateEvent(athleteId, event.id, body) },",
                 "data/IntervalsClient.kt: suspend fun updateEvent(",
@@ -478,6 +479,7 @@ class WriteSafetyTest {
             listOf(
                 "app/AvailabilityService.kt: session.client.deleteEvent(athleteId, shown.eventId)",
                 "app/CalendarWorkoutEditService.kt: session.client.deleteEvent(athleteId, event.id)",
+                "app/CalendarWorkoutEditService.kt: session.client.deleteEvent(pending.athleteId, pending.eventId)",
                 "app/PlanWriter.kt: session.client.deleteEvent(athleteId, id)",
                 "app/WorkoutDeleteService.kt: session.client.deleteEvent(athleteId, event.id)",
                 "app/WorkoutDeleteService.kt: session.client.deleteWorkout(session.ownerId, workoutId)",

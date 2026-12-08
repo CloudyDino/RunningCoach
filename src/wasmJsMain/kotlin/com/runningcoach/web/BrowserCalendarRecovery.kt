@@ -35,7 +35,7 @@ internal class BrowserCalendarRecovery(
                     mutable.value = CalendarRecoveryState()
                     return@runOperation
                 }
-                val results = edits.moves.reconcile() + edits.deletes.reconcilePending()
+                val results = edits.moves.reconcile() + edits.deletes.reconcilePending() + edits.loose.reconcileLooseEdits()
                 updatePending(results.mapNotNull(::message).firstOrNull())
             }
         }
@@ -44,7 +44,9 @@ internal class BrowserCalendarRecovery(
         mutex.withLock {
             runOperation {
                 val result =
-                    if (edit.deletion) {
+                    if (edit.loose) {
+                        edits.loose.confirmCheckedLooseEdit(edit.id)
+                    } else if (edit.deletion) {
                         edits.deletes.confirmCheckedDeletion(edit.id)
                     } else {
                         edits.moves.confirmCheckedMove(edit.id)
@@ -56,7 +58,13 @@ internal class BrowserCalendarRecovery(
     private suspend fun updatePending(message: String?) {
         val moves = edits.moves.pendingMoves()
         val deletions = edits.deletes.pendingDeletions()
-        val errors = listOfNotNull((moves as? PendingEdits.Failure)?.message, (deletions as? PendingEdits.Failure)?.message)
+        val loose = edits.loose.pendingLooseEdits()
+        val errors =
+            listOfNotNull(
+                (moves as? PendingEdits.Failure)?.message,
+                (deletions as? PendingEdits.Failure)?.message,
+                (loose as? PendingEdits.Failure)?.message,
+            )
         val pendingMoves =
             (moves as? PendingEdits.Listed)?.pending.orEmpty().map {
                 val workout = it.workoutPuts.firstOrNull { put -> put.workoutId == it.sourceWorkoutId }
@@ -76,7 +84,17 @@ internal class BrowserCalendarRecovery(
                 val date = it.deletion?.date ?: "unknown date"
                 CalendarPendingEdit(it.id, "$title: delete on $date", true, it.athleteId)
             }
-        mutable.value = CalendarRecoveryState(pendingMoves + pendingDeletes, message = errors.firstOrNull() ?: message)
+        val pendingLoose =
+            (loose as? PendingEdits.Listed)?.pending.orEmpty().map {
+                val label =
+                    if (it.destination == null) {
+                        "Calendar workout: delete on ${it.date}"
+                    } else {
+                        "Calendar workout: ${it.date} → ${it.destination}"
+                    }
+                CalendarPendingEdit(it.id, label, it.destination == null, it.athleteId, loose = true)
+            }
+        mutable.value = CalendarRecoveryState(pendingMoves + pendingDeletes + pendingLoose, message = errors.firstOrNull() ?: message)
     }
 
     private suspend fun runOperation(block: suspend () -> Unit) {

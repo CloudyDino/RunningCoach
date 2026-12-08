@@ -90,6 +90,8 @@ class AthleteSession(
     /** The plan applied to [athleteId], by default the selected athlete. */
     suspend fun trainingPlan(athleteId: String = selectedAthleteId.value): TrainingPlanDto = client.getTrainingPlan(athleteId)
 
+    override val looseCalendarWorkoutEdits: Boolean get() = services.calendarWorkoutEdits
+
     override suspend fun verificationTrainingPlan(athleteId: String): TrainingPlanDto = trainingPlan(athleteId)
 
     /** Today in the selected athlete's `/training-plan` timezone (AC 79). */

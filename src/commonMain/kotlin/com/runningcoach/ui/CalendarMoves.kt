@@ -6,6 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import com.runningcoach.domain.AcceptedDeviation
+import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveViolation
 import com.runningcoach.domain.MoveWeekVolume
@@ -70,7 +72,7 @@ internal fun dropTarget(
 ): LocalDate? = cells.entries.firstOrNull { point in it.value }?.key
 
 /** The key of [entry]'s chip. */
-internal fun chipKey(entry: DayEntry): ChipKey = entry.date to entry.workout?.id
+internal fun chipKey(entry: DayEntry): ChipKey = entry.date to (entry.workout?.id ?: entry.event?.id)
 
 /**
  * The sessions the grid shows on their new dates for [move] (move SPEC AC 22; user feedback 2026-12-05), a move of one
@@ -84,11 +86,45 @@ internal fun shownMove(
     movable: (DayEntry) -> Boolean,
 ): List<MoveChange> {
     if (move == null || !move.overlaid) return emptyList()
-    move.preview?.let { return it.check.changes }
-    val to = move.to
-    if (move.checking && to != null) return guessedMove(weeks, move.date, move.workoutId, to, movable)
-    return move.landing
+    return shownChanges(move.preview?.check?.changes, move.checking, move.to, move.date, move.workoutId, move.landing, weeks, movable)
 }
+
+/** Loose edits use the same grid overlay and flights as plan moves. */
+internal fun shownLooseMove(
+    loose: LooseState?,
+    weeks: List<CalendarWeek>,
+    movable: (DayEntry) -> Boolean,
+): List<MoveChange> {
+    if (loose == null || !loose.overlaid) return emptyList()
+    val preview =
+        loose.preview
+            ?.takeUnless { it.delete }
+            ?.changes
+            ?.let(::looseSwapSlots)
+    return shownChanges(preview, loose.checking, loose.to, loose.date, loose.eventId, loose.landing, weeks, movable)
+}
+
+private fun shownChanges(
+    preview: List<MoveChange>?,
+    checking: Boolean,
+    to: LocalDate?,
+    from: LocalDate,
+    id: Long,
+    landing: List<MoveChange>,
+    weeks: List<CalendarWeek>,
+    movable: (DayEntry) -> Boolean,
+): List<MoveChange> {
+    if (preview != null) return preview
+    if (checking && to != null) return guessedMove(weeks, from, id, to, movable)
+    return landing
+}
+
+internal fun looseSwapSlots(changes: List<MoveChange>): List<MoveChange> =
+    if (changes.size == 2) {
+        changes.mapIndexed { index, change -> change.copy(receivingWorkoutId = changes[1 - index].workoutId) }
+    } else {
+        changes
+    }
 
 /**
  * [weeks] with each week's planned distance as it would be after [changes], the sessions the grid shows on their new
@@ -124,9 +160,11 @@ internal fun guessedMove(
     movable: (DayEntry) -> Boolean,
 ): List<MoveChange> {
     val entry = chipOf(weeks, from, workoutId) ?: return emptyList()
-    val partner = swapPartner(weeks, to, entry, movable)
+    val partner =
+        swapPartner(weeks, to, entry, movable)
+            ?: return listOf(MoveChange(workoutId, workoutId, entry.title, from, to))
     val partnerId =
-        partner?.workout?.id
+        (partner.workout?.id ?: partner.event?.id)
             ?: return listOf(MoveChange(workoutId, workoutId, entry.title, from, to))
     return listOf(
         MoveChange(workoutId, partnerId, entry.title, from, to),
@@ -152,9 +190,17 @@ internal fun swapPartner(
             .flatMap { it.days }
             .filter { it.date == day }
             .flatMap { it.entries }
-            .filter { it.workout != null }
-            .toList()
-    return workouts.singleOrNull()?.takeIf(movable)
+            .filter {
+                if (moved.workout != null) {
+                    it.workout != null
+                } else {
+                    it.workout != null || it.event?.category == CalendarEvent.WORKOUT
+                }
+            }.toList()
+    return workouts.singleOrNull()?.takeIf {
+        (moved.workout != null || it.workout == null && it.event?.let { event -> CalendarWorkouts.isLoose(event, emptySet()) } == true) &&
+            movable(it)
+    }
 }
 
 /**
@@ -170,7 +216,8 @@ internal fun hoverFlight(
     movable: (DayEntry) -> Boolean,
 ): SwapFlight? {
     val partner = day?.let { swapPartner(weeks, it, drag.entry, movable) } ?: return null
-    val from = partner.workout?.let { chips[partner.date to it.id] } ?: return null
+    val id = partner.workout?.id ?: partner.event?.id ?: return null
+    val from = chips[partner.date to id] ?: return null
     return SwapFlight(partner, from, drag.bounds)
 }
 
@@ -185,7 +232,7 @@ private fun chipOf(
         .flatMap { it.days }
         .filter { it.date == date }
         .flatMap { it.entries }
-        .firstOrNull { it.workout?.id == workoutId }
+        .firstOrNull { (it.workout?.id ?: it.event?.id) == workoutId }
 
 /**
  * The flights of [changes] on [weeks], by the chips' bounds in [chips], keyed by date and workout, which a grid rebuilt

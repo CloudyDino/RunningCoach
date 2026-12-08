@@ -1,17 +1,22 @@
 package com.runningcoach.web
 
+import com.runningcoach.app.ANALYSIS_EVENTS_AHEAD_DAYS
 import com.runningcoach.app.BrowserCalendarEdits
 import com.runningcoach.app.DeletePreviewResult
 import com.runningcoach.app.DeleteResult
+import com.runningcoach.app.LoosePreviewResult
+import com.runningcoach.app.LooseSaveResult
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.MovePreviewResult
 import com.runningcoach.app.MoveSaveResult
 import com.runningcoach.app.MoveService
 import com.runningcoach.app.PENDING_CALENDAR_EDIT
 import com.runningcoach.app.readPlan
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPendingWriteException
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.PreferenceResources
+import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDeviations
@@ -20,6 +25,8 @@ import com.runningcoach.ui.CalendarState
 import com.runningcoach.ui.DayEntry
 import com.runningcoach.ui.DeleteState
 import com.runningcoach.ui.EntryState
+import com.runningcoach.ui.LooseState
+import com.runningcoach.ui.MOVED_AND_VERIFIED
 import com.runningcoach.ui.MoveState
 import com.runningcoach.ui.STALE_DELETE
 import com.runningcoach.ui.WORKOUT_DELETED
@@ -27,6 +34,7 @@ import com.runningcoach.ui.WRITE_BUSY
 import com.runningcoach.ui.WebCalendarActions
 import com.runningcoach.ui.WebCalendarEditStatus
 import com.runningcoach.ui.checkFailed
+import com.runningcoach.ui.looseSwapSlots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -34,7 +42,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /** Browser calendar edits use the same service previews and durable recovery as desktop's shared controls. */
 internal class BrowserCalendarActions(
@@ -56,10 +66,27 @@ internal class BrowserCalendarActions(
     private var deleteJob: Job? = null
     private var generation = 0
     private var externalMethod: MethodId? = null
+    private var selectedLoose = false
+    private var dropDestination: LocalDate? = null
 
     override fun calendarLoaded(calendar: CalendarState) {
         mutable.update {
-            it.copy(selectedFolderId = calendar.selectedFolderId, appliedPlanId = calendar.appliedPlanId, today = calendar.today)
+            val loose = it.loose
+            val landed =
+                loose?.landing?.takeIf { changes ->
+                    changes.isNotEmpty() &&
+                        changes.all { change ->
+                            calendar.weeks.flatMap { week -> week.days }.any { day ->
+                                day.date == change.to && day.entries.any { entry -> entry.event?.id == change.workoutId }
+                            }
+                        }
+                }
+            it.copy(
+                selectedFolderId = calendar.selectedFolderId,
+                appliedPlanId = calendar.appliedPlanId,
+                today = calendar.today,
+                loose = if (landed != null) loose?.copy(landing = emptyList()) else loose,
+            )
         }
     }
 
@@ -67,17 +94,23 @@ internal class BrowserCalendarActions(
         entry: DayEntry?,
         calendar: CalendarState,
     ) {
-        if (state.value.lockHint != null) return
+        if (state.value.lockHint != null || state.value.loose?.saving == true) return
         generation++
         selectionJob?.cancel()
         previewJob?.cancel()
         deleteJob?.cancel()
         selected = entry
+        selectedLoose = entry != null && isLoose(entry, calendar)
+        dropDestination = null
         externalMethod = null
-        mutable.value = calendar.copy(move = null, delete = null)
+        mutable.value = calendar.copy(move = null, delete = null, loose = null)
         status.value = WebCalendarEditStatus()
-        val folderId = calendar.appliedPlanId ?: return
         val event = entry?.event ?: return
+        if (selectedLoose) {
+            prepareLooseSelection(entry, calendar.appliedPlanId)
+            return
+        }
+        val folderId = calendar.appliedPlanId ?: return
         val workout =
             entry.workout ?: run {
                 if (entry.state == EntryState.PLANNED && event.planFolderId == null && event.planWorkoutId == null) {
@@ -149,18 +182,48 @@ internal class BrowserCalendarActions(
 
     override fun startHistory(): Job? {
         val entry = selected ?: return null
-        val folderId = state.value.appliedPlanId ?: return null
+        val folderId = state.value.appliedPlanId
+        if (folderId == null && !selectedLoose) return null
         val athlete = session.selectedAthleteId.value
+        val epoch = session.selectionEpoch
         val current = generation
         if (!status.value.needsHistory || status.value.loading) return null
         status.value = WebCalendarEditStatus(loading = true)
         return scope
             .launch {
                 safely {
+                    if (folderId == null && selectedLoose) {
+                        val created =
+                            session.writes.runOrBusy(athlete, false) {
+                                val plan = session.verificationTrainingPlan(athlete)
+                                if (current != generation ||
+                                    session.selectedAthleteId.value != athlete ||
+                                    session.selectionEpoch != epoch ||
+                                    plan.trainingPlanId != null
+                                ) {
+                                    false
+                                } else {
+                                    store.createAfterHistoryVerified(AppPreferences(ownerAthleteId = session.ownerId)) ||
+                                        store.load(session.ownerId, setOf(PreferenceResources.athlete(athlete))) != null
+                                }
+                            }
+                        if (!created) {
+                            if (current ==
+                                generation
+                            ) {
+                                status.value =
+                                    WebCalendarEditStatus(error = "The plan or browser history changed. Refresh and try again.")
+                            }
+                        } else if (current == generation) {
+                            prepareLoose(entry, athlete, current)
+                        }
+                        return@safely
+                    }
+                    if (folderId == null) return@safely
                     when (val result = history.start(athlete, folderId, externalMethod)) {
                         BrowserPlanHistoryResult.Started, BrowserPlanHistoryResult.Existing -> {
                             if (current == generation && athlete == session.selectedAthleteId.value) {
-                                prepare(entry, folderId, athlete, current)
+                                if (selectedLoose) prepareLoose(entry, athlete, current) else prepare(entry, folderId, athlete, current)
                             }
                         }
                         BrowserPlanHistoryResult.Busy ->
@@ -170,6 +233,98 @@ internal class BrowserCalendarActions(
                     }
                 }
             }.also { selectionJob = it }
+    }
+
+    private fun isLoose(
+        entry: DayEntry,
+        calendar: CalendarState,
+    ): Boolean {
+        val event = entry.event ?: return false
+        val today = calendar.today ?: return false
+        return entry.state == EntryState.PLANNED &&
+            !entry.notApplied &&
+            entry.workout == null &&
+            entry.date >= today &&
+            CalendarWorkouts.isLoose(event, emptySet())
+    }
+
+    override fun draggable(
+        entry: DayEntry,
+        calendar: CalendarState,
+    ): Boolean = state.value.lockHint == null && state.value.loose?.saving != true && !entry.race && isLoose(entry, calendar)
+
+    override fun drop(
+        entry: DayEntry,
+        date: LocalDate?,
+        calendar: CalendarState,
+    ) {
+        if (date == null || date == entry.date || !draggable(entry, calendar)) return
+        dropDestination = date
+        if (state.value.loose?.eventId == entry.event?.id && state.value.loose?.status == MoveEntryStatus.Enabled) {
+            dropDestination = null
+            chooseLooseDate(date)
+        }
+    }
+
+    private fun prepareLooseSelection(
+        entry: DayEntry,
+        folderId: Long?,
+    ) {
+        val athlete = session.selectedAthleteId.value
+        val current = generation
+        status.value = WebCalendarEditStatus(loading = true)
+        selectionJob =
+            scope.launch {
+                safely {
+                    val resources = setOfNotNull(folderId?.let { PreferenceResources.plan("$it") }, PreferenceResources.athlete(athlete))
+                    val prefs = store.load(session.ownerId, resources)?.preferences
+                    if (current != generation || session.selectedAthleteId.value != athlete) return@safely
+                    if (prefs == null && folderId == null) {
+                        status.value = WebCalendarEditStatus(needsHistory = true)
+                    } else if (folderId != null && prefs?.plans?.get("$folderId") == null) {
+                        status.value =
+                            WebCalendarEditStatus(
+                                error = "This workout isn't linked to this plan, or was changed outside RunningCoach on the web.",
+                            )
+                    } else {
+                        prepareLoose(entry, athlete, current)
+                    }
+                }
+            }
+    }
+
+    private suspend fun prepareLoose(
+        entry: DayEntry,
+        athlete: String,
+        current: Int,
+    ) {
+        val event = entry.event ?: return
+        val plan = session.verificationTrainingPlan(athlete)
+        val today = session.analysisAthleteToday(plan)
+        if (today == null) {
+            if (current == generation) status.value = WebCalendarEditStatus(error = MoveCheck.NO_TIME_ZONE)
+            return
+        }
+        val checked = edits.loose.entryStatus(event.id, entry.date, athlete)
+        if (current != generation || athlete != session.selectedAthleteId.value) return
+        mutable.update {
+            it.copy(
+                today = today,
+                loose =
+                    LooseState(
+                        event.id,
+                        entry.title,
+                        entry.date,
+                        today,
+                        today.plus(ANALYSIS_EVENTS_AHEAD_DAYS, DateTimeUnit.DAY),
+                        checked,
+                    ),
+            )
+        }
+        status.value = WebCalendarEditStatus()
+        val destination = dropDestination
+        dropDestination = null
+        if (destination != null && checked == MoveEntryStatus.Enabled) chooseLooseDate(destination)
     }
 
     private suspend fun prepare(
@@ -198,6 +353,117 @@ internal class BrowserCalendarActions(
         if (current != generation || athlete != session.selectedAthleteId.value) return
         mutable.update { it.copy(today = today, move = move.copy(status = moveStatus), delete = delete.copy(status = deleteStatus)) }
         status.value = WebCalendarEditStatus(external = read.record?.external == true)
+    }
+
+    private fun updateLoose(
+        id: Long,
+        transform: (LooseState) -> LooseState,
+    ) {
+        mutable.update { s -> s.copy(loose = s.loose?.let { if (it.eventId == id) transform(it) else it }) }
+    }
+
+    override fun openLoosePicker() {
+        val loose = state.value.loose ?: return
+        if (loose.status == MoveEntryStatus.Enabled && !loose.open && !loose.deleted) {
+            updateLoose(loose.eventId) { it.copy(picking = true, notice = null, error = null, outcome = null, verified = false) }
+        }
+    }
+
+    override fun chooseLooseDate(date: LocalDate): Job? {
+        val loose = state.value.loose ?: return null
+        if (loose.saving || loose.deleted) return null
+        if (date == loose.date) {
+            updateLoose(loose.eventId) { it.copy(picking = false) }
+            return null
+        }
+        return checkLoose(loose, date)
+    }
+
+    override fun openLooseDelete(): Job? {
+        val loose = state.value.loose ?: return null
+        if (loose.status != MoveEntryStatus.Enabled || loose.open || loose.deleted) return null
+        return checkLoose(loose, null)
+    }
+
+    private fun checkLoose(
+        loose: LooseState,
+        destination: LocalDate?,
+    ): Job {
+        previewJob?.cancel()
+        updateLoose(loose.eventId) {
+            it.copy(
+                picking = false,
+                checking = true,
+                preview = null,
+                notice = null,
+                error = null,
+                outcome = null,
+                to = destination,
+                landing = emptyList(),
+                overlaid = true,
+            )
+        }
+        return scope
+            .launch {
+                safely {
+                    val result = edits.loose.preview(loose.eventId, loose.date, destination)
+                    updateLoose(loose.eventId) {
+                        when (result) {
+                            is LoosePreviewResult.Ready -> it.copy(checking = false, preview = result.preview)
+                            is LoosePreviewResult.Disabled -> it.copy(checking = false, error = result.reason)
+                            is LoosePreviewResult.Failure -> it.copy(checking = false, error = result.message)
+                        }
+                    }
+                }
+            }.also { previewJob = it }
+    }
+
+    override fun cancelLoose() {
+        val loose = state.value.loose ?: return
+        if (loose.saving) return
+        previewJob?.cancel()
+        updateLoose(loose.eventId) { it.copy(picking = false, checking = false, preview = null, notice = null, error = null) }
+    }
+
+    override fun saveLoose(): Job? {
+        val loose = state.value.loose ?: return null
+        val preview = loose.preview ?: return null
+        if (!loose.canSave) return null
+        updateLoose(loose.eventId) { it.copy(saving = true, notice = null, error = null) }
+        return scope.launch {
+            try {
+                safely {
+                    val result = edits.loose.save(preview)
+                    updateLoose(loose.eventId) {
+                        val done = it.copy(saving = false, preview = null)
+                        when (result) {
+                            is LooseSaveResult.Success ->
+                                if (preview.delete) {
+                                    done.copy(outcome = WORKOUT_DELETED, verified = true, deleted = true)
+                                } else {
+                                    done.copy(
+                                        outcome = MOVED_AND_VERIFIED,
+                                        verified = true,
+                                        date = preview.destination ?: done.date,
+                                        landing = looseSwapSlots(preview.changes),
+                                    )
+                                }
+                            is LooseSaveResult.Failure -> done.copy(error = result.message)
+                            is LooseSaveResult.Stale ->
+                                done.copy(
+                                    preview = result.refreshedPreview,
+                                    notice = "The calendar changed; review this change again.",
+                                )
+                            is LooseSaveResult.NotWritable -> done.copy(error = result.reason)
+                            LooseSaveResult.Busy -> done.copy(error = CHANGE_BUSY)
+                        }
+                    }
+                }
+            } finally {
+                updateLoose(loose.eventId) { it.copy(saving = false) }
+                revisions.update { it + 1 }
+            }
+        }
     }
 
     override fun openMovePicker() {
@@ -456,11 +722,23 @@ internal class BrowserCalendarActions(
             throw e
         } catch (e: BrowserPendingWriteException) {
             status.value = WebCalendarEditStatus(error = PENDING_CALENDAR_EDIT)
-            mutable.update { it.copy(move = it.move?.copy(checking = false), delete = it.delete?.copy(checking = false)) }
+            mutable.update {
+                it.copy(
+                    move = it.move?.copy(checking = false),
+                    delete = it.delete?.copy(checking = false),
+                    loose = it.loose?.copy(checking = false),
+                )
+            }
         } catch (e: Exception) {
             println("Calendar edit failed: ${e::class.simpleName}")
             status.value = WebCalendarEditStatus(error = "Could not check or save this change. Check intervals.icu before trying again.")
-            mutable.update { it.copy(move = it.move?.copy(checking = false), delete = it.delete?.copy(checking = false)) }
+            mutable.update {
+                it.copy(
+                    move = it.move?.copy(checking = false),
+                    delete = it.delete?.copy(checking = false),
+                    loose = it.loose?.copy(checking = false),
+                )
+            }
         }
     }
 }

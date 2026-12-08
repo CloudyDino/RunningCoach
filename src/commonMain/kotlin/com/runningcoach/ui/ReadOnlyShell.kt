@@ -133,6 +133,7 @@ internal fun ReadOnlyShell(
     val locked =
         editState.lockHint != null ||
             editState.retrying ||
+            editState.loose?.saving == true ||
             editStatus.loading ||
             planRecoveryState.busy ||
             acceptRecoveryState.busy ||
@@ -144,6 +145,8 @@ internal fun ReadOnlyShell(
     fun editLocked(): Boolean =
         actions.state.value.lockHint != null ||
             actions.state.value.retrying ||
+            actions.state.value.loose
+                ?.saving == true ||
             actions.editStatus.value.loading ||
             planRecovery.state.value.busy ||
             acceptRecovery.state.value.busy ||
@@ -740,7 +743,8 @@ internal fun ReadOnlyCalendar(
     val spans = timeOff.calendar
     val spanState by spans.state.collectAsState()
     val editing by spans.spans.state.collectAsState()
-    val gesturesOpen = !locked && editState.move?.open != true && editState.delete?.open != true
+    val gesturesOpen = !locked && editState.move?.open != true && editState.delete?.open != true && editState.loose?.open != true
+    val shownLooseChanges = shownLooseMove(editState.loose, state.weeks) { actions.draggable(it, state) }
     val width = LocalWindowWidth.current
     // As on the desktop: from the Wide width the detail docks beside the grid, showing today's or the next workout until
     // one is chosen or it is closed (CA-12); below it, it overlays the grid, whose weeks become strips.
@@ -760,9 +764,11 @@ internal fun ReadOnlyCalendar(
     val escape = {
         val move = editState.move
         val delete = editState.delete
+        val loose = editState.loose
         when {
             spans.spans.state.value.open -> spans.selectionChanged()
-            move?.saving == true || delete?.deleting == true -> Unit
+            move?.saving == true || delete?.deleting == true || loose?.saving == true -> Unit
+            loose?.open == true -> actions.cancelLoose()
             delete?.open == true -> actions.cancelDelete()
             move?.open == true -> actions.cancelMove()
             else -> close()
@@ -840,13 +846,13 @@ internal fun ReadOnlyCalendar(
             state.error?.let { ErrorText(it) }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 MonthGridView(
-                    state.weeks,
+                    previewWeeks(state.weeks, shownLooseChanges),
                     shown,
                     strips = !docked,
                     Modifier.weight(1f),
                     onSelection,
-                    { false },
-                    emptyList(),
+                    { gesturesOpen && actions.draggable(it, state) },
+                    shownLooseChanges,
                     spanState.range?.days,
                     DayGestures(
                         { if (gesturesOpen) spans.clickDay(it) },
@@ -854,7 +860,12 @@ internal fun ReadOnlyCalendar(
                         spans::rangeTo,
                         spans::endRange,
                     ),
-                ) { _, _ -> }
+                ) { entry, date ->
+                    if (gesturesOpen && date != null && date != entry.date) {
+                        onSelection(CalendarSelection.Entry(entry))
+                        actions.drop(entry, date, state)
+                    }
+                }
                 if (docked) {
                     Box(Modifier.width(DrawerWidth)) {
                         if (detail == null) {
@@ -879,6 +890,7 @@ internal fun ReadOnlyCalendar(
                     editState.move?.let { it.picking to (it.preview != null) },
                     editState.delete?.preview != null,
                     editing.removal != null,
+                    editState.loose?.let { it.picking to (it.preview != null) },
                 ),
                 escape,
                 Modifier
@@ -938,6 +950,7 @@ private fun WebWorkoutDetail(
         }
         if (editState.delete?.open != true) editState.move?.let { MoveSection(it, actions) }
         if (editState.move?.open != true) editState.delete?.let { DeleteSection(it, actions) }
+        editState.loose?.let { LooseWorkoutSection(it, state.weeks, actions) }
     }
 }
 

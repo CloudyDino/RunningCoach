@@ -16,4 +16,5 @@ internal class BrowserCalendarEdits(
 ) {
     val moves = MoveService(session, BrowserMoveRecovery(journal))
     val deletes = WorkoutDeleteService(session, BrowserWorkoutDeleteRecovery(journal))
+    val loose = CalendarWorkoutEditService(session, recovery = BrowserLooseEditRecovery(journal))
 }

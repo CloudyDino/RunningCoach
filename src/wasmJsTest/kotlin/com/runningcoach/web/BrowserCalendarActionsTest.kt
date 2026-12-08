@@ -63,6 +63,11 @@ class BrowserCalendarActionsTest {
                     assertEquals(null, actions.startHistory())
                     actions.chooseMethod(MethodId.DANIELS)
                     assertTrue(actions.editStatus.value.needsHistory)
+                    actions.calendarLoaded(calendar.copy(appliedPlanId = null))
+                    assertEquals(null, actions.startHistory())
+                    assertTrue(!actions.editStatus.value.loading)
+                    assertTrue(actions.editStatus.value.needsHistory)
+                    actions.calendarLoaded(calendar)
                     assertNotNull(actions.startHistory()).join()
                     assertTrue(actions.editStatus.value.external)
                     assertEquals(
@@ -157,6 +162,7 @@ class BrowserCalendarActionsTest {
                             .flatMap { it.entries }
                             .first { it.event?.id == EDITED_EVENT }
                     actions.select(entry, calendar)
+                    assertTrue(eventually { !actions.editStatus.value.loading })
                     assertEquals(
                         "This workout isn't linked to this plan, or was changed outside RunningCoach on the web.",
                         actions.editStatus.value.error,

@@ -1186,7 +1186,7 @@ book source) for each decision below.
   on a 429, a 5xx or a transport failure aside; the app never issues it again once the client gives up; review LEC-4)
   carries its `start_date_local` (and an
   `end_date_local` it has) the same days later at the same time of day, and nothing else: no name, description,
-  category or plan link. A swap writes the moved event first, then its partner. A PUT that fails, or whose answer is
+  category or plan link. A swap writes the moved event first, then its partner. On desktop, a PUT that fails, or whose answer is
   lost, is read once: an event that holds the move is put back on its old date, one on its old date was not moved, one
   elsewhere changed since and is left, and one that cannot be read is reported as unknown and never sent again; a swap's
   first event is restored the same way once its second PUT fails. Once every PUT landed the events are read back: each
@@ -1199,13 +1199,16 @@ book source) for each decision below.
   request aside), and, answered or not, one read of the athlete's events ten years either side of today and its date:
   gone is deleted, still there (on any date) is not, and a read that fails says it couldn't tell. The app never issues
   it again once the client gives up.
-- **Browser**: the web app shows both actions disabled, "Coming soon in the browser…", until it can recover an
-  interrupted write (web SPEC "Calendar workouts"). `AppServices.calendarWorkoutEdits` is off unless a platform turns it
-  on, and only the desktop's `Main.kt` does (review LEC-3), so a new platform fails closed.
+- **Browser**: the web app enables these actions with durable, cross-tab reservations and a journal. With an applied
+  plan it refuses unlinked workouts if that plan's browser history is missing or belongs to another athlete; without
+  an applied plan the user confirms starting browser history. The browser records the intended event writes before
+  sending. After interruption or a lost response, Check again reads only; it never resends or restores a partially
+  completed swap. An unverified change remains reserved until read-back settles it or the user explicitly releases it
+  after checking intervals.icu, acknowledging that the earlier request could still arrive.
 
-Source: [CalendarWorkoutEdits.kt](/src/main/kotlin/com/runningcoach/domain/CalendarWorkoutEdits.kt),
-[CalendarWorkoutEditService.kt](/src/main/kotlin/com/runningcoach/app/CalendarWorkoutEditService.kt),
-[CalendarLoose.kt](/src/main/kotlin/com/runningcoach/ui/CalendarLoose.kt)
+Source: [CalendarWorkoutEdits.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarWorkoutEdits.kt),
+[CalendarWorkoutEditService.kt](/src/commonMain/kotlin/com/runningcoach/app/CalendarWorkoutEditService.kt),
+[CalendarLoose.kt](/src/commonMain/kotlin/com/runningcoach/ui/CalendarLoose.kt)
 Test: [CalendarWorkoutEditsTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarWorkoutEditsTest.kt),
 [CalendarWorkoutEditServiceTest.kt](/src/test/kotlin/com/runningcoach/app/CalendarWorkoutEditServiceTest.kt),
 [CalendarLooseHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarLooseHolderTest.kt)
@@ -1516,6 +1519,13 @@ never dropped silently: the pace-target check fails naming them (batch B COR-2).
 sized in the plan's unit too (batch B COR-1). Titles are
 verified, edits titled, rule reasons worded and revisions built in the plan's own unit, never the display unit of the
 day, so a mile plan stays in miles for a runner who has since switched to kilometres.
+
+A metric distance is shown in metres only below 1 km, else in kilometres (`metricDistanceText`): a rep's distance in
+a title is metric when it is a round 100 m or the plan is in kilometres (`8 x 400 m @ Repetition`, `5 x 1 km @ Interval`,
+`4 x 1.6 km @ Threshold`), and a mile plan's mile rep stays `3 x 1 mi @ Threshold`. A step list shows a step written in
+km as metric whatever the display unit (`2 × 1 km T, 1 min jog`), and other distances in the display unit, metric in
+kilometres. The description still writes `1km`. A title written before this, `5 x 1000 m @ Interval`, still matches its
+steps (`TitleDeriver.matches`), so an older plan passes the title check and keeps its name through edits.
 
 Source: [WorkoutEncoder.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutEncoder.kt),
 [TitleDeriver.kt](/src/commonMain/kotlin/com/runningcoach/domain/TitleDeriver.kt),

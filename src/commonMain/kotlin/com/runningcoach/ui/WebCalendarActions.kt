@@ -12,7 +12,9 @@ internal data class WebCalendarEditStatus(
     val error: String? = null,
 )
 
-internal interface WebCalendarActions : CalendarEditActions {
+internal interface WebCalendarActions :
+    CalendarEditActions,
+    LooseCalendarActions {
     val editStatus: StateFlow<WebCalendarEditStatus>
     val changes: StateFlow<Int>
 
@@ -26,4 +28,15 @@ internal interface WebCalendarActions : CalendarEditActions {
     fun startHistory(): Job?
 
     fun chooseMethod(method: MethodId)
+
+    fun draggable(
+        entry: DayEntry,
+        calendar: CalendarState,
+    ): Boolean
+
+    fun drop(
+        entry: DayEntry,
+        date: kotlinx.datetime.LocalDate?,
+        calendar: CalendarState,
+    )
 }

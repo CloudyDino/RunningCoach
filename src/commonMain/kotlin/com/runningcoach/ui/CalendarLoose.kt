@@ -53,12 +53,15 @@ internal fun looseWeekVolumes(
     }
     val delta = mutableMapOf<LocalDate, Double>()
     if (preview.delete) {
-        delta.merge(mondayOnOrBefore(preview.date), -chipDistance(preview.eventId, preview.date), Double::plus)
+        val week = mondayOnOrBefore(preview.date)
+        delta[week] = (delta[week] ?: 0.0) - chipDistance(preview.eventId, preview.date)
     } else {
         preview.changes.forEach { change ->
             val distance = chipDistance(change.workoutId, change.from)
-            delta.merge(mondayOnOrBefore(change.from), -distance, Double::plus)
-            delta.merge(mondayOnOrBefore(change.to), distance, Double::plus)
+            val from = mondayOnOrBefore(change.from)
+            val to = mondayOnOrBefore(change.to)
+            delta[from] = (delta[from] ?: 0.0) - distance
+            delta[to] = (delta[to] ?: 0.0) + distance
         }
     }
     return delta.keys.sorted().mapNotNull { monday ->
@@ -78,7 +81,7 @@ internal fun looseWeekVolumes(
 internal fun LooseWorkoutSection(
     loose: LooseState,
     weeks: List<CalendarWeek>,
-    holder: CalendarHolder,
+    holder: LooseCalendarActions,
 ) {
     Hairline()
     Muted(LooseEdits.LABEL)
@@ -129,7 +132,7 @@ private fun LoosePreviewView(
     loose: LooseState,
     preview: LoosePreview,
     weekVolumes: List<MoveWeekVolume>,
-    holder: CalendarHolder,
+    holder: LooseCalendarActions,
 ) {
     val units = LocalUnits.current
     if (preview.delete) {

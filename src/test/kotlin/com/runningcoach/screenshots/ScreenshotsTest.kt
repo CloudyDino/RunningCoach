@@ -776,10 +776,10 @@ class ScreenshotsTest {
         val days =
             listOf(
                 DayChange("Thu 10 Dec", listOf(chip("Easy 4.0 mi", Zone.E)), listOf(chip("Easy 4.6 mi + 6 Strides", Zone.E))),
-                DayChange("Sat 12 Dec", listOf(chip("5 × 1000 m I", Zone.I)), emptyList()),
+                DayChange("Sat 12 Dec", listOf(chip("5 × 1 km I", Zone.I)), emptyList()),
                 DayChange("Tue 15 Dec", listOf(chip("Easy 4.0 mi + strides", Zone.E)), listOf(chip("Easy 5.2 mi", Zone.E))),
                 DayChange("Wed 16 Dec", listOf(chip("2 × 15 min T", Zone.T)), listOf(chip("Easy 5.2 mi", Zone.E))),
-                DayChange("Sat 19 Dec", listOf(chip("5 × 1000 m I", Zone.I)), listOf(chip("5 × 400 m R", Zone.R))),
+                DayChange("Sat 19 Dec", listOf(chip("5 × 1 km I", Zone.I)), listOf(chip("5 × 400 m R", Zone.R))),
             )
         val review =
             ReplaceReview(
@@ -1654,7 +1654,7 @@ class ScreenshotsTest {
             W(w, 1, "Easy $easy mi + strides", listOf(easyStep(easy), strides()), "${easyText(easy)}\n\n$STRIDES_TEXT", easy),
             if (down) easyRun(w, 2, mi(4.0)) else W(w, 2, "2 × 15 min T", tempoSteps(), TEMPO_TEXT, mi(7.0)),
             easyRun(w, 3, easy),
-            if (down) easyRun(w, 5, mi(5.0)) else W(w, 5, "5 × 1000 m I", intervalSteps(), INTERVAL_TEXT, mi(6.5)),
+            if (down) easyRun(w, 5, mi(5.0)) else W(w, 5, "5 × 1 km I", intervalSteps(), INTERVAL_TEXT, mi(6.5)),
             W(w, 6, "Long run $long mi", listOf(easyStep(long, "long")), easyText(long, "long"), long),
         )
     }
