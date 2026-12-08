@@ -21,7 +21,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
-import kotlinx.datetime.toKotlinLocalDate
 
 /**
  * Moves and deletes the athlete's calendar workouts that are not part of a plan (DOMAIN "Moving and deleting calendar
@@ -31,7 +30,7 @@ import kotlinx.datetime.toKotlinLocalDate
  * restored only while the event still holds the move. Nothing touches a plan, a folder, a workout or a plan record.
  */
 class CalendarWorkoutEditService(
-    private val session: AthleteSession,
+    private val session: CalendarEditSession,
     private val analysis: AnalysisService = AnalysisService(session),
 ) {
     /** Whether [athleteId]'s calendar workout [eventId] on [date] may be moved or deleted, and if not why. */
@@ -40,7 +39,7 @@ class CalendarWorkoutEditService(
         date: LocalDate,
         athleteId: String = session.selectedAthleteId.value,
     ): MoveEntryStatus {
-        if (!session.services.calendarWorkoutEdits) return MoveEntryStatus.Disabled(COMING_SOON)
+        if (!session.looseCalendarWorkoutEdits) return MoveEntryStatus.Disabled(COMING_SOON)
         return try {
             val read = read(eventId, date, null, athleteId) ?: return MoveEntryStatus.Failure(GONE)
             val block =
@@ -64,7 +63,7 @@ class CalendarWorkoutEditService(
         destination: LocalDate?,
         athleteId: String = session.selectedAthleteId.value,
     ): LoosePreviewResult {
-        if (!session.services.calendarWorkoutEdits) return LoosePreviewResult.Disabled(COMING_SOON)
+        if (!session.looseCalendarWorkoutEdits) return LoosePreviewResult.Disabled(COMING_SOON)
         if (athleteId != session.selectedAthleteId.value) return LoosePreviewResult.Disabled(OTHER_ATHLETE)
         val selection = session.selectionEpoch
         return try {
@@ -86,7 +85,7 @@ class CalendarWorkoutEditService(
         preview: LoosePreview,
         athleteId: String = session.selectedAthleteId.value,
     ): LooseSaveResult {
-        if (!session.services.calendarWorkoutEdits) return LooseSaveResult.NotWritable(COMING_SOON)
+        if (!session.looseCalendarWorkoutEdits) return LooseSaveResult.NotWritable(COMING_SOON)
         if (preview.athleteId != athleteId || preview.selection != session.selectionEpoch) {
             return LooseSaveResult.NotWritable(OTHER_ATHLETE)
         }
@@ -215,7 +214,7 @@ class CalendarWorkoutEditService(
                         written + listOfNotNull(sending),
                     )
                 }
-            session.services.logger("Calendar workout move stopped: ${failure.message}")
+            session.calendarEditLog("Calendar workout move stopped: ${failure.message}")
             throw e
         }
         return readBack(writes, athleteId)
@@ -354,15 +353,15 @@ class CalendarWorkoutEditService(
         destination: LocalDate?,
         athleteId: String,
     ): Read? {
-        val planDto = session.trainingPlan(athleteId)
-        val today = session.athleteToday(planDto)?.toKotlinLocalDate()
+        val planDto = session.verificationTrainingPlan(athleteId)
+        val today = session.analysisAthleteToday(planDto)
         val dates = listOfNotNull(date, destination)
         // A year back, as a plan move reads, so a race that began earlier and still covers a date is seen (AC 148).
         val raw = session.client.getEvents(athleteId, dates.min().minus(EventSpans.READ_LOOKBACK_DAYS, DateTimeUnit.DAY), dates.max())
         val events = raw.map(DtoMapping::event)
         val dto = raw.firstOrNull { it.id == eventId && DtoMapping.event(it).date == date } ?: return null
         val event = DtoMapping.event(dto)
-        val prefs = session.services.prefsIo("read") { it.load() }
+        val prefs = session.verificationPreferences.preferencesIo("read") { it.load() }
         val applied = planDto.trainingPlanId
         val record = applied?.let { prefs.plans[it.toString()] }
         val planned = MovedEvents.of(record, applied, session.ownerId, athleteId, events).keys
