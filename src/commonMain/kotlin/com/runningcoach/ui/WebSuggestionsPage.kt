@@ -148,6 +148,12 @@ internal fun WebSuggestionsPage(
                             !suggestion.calendarWorkout &&
                             suggestion.targetWorkoutId != null &&
                             suggestion.after != null ||
+                            suggestion.calendarWorkout &&
+                            suggestion.action == SuggestionAction.CalendarEdit &&
+                            suggestion.targetWorkoutId != null &&
+                            suggestion.after != null ||
+                            suggestion.action == SuggestionAction.TrimWeek &&
+                            suggestion.weekEdits.any { it.writable } ||
                             suggestion.action is SuggestionAction.WriteThreshold ||
                             suggestion.action is SuggestionAction.StoreGoal
                     )
