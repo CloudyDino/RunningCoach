@@ -26,6 +26,7 @@ import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Segmented
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.cardTitle
 
@@ -130,3 +131,13 @@ internal fun realignCardNotes(proposal: RealignProposal): List<String> =
             proposal.realigned != null && !proposal.encodable -> listOf(UNWRITABLE)
             else -> emptyList()
         }
+
+/** The Plan header's Realign action, disabled with its desktop tooltip while the applied plan cannot be realigned. */
+@Composable
+internal fun RealignAction(
+    realign: RealignHolder,
+    state: RealignState,
+) {
+    val button = @Composable { AppButton("Realign", { realign.open() }, enabled = state.enabled && !state.loading) }
+    if (state.enabled) button() else WithTooltip(RealignHolder.DISABLED_TOOLTIP, button)
+}

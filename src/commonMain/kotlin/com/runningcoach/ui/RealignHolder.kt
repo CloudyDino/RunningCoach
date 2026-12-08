@@ -3,12 +3,15 @@ package com.runningcoach.ui
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.AnalysisService
-import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
+import com.runningcoach.app.PlanWriteSession
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.RevisionService
+import com.runningcoach.app.preferencesIo
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.PreferenceResources
+import com.runningcoach.data.updateScoped
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.RealignOption
@@ -16,13 +19,14 @@ import com.runningcoach.domain.RealignProposal
 import com.runningcoach.domain.Realigner
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
-import com.runningcoach.domain.weeksBetween
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,22 +47,27 @@ private class RealignWrite(
  * app runs, and an open one keeps its race date and option, however often the suggestions are analysed again.
  */
 class RealignHolder(
-    private val session: AthleteSession,
+    private val session: PlanWriteSession,
     private val analysis: AnalysisService,
     private val revisions: RevisionService,
     private val scope: CoroutineScope,
     private val compute: CoroutineDispatcher,
     private val onChanged: () -> Unit = {},
     private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
+    private val loadError: (IntervalsApiException) -> String = { it.message ?: "Could not read the applied plan." },
 ) {
     private val mutableState = MutableStateFlow(RealignState())
     val state: StateFlow<RealignState> = mutableState.asStateFlow()
-    private val loads = LoadRunner(scope, session) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
+    private val loads =
+        PortableLoadRunner(scope, loadError) { loading, error ->
+            mutableState.update { it.copy(loading = loading, error = error) }
+        }
 
     /** An analysis whose applied plan can be realigned, with the [input] that realigns it. */
     private class Realignable(
         val analysed: AnalysisContext,
         val input: AnalysisInput,
+        val selectionEpoch: Long,
     )
 
     // The analysis the open card realigns, and the fingerprint of the automatic card for its layoff, if any.
@@ -82,15 +91,21 @@ class RealignHolder(
         )
 
     init {
-        scope.launch { session.writingFlow().collect { writing -> mutableState.update { it.copy(writing = writing) } } }
-        session.onAthleteChange(scope) {
-            // Another athlete's card, what it replaces and analysis never carry over.
-            context = null
-            fingerprint = null
-            replace.clear()
-            loads.cancel()
-            mutableState.update { RealignState(writing = it.writing) }
-            refresh()
+        scope.launch {
+            combine(session.writes.inFlight, session.selectedAthleteId) { ids, id -> id in ids }.collect { writing ->
+                mutableState.update { it.copy(writing = writing) }
+            }
+        }
+        scope.launch {
+            session.selectedAthleteId.drop(1).collect {
+                // Another athlete's card, what it replaces and analysis never carry over.
+                context = null
+                fingerprint = null
+                replace.clear()
+                loads.cancel()
+                mutableState.update { RealignState(writing = it.writing) }
+                refresh()
+            }
         }
     }
 
@@ -133,7 +148,9 @@ class RealignHolder(
     fun show(
         analysed: AnalysisContext,
         suggestion: Suggestion?,
+        selectionEpoch: Long = session.selectionEpoch,
     ): Job {
+        if (selectionEpoch != session.selectionEpoch) return completedJob()
         val input = analysed.realignableInput ?: return completedJob()
         val shown = state.value
         if (suggestion != null) {
@@ -147,7 +164,7 @@ class RealignHolder(
         fingerprint = suggestion?.fingerprint
         val automatic = (suggestion?.action as? SuggestionAction.Realign)?.proposal
         return loads.launch {
-            propose(Realignable(analysed, input), suggestion?.fingerprint) { automatic ?: Realigner.propose(it) }
+            propose(Realignable(analysed, input, selectionEpoch), suggestion?.fingerprint) { automatic ?: Realigner.propose(it) }
             readReplace(analysed)
         }
     }
@@ -195,10 +212,13 @@ class RealignHolder(
     fun accept(): Job {
         val athleteId = session.selectedAthleteId.value
         val proposal = state.value.proposal ?: return completedJob()
-        val ctx = context?.analysed?.accept ?: return completedJob()
+        val realignable = context ?: return completedJob()
+        val ctx = realignable.analysed.accept ?: return completedJob()
         val read = state.value.replace?.applying(athleteId) ?: return completedJob()
-        if (!proposal.acceptable || state.value.writing) return completedJob()
-        return replace.launch(athleteId, RealignWrite(proposal, ctx), read)
+        if (!proposal.acceptable || state.value.writing || realignable.selectionEpoch != session.selectionEpoch) return completedJob()
+        return replace.launch(athleteId, RealignWrite(proposal, ctx), read) {
+            athleteId == session.selectedAthleteId.value && realignable.selectionEpoch == session.selectionEpoch
+        }
     }
 
     /**
@@ -210,14 +230,25 @@ class RealignHolder(
         val rejected = fingerprint
         close()
         if (rejected == null) return completedJob()
+        val selectionEpoch = session.selectionEpoch
         return scope.launch {
             try {
-                session.rejectFingerprint(athleteId, rejected)
+                session.verificationPreferences.preferencesIo("use") { preferences ->
+                    preferences.updateScoped(setOf(PreferenceResources.athlete(athleteId))) { prefs ->
+                        require(session.selectedAthleteId.value == athleteId && session.selectionEpoch == selectionEpoch) {
+                            "The selected athlete changed. Try again."
+                        }
+                        prefs.withAthlete(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + rejected) }
+                    }
+                }
             } catch (e: PreferencesException) {
                 mutableState.update { it.copy(error = e.message) }
                 return@launch
+            } catch (e: IllegalArgumentException) {
+                if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(error = e.message) }
+                return@launch
             }
-            if (athleteId == session.selectedAthleteId.value) onChanged()
+            if (athleteId == session.selectedAthleteId.value && session.selectionEpoch == selectionEpoch) onChanged()
         }
     }
 
@@ -232,6 +263,7 @@ class RealignHolder(
     ) {
         val input = realignable.input
         val (proposed, chart) = withContext(compute) { proposal(input).let { it to realignChart(input, it) } }
+        if (realignable.selectionEpoch != session.selectionEpoch) return
         context = realignable
         fingerprint = cardFingerprint ?: proposed.layoff?.let(Realigner::fingerprint)
         mutableState.update { it.copy(proposal = proposed, chart = chart) }
@@ -241,7 +273,9 @@ class RealignHolder(
     private fun again(proposal: (AnalysisInput, RealignProposal) -> RealignProposal): Job {
         val realignable = context ?: return completedJob()
         val shown = state.value.proposal ?: return completedJob()
-        return loads.launch { propose(realignable, fingerprint) { proposal(it, shown) } }
+        return loads.launch {
+            propose(realignable, fingerprint) { proposal(it, shown) }
+        }
     }
 
     /**
@@ -250,15 +284,16 @@ class RealignHolder(
      */
     private fun reanalysed(proposal: (AnalysisInput) -> RealignProposal): Job {
         val athleteId = session.selectedAthleteId.value
+        val selectionEpoch = session.selectionEpoch
         return loads.launch {
             val analysed = analysis.analyse(null, null)
-            if (athleteId != session.selectedAthleteId.value) return@launch
+            if (athleteId != session.selectedAthleteId.value || selectionEpoch != session.selectionEpoch) return@launch
             val input =
                 analysed.realignableInput ?: run {
                     mutableState.update { it.copy(open = false, proposal = null, enabled = false) }
                     throw LoadException(DISABLED_TOOLTIP, IllegalStateException("the applied plan is not realigned"))
                 }
-            propose(Realignable(analysed, input), null, proposal)
+            propose(Realignable(analysed, input, selectionEpoch), null, proposal)
             readReplace(analysed)
         }
     }
@@ -266,8 +301,25 @@ class RealignHolder(
     /** Reads what Apply replaces of [analysed]'s plan, which the card shows; nothing without an accept context. */
     private suspend fun readReplace(analysed: AnalysisContext) {
         val athleteId = session.selectedAthleteId.value
-        val read = revisions.replaceRead(analysed.accept ?: return, athleteId)
-        if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(replace = read) }
+        val selectionEpoch = session.selectionEpoch
+        val ctx = analysed.accept ?: return
+        val prompt =
+            try {
+                revisions.replacing(ctx, athleteId) as? CreateResult.NeedsReplaceConfirmation
+            } catch (e: IntervalsApiException) {
+                if (athleteId == session.selectedAthleteId.value && selectionEpoch == session.selectionEpoch) {
+                    mutableState.update { it.copy(error = loadError(e)) }
+                }
+                null
+            } catch (e: PreferencesException) {
+                if (athleteId == session.selectedAthleteId.value && selectionEpoch == session.selectionEpoch) {
+                    mutableState.update { it.copy(error = e.message) }
+                }
+                null
+            }
+        if (athleteId == session.selectedAthleteId.value && selectionEpoch == session.selectionEpoch) {
+            mutableState.update { it.copy(replace = ReplaceRead(athleteId, prompt)) }
+        }
     }
 
     /**

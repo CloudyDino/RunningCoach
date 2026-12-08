@@ -176,6 +176,7 @@ private fun Shell(
                 Dispatchers.Default,
                 onChanged = { suggestions.analyse() },
                 onApplied = suggestions::followApplied,
+                loadError = { loadErrorText(it, session) },
             )
         }
     val dashboard = remember { DashboardHolder(session, sessionScope, analysis) }

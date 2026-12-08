@@ -58,3 +58,28 @@ test("a lost folder response is recovered via Check again", async ({ page }) => 
     expect(fake.writes.filter(w => w.method === "POST" && w.path === "/folders")).toHaveLength(1);
     expect(fake.workouts.filter(w => w.folder_id !== 3001).length).toBeGreaterThan(0);
 });
+
+test("Away revisions are available and the Plan header opens Realign", async ({ page }) => {
+    const fake = await syntheticUpstream(page);
+    await openGenerator(page);
+    await page.getByRole("button", { name: "Create and apply" }).click({ force: true });
+    await expect(page.getByText(/Old plan.*is applied/)).toBeVisible();
+    await page.getByRole("button", { name: "Apply to Synthetic's calendar" }).click({ force: true });
+    await expect(page.getByText("Applied to Synthetic Runner's calendar.")).toBeVisible({ timeout: 60_000 });
+    const originalPlan = fake.applied;
+    fake.addAway();
+
+    await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
+    await expect(page.getByText(/Away/).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Apply", exact: true })).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Apply", exact: true }).click({ force: true });
+    await expect(page.getByText("Applied to Synthetic Runner's calendar.")).toBeVisible({ timeout: 60_000 });
+    const revision = fake.folders.find(folder => folder.id === fake.applied);
+    expect(revision.id).not.toBe(originalPlan);
+    expect(revision.description).toContain(`"revisedFrom":${originalPlan}`);
+
+    await page.getByRole("tab", { name: "Plan", exact: true }).click({ force: true });
+    await expect(page.getByRole("button", { name: "Realign", exact: true })).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Realign", exact: true }).click({ force: true });
+    await expect(page.getByText(/Realign Maintenance/)).toBeVisible({ timeout: 30_000 });
+});

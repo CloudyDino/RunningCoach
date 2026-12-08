@@ -7,6 +7,8 @@ import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserStorageException
 import com.runningcoach.data.BrowserWriteJournal
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
 import kotlinx.serialization.json.Json
 import kotlin.uuid.Uuid
 
@@ -32,9 +34,15 @@ internal class BrowserPlanWriteRecovery(
     override suspend fun update(
         previous: PendingPlanWrite,
         next: PendingPlanWrite,
-    ): Boolean = checked { journal.expand(record(previous), record(next)) }
+    ): Boolean =
+        checked {
+            journal.expand(record(previous), record(next))
+        }
 
-    override suspend fun finish(pending: PendingPlanWrite): Boolean = checked { journal.finish(record(pending)) }
+    override suspend fun finish(pending: PendingPlanWrite): Boolean =
+        checked {
+            journal.finish(record(pending))
+        }
 
     override suspend fun <T> withPending(
         pending: PendingPlanWrite,
@@ -50,6 +58,7 @@ internal class BrowserPlanWriteRecovery(
     private fun record(pending: PendingPlanWrite): BrowserScopedWriteIntent {
         require(pending.id.isNotBlank() && pending.athleteId.isNotBlank() && pending.ownerId.isNotBlank())
         require(pending.workoutIds.size <= pending.workouts.size && pending.removed.all { it in pending.toRemove.orEmpty() })
+        require(pending.confirmedEventDates.keys.all { it in pending.confirmedEvents })
         if (pending.sharedDescription != null) {
             require(pending.record.ownerId == pending.ownerId && pending.record.athleteId == pending.athleteId)
             require(pending.sharedDescription == PlanDetailsBlock.descriptionFor(pending.record, null))
@@ -81,11 +90,25 @@ internal class BrowserPlanWriteRecovery(
          * counted and, once its folder exists, the whole new plan and that folder's record.
          */
         fun resources(pending: PendingPlanWrite): List<String> =
-            listOf(WriteReservations.eventIntent(pending.athleteId, pending.id)) +
-                listOfNotNull(pending.confirmedPlan?.let { WriteReservations.plan(pending.ownerId, it) }) +
-                pending.confirmedEvents.map { WriteReservations.calendarEvent(pending.athleteId, it) } +
-                listOfNotNull(pending.folderId).flatMap {
-                    listOf(WriteReservations.plan(pending.ownerId, it), BrowserPreferenceResources.plan(it.toString()))
+            buildList {
+                add(WriteReservations.eventIntent(pending.athleteId, pending.id))
+                pending.confirmedPlan?.let { planId ->
+                    add(WriteReservations.plan(pending.ownerId, planId))
                 }
+                pending.confirmedEvents.forEach { add(WriteReservations.calendarEvent(pending.athleteId, it)) }
+                if (pending.revises != null) {
+                    add(BrowserPreferenceResources.athlete(pending.athleteId))
+                    pending.confirmedPlan?.let { add(BrowserPreferenceResources.plan(it.toString())) }
+                    add(analysisAvailabilityReservation(pending.athleteId, pending.startDate))
+                    val changedDates =
+                        pending.confirmedEventDates.values +
+                            pending.workouts.map { pending.folderStart.plus(it.day, DateTimeUnit.DAY) }
+                    changedDates.distinct().forEach { add(WriteReservations.availabilitySpan(pending.athleteId, it, it)) }
+                }
+                pending.folderId?.let {
+                    add(WriteReservations.plan(pending.ownerId, it))
+                    add(BrowserPreferenceResources.plan(it.toString()))
+                }
+            }.distinct()
     }
 }

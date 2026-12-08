@@ -25,8 +25,10 @@ export async function syntheticUpstream(page, { loseFolderResponse = false, extr
         start_date_local: `${date(-14)}T00:00:00`,
     }];
     const workouts = [
-        { id: 5001, folder_id: 3001, day: 0, name: "Easy 8 km", description: "- 8km Z2 Pace", type: "Run" },
-        { id: 5002, folder_id: 3001, day: 16, name: "Easy 8 km", description: "- 8km Z2 Pace", type: "Run" },
+        { id: 5001, folder_id: 3001, day: 0, name: "Easy 8 km", description: "- 8km Z2 Pace", type: "Run",
+            workout_doc: { steps: [{ text: "Easy", distance: 8000, intensity: "ACTIVE" }] } },
+        { id: 5002, folder_id: 3001, day: 16, name: "Easy 8 km", description: "- 8km Z2 Pace", type: "Run",
+            workout_doc: { steps: [{ text: "Easy", distance: 8000, intensity: "ACTIVE" }] } },
     ];
     let events = [
         { id: 6001, category: "WORKOUT", start_date_local: `${date(-1)}T07:00:00`, name: "Past", plan_folder_id: 3001, plan_workout_id: 5001 },
@@ -97,7 +99,8 @@ export async function syntheticUpstream(page, { loseFolderResponse = false, extr
             } else json = folders;
         } else if (path === "/workouts") {
             if (method === "POST") {
-                json = { ...body, id: nextId++ };
+                json = { ...body, id: nextId++,
+                    workout_doc: { steps: [{ text: "Easy", distance: 8000, intensity: "ACTIVE" }] } };
                 workouts.push(json);
             } else json = workouts.filter(w => w.folder_id === Number(url.searchParams.get("folderId")));
         } else {
@@ -108,6 +111,15 @@ export async function syntheticUpstream(page, { loseFolderResponse = false, extr
     return {
         writes, folders, workouts,
         get events() { return events; },
+        get applied() { return applied; },
+        addAway() {
+            events.push({
+                id: 7001, category: "HOLIDAY",
+                start_date_local: `${date(10)}T00:00:00`,
+                end_date_local: `${date(12)}T00:00:00`,
+                name: "Synthetic trip", training_availability: "UNAVAILABLE",
+            });
+        },
         changeApplied() {
             folders.push({ id: 3002, athlete_id: ATHLETE, name: "Changed plan", type: "PLAN", start_date_local: `${date(-14)}T00:00:00` });
             applied = 3002;

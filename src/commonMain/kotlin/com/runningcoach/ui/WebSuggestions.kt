@@ -4,8 +4,11 @@ import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.CalendarCheck
+import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.app.ReplaceToken
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.Suggestion
@@ -54,6 +57,20 @@ internal interface WebSuggestionsSession {
         beforeLayoff: GoalBeforeLayoffRecord?,
     ): PlanDetailsWriteResult
 
+    suspend fun replacing(
+        context: AcceptContext,
+        athleteId: String,
+        selectionEpoch: Long,
+    ): CreateResult = CreateResult.Failure("preflight", "Plan revisions are unavailable.")
+
+    suspend fun reviseAway(
+        suggestion: Suggestion,
+        context: AcceptContext,
+        athleteId: String,
+        selectionEpoch: Long,
+        token: ReplaceToken,
+    ): CreateResult = CreateResult.Failure("preflight", "Plan revisions are unavailable.")
+
     fun errorText(error: Exception): String
 }
 
@@ -67,6 +84,9 @@ internal data class WebSuggestionsState(
     val error: String? = null,
     val notice: String? = null,
     val confirming: PendingThreshold? = null,
+    val replace: ReplaceRead? = null,
+    val revision: CreateResult? = null,
+    val replaced: ReplaceInfo? = null,
 )
 
 /** Owns one analysis and discards results for a selection or load that has since changed. */
@@ -87,6 +107,10 @@ internal class WebSuggestionsHolder(
         val athlete = session.athleteId
         val epoch = session.selectionEpoch
         val current = ++generation
+        val replaceChanged =
+            state.value.replace
+                ?.takeIf { it.athleteId == athlete && state.value.selectionEpoch == epoch }
+                ?.changed == true
         mutable.value =
             WebSuggestionsState(
                 athleteId = athlete,
@@ -94,11 +118,29 @@ internal class WebSuggestionsHolder(
                 loading = true,
                 result = state.value.result.takeIf { state.value.athleteId == athlete && state.value.selectionEpoch == epoch },
                 notice = state.value.notice.takeIf { state.value.athleteId == athlete && state.value.selectionEpoch == epoch },
+                revision = state.value.revision.takeIf { state.value.athleteId == athlete && state.value.selectionEpoch == epoch },
+                replaced = state.value.replaced.takeIf { state.value.athleteId == athlete && state.value.selectionEpoch == epoch },
             )
         return scope.launch {
             try {
                 val context = session.analyse()
-                if (isCurrent(athlete, epoch, current)) mutable.update { it.copy(context = context, loading = false) }
+                val revising = context.suggestions.any { it.writable && it.action is SuggestionAction.ReviseForAway }
+                val replace =
+                    if (revising && context.accept != null) {
+                        val read =
+                            try {
+                                session.replacing(context.accept, athlete, epoch) as? CreateResult.NeedsReplaceConfirmation
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                if (isCurrent(athlete, epoch, current)) mutable.update { it.copy(error = session.errorText(e)) }
+                                null
+                            }
+                        ReplaceRead(athlete, read, replaceChanged)
+                    } else {
+                        null
+                    }
+                if (isCurrent(athlete, epoch, current)) mutable.update { it.copy(context = context, replace = replace, loading = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -154,6 +196,25 @@ internal class WebSuggestionsHolder(
             is SuggestionAction.StoreGoal -> {
                 val record = context.record ?: return
                 saveGoal(record, action.update.goalSec, DtoMapping.goalBeforeLayoffRecord(action.update.from))
+            }
+            is SuggestionAction.ReviseForAway -> {
+                val acceptContext = context.accept ?: return
+                val athleteId = current.athleteId ?: return
+                val replacement = current.replace?.applying(athleteId) ?: return
+                val epoch = current.selectionEpoch ?: return
+                write(athleteId, {
+                    session.reviseAway(suggestion, acceptContext, athleteId, epoch, replacement.token)
+                }) { st, result ->
+                    if (result is CreateResult.NeedsReplaceConfirmation) {
+                        st.copy(
+                            revision = null,
+                            replace = ReplaceRead(athleteId, result, changed = true),
+                            replaced = result.info,
+                        )
+                    } else {
+                        st.copy(revision = result, replaced = replacement.info)
+                    }
+                }
             }
             else -> Unit
         }

@@ -41,6 +41,7 @@ data class PendingPlanWrite(
     val revises: Long? = null,
     val confirmedPlan: Long? = null,
     val confirmedEvents: List<Long> = emptyList(),
+    val confirmedEventDates: Map<Long, LocalDate> = emptyMap(),
     val workouts: List<PendingPlanWorkout>,
     val record: PlanRecord,
     val deviations: List<AcceptedDeviationRecord> = emptyList(),

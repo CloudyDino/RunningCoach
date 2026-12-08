@@ -39,8 +39,12 @@ internal fun WebSuggestionsPage(
     refresh: Int,
     onConfirmHistory: (MethodId?) -> Unit,
     onReload: () -> Unit,
+    athleteName: String? = null,
+    realign: RealignHolder? = null,
+    onViewCalendar: () -> Unit = {},
 ) {
     val state by holder.state.collectAsState()
+    val realigning by realign?.state?.collectAsState() ?: remember { mutableStateOf(RealignState()) }
     var method by remember(athleteId, setup.folderId) { mutableStateOf<MethodId?>(null) }
     DisposableEffect(holder, athleteId) { onDispose { holder.cancelThreshold() } }
     LaunchedEffect(holder, athleteId, holder.selectionEpoch, setup.ready, setup.busy, refresh) {
@@ -87,9 +91,19 @@ internal fun WebSuggestionsPage(
     state.error?.let { ErrorText(it) }
     state.notice?.let { Muted(it) }
     state.result?.let { AcceptResultView(it) }
+    state.revision?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar = onViewCalendar) }
     if (state.athleteId != athleteId) return
     if (state.loading) Muted("Analysing…")
     val context = state.context ?: return
+    if (realign != null) {
+        context.suggestions.filter { it.action is SuggestionAction.Realign }.forEach { suggestion ->
+            val epoch = state.selectionEpoch
+            LaunchedEffect(suggestion.fingerprint, epoch) {
+                if (epoch != null) realign.show(context, suggestion, epoch)
+            }
+        }
+    }
+    if (realign != null && (realigning.open || realigning.result != null)) RealignCard(realign, athleteName, onViewCalendar)
     context.record?.takeIf { record -> PlanType.entries.firstOrNull { it.name == record.planType }?.hasRace == true }?.let { record ->
         var editing by remember(athleteId, record.folderId) { mutableStateOf(false) }
         var text by remember(athleteId, record.folderId, record.goalTimeSec) {
@@ -116,55 +130,78 @@ internal fun WebSuggestionsPage(
         }
     }
     if (context.suggestions.isEmpty()) Muted(noSuggestionsText(context.folderId != null, context.calendar))
-    context.suggestions.forEach { suggestion ->
-        Panel(Modifier.fillMaxWidth()) {
-            val title = cardTitle(suggestion, LocalUnits.current)
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Muted(suggestionMeta(suggestion, onCard = true))
-            Text(suggestion.reason)
-            if (suggestion.before != null && suggestion.after != null) DiffView(suggestion)
-            if (suggestion.planDiff.isNotEmpty()) PlanDiffChips(suggestion.planDiff, "Date")
-            suggestion.threshold?.let { ThresholdBasisView(it) }
-            if (suggestion.before == null &&
-                suggestion.after == null &&
-                suggestion.threshold == null &&
-                (suggestion.currentValue != null || suggestion.proposedValue != null) &&
-                title != valueChange(suggestion)
-            ) {
-                Text(valueChange(suggestion))
-            }
-            suggestion.notes.forEach { Muted(it) }
-            if (suggestion.calendarWorkout) {
-                Muted(if (suggestion.weekEdits.isEmpty()) CALENDAR_CARD_NOTE else CALENDAR_WEEK_CARD_NOTE)
-            }
-            Muted(suggestion.citation)
-            if (!suggestion.writable) Notice(advisoryNotice(suggestion), transparent = true)
-            val supported =
-                suggestion.writable &&
-                    (
-                        !suggestion.calendarWorkout &&
-                            suggestion.action == SuggestionAction.WorkoutEdit ||
-                            suggestion.action == null &&
+    context.suggestions
+        .filterNot { realign != null && it.action is SuggestionAction.Realign }
+        .forEach { suggestion ->
+            Panel(Modifier.fillMaxWidth()) {
+                val title = cardTitle(suggestion, LocalUnits.current)
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Muted(suggestionMeta(suggestion, onCard = true))
+                Text(suggestion.reason)
+                if (suggestion.before != null && suggestion.after != null) DiffView(suggestion)
+                if (suggestion.planDiff.isNotEmpty()) {
+                    val realignAction =
+                        if (realign != null) {
+                            awayRealignAction(suggestion) {
+                                state.selectionEpoch?.let { realign.show(context, null, it) }
+                            }
+                        } else {
+                            null
+                        }
+                    AwayCardBody(suggestion, realignAction)
+                }
+                suggestion.threshold?.let { ThresholdBasisView(it) }
+                if (suggestion.before == null &&
+                    suggestion.after == null &&
+                    suggestion.threshold == null &&
+                    (suggestion.currentValue != null || suggestion.proposedValue != null) &&
+                    title != valueChange(suggestion)
+                ) {
+                    Text(valueChange(suggestion))
+                }
+                suggestion.notes.forEach { Muted(it) }
+                if (suggestion.calendarWorkout) {
+                    Muted(if (suggestion.weekEdits.isEmpty()) CALENDAR_CARD_NOTE else CALENDAR_WEEK_CARD_NOTE)
+                }
+                Muted(suggestion.citation)
+                if (!suggestion.writable) Notice(advisoryNotice(suggestion), transparent = true)
+                val revising = suggestion.writable && suggestion.action is SuggestionAction.ReviseForAway
+                val supported =
+                    suggestion.writable &&
+                        (
                             !suggestion.calendarWorkout &&
-                            suggestion.targetWorkoutId != null &&
-                            suggestion.after != null ||
-                            suggestion.calendarWorkout &&
-                            suggestion.action == SuggestionAction.CalendarEdit &&
-                            suggestion.targetWorkoutId != null &&
-                            suggestion.after != null ||
-                            suggestion.action == SuggestionAction.TrimWeek &&
-                            suggestion.weekEdits.any { it.writable } ||
-                            suggestion.action is SuggestionAction.WriteThreshold ||
-                            suggestion.action is SuggestionAction.StoreGoal
+                                suggestion.action == SuggestionAction.WorkoutEdit ||
+                                suggestion.action == null &&
+                                !suggestion.calendarWorkout &&
+                                suggestion.targetWorkoutId != null &&
+                                suggestion.after != null ||
+                                suggestion.calendarWorkout &&
+                                suggestion.action == SuggestionAction.CalendarEdit &&
+                                suggestion.targetWorkoutId != null &&
+                                suggestion.after != null ||
+                                suggestion.action == SuggestionAction.TrimWeek &&
+                                suggestion.weekEdits.any { it.writable } ||
+                                suggestion.action is SuggestionAction.WriteThreshold ||
+                                suggestion.action is SuggestionAction.StoreGoal ||
+                                revising
+                        )
+                if (revising) ApplyRewrites(state.replace, athleteName)
+                if (supported) {
+                    AppButton(
+                        if (revising) "Apply" else "Accept",
+                        { holder.accept(suggestion) },
+                        enabled = !locked && !state.writing && (!revising || state.replace?.prompt != null),
                     )
-            if (supported) {
-                AppButton("Accept", { holder.accept(suggestion) }, enabled = !locked && !state.writing)
-            } else if (suggestion.writable) {
-                Muted("Accept this suggestion in the desktop app.")
+                } else if (suggestion.writable) {
+                    Muted("Accept this suggestion in the desktop app.")
+                }
+                AppButton(
+                    if (suggestion.writable) "Reject" else "Dismiss",
+                    { holder.reject(suggestion) },
+                    enabled = !locked && !state.writing,
+                )
             }
-            AppButton(if (suggestion.writable) "Reject" else "Dismiss", { holder.reject(suggestion) }, enabled = !locked && !state.writing)
         }
-    }
     state.confirming?.let {
         ThresholdConfirm(it, { if (!locked) holder.confirmThreshold() }, holder::cancelThreshold)
     }

@@ -46,6 +46,7 @@ import com.runningcoach.ui.ConnectScreen
 import com.runningcoach.ui.LocalScreenInsets
 import com.runningcoach.ui.LocalWindowSize
 import com.runningcoach.ui.ReadOnlyShell
+import com.runningcoach.ui.RealignHolder
 import com.runningcoach.ui.ScreenInsets
 import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SignInHolder
@@ -159,6 +160,12 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 }
             }
         val generatorSetup = remember(session, store) { BrowserGeneratorSetup(editSession, store, history, generatorLoadError) }
+        val refreshPlanState: (String) -> Unit = { athleteId ->
+            scope.launch {
+                planRecovery.refresh(athleteId)
+                generatorSetup.refresh(athleteId)
+            }
+        }
         val accepting =
             remember(session, store) {
                 val journal = BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)
@@ -210,6 +217,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     accepting,
                     timeOff.threshold,
                     detailsWriter,
+                    planWriting.revisions,
                     generatorLoadError,
                 )
             }
@@ -243,7 +251,24 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     acceptRecovery.refresh()
                     timeOff.threshold.refresh()
                     detailsRecovery.refresh()
+                    planRecovery.refresh(session.reads.selectedAthleteId.value)
                 }
+            }
+        val realign =
+            remember(session, store) {
+                RealignHolder(
+                    editSession,
+                    AnalysisService(editSession),
+                    planWriting.revisions,
+                    scope,
+                    Dispatchers.Default,
+                    onChanged = {
+                        suggestions.load()
+                        refreshPlanState(session.reads.selectedAthleteId.value)
+                    },
+                    onApplied = { athleteId, _ -> refreshPlanState(athleteId) },
+                    loadError = generatorLoadError,
+                )
             }
         val savedUnits =
             remember(session) {
@@ -294,6 +319,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 acceptRecovery,
                 suggestions,
                 detailsRecovery,
+                realign,
                 savedTheme,
                 display::saveTheme,
                 tab,

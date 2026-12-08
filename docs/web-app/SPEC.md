@@ -241,16 +241,28 @@ with checks and releases for the selected athlete only. The browser threshold ca
 after the shared confirmation. Browser Suggestions can also accept single-workout plan edits and goal-adjustment
 cards, and edit a race goal manually. Goal edits reserve the local plan record and folder, save locally first, and
 verify the full folder after the update. An uncertain update remains pending until explicitly released after the user checks
-intervals.icu; the panel warns that the request could still arrive. Suggestions also supports browser Accept for week
-cards and unplanned calendar workouts. Batch targets are durably journaled before any PUT; unresolved or partial batches
-remain pending for read-only Check again or explicit release after the user checks intervals.icu. Browser Accept never
-sends compensating writes. Other writable suggestions remain desktop-only.
+intervals.icu; the panel warns that the request could still arrive. Browser
+Suggestions also offers Away revisions with the desktop review of the
+replacement and the Plan header's Realign action. Both use the journaled
+multi-request plan writer, include plan details in the new folder, and refresh
+Suggestions after a result. Their reservations cover the reviewed plan,
+confirmed workout events and affected dates, plus the plan and athlete
+preference records; the journal rejects conflicts symmetrically with moves,
+loose edits, Accept, time off, threshold and plan-details writes. Partial or
+uncertain revisions remain pending with Check again and explicit release
+actions, which warn that a request could still arrive. Desktop-only away
+periods remain unknown to the browser. Suggestions also supports browser Accept
+for week cards and unplanned calendar workouts. Batch targets are durably
+journaled before any PUT; unresolved or partial batches remain pending for
+read-only Check again or explicit release after the user checks intervals.icu.
+Browser Accept never sends compensating writes. Other writable suggestions
+remain desktop-only.
 Reject and Dismiss are stored in the browser's athlete settings, not shared across devices. A pending write keeps
 Analyse again available and checking or releasing an Accept refreshes setup and analysis.
 The shared plan writer records browser plan writes step by step, finishes an
 interrupted one from fresh reads, and needs explicit user reconciliation before
-sending a request that was not found again; its browser screens stay disabled
-until they are wired to that recovery.
+sending a request that was not found again. New plan, Away revision and
+Realign screens are wired to that recovery.
 Accepting a suggestion has durable browser recovery too (see DOMAIN.md, the
 `day` trap). The browser service refuses to send unless built with
 `browserAcceptService`, which the web shell must give the session's
