@@ -97,12 +97,15 @@ export async function inViewport(page, locator) {
         box.x + box.width <= width + 0.5 && box.y + box.height <= height + 0.5;
 }
 
-/** Whether [locator]'s box is in view and its centre in the middle band of the viewport, clear of pinned headers and footers. */
+/**
+ * Whether [locator]'s box is in view and its centre in the middle band of the viewport, clear of pinned headers (the
+ * phone Calendar's month, arrows and Today take about a fifth of a 320 by 568 screen) and footers.
+ */
 async function inBand(page, locator) {
     const box = await locator.boundingBox();
     const { height } = page.viewportSize();
     const y = box && box.y + box.height / 2;
-    return !!box && (await inViewport(page, locator)) && y >= height * 0.15 && y <= height * 0.6;
+    return !!box && (await inViewport(page, locator)) && y >= height * 0.25 && y <= height * 0.6;
 }
 
 /**

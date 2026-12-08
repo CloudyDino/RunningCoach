@@ -362,8 +362,9 @@ In a phone or short window every control is a touch target (G4): at least 48 dp 
 The Calendar in a phone or short window is an agenda, day by day (`CalendarAgenda`), with no month grid and no switch
 to one; a tablet and the desktop keep the grid.
 
-- The top bar keeps the month, ◀ ▶ and Today; on open, and on Today, today's week is brought to the top of the page
-  (unless it is the month's first). Each week starts with a header: its days ("7–13 DEC"), its distance done against
+- The top bar keeps the month, ◀ ▶ and Today, pinned above the agenda, which scrolls under it (`Page`'s
+  `pinnedHeader`); on a phone Refresh and the plan picker scroll with the agenda, held sideways they stay in the one
+  header row. On open, and on Today, today's week is brought to the top of the agenda (unless it is the month's first). Each week starts with a header: its days ("7–13 DEC"), its distance done against
   planned with the bar between, and "1 of 5", "2 missed" or "Rest week".
 - Each day is a row: its weekday over its date, today's in a disc, then its workouts as cards (`AgendaSize`), drawn as
   the grid's chips are: tinted done with a check, outlined planned, dashed and struck through missed; the zone, title,

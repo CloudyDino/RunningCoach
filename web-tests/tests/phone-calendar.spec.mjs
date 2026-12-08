@@ -2,7 +2,7 @@
 // month grid, a workout's detail in a bottom sheet with Move to… and Delete, and Move to… through the date picker to
 // the checked move, which the synthetic upstream would record but never receives.
 import { expect, test } from "@playwright/test";
-import { bringIntoView, inViewport, tap } from "./touch.mjs";
+import { bringIntoView, inViewport, swipe, tap } from "./touch.mjs";
 import { date, openSignedIn, syntheticUpstream } from "./upstream.mjs";
 
 test.use({ timezoneId: "UTC" });
@@ -42,6 +42,23 @@ test("the Calendar lists the month day by day, with each week's figures and no m
     await expect(page.getByText("7 DEC", { exact: true })).toHaveCount(0);
     // Today's week is brought into view on open.
     await expect.poll(() => inViewport(page, page.getByText("7–13 DEC"))).toBe(true);
+});
+
+test("the month, its arrows and Today stay pinned in view while the agenda scrolls under them", async ({ page }) => {
+    await openCalendar(page);
+    const pinned = [page.getByText("December 2026").first(), button(page, "Previous month"), button(page, "Next month"), button(page, "Today")];
+    const before = await Promise.all(pinned.map((p) => p.boundingBox()));
+    const week = page.getByText("7–13 DEC");
+    const weekBefore = await week.boundingBox();
+    const { width, height } = page.viewportSize();
+    await swipe(page, { x: width - 16, y: height * 0.7 }, { x: width - 16, y: height * 0.45 });
+
+    await expect.poll(async () => (await week.boundingBox())?.y, "the agenda scrolled").toBeLessThan(weekBefore.y - 20);
+    for (const [i, p] of pinned.entries()) {
+        const box = await p.boundingBox();
+        expect(Math.abs(box.y - before[i].y), `${p} stays put`).toBeLessThan(1);
+        expect(await inViewport(page, p)).toBe(true);
+    }
 });
 
 test("a tap on a workout opens its detail in a sheet with Move to… and Delete workout in view", async ({ page }) => {

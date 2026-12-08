@@ -1073,6 +1073,8 @@ internal fun ReadOnlyCalendar(
                 range?.days?.takeIf { phone && !ranging && gesturesOpen && editor == null }?.let { days ->
                     { AgendaRangeBar(days, { markRange(SpanKind.HOLIDAY) }, { markRange(SpanKind.INJURED) }, { range = null }) }
                 },
+            // The month, its arrows and Today stay in view over the agenda, which opens on today's week.
+            pinnedHeader = phone,
         ) {
             val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
             // The agenda's cards name their zones, so a phone has no legend.
