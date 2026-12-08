@@ -365,7 +365,7 @@ reported as written but failing verification, like any other write. `threshold_p
 Sources: the intervals.icu OpenAPI at https://intervals.icu/api/v1/docs (`updateSportSettings`, `listSportSettings`,
 `SportSettings.threshold_pace`); forum.intervals.icu "API access to Intervals.icu" (t/609, the partial-body PUT by id
 or type), "[Not a bug] Run threshold_pace units" (t/123710, m/s) and t/130706 (a `{"threshold_pace": …}` PUT sets it).
-In the browser the threshold card is not wired yet; `WebThreshold.write` is the write it will use, after the same
+In the browser the threshold card uses `WebThreshold.write` after the same
 confirmation. It reserves the athlete's sport-settings record and preference partition, and records the change before
 the PUT. A lost answer or a read-back that differs keeps it pending. Suggestions lists every athlete's pending
 threshold changes with Check again and the explicit release, for the selected athlete only, and the record is not
@@ -1338,7 +1338,8 @@ workout reading as before releases it. Anything else stays pending until the use
 the app then releases it with no write, drops the workout's deviations only when it reads as written and no restore was
 recorded, lists each object as written, as before or changed, and warns that the original request could still arrive.
 The web Suggestions page checks these records on entry and lists any unresolved Accepts with Check again and explicit
-release controls. The suggestion cards themselves are not yet available on the web.
+release controls. It offers single-workout plan edits and threshold changes; other writable suggestions direct the user
+to the desktop app.
 Desktop keeps the restore behaviour above. See
 [BrowserAcceptRecovery.kt](/src/wasmJsMain/kotlin/com/runningcoach/app/BrowserAcceptRecovery.kt) and
 [AcceptWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/AcceptWritePathTest.kt). app default (no book

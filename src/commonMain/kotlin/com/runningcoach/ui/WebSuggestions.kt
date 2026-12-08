@@ -1,0 +1,162 @@
+package com.runningcoach.ui
+
+import com.runningcoach.app.AcceptContext
+import com.runningcoach.app.AcceptResult
+import com.runningcoach.app.AnalysisContext
+import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.SuggestionAction
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+internal interface WebSuggestionsSession {
+    val athleteId: String
+    val selectionEpoch: Long
+
+    suspend fun analyse(): AnalysisContext
+
+    suspend fun accept(
+        suggestion: Suggestion,
+        context: AcceptContext,
+        athleteId: String,
+    ): AcceptResult
+
+    suspend fun threshold(
+        athleteId: String,
+        action: SuggestionAction.WriteThreshold,
+    ): AcceptResult
+
+    fun errorText(error: Exception): String
+}
+
+internal data class WebSuggestionsState(
+    val athleteId: String? = null,
+    val selectionEpoch: Long? = null,
+    val loading: Boolean = false,
+    val writing: Boolean = false,
+    val context: AnalysisContext? = null,
+    val result: AcceptResult? = null,
+    val error: String? = null,
+    val confirming: PendingThreshold? = null,
+)
+
+/** Owns one analysis and discards results for a selection or load that has since changed. */
+internal class WebSuggestionsHolder(
+    private val session: WebSuggestionsSession,
+    private val scope: CoroutineScope,
+    private val afterWrite: suspend () -> Unit,
+) {
+    private val mutable = MutableStateFlow(WebSuggestionsState())
+    val state: StateFlow<WebSuggestionsState> = mutable.asStateFlow()
+    private val mutableChanges = MutableStateFlow(0)
+    val changes: StateFlow<Int> = mutableChanges.asStateFlow()
+    private var generation = 0L
+    val selectionEpoch get() = session.selectionEpoch
+
+    fun load(): Job {
+        if (state.value.writing) return scope.launch {}
+        val athlete = session.athleteId
+        val epoch = session.selectionEpoch
+        val current = ++generation
+        mutable.value =
+            WebSuggestionsState(
+                athleteId = athlete,
+                selectionEpoch = epoch,
+                loading = true,
+                result = state.value.result.takeIf { state.value.athleteId == athlete && state.value.selectionEpoch == epoch },
+            )
+        return scope.launch {
+            try {
+                val context = session.analyse()
+                if (isCurrent(athlete, epoch, current)) mutable.update { it.copy(context = context, loading = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isCurrent(athlete, epoch, current)) {
+                    mutable.update { it.copy(loading = false, error = session.errorText(e)) }
+                }
+            }
+        }
+    }
+
+    fun accept(suggestion: Suggestion) {
+        val current = state.value
+        val context = current.context ?: return
+        if (current.loading ||
+            current.writing ||
+            current.athleteId != session.athleteId ||
+            current.selectionEpoch != session.selectionEpoch ||
+            suggestion !in context.suggestions
+        ) {
+            return
+        }
+        if (!suggestion.writable) return
+        when (val action = suggestion.action) {
+            is SuggestionAction.WriteThreshold ->
+                mutable.update { it.copy(confirming = PendingThreshold(session.athleteId, action)) }
+            SuggestionAction.WorkoutEdit, null -> {
+                val acceptContext = context.accept ?: return
+                write(current.athleteId) { session.accept(suggestion, acceptContext, current.athleteId) }
+            }
+            else -> Unit
+        }
+    }
+
+    fun cancelThreshold() = mutable.update { it.copy(confirming = null) }
+
+    fun confirmThreshold() {
+        val pending = state.value.confirming ?: return
+        if (state.value.writing || pending.athleteId != session.athleteId || state.value.selectionEpoch != session.selectionEpoch) {
+            cancelThreshold()
+            return
+        }
+        write(pending.athleteId) { session.threshold(pending.athleteId, pending.write) }
+    }
+
+    private fun write(
+        athlete: String,
+        operation: suspend () -> AcceptResult,
+    ) {
+        val epoch = session.selectionEpoch
+        val current = ++generation
+        mutable.update { it.copy(writing = true, confirming = null, result = null, error = null) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val result = operation()
+                if (isCurrent(athlete, epoch, current)) {
+                    mutable.update { it.copy(result = result, context = null) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isCurrent(athlete, epoch, current)) {
+                    mutable.update {
+                        it.copy(
+                            context = null,
+                            error = "Accepting stopped: ${session.errorText(e)} Check intervals.icu before trying again.",
+                        )
+                    }
+                }
+            } finally {
+                try {
+                    afterWrite()
+                } finally {
+                    mutableChanges.update { it + 1 }
+                    mutable.update { it.copy(writing = false, context = null, confirming = null) }
+                }
+            }
+        }
+    }
+
+    private fun isCurrent(
+        athlete: String,
+        epoch: Long,
+        current: Long,
+    ): Boolean = session.athleteId == athlete && session.selectionEpoch == epoch && generation == current
+}

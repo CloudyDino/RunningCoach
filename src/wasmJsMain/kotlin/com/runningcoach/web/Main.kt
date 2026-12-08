@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.window.ComposeViewport
+import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.BrowserCalendarEdits
 import com.runningcoach.app.browserAcceptService
 import com.runningcoach.data.AppPreferences
@@ -39,6 +40,7 @@ import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SignInHolder
 import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.Units
+import com.runningcoach.ui.WebSuggestionsHolder
 import com.runningcoach.ui.WebTimeOff
 import com.runningcoach.ui.browserReadErrorText
 import com.runningcoach.ui.components.AppButton
@@ -136,12 +138,13 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 }
             }
         val generatorSetup = remember(session, store) { BrowserGeneratorSetup(editSession, store, history, generatorLoadError) }
-        val acceptRecovery =
+        val accepting =
             remember(session, store) {
                 val journal = BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)
-                val accepting = browserAcceptService(BrowserAcceptSession(editSession), journal)
-                BrowserAcceptRecoveryController(session.ownerId, store, accepting)
+                browserAcceptService(BrowserAcceptSession(editSession), journal)
             }
+        val acceptRecovery =
+            remember(session, store) { BrowserAcceptRecoveryController(session.ownerId, store, accepting) }
         val timeOff =
             remember(session, store) {
                 val database = "runningcoach.preferences.${session.ownerId}"
@@ -169,6 +172,16 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     BrowserThreshold(editSession, { session.reads.athleteIds }, { session.reads.selectedAthleteId.value }, journal, record),
                     changes,
                 )
+            }
+        val suggestions =
+            remember(session, store) {
+                WebSuggestionsHolder(
+                    BrowserSuggestionsSession(editSession, AnalysisService(editSession), accepting, timeOff.threshold, generatorLoadError),
+                    scope,
+                ) {
+                    acceptRecovery.refresh()
+                    timeOff.threshold.refresh()
+                }
             }
         val storage = remember { WebStorage("localStorage") }
         val savedUnits =
@@ -216,6 +229,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             generatorSetup,
             timeOff,
             acceptRecovery,
+            suggestions,
         )
         return
     }

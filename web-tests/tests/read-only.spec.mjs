@@ -86,7 +86,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
         "RunningCoach on the web keeps its own record of changes in this browser. Changes made in the desktop app, or before this browser's data was cleared, aren't known here.",
     )).toBeVisible();
     await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
-    await expect(page.getByText("Coming soon to the web; use the desktop app.")).toBeVisible();
+    await expect(page.getByText("RunningCoach on the web keeps its own record in this browser; changes made elsewhere aren't known here.")).toBeVisible();
     await page.getByRole("tab", { name: "Settings" }).click({ force: true });
     if (viewport.width === 1280) {
         await expect(page.getByText("Add from the Calendar: click a day or drag across days.")).toBeVisible();

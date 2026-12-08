@@ -1,0 +1,103 @@
+package com.runningcoach.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.ui.components.AppButton
+import com.runningcoach.ui.components.ErrorText
+import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.theme.Spacing
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun WebSuggestionsPage(
+    holder: WebSuggestionsHolder,
+    setup: WebGeneratorSetupState,
+    athleteId: String,
+    locked: Boolean,
+    refresh: Int,
+    onConfirmHistory: (MethodId?) -> Unit,
+    onReload: () -> Unit,
+) {
+    val state by holder.state.collectAsState()
+    var method by remember(athleteId, setup.folderId) { mutableStateOf<MethodId?>(null) }
+    DisposableEffect(holder, athleteId) { onDispose { holder.cancelThreshold() } }
+    LaunchedEffect(holder, athleteId, holder.selectionEpoch, setup.ready, setup.busy, state.writing, refresh) {
+        if (setup.athleteId == athleteId &&
+            setup.ready &&
+            !setup.busy &&
+            !state.writing &&
+            (state.error == null || state.athleteId != athleteId || state.selectionEpoch != holder.selectionEpoch)
+        ) {
+            holder.load()
+        }
+    }
+    setup.error?.let { ErrorText(it) }
+    if (setup.athleteId == athleteId && setup.needsHistory) {
+        Muted("RunningCoach on the web keeps its own record in this browser; changes made elsewhere aren't known here.")
+        if (setup.needsMethod) {
+            Muted(methodQuestion(null))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                MethodId.entries.forEach { choice ->
+                    AppButton(choice.displayName, { method = choice }, enabled = !locked)
+                }
+            }
+            method?.let { Muted("Selected: ${it.displayName}") }
+        }
+        AppButton("Continue", { onConfirmHistory(method) }, enabled = !locked && (!setup.needsMethod || method != null))
+    }
+    if (setup.athleteId != athleteId || !setup.ready) return
+    Muted(DESKTOP_SETTINGS_UNKNOWN)
+    Muted(WEB_TIME_OFF_NOTE)
+    Muted("Edit a plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.")
+    AppButton("Analyse again", onReload, enabled = !locked && !state.loading && !state.writing)
+    state.error?.let { ErrorText(it) }
+    state.result?.let { AcceptResultView(it) }
+    if (state.athleteId != athleteId) return
+    if (state.loading) Muted("Analysing…")
+    val context = state.context ?: return
+    if (context.suggestions.isEmpty()) Muted(noSuggestionsText(context.folderId != null, context.calendar))
+    context.suggestions.forEach { suggestion ->
+        Panel(Modifier.fillMaxWidth()) {
+            Text(cardTitle(suggestion, LocalUnits.current), style = MaterialTheme.typography.titleSmall)
+            Muted(suggestionMeta(suggestion, onCard = true))
+            Text(suggestion.reason)
+            if (suggestion.before != null && suggestion.after != null) DiffView(suggestion)
+            suggestion.threshold?.let { ThresholdBasisView(it) }
+            suggestion.notes.forEach { Muted(it) }
+            Muted(suggestion.citation)
+            val supported =
+                suggestion.writable &&
+                    (
+                        suggestion.action == SuggestionAction.WorkoutEdit ||
+                            suggestion.action == null &&
+                            suggestion.targetWorkoutId != null &&
+                            suggestion.after != null ||
+                            suggestion.action is SuggestionAction.WriteThreshold
+                    )
+            if (supported) {
+                AppButton("Accept", { holder.accept(suggestion) }, enabled = !locked && !state.writing)
+            } else if (suggestion.writable) {
+                Muted("Accept this suggestion in the desktop app.")
+            }
+        }
+    }
+    state.confirming?.let {
+        ThresholdConfirm(it, { if (!locked) holder.confirmThreshold() }, holder::cancelThreshold)
+    }
+}

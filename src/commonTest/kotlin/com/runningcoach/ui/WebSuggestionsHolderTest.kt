@@ -1,0 +1,157 @@
+package com.runningcoach.ui
+
+import com.runningcoach.app.AcceptContext
+import com.runningcoach.app.AcceptResult
+import com.runningcoach.app.AnalysisContext
+import com.runningcoach.domain.AnchorCandidate
+import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.WorkoutSnapshot
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class WebSuggestionsHolderTest {
+    private val today = LocalDate(2026, 12, 7)
+    private val edit =
+        Suggestion(
+            "1",
+            "Reason",
+            "Source",
+            1,
+            today,
+            null,
+            true,
+            WorkoutSnapshot("Run", null, "Before"),
+            WorkoutSnapshot("Run", null, "After"),
+            null,
+            null,
+            "edit",
+            SuggestionAction.WorkoutEdit,
+        )
+    private val threshold =
+        SuggestionAction.WriteThreshold(1, 400.0, AnchorCandidate(AnchorSource.MANUAL, today, 5000.0, 1200.0, null), null)
+    private val thresholdCard = edit.copy(fingerprint = "threshold", action = threshold)
+    private val acceptContext = AcceptContext(1, DanielsMethod(), null, 1, 0, today, emptyList())
+    private val context =
+        AnalysisContext(emptyList(), 1, true, listOf(edit, thresholdCard), acceptContext, true, null, today = today)
+
+    private inner class Session : WebSuggestionsSession {
+        override var athleteId = "runner"
+        override var selectionEpoch = 0L
+        var analyses: suspend () -> AnalysisContext = { context }
+        val writes = mutableListOf<String>()
+
+        override suspend fun analyse() = analyses()
+
+        override suspend fun accept(
+            suggestion: Suggestion,
+            context: AcceptContext,
+            athleteId: String,
+        ): AcceptResult {
+            writes += "workout:$athleteId"
+            return AcceptResult.Stale
+        }
+
+        override suspend fun threshold(
+            athleteId: String,
+            action: SuggestionAction.WriteThreshold,
+        ): AcceptResult {
+            writes += "threshold:$athleteId"
+            return AcceptResult.Stale
+        }
+
+        override fun errorText(error: Exception) = error.message.orEmpty()
+    }
+
+    @Test
+    fun thresholdNeedsConfirmationAndOldSelectionCannotWrite() =
+        runTest {
+            val session = Session()
+            val holder = WebSuggestionsHolder(session, this) {}
+            holder.load()
+            runCurrent()
+            holder.accept(thresholdCard)
+            assertEquals(emptyList(), session.writes)
+            assertEquals(
+                threshold,
+                holder.state.value.confirming
+                    ?.write,
+            )
+            session.selectionEpoch++
+            holder.confirmThreshold()
+            holder.accept(edit)
+            assertEquals(emptyList(), session.writes)
+            assertNull(holder.state.value.confirming)
+        }
+
+    @Test
+    fun workoutAndConfirmedThresholdUseTheirOwnWritePaths() =
+        runTest {
+            val session = Session()
+            var recoveryChecks = 0
+            val holder = WebSuggestionsHolder(session, this) { recoveryChecks++ }
+            holder.load()
+            runCurrent()
+            holder.accept(edit)
+            runCurrent()
+            assertEquals(listOf("workout:runner"), session.writes)
+            assertEquals(AcceptResult.Stale, holder.state.value.result)
+            holder.load()
+            runCurrent()
+            holder.accept(thresholdCard)
+            holder.confirmThreshold()
+            runCurrent()
+            assertEquals(listOf("workout:runner", "threshold:runner"), session.writes)
+            assertEquals(2, recoveryChecks)
+        }
+
+    @Test
+    fun aSupersededAnalysisNeverShowsItsCards() =
+        runTest {
+            val session = Session()
+            val first = CompletableDeferred<AnalysisContext>()
+            session.analyses = { first.await() }
+            val holder = WebSuggestionsHolder(session, this) {}
+            holder.load()
+            runCurrent()
+            session.athleteId = "other"
+            session.selectionEpoch++
+            session.analyses = { context.copy(suggestions = emptyList()) }
+            holder.load()
+            runCurrent()
+            first.complete(context)
+            runCurrent()
+            assertEquals("other", holder.state.value.athleteId)
+            assertTrue(
+                holder.state.value.context!!
+                    .suggestions
+                    .isEmpty(),
+            )
+        }
+
+    @Test
+    fun writesStayLockedUntilRecoveryRefreshCompletes() =
+        runTest {
+            val session = Session()
+            val recovery = CompletableDeferred<Unit>()
+            val holder = WebSuggestionsHolder(session, this) { recovery.await() }
+            holder.load()
+            runCurrent()
+            holder.accept(edit)
+            runCurrent()
+            assertTrue(holder.state.value.writing)
+            holder.accept(edit)
+            assertEquals(listOf("workout:runner"), session.writes)
+            recovery.complete(Unit)
+            runCurrent()
+            assertEquals(false, holder.state.value.writing)
+        }
+}

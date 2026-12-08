@@ -103,6 +103,7 @@ internal fun ReadOnlyShell(
     generatorSetup: WebGeneratorSetup,
     timeOff: WebTimeOff,
     acceptRecovery: WebAcceptRecovery,
+    suggestions: WebSuggestionsHolder,
 ) {
     var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
     var units by remember { mutableStateOf(initialUnits ?: Units.MILES) }
@@ -124,12 +125,15 @@ internal fun ReadOnlyShell(
     val spanRecoveryState by timeOff.spanRecovery.state.collectAsState()
     val thresholdState by timeOff.threshold.state.collectAsState()
     val acceptRecoveryState by acceptRecovery.state.collectAsState()
+    val suggestionsState by suggestions.state.collectAsState()
+    val suggestionsChanges by suggestions.changes.collectAsState()
     val locked =
         editState.lockHint != null ||
             editState.retrying ||
             editStatus.loading ||
             planRecoveryState.busy ||
             acceptRecoveryState.busy ||
+            suggestionsState.writing ||
             generatorSetupState.busy ||
             generatorWrites > 0
 
@@ -139,6 +143,7 @@ internal fun ReadOnlyShell(
             actions.editStatus.value.loading ||
             planRecovery.state.value.busy ||
             acceptRecovery.state.value.busy ||
+            suggestions.state.value.writing ||
             generatorSetup.state.value.busy ||
             generator.writeLaunches.value > 0
     var month by remember(athlete) { mutableStateOf<YearMonth?>(null) }
@@ -190,7 +195,7 @@ internal fun ReadOnlyShell(
     }
 
     LaunchedEffect(generatorSetup, tab, athlete) {
-        if (tab == AppTab.GENERATE) inSession(sessionScope) { generatorSetup.refresh(athlete) }
+        if (tab == AppTab.GENERATE || tab == AppTab.SUGGESTIONS) inSession(sessionScope) { generatorSetup.refresh(athlete) }
     }
 
     LaunchedEffect(changes) {
@@ -199,6 +204,10 @@ internal fun ReadOnlyShell(
 
     LaunchedEffect(generatorChanges) {
         if (generatorChanges > 0) refresh++
+    }
+
+    LaunchedEffect(suggestionsChanges) {
+        if (suggestionsChanges > 0) refresh++
     }
 
     LaunchedEffect(timeOffChanges) {
@@ -422,8 +431,21 @@ internal fun ReadOnlyShell(
                                                 sessionScope,
                                                 athlete,
                                             )
-                                            Muted("Coming soon to the web; use the desktop app.")
-                                            AppButton("Download desktop app", { uri.openUri(DESKTOP_DOWNLOAD) })
+                                            WebSuggestionsPage(
+                                                suggestions,
+                                                generatorSetupState,
+                                                athlete,
+                                                locked,
+                                                refresh,
+                                                { method ->
+                                                    if (!editLocked()) {
+                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                            generatorSetup.confirm(athlete, method)
+                                                        }
+                                                    }
+                                                },
+                                                { if (!editLocked()) suggestions.load() },
+                                            )
                                         }
                                     error != null ->
                                         Page("Unable to load", loading = loading, actions = {
