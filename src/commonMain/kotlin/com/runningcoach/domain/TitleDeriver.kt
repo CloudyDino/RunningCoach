@@ -6,8 +6,9 @@ import kotlin.math.round
 /**
  * Derives a workout title from its parsed steps, ported from `R/scripts/plan_naming.py`. A title reads
  * `<volume> + <feature>` with an additive `+`, so the volume is only the easy, non-repeat portion, never a
- * repeat-inclusive total; a distance is stated in the plan's unit, miles or kilometres ([distanceFigure], QA-6).
- * Idempotent: deriving with its own output as the current name returns that output.
+ * repeat-inclusive total; a distance is stated in the plan's unit, miles or kilometres ([distanceFigure], QA-6), and a
+ * metric rep as [metricDistanceText] shows it (`400 m`, `1 km`). Idempotent: deriving with its own output as the current
+ * name returns that output.
  */
 object TitleDeriver {
     private const val BASE_EASY = "Easy"
@@ -38,9 +39,29 @@ object TitleDeriver {
         currentName: String?,
         style: TitleStyle,
         unit: DistanceUnit = DistanceUnit.MI,
+    ): String = title(doc, currentName, style, unit, legacy = false)
+
+    /**
+     * Whether [name] is [doc]'s title in [unit]: the one [derive] gives, or the one plans written before metric reps of
+     * 1 km or more were titled in kilometres gave (`5 x 1000 m @ Interval`, `4 x 0.45 km @ Repetition`), so those
+     * plans' titles still match their steps.
+     */
+    fun matches(
+        name: String,
+        doc: WorkoutDoc,
+        style: TitleStyle,
+        unit: DistanceUnit = DistanceUnit.MI,
+    ): Boolean = name == derive(doc, null, style, unit) || name == title(doc, null, style, unit, legacy = true)
+
+    private fun title(
+        doc: WorkoutDoc,
+        currentName: String?,
+        style: TitleStyle,
+        unit: DistanceUnit,
+        legacy: Boolean,
     ): String {
         val base = currentName?.replace(TRAILING_VOLUME, "")?.trim()?.ifEmpty { null } ?: defaultBase(doc)
-        featureTitle(doc, style, unit)?.let { return it }
+        featureTitle(doc, style, unit, legacy)?.let { return it }
         if (RACE_NAME_MARKER in base || doc.leaves().any { it.hasLabel(StepLabels.RACE) }) return base
         val leaves = doc.leaves()
         return when (style) {
@@ -63,6 +84,7 @@ object TitleDeriver {
         doc: WorkoutDoc,
         style: TitleStyle,
         unit: DistanceUnit,
+        legacy: Boolean,
     ): String? {
         for (block in doc.steps.filterIsInstance<RepeatBlock>()) {
             // Only an INTERVAL work step names a feature title.
@@ -70,7 +92,7 @@ object TitleDeriver {
             val kind = work?.let { step -> WORK_KINDS.entries.firstOrNull { step.hasLabel(it.key) }?.value }
             if (work != null && kind != null) {
                 val reps = if (block.reps == 1) "" else "${block.reps} x "
-                return "$reps${repAmount(work, style, unit)} @ $kind"
+                return "$reps${repAmount(work, style, unit, legacy)} @ $kind"
             }
             val first = block.steps.firstOrNull() ?: continue
             val feature =
@@ -102,19 +124,26 @@ object TitleDeriver {
             .filter { it !== exclude }
             .sumOf { it.distanceM ?: 0.0 }
 
-    /** One rep's work: its duration in a minutes-budget plan, else its distance (round metric reps in metres, others in [unit]). */
+    /**
+     * One rep's work: its duration in a minutes-budget plan, else its distance: a round metric rep, or any rep of a
+     * kilometre plan, as [metricDistanceText] shows it, others in [unit]. [legacy] gives the title written before, with a
+     * round metric rep in metres at any length and other reps in [unit].
+     */
     private fun repAmount(
         work: LeafStep,
         style: TitleStyle,
         unit: DistanceUnit,
+        legacy: Boolean,
     ): String {
         val distance = work.distanceM
         if (style == TitleStyle.MINUTES || distance == null || distance == 0.0) return stepDurationText(work.durationSec ?: 0)
         val nearest = round(distance / METRIC_REP_ROUNDING_M) * METRIC_REP_ROUNDING_M
-        return if (abs(distance - nearest) < METRIC_REP_TOLERANCE_M) {
-            "${nearest.toLong()} m"
-        } else {
-            "${formatDecimal(distance / unit.metres)} ${unit.label}"
+        val round = abs(distance - nearest) < METRIC_REP_TOLERANCE_M
+        return when {
+            legacy && round -> "${nearest.toLong()} m"
+            round -> metricDistanceText(nearest)
+            unit == DistanceUnit.KM && !legacy -> metricDistanceText(distance)
+            else -> "${formatDecimal(distance / unit.metres)} ${unit.label}"
         }
     }
 }
