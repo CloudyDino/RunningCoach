@@ -37,8 +37,11 @@ internal fun WebGenerator(
     onConfirmHistory: (MethodId?) -> Unit,
     onReloadSetup: () -> Unit,
     onViewCalendar: () -> Unit,
+    realign: RealignHolder? = null,
+    realignEnabled: Boolean = false,
 ) {
     val state by holder.state.collectAsState()
+    val realigning by realign?.state?.collectAsState() ?: remember { mutableStateOf(RealignState()) }
     var method by remember(athleteId, setup.folderId) { mutableStateOf<MethodId?>(null) }
     DisposableEffect(holder) { onDispose { holder.declineReplace() } }
     LaunchedEffect(holder, athleteId, setup.ready, setup.busy) {
@@ -50,6 +53,7 @@ internal fun WebGenerator(
         loading = setup.busy || state.loading,
         actions = {
             Muted("Uses $LOOKBACK_WEEKS weeks of history")
+            if (realign != null) RealignAction(realign, realigning.copy(enabled = realignEnabled && realigning.enabled))
             IconAction(
                 AppIcons.Refresh,
                 "Reload athlete data",
@@ -59,6 +63,7 @@ internal fun WebGenerator(
         },
     ) {
         WebPlanRecoveryPanel(recovery.copy(busy = recovery.busy || locked), athleteId, nameOf, onCheck, onAbandon)
+        if (realign != null && (realigning.open || realigning.result != null)) RealignCard(realign, athleteName, onViewCalendar)
         setup.error?.let { ErrorText(it) }
         if (setup.athleteId == athleteId && setup.needsHistory) {
             Muted(

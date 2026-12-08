@@ -38,6 +38,7 @@ import com.runningcoach.data.WebStorage
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.ConnectScreen
 import com.runningcoach.ui.ReadOnlyShell
+import com.runningcoach.ui.RealignHolder
 import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SignInHolder
 import com.runningcoach.ui.TimeOffHolder
@@ -192,6 +193,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                         accepting,
                         timeOff.threshold,
                         detailsWriter,
+                        planWriting.revisions,
                         generatorLoadError,
                     ),
                     scope,
@@ -199,7 +201,20 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     acceptRecovery.refresh()
                     timeOff.threshold.refresh()
                     detailsRecovery.refresh()
+                    planRecovery.refresh(session.reads.selectedAthleteId.value)
                 }
+            }
+        val realign =
+            remember(session, store) {
+                RealignHolder(
+                    editSession,
+                    AnalysisService(editSession),
+                    planWriting.revisions,
+                    scope,
+                    Dispatchers.Default,
+                    onChanged = { suggestions.load() },
+                    loadError = generatorLoadError,
+                )
             }
         val storage = remember { WebStorage("localStorage") }
         val savedUnits =
@@ -249,6 +264,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             acceptRecovery,
             suggestions,
             detailsRecovery,
+            realign,
         )
         return
     }

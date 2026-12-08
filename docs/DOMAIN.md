@@ -1344,8 +1344,18 @@ Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFi
 Creating, applying, replacing, revising or realigning a plan is many requests: the folder, each workout, the apply,
 and the removal of each replaced workout. Desktop sends them in one go. In the browser a tab can close or crash part
 way and a request can land without its answer, so the browser records each step and finishes the plan from fresh
-reads rather than starting again. The browser's New plan screen uses this recovery for creating and applying plans;
-revision and realignment remain unavailable there until their screens are wired to recovery.
+reads rather than starting again. The browser's New plan screen and Suggestions screen use this recovery for
+creating, applying, replacing, revising and realigning plans. Suggestions offers
+the Away card's review and Apply flow, including its confirmed replacement
+preview, and the Plan header offers Realign for a supported applied plan.
+Both revisions keep the shared folder-details block in sync. Their journal
+reserves the replaced plan, confirmed events and affected calendar spans, as
+well as the plan record and athlete preferences; conflicts with moves, loose
+edits, Accept, time off, threshold and plan-details writes are checked in both
+directions. A lost or partial write stays pending for Check again or explicit
+release after checking intervals.icu; the recovery panel warns that an earlier
+request could still arrive. The web uses only its own away periods and
+intervals.icu availability events, so desktop-only away periods remain unknown.
 
 Before creating a plan, the browser checks for local safety history. If the applied plan has no browser record, the
 user must acknowledge that history starts here; an owned outside plan also needs a method choice. A later complete

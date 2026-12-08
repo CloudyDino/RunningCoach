@@ -3,8 +3,11 @@ package com.runningcoach.web
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisService
+import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.ReplaceToken
+import com.runningcoach.app.RevisionService
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
@@ -21,6 +24,7 @@ internal class BrowserSuggestionsSession(
     private val accepting: AcceptService,
     private val thresholdWriter: WebThreshold,
     private val detailsWriter: PlanDetailsWriter,
+    private val revisions: RevisionService? = null,
     private val readError: (IntervalsApiException) -> String,
 ) : WebSuggestionsSession {
     override val athleteId get() = session.selectedAthleteId.value
@@ -59,6 +63,31 @@ internal class BrowserSuggestionsSession(
         beforeLayoff: GoalBeforeLayoffRecord?,
     ) = detailsWriter.editGoal(record, seconds, beforeLayoff)
 
+    override suspend fun replacing(
+        context: AcceptContext,
+        athleteId: String,
+        selectionEpoch: Long,
+    ): CreateResult {
+        requireSelected(athleteId, selectionEpoch)
+        val result =
+            (revisions ?: return CreateResult.Failure("preflight", "Plan revisions are unavailable."))
+                .replacing(context, athleteId)
+        requireSelected(athleteId, selectionEpoch)
+        return result
+    }
+
+    override suspend fun reviseAway(
+        suggestion: Suggestion,
+        context: AcceptContext,
+        athleteId: String,
+        selectionEpoch: Long,
+        token: ReplaceToken,
+    ): CreateResult {
+        requireSelected(athleteId, selectionEpoch)
+        return (revisions ?: return CreateResult.Failure("preflight", "Plan revisions are unavailable."))
+            .acceptAway(suggestion, context, athleteId, token)
+    }
+
     override fun errorText(error: Exception): String =
         when (error) {
             is IntervalsApiException -> readError(error)
@@ -75,4 +104,13 @@ internal class BrowserSuggestionsSession(
                 "Could not read or write Suggestions. Try again."
             }
         }
+
+    private fun requireSelected(
+        athleteId: String,
+        selectionEpoch: Long,
+    ) {
+        require(session.selectedAthleteId.value == athleteId && session.selectionEpoch == selectionEpoch) {
+            "The selected athlete changed. Try again."
+        }
+    }
 }

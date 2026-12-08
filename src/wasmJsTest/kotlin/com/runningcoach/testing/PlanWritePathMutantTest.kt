@@ -163,7 +163,7 @@ class PlanWritePathMutantTest {
             val unsafe =
                 AwayRevisionPath(recovery = {
                     Translated(BrowserPlanWriteRecovery(it), onBegin = { p ->
-                        p.copy(confirmedEvents = emptyList())
+                        p.copy(confirmedEvents = emptyList(), confirmedEventDates = emptyMap())
                     })
                 })
             catches("Replaced workouts remain") { WritePathMatrix(unsafe).succeeds() }

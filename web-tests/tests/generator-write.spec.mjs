@@ -16,8 +16,10 @@ async function syntheticUpstream(page, { loseFolderResponse = false } = {}) {
         start_date_local: `${date(-14)}T00:00:00`,
     }];
     const workouts = [
-        { id: 5001, folder_id: 3001, day: 0, name: "Easy 8 km", description: "- 8km Z2 Pace", type: "Run" },
-        { id: 5002, folder_id: 3001, day: 16, name: "Easy 8 km", description: "- 8km Z2 Pace", type: "Run" },
+        { id: 5001, folder_id: 3001, day: 0, name: "Easy 8 km", description: "- 8km Z2 Pace", type: "Run",
+            workout_doc: { steps: [{ text: "Easy", distance: 8000, intensity: "ACTIVE" }] } },
+        { id: 5002, folder_id: 3001, day: 16, name: "Easy 8 km", description: "- 8km Z2 Pace", type: "Run",
+            workout_doc: { steps: [{ text: "Easy", distance: 8000, intensity: "ACTIVE" }] } },
     ];
     let events = [
         { id: 6001, category: "WORKOUT", start_date_local: `${date(-1)}T07:00:00`, name: "Past", plan_folder_id: 3001, plan_workout_id: 5001 },
@@ -85,7 +87,8 @@ async function syntheticUpstream(page, { loseFolderResponse = false } = {}) {
             } else json = folders;
         } else if (path === "/workouts") {
             if (method === "POST") {
-                json = { ...body, id: nextId++ };
+                json = { ...body, id: nextId++,
+                    workout_doc: { steps: [{ text: "Easy", distance: 8000, intensity: "ACTIVE" }] } };
                 workouts.push(json);
             } else json = workouts.filter(w => w.folder_id === Number(url.searchParams.get("folderId")));
         } else {
@@ -96,6 +99,15 @@ async function syntheticUpstream(page, { loseFolderResponse = false } = {}) {
     return {
         writes, folders, workouts,
         get events() { return events; },
+        get applied() { return applied; },
+        addAway() {
+            events.push({
+                id: 7001, category: "HOLIDAY",
+                start_date_local: `${date(10)}T00:00:00`,
+                end_date_local: `${date(12)}T00:00:00`,
+                name: "Synthetic trip", training_availability: "UNAVAILABLE",
+            });
+        },
         changeApplied() {
             folders.push({ id: 3002, athlete_id: athlete, name: "Changed plan", type: "PLAN", start_date_local: `${date(-14)}T00:00:00` });
             applied = 3002;
@@ -165,4 +177,29 @@ test("a lost folder response is recovered via Check again", async ({ page }) => 
     await expect(page.getByRole("button", { name: "Check again" })).toHaveCount(0);
     expect(fake.writes.filter(w => w.method === "POST" && w.path === "/folders")).toHaveLength(1);
     expect(fake.workouts.filter(w => w.folder_id !== 3001).length).toBeGreaterThan(0);
+});
+
+test("Away revisions are available and the Plan header opens Realign", async ({ page }) => {
+    const fake = await syntheticUpstream(page);
+    await openGenerator(page);
+    await page.getByRole("button", { name: "Create and apply" }).click({ force: true });
+    await expect(page.getByText(/Old plan.*is applied/)).toBeVisible();
+    await page.getByRole("button", { name: "Apply to i900001's calendar" }).click({ force: true });
+    await expect(page.getByText("Applied to i900001's calendar.")).toBeVisible({ timeout: 60_000 });
+    const originalPlan = fake.applied;
+    fake.addAway();
+
+    await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
+    await expect(page.getByText(/Away/).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Apply", exact: true })).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Apply", exact: true }).click({ force: true });
+    await expect(page.getByText("Applied to i900001's calendar.")).toBeVisible({ timeout: 60_000 });
+    const revision = fake.folders.find(folder => folder.id === fake.applied);
+    expect(revision.id).not.toBe(originalPlan);
+    expect(revision.description).toContain(`"revisedFrom":${originalPlan}`);
+
+    await page.getByRole("tab", { name: "Plan", exact: true }).click({ force: true });
+    await expect(page.getByRole("button", { name: "Realign", exact: true })).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Realign", exact: true }).click({ force: true });
+    await expect(page.getByText(/Realign Maintenance/)).toBeVisible({ timeout: 30_000 });
 });
