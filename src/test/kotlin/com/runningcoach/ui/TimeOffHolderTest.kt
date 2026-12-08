@@ -273,6 +273,24 @@ class TimeOffHolderTest {
         }
 
     @Test
+    fun `Suggestions reports an injury through the browser-compatible local settings path and rejects future dates`() =
+        runTest {
+            val (session, holder) = holder(reports = emptyList())
+            val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
+
+            holder.reportInjury(today.plusDays(1), "sore calf", today).join()
+            assertEquals(TimeOffHolder.START_AFTER_TODAY, holder.state.value.fieldErrors[TimeOffHolder.FIELD_START])
+            assertTrue(stored().injuryReports.isEmpty())
+            assertEquals(0, changes)
+
+            holder.reportInjury(today.minusDays(2), " sore calf ", today).join()
+            assertEquals(listOf(InjuryReportRecord("2026-12-06", "sore calf")), stored().injuryReports)
+            assertEquals(1, changes)
+            assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
     fun `AC 72 an injury report's Delete asks, then removes only it beside an identical one`() =
         runTest {
             val (session, holder) = holder(reports = listOf(calf, calf))

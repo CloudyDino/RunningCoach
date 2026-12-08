@@ -1,8 +1,12 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,9 +33,78 @@ import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class WebSuggestionsUiTest {
+    @Test
+    fun `Suggestions injury action opens the report form and submits the entered date and note`() =
+        runComposeUiTest {
+            val today = LocalDate(2026, 12, 8)
+            var submitted: Pair<LocalDate, String>? = null
+            var closed = false
+            setContent {
+                var reporting by remember { mutableStateOf(false) }
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsReportAction(false, reporting) { reporting = true }
+                    if (reporting) {
+                        WebSuggestionsReportForm(
+                            today,
+                            null,
+                            null,
+                            false,
+                            { true },
+                            { date, note ->
+                                submitted = date to note
+                                true
+                            },
+                            {
+                                closed = true
+                                reporting = false
+                            },
+                        )
+                    }
+                }
+            }
+            onNodeWithText(REPORT_INJURY).performClick()
+            onNodeWithText("Start date").assertExists()
+            onNodeWithText("Choose a date").performTextInput("2026-12-06")
+            onNodeWithText("For example: sore left calf").performTextInput("sore calf")
+            onNodeWithText("Report").performClick()
+            waitUntil(timeoutMillis = 5_000) { submitted != null && closed }
+            assertEquals(today.minusDays(2) to "sore calf", submitted)
+            assertTrue(closed)
+        }
+
+    @Test
+    fun `Suggestions injury report is disabled when its athlete selection becomes stale`() =
+        runComposeUiTest {
+            val today = LocalDate(2026, 12, 8)
+            var current by mutableStateOf(true)
+            var submitted = false
+            setContent {
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsReportForm(
+                        today,
+                        null,
+                        null,
+                        false,
+                        { current },
+                        { _, _ ->
+                            submitted = true
+                            true
+                        },
+                        {},
+                    )
+                }
+            }
+            onNodeWithText("Choose a date").performTextInput("2026-12-06")
+            current = false
+            waitForIdle()
+            onNodeWithText("Report").assertIsNotEnabled()
+            assertTrue(!submitted)
+        }
+
     @Test
     fun `unsupported and advisory cards explain their missing Accept action`() =
         runComposeUiTest {

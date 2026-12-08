@@ -71,6 +71,16 @@ internal class BrowserCalendarActions(
 
     override fun calendarLoaded(calendar: CalendarState) {
         mutable.update {
+            val move = it.move
+            val movedLanded =
+                move?.landing?.takeIf { changes ->
+                    changes.isNotEmpty() &&
+                        changes.all { change ->
+                            calendar.weeks.flatMap { week -> week.days }.any { day ->
+                                day.date == change.to && day.entries.any { entry -> entry.workout?.id == change.workoutId }
+                            }
+                        }
+                }
             val loose = it.loose
             val landed =
                 loose?.landing?.takeIf { changes ->
@@ -85,6 +95,7 @@ internal class BrowserCalendarActions(
                 selectedFolderId = calendar.selectedFolderId,
                 appliedPlanId = calendar.appliedPlanId,
                 today = calendar.today,
+                move = if (movedLanded != null) move?.copy(landing = emptyList()) else move,
                 loose = if (landed != null) loose?.copy(landing = emptyList()) else loose,
             )
         }
@@ -251,7 +262,28 @@ internal class BrowserCalendarActions(
     override fun draggable(
         entry: DayEntry,
         calendar: CalendarState,
-    ): Boolean = state.value.lockHint == null && state.value.loose?.saving != true && !entry.race && isLoose(entry, calendar)
+    ): Boolean =
+        state.value.lockHint == null &&
+            state.value.move?.saving != true &&
+            state.value.delete?.deleting != true &&
+            state.value.loose?.saving != true &&
+            !entry.race &&
+            (isPlanWorkout(entry, calendar) || isLoose(entry, calendar))
+
+    private fun isPlanWorkout(
+        entry: DayEntry,
+        calendar: CalendarState,
+    ): Boolean {
+        val folderId = calendar.appliedPlanId ?: return false
+        val today = calendar.today ?: state.value.today ?: return false
+        val event = entry.event ?: return false
+        val workout = entry.workout ?: return false
+        return entry.state == EntryState.PLANNED &&
+            !entry.notApplied &&
+            entry.date >= today &&
+            (event.planFolderId == null || event.planFolderId == folderId) &&
+            (event.planWorkoutId == null || event.planWorkoutId == workout.id)
+    }
 
     override fun drop(
         entry: DayEntry,
@@ -259,6 +291,16 @@ internal class BrowserCalendarActions(
         calendar: CalendarState,
     ) {
         if (date == null || date == entry.date || !draggable(entry, calendar)) return
+        if (isPlanWorkout(entry, calendar)) {
+            val workoutId = entry.workout?.id ?: return
+            dropDestination = date
+            val move = state.value.move?.takeIf { it.workoutId == workoutId }
+            if (move != null) {
+                dropDestination = null
+                if (move.status == MoveEntryStatus.Enabled) chooseMoveDate(date)
+            }
+            return
+        }
         dropDestination = date
         if (state.value.loose?.eventId == entry.event?.id && state.value.loose?.status == MoveEntryStatus.Enabled) {
             dropDestination = null
@@ -353,6 +395,9 @@ internal class BrowserCalendarActions(
         if (current != generation || athlete != session.selectedAthleteId.value) return
         mutable.update { it.copy(today = today, move = move.copy(status = moveStatus), delete = delete.copy(status = deleteStatus)) }
         status.value = WebCalendarEditStatus(external = read.record?.external == true)
+        val destination = dropDestination
+        dropDestination = null
+        if (destination != null && moveStatus == MoveEntryStatus.Enabled) chooseMoveDate(destination)
     }
 
     private fun updateLoose(
@@ -571,6 +616,7 @@ internal class BrowserCalendarActions(
                                         preview.check.changes
                                             .singleOrNull()
                                             ?.to ?: done.date,
+                                    landing = preview.check.changes,
                                 )
                             is MoveSaveResult.VerificationFailed -> done.copy(report = result.report)
                             is MoveSaveResult.Failure -> done.copy(error = result.message)

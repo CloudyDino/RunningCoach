@@ -188,6 +188,22 @@ class TimeOffHolder(
 
     fun setReportResolved(date: LocalDate?) = editReport { it.copy(resolvedOn = date) }
 
+    /** Stores a new injury report for the selected athlete, refusing a start date after the analysis's today. */
+    fun reportInjury(
+        startDate: LocalDate,
+        note: String,
+        today: LocalDate,
+    ): Job {
+        if (write?.isActive == true) {
+            mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
+            return completedJob()
+        }
+        val errors = if (startDate > today) mapOf(FIELD_START to START_AFTER_TODAY) else emptyMap()
+        mutableState.update { it.copy(fieldErrors = errors, error = null, notice = null) }
+        if (errors.isNotEmpty()) return completedJob()
+        return storeReports { reports -> reports + InjuryReportRecord(startDate.toString(), note.trim()) }
+    }
+
     private fun editReport(transform: (InjuryReportDraft) -> InjuryReportDraft) =
         mutableState.update { s -> s.copy(report = s.report?.let(transform)) }
 
@@ -222,8 +238,10 @@ class TimeOffHolder(
     private fun storeReports(transform: (List<InjuryReportRecord>) -> List<InjuryReportRecord>?): Job {
         write?.takeIf { it.isActive }?.let { return it }
         val athleteId = session.selectedAthleteId.value
+        val selectionEpoch = session.selectionEpoch
         return scope
             .launch {
+                if (athleteId != session.selectedAthleteId.value || selectionEpoch != session.selectionEpoch) return@launch
                 var changed = false
                 val saved =
                     try {
@@ -232,18 +250,18 @@ class TimeOffHolder(
                                 transform(s.injuryReports)?.let { s.copy(injuryReports = it) } ?: s.also { changed = true }
                             }.injuryReports
                     } catch (e: PreferencesException) {
-                        if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(error = e.message) }
+                        if (athleteId == session.selectedAthleteId.value && selectionEpoch == session.selectionEpoch) {
+                            mutableState.update { it.copy(error = e.message) }
+                        }
                         return@launch
                     }
                 if (changed) {
-                    if (athleteId ==
-                        session.selectedAthleteId.value
-                    ) {
+                    if (athleteId == session.selectedAthleteId.value && selectionEpoch == session.selectionEpoch) {
                         mutableState.update { it.copy(reports = saved, error = REPORT_CHANGED) }
                     }
                     return@launch
                 }
-                if (athleteId == session.selectedAthleteId.value) {
+                if (athleteId == session.selectedAthleteId.value && selectionEpoch == session.selectionEpoch) {
                     mutableState.update { it.copy(reports = saved, report = null, removal = null, fieldErrors = emptyMap(), error = null) }
                     onChanged()
                 }

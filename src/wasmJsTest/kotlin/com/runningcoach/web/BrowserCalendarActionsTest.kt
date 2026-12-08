@@ -331,14 +331,46 @@ class BrowserCalendarActionsTest {
                         assertTrue(eventually { !actions.editStatus.value.loading })
                         assertNotNull(actions.state.value.move, actions.editStatus.value.error)
                     }
-                    selectEvent()
-                    actions.chooseMoveDate(MOVE_DESTINATION)?.join()
+                    val calendar = views.calendar(RUNNER, null).second
+                    val entry =
+                        calendar.weeks
+                            .flatMap { it.days }
+                            .flatMap { it.entries }
+                            .first { it.event?.id == EDITED_EVENT }
+                    actions.select(entry, calendar)
+                    assertTrue(actions.draggable(entry, calendar))
+                    actions.drop(entry, MOVE_DESTINATION, calendar)
+                    assertTrue(
+                        eventually {
+                            !actions.editStatus.value.loading &&
+                                actions.state.value.move
+                                    ?.preview != null
+                        },
+                    )
                     assertNotNull(
                         actions.state.value.move
                             ?.preview,
                         actions.state.value.move
                             ?.error,
                     )
+                    actions.cancelMove()
+                    assertTrue(
+                        actions.state.value.move
+                            ?.preview == null,
+                    )
+                    assertTrue(upstream.writes().isEmpty())
+                    actions.drop(entry, MOVE_DESTINATION, calendar)
+                    assertTrue(
+                        eventually {
+                            actions.state.value.move
+                                ?.preview != null
+                        },
+                    )
+                    val landing =
+                        checkNotNull(
+                            actions.state.value.move
+                                ?.preview,
+                        ).check.changes
                     actions.setDeviationAccepted(true)
                     actions.setDeviationReason("Synthetic test")
                     assertNotNull(actions.saveMove()).join()
@@ -347,6 +379,17 @@ class BrowserCalendarActionsTest {
                             ?.verified == true,
                         actions.state.value.move
                             ?.error,
+                    )
+                    assertEquals(
+                        landing,
+                        actions.state.value.move
+                            ?.landing,
+                    )
+                    actions.calendarLoaded(views.calendar(RUNNER, null).second)
+                    assertTrue(
+                        actions.state.value.move
+                            ?.landing
+                            ?.isEmpty() == true,
                     )
                     actions.openMovePicker()
                     assertEquals(

@@ -156,6 +156,7 @@ internal fun ReadOnlyShell(
     var month by remember(athlete) { mutableStateOf<YearMonth?>(null) }
     var selection by remember(athlete, month) { mutableStateOf<CalendarSelection?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var reportTarget by remember(athlete) { mutableStateOf<Pair<String, Long>?>(null) }
     var name by remember(athlete) { mutableStateOf<String?>(null) }
     var dashboard by remember(athlete, refresh) { mutableStateOf<ReadOnlyDashboard?>(null) }
     var calendar by remember(athlete, month, refresh) { mutableStateOf<CalendarState?>(null) }
@@ -417,7 +418,26 @@ internal fun ReadOnlyShell(
                                             { if (!editLocked()) tab = AppTab.CALENDAR },
                                         )
                                     tab == AppTab.SUGGESTIONS ->
-                                        Page(tab.title, context = name) {
+                                        Page(
+                                            tab.title,
+                                            context = name,
+                                            actions = {
+                                                val reportEpoch = suggestions.selectionEpoch
+                                                val currentSuggestions =
+                                                    suggestionsState.athleteId == athlete &&
+                                                        suggestionsState.selectionEpoch == reportEpoch &&
+                                                        suggestionsState.context != null
+                                                val reporting = reportTarget == (athlete to reportEpoch)
+                                                if (currentSuggestions) {
+                                                    WebSuggestionsReportAction(
+                                                        suggestionsState.context?.activeInjury != null,
+                                                        reporting,
+                                                    ) {
+                                                        if (!editLocked()) reportTarget = athlete to reportEpoch
+                                                    }
+                                                }
+                                            },
+                                        ) {
                                             WebAcceptRecoveryPanel(
                                                 acceptRecoveryState,
                                                 locked,
@@ -495,6 +515,16 @@ internal fun ReadOnlyShell(
                                                 generatorSetupState,
                                                 athlete,
                                                 locked,
+                                                timeOff.holder,
+                                                reportTarget == (athlete to suggestions.selectionEpoch),
+                                                {
+                                                    val reportEpoch = suggestions.selectionEpoch
+                                                    reportTarget == (athlete to reportEpoch) &&
+                                                        reads.selectedAthleteId.value == athlete
+                                                },
+                                                {
+                                                    if (reportTarget == (athlete to suggestions.selectionEpoch)) reportTarget = null
+                                                },
                                                 refresh,
                                                 { method ->
                                                     if (!editLocked()) {
@@ -775,7 +805,9 @@ internal fun ReadOnlyCalendar(
     val spanState by spans.state.collectAsState()
     val editing by spans.spans.state.collectAsState()
     val gesturesOpen = !locked && editState.move?.open != true && editState.delete?.open != true && editState.loose?.open != true
+    val shownPlanChanges = shownMove(editState.move, state.weeks) { actions.draggable(it, state) }
     val shownLooseChanges = shownLooseMove(editState.loose, state.weeks) { actions.draggable(it, state) }
+    val shownChanges = shownPlanChanges + shownLooseChanges
     val width = LocalWindowWidth.current
     Page(
         month.format(Dates.monthYear),
@@ -817,13 +849,13 @@ internal fun ReadOnlyCalendar(
         val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
         Legend(width >= Breakpoints.Medium, strides)
         MonthGridView(
-            previewWeeks(state.weeks, shownLooseChanges),
+            previewWeeks(state.weeks, shownChanges),
             selection,
             strips = width < Breakpoints.Expanded,
             Modifier.fillMaxWidth(),
             onSelection,
             { gesturesOpen && actions.draggable(it, state) },
-            shownLooseChanges,
+            shownChanges,
             spanState.range?.days,
             DayGestures(
                 { if (gesturesOpen) spans.clickDay(it) },
