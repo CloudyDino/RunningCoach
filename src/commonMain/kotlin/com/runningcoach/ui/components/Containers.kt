@@ -28,6 +28,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -276,7 +280,9 @@ fun DialogShown() {
 
 /**
  * A modal confirmation on the surface colour with the large shape: [title], [text], a [confirmKind] [confirmLabel] button
- * and Cancel; dismissing it, by Cancel or outside it, calls [onDismiss]. While it shows, the app's shortcuts are off.
+ * and Cancel; dismissing it, by Cancel or outside it, calls [onDismiss]. While it shows, the app's shortcuts are off. In a
+ * phone frame it is a full-screen [AdaptiveSheet], its two buttons stacked full width at its foot, and ✕ or Back
+ * declines as Cancel does.
  */
 @Composable
 fun ConfirmDialog(
@@ -287,6 +293,19 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     confirmKind: ButtonKind = ButtonKind.PRIMARY,
 ) {
+    if (windowClass.compact) {
+        AdaptiveSheet(
+            onDismiss,
+            title,
+            actions = {
+                AppButton(confirmLabel, onConfirm, kind = confirmKind, fullWidth = true)
+                AppButton("Cancel", onDismiss, kind = ButtonKind.GHOST, fullWidth = true)
+            },
+            content = { Text(text, style = MaterialTheme.typography.bodyMedium) },
+            dialog = {},
+        )
+        return
+    }
     DialogShown()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -543,5 +562,34 @@ fun Receipt(
             detail?.let { Muted(it) }
         }
         if (actions != null) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), content = actions)
+    }
+}
+
+/**
+ * One line, [title] with a chevron, that shows [text] under it once tapped, and hides it again: on a phone, the notes a
+ * desktop page shows in full, said once and out of the way (G9). It is a whole touch target.
+ */
+@Composable
+fun Disclosure(
+    title: String,
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = TouchTarget.min)
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(role = Role.Button) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        ) {
+            Icon(AppIcons.Info, null, Modifier.size(IconSize.inline), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Muted(title, Modifier.weight(1f), small = false, maxLines = 1)
+            ExpandChevron(open, IconSize.inline)
+        }
+        if (open) Muted(text)
     }
 }

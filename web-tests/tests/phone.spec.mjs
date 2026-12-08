@@ -70,6 +70,11 @@ const SCREENS = {
         await expect(page.getByRole("button", { name: "Reload athlete data" })).toBeAttached({ timeout: 30_000 });
         await expect(page.getByRole("button", { name: "Continue" })).toBeAttached({ timeout: 30_000 });
     },
+    suggestions: async (page) => {
+        await openSignedIn(page);
+        await page.getByRole("tab", { name: "Suggestions", exact: true }).tap({ force: true });
+        await expect(page.getByRole("button", { name: "Analyse again" })).toBeAttached({ timeout: 30_000 });
+    },
     "review sheet": async (page) => {
         await openSignedIn(page);
         await openReview(page);

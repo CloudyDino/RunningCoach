@@ -49,9 +49,9 @@ fun sectionGap(): Dp = if (windowClass.phone) PhoneSpacing.section else Spacing.
 /**
  * A scrolling page: title, muted [context] (the athlete) and [contextDetail] (such as the plan), [titleActions] right
  * after them and right-aligned [actions] after the shortcuts hint, a thin loading line, then [content] in a column. [footer] stays pinned below
- * the scroll area. On a phone the header is a top bar ([PhoneTopBar]) that scrolls with the page. With [pinnedHeader], in a
- * phone frame ([WindowClass.compact]) the header stays above the scrolling content, as the Calendar's agenda keeps its
- * month, arrows and Today in view; on a phone only the title and [titleActions] stay, and [actions] scroll away first.
+ * the scroll area. In a phone frame ([WindowClass.compact]) the header is a top bar ([PhoneTopBar]) that scrolls with the
+ * page; with [pinnedHeader] its title and [titleActions] stay above the scrolling content, as the Calendar's agenda keeps
+ * its month, arrows and Today in view, and [actions] scroll away first.
  * Then a new [scrollKey] scrolls the content back to its top.
  */
 @Composable
@@ -69,8 +69,9 @@ fun Page(
 ) {
     val scroll = rememberScrollState()
     val pad = pagePadding()
-    val phone = windowClass.phone
-    val pinned = windowClass.compact && pinnedHeader
+    // A phone, or one held sideways: the top bar, whose actions wrap under the title rather than squeeze (G5).
+    val phone = windowClass.compact
+    val pinned = phone && pinnedHeader
     // Under a pinned header the content starts again at its top as [scrollKey] changes, as the agenda does for a new month.
     if (pinned) LaunchedEffect(scrollKey) { scroll.scrollTo(0) }
     val shownContext = listOfNotNull(context, contextDetail)
@@ -80,15 +81,11 @@ fun Page(
                 Modifier.fillMaxWidth().padding(
                     start = pad,
                     end = pad,
-                    top = if (phone) PhoneSpacing.pageTop else Spacing.m,
+                    top = PhoneSpacing.pageTop,
                     bottom = Spacing.m,
                 ),
             ) {
-                if (phone) {
-                    PhoneTopBar(title, shownContext, loading, titleActions) {}
-                } else {
-                    PageHeader(title, shownContext, loading, titleActions, actions)
-                }
+                PhoneTopBar(title, shownContext, loading, titleActions) {}
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -113,14 +110,13 @@ fun Page(
                 verticalArrangement = Arrangement.spacedBy(sectionGap()),
             ) {
                 when {
-                    pinned && phone ->
+                    pinned ->
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(Spacing.m),
                             verticalArrangement = Arrangement.spacedBy(Spacing.m),
                             itemVerticalAlignment = Alignment.CenterVertically,
                             content = { actions() },
                         )
-                    pinned -> Unit
                     phone -> PhoneTopBar(title, shownContext, loading, titleActions, actions)
                     else -> PageHeader(title, shownContext, loading, titleActions, actions)
                 }
