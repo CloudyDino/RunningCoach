@@ -75,10 +75,11 @@ class AcceptService(
     private suspend fun recordBatchAccepted(
         recovery: AcceptBatchRecovery,
         pending: PendingAcceptBatch,
+        workoutWriteIndices: Set<Int>? = null,
     ): Boolean =
         try {
             val current = recovery.pending(pending.athleteId).firstOrNull { it.id == pending.id } ?: return false
-            recovery.withPending(current) { recordBatchAccepted(current) }
+            recovery.withPending(current) { recordBatchAccepted(current, workoutWriteIndices = workoutWriteIndices) }
         } catch (e: AcceptRecoveryException) {
             false
         }
@@ -740,6 +741,13 @@ class AcceptService(
                     PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
                 }
             }
+            if (pending.completedWrites == 0 && pending.inFlightWrite == null && states.all { it == AS_BEFORE }) {
+                return@withPending if (finishBatch(recovery, pending)) {
+                    PendingEditResult.Released
+                } else {
+                    PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
+                }
+            }
             if (!checked) return@withPending PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
             if (!recordBatchAccepted(pending, states)) {
                 return@withPending PendingEditResult.Failure("The Accept was not released: its plan record could not be stored.")
@@ -756,13 +764,16 @@ class AcceptService(
     private suspend fun recordBatchAccepted(
         pending: PendingAcceptBatch,
         states: List<String>? = null,
+        workoutWriteIndices: Set<Int>? = null,
     ): Boolean {
         val folderId = pending.folderId ?: return true
         val writtenWorkoutIds =
             pending.writes
-                .filter { it.target == PendingAcceptTarget.WORKOUT }
-                .filterIndexed { index, _ -> states == null || states[index] == SENT }
-                .map { it.id }
+                .withIndex()
+                .filter { (index, write) ->
+                    write.target == PendingAcceptTarget.WORKOUT &&
+                        (workoutWriteIndices?.contains(index) ?: (states == null || states[index] == SENT))
+                }.map { (_, write) -> write.id }
                 .distinct()
         return try {
             writtenWorkoutIds.forEach { id ->
@@ -925,54 +936,60 @@ class AcceptService(
                         AcceptResult.NotWritable("${e.message} Nothing was written."),
                     )
                 }
-            executeBatch(recovery, expanded, selection)?.let { return@withPending it }
+            val executed =
+                when (val result = executeBatch(recovery, expanded, selection)) {
+                    is BatchExecution.Failed -> return@withPending result.result
+                    is BatchExecution.Completed -> result.pending
+                }
             val states =
                 try {
-                    readBatchStates(expanded, selection)
+                    readBatchStates(executed, selection)
                 } catch (e: IntervalsApiException) {
+                    val deviationsDropped = recordBatchAccepted(recovery, executed)
                     return@withPending batchFailure(
-                        expanded,
+                        executed,
                         "${e.method} ${e.path}",
-                        "The workouts were written, but ${e.method} ${e.path} failed (${e.message}), so they are unverified.",
+                        "The workouts were written, but ${e.method} ${e.path} failed (${e.message}), so they are unverified." +
+                            if (deviationsDropped) "" else " $DEVIATIONS_NOT_DROPPED",
                     )
                 }
                     ?: return@withPending batchFailure(
-                        expanded,
+                        executed,
                         PREFERENCES_CALL,
                         "The selected athlete changed before the workouts could be verified.",
                     )
             if (states.any { it != SENT }) {
                 return@withPending batchFailure(
-                    expanded,
-                    "GET /athlete/${expanded.ownerId}/workouts",
+                    executed,
+                    "GET /athlete/${executed.ownerId}/workouts",
                     "The week Accept did not read back as written.",
                 )
             }
             if (!selected(athleteId, selection)) {
                 return@withPending batchFailure(
-                    expanded,
+                    executed,
                     PREFERENCES_CALL,
                     "The selected athlete changed before the plan record was updated.",
                 )
             }
-            if (!recordBatchAccepted(recovery, expanded)) {
+            if (!recordBatchAccepted(recovery, executed)) {
                 return@withPending batchFailure(
-                    expanded,
+                    executed,
                     PREFERENCES_CALL,
                     "The workouts were written, but their accepted deviations could not be stored.",
                 )
             }
             if (!selected(athleteId, selection)) {
-                return@withPending batchFailure(expanded, PREFERENCES_CALL, "The selected athlete changed before verification.")
+                return@withPending batchFailure(executed, PREFERENCES_CALL, "The selected athlete changed before verification.")
             }
             val report =
                 try {
                     if (!selected(athleteId, selection)) {
-                        return@withPending batchFailure(expanded, PREFERENCES_CALL, "The selected athlete changed before verification.")
+                        return@withPending batchFailure(executed, PREFERENCES_CALL, "The selected athlete changed before verification.")
                     }
                     val current =
-                        recovery.pending(athleteId).firstOrNull { it.id == expanded.id }
-                            ?: return@withPending batchFailure(expanded, PREFERENCES_CALL, PENDING_CALENDAR_EDIT)
+                        recovery.pending(athleteId).firstOrNull { it.id == executed.id }
+                            ?: return@withPending batchFailure(executed, PREFERENCES_CALL, PENDING_CALENDAR_EDIT)
                     recovery.withPending(current) {
                         verifier.run(
                             ctx.folderId,
@@ -980,7 +997,7 @@ class AcceptService(
                             ctx.method,
                             ctx.raceDate,
                             VerificationScope.AfterAccept(
-                                expanded.workoutIds.toSet(),
+                                executed.workoutIds.toSet(),
                                 ctx.preEditLongRunFlagged,
                                 ctx.preEditStartDate,
                             ),
@@ -989,17 +1006,17 @@ class AcceptService(
                     }
                 } catch (e: IntervalsApiException) {
                     val failed = "${e.method} ${e.path}"
-                    return@withPending batchFailure(expanded, failed, "$failed failed after the workouts were written (${e.message}).")
+                    return@withPending batchFailure(executed, failed, "$failed failed after the workouts were written (${e.message}).")
                 } catch (e: PreferencesException) {
-                    return@withPending batchFailure(expanded, PREFERENCES_CALL, "${e.message}; the workouts remain pending.")
+                    return@withPending batchFailure(executed, PREFERENCES_CALL, "${e.message}; the workouts remain pending.")
                 }
             if (!selected(athleteId, selection)) {
-                return@withPending batchFailure(expanded, PREFERENCES_CALL, "The selected athlete changed before the Accept was recorded.")
+                return@withPending batchFailure(executed, PREFERENCES_CALL, "The selected athlete changed before the Accept was recorded.")
             }
-            if (!finishBatch(recovery, expanded)) {
-                return@withPending batchFailure(expanded, PREFERENCES_CALL, "The workouts were written and read back.")
+            if (!finishBatch(recovery, executed)) {
+                return@withPending batchFailure(executed, PREFERENCES_CALL, "The workouts were written and read back.")
             }
-            val written = expanded.writes.map(::writtenObject)
+            val written = executed.writes.map(::writtenObject)
             if (report.passed) AcceptResult.Success(written, report) else AcceptResult.VerificationFailed(written, report)
         }
     }
@@ -1144,31 +1161,35 @@ class AcceptService(
                         AcceptResult.NotWritable("${e.message} Nothing was written."),
                     )
                 }
-            executeBatch(recovery, expanded, selection)?.let { return@withPending it }
+            val executed =
+                when (val result = executeBatch(recovery, expanded, selection)) {
+                    is BatchExecution.Failed -> return@withPending result.result
+                    is BatchExecution.Completed -> result.pending
+                }
             val states =
                 try {
-                    readBatchStates(expanded, selection)
+                    readBatchStates(executed, selection)
                 } catch (e: IntervalsApiException) {
                     val failed = "${e.method} ${e.path}"
                     return@withPending batchFailure(
-                        expanded,
+                        executed,
                         failed,
                         "The $label were written, but $failed failed (${e.message}), so they are unverified.",
                     )
                 }
                     ?: return@withPending batchFailure(
-                        expanded,
+                        executed,
                         PREFERENCES_CALL,
                         "The selected athlete changed before the calendar could be verified.",
                     )
             if (states.any { it != SENT }) {
-                return@withPending batchFailure(expanded, "GET /athlete/$athleteId/events", "The $label did not read back as written.")
+                return@withPending batchFailure(executed, "GET /athlete/$athleteId/events", "The $label did not read back as written.")
             }
             if (!selected(athleteId, selection)) {
-                return@withPending batchFailure(expanded, PREFERENCES_CALL, "The selected athlete changed before the Accept was recorded.")
+                return@withPending batchFailure(executed, PREFERENCES_CALL, "The selected athlete changed before the Accept was recorded.")
             }
-            if (!finishBatch(recovery, expanded)) {
-                return@withPending batchFailure(expanded, PREFERENCES_CALL, "The $label were written and read back.")
+            if (!finishBatch(recovery, executed)) {
+                return@withPending batchFailure(executed, PREFERENCES_CALL, "The $label were written and read back.")
             }
             val report =
                 VerificationReport(
@@ -1184,6 +1205,16 @@ class AcceptService(
         val edits: List<InPlaceEdit> = emptyList(),
         val refusal: AcceptResult? = null,
     )
+
+    private sealed interface BatchExecution {
+        data class Completed(
+            val pending: PendingAcceptBatch,
+        ) : BatchExecution
+
+        data class Failed(
+            val result: AcceptResult,
+        ) : BatchExecution
+    }
 
     private suspend fun prepareWeek(
         edits: List<WeekEdit>,
@@ -1281,45 +1312,52 @@ class AcceptService(
         recovery: AcceptBatchRecovery,
         initial: PendingAcceptBatch,
         selection: Long,
-    ): AcceptResult? {
+    ): BatchExecution {
         var pending = initial
         while (pending.completedWrites < pending.writes.size) {
             if (!selected(pending.athleteId, selection)) {
-                return batchFailure(pending, PREFERENCES_CALL, "The selected athlete changed before the next write.")
+                return BatchExecution.Failed(batchFailure(pending, PREFERENCES_CALL, "The selected athlete changed before the next write."))
             }
             val index = pending.completedWrites
-            val sending =
-                if (pending.inFlightWrite == index) {
-                    pending
-                } else {
-                    recovery.advance(pending, pending.copy(inFlightWrite = index))
-                        ?: return batchFailure(pending, PREFERENCES_CALL, "The Accept's browser safety record could not be updated.")
-                }
-            pending = sending
+            val wasInFlight = pending.inFlightWrite == index
             val write = pending.writes[index]
             val before =
                 try {
                     batchWriteState(pending, write, selection)
                 } catch (e: IntervalsApiException) {
-                    return batchFailure(
-                        pending,
-                        "${e.method} ${e.path}",
-                        "Could not check the next change before writing it (${e.message}).",
+                    return BatchExecution.Failed(
+                        batchFailure(
+                            pending,
+                            "${e.method} ${e.path}",
+                            "Could not check the next change before writing it (${e.message}).",
+                        ),
                     )
-                } ?: return batchFailure(pending, PREFERENCES_CALL, "The selected athlete changed before the next write.")
+                }
+                    ?: return BatchExecution.Failed(
+                        batchFailure(pending, PREFERENCES_CALL, "The selected athlete changed before the next write."),
+                    )
             if (before == SENT) {
                 if (!selected(pending.athleteId, selection)) {
-                    return batchFailure(pending, PREFERENCES_CALL, "The selected athlete changed before the write was recorded.")
+                    return BatchExecution.Failed(
+                        batchFailure(pending, PREFERENCES_CALL, "The selected athlete changed before the write was recorded."),
+                    )
                 }
                 pending = recovery.advance(pending, pending.copy(completedWrites = index + 1, inFlightWrite = null))
-                    ?: return batchFailure(pending, PREFERENCES_CALL, "The Accept's browser safety record could not be updated.")
+                    ?: return BatchExecution.Failed(
+                        batchFailure(pending, PREFERENCES_CALL, "The Accept's browser safety record could not be updated."),
+                    )
                 continue
             }
+            if (wasInFlight) {
+                return BatchExecution.Failed(
+                    batchFailure(pending, "GET intervals.icu", "The earlier request remains unresolved; it will not be resent."),
+                )
+            }
             if (before != AS_BEFORE) {
-                return if (pending.completedWrites == 0) {
-                    releaseUnsentBatch(recovery, pending, AcceptResult.Stale)
+                return if (pending.completedWrites == 0 && pending.inFlightWrite == null) {
+                    BatchExecution.Failed(releaseUnsentBatch(recovery, pending, AcceptResult.Stale))
                 } else {
-                    batchFailure(pending, "GET intervals.icu", "A later target changed before it could be written.")
+                    BatchExecution.Failed(batchFailure(pending, "GET intervals.icu", "A later target changed before it could be written."))
                 }
             }
             val call =
@@ -1330,8 +1368,13 @@ class AcceptService(
             var requestFailure: IntervalsApiException? = null
             try {
                 if (!selected(pending.athleteId, selection)) {
-                    return batchFailure(pending, call, "The selected athlete changed before the next write.")
+                    return BatchExecution.Failed(batchFailure(pending, call, "The selected athlete changed before the next write."))
                 }
+                pending =
+                    recovery.advance(pending, pending.copy(inFlightWrite = index))
+                        ?: return BatchExecution.Failed(
+                            batchFailure(pending, PREFERENCES_CALL, "The Accept's browser safety record could not be updated."),
+                        )
                 when (write.target) {
                     PendingAcceptTarget.WORKOUT ->
                         session.client.updateWorkout(pending.ownerId, write.id, checkNotNull(write.workoutAfter))
@@ -1341,33 +1384,69 @@ class AcceptService(
             } catch (e: IntervalsApiException) {
                 requestFailure = e
             }
+            var readBackFailure: IntervalsApiException? = null
             val after =
                 try {
                     batchWriteState(pending, write, selection)
-                } catch (_: IntervalsApiException) {
+                } catch (e: IntervalsApiException) {
+                    readBackFailure = e
                     null
                 }
+            if (readBackFailure != null) {
+                val unverifiedWorkoutWrites =
+                    (0 until pending.completedWrites).toSet() +
+                        listOfNotNull(
+                            index.takeIf { write.target == PendingAcceptTarget.WORKOUT },
+                            pending.writes
+                                .indexOfFirst {
+                                    it.target == PendingAcceptTarget.WORKOUT &&
+                                        it.id == (write.eventBefore?.planWorkoutId ?: write.eventAfter?.planWorkoutId)
+                                }.takeIf { write.target == PendingAcceptTarget.EVENT && it >= 0 },
+                        )
+                val deviationsDropped =
+                    if (pending.folderId != null) {
+                        recordBatchAccepted(recovery, pending, unverifiedWorkoutWrites)
+                    } else {
+                        true
+                    }
+                val e = checkNotNull(readBackFailure)
+                val failed = "${e.method} ${e.path}"
+                return BatchExecution.Failed(
+                    batchFailure(
+                        pending,
+                        failed,
+                        "$failed failed after the writes; the batch is unverified." +
+                            if (deviationsDropped) "" else " $DEVIATIONS_NOT_DROPPED",
+                    ),
+                )
+            }
             if (after != SENT || !selected(pending.athleteId, selection)) {
                 val failure = requestFailure
-                return batchFailure(
-                    pending,
-                    call,
-                    failure?.let { "$call failed (${it.message}); the batch is still pending and no request will be resent." }
-                        ?: "The change did not read back as written; the batch remains pending.",
+                return BatchExecution.Failed(
+                    batchFailure(
+                        pending,
+                        call,
+                        failure?.let { "$call failed (${it.message}); the batch is still pending and no request will be resent." }
+                            ?: "The change did not read back as written; the batch remains pending.",
+                    ),
                 )
             }
             if (!selected(pending.athleteId, selection)) {
-                return batchFailure(pending, call, "The selected athlete changed after the write; the batch remains pending.")
+                return BatchExecution.Failed(
+                    batchFailure(pending, call, "The selected athlete changed after the write; the batch remains pending."),
+                )
             }
             pending =
                 recovery.advance(pending, pending.copy(completedWrites = index + 1, inFlightWrite = null))
-                    ?: return batchFailure(
-                        pending,
-                        PREFERENCES_CALL,
-                        "The write completed, but its browser safety record could not be updated.",
+                    ?: return BatchExecution.Failed(
+                        batchFailure(
+                            pending,
+                            PREFERENCES_CALL,
+                            "The write completed, but its browser safety record could not be updated.",
+                        ),
                     )
         }
-        return null
+        return BatchExecution.Completed(pending)
     }
 
     private suspend fun readBatchStates(

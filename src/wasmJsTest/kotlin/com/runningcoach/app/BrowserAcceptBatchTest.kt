@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserPreferenceResources
 import com.runningcoach.data.BrowserPreferencesAccess
@@ -17,7 +18,9 @@ import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.ACCEPT_AFTER
 import com.runningcoach.testing.ACCEPT_DATE
 import com.runningcoach.testing.AcceptReview
+import com.runningcoach.testing.EDITED_DEVIATION
 import com.runningcoach.testing.EDITED_WORKOUT
+import com.runningcoach.testing.KEPT_DEVIATION
 import com.runningcoach.testing.WriteHarness
 import com.runningcoach.testing.acceptPreferences
 import com.runningcoach.testing.acceptReview
@@ -25,6 +28,7 @@ import com.runningcoach.testing.acceptSession
 import com.runningcoach.testing.acceptUpstream
 import com.runningcoach.testing.calendarEditSession
 import com.runningcoach.testing.runHarnessTest
+import com.runningcoach.testing.upstream.FakeIntervalsUpstream
 import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
 import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
@@ -33,7 +37,11 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.UpstreamBehavior
 import com.runningcoach.testing.withWriteHarness
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -147,6 +155,187 @@ class BrowserAcceptBatchTest {
         }
 
     @Test
+    fun aPartialAppliedPlanWeekCheckAgainReleasesOnlyDeviationsForWrittenWorkouts() =
+        runHarnessTest {
+            val secondDeviation = EDITED_DEVIATION.copy(workoutId = 5_005L)
+            withBatchAccept(extraDeviations = listOf(secondDeviation)) { service, review, journal, _, _ ->
+                upstream.script(ANY_WRITE, skip = 2, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
+
+                val failed = assertIs<AcceptResult.Failure>(service.accept(week(review), review.ctx, RUNNER))
+                assertTrue(failed.pending)
+                assertEquals(2, failed.written.size)
+                assertEquals(1, failed.uncertain.size)
+                val pending = assertNotNull((service.pendingAcceptBatches() as PendingEdits.Listed).pending.singleOrNull())
+                assertEquals(2, pending.completedWrites)
+                assertEquals(2, pending.inFlightWrite)
+
+                upstream.clearScripts()
+                assertEquals(
+                    listOf(PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)),
+                    service.reconcileAcceptBatches(),
+                )
+                val released = assertIs<PendingEditResult.Checked>(service.confirmCheckedAcceptBatch(pending.id))
+                assertTrue(CHECKED_CALENDAR_EDIT in released.message)
+                assertTrue(journal.pending().isEmpty())
+                assertEquals(
+                    setOf(secondDeviation, KEPT_DEVIATION),
+                    checkNotNull(storedPreferences())
+                        .plans
+                        .getValue("$PLAN_FOLDER")
+                        .acceptedDeviations
+                        .toSet(),
+                    "Only deviations belonging to the workout written before the partial failure should be dropped",
+                )
+                assertEquals(3, upstream.writes().size, "Check again and release must not resend a PUT")
+            }
+        }
+
+    @Test
+    fun anInFlightAppliedPlanWeekCanBeReloadedAndCheckedWithoutResending() =
+        runHarnessTest {
+            withBatchAccept { service, review, journal, _, acceptingSession ->
+                val entered = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                upstream.script(ANY_WRITE, behavior = Faults.pause(entered, release))
+
+                coroutineScope {
+                    val running = launch { service.accept(week(review), review.ctx, RUNNER) }
+                    entered.await()
+                    val pending = BrowserAcceptBatchRecovery(journal).pending(RUNNER).single()
+                    assertEquals(0, pending.inFlightWrite)
+                    running.cancelAndJoin()
+
+                    upstream.clearScripts()
+                    val writesBeforeCheck = upstream.writes().size
+                    val reloaded = service(acceptingSession, journal)
+                    val unresolved = assertIs<PendingEditResult.Unresolved>(reloaded.reconcileAcceptBatches().single())
+                    assertEquals(pending.id, unresolved.id)
+                    assertIs<PendingEditResult.Checked>(reloaded.confirmCheckedAcceptBatch(pending.id))
+                    assertTrue(journal.pending().isEmpty())
+                    assertEquals(writesBeforeCheck, upstream.writes().size, "Recovery must not resend an in-flight PUT")
+                    assertEquals(
+                        listOf(EDITED_DEVIATION, KEPT_DEVIATION),
+                        checkNotNull(storedPreferences()).plans.getValue("$PLAN_FOLDER").acceptedDeviations,
+                        "A request that did not land must not drop deviations",
+                    )
+                }
+            }
+        }
+
+    @Test
+    fun anInFlightPlanWorkoutReadBackFailureDropsOnlyThatWorkoutsDeviation() =
+        runHarnessTest {
+            withBatchAccept { service, review, journal, _, _ ->
+                upstream.script(
+                    "GET",
+                    route = "/athlete/$COACH/workouts.*",
+                    times = Int.MAX_VALUE,
+                    behavior =
+                        UpstreamBehavior {
+                            if (upstream.writes().size == 1) {
+                                FakeIntervalsUpstream.error(503)
+                            } else {
+                                proceed()
+                            }
+                        },
+                )
+
+                val failed = assertIs<AcceptResult.Failure>(service.accept(week(review), review.ctx, RUNNER))
+
+                assertTrue(failed.pending)
+                assertTrue(failed.written.isEmpty())
+                assertEquals(listOf(WrittenObject(WrittenObject.WORKOUT, "$EDITED_WORKOUT")), failed.uncertain)
+                assertEquals(1, upstream.writes().size)
+                val pending = BrowserAcceptBatchRecovery(journal).pending(RUNNER).single()
+                val preferences =
+                    BrowserAcceptBatchRecovery(journal).withPending(pending) {
+                        BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
+                            .loadScoped(setOf(BrowserPreferenceResources.plan("$PLAN_FOLDER")))
+                    }
+                assertEquals(
+                    listOf(KEPT_DEVIATION),
+                    preferences.plans.getValue("$PLAN_FOLDER").acceptedDeviations,
+                    "The in-flight workout's deviations should be dropped; later workouts' deviations should remain",
+                )
+            }
+        }
+
+    @Test
+    fun aFinalReadBackFailureReportsWrittenObjectsAndDropsOnlyTheirDeviations() =
+        runHarnessTest {
+            withBatchAccept { service, review, journal, _, _ ->
+                upstream.script(
+                    "GET",
+                    route = "/athlete/$COACH/workouts.*",
+                    times = Int.MAX_VALUE,
+                    behavior =
+                        UpstreamBehavior {
+                            if (upstream.writes().size == 4) {
+                                FakeIntervalsUpstream.error(503)
+                            } else {
+                                proceed()
+                            }
+                        },
+                )
+
+                val failed = assertIs<AcceptResult.Failure>(service.accept(week(review), review.ctx, RUNNER))
+
+                assertTrue(failed.pending)
+                assertEquals(4, failed.written.size)
+                assertTrue(failed.uncertain.isEmpty())
+                assertEquals(4, upstream.writes().size)
+                assertEquals(1, journal.pending().size)
+                val pending = BrowserAcceptBatchRecovery(journal).pending(RUNNER).single()
+                val preferences =
+                    BrowserAcceptBatchRecovery(journal).withPending(pending) {
+                        BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
+                            .loadScoped(setOf(BrowserPreferenceResources.plan("$PLAN_FOLDER")))
+                    }
+                assertEquals(
+                    emptyList(),
+                    preferences.plans.getValue("$PLAN_FOLDER").acceptedDeviations,
+                    "The unverified week workouts should drop their own deviations immediately",
+                )
+            }
+        }
+
+    @Test
+    fun aPreWriteFailureIsAutomaticallyReleasedWhenEverythingStillReadsAsBefore() =
+        runHarnessTest {
+            withBatchAccept { service, review, journal, _, _ ->
+                upstream.script(
+                    "GET",
+                    route = "/athlete/$COACH/workouts.*",
+                    skip = 1,
+                    times = Int.MAX_VALUE,
+                    behavior = Faults.serverError(503),
+                )
+
+                val failed = assertIs<AcceptResult.Failure>(service.accept(week(review), review.ctx, RUNNER))
+                assertTrue(failed.pending)
+                assertTrue(upstream.writes().isEmpty())
+                val pending = assertNotNull((service.pendingAcceptBatches() as PendingEdits.Listed).pending.singleOrNull())
+
+                upstream.clearScripts()
+                assertEquals(listOf(PendingEditResult.Released), service.reconcileAcceptBatches())
+                assertTrue(journal.pending().isEmpty())
+                assertEquals(0, upstream.writes().size)
+                assertTrue(pending.writes.isNotEmpty())
+            }
+        }
+
+    @Test
+    fun batchRecoveryAllowsMultipleEventsOnTheSameDate() =
+        runHarnessTest {
+            withBatchAccept { _, _, journal, _, _ ->
+                val date = LocalDate(2026, 12, 9)
+                val sameDay = calendarBatch(date).copy(eventIds = listOf(7001, 7002), dates = listOf(date, date))
+                val pending = assertNotNull(BrowserAcceptBatchRecovery(journal).begin(sameDay))
+                assertTrue(BrowserAcceptBatchRecovery(journal).finish(pending))
+            }
+        }
+
+    @Test
     fun batchReservationsConflictSymmetricallyWithRelatedBrowserWrites() =
         runHarnessTest {
             withWriteHarness(acceptUpstream()) {
@@ -210,10 +399,27 @@ class BrowserAcceptBatchTest {
         }
 
     private suspend fun withBatchAccept(
+        extraDeviations: List<AcceptedDeviationRecord> = emptyList(),
         block: suspend WriteHarness.(AcceptService, AcceptReview, BrowserWriteJournal, CalendarEditSession, AcceptSession) -> Unit,
     ) {
         withWriteHarness(batchUpstream()) {
-            seedPreferences(acceptPreferences())
+            val preferencesToSeed =
+                acceptPreferences().let { preferences ->
+                    if (extraDeviations.isEmpty()) {
+                        preferences
+                    } else {
+                        val plan = preferences.plans.getValue("$PLAN_FOLDER")
+                        preferences.copy(
+                            plans =
+                                preferences.plans +
+                                    (
+                                        "$PLAN_FOLDER" to
+                                            plan.copy(acceptedDeviations = plan.acceptedDeviations + extraDeviations)
+                                    ),
+                        )
+                    }
+                }
+            seedPreferences(preferencesToSeed)
             val journal = BrowserWriteJournal(databaseName, COACH)
             val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
             try {

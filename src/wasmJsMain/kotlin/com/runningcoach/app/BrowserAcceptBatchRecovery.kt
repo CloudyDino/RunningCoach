@@ -90,7 +90,7 @@ internal class BrowserAcceptBatchRecovery(
 
     private fun record(pending: PendingAcceptBatch): BrowserScopedWriteIntent {
         require(pending.id.isNotBlank() && pending.athleteId.isNotBlank() && pending.ownerId.isNotBlank())
-        require(pending.dates.isNotEmpty() && pending.dates.distinct() == pending.dates)
+        require(pending.dates.isNotEmpty())
         require(pending.workoutIds.distinct() == pending.workoutIds && pending.workoutIds.all { it > 0 })
         require(pending.eventIds.distinct() == pending.eventIds && pending.eventIds.all { it > 0 })
         require(pending.folderId == null || pending.folderId > 0)

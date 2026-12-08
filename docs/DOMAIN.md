@@ -1466,6 +1466,8 @@ access and releases the journal. Otherwise it remains pending for Check again or
 checks intervals.icu; explicit release performs no writes, keeps deviations for targets not known to be written, lists
 each target's read-back state and warns that an earlier request could still arrive. The same rules apply to a single
 unplanned calendar workout, a calendar week card and a plan week card. Desktop retains its restore behavior above.
+If a plan-week read-back GET fails, deviations for workouts already written and the current in-flight workout are
+dropped immediately, matching desktop; workouts not yet sent keep their deviations.
 The web Suggestions page checks these records on entry and lists unresolved Accepts with Check again and explicit
 release controls. It offers single-workout plan edits, plan-week and calendar-workout Accepts, and threshold changes;
 other writable suggestions direct the user to the desktop app. Reject and Dismiss save the suggestion fingerprint in
