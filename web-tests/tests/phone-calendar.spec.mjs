@@ -2,7 +2,7 @@
 // month grid, a workout's detail in a bottom sheet with Move to… and Delete, and Move to… through the date picker to
 // the checked move, which the synthetic upstream would record but never receives.
 import { expect, test } from "@playwright/test";
-import { bringIntoView, inViewport, swipe, tap } from "./touch.mjs";
+import { bringIntoView, centre, inViewport, longPressDrag, swipe, tap } from "./touch.mjs";
 import { date, openSignedIn, syntheticUpstream } from "./upstream.mjs";
 
 test.use({ timezoneId: "UTC" });
@@ -91,4 +91,82 @@ test("Move to… opens the date picker, then the checked move with Save, and Can
     await tap(page, button(page, "Cancel"));
     await expect(button(page, "Save")).toHaveCount(0);
     expect(fake.writes).toEqual([]);
+});
+
+// Plan workouts move by touch as by mouse (the plan-chip drag): through the same checked move, with nothing written
+// before Save.
+async function openPlanCalendar(page) {
+    const fake = await syntheticUpstream(page, { extendPlanForMoves: true });
+    await openSignedIn(page);
+    await page.getByRole("tab", { name: "Calendar", exact: true }).tap({ force: true });
+    await expect(page.getByText("December 2026").first()).toBeAttached({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: /^Easy 8 km/ }).first()).toBeAttached({ timeout: 30_000 });
+    return fake;
+}
+
+const planRun = (page) => page.getByRole("button", { name: /^Easy 8 km,/ });
+
+/** Answers the first plan edit's questions, the plan's method and this browser's record, as the desktop asks the first. */
+async function startPlanRecord(page) {
+    await expect(button(page, "Daniels")).toBeAttached({ timeout: 15_000 });
+    await bringIntoView(page, button(page, "Daniels"));
+    await tap(page, button(page, "Daniels"));
+    await bringIntoView(page, button(page, "Continue"));
+    await tap(page, button(page, "Continue"));
+}
+
+test("a plan workout lifted by a long press and let go on another day opens its checked move", async ({ page }) => {
+    const fake = await openPlanCalendar(page);
+    await bringIntoView(page, planRun(page));
+    await longPressDrag(page, await centre(planRun(page)), await centre(page.getByText("11", { exact: true }).first()));
+    await startPlanRecord(page);
+
+    await expect(page.getByText("Easy 8 km: Wed 9 Dec → Fri 11 Dec")).toBeAttached({ timeout: 30_000 });
+    await expect(button(page, "Save")).toBeEnabled({ timeout: 15_000 });
+    // In the workout's sheet, scrolled to its foot.
+    await bringIntoView(page, button(page, "Save"));
+    expect(await inViewport(page, button(page, "Cancel"))).toBe(true);
+    expect(fake.writes, "nothing is written before Save").toEqual([]);
+    await tap(page, button(page, "Cancel"));
+    await expect(button(page, "Save")).toHaveCount(0);
+    expect(fake.writes).toEqual([]);
+});
+
+test("a plan workout's sheet moves it through Move to… and the date picker, to the same checked move", async ({ page }) => {
+    const fake = await openPlanCalendar(page);
+    await bringIntoView(page, planRun(page));
+    await tap(page, planRun(page));
+    await startPlanRecord(page);
+    await expect(button(page, "Move to…")).toBeEnabled({ timeout: 15_000 });
+    await bringIntoView(page, button(page, "Move to…"));
+    await tap(page, button(page, "Move to…"));
+    const ok = button(page, "OK");
+    await expect(ok).toBeAttached();
+    await tap(page, page.getByRole("button", { name: /\b11 December 2026$/ }));
+    await tap(page, ok);
+
+    await expect(page.getByText("Easy 8 km: Wed 9 Dec → Fri 11 Dec")).toBeAttached({ timeout: 30_000 });
+    await expect(button(page, "Save")).toBeEnabled({ timeout: 15_000 });
+    expect(fake.writes).toEqual([]);
+    await tap(page, button(page, "Cancel"));
+    expect(fake.writes).toEqual([]);
+});
+
+test.describe("on a tablet by touch", () => {
+    test.use({ viewport: { width: 768, height: 1024 } });
+
+    test("the month grid lifts a plan chip by a long press and drops it into the checked move", async ({ page }, testInfo) => {
+        test.skip(testInfo.project.name !== "phone", "real touch input (Chromium) at a tablet's size, once");
+        const fake = await openPlanCalendar(page);
+        // The grid, not the agenda: weekday heads once each.
+        await expect(page.getByText("MON", { exact: true })).toHaveCount(1);
+        const chip = page.getByRole("button", { name: /^Easy 8 km( |$)/ });
+        await longPressDrag(page, await centre(chip), await centre(page.getByText("11", { exact: true }).first()));
+        await startPlanRecord(page);
+
+        await expect(page.getByText("Easy 8 km: Wed 9 Dec → Fri 11 Dec")).toBeAttached({ timeout: 30_000 });
+        await expect(button(page, "Save")).toBeEnabled({ timeout: 15_000 });
+        await tap(page, button(page, "Cancel"));
+        expect(fake.writes).toEqual([]);
+    });
 });

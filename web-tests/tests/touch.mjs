@@ -111,9 +111,12 @@ async function inBand(page, locator) {
 /**
  * Scrolls Compose's page by touch drags along its right edge until it sits in the middle of the viewport: the
  * canvas does not scroll for the browser's own scrollIntoView. Each drag rests before it lets go, so nothing flings.
+ * When a drag there moves nothing, as beside a sheet narrower than the window, the next drags run just beside
+ * [locator] instead, inside whatever scrolls it.
  */
 export async function bringIntoView(page, locator) {
     const { width, height } = page.viewportSize();
+    let lane = 0;
     for (let i = 0; i < 40 && !(await inBand(page, locator)); i++) {
         const box = await locator.boundingBox();
         if (!box) break;
@@ -121,12 +124,15 @@ export async function bringIntoView(page, locator) {
         // Never less than a drag: a press that hardly moves would tap whatever is under it.
         const by = Math.sign(wanted || 1) * Math.max(Math.abs(wanted), MIN_DRAG);
         // The page's right padding holds no control that could take the drag; its scrollbar sits at the very edge.
-        const x = width - 16;
+        const x = [width - 16, Math.min(width - 16, box.x + box.width + 12), Math.max(16, box.x - 12)][lane];
         const from = { x, y: height * 0.5 - by / 2 };
         await swipe(page, from, { x, y: from.y + by });
         await settled(locator);
-        // Fixed (the rail) or at the end of the page: in view is as far as it goes.
-        if (JSON.stringify(await locator.boundingBox()) === JSON.stringify(box) && (await inViewport(page, locator))) return;
+        if (JSON.stringify(await locator.boundingBox()) === JSON.stringify(box)) {
+            // Fixed (the rail) or at the end of the page: in view is as far as it goes.
+            if (await inViewport(page, locator)) return;
+            if (++lane > 2) break;
+        }
     }
     await expect.poll(() => inBand(page, locator)).toBe(true);
 }
