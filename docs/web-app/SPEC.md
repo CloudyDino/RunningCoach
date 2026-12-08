@@ -231,6 +231,10 @@ The web shell wires availability writes in Settings → Time off and injuries an
 editor, list grouping, drawer and receipts. Pending creates, edits and deletions are listed on load and on Refresh,
 each with Check again and an explicit release after checking intervals.icu. Away periods and injury reports are kept
 in the browser's record; those kept only on desktop are not known there, and the list says so.
+Suggestions also offers the desktop's "Report injury or illness" header action and active injury row, including
+"Mark resolved". Reports are stored through this same browser-local time-off settings path, refuse stale athlete
+selections, constrain dates to the active injury and analysis day, and analyse the selected athlete again after a
+report is saved or resolved.
 Threshold-pace writes likewise reserve their athlete and sport-settings record.
 They also reserve the athlete's preference partition before checking the
 anchor, allowing unrelated pending preference partitions to proceed.
@@ -284,7 +288,10 @@ DOMAIN.md). The browser services refuse to send unless built with
 database; the calendar keeps both actions disabled until then. The shell must
 reconcile every athlete's pending moves and deletions when the calendar loads.
 Their previews read preferences scoped to the athlete and plan, so a pending
-write blocks only previews of the plan it holds.
+write blocks only previews of the plan it holds. An eligible plan workout can
+also be dragged to a day to open the same review; only plan workouts pair in a
+swap. Cancel restores the original placement, and a verified save keeps its move
+or swap placement visible until the calendar is read again.
 
 Before any destructive action re-read relevant data under the guard, compare
 the reviewed snapshot and refuse stale changes; retain the desktop preview,
@@ -299,7 +306,7 @@ by the lock.
 | Capability | Desktop | Required web release |
 |---|---|---|
 | Dashboard | Fitness, Form, race, weekly volume, workout, readiness, suggestions | Same information, units and failure/empty states |
-| Calendar | Month navigation, details, move/swap/delete, sick/injured/holiday spans | Same decisions and reviews; mouse, touch and keyboard-accessible alternatives |
+| Calendar | Month navigation, details, move/swap/delete, sick/injured/holiday spans | Same decisions and reviews; mouse, touch and keyboard-accessible alternatives, including drag-to-move plan workouts |
 | Plan | Daniels/Singles; Race, Base, Maintenance, Recovery; preview/apply/replace | Same inputs, plan output, safety checks, review and receipt |
 | Suggestions | Rule-based review, reject/accept, Away, Limited and Realign | Same content, selection, stale-review safeguards and write behavior |
 | Settings | Athlete/coach, units, theme, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |

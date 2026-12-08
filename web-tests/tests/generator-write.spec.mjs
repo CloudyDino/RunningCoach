@@ -10,7 +10,7 @@ const date = (offset = 0) => {
     return now.toISOString().slice(0, 10);
 };
 
-async function syntheticUpstream(page, { loseFolderResponse = false } = {}) {
+async function syntheticUpstream(page, { loseFolderResponse = false, extendPlanForMoves = false } = {}) {
     const folders = [{
         id: 3001, athlete_id: athlete, name: "Old plan", type: "PLAN",
         start_date_local: `${date(-14)}T00:00:00`,
@@ -21,11 +21,24 @@ async function syntheticUpstream(page, { loseFolderResponse = false } = {}) {
         { id: 5002, folder_id: 3001, day: 16, name: "Easy 8 km", description: "- 8km Z2 Pace", type: "Run",
             workout_doc: { steps: [{ text: "Easy", distance: 8000, intensity: "ACTIVE" }] } },
     ];
+    if (extendPlanForMoves) {
+        workouts.push({ id: 5003, folder_id: 3001, day: 20, name: "Easy 6 km", description: "- 6km Z2 Pace", type: "Run" });
+    }
     let events = [
         { id: 6001, category: "WORKOUT", start_date_local: `${date(-1)}T07:00:00`, name: "Past", plan_folder_id: 3001, plan_workout_id: 5001 },
         { id: 6002, category: "WORKOUT", start_date_local: `${date(2)}T07:00:00`, name: "Easy 8 km", plan_folder_id: 3001, plan_workout_id: 5002 },
         { id: 6003, category: "WORKOUT", start_date_local: `${date(3)}T07:00:00`, name: "Unrelated" },
     ];
+    if (extendPlanForMoves) {
+        events.push({
+            id: 6004,
+            category: "WORKOUT",
+            start_date_local: `${date(6)}T07:00:00`,
+            name: "Easy 6 km",
+            plan_folder_id: 3001,
+            plan_workout_id: 5003,
+        });
+    }
     const activities = Array.from({ length: 28 }, (_, i) => i).filter(i => i % 7 < 4).map(i => ({
         id: `a${i}`, start_date_local: `${date(-i - 1)}T07:00:00`, type: "Run",
         distance: i === 14 ? 10000 : 8000, moving_time: i === 14 ? 2380 : 2500,
@@ -60,6 +73,10 @@ async function syntheticUpstream(page, { loseFolderResponse = false } = {}) {
         else if (method === "GET" && path === "/events") {
             json = events.filter(e => e.start_date_local.slice(0, 10) >= url.searchParams.get("oldest") &&
                 e.start_date_local.slice(0, 10) <= url.searchParams.get("newest"));
+        } else if (method === "PUT" && path.startsWith("/events/")) {
+            const id = Number(path.split("/").pop());
+            events = events.map(event => event.id === id ? { ...event, ...body } : event);
+            json = events.find(event => event.id === id);
         } else if (method === "DELETE" && path.startsWith("/events/")) {
             events = events.filter(e => e.id !== Number(path.split("/").pop()));
             return route.fulfill({ status: 200, headers, body: "" });
@@ -91,6 +108,12 @@ async function syntheticUpstream(page, { loseFolderResponse = false } = {}) {
                     workout_doc: { steps: [{ text: "Easy", distance: 8000, intensity: "ACTIVE" }] } };
                 workouts.push(json);
             } else json = workouts.filter(w => w.folder_id === Number(url.searchParams.get("folderId")));
+        } else if (method === "PUT" && path.startsWith("/workouts/")) {
+            const id = Number(path.split("/").pop());
+            const workout = workouts.find(item => item.id === id);
+            if (!workout) return route.fulfill({ status: 404, headers, body: "" });
+            Object.assign(workout, body);
+            json = workout;
         } else {
             throw new Error(`Unexpected synthetic request: ${method} ${path}`);
         }
@@ -204,4 +227,74 @@ test("Away revisions are available and the Plan header opens Realign", async ({ 
     await expect(page.getByRole("button", { name: "Realign", exact: true })).toBeEnabled({ timeout: 30_000 });
     await page.getByRole("button", { name: "Realign", exact: true }).click({ force: true });
     await expect(page.getByText(/Realign Maintenance/)).toBeVisible({ timeout: 30_000 });
+});
+
+test("mouse drag of a plan workout opens the move review and cancel restores its placement", async ({ page }) => {
+    const fake = await syntheticUpstream(page, { extendPlanForMoves: true });
+    await page.setViewportSize({ width: 1440, height: 1800 });
+    await page.clock.setFixedTime(new Date("2026-12-07T18:00:00Z"));
+    await page.addInitScript(() => {
+        localStorage.setItem("runningcoach.signin.remember", "true");
+        localStorage.setItem("runningcoach.signin.record", JSON.stringify({
+            ownerId: "i900001",
+            secret: { account: "intervals-api-key", value: "synthetic-key", ownerId: "i900001" },
+        }));
+    });
+    await page.goto(PRODUCTION_URL);
+    await waitForCompose(page);
+    await page.getByRole("tab", { name: "Calendar", exact: true }).click({ force: true });
+
+    const chip = page.getByRole("button", { name: "Easy 8 km", exact: true });
+    const chipBox = await chip.boundingBox();
+    const target = await page.getByText("11", { exact: true }).boundingBox();
+    expect(chipBox).not.toBeNull();
+    expect(target).not.toBeNull();
+    await page.mouse.move(chipBox.x + chipBox.width / 2, chipBox.y + chipBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x + 30, target.y + 35, { steps: 12 });
+    await page.mouse.up();
+
+    await page.getByRole("button", { name: "Daniels", exact: true }).click({ force: true });
+    await page.getByRole("button", { name: "Continue", exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole("button", { name: "Continue", exact: true }).click({ force: true });
+    await expect(page.getByText("MOVE", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Easy 8 km: Wed 9 Dec → Fri 11 Dec", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click({ force: true });
+    await expect(page.getByRole("button", { name: "Move to…" })).toBeVisible();
+    expect(fake.writes).toEqual([]);
+
+    const restored = await chip.boundingBox();
+    expect(restored).not.toBeNull();
+    expect(Math.abs(restored.x - chipBox.x)).toBeLessThan(2);
+
+    await page.mouse.move(restored.x + restored.width / 2, restored.y + restored.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x + 30, target.y + 35, { steps: 12 });
+    await page.mouse.up();
+    await expect(page.getByText("Easy 8 km: Wed 9 Dec → Fri 11 Dec", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+    await page.getByRole("button", { name: "Save", exact: true }).click({ force: true });
+    await expect(page.getByText("Moved and verified.", { exact: true })).toBeVisible();
+    expect(fake.writes.filter(write => ["/workouts/5002", "/events/6002"].includes(write.path))).toEqual([
+        {
+            method: "PUT",
+            path: "/workouts/5002",
+            body: { name: "Easy 8 km", description: "- 8km Z2 Pace", day: 18 },
+        },
+        {
+            method: "PUT",
+            path: "/events/6002",
+            body: {
+                start_date_local: `${date(4)}T07:00:00`,
+                plan_folder_id: 3001,
+                plan_workout_id: 5002,
+            },
+        },
+    ]);
+    await expect.poll(async () => {
+        const moved = await chip.boundingBox();
+        const eleven = await page.getByText("11", { exact: true }).boundingBox();
+        const twelve = await page.getByText("12", { exact: true }).boundingBox();
+        return moved && eleven && twelve && moved.x + moved.width / 2 > eleven.x && moved.x + moved.width / 2 < twelve.x;
+    }).toBe(true);
 });
