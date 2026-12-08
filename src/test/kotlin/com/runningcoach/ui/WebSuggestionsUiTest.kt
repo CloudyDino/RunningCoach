@@ -284,6 +284,7 @@ class WebSuggestionsUiTest {
                 )
             val context = AcceptContext(1, DanielsMethod(), null, 1, 0, date, emptyList())
             var writes = 0
+            var reloads = 0
             val session =
                 object : WebSuggestionsSession {
                     override val athleteId = "runner"
@@ -323,7 +324,7 @@ class WebSuggestionsUiTest {
                 val scope = rememberCoroutineScope()
                 val holder = remember { WebSuggestionsHolder(session, scope) {} }
                 RunningCoachTheme(ThemeMode.DARK) {
-                    WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
+                    WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, { reloads++ })
                 }
             }
             waitUntil(timeoutMillis = 5_000) { shown("Review") }
@@ -331,6 +332,9 @@ class WebSuggestionsUiTest {
             assertTrue(shown("Before workout"))
             assertTrue(shown("After workout"))
             assertEquals(0, writes)
+            // Analyse again goes through the setup check and the page refresh, never straight to the analysis.
+            onNodeWithText("Analyse again").performClick()
+            assertEquals(1, reloads)
             onNodeWithText("Accept").performScrollTo().performClick()
             waitUntil(timeoutMillis = 5_000) { writes == 1 }
         }

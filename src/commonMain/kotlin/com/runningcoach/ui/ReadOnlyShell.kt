@@ -248,6 +248,8 @@ internal fun ReadOnlyShell(
 
     LaunchedEffect(generatorChanges) {
         if (generatorChanges > 0) {
+            // A plan created and applied here is the one to analyse next, as the desktop follows it.
+            suggestions.followApplied()
             refresh++
             analysisStale++
         }

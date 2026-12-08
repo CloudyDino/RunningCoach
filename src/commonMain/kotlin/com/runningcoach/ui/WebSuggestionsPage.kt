@@ -61,7 +61,7 @@ internal fun WebSuggestionsPage(
     }
     val ready = setup.athleteId == athleteId && setup.ready
     val context = state.context.takeIf { ready && state.athleteId == athleteId }
-    val planName = analysedPlanName(context, state.selectedFolderId)
+    val planName = analysedPlanName(context, state.picked)
     Page(
         AppTab.SUGGESTIONS.title,
         context = athleteName,
@@ -71,9 +71,10 @@ internal fun WebSuggestionsPage(
             SuggestionsHeaderActions(
                 state.analysedAt.takeIf { context != null },
                 context,
-                state.selectedFolderId,
+                state.picked,
                 { if (!locked) holder.selectFolder(it) },
-                { if (ready) holder.load() else onReload() },
+                // As before, through the setup check and the page refresh, which also check the threshold recovery.
+                onReload,
                 !locked && !state.loading && !state.writing && !setup.busy,
                 pickerEnabled = !locked && !state.loading && !state.writing,
             )

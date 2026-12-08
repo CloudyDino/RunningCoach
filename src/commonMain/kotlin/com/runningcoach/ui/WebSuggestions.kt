@@ -74,13 +74,15 @@ internal data class WebSuggestionsState(
     val error: String? = null,
     val notice: String? = null,
     val confirming: PendingThreshold? = null,
-    val selectedFolderId: Long? = null,
+    val picked: Long? = null,
     val analysedAt: LocalTime? = null,
 )
 
 /**
  * Owns one analysis, of the plan picked ([selectFolder]) or else the applied one, and discards results for a selection or
- * load that has since changed; [now] is when an analysis finished, shown as the desktop shows it.
+ * load that has since changed; [now] is when an analysis finished, shown as the desktop shows it. Only an explicit pick
+ * is kept ([WebSuggestionsState.picked]), and only while it is another plan than the applied one, so an analysis
+ * follows the applied plan as it changes, here or elsewhere.
  */
 internal class WebSuggestionsHolder(
     private val session: WebSuggestionsSession,
@@ -101,7 +103,7 @@ internal class WebSuggestionsHolder(
         val epoch = session.selectionEpoch
         val current = ++generation
         val same = state.value.athleteId == athlete && state.value.selectionEpoch == epoch
-        val folderId = state.value.selectedFolderId.takeIf { same }
+        val folderId = state.value.picked.takeIf { same }
         mutable.value =
             WebSuggestionsState(
                 athleteId = athlete,
@@ -109,13 +111,15 @@ internal class WebSuggestionsHolder(
                 loading = true,
                 result = state.value.result.takeIf { same },
                 notice = state.value.notice.takeIf { same },
-                selectedFolderId = folderId,
+                picked = folderId,
             )
         return scope.launch {
             try {
                 val context = if (folderId == null) session.analyse() else session.analyse(folderId)
                 if (isCurrent(athlete, epoch, current)) {
-                    mutable.update { it.copy(context = context, loading = false, selectedFolderId = context.folderId, analysedAt = now()) }
+                    // A pick that is the applied plan now, or no longer exists, is dropped.
+                    val kept = folderId?.takeIf { it == context.folderId && it != context.appliedFolderId }
+                    mutable.update { it.copy(context = context, loading = false, picked = kept, analysedAt = now()) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -130,9 +134,12 @@ internal class WebSuggestionsHolder(
     /** Analyses folder [id] instead, unless a write is in flight. */
     fun selectFolder(id: Long): Job {
         if (state.value.writing) return scope.launch {}
-        mutable.update { it.copy(selectedFolderId = id, result = null, confirming = null) }
+        mutable.update { it.copy(picked = id, result = null, confirming = null) }
         return load()
     }
+
+    /** Drops the plan picked, so the next analysis is of the applied plan, as after the web applies a new one. */
+    fun followApplied() = mutable.update { it.copy(picked = null) }
 
     fun accept(suggestion: Suggestion) {
         val current = state.value

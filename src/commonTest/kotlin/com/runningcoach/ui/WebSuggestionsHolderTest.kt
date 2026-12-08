@@ -121,7 +121,7 @@ class WebSuggestionsHolderTest {
             runCurrent()
 
             assertEquals(listOf(null, 2L), session.folders)
-            assertEquals(2L, holder.state.value.selectedFolderId)
+            assertEquals(2L, holder.state.value.picked)
             assertEquals(LocalTime(9, 30), holder.state.value.analysedAt)
             holder.accept(edit)
             holder.setGoal(3300)
@@ -135,6 +135,38 @@ class WebSuggestionsHolderTest {
             holder.reject(edit)
             runCurrent()
             assertEquals(listOf("runner" to "edit"), session.rejected)
+        }
+
+    @Test
+    fun theAnalysisFollowsTheAppliedPlanAsItChanges() =
+        runTest {
+            val session = Session()
+            val holder = WebSuggestionsHolder(session, this) {}
+            holder.load()
+            runCurrent()
+            // Another plan is applied, here or elsewhere: the next analysis is of it, not of the first one analysed.
+            session.analyses = { context.copy(folderId = 3, appliedFolderId = 3) }
+            holder.load()
+            runCurrent()
+            assertEquals(listOf<Long?>(null, null), session.folders)
+            assertNull(holder.state.value.picked)
+            holder.accept(edit)
+            runCurrent()
+            assertEquals(listOf("workout:runner"), session.writes)
+
+            // A pick that becomes the applied plan is dropped, and so is a pick once the web applies a plan.
+            session.analyses = { context.copy(appliedFolderId = 2) }
+            holder.selectFolder(2)
+            runCurrent()
+            assertNull(holder.state.value.picked)
+            session.analyses = { context.copy(appliedFolderId = 3) }
+            holder.selectFolder(2)
+            runCurrent()
+            assertEquals(2L, holder.state.value.picked)
+            holder.followApplied()
+            holder.load()
+            runCurrent()
+            assertNull(session.folders.last())
         }
 
     @Test
