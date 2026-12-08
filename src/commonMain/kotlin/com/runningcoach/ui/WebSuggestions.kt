@@ -101,7 +101,9 @@ internal class WebSuggestionsHolder(
         val epoch = session.selectionEpoch
         val current = ++generation
         val replaceChanged =
-            state.value.replace?.takeIf { it.athleteId == athlete && state.value.selectionEpoch == epoch }?.changed == true
+            state.value.replace
+                ?.takeIf { it.athleteId == athlete && state.value.selectionEpoch == epoch }
+                ?.changed == true
         mutable.value =
             WebSuggestionsState(
                 athleteId = athlete,

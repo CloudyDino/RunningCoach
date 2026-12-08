@@ -85,7 +85,7 @@ internal class PlanReplacePath(
             val pending = writer.pendingWrites(RUNNER)
             val result =
                 if (pending.isEmpty()) {
-                writer.write(folder(), CreateMode.CREATE_AND_APPLY, RUNNER, reviewed, selectionEpoch)
+                    writer.write(folder(), CreateMode.CREATE_AND_APPLY, RUNNER, reviewed, selectionEpoch)
                 } else {
                     writer.resume(pending.single().id, retry)
                 }

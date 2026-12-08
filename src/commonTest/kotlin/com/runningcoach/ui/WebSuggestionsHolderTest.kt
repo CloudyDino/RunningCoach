@@ -191,12 +191,22 @@ class WebSuggestionsHolderTest {
             holder.accept(away)
             runCurrent()
 
-            assertEquals(prompt, holder.state.value.replace?.prompt)
-            assertTrue(holder.state.value.replace?.changed == true)
+            assertEquals(
+                prompt,
+                holder.state.value.replace
+                    ?.prompt,
+            )
+            assertTrue(
+                holder.state.value.replace
+                    ?.changed == true,
+            )
             assertNull(holder.state.value.revision)
             holder.load()
             runCurrent()
-            assertTrue(holder.state.value.replace?.changed == true)
+            assertTrue(
+                holder.state.value.replace
+                    ?.changed == true,
+            )
         }
 
     @Test

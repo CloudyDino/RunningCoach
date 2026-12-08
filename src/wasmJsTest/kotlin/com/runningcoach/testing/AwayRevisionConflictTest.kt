@@ -6,8 +6,8 @@ import com.runningcoach.app.PendingPlanWrite
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.WriteReservations
 import com.runningcoach.data.ApiCredentials
-import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserPreferenceResources
+import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PlanRecord
@@ -73,7 +73,9 @@ class AwayRevisionConflictTest {
             withWriteHarness(path.upstream()) {
                 path.seed(this)
                 val reviewed = path.review(tab("A"))
-                val date = reviewed.token.eventDates.values.first()
+                val date =
+                    reviewed.token.eventDates.values
+                        .first()
                 val pending =
                     PendingPlanWrite(
                         id = "pending-revision",

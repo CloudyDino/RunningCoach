@@ -1,12 +1,12 @@
 package com.runningcoach.testing
 
 import com.runningcoach.app.BrowserPlanWriteRecovery
-import com.runningcoach.app.PlanWriteRecovery
-import com.runningcoach.app.PlanWriteStep
 import com.runningcoach.app.FolderCandidate
 import com.runningcoach.app.PendingPlanWrite
 import com.runningcoach.app.PlanWriteMatch
 import com.runningcoach.app.PlanWriteMatching
+import com.runningcoach.app.PlanWriteRecovery
+import com.runningcoach.app.PlanWriteStep
 import com.runningcoach.app.SafePlanWriteMatching
 import com.runningcoach.app.WriteReservations
 import com.runningcoach.data.BrowserPreferenceResources
@@ -14,8 +14,8 @@ import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlin.test.assertEquals
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
