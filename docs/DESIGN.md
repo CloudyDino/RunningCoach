@@ -362,16 +362,26 @@ In a phone or short window every control is a touch target (G4): at least 48 dp 
 - A `DataTable` can be a list (`list`): each row its name, with its tags, over the other cells joined by " · ". Recent
   runs and the plan builder's hard efforts are lists on a phone, so no cell is cut to a column.
 - On a phone `Panel` padding is 14 dp, the page padding and section gap 16 dp (`PhoneSpacing`), a `PanelHeader`'s period
-  takes its own line under the title, the Dashboard is one column (season, this week, the weekly chart, Today,
-  readiness, Fitness, then suggestions, recent runs and the week ahead) with a smaller headline figure and countdown,
-  and a bar chart's value labels thin out, counting back from the last bar, rather than meet.
+  takes its own line under the title, the Dashboard is one column (Today, this week, the season, the weekly chart,
+  readiness, Fitness, then suggestions, recent runs, paces and the week ahead) with a smaller headline figure and
+  countdown, and a bar chart's value labels thin out, counting back from the last bar, rather than meet.
+- A short window's page header is the phone's top bar too, so its actions wrap under the title rather than squeeze.
+- `ConfirmDialog` is a full-screen `AdaptiveSheet` in a phone frame. A page's notes on what the web can't know fold into
+  one `Disclosure` line, "About changes made here". A time-off row keeps its two lines; Edit and Delete are in its ⋮
+  menu, and Delete still asks first.
+- Suggestions: a card's foot is Reject and Accept (or Apply) side by side, half the width each and 12 dp apart, then
+  Copy for AI; the filter pills wrap; the injury report's fields stack full width.
+- The plan builder's form folds into Basics (open), Availability, Volume and Fitness anchor, each a 48 dp row with a
+  one-line summary; a section holding an error stays open. The hard efforts open as a full-screen list. Create only and
+  Create and apply sit in a bar pinned above the bottom tabs (`planActionBar`), with why they can't write yet or the
+  preview's weeks and runs; Create and apply still opens the review before anything is written.
 
 The Calendar in a phone or short window is an agenda, day by day (`CalendarAgenda`), with no month grid and no switch
 to one; a tablet and the desktop keep the grid.
 
 - The top bar keeps the month, ◀ ▶ and Today, pinned above the agenda, which scrolls under it (`Page`'s
-  `pinnedHeader`); on a phone Refresh and the plan picker scroll with the agenda, held sideways they stay in the one
-  header row. On open, and on Today, today's week is brought to the top of the agenda (unless it is the month's first). Each week starts with a header: its days ("7–13 DEC"), its distance done against
+  `pinnedHeader`); Refresh and the plan picker scroll with the agenda. On open, and on Today, today's week is brought to the top of the agenda (unless it is the month's first);
+  another month starts at its top. Each week starts with a header: its days ("7–13 DEC"), its distance done against
   planned with the bar between, and "1 of 5", "2 missed" or "Rest week".
 - Each day is a row: its weekday over its date, today's in a disc, then its workouts as cards (`AgendaSize`), drawn as
   the grid's chips are: tinted done with a check, outlined planned, dashed and struck through missed; the zone, title,
@@ -386,4 +396,5 @@ to one; a tablet and the desktop keep the grid.
   nothing consumed before it, so a swipe still scrolls) then a drag marks days, and once let go a bar pinned under the
   page offers them: "12–15 Dec · 4 days", **Mark away** (a Holiday), **Injury** and Cancel, the first two opening the
   editor on those days. A card lifted by a long press and let go on another day's row (tinted while over it) opens the
-  same checked move as a drop on the grid.
+  same checked move as a drop on the grid: a loose workout's, or a plan workout's with its plan checks. At a tablet's
+  width the grid's chips lift the same way by touch.
