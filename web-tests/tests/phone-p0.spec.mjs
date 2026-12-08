@@ -107,7 +107,7 @@ test("the review sheet shows Apply and Cancel inside the viewport, and Cancel wr
     const fake = await syntheticUpstream(page);
     await openSignedIn(page);
     await openReview(page);
-    const apply = page.getByRole("button", { name: "Apply to i900001's calendar" });
+    const apply = page.getByRole("button", { name: "Apply to Synthetic's calendar" });
     const cancel = page.getByRole("button", { name: "Cancel", exact: true });
 
     // Whole, and wide enough to read and tap: at 320 px a shared row once squeezed Cancel to 26 px (R1).

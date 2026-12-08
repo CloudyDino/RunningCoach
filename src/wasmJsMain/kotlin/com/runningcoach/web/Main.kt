@@ -135,6 +135,8 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
     if (session != null) {
         var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
         val scope = remember(session) { signIn.sessionScope(session) }
+        // As the desktop app does: each athlete's name is read again, so a record saved without one shows the name, not the id.
+        LaunchedEffect(session) { signIn.refreshNames() }
         val store = remember(session) { BrowserPreferencesStore("runningcoach.preferences.${session.ownerId}") }
         val editSession = remember(session, store) { BrowserCalendarSession(session.client, session.reads, store, writes = session.writes) }
         val edits =

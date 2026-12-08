@@ -23,8 +23,8 @@ test("reviewed replacement deletes only the confirmed future events", async ({ p
     await page.getByRole("button", { name: "Create and apply" }).click({ force: true });
     await expect(page.getByText(/Old plan.*is applied/)).toBeVisible();
     expect(fake.writes).toEqual([]);
-    await page.getByRole("button", { name: "Apply to i900001's calendar" }).click({ force: true });
-    await expect(page.getByText("Applied to i900001's calendar.")).toBeVisible({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Apply to Synthetic's calendar" }).click({ force: true });
+    await expect(page.getByText("Applied to Synthetic Runner's calendar.")).toBeVisible({ timeout: 60_000 });
     expect(fake.writes.filter(w => w.method === "DELETE").map(w => w.path)).toEqual(["/events/6002"]);
     expect(fake.events.map(e => e.id)).toEqual(expect.arrayContaining([6001, 6003]));
     const newFolder = fake.folders.find(f => f.id !== 3001);
@@ -38,7 +38,7 @@ test("a replacement review is refused when the applied plan changes", async ({ p
     await page.getByRole("button", { name: "Create and apply" }).click({ force: true });
     await expect(page.getByText(/Old plan.*is applied/)).toBeVisible();
     fake.changeApplied();
-    await page.getByRole("button", { name: "Apply to i900001's calendar" }).click({ force: true });
+    await page.getByRole("button", { name: "Apply to Synthetic's calendar" }).click({ force: true });
     await expect(page.getByText(/Changed plan.*is applied/)).toBeVisible({ timeout: 30_000 });
     expect(fake.writes).toEqual([]);
 });

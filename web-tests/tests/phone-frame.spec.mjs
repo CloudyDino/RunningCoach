@@ -60,6 +60,9 @@ test("the avatar opens the athlete sheet, with the footer's links and the connec
         await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
     }
     await expect(page.getByText("Connected to intervals.icu")).toBeVisible();
+    // The athlete by name, read from intervals.icu as the desktop app does, though the saved sign-in holds only the id.
+    await expect(page.getByRole("button", { name: /Synthetic Runner/ }).last()).toBeVisible();
+    await expect(page.getByText("i900001", { exact: true })).toHaveCount(0);
 
     await tap(page, page.getByRole("button", { name: "Settings", exact: true }));
     await expect(page.getByText("Time off and injuries")).toBeAttached({ timeout: 30_000 });
