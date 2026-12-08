@@ -835,14 +835,11 @@ internal fun ReadOnlyCalendar(
         }
         when (val selected = selection) {
             is CalendarSelection.Entry ->
-                Panel(Modifier.fillMaxWidth()) {
-                    Text(selected.entry.title, style = MaterialTheme.typography.titleMedium)
-                    Muted(selected.entry.date.format(Dates.weekdayDayMonth))
-                    val description = selected.entry.workout?.description ?: selected.entry.event?.description
-                    description?.takeIf { it.isNotBlank() }?.let { Text(it.trim()) }
-                    selected.entry.activity
-                        ?.distanceM
-                        ?.let { Muted("Distance: ${LocalUnits.current.distanceWithUnit(it)}") }
+                WorkoutDetail(
+                    selected.entry,
+                    { onSelection(null) },
+                    state.deviations[selected.entry.workout?.id].orEmpty(),
+                ) {
                     if (editStatus.loading) Muted("Checking this workout…")
                     editStatus.error?.let { ErrorText(it) }
                     if (editStatus.external) {

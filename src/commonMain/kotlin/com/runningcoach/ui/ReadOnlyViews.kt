@@ -9,10 +9,18 @@ import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.DeletionState
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarEventRanges
+import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.FolderCalendar
+import com.runningcoach.domain.PlanDeviations
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
+import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wellnessSeries
@@ -167,7 +175,7 @@ internal class ReadOnlyViews(
                 emptyList()
             }
         val events = reads.eventsWithLookback(from, to, athleteId)
-        val activities = reads.activities(from, to, athleteId = athleteId)
+        val activities = withWorkIntervals(reads.activities(from, to, athleteId = athleteId), events, athleteId)
         val moved = MovedEvents.of(record, planId, reads.ownerId, athleteId, events)
         val away =
             prefs
@@ -188,6 +196,7 @@ internal class ReadOnlyViews(
                     }
             }
         val visibleWorkouts = workouts.filterNot { it.id in record?.recordedDeletions.orEmpty() }
+        val deviations = liveDeviations(record, planId, visibleWorkouts)
         val weeks =
             MonthGrid
                 .build(
@@ -217,8 +226,54 @@ internal class ReadOnlyViews(
                 month = shownMonth,
                 weeks = weeks,
                 unfinishedDeletes = unfinished,
+                deviations = deviations,
                 awayUnreadable = prefs == null || (planId != null && record == null),
                 error = planFailure,
             )
+    }
+
+    /**
+     * [record]'s accepted deviations that still apply, by workout, as the desktop calendar lists them: one lapses while a
+     * workout it involves is off the date its folder gives it (move SPEC AC 126). The folder is read only when there are any.
+     */
+    private suspend fun liveDeviations(
+        record: PlanRecord?,
+        planId: Long?,
+        workouts: List<PlanWorkout>,
+    ): Map<Long, List<AcceptedDeviation>> {
+        val accepted = record?.let(DtoMapping::acceptedDeviations).orEmpty()
+        if (accepted.isEmpty() || planId == null) return emptyMap()
+        val folder =
+            try {
+                reads.ownerFolders().firstOrNull { it.id == planId }
+            } catch (e: IntervalsApiException) {
+                println("Plan folder read failed: IntervalsApiException HTTP ${e.status ?: "network"}")
+                null
+            }
+        val dates =
+            (folder?.let { CalendarMapper.folderCalendar(it, workouts) } as? FolderCalendar.Aligned)
+                ?.dated
+                .orEmpty()
+                .associate { (workout, date) -> workout.id to date }
+        return PlanDeviations.live(accepted, dates).groupBy { it.workoutId }
+    }
+
+    /**
+     * [runs] with the recorded intervals of those paired with a workout among [events], as the desktop calendar reads them,
+     * so a done workout can say how far off its pace it ran; without them when that read fails, since the grid needs none.
+     */
+    private suspend fun withWorkIntervals(
+        runs: List<RunActivity>,
+        events: List<CalendarEvent>,
+        athleteId: String,
+    ): List<RunActivity> {
+        val workouts = events.filter { it.category == CalendarEvent.WORKOUT }.map { it.id }.toSet()
+        val paired = runs.filter { it.pairedEventId in workouts }.map { it.id }.toSet()
+        return try {
+            reads.withIntervals(runs, paired, athleteId)
+        } catch (e: IntervalsApiException) {
+            println("Activity intervals read failed: IntervalsApiException HTTP ${e.status ?: "network"}")
+            runs
+        }
     }
 }

@@ -1202,10 +1202,10 @@ class CalendarHolder(
 
     companion object {
         /** The intervals.icu page of activity [id], which the drawer opens for a completed run (SPEC AC 110). */
-        fun activityUrl(id: String): String = "https://intervals.icu/activities/$id"
+        fun activityUrl(id: String): String = intervalsActivityUrl(id)
 
         /** The intervals.icu page of [entry]'s run, by the activity's id, null for an entry with no run (SPEC AC 110). */
-        fun activityUrl(entry: DayEntry): String? = entry.activity?.let { activityUrl(it.id) }
+        fun activityUrl(entry: DayEntry): String? = intervalsActivityUrl(entry)
 
         const val SAVING_MOVE = CalendarLocks.SAVING_MOVE
         const val DELETING = CalendarLocks.DELETING

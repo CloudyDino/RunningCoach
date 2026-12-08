@@ -8,6 +8,7 @@ import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPendingWriteException
 import com.runningcoach.data.BrowserRecordStore
 import com.runningcoach.data.BrowserScopedWriteIntent
+import com.runningcoach.data.EventDto
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
@@ -209,6 +210,47 @@ class ReadOnlyViewsTest {
                             ?.any { it.plannedDistanceM == 8000.0 } == true,
                         "history planned distances",
                     )
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun calendarDetailHasTheStructuredStepsDesktopShows() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                val doc =
+                    WorkoutDocDto(steps = listOf(StepDto(text = "Easy", distance = 8000.0), StepDto(text = "Walk", distance = 1000.0)))
+                val looseDoc = WorkoutDocDto(steps = listOf(StepDto(text = "Easy", distance = 5000.0)))
+                upstream.edit { state ->
+                    val workout = state.workoutsOf(COACH, PLAN_FOLDER).first { it.id == 5004L }
+                    state.withWorkout(COACH, workout.copy(workoutDoc = doc)).withEvent(
+                        RUNNER,
+                        EventDto(
+                            7_001L,
+                            "WORKOUT",
+                            "2026-12-09T00:00:00",
+                            name = "Unlinked easy",
+                            description = "- 5km Z2 Pace",
+                            type = "Run",
+                            workoutDoc = looseDoc,
+                        ),
+                    )
+                }
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    val (_, calendar) = ReadOnlyViews(reads, { _, _ -> null }, now).calendar(RUNNER, null)
+                    val entries = calendar.weeks.flatMap { it.days }.flatMap { it.entries }
+                    val planned = entries.single { it.workout?.id == 5004L }
+                    assertEquals(listOf("8 km Easy", "1 km Walk"), stepRows(detailDoc(planned), Units.KILOMETRES).map { it.label })
+                    val loose = entries.single { it.event?.id == 7_001L }
+                    assertNull(loose.workout)
+                    assertEquals(listOf("5 km Easy"), stepRows(detailDoc(loose), Units.KILOMETRES).map { it.label })
                     assertTrue(upstream.writes().isEmpty())
                 } finally {
                     client.close()

@@ -2,50 +2,34 @@ package com.runningcoach.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
-import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
-import com.runningcoach.ui.components.CellKind
-import com.runningcoach.ui.components.DataTable
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.IconAction
-import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
-import com.runningcoach.ui.components.TableColumn
-import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
-import com.runningcoach.ui.components.WorkoutProfile
-import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
-import com.runningcoach.ui.theme.detailTitle
 import kotlinx.datetime.format
 
 /**
@@ -204,75 +188,5 @@ fun CalendarScreen(
                 detail,
             )
         }
-    }
-}
-
-/**
- * A workout's date, zone and state, its profile and steps, its text behind a toggle (shown from the start when it has
- * no structured doc), planned against done, for a run its intervals.icu page (SPEC AC 109, 110), each of its accepted
- * [deviations] (move SPEC AC 114), then its [move].
- */
-@Composable
-private fun WorkoutDetail(
-    entry: DayEntry,
-    onClose: () -> Unit,
-    deviations: List<AcceptedDeviation>,
-    move: @Composable () -> Unit,
-) {
-    val units = LocalUnits.current
-    val uriHandler = LocalUriHandler.current
-    val doc = entry.workout?.doc
-    var showText by remember(entry) { mutableStateOf(showsTextAtFirst(doc)) }
-    Panel(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Cap("${entry.date.format(Dates.weekdayDayMonth)} · ${entry.kindLabel}")
-                Text(entry.title, style = MaterialTheme.typography.detailTitle)
-            }
-            IconAction(AppIcons.Close, "Close", onClose, bordered = false)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            when (entry.state) {
-                EntryState.COMPLETED -> Tag("Done", Tone.SUCCESS)
-                EntryState.MISSED -> Tag("Missed", Tone.DANGER)
-                EntryState.EXCUSED -> Tag("Excused")
-                EntryState.PLANNED -> Tag(if (entry.notApplied) NOT_APPLIED else "Planned")
-                EntryState.UNPLANNED -> Tag("Not in the plan")
-                EntryState.NOTE -> Tag("Calendar note")
-                EntryState.UNSHARED -> Tag("Not a run")
-            }
-            if (entry.fromAppliedPlan) Tag(FROM_APPLIED_PLAN)
-            // Off target is a neutral tag led by a warning triangle, never a colour alone.
-            entry.offTargetLabel(units)?.let { Tag(it, icon = AppIcons.Warning, iconTone = Tone.ATTENTION) }
-        }
-        val bars = profileBars(doc)
-        if (bars.isNotEmpty()) WorkoutProfile(bars)
-        val steps = stepRows(doc, units)
-        if (steps.isNotEmpty()) Inset { steps.forEach { StepLine(it) } }
-        entry.workout?.description?.takeIf { it.isNotBlank() }?.let { text ->
-            AppButton(if (showText) "Hide workout text" else "Show workout text", { showText = !showText }, kind = ButtonKind.GHOST)
-            if (showText) Text(text.trim(), style = DataStyles.text)
-        }
-        val rows = plannedAgainstDone(entry, units)
-        if (rows.isNotEmpty()) {
-            DataTable(
-                listOf(
-                    TableColumn("", weight = 1f),
-                    TableColumn("Planned", CellKind.NUMERIC, 1f),
-                    TableColumn("Done", CellKind.NUMERIC, 1f),
-                ),
-                rows,
-                columnGap = 0.dp,
-                headerGap = Spacing.s,
-            )
-        }
-        if (entry.state == EntryState.MISSED) Muted("Not completed by the end of its day.")
-        if (entry.state == EntryState.UNSHARED) Muted(UNSHARED_DETAIL)
-        if (entry.state == EntryState.EXCUSED) Muted(EXCUSED_DETAIL)
-        CalendarHolder.activityUrl(entry)?.let { url ->
-            AppButton("Open in intervals.icu", { uriHandler.openUri(url) }, kind = ButtonKind.GHOST)
-        }
-        deviations.forEach { Muted(deviationLine(it)) }
-        move()
     }
 }
