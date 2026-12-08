@@ -336,6 +336,27 @@ class CalendarHolderTest {
         }
 
     @Test
+    fun `read cost - a month step reads only that month's events and runs, never the athlete, plan or folders again`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.refresh().join()
+            val loaded = server.requests.size
+
+            holder.stepMonth(-1).join()
+            holder.stepMonth(1).join()
+
+            val stepped = server.requests.drop(loaded).map { it.path }
+            assertTrue(stepped.isNotEmpty())
+            assertEquals(setOf("/athlete/$OWNER/events", "/athlete/$OWNER/activities"), stepped.toSet(), "$stepped")
+            session.close()
+        }
+
+    @Test
     fun `the grid reads events from a year before it and drops one that ended before it (AC 148)`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
