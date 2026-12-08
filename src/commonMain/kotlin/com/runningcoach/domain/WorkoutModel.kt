@@ -1,5 +1,7 @@
 package com.runningcoach.domain
 
+import kotlin.math.roundToLong
+
 /** International mile in metres; every sec/mi pace and `mi` amount converts through this. */
 const val METERS_PER_MILE = 1609.344
 
@@ -62,6 +64,15 @@ enum class DistanceUnit(
 
 /** Metres in a kilometre. */
 const val METERS_PER_KM = 1000.0
+
+/**
+ * [metres] as every title and step line shows a metric distance: whole metres below 1 km (`400 m`), else kilometres
+ * to at most two decimals (`1 km`, `1.2 km`), never `1000 m`.
+ */
+fun metricDistanceText(metres: Double): String {
+    val whole = metres.roundToLong()
+    return if (whole < METERS_PER_KM) "$whole m" else "${formatDecimal(metres / METERS_PER_KM)} km"
+}
 
 /** One node of a workout: a single step or a repeat block. */
 sealed interface StepNode

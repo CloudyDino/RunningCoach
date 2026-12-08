@@ -661,6 +661,29 @@ class MonthGridTest {
     }
 
     @Test
+    fun `a step written in km stays metric in miles, in metres only below 1 km, and a step in kilometres reads alike`() {
+        val jog = LeafStep("jog", 60, null, null, PaceBand(560.0, 610.0), StepIntensity.REST)
+
+        fun reps(metres: Double) =
+            WorkoutDoc(
+                listOf(
+                    RepeatBlock(
+                        2,
+                        listOf(LeafStep("T", null, metres, DistanceUnit.KM, PaceBand(425.0, 435.0), StepIntensity.INTERVAL), jog),
+                    ),
+                ),
+            )
+        val quarter = WorkoutDoc(listOf(LeafStep("R", null, 402.336, DistanceUnit.MI, PaceBand(330.0, 340.0), StepIntensity.INTERVAL)))
+
+        assertEquals("2 × 1 km T, 1 min jog", stepRows(reps(1000.0), Units.MILES).single().label)
+        assertEquals("2 × 1.2 km T, 1 min jog", stepRows(reps(1200.0), Units.MILES).single().label)
+        assertEquals("2 × 400 m T, 1 min jog", stepRows(reps(400.0), Units.MILES).single().label)
+        assertEquals("2 × 1 km T, 1 min jog", stepRows(reps(1000.0), Units.KILOMETRES).single().label)
+        assertEquals("0.25 mi R", stepRows(quarter, Units.MILES).single().label)
+        assertEquals("402 m R", stepRows(quarter, Units.KILOMETRES).single().label)
+    }
+
+    @Test
     fun `a repeat row takes its zone and pace from its work step wherever it sits, and its fallbacks (SPEC AC 109)`() {
         val jog = LeafStep("jog", 180, null, null, PaceBand(560.0, 610.0), StepIntensity.REST)
         val rep = LeafStep("R", 30, null, null, PaceBand(330.0, 340.0), StepIntensity.INTERVAL)

@@ -1520,6 +1520,13 @@ sized in the plan's unit too (batch B COR-1). Titles are
 verified, edits titled, rule reasons worded and revisions built in the plan's own unit, never the display unit of the
 day, so a mile plan stays in miles for a runner who has since switched to kilometres.
 
+A metric distance is shown in metres only below 1 km, else in kilometres (`metricDistanceText`): a rep's distance in
+a title is metric when it is a round 100 m or the plan is in kilometres (`8 x 400 m @ Repetition`, `5 x 1 km @ Interval`,
+`4 x 1.6 km @ Threshold`), and a mile plan's mile rep stays `3 x 1 mi @ Threshold`. A step list shows a step written in
+km as metric whatever the display unit (`2 × 1 km T, 1 min jog`), and other distances in the display unit, metric in
+kilometres. The description still writes `1km`. A title written before this, `5 x 1000 m @ Interval`, still matches its
+steps (`TitleDeriver.matches`), so an older plan passes the title check and keeps its name through edits.
+
 Source: [WorkoutEncoder.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutEncoder.kt),
 [TitleDeriver.kt](/src/commonMain/kotlin/com/runningcoach/domain/TitleDeriver.kt),
 [DtoMapping.kt](/src/commonMain/kotlin/com/runningcoach/app/DtoMapping.kt)

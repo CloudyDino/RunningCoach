@@ -5,6 +5,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class TitleDeriverTest {
     @Test
@@ -34,12 +36,28 @@ class TitleDeriverTest {
     }
 
     @Test
-    fun `round metric reps read in metres and other reps in miles`() {
+    fun `round metric reps read in metres below 1 km, in kilometres from 1 km, and other reps in miles`() {
+        fun reps(metres: Double) = WorkoutDoc(listOf(RepeatBlock(2, listOf(work(StepLabels.T, metres, 300), walkBack()))))
         val metric = WorkoutDoc(listOf(RepeatBlock(8, listOf(work(StepLabels.R, 401.5, 75), walkBack()))))
         val mile = WorkoutDoc(listOf(RepeatBlock(3, listOf(work(StepLabels.T, METERS_PER_MILE, 400), walkBack()))))
 
         assertEquals("8 x 400 m @ Repetition", TitleDeriver.derive(metric, null, TitleStyle.DISTANCE))
+        assertEquals("2 x 1 km @ Threshold", TitleDeriver.derive(reps(1000.0), null, TitleStyle.DISTANCE))
+        assertEquals("2 x 1.2 km @ Threshold", TitleDeriver.derive(reps(1200.0), null, TitleStyle.DISTANCE))
         assertEquals("3 x 1 mi @ Threshold", TitleDeriver.derive(mile, null, TitleStyle.DISTANCE))
+    }
+
+    @Test
+    fun `a title written before kilometre reps still matches its steps, and no other does`() {
+        val doc = WorkoutDoc(listOf(RepeatBlock(5, listOf(work(StepLabels.I, 1000.0, 240), walkBack()))))
+        val metric = WorkoutDoc(listOf(RepeatBlock(8, listOf(work(StepLabels.R, 450.0, 90), walkBack()))))
+
+        assertTrue(TitleDeriver.matches("5 x 1 km @ Interval", doc, TitleStyle.DISTANCE))
+        assertTrue(TitleDeriver.matches("5 x 1000 m @ Interval", doc, TitleStyle.DISTANCE))
+        assertFalse(TitleDeriver.matches("5 x 800 m @ Interval", doc, TitleStyle.DISTANCE))
+        assertFalse(TitleDeriver.matches("5 x 1000 m @ Interval", doc, TitleStyle.MINUTES))
+        assertEquals("8 x 450 m @ Repetition", TitleDeriver.derive(metric, null, TitleStyle.DISTANCE, DistanceUnit.KM))
+        assertTrue(TitleDeriver.matches("8 x 0.45 km @ Repetition", metric, TitleStyle.DISTANCE, DistanceUnit.KM))
     }
 
     @Test
@@ -97,7 +115,7 @@ class TitleDeriverTest {
                 Arguments.of("Long Run 8.0 mi", WorkoutDoc(listOf(long)), TitleStyle.DISTANCE),
                 Arguments.of("Easy 3.0 mi + 6 Strides", WorkoutDoc(listOf(easyMiles(3.0), strides(6))), TitleStyle.DISTANCE),
                 Arguments.of(
-                    "5 x 1000 m @ Interval",
+                    "5 x 1 km @ Interval",
                     WorkoutDoc(listOf(warmUp, RepeatBlock(5, listOf(work(StepLabels.I, 1000.0, 240), walkBack())), coolDown)),
                     TitleStyle.DISTANCE,
                 ),
