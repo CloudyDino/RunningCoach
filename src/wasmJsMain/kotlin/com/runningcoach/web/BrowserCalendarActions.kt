@@ -116,6 +116,14 @@ internal class BrowserCalendarActions(
         externalMethod = null
         mutable.value = calendar.copy(move = null, delete = null, loose = null)
         status.value = WebCalendarEditStatus()
+        // A plan that isn't applied is shown, not edited, in the browser: its workouts' moves are made in the desktop app,
+        // and, as on the desktop, it has no deletions.
+        if (entry?.notApplied == true) {
+            if (entry.state == EntryState.PLANNED && entry.date >= (calendar.today ?: entry.date)) {
+                status.value = WebCalendarEditStatus(notice = NOT_APPLIED_MOVE)
+            }
+            return
+        }
         val event = entry?.event ?: return
         if (selectedLoose) {
             prepareLooseSelection(entry, calendar.appliedPlanId)
@@ -704,7 +712,7 @@ internal class BrowserCalendarActions(
     }
 
     override fun retryDelete(workoutId: Long): Job? {
-        val folderId = state.value.selectedFolderId ?: return null
+        val folderId = state.value.selectedFolderId?.takeIf { it == state.value.appliedPlanId } ?: return null
         if (state.value.retrying || state.value.lockHint != null) return null
         val athlete = session.selectedAthleteId.value
         mutable.update { it.copy(retrying = true, retryError = null) }
@@ -797,3 +805,7 @@ internal class BrowserCalendarActions(
         }
     }
 }
+
+/** Why a workout of a plan that isn't applied offers no move in the browser. */
+internal const val NOT_APPLIED_MOVE =
+    "This plan isn't applied. Move its workouts in the desktop app, or view the applied plan to edit here."

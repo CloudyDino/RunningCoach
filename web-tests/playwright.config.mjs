@@ -4,8 +4,8 @@ import { defineConfig, devices } from "@playwright/test";
 const dist = "../build/dist/wasmJs";
 const production = `${dist}/productionExecutable`;
 
-export const PRODUCTION_PORT = 4173;
-export const PREVIEW_PORT = 4174;
+export const PRODUCTION_PORT = Number(process.env.RUNNINGCOACH_WEB_PRODUCTION_PORT ?? 4173);
+export const PREVIEW_PORT = Number(process.env.RUNNINGCOACH_WEB_PREVIEW_PORT ?? 4174);
 
 export default defineConfig({
     testDir: "tests",

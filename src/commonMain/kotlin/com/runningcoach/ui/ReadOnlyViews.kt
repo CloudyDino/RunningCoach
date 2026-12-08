@@ -6,6 +6,7 @@ import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsRead
+import com.runningcoach.app.methodId
 import com.runningcoach.app.planCeiling
 import com.runningcoach.app.trainingMethod
 import com.runningcoach.app.walksCountedIn
@@ -13,8 +14,6 @@ import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.DeletionState
 import com.runningcoach.data.IntervalsApiException
-import com.runningcoach.data.PlanRecord
-import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarEventRanges
@@ -23,7 +22,6 @@ import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanDeviations
-import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
@@ -183,9 +181,16 @@ internal class ReadOnlyViews(
         )
     }
 
+    /**
+     * [athleteId]'s calendar for [month], showing [folderId] when given, else the applied plan, as the desktop calendar
+     * does: another of the owner's folders shows its workouts as Not applied chips on their dates in place of every
+     * plan's workout events (move SPEC AC 11, 12). The folder list feeds the plan picker; it is left empty when it cannot
+     * be read.
+     */
     suspend fun calendar(
         athleteId: String,
         month: YearMonth?,
+        folderId: Long? = null,
     ): Pair<String, CalendarState> {
         val athlete = reads.athlete(athleteId)
         val plan = reads.trainingPlan(athleteId)
@@ -194,38 +199,73 @@ internal class ReadOnlyViews(
         val (from, to) = MonthGrid.readSpan(shownMonth)
         val planId = plan.trainingPlanId
         val prefs = preferences(athleteId, planId)
-        val record = planId?.let { prefs?.plans?.get(it.toString()) }
+        val appliedRecord = planId?.let { prefs?.plans?.get(it.toString()) }
+        val folders =
+            try {
+                reads.ownerFolders()
+            } catch (e: IntervalsApiException) {
+                println("Plan folders read failed: IntervalsApiException HTTP ${e.status ?: "network"}")
+                emptyList()
+            }
+        // A folder the user picked that no longer exists falls back to the applied plan.
+        val selectedId = folderId?.takeIf { id -> folders.any { it.id == id } } ?: planId
+        val record = selectedId?.let { prefs?.plans?.get(it.toString()) }
         var planFailure: String? = null
         val workouts =
             try {
-                planId?.let { reads.folderWorkouts(it) }.orEmpty()
+                selectedId?.let { reads.folderWorkouts(it) }.orEmpty()
             } catch (e: IntervalsApiException) {
                 planFailure = planError(e)
                 emptyList()
             }
         val events = reads.eventsWithLookback(from, to, athleteId)
         val activities = withWorkIntervals(reads.activities(from, to, athleteId = athleteId), events, athleteId)
-        val moved = MovedEvents.of(record, planId, reads.ownerId, athleteId, events)
+        val moved = MovedEvents.of(record, selectedId, reads.ownerId, athleteId, events)
         val away =
             prefs
                 ?.settings(athleteId)
                 ?.awayPeriods
                 ?.let(DtoMapping::awaySpans)
                 .orEmpty()
+        val onApplied = selectedId == planId
+        // Unfinished deletions are retried on the applied plan only; another plan lists none here.
         val unfinished =
-            workouts.mapNotNull { workout ->
-                record
-                    ?.deletedWorkouts
-                    ?.get(workout.id)
-                    ?.takeIf { it.athleteId == athleteId && it.state != DeletionState.COMPLETE }
-                    ?.let {
-                        val date = LocalDate.parse(it.date)
-                        val pending = it.state == DeletionState.PENDING
-                        UnfinishedDelete(workout.id, workout.name, date, pending, !pending && date < today)
-                    }
+            if (!onApplied) {
+                emptyList()
+            } else {
+                workouts.mapNotNull { workout ->
+                    record
+                        ?.deletedWorkouts
+                        ?.get(workout.id)
+                        ?.takeIf { it.athleteId == athleteId && it.state != DeletionState.COMPLETE }
+                        ?.let {
+                            val date = LocalDate.parse(it.date)
+                            val pending = it.state == DeletionState.PENDING
+                            UnfinishedDelete(workout.id, workout.name, date, pending, !pending && date < today)
+                        }
+                }
             }
         val visibleWorkouts = workouts.filterNot { it.id in record?.recordedDeletions.orEmpty() }
-        val deviations = liveDeviations(record, planId, visibleWorkouts)
+        val folder = folders.firstOrNull { it.id == selectedId }
+        val folderCalendar = folder?.let { CalendarMapper.folderCalendar(it, visibleWorkouts) }
+        val dates =
+            (folderCalendar as? FolderCalendar.Aligned)
+                ?.dated
+                .orEmpty()
+                .associate { (workout, date) -> workout.id to date }
+        // Only those that apply: a deviation lapses while a workout it involves is on another date (move SPEC AC 126).
+        val deviations = PlanDeviations.live(record?.let(DtoMapping::acceptedDeviations).orEmpty(), dates).groupBy { it.workoutId }
+        val unapplied =
+            (folderCalendar as? FolderCalendar.Aligned)
+                ?.takeIf { selectedId != null && !onApplied }
+                ?.let {
+                    UnappliedPlan(
+                        checkNotNull(selectedId),
+                        it.dated,
+                        planId,
+                        MovedEvents.of(appliedRecord, planId, reads.ownerId, athleteId, events).keys,
+                    )
+                }
         val weeks =
             MonthGrid
                 .build(
@@ -235,47 +275,31 @@ internal class ReadOnlyViews(
                     visibleWorkouts.associateBy { it.id },
                     today,
                     away,
+                    unapplied,
                     moved = moved,
                     walksCounted = record.walksCountedIn,
                 )
         return (athlete.name ?: athlete.id) to
             CalendarState(
+                folders = folders,
+                methods =
+                    prefs
+                        ?.plans
+                        ?.values
+                        .orEmpty()
+                        .mapNotNull { r -> r.methodId?.let { r.folderId to it } }
+                        .toMap(),
                 appliedPlanId = planId,
-                selectedFolderId = planId,
+                selectedFolderId = selectedId,
+                calendar = folderCalendar,
                 today = today,
                 month = shownMonth,
                 weeks = weeks,
                 unfinishedDeletes = unfinished,
                 deviations = deviations,
-                awayUnreadable = prefs == null || (planId != null && record == null),
+                awayUnreadable = prefs == null || (planId != null && appliedRecord == null),
                 error = planFailure,
             )
-    }
-
-    /**
-     * [record]'s accepted deviations that still apply, by workout, as the desktop calendar lists them: one lapses while a
-     * workout it involves is off the date its folder gives it (move SPEC AC 126). The folder is read only when there are any.
-     */
-    private suspend fun liveDeviations(
-        record: PlanRecord?,
-        planId: Long?,
-        workouts: List<PlanWorkout>,
-    ): Map<Long, List<AcceptedDeviation>> {
-        val accepted = record?.let(DtoMapping::acceptedDeviations).orEmpty()
-        if (accepted.isEmpty() || planId == null) return emptyMap()
-        val folder =
-            try {
-                reads.ownerFolders().firstOrNull { it.id == planId }
-            } catch (e: IntervalsApiException) {
-                println("Plan folder read failed: IntervalsApiException HTTP ${e.status ?: "network"}")
-                null
-            }
-        val dates =
-            (folder?.let { CalendarMapper.folderCalendar(it, workouts) } as? FolderCalendar.Aligned)
-                ?.dated
-                .orEmpty()
-                .associate { (workout, date) -> workout.id to date }
-        return PlanDeviations.live(accepted, dates).groupBy { it.workoutId }
     }
 
     /**

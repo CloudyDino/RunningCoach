@@ -37,6 +37,8 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
             body = [{ id: "a1", start_date_local: `${today}T07:00:00`, type: "Run", distance: 5000, name: "Synthetic run" }];
         } else if (path === "/api/v1/athlete/i900002/wellness") {
             body = [];
+        } else if (path === "/api/v1/athlete/i900002/folders") {
+            body = [];
         } else if (path === "/api/v1/athlete/i900002/events") {
             body = [{ id: 1, category: "WORKOUT", start_date_local: `${today}T00:00:00`, name: "Synthetic workout" }];
         } else {
@@ -62,6 +64,9 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await expect(page.getByText("Synthetic run").first()).toBeVisible();
     expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).not.toContain("runningcoach.preferences.i900002");
     await expect(page.getByText("For everyday use, the desktop app is recommended.")).toBeVisible();
+    // The suggestions card, analysed read-only before this browser keeps any record, as the desktop's.
+    await expect(page.getByText("Suggestions", { exact: true }).last()).toBeVisible();
+    await expect(page.getByText("No plan is applied.", { exact: true })).toBeVisible();
 
     await page.getByRole("tab", { name: "Calendar" }).click({ force: true });
     await expect(page.getByText("Synthetic workout").first()).toBeVisible();

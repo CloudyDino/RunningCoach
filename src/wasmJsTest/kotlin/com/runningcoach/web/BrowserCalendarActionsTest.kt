@@ -6,10 +6,12 @@ import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.data.FolderDto
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.MethodId
 import com.runningcoach.testing.EDITED_EVENT
 import com.runningcoach.testing.MOVE_DESTINATION
@@ -37,6 +39,58 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class BrowserCalendarActionsTest {
+    @Test
+    fun anotherPlanIsShownNotAppliedAndOffersNoEdit() =
+        runHarnessTest {
+            val scope = this
+            initializeTimeZones()
+            withWriteHarness {
+                upstream.edit { state ->
+                    state
+                        .withFolder(COACH, FolderDto(OTHER_PLAN, "Other plan", "PLAN", "2026-12-07T00:00:00", COACH))
+                        .withWorkout(COACH, WorkoutDto(OTHER_WORKOUT, OTHER_PLAN, 3, "Other easy", "- 6km Z2 Pace", "Run"))
+                }
+                seedPreferences(calendarEditPreferences())
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
+                    val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
+                    val views = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now)
+                    val applied = views.calendar(RUNNER, null).second
+                    assertEquals(PLAN_FOLDER, applied.selectedFolderId)
+                    assertTrue(applied.folders.any { it.id == OTHER_PLAN })
+                    val calendar = views.calendar(RUNNER, null, OTHER_PLAN).second
+                    assertEquals(OTHER_PLAN, calendar.selectedFolderId)
+                    assertEquals(PLAN_FOLDER, calendar.appliedPlanId)
+                    assertTrue(calendar.unfinishedDeletes.isEmpty())
+                    val entries = calendar.weeks.flatMap { it.days }.flatMap { it.entries }
+                    // The applied plan's workout events give way to the other plan's workouts, not applied.
+                    assertTrue(entries.none { it.event?.planFolderId == PLAN_FOLDER && it.state == com.runningcoach.ui.EntryState.PLANNED })
+                    val other = entries.single { it.workout?.id == OTHER_WORKOUT }
+                    assertTrue(other.notApplied)
+                    assertEquals(LocalDate(2026, 12, 10), other.date)
+
+                    actions.calendarLoaded(calendar)
+                    actions.select(other, calendar)
+                    assertEquals(NOT_APPLIED_MOVE, actions.editStatus.value.notice)
+                    assertEquals(null, actions.state.value.move)
+                    assertEquals(null, actions.state.value.delete)
+                    assertEquals(false, actions.draggable(other, calendar))
+                    assertEquals(null, actions.retryDelete(OTHER_WORKOUT))
+                    assertTrue(upstream.writes().isEmpty())
+                    // A folder that no longer exists shows the applied plan.
+                    assertEquals(PLAN_FOLDER, views.calendar(RUNNER, null, 9_999L).second.selectedFolderId)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun missingDetailsUsesExplicitExternalMethodAndAllowsPreview() =
         runHarnessTest {
@@ -573,3 +627,6 @@ class BrowserCalendarActionsTest {
             }
         }
 }
+
+private const val OTHER_PLAN = 3_003L
+private const val OTHER_WORKOUT = 5_201L
