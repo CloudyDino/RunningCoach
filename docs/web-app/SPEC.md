@@ -166,10 +166,10 @@ The public [intervals.icu OpenAPI schema](https://intervals.icu/api/v1/docs)
 declares `Folder.description` as a string and folder POST, GET and PUT routes,
 but does not state an exact size limit, byte-preservation guarantee, or whether
 a folder PUT preserves omitted fields. Planned detail edits send only `id`, `name` and the updated
-`description`, then compare all fields on read-back. The fake upstream is not evidence that the live service
-preserves omitted fields. Before release, the user must perform the
-disposable-folder check in [DOMAIN.md](../DOMAIN.md#shared-plan-details-and-browser-editing-requirements).
-Do not perform this check with real credentials as part of automated tests.
+`description`, then compare all fields on read-back. In a user-run disposable-folder check, the narrow PUT preserved
+the other fields and both workouts, with an exact description read-back; the full-document PUT changed `rollout_weeks`
+from zero to null. A null description did not clear the existing description. This check does not establish a size
+limit or byte preservation for every description. Do not use real credentials in automated tests.
 
 Loss of the journal is a residual risk: a request sent before browser data was
 cleared can still arrive after a later fresh read. Persistent storage reduces

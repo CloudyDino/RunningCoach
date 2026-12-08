@@ -20,12 +20,12 @@ upgrade is retried on a later load. Desktop-only away periods and settings remai
 
 Planned detail edits must PUT only the matching folder's id, name and updated description from a fresh folder-list GET,
 then compare every field of the full folder on read-back. Folder responses can include a share token; do not log or persist
-the raw document in the recovery journal. The public API schema does not guarantee that all returned fields are accepted
-or preserved.
-Before release, a user must test a disposable folder: read all its fields, PUT only id, name and a representative
-description containing surrounding text, Unicode and a realistically large block, then GET it again and verify the
-description matches exactly and every other field is unchanged. Delete the disposable folder afterward. Automated
-tests must not use real credentials or call the live API.
+the raw document in the recovery journal. The public API schema does not guarantee that omitted fields are preserved.
+A user-run disposable-folder check found that the narrow PUT preserved all other fields and both workouts, and the
+description read back exactly. A full-document PUT did not apply children but changed `rollout_weeks` from zero to null.
+Sending a null description did not clear the existing description; read-back detects that mismatch. This check does not
+establish a size limit or byte preservation for every description. Automated tests must not use real credentials or call
+the live API.
 
 | Move and delete input | Required source or conservative treatment |
 | --- | --- |
