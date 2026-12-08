@@ -40,14 +40,14 @@ test("unit default follows the owner, not the selected coached athlete", async (
     await expect(page.getByRole("button", { name: "Manage athletes…" })).not.toBeVisible();
     await expect(page.getByText("Synthetic Runner").first()).toBeVisible();
     await page.getByRole("tab", { name: "Settings" }).click({ force: true });
-    await expect(page.getByRole("tab", { name: "km", selected: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Kilometres", selected: true })).toBeVisible();
     await page.mouse.move(900, 600);
     await page.mouse.wheel(0, 600);
     await page.waitForTimeout(500);
-    await page.getByRole("tab", { name: "mi" }).click({ force: true });
-    await expect(page.getByRole("tab", { name: "mi", selected: true })).toBeVisible();
+    await page.getByRole("tab", { name: "Miles" }).click({ force: true });
+    await expect(page.getByRole("tab", { name: "Miles", selected: true })).toBeVisible();
     await page.getByRole("button", { name: /Synthetic Runner/ }).click({ force: true });
     await page.getByRole("button", { name: /Synthetic Coach/ }).click({ force: true });
     await expect(page.getByRole("button", { name: "Manage athletes…" })).not.toBeVisible();
-    await expect(page.getByRole("tab", { name: "mi", selected: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Miles", selected: true })).toBeVisible();
 });

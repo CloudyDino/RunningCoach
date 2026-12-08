@@ -57,6 +57,18 @@ class AthleteReads(
         return activities.map { DtoMapping.activity(it, details[it.id]) }
     }
 
+    /** [runs] with the recorded intervals of those among [ids], so a done workout can say how far off its pace it ran. */
+    suspend fun withIntervals(
+        runs: List<RunActivity>,
+        ids: Set<String>,
+        athleteId: String = selectedAthleteId.value,
+    ): List<RunActivity> {
+        val detailIds = runs.map { it.id }.filter { it in ids }
+        if (detailIds.isEmpty()) return runs
+        val details = client.getActivityDetails(athleteId, detailIds).associateBy { it.id }
+        return runs.map { run -> details[run.id]?.let { run.copy(intervals = DtoMapping.intervals(it)) } ?: run }
+    }
+
     suspend fun activitiesBefore(
         from: LocalDate,
         today: LocalDate,

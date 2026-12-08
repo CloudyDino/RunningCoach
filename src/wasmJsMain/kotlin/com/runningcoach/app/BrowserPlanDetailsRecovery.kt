@@ -13,8 +13,9 @@ import kotlin.uuid.Uuid
 internal class BrowserPlanDetailsRecovery(
     private val journal: BrowserWriteJournal,
 ) : PlanDetailsRecovery {
+    /** None while this browser has no record yet, as for the other recoveries; [begin] still refuses without one. */
     override suspend fun pending(): List<PendingPlanDetails> =
-        checked { journal.pending().filter { it.operation == OPERATION }.map(::decode) }
+        checked { journal.pendingIfRecorded().filter { it.operation == OPERATION }.map(::decode) }
 
     override suspend fun begin(
         athleteId: String,

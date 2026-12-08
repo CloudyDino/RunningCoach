@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,17 +50,15 @@ import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
 import com.runningcoach.ui.components.ButtonKind
+import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.ExpandChevron
-import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
-import com.runningcoach.ui.components.Segmented
 import com.runningcoach.ui.components.SelectButton
-import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.components.firstName
@@ -71,6 +70,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.format
@@ -105,8 +105,13 @@ internal fun ReadOnlyShell(
     acceptRecovery: WebAcceptRecovery,
     suggestions: WebSuggestionsHolder,
     detailsRecovery: PendingWrites,
+    initialTheme: ThemeMode = ThemeMode.SYSTEM,
+    saveTheme: (ThemeMode) -> Unit = {},
+    initialTab: AppTab = AppTab.DASHBOARD,
+    onTab: (AppTab) -> Unit = {},
 ) {
-    var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
+    var tab by remember { mutableStateOf(initialTab) }
+    LaunchedEffect(tab) { onTab(tab) }
     var units by remember { mutableStateOf(initialUnits ?: Units.MILES) }
     var unitsChosen by remember { mutableStateOf(initialUnits != null) }
     var unitsError by remember { mutableStateOf(initialUnitsError) }
@@ -129,6 +134,10 @@ internal fun ReadOnlyShell(
     val suggestionsState by suggestions.state.collectAsState()
     val suggestionsChanges by suggestions.changes.collectAsState()
     val detailsRecoveryState by detailsRecovery.state.collectAsState()
+    // The session's write gate: Replace key, log out and removing an athlete wait for its writes, as on the desktop.
+    val sessionWrites =
+        remember(signInState.session) { signInState.session?.writes?.inFlight ?: MutableStateFlow(emptySet<String>()) }
+    val writing by sessionWrites.collectAsState()
     val locked =
         editState.lockHint != null ||
             editState.retrying ||
@@ -159,9 +168,13 @@ internal fun ReadOnlyShell(
     var name by remember(athlete) { mutableStateOf<String?>(null) }
     var dashboard by remember(athlete, refresh) { mutableStateOf<ReadOnlyDashboard?>(null) }
     var calendar by remember(athlete, month, refresh) { mutableStateOf<CalendarState?>(null) }
+    // While another month or a refresh loads, the last grid stays under the page's loading line, as on the desktop.
+    var lastCalendar by remember(athlete) { mutableStateOf<CalendarState?>(null) }
+    val shownCalendar = calendar ?: lastCalendar?.copy(month = month ?: lastCalendar?.month)
     var error by remember(athlete) { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    var confirmRemove by remember { mutableStateOf(false) }
+    var theme by remember { mutableStateOf(initialTheme) }
+    var themeError by remember { mutableStateOf<String?>(null) }
     val uri = LocalUriHandler.current
 
     fun report(error: IntervalsApiException): String {
@@ -255,6 +268,7 @@ internal fun ReadOnlyShell(
 
     LaunchedEffect(calendar) {
         calendar?.let { loaded ->
+            lastCalendar = loaded
             actions.calendarLoaded(loaded)
             timeOff.calendar.calendarLoaded(loaded)
             val current = (selection as? CalendarSelection.Entry)?.entry
@@ -312,7 +326,7 @@ internal fun ReadOnlyShell(
         )
     }
 
-    RunningCoachTheme(ThemeMode.SYSTEM) {
+    RunningCoachTheme(theme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalUnits provides units) {
@@ -331,7 +345,7 @@ internal fun ReadOnlyShell(
                             )
                             if (tab == AppTab.DASHBOARD && dashboard?.historyMissing == true) {
                                 Muted(
-                                    "Some plan details are only available in the desktop app.",
+                                    PLAN_SETTINGS_UNKNOWN,
                                     Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s),
                                 )
                             }
@@ -345,10 +359,10 @@ internal fun ReadOnlyShell(
                                             athletes,
                                             units,
                                             unitsError,
-                                            confirmRemove,
+                                            theme,
+                                            themeError,
                                             locked,
-                                            ::editLocked,
-                                            { confirmRemove = it },
+                                            writing,
                                             {
                                                 spanPending()
                                                 Muted(WEB_TIME_OFF_NOTE)
@@ -362,6 +376,15 @@ internal fun ReadOnlyShell(
                                                     unitsError = null
                                                 } catch (e: Exception) {
                                                     unitsError = "Could not save distance units in this browser."
+                                                }
+                                            },
+                                            { selected ->
+                                                try {
+                                                    saveTheme(selected)
+                                                    theme = selected
+                                                    themeError = null
+                                                } catch (e: Exception) {
+                                                    themeError = "Could not save the theme in this browser."
                                                 }
                                             },
                                         )
@@ -527,22 +550,25 @@ internal fun ReadOnlyShell(
                                             {},
                                             showSuggestions = false,
                                         )
-                                    tab == AppTab.CALENDAR && calendar != null ->
+                                    tab == AppTab.CALENDAR && shownCalendar != null ->
                                         ReadOnlyCalendar(
-                                            calendar!!,
+                                            shownCalendar!!,
                                             name,
                                             selection,
                                             { value ->
-                                                if (!editLocked()) {
-                                                    timeOff.calendar.selectionChanged()
-                                                    selection = value
-                                                    actions.select((value as? CalendarSelection.Entry)?.entry, calendar!!)
+                                                // The previous grid shown while a month loads can't be chosen from.
+                                                calendar?.let { loaded ->
+                                                    if (!editLocked()) {
+                                                        timeOff.calendar.selectionChanged()
+                                                        selection = value
+                                                        actions.select((value as? CalendarSelection.Entry)?.entry, loaded)
+                                                    }
                                                 }
                                             },
                                             {
                                                 if (!editLocked()) {
                                                     timeOff.calendar.selectionChanged()
-                                                    actions.select(null, calendar!!)
+                                                    actions.select(null, shownCalendar!!)
                                                     month = it
                                                 }
                                             },
@@ -558,6 +584,7 @@ internal fun ReadOnlyShell(
                                             timeOff,
                                             spanPending,
                                             { if (!editLocked()) tab = AppTab.SETTINGS },
+                                            loading = calendar == null,
                                         )
                                     else -> Page("Loading", loading = true) {}
                                 }
@@ -652,40 +679,21 @@ private fun ReadOnlySettings(
     athletes: List<String>,
     units: Units,
     unitsError: String?,
-    confirmRemove: Boolean,
+    theme: ThemeMode,
+    themeError: String?,
     locked: Boolean,
-    editLocked: () -> Boolean,
-    onConfirmRemove: (Boolean) -> Unit,
+    writing: Set<String>,
     timeOff: @Composable () -> Unit,
     onUnits: (Units) -> Unit,
+    onTheme: (ThemeMode) -> Unit,
 ) {
+    // Below the Expanded width each section's title sits above its controls.
     val stacked = LocalWindowWidth.current < Breakpoints.Expanded
     Page("Settings") {
         Section("Account", "Your connected intervals.icu account.", stacked) {
-            state.error?.let { ErrorText(it) }
-            Text(state.nameOf(reads.ownerId), style = MaterialTheme.typography.bodyMedium)
+            AccountSection(signIn, state, reads.ownerId, writing = locked || writing.isNotEmpty(), removeDetail = WEB_REMOVE_DETAIL)
             if (signIn.offersRemember) {
                 RememberChoice(state.rememberCredentials, enabled = !state.loggingOut, onChange = signIn::setRememberCredentials)
-            }
-            AppButton(
-                "Disconnect",
-                { if (!editLocked()) signIn.logout(clearLocalData = false) },
-                enabled = !locked,
-                busy = state.loggingOut,
-            )
-            if (confirmRemove) {
-                Muted("This removes athletes, plan history and unfinished-write recovery records from this browser.")
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    AppButton(
-                        "Remove data and disconnect",
-                        { if (!editLocked()) signIn.logout(clearLocalData = true) },
-                        enabled = !locked,
-                        busy = state.loggingOut,
-                    )
-                    AppButton("Cancel", { onConfirmRemove(false) }, enabled = !state.loggingOut)
-                }
-            } else {
-                AppButton("Remove all local data", { if (!editLocked()) onConfirmRemove(true) }, enabled = !locked && !state.loggingOut)
             }
         }
         Hairline()
@@ -694,47 +702,17 @@ private fun ReadOnlySettings(
             "Athletes you coach. Your connection must be able to read each one; RunningCoach checks when you add them.",
             stacked,
         ) {
-            Column {
-                athletes.forEachIndexed { i, id ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
-                    ) {
-                        Avatar(state.nameOf(id), athleteColor(i))
-                        Text(state.nameOf(id), Modifier.weight(1f))
-                        if (id == reads.ownerId) {
-                            Tag("You")
-                        } else {
-                            AppButton(
-                                "Remove",
-                                { if (!editLocked()) signIn.removeCoached(id) },
-                                kind = ButtonKind.GHOST,
-                                enabled = !locked,
-                                busy = state.athleteBusy,
-                            )
-                        }
-                    }
-                    Hairline()
-                }
-            }
-            Field(
-                "Add athlete by id",
-                state.addAthleteInput,
-                signIn::onAddAthleteInput,
-                error = state.lookupError ?: state.athleteError,
-            )
-            state.lookupLabel(athletes)?.let { Muted(it) }
-            AppButton("Add athlete", { signIn.addCoached() }, enabled = state.canAddAthlete(athletes), busy = state.athleteBusy)
+            AthleteRows(signIn, state, reads.ownerId, athletes) { !locked && it !in writing }
         }
         Hairline()
         Section("Time off and injuries", "Time off from intervals.icu and this app.", stacked) { timeOff() }
         Hairline()
         Section("Display", null, stacked) {
             unitsError?.let { ErrorText(it) }
-            Text("Distance units", style = MaterialTheme.typography.labelMedium)
-            Segmented(Units.entries, units, { it.distanceLabel }, onUnits)
+            themeError?.let { ErrorText(it) }
+            DisplayChoices(units, theme, onUnits, onTheme)
         }
+        AiAndAboutSections(stacked, signIn.deviceName)
     }
 }
 
@@ -769,6 +747,7 @@ internal fun ReadOnlyCalendar(
     timeOff: WebTimeOff,
     spanPending: @Composable () -> Unit,
     onManageAway: () -> Unit,
+    loading: Boolean = false,
 ) {
     val month = state.month ?: return
     val spans = timeOff.calendar
@@ -777,135 +756,229 @@ internal fun ReadOnlyCalendar(
     val gesturesOpen = !locked && editState.move?.open != true && editState.delete?.open != true && editState.loose?.open != true
     val shownLooseChanges = shownLooseMove(editState.loose, state.weeks) { actions.draggable(it, state) }
     val width = LocalWindowWidth.current
-    Page(
-        month.format(Dates.monthYear),
-        context = name,
-        actions = {
-            IconAction(AppIcons.ChevronLeft, "Previous month", { onMonth(month.minusMonth()) }, enabled = !locked)
-            IconAction(AppIcons.ChevronRight, "Next month", { onMonth(month.plusMonth()) }, enabled = !locked)
-            IconAction(AppIcons.Refresh, "Refresh", onRefresh, enabled = !locked)
-        },
-    ) {
-        recovery.message?.let { Muted(it) }
-        editState.retryError?.let { ErrorText(it) }
-        if (selection !is CalendarSelection.Entry) editStatus.error?.let { ErrorText(it) }
-        state.unfinishedDeletes.forEach { UnfinishedDeleteNotice(it, editState.retrying, actions) }
-        if (recovery.pending.isNotEmpty()) {
-            Muted(PENDING_CALENDAR_EDIT)
-            recovery.pending.groupBy { it.athleteId }.forEach { (athleteId, pending) ->
-                Text(athleteName(athleteId), style = MaterialTheme.typography.titleSmall)
-                pending.forEach { edit ->
-                    Panel(Modifier.fillMaxWidth()) {
-                        Text(edit.label, style = MaterialTheme.typography.bodyMedium)
-                        Muted("Check this athlete's calendar. The earlier request could still arrive after release.")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                            AppButton("Check again", onCheck, enabled = !recovery.busy && !locked)
-                            AppButton(
-                                "I've checked intervals.icu — release",
-                                { onConfirmChecked(edit) },
-                                enabled = !recovery.busy && !locked,
-                            )
-                        }
-                    }
+    // As on the desktop: from the Wide width the detail docks beside the grid, showing today's or the next workout until
+    // one is chosen or it is closed (CA-12); below it, it overlays the grid, whose weeks become strips.
+    val docked = width >= Breakpoints.Wide
+    var dismissed by remember(month) { mutableStateOf(false) }
+    val shown =
+        selection
+            ?: state.today
+                ?.takeIf { docked && !dismissed }
+                ?.let { defaultEntry(state.weeks, it) }
+                ?.let(CalendarSelection::Entry)
+    // Unlike a chosen chip, the docked default entry starts no edit checks: on the web they can start browser history.
+    val close = {
+        dismissed = true
+        onSelection(null)
+    }
+    val escape = {
+        val move = editState.move
+        val delete = editState.delete
+        val loose = editState.loose
+        when {
+            spans.spans.state.value.open -> spans.selectionChanged()
+            move?.saving == true || delete?.deleting == true || loose?.saving == true -> Unit
+            loose?.open == true -> actions.cancelLoose()
+            delete?.open == true -> actions.cancelDelete()
+            move?.open == true -> actions.cancelMove()
+            else -> close()
+        }
+    }
+    val editor = editing.editor
+    val detail: (@Composable () -> Unit)? =
+        when {
+            editor != null -> {
+                { SpanEditorSection(editor, spans.spans) }
+            }
+            shown is CalendarSelection.Entry -> {
+                { WebWorkoutDetail(shown.entry, state, close, actions, editState, editStatus) }
+            }
+            shown is CalendarSelection.Span -> {
+                {
+                    SpanDetail(
+                        shown.entry,
+                        spans.spans,
+                        editing.removal?.takeIf { it.span.eventId == shown.entry.span.eventId },
+                        spanState.receipt,
+                        close,
+                        spans::edit,
+                        spans::delete,
+                        onManageAway,
+                    )
                 }
             }
+            else -> null
         }
-        spanPending()
-        spanState.notice?.let { Notice(it, tone = Tone.ATTENTION) }
-        if (state.awayUnreadable) Muted("Some plan details are only available in the desktop app.")
-        state.error?.let { ErrorText(it) }
-        val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
-        Legend(width >= Breakpoints.Medium, strides)
-        MonthGridView(
-            previewWeeks(state.weeks, shownLooseChanges),
-            selection,
-            strips = width < Breakpoints.Expanded,
-            Modifier.fillMaxWidth(),
-            onSelection,
-            { gesturesOpen && actions.draggable(it, state) },
-            shownLooseChanges,
-            spanState.range?.days,
-            DayGestures(
-                { if (gesturesOpen) spans.clickDay(it) },
-                { if (gesturesOpen) spans.startRange(it) },
-                spans::rangeTo,
-                spans::endRange,
-            ),
-        ) { entry, date ->
-            if (gesturesOpen && date != null && date != entry.date) {
-                onSelection(CalendarSelection.Entry(entry))
-                actions.drop(entry, date, state)
-            }
-        }
-        val editor = editing.editor
-        if (editor != null) {
-            SpanEditorSection(editor, spans.spans)
-            return@Page
-        }
-        when (val selected = selection) {
-            is CalendarSelection.Entry ->
-                Panel(Modifier.fillMaxWidth()) {
-                    Text(selected.entry.title, style = MaterialTheme.typography.titleMedium)
-                    Muted(selected.entry.date.format(Dates.weekdayDayMonth))
-                    val description = selected.entry.workout?.description ?: selected.entry.event?.description
-                    description?.takeIf { it.isNotBlank() }?.let { Text(it.trim()) }
-                    selected.entry.activity
-                        ?.distanceM
-                        ?.let { Muted("Distance: ${LocalUnits.current.distanceWithUnit(it)}") }
-                    if (editStatus.loading) Muted("Checking this workout…")
-                    editStatus.error?.let { ErrorText(it) }
-                    if (editStatus.external) {
-                        Muted(
-                            "This plan's details aren't in intervals.icu yet, so it's checked as an outside plan. A new plan, revision or realign in the desktop app can enable full checks.",
-                        )
-                        if (editState.move?.preview == null && editState.delete?.preview == null) Muted(DESKTOP_SETTINGS_UNKNOWN)
-                    }
-                    if (editStatus.needsMethod) {
-                        Muted(methodQuestion(null))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                            MethodId.entries.forEach { method ->
-                                AppButton(method.displayName, { actions.chooseMethod(method) })
+    Box(Modifier.fillMaxHeight()) {
+        Page(
+            month.format(Dates.monthYear),
+            context = name,
+            loading = loading,
+            // Month navigation sits by the title it changes (SPEC AC 111).
+            titleActions = {
+                IconAction(AppIcons.ChevronLeft, "Previous month", { onMonth(month.minusMonth()) }, enabled = !locked)
+                IconAction(AppIcons.ChevronRight, "Next month", { onMonth(month.plusMonth()) }, enabled = !locked)
+                // Today on the month already shown reads nothing again.
+                AppButton(
+                    "Today",
+                    {
+                        state.today
+                            ?.let { YearMonth(it.year, it.month) }
+                            ?.takeIf { it != month }
+                            ?.let(onMonth)
+                    },
+                    enabled = !locked,
+                )
+            },
+            actions = {
+                IconAction(AppIcons.Refresh, "Refresh", onRefresh, enabled = !locked && !loading)
+            },
+        ) {
+            val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
+            Legend(width >= Breakpoints.Medium, strides)
+            recovery.message?.let { Muted(it) }
+            editState.retryError?.let { ErrorText(it) }
+            if (shown !is CalendarSelection.Entry) editStatus.error?.let { ErrorText(it) }
+            state.unfinishedDeletes.forEach { UnfinishedDeleteNotice(it, editState.retrying, actions) }
+            if (recovery.pending.isNotEmpty()) {
+                Muted(PENDING_CALENDAR_EDIT)
+                recovery.pending.groupBy { it.athleteId }.forEach { (athleteId, pending) ->
+                    Text(athleteName(athleteId), style = MaterialTheme.typography.titleSmall)
+                    pending.forEach { edit ->
+                        Panel(Modifier.fillMaxWidth()) {
+                            Text(edit.label, style = MaterialTheme.typography.bodyMedium)
+                            Muted("Check this athlete's calendar. The earlier request could still arrive after release.")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                                AppButton("Check again", onCheck, enabled = !recovery.busy && !locked)
+                                AppButton(
+                                    "I've checked intervals.icu — release",
+                                    { onConfirmChecked(edit) },
+                                    enabled = !recovery.busy && !locked,
+                                )
                             }
                         }
                     }
-                    if (editStatus.needsHistory) {
-                        Muted(
-                            "RunningCoach on the web keeps its own record of your changes in this browser. Changes made in the desktop app, or before this browser's data was cleared, aren't known here.",
-                        )
-                        Muted(
-                            "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
-                        )
-                        AppButton("Continue", { actions.startHistory() })
-                    }
-                    if (editState.move?.preview != null || editState.delete?.preview != null) {
-                        Muted(
-                            "Away periods set only in the desktop app aren't known here. Add them in intervals.icu.",
-                        )
-                        if (editStatus.external) Muted(DESKTOP_SETTINGS_UNKNOWN)
-                        Muted(
-                            "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
-                        )
-                    }
-
-                    if (editState.delete?.open != true) editState.move?.let { MoveSection(it, actions) }
-                    if (editState.move?.open != true) editState.delete?.let { DeleteSection(it, actions) }
-                    editState.loose?.let { LooseWorkoutSection(it, state.weeks, actions) }
                 }
-            is CalendarSelection.Span ->
-                SpanDetail(
-                    selected.entry,
-                    spans.spans,
-                    editing.removal?.takeIf { it.span.eventId == selected.entry.span.eventId },
-                    spanState.receipt,
-                    { onSelection(null) },
-                    spans::edit,
-                    spans::delete,
-                    onManageAway,
-                )
-            null -> Muted("Select a workout or span to see its date.")
+            }
+            spanPending()
+            spanState.notice?.let { Notice(it, tone = Tone.ATTENTION) }
+            if (state.awayUnreadable) Muted(PLAN_SETTINGS_UNKNOWN)
+            state.error?.let { ErrorText(it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
+                MonthGridView(
+                    previewWeeks(state.weeks, shownLooseChanges),
+                    shown,
+                    strips = !docked,
+                    Modifier.weight(1f),
+                    onSelection,
+                    { gesturesOpen && actions.draggable(it, state) },
+                    shownLooseChanges,
+                    spanState.range?.days,
+                    DayGestures(
+                        { if (gesturesOpen) spans.clickDay(it) },
+                        { if (gesturesOpen) spans.startRange(it) },
+                        spans::rangeTo,
+                        spans::endRange,
+                    ),
+                ) { entry, date ->
+                    if (gesturesOpen && date != null && date != entry.date) {
+                        onSelection(CalendarSelection.Entry(entry))
+                        actions.drop(entry, date, state)
+                    }
+                }
+                if (docked) {
+                    Box(Modifier.width(DrawerWidth)) {
+                        if (detail == null) {
+                            Panel(Modifier.fillMaxWidth()) {
+                                Cap("Workout")
+                                Muted("Select a workout to see its steps and how it went.", small = false)
+                            }
+                        } else {
+                            detail()
+                        }
+                    }
+                }
+            }
+            if (state.weeks.isEmpty() && !loading) Muted("Nothing on the calendar for this month.")
+        }
+        if (!docked && detail != null) {
+            Scrim(close)
+            val pad = pagePadding()
+            OverlayDrawer(
+                if (editor != null) SpanEditor::class else shown,
+                listOf(
+                    editState.move?.let { it.picking to (it.preview != null) },
+                    editState.delete?.preview != null,
+                    editing.removal != null,
+                    editState.loose?.let { it.picking to (it.preview != null) },
+                ),
+                escape,
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(start = pad, top = DrawerTop, end = pad, bottom = pad)
+                    .widthIn(max = DrawerWidth),
+                detail,
+            )
         }
     }
 }
+
+/** The shared workout detail with the web app's checks, notices and edits as its actions. */
+@Composable
+private fun WebWorkoutDetail(
+    entry: DayEntry,
+    state: CalendarState,
+    onClose: () -> Unit,
+    actions: WebCalendarActions,
+    editState: CalendarState,
+    editStatus: WebCalendarEditStatus,
+) {
+    WorkoutDetail(entry, onClose, state.deviations[entry.workout?.id].orEmpty()) {
+        if (editStatus.loading) Muted("Checking this workout…")
+        editStatus.error?.let { ErrorText(it) }
+        if (editStatus.external) {
+            Muted(
+                "This plan's details aren't in intervals.icu yet, so it's checked as an outside plan. A new plan, revision or realign in the desktop app can enable full checks.",
+            )
+            if (editState.move?.preview == null && editState.delete?.preview == null) Muted(DESKTOP_SETTINGS_UNKNOWN)
+        }
+        if (editStatus.needsMethod) {
+            Muted(methodQuestion(null))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                MethodId.entries.forEach { method ->
+                    AppButton(method.displayName, { actions.chooseMethod(method) })
+                }
+            }
+        }
+        if (editStatus.needsHistory) {
+            Muted(
+                "RunningCoach on the web keeps its own record of your changes in this browser. Changes made in the desktop app, or before this browser's data was cleared, aren't known here.",
+            )
+            Muted(
+                "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
+            )
+            AppButton("Continue", { actions.startHistory() })
+        }
+        if (editState.move?.preview != null || editState.delete?.preview != null) {
+            Muted(
+                "Away periods set only in the desktop app aren't known here. Add them in intervals.icu.",
+            )
+            if (editStatus.external) Muted(DESKTOP_SETTINGS_UNKNOWN)
+            Muted(
+                "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
+            )
+        }
+        if (editState.delete?.open != true) editState.move?.let { MoveSection(it, actions) }
+        if (editState.move?.open != true) editState.delete?.let { DeleteSection(it, actions) }
+        editState.loose?.let { LooseWorkoutSection(it, state.weeks, actions) }
+    }
+}
+
+/**
+ * Shown on the Dashboard and Calendar when this browser has no record of the applied plan: its planned distances, paces,
+ * plan week and season are derived from its workouts with the desktop's defaults, which its own settings may change.
+ */
+internal const val PLAN_SETTINGS_UNKNOWN = "Some plan settings are only known to the desktop app, so planned figures may differ."
 
 internal const val DESKTOP_SETTINGS_UNKNOWN =
     "Settings saved only in the desktop app (ceiling, injury reports, hard efforts and races) aren't known here, so warnings may be fewer."

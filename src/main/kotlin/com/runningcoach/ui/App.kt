@@ -81,7 +81,7 @@ fun App(
 ) {
     val scope = rememberCoroutineScope()
     val connect = remember { ConnectHolder(services, scope).also { it.restore() } }
-    val display = remember { DisplayHolder(services, scope) }
+    val display = remember { DisplayHolder(services, scope, connect.localDataCleared) }
     val connectState by connect.state.collectAsState()
     val displayState by display.state.collectAsState()
     RunningCoachTheme(displayState.theme) {

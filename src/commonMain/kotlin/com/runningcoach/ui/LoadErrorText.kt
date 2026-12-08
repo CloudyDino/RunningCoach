@@ -9,12 +9,7 @@ internal fun browserReadErrorText(
     oauth: Boolean,
     coachedIds: List<String>,
     nameOf: (String) -> String,
-): String {
-    if (!oauth && e.status in listOf(401, 403)) {
-        return "intervals.icu refused the API key (HTTP ${e.status}). Disconnect in Settings and connect again with a current key."
-    }
-    return readLoadErrorText(e, oauth, coachedIds, nameOf).replace("Settings → Account", "Settings")
-}
+): String = readLoadErrorText(e, oauth, coachedIds, nameOf).replace("Settings → Account", "Settings")
 
 internal fun readLoadErrorText(
     e: IntervalsApiException,

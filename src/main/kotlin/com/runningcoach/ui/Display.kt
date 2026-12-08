@@ -8,9 +8,12 @@ import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 /** The saved display choices. */
@@ -27,12 +30,17 @@ data class DisplayState(
 class DisplayHolder(
     private val services: AppServices,
     private val scope: CoroutineScope,
+    cleared: Flow<Int> = emptyFlow(),
 ) {
-    private val mutableState =
-        MutableStateFlow(
-            logged { services.prefsBlocking("read") { it.load() } }?.display?.toState() ?: DisplayState(),
-        )
+    private val mutableState = MutableStateFlow(stored())
     val state: StateFlow<DisplayState> = mutableState.asStateFlow()
+
+    init {
+        // A logout that removed all local data reset the preferences file, so the display goes back to its defaults.
+        scope.launch { cleared.drop(1).collect { mutableState.value = stored() } }
+    }
+
+    private fun stored(): DisplayState = logged { services.prefsBlocking("read") { it.load() } }?.display?.toState() ?: DisplayState()
 
     fun setUnits(units: Units): Job = save(state.value.copy(units = units))
 

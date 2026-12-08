@@ -18,6 +18,12 @@ valid generated details replace the external intent while keeping that browser's
 links, deletions and history start date. If an upgrade fails, the already-read browser record remains visible and the
 upgrade is retried on a later load. Desktop-only away periods and settings remain unknown on the web.
 
+Read-only views do not need the plan's details. Without a browser record for the applied plan, the web Dashboard and
+Calendar derive planned distances, paces, plan week, season, weekly split and ceiling from the plan's workouts exactly
+as the desktop does without a plan record (walks counted, the default method), refined by a valid shared details block
+where one exists. A short muted note says that some plan settings are only known to the desktop app, so planned figures
+may differ. Edits still need the details or an explicit method choice, as above.
+
 Planned detail edits must PUT only the matching folder's id, name and updated description from a fresh folder-list GET,
 then compare every field of the full folder on read-back. Folder responses can include a share token; do not log or persist
 the raw document in the recovery journal. The public API schema does not guarantee that omitted fields are preserved.

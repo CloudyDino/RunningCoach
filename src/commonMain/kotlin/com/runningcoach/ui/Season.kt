@@ -1,6 +1,9 @@
 package com.runningcoach.ui
 
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.PlanPhaseName
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
 import kotlinx.datetime.LocalDate
@@ -153,3 +156,34 @@ private fun weekIndex(
 ): Int = start.daysTo(date).floorDiv(DAYS_PER_WEEK).toInt()
 
 private const val DAYS_PER_WEEK = 7L
+
+/**
+ * The season strip of [plan], named [name]: its race is [record]'s goal race, else the plan's race workout, with
+ * the record's distance and goal; down weeks are the record's.
+ */
+internal fun seasonOf(
+    plan: AnalysedPlan,
+    name: String?,
+    record: PlanRecord?,
+    today: LocalDate,
+): Season? {
+    val start = plan.folder.startDate ?: return null
+    val raceDate =
+        record?.goalRaceDate?.let(LocalDate::parse)
+            ?: plan.workouts
+                .filter { it.kind == WorkoutKind.RACE }
+                .minOfOrNull { it.date }
+    val race =
+        raceDate?.let { date ->
+            SeasonRace(date, record?.raceDistanceMeters?.takeIf { record.goalRaceDate != null }, record?.goalTimeSec)
+        }
+    return season(
+        name ?: "Plan",
+        start,
+        (0 until plan.weekCount).map(plan::weekVolume),
+        today,
+        race,
+        plan.leadInWeeks,
+        record?.downWeekIndexes.orEmpty().toSet(),
+    )
+}
