@@ -58,6 +58,10 @@ fun DashboardContent(
         },
     ) {
         state.error?.let { ErrorText(it) }
+        if (phone) {
+            PhoneDashboard(state, suggestionsState, tiles, trends, { trends = !trends }, onNavigate)
+            return@Page
+        }
         plan?.season?.let { SeasonCard(it, compact = width < Breakpoints.Medium) }
         Split(stack, 4f, 7f, { Headline(state) }, { VolumeCard(state, compactHeader = width < CompactHeaderWidth) })
         val readiness = state.readiness
@@ -76,13 +80,10 @@ fun DashboardContent(
                 Panes(false, listOf(1f, 1f).take(cards.size - 1), equalHeight = true) { i, m -> cards[i](m) }
                 cards.last()(Modifier)
             }
-            // On a phone the suggestions summary follows Fitness, as in the phone design (option 1A).
-            phone -> cards.dropLast(1).forEach { it(Modifier) }
             else -> cards.forEach { it(Modifier) }
         }
         if (trends) WellnessTiles(tiles)
         FitnessCard(state)
-        if (phone) cards.last()(Modifier)
         Split(stack, 7f, 5f, { RecentRuns(state.recent) }, {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 PacesCard(state.plan)
@@ -90,6 +91,38 @@ fun DashboardContent(
             }
         })
         Hairline()
-        Muted("Distances, times and wellness are intervals.icu's own figures; weekly totals count Run, Trail Run and Virtual Run.")
+        Muted(FIGURES_NOTE)
     }
+}
+
+private const val FIGURES_NOTE =
+    "Distances, times and wellness are intervals.icu's own figures; weekly totals count Run, Trail Run and Virtual Run."
+
+/**
+ * The Dashboard on a phone, one column in the order a runner checks it (D3): Today first, then this week, the season,
+ * the weekly chart, readiness ([trends] its wellness tiles), Fitness, the suggestions summary, recent runs, paces and
+ * the week ahead.
+ */
+@Composable
+private fun PhoneDashboard(
+    state: DashboardState,
+    suggestionsState: SuggestionsState,
+    tiles: List<WellnessSummary>,
+    trends: Boolean,
+    onTrends: () -> Unit,
+    onNavigate: (AppTab) -> Unit,
+) {
+    TodayCard(state, Modifier)
+    Headline(state)
+    state.plan?.season?.let { SeasonCard(it, compact = true) }
+    VolumeCard(state, compactHeader = true)
+    state.readiness?.let { ReadinessCard(it, Modifier, trends, if (tiles.isEmpty()) null else onTrends) }
+    if (trends) WellnessTiles(tiles)
+    FitnessCard(state)
+    SuggestionsSummaryCard(suggestionsState, { onNavigate(AppTab.SUGGESTIONS) }, Modifier)
+    RecentRuns(state.recent)
+    PacesCard(state.plan)
+    NextDays(state)
+    Hairline()
+    Muted(FIGURES_NOTE)
 }

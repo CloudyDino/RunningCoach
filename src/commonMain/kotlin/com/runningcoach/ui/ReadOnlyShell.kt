@@ -55,6 +55,7 @@ import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
+import com.runningcoach.ui.components.Disclosure
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.ExpandChevron
@@ -1201,13 +1202,14 @@ private fun WebWorkoutDetail(
             AppButton("Continue", { actions.startHistory() })
         }
         if (editState.move?.preview != null || editState.delete?.preview != null) {
-            Muted(
-                "Away periods set only in the desktop app aren't known here. Add them in intervals.icu.",
-            )
-            if (editStatus.external) Muted(DESKTOP_SETTINGS_UNKNOWN)
-            Muted(
-                "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
-            )
+            val notes =
+                listOfNotNull(
+                    "Away periods set only in the desktop app aren't known here. Add them in intervals.icu.",
+                    DESKTOP_SETTINGS_UNKNOWN.takeIf { editStatus.external },
+                    "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
+                )
+            // On a phone they fold into one line over the check (G9).
+            if (windowClass.compact) Disclosure(ABOUT_WEB_CHANGES, notes.joinToString(" ")) else notes.forEach { Muted(it) }
         }
         if (editState.delete?.open != true) editState.move?.let { MoveSection(it, actions) }
         if (editState.move?.open != true) editState.delete?.let { DeleteSection(it, actions) }

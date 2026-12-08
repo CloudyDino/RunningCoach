@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -12,16 +13,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.runningcoach.app.AvailabilityService
 import com.runningcoach.ui.components.AppButton
+import com.runningcoach.ui.components.AppIcons
+import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Hairline
+import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
@@ -158,8 +165,28 @@ private fun TimeOffRowView(
             row.note?.let { Muted(it) }
             if (sportLimits) Muted(AvailabilityService.SPORT_LIMITS)
         }
-        AppButton("Edit", { holder.edit(row) }, kind = ButtonKind.GHOST, enabled = !sportLimits)
-        AppButton("Delete", { holder.delete(row) }, kind = ButtonKind.DANGER)
+        if (windowClass.compact) {
+            // On a phone the row keeps its width for its two lines; Edit and Delete are in its overflow menu (T1).
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                IconAction(AppIcons.More, "Actions for ${row.type} · ${row.dates}", { menu = true }, bordered = false)
+                AppMenu(menu, { menu = false }, header = "${row.type} · ${row.dates}") {
+                    if (!sportLimits) {
+                        MenuRow("Edit", {
+                            menu = false
+                            holder.edit(row)
+                        })
+                    }
+                    MenuAction("Delete") {
+                        menu = false
+                        holder.delete(row)
+                    }
+                }
+            }
+        } else {
+            AppButton("Edit", { holder.edit(row) }, kind = ButtonKind.GHOST, enabled = !sportLimits)
+            AppButton("Delete", { holder.delete(row) }, kind = ButtonKind.DANGER)
+        }
     }
 }
 
