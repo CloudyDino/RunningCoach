@@ -33,15 +33,18 @@ import com.runningcoach.ui.theme.Spacing
  * app's could not be read, each on its own (COR-6), the line once an entry changed was gone, one row per entry with Edit
  * and Delete, and the open form or delete confirmation right under its row (COR-7). Rows come current and upcoming
  * first, then those that ended in the last [TimeOffHolder.RECENT_DAYS] days, each under a small heading; older ones sit
- * behind "Show older (N)". It reads the list again whenever it is shown.
+ * behind "Show older (N)". It reads the list again whenever it is shown. [addHint] says how entries are added.
  */
 @Composable
-fun TimeOffSection(holder: TimeOffHolder) {
+fun TimeOffSection(
+    holder: TimeOffHolder,
+    addHint: String = TimeOffHolder.ADD_FROM_CALENDAR,
+) {
     val state by holder.state.collectAsState()
     val awayState by holder.away.state.collectAsState()
     val editing by holder.spans.state.collectAsState()
     LaunchedEffect(holder) { holder.load() }
-    Muted(TimeOffHolder.ADD_FROM_CALENDAR)
+    Muted(addHint)
     listOfNotNull(state.eventsError, state.reportsError).forEach { Notice(it, tone = Tone.ATTENTION) }
     state.notice?.let { Notice(it, tone = Tone.ATTENTION) }
     val rows = timeOffRows(state.events, awayState.rows, state.reports)

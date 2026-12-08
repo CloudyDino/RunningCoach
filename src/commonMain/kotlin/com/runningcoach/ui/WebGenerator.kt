@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.ui.components.AppButton
@@ -49,7 +50,8 @@ internal fun WebGenerator(
         context = athleteName?.let { "for $it" },
         loading = setup.busy || state.loading,
         actions = {
-            Muted("Uses $LOOKBACK_WEEKS weeks of history")
+            // The note takes what the reload button leaves, so a narrow header shortens it rather than squeezing the button (G5).
+            Muted("Uses $LOOKBACK_WEEKS weeks of history", Modifier.weight(1f, fill = false), maxLines = 1)
             IconAction(
                 AppIcons.Refresh,
                 "Reload athlete data",

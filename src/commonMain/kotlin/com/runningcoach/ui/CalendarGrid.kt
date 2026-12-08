@@ -55,11 +55,22 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputEventHandler
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
@@ -67,6 +78,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import com.runningcoach.domain.FolderSnapshot
@@ -279,7 +291,8 @@ internal fun MonthGridView(
         )
     Box(
         modifier
-            .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
+            // Unclipped: with the grid's top scrolled out of view its clipped bounds would place every point too low.
+            .onGloballyPositioned { origin = it.positionInRoot() }
             .onEmptyDays({ point -> dropTarget(cells, origin + point) }, dayGestures),
     ) {
         Column(
@@ -406,8 +419,10 @@ internal class DayGestures(
 /**
  * A primary press on empty day space, the day [dayAt] finds under a point of this element (null outside every day),
  * reported to [gestures] (availability SPEC AC 1–4, SPEC-8): a press a chip or a span bar took is theirs, so a chip's
- * drag still moves it; let go before the pointer moves the platform's drag slop it is a click on its day, else a range
- * drag following the pointer until it is let go.
+ * drag still moves it. With the mouse, let go before the pointer moves the platform's drag slop it is a click on its day,
+ * else a range drag following the pointer until it is let go. By touch the gesture is the page's until it is held for
+ * the platform's long-press timeout, so a swipe still scrolls: a tap is a click on its day, and a long press starts the
+ * range drag, from then on consumed.
  */
 @Composable
 private fun Modifier.onEmptyDays(
@@ -420,7 +435,12 @@ private fun Modifier.onEmptyDays(
     return pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            if (down.isConsumed || !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+            if (down.isConsumed) return@awaitEachGesture
+            if (down.type.isTouch) {
+                touchOnEmptyDays(down, { at(it) }, { current })
+                return@awaitEachGesture
+            }
+            if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
             val day = at(down.position) ?: return@awaitEachGesture
             var dragging = false
             while (true) {
@@ -448,7 +468,75 @@ private fun Modifier.onEmptyDays(
     }
 }
 
-/** [entry]'s chip dragged as [chipDrag] reports it, in window coordinates; a chip that may not move starts no drag (move SPEC AC 19). */
+/** Touch and the stylus, whose presses wait for a long press before they drag, so a swipe can scroll the page. */
+private val PointerType.isTouch: Boolean get() = this == PointerType.Touch || this == PointerType.Stylus
+
+/** How a touch [down] went before the long-press timeout: let go where it went down, moved off, or [Held] there. */
+private sealed interface TouchHold {
+    data object Tap : TouchHold
+
+    data object Cancelled : TouchHold
+
+    data class Held(
+        val position: Offset,
+    ) : TouchHold
+}
+
+/**
+ * Waits up to the platform's long-press timeout for touch [down] without consuming anything, so the page can still
+ * take a swipe: let go first it is a [TouchHold.Tap] (unless something else took the release), moved the touch slop or
+ * lost it is [TouchHold.Cancelled], and still held where it went down it is [TouchHold.Held].
+ */
+private suspend fun AwaitPointerEventScope.awaitTouchHold(down: PointerInputChange): TouchHold {
+    var position = down.position
+    return withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        var outcome: TouchHold? = null
+        while (outcome == null) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+            outcome =
+                when {
+                    change == null -> TouchHold.Cancelled
+                    !change.pressed -> if (change.isConsumed) TouchHold.Cancelled else TouchHold.Tap
+                    (change.position - down.position).getDistance() >= viewConfiguration.touchSlop -> TouchHold.Cancelled
+                    else -> null.also { position = change.position }
+                }
+        }
+        outcome
+    } ?: TouchHold.Held(position)
+}
+
+/**
+ * A touch on empty day space (availability SPEC AC 1–4): a tap clicks its day; a long press starts a range on it that
+ * follows the touch, consumed so the page no longer scrolls, until it is let go; lost mid-drag it ends with nothing marked.
+ */
+private suspend fun AwaitPointerEventScope.touchOnEmptyDays(
+    down: PointerInputChange,
+    dayAt: (Offset) -> LocalDate?,
+    gestures: () -> DayGestures,
+) {
+    val day = dayAt(down.position) ?: return
+    when (awaitTouchHold(down)) {
+        TouchHold.Cancelled -> return
+        TouchHold.Tap -> return gestures().onClick(day)
+        is TouchHold.Held -> gestures().onStart(day)
+    }
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+        if (change == null) {
+            gestures().onMove(null)
+            return gestures().onEnd()
+        }
+        change.consume()
+        if (!change.pressed) return gestures().onEnd()
+        gestures().onMove(dayAt(change.position))
+    }
+}
+
+/**
+ * [entry]'s chip dragged as [chipDrag] reports it, in window coordinates; a chip that may not move starts no drag (move
+ * SPEC AC 19). The mouse drags it once it moves the drag slop; touch lifts it after the platform's long-press timeout,
+ * so a swipe over a chip still scrolls the page, then it follows the touch, consumed, until it is let go.
+ */
 @Composable
 private fun Modifier.dragToMove(
     entry: DayEntry,
@@ -458,17 +546,84 @@ private fun Modifier.dragToMove(
     var bounds by remember { mutableStateOf(Rect.Zero) }
     // The gesture outlives recompositions, so it reports to the grid's latest cells.
     val current by rememberUpdatedState(chipDrag)
-    return onGloballyPositioned { bounds = it.boundsInRoot() }.pointerInput(entry) {
-        detectDragGestures(
-            onDragStart = { at -> current.onStart(entry, bounds, at) },
-            onDragEnd = { current.onEnd() },
-            onDragCancel = { current.onCancel() },
-            onDrag = { change, by ->
-                change.consume()
-                current.onMove(by)
-            },
-        )
+    return onGloballyPositioned { bounds = it.boundsInRoot() }
+        .nonTouchPointerInput(entry) {
+            detectDragGestures(
+                onDragStart = { at -> current.onStart(entry, bounds, at) },
+                onDragEnd = { current.onEnd() },
+                onDragCancel = { current.onCancel() },
+                onDrag = { change, by ->
+                    change.consume()
+                    current.onMove(by)
+                },
+            )
+        }.pointerInput(entry) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (!down.type.isTouch) return@awaitEachGesture
+                val held = awaitTouchHold(down) as? TouchHold.Held ?: return@awaitEachGesture
+                current.onStart(entry, bounds, held.position)
+                var last = held.position
+                while (true) {
+                    // A tooltip may take the first event after a long press, so positions count even when consumed.
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                    if (change == null) return@awaitEachGesture current.onCancel()
+                    change.consume()
+                    if (change.position != last) current.onMove(change.position - last)
+                    last = change.position
+                    if (!change.pressed) return@awaitEachGesture current.onEnd()
+                }
+            }
+        }
+}
+
+/**
+ * Pointer input running [block], as [pointerInput] with [key] does, for every pointer but touch and the stylus, which
+ * pass it by: a detector there keeps exactly its mouse behaviour while touch is handled apart.
+ */
+private fun Modifier.nonTouchPointerInput(
+    key: Any?,
+    block: suspend PointerInputScope.() -> Unit,
+): Modifier = this then NonTouchPointerInputElement(key, block)
+
+private class NonTouchPointerInputElement(
+    private val key: Any?,
+    private val block: suspend PointerInputScope.() -> Unit,
+) : ModifierNodeElement<NonTouchPointerInputNode>() {
+    override fun create() = NonTouchPointerInputNode(block)
+
+    override fun update(node: NonTouchPointerInputNode) = node.restart(block)
+
+    // As pointerInput's keys: a new block alone, as each recomposition makes, keeps the running gesture.
+    override fun equals(other: Any?) = other is NonTouchPointerInputElement && other.key == key
+
+    override fun hashCode() = key.hashCode()
+}
+
+private class NonTouchPointerInputNode(
+    block: suspend PointerInputScope.() -> Unit,
+) : DelegatingNode(),
+    PointerInputModifierNode {
+    private val input = delegate(SuspendingPointerInputModifierNode(PointerInputEventHandler { block() }))
+
+    fun restart(block: suspend PointerInputScope.() -> Unit) {
+        input.pointerInputEventHandler = PointerInputEventHandler { block() }
+        input.resetPointerInputHandler()
     }
+
+    override fun onPointerEvent(
+        pointerEvent: PointerEvent,
+        pass: PointerEventPass,
+        bounds: IntSize,
+    ) {
+        if (pointerEvent.changes.none { it.type.isTouch }) input.onPointerEvent(pointerEvent, pass, bounds)
+    }
+
+    override fun onCancelPointerInput() = input.onCancelPointerInput()
+
+    override fun onDensityChange() = input.onDensityChange()
+
+    override fun onViewConfigurationChange() = input.onViewConfigurationChange()
 }
 
 @Composable

@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -181,7 +182,8 @@ internal fun ReplaceReviewSheet(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            // Cancel moves under Apply only when the row has no room for both, so neither is ever squeezed (R1).
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 AppButton(applyLabel(review), onConfirm, kind = ButtonKind.PRIMARY)
                 AppButton("Cancel", onDecline, kind = ButtonKind.GHOST)
             }

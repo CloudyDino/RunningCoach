@@ -129,7 +129,7 @@ private fun Selected(
             is CalendarSelection.Span -> "${selection.entry.title}: ${selection.entry.dates}"
             null -> marked?.let { "Marked ${it.start.format(Dates.dayMonth)} – ${it.endInclusive.format(Dates.dayMonth)}" }
         }
-    Muted(text ?: "Select a chip or span, or drag across empty days to mark them.")
+    Muted(text ?: "Select a chip or span, or press and hold on an empty day, then drag across days to mark them.")
 }
 
 /** The plan builder's shared inputs, preview and checks for the synthetic plan; nothing is created. */

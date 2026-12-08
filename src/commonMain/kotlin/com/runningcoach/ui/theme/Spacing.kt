@@ -109,6 +109,23 @@ object FormSize {
     val stepperButton = 34.dp
 }
 
+/**
+ * The date picker dialog: Material's own width and tallest height, the window it needs around it before it is shown
+ * constrained instead (a phone's width, or a Short window's height; P3), the margin it keeps from the window's edges then,
+ * and its buttons' spacing and padding, as Material's. Constrained, it scrolls, and below [width], which its seven 48 dp
+ * day columns need, it is scaled down rather than cut.
+ */
+object PickerSize {
+    val width = 360.dp
+    val height = 568.dp
+    val fitWidth = 392.dp
+    val fitHeight = 480.dp
+    val margin = 8.dp
+    val buttonGap = 8.dp
+    val buttonsEnd = 6.dp
+    val buttonsBottom = 8.dp
+}
+
 /** The plan builder's empty preview: the round mark before each checklist line. */
 object ChecklistSize {
     val mark = 18.dp

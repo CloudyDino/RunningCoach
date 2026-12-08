@@ -48,8 +48,9 @@ the divider. `Hatch.stub` is the height of a hatched chart bar with no volume, `
 suggestions list and the review sheet (the keyboard hint's corner, the sheet's width, the week and day label columns), and `StripSize` the Dashboard's strips
 (the workout profile, the season ribbon and its marker, a readiness range bar and its columns, the verdict badge). The
 season strip's countdown is set in `Typography.countdown`. `FormSize` holds the plan form's input height and stepper
-buttons, `ChecklistSize` the empty preview's checklist marks, `ShortcutSize` the keyboard shortcut list, and `FitnessSize`
-the Fitness card (the form block's width, its zone scale and the chart's height). The card's form is set in
+buttons, `ChecklistSize` the empty preview's checklist marks, `ShortcutSize` the keyboard shortcut list, `FitnessSize`
+the Fitness card (the form block's width, its zone scale and the chart's height), and `PickerSize` the date picker: Material's
+size, the window it needs before it is constrained, and the constrained dialog's margin and button spacing. The card's form is set in
 `Typography.formFigure`.
 
 ## Dates
@@ -288,7 +289,10 @@ Suggestions moves under Today and Readiness, and below the Medium width every ca
   both ends, as it runs a year on; once deleted, the drawer shows the receipt alone, with no action left.
 - Empty day space is for time off: a click (the day number included) opens the span editor in the drawer on that day,
   and a drag past the platform's drag slop marks the days it crosses in the drop-target tint (`DROP_TARGET_ALPHA`) and
-  opens the editor on them when let go. A press on a chip or a span bar stays theirs, so chips still drag to move. The
+  opens the editor on them when let go. A press on a chip or a span bar stays theirs, so chips still drag to move. By
+  touch a tap is the click; a drag needs a long press first (the platform's long-press timeout, the day marked as it
+  lifts), so a swipe over the grid still scrolls the page, and nothing is consumed before it. A chip likewise lifts by
+  touch only after a long press, then moves through the same checked move; the mouse drags both exactly as before. The
   editor is a panel in the drawer: Type and Availability as `Segmented` choices, the first and last day as date fields,
   max minutes only while Limited is chosen, a note, one muted "Overlaps:" line, then Save and Cancel; what a save says
   shows as a notice above the buttons, and a saved span opens in the drawer with a receipt. A span event's detail ends

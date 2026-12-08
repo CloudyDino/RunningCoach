@@ -352,7 +352,7 @@ internal fun ReadOnlyShell(
                                             {
                                                 spanPending()
                                                 Muted(WEB_TIME_OFF_NOTE)
-                                                TimeOffSection(timeOff.holder)
+                                                TimeOffSection(timeOff.holder, TimeOffHolder.ADD_FROM_CALENDAR_ANY_POINTER)
                                             },
                                             { selected ->
                                                 try {
