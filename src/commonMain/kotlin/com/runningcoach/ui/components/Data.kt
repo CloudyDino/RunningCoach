@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,15 +55,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import com.runningcoach.domain.MISSING
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Hatch
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.SPAN_TINT_ALPHA
 import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.TouchTarget
 import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.chipTitle
 import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.figure
+import com.runningcoach.ui.windowClass
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -119,6 +123,8 @@ fun BarChart(
     val labelStyle = MaterialTheme.typography.caption.copy(color = muted, lineHeight = TextUnit.Unspecified)
     val valueStyle = DataStyles.tiny.copy(color = muted)
     val selectedColor = MaterialTheme.colorScheme.primary
+    // On a phone, value labels that would meet are thinned out, counting back from the last bar.
+    val thin = windowClass.phone
     val click =
         if (onBarClick == null) {
             Modifier
@@ -150,6 +156,13 @@ fun BarChart(
             g += step
         }
         val bw = (size.width - left) / bars.size
+        val labelStep =
+            if (thin) {
+                val widest = bars.maxOf { bar -> bar.label?.let { measurer.measure(it, valueStyle).size.width } ?: 0 }
+                ceil((widest + Spacing.xs.toPx()) / bw).toInt().coerceAtLeast(1)
+            } else {
+                1
+            }
         bars.forEachIndexed { i, bar ->
             val x = left + i * bw + bw * 0.18f
             val w = bw * 0.64f
@@ -200,7 +213,7 @@ fun BarChart(
             if (i == selected) {
                 drawRoundRect(selectedColor, Offset(x, y(bar.value)), Size(w, h), radius, style = Stroke(SelectedBorder.toPx()))
             }
-            if (bar.label != null) {
+            if (bar.label != null && (bar.kind == BarKind.NOW || (bars.size - 1 - i) % labelStep == 0)) {
                 val style = if (bar.kind == BarKind.NOW) valueStyle.copy(color = colors.barNow) else valueStyle
                 val t = measurer.measure(bar.label, style)
                 drawText(t, topLeft = Offset(x + w / 2 - t.size.width / 2, size.height - t.size.height))
@@ -504,7 +517,8 @@ private const val ROW_HOVER_ALPHA = 0.45f
 
 /**
  * Rows of cells under [columns]' heads (when [header]); hairlines under the head and every row when [hairlines].
- * [leading] draws before each row's cells; [onRowClick] makes rows clickable. A row under the pointer is tinted.
+ * [leading] draws before each row's cells; [onRowClick] makes rows clickable. A row under the pointer is tinted. As a
+ * [list], for a phone, each row is two lines instead ([TableList]).
  */
 @Composable
 fun DataTable(
@@ -518,7 +532,12 @@ fun DataTable(
     rowPadding: Dp = Spacing.m,
     leading: (@Composable (row: Int) -> Unit)? = null,
     onRowClick: ((row: Int) -> Unit)? = null,
+    list: Boolean = false,
 ) {
+    if (list) {
+        TableList(columns, rows, modifier, hairlines, leading, onRowClick)
+        return
+    }
     val colors = MaterialTheme.colorScheme
 
     @Composable
@@ -584,6 +603,72 @@ fun DataTable(
             ) {
                 leading?.invoke(r)
                 cells(texts, head = false)
+            }
+            if (hairlines) Hairline()
+        }
+    }
+}
+
+/**
+ * A [DataTable] as a list (PLAN §3, D1, P2): each row's first text cell on its first line, with its tags, and the other
+ * cells but missing ones joined by " · " in a muted second line, so no cell is cut to fit a column; no heads. A clickable row is at least
+ * [TouchTarget.min] tall.
+ */
+@Composable
+private fun TableList(
+    columns: List<TableColumn>,
+    rows: List<List<String>>,
+    modifier: Modifier,
+    hairlines: Boolean,
+    leading: (@Composable (row: Int) -> Unit)?,
+    onRowClick: ((row: Int) -> Unit)?,
+) {
+    val title = columns.indexOfFirst { it.kind == CellKind.TEXT }.takeIf { it >= 0 } ?: 0
+    Column(modifier) {
+        rows.forEachIndexed { r, texts ->
+            val cell = { i: Int -> texts.getOrElse(i) { "" } }
+            val tags = columns.indices.filter { columns[it].kind == CellKind.TAG && cell(it).isNotEmpty() }
+            // A missing figure ("–") has no column head to explain it here, so it is left out.
+            val details =
+                columns.indices
+                    .filter { it != title && columns[it].kind != CellKind.TAG }
+                    .map(cell)
+                    .filter { it.isNotEmpty() && it != MISSING }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (onRowClick != null) {
+                            Modifier.heightIn(min = TouchTarget.min).clickable(role = Role.Button) { onRowClick(r) }
+                        } else {
+                            Modifier
+                        },
+                    ).padding(vertical = Spacing.s),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+            ) {
+                leading?.invoke(r)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                        Text(
+                            cell(title),
+                            Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        tags.forEach { Tag(cell(it), Tone.PRIMARY) }
+                    }
+                    if (details.isNotEmpty()) {
+                        Text(
+                            details.joinToString(" · "),
+                            style = DataStyles.table,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             if (hairlines) Hairline()
         }

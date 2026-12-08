@@ -55,6 +55,9 @@ import com.runningcoach.ui.theme.StripSize
 import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.figure
 import com.runningcoach.ui.theme.headlineUnit
+import com.runningcoach.ui.theme.phoneHeadline
+import com.runningcoach.ui.theme.phoneHeadlineUnit
+import com.runningcoach.ui.theme.phoneSentence
 import com.runningcoach.ui.theme.tileUnit
 import kotlinx.coroutines.delay
 import kotlinx.datetime.format
@@ -87,6 +90,8 @@ internal fun Headline(state: DashboardState) {
     val units = LocalUnits.current
     val thisWeek = state.weeks.lastOrNull()
     val previous = state.weeks.dropLast(1)
+    // A phone sets the figure smaller, so the week reads in one glance with the cards after it (D3).
+    val phone = windowClass.phone
     Column(
         Modifier.fillMaxSize().padding(vertical = Spacing.s),
         verticalArrangement = Arrangement.spacedBy(Spacing.l, Alignment.CenterVertically),
@@ -102,17 +107,20 @@ internal fun Headline(state: DashboardState) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 thisWeek?.let { units.distance(it.distanceM) } ?: MISSING,
-                style = MaterialTheme.typography.displayLarge,
+                style = if (phone) MaterialTheme.typography.phoneHeadline else MaterialTheme.typography.displayLarge,
                 color = ext.figure,
             )
             Text(
                 " ${units.distanceLabel}",
-                style = MaterialTheme.typography.headlineUnit,
+                style = if (phone) MaterialTheme.typography.phoneHeadlineUnit else MaterialTheme.typography.headlineUnit,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = Spacing.m),
+                modifier = Modifier.padding(bottom = if (phone) Spacing.xs else Spacing.m),
             )
         }
-        Text(state.weekProgress.sentence(units), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            state.weekProgress.sentence(units),
+            style = if (phone) MaterialTheme.typography.phoneSentence else MaterialTheme.typography.headlineSmall,
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.wide), verticalArrangement = Arrangement.spacedBy(Spacing.ml)) {
             previous.lastOrNull()?.let { MiniFigure("Last week", units.distance(it.distanceM), units.distanceLabel) }
             state.previousWeeksAverageM?.let { MiniFigure("${previous.size}-wk avg", units.distance(it), units.distanceLabel) }
@@ -317,10 +325,13 @@ internal fun RecentRuns(recent: List<RunActivity>) {
             Muted("No runs in the last 12 weeks.")
             return@Panel
         }
-        val columns = recentRunColumns(LocalWindowWidth.current)
+        val list = windowClass.phone
+        val columns = if (list) RecentRunColumn.entries else recentRunColumns(LocalWindowWidth.current)
+        // On a phone each run is a two-line row, so no column is cut short (D1).
         DataTable(
             columns.map { TableColumn(it.title, it.kind, it.weight) },
             runs.map { run -> runCells(run, units).let { cells -> columns.map { it.cell(cells) } } },
+            list = list,
         )
     }
 }

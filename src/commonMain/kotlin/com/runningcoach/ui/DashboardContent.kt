@@ -41,6 +41,7 @@ fun DashboardContent(
     val width = LocalWindowWidth.current
     // Below the Expanded width the two-column card rows stack; below the Medium width the season strip compresses.
     val stack = width < Breakpoints.Expanded
+    val phone = windowClass.phone
     val plan = state.plan
     val planText = plan?.planName?.let { name -> listOfNotNull(name, plan.planWeek).joinToString(", ") }
     val tiles = wellnessSummaries(state.wellness)
@@ -75,10 +76,13 @@ fun DashboardContent(
                 Panes(false, listOf(1f, 1f).take(cards.size - 1), equalHeight = true) { i, m -> cards[i](m) }
                 cards.last()(Modifier)
             }
+            // On a phone the suggestions summary follows Fitness, as in the phone design (option 1A).
+            phone -> cards.dropLast(1).forEach { it(Modifier) }
             else -> cards.forEach { it(Modifier) }
         }
         if (trends) WellnessTiles(tiles)
         FitnessCard(state)
+        if (phone) cards.last()(Modifier)
         Split(stack, 7f, 5f, { RecentRuns(state.recent) }, {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 PacesCard(state.plan)

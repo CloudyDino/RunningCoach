@@ -341,3 +341,20 @@ layouts never change a desktop render; `Breakpoints` keeps its values.
   bottom bar gives way while the on-screen keyboard is up or a field has focus, so it never covers what is typed.
 - After a touch, hover tooltips stay off (and any showing closes) until a mouse moves again; a tooltip's text is also
   its control's accessible name.
+
+In a phone or short window every control is a touch target (G4): at least 48 dp (`TouchTarget.min`), never under
+44 dp (`TouchTarget.floor`).
+
+- `AppButton` is 44 dp tall and 48 dp wide at least, and can fill its row (`fullWidth`); `IconAction` keeps its 36 dp
+  face inside a 48 dp hit area; `Segmented` options are 44 dp tall; `SelectButton` is 44 dp; inputs are 48 dp tall,
+  and a secret field's eye and a date field's calendar icon take a 48 dp area at the field's end.
+- `AppMenu` (so every `Dropdown`) opens as a sheet from the bottom, its rows the full width and 48 dp tall.
+- `AdaptiveSheet` is a dialog at desktop sizes and a full-screen sheet in a phone frame: ✕ and the title at the top, the
+  content scrolling, and its actions stacked full width in a bar pinned at the foot. ✕, Back and Esc decline, as
+  Cancel does. The review before replacing a plan uses it, so Apply and Cancel are always in view.
+- A `DataTable` can be a list (`list`): each row its name, with its tags, over the other cells joined by " · ". Recent
+  runs and the plan builder's hard efforts are lists on a phone, so no cell is cut to a column.
+- On a phone `Panel` padding is 14 dp, the page padding and section gap 16 dp (`PhoneSpacing`), a `PanelHeader`'s period
+  takes its own line under the title, the Dashboard is one column (season, this week, the weekly chart, Today,
+  readiness, Fitness, then suggestions, recent runs and the week ahead) with a smaller headline figure and countdown,
+  and a bar chart's value labels thin out, counting back from the last bar, rather than meet.

@@ -45,6 +45,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.parseDisplayDate
 import com.runningcoach.ui.theme.PickerSize
+import com.runningcoach.ui.theme.TouchTarget
+import com.runningcoach.ui.windowClass
 import kotlinx.datetime.LocalDate
 import kotlin.math.roundToInt
 
@@ -187,12 +189,27 @@ fun DateField(
                 onBlur?.invoke()
             },
             trailing = {
-                Icon(
-                    AppIcons.Calendar,
-                    "Pick a date",
-                    Modifier.size(18.dp).clip(CircleShape).clickable(role = Role.Button) { picking = true },
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (windowClass.compact) {
+                    // In a phone frame the calendar icon takes a [TouchTarget.min] hit area at the field's end.
+                    Box(
+                        Modifier.size(TouchTarget.min).clip(CircleShape).clickable(role = Role.Button) { picking = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            AppIcons.Calendar,
+                            "Pick a date",
+                            Modifier.size(TouchTarget.fieldIcon),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    Icon(
+                        AppIcons.Calendar,
+                        "Pick a date",
+                        Modifier.size(18.dp).clip(CircleShape).clickable(role = Role.Button) { picking = true },
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             },
         )
     }

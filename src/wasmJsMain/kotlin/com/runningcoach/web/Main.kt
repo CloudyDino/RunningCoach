@@ -2,6 +2,7 @@ package com.runningcoach.web
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.window.ComposeViewport
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.BrowserCalendarEdits
@@ -42,9 +44,12 @@ import com.runningcoach.ui.Brand
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.ConnectScreen
 import com.runningcoach.ui.LocalScreenInsets
+import com.runningcoach.ui.LocalWindowSize
 import com.runningcoach.ui.ReadOnlyShell
+import com.runningcoach.ui.ScreenInsets
 import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SignInHolder
+import com.runningcoach.ui.SignInState
 import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.Units
 import com.runningcoach.ui.WebSuggestionsHolder
@@ -301,39 +306,53 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
     val insets = LocalScreenInsets.current
     RunningCoachTheme(savedTheme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(start = insets.start, top = insets.top, end = insets.end, bottom = maxOf(insets.bottom, insets.keyboard)),
-            ) {
-                Box(Modifier.weight(1f)) {
-                    if (state.starting) {
-                        Text("Connecting…", Modifier.padding(Spacing.xxl))
-                    } else {
-                        ConnectScreen(
-                            signIn,
-                            brand = { Brand() },
-                            keyHelp = "Your key is kept in this tab unless you choose to remember it.",
-                            connectingHelp = "Complete sign-in on intervals.icu.",
-                        )
-                    }
-                }
-                Muted(
-                    "For everyday use, the desktop app is recommended.",
-                    Modifier.padding(horizontal = Spacing.l),
-                )
-                FlowRow(
-                    Modifier.fillMaxWidth().padding(Spacing.xs),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-                ) {
-                    AppButton(
-                        "Download desktop app",
-                        { uri.openUri("https://github.com/CloudyDino/RunningCoach/releases") },
-                        kind = ButtonKind.GHOST,
-                    )
-                    AppButton("Privacy", { uri.openUri("privacy.html") }, kind = ButtonKind.GHOST)
-                }
+            // Sign-in sizes its controls for touch in a phone's window too.
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalWindowSize provides DpSize(maxWidth, maxHeight)) { SignInPage(state, signIn, insets, uri) }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SignInPage(
+    state: SignInState<BrowserReadSession>,
+    signIn: SignInHolder<BrowserReadSession>,
+    insets: ScreenInsets,
+    uri: UriHandler,
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(start = insets.start, top = insets.top, end = insets.end, bottom = maxOf(insets.bottom, insets.keyboard)),
+    ) {
+        Box(Modifier.weight(1f)) {
+            if (state.starting) {
+                Text("Connecting…", Modifier.padding(Spacing.xxl))
+            } else {
+                ConnectScreen(
+                    signIn,
+                    brand = { Brand() },
+                    keyHelp = "Your key is kept in this tab unless you choose to remember it.",
+                    connectingHelp = "Complete sign-in on intervals.icu.",
+                )
+            }
+        }
+        Muted(
+            "For everyday use, the desktop app is recommended.",
+            Modifier.padding(horizontal = Spacing.l),
+        )
+        FlowRow(
+            Modifier.fillMaxWidth().padding(Spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        ) {
+            AppButton(
+                "Download desktop app",
+                { uri.openUri("https://github.com/CloudyDino/RunningCoach/releases") },
+                kind = ButtonKind.GHOST,
+            )
+            AppButton("Privacy", { uri.openUri("privacy.html") }, kind = ButtonKind.GHOST)
         }
     }
 }

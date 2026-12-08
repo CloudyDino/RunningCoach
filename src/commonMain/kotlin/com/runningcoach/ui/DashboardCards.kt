@@ -45,6 +45,7 @@ import com.runningcoach.ui.theme.StripSize
 import com.runningcoach.ui.theme.cardTitle
 import com.runningcoach.ui.theme.countdown
 import com.runningcoach.ui.theme.ext
+import com.runningcoach.ui.theme.phoneCountdown
 import kotlinx.datetime.format
 
 /** How strongly the ribbon draws a week before this one, and a down week. */
@@ -105,22 +106,23 @@ internal fun SeasonCard(
                 labels = if (compact) emptyList() else season.spans.map { RibbonLabel(it.text, it.first, it.weeks) },
             )
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                val countdownStyle = if (windowClass.phone) MaterialTheme.typography.phoneCountdown else MaterialTheme.typography.countdown
                 val countdown = season.countdown
                 when {
                     countdown != null && compact -> {
-                        OneLine(countdown.first, MaterialTheme.typography.countdown, ext.figure)
+                        OneLine(countdown.first, countdownStyle, ext.figure)
                         countdown.second?.let { Muted(it, maxLines = 1) }
                     }
                     countdown != null -> {
                         OneLine(
                             listOfNotNull(countdown.first, countdown.second).joinToString(" "),
-                            MaterialTheme.typography.countdown,
+                            countdownStyle,
                             ext.figure,
                         )
                         Muted(season.position, maxLines = 1)
                     }
                     compact -> {
-                        OneLine("${season.weeksLeft}", MaterialTheme.typography.countdown, ext.figure)
+                        OneLine("${season.weeksLeft}", countdownStyle, ext.figure)
                         Muted(if (season.weeksLeft == 1) "week left" else "weeks left", maxLines = 1)
                     }
                     else -> Muted(season.position, maxLines = 1)

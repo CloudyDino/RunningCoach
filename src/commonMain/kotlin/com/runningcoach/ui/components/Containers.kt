@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -40,19 +41,27 @@ import androidx.compose.ui.unit.sp
 import com.runningcoach.ui.theme.AvatarSize
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.IconSize
+import com.runningcoach.ui.theme.PhoneSpacing
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.Strokes
+import com.runningcoach.ui.theme.TouchTarget
 import com.runningcoach.ui.theme.TriageSize
 import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.control
 import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.notice
+import com.runningcoach.ui.windowClass
 
-/** A hairline-bordered card, the app's one container. */
+/** A hairline-bordered card, the app's one container; a little tighter on a phone. */
 @Composable
 fun Panel(
     modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(horizontal = Spacing.section, vertical = Spacing.xxl),
+    padding: PaddingValues =
+        if (windowClass.phone) {
+            PaddingValues(PhoneSpacing.panel)
+        } else {
+            PaddingValues(horizontal = Spacing.section, vertical = Spacing.xxl)
+        },
     spacing: Dp = Spacing.l,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -105,6 +114,14 @@ fun PanelHeader(
     badge: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    // On a phone the period takes its own line under the title, so the title never breaks mid-word (D2).
+    if (windowClass.phone && period != null) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+            PanelHeader(title, null, badge, trailing)
+            Text(period, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
@@ -419,6 +436,7 @@ fun FilterPill(
             .background(if (selected) colors.primary.copy(alpha = SELECTED_TINT_ALPHA) else colors.surface)
             .border(Strokes.hairline, if (selected) colors.primary else ext.hairline, CircleShape)
             .selectable(selected, role = Role.Tab, onClick = onClick)
+            .then(if (windowClass.compact) Modifier.heightIn(min = TouchTarget.button) else Modifier)
             .padding(horizontal = Spacing.ml, vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),

@@ -96,6 +96,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await expect(page.getByText("RunningCoach on the web keeps its own record in this browser; changes made elsewhere aren't known here.")).toBeVisible();
     if (phone) {
         await page.getByRole("button", { name: "Athletes and settings" }).click({ force: true });
+        await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
         await page.getByRole("button", { name: "Settings", exact: true }).click({ force: true });
         await expect(page.getByText("For everyday use, the desktop app is recommended.")).toBeAttached();
     } else {

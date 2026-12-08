@@ -377,3 +377,12 @@ val Typography.phoneTitle: TextStyle get() = titleLarge.copy(fontSize = 20.sp, l
 
 /** A bottom tab's label. */
 val Typography.tabLabel: TextStyle get() = labelMedium.copy(lineHeight = 16.sp)
+
+/** This week's headline figure on a phone, and the unit and sentence beside and under it. */
+val Typography.phoneHeadline: TextStyle
+    get() = displayLarge.copy(fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = (-1).sp)
+val Typography.phoneHeadlineUnit: TextStyle get() = headlineSmall.copy(fontSize = 18.sp, lineHeight = 22.sp)
+val Typography.phoneSentence: TextStyle get() = headlineSmall.copy(fontSize = 17.sp, lineHeight = 22.sp)
+
+/** The season strip's countdown on a phone. */
+val Typography.phoneCountdown: TextStyle get() = countdown.copy(fontSize = 26.sp, lineHeight = 30.sp)

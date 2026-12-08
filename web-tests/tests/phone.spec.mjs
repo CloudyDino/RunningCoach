@@ -2,7 +2,8 @@
 // touch-target minimum against a per-project allow-list (tests/phone-targets/<project>.json), failing only on new ones,
 // and fails on any control laid out but clipped: under 1 px wide or tall, or partly beyond the viewport's sides.
 // Compose draws on a canvas, so controls are read from the accessibility DOM it exports. Regenerate the allow-lists with
-// UPDATE_PHONE_TARGETS=1 when targets are fixed; they may only shrink.
+// UPDATE_PHONE_TARGETS=1 when targets are fixed; they may only shrink. Only the month grid's workout chips remain, dense
+// calendar data until the phone Calendar (PLAN phase 4) lists them instead.
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";

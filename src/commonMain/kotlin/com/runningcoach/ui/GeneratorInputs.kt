@@ -41,6 +41,7 @@ import com.runningcoach.ui.components.TableColumn
 import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.FormSize
+import com.runningcoach.ui.theme.TouchTarget
 import com.runningcoach.ui.theme.ext
 import kotlinx.datetime.DayOfWeek
 
@@ -75,7 +76,7 @@ internal fun Stepper(
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier
-            .height(38.dp)
+            .height(if (windowClass.compact) TouchTarget.field else 38.dp)
             .clip(MaterialTheme.shapes.small)
             .border(1.dp, colors.outline, MaterialTheme.shapes.small)
             .background(colors.background),
@@ -94,9 +95,11 @@ private fun StepperButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    // In a phone frame each button is a whole touch target.
+    val phone = windowClass.compact
     Box(
         Modifier
-            .size(FormSize.stepperButton, FormSize.control)
+            .size(if (phone) TouchTarget.min else FormSize.stepperButton, if (phone) TouchTarget.field else FormSize.control)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -139,7 +142,7 @@ private fun DayToggleBox(
         }
     Box(
         Modifier
-            .size(44.dp, 34.dp)
+            .size(44.dp, if (windowClass.compact) TouchTarget.floor else 34.dp)
             .clip(MaterialTheme.shapes.small)
             .background(fill)
             .border(1.dp, if (available) colors.primary else colors.outline, MaterialTheme.shapes.small)
@@ -169,6 +172,7 @@ internal fun HardEfforts(
     onToggleHardEffort: (String) -> Unit,
 ) {
     val units = LocalUnits.current
+    val touch = windowClass.compact
     val rows = state.hardEffortRows
     // With no real effort to anchor on, an estimate from the easy runs included (QA-1), every run is offered to tick.
     val noEffort = state.selectedAnchor == null || state.anchorEstimated
@@ -198,13 +202,23 @@ internal fun HardEfforts(
         header = false,
         hairlines = false,
         leading = { i ->
-            Checkbox(
-                checked = runs[i].id in state.hardEffortIds,
-                onCheckedChange = { onToggleHardEffort(runs[i].id) },
-                colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
-            )
+            val checked = runs[i].id in state.hardEffortIds
+            val colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
+            if (touch) {
+                // Material's box reports its 24 dp; in a phone frame the whole [TouchTarget.min] square is the tick box.
+                Box(
+                    Modifier
+                        .size(TouchTarget.min)
+                        .toggleable(checked, role = Role.Checkbox) { onToggleHardEffort(runs[i].id) },
+                    contentAlignment = Alignment.Center,
+                ) { Checkbox(checked = checked, onCheckedChange = null, colors = colors) }
+            } else {
+                Checkbox(checked = checked, onCheckedChange = { onToggleHardEffort(runs[i].id) }, colors = colors)
+            }
         },
         onRowClick = { onToggleHardEffort(runs[it].id) },
+        // On a phone each run is a two-line row, its name whole (P2).
+        list = windowClass.phone,
     )
     // Collapsing hides runs only when some are not likely races or workouts.
     if (rows.hidden > 0) {

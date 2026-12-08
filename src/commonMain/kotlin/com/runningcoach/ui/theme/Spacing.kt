@@ -162,7 +162,7 @@ object PhoneSpacing {
 }
 
 /**
- * Touch targets on a phone (G4): every control is at least [min] across, never under [floor]; a button is [button]
+ * Touch targets in a phone frame, a phone or a short window (G4): every control is at least [min] across, never under [floor]; a button is [button]
  * tall, and an icon or small control draws at [visual] inside its [min] hit area.
  */
 object TouchTarget {
