@@ -54,7 +54,7 @@ class RealignHolder(
     private val compute: CoroutineDispatcher,
     private val onChanged: () -> Unit = {},
     private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
-    loadError: (IntervalsApiException) -> String = { it.message ?: "Could not read the applied plan." },
+    private val loadError: (IntervalsApiException) -> String = { it.message ?: "Could not read the applied plan." },
 ) {
     private val mutableState = MutableStateFlow(RealignState())
     val state: StateFlow<RealignState> = mutableState.asStateFlow()
@@ -308,7 +308,7 @@ class RealignHolder(
                 revisions.replacing(ctx, athleteId) as? CreateResult.NeedsReplaceConfirmation
             } catch (e: IntervalsApiException) {
                 if (athleteId == session.selectedAthleteId.value && selectionEpoch == session.selectionEpoch) {
-                    mutableState.update { it.copy(error = e.message) }
+                    mutableState.update { it.copy(error = loadError(e)) }
                 }
                 null
             } catch (e: PreferencesException) {

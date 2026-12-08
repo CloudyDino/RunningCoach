@@ -100,6 +100,8 @@ internal class WebSuggestionsHolder(
         val athlete = session.athleteId
         val epoch = session.selectionEpoch
         val current = ++generation
+        val replaceChanged =
+            state.value.replace?.takeIf { it.athleteId == athlete && state.value.selectionEpoch == epoch }?.changed == true
         mutable.value =
             WebSuggestionsState(
                 athleteId = athlete,
@@ -125,7 +127,7 @@ internal class WebSuggestionsHolder(
                                 if (isCurrent(athlete, epoch, current)) mutable.update { it.copy(error = session.errorText(e)) }
                                 null
                             }
-                        ReplaceRead(athlete, read)
+                        ReplaceRead(athlete, read, replaceChanged)
                     } else {
                         null
                     }
@@ -174,7 +176,15 @@ internal class WebSuggestionsHolder(
                 write(athleteId, {
                     session.reviseAway(suggestion, acceptContext, athleteId, epoch, replacement.token)
                 }) { st, result ->
-                    st.copy(revision = result, replaced = replacement.info)
+                    if (result is CreateResult.NeedsReplaceConfirmation) {
+                        st.copy(
+                            revision = null,
+                            replace = ReplaceRead(athleteId, result, changed = true),
+                            replaced = result.info,
+                        )
+                    } else {
+                        st.copy(revision = result, replaced = replacement.info)
+                    }
                 }
             }
             else -> Unit

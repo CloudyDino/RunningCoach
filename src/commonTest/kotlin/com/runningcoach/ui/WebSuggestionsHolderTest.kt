@@ -3,12 +3,16 @@ package com.runningcoach.ui
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.app.ReplaceToken
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.Suggestion
@@ -44,6 +48,11 @@ class WebSuggestionsHolderTest {
     private val threshold =
         SuggestionAction.WriteThreshold(1, 400.0, AnchorCandidate(AnchorSource.MANUAL, today, 5000.0, 1200.0, null), null)
     private val thresholdCard = edit.copy(fingerprint = "threshold", action = threshold)
+    private val away =
+        edit.copy(
+            fingerprint = "away",
+            action = SuggestionAction.ReviseForAway(DateStretch(today, today), emptyList(), null),
+        )
     private val acceptContext = AcceptContext(1, DanielsMethod(), null, 1, 0, today, emptyList())
     private val context =
         AnalysisContext(emptyList(), 1, true, listOf(edit, thresholdCard), acceptContext, true, null, today = today)
@@ -55,6 +64,8 @@ class WebSuggestionsHolderTest {
         val writes = mutableListOf<String>()
         var goal: Triple<PlanRecord, Int, GoalBeforeLayoffRecord?>? = null
         var goalResult: PlanDetailsWriteResult = PlanDetailsWriteResult.Verified
+        var replacePrompt: CreateResult.NeedsReplaceConfirmation? = null
+        var revisionResult: CreateResult = CreateResult.Busy
         val rejected = mutableListOf<Pair<String, String>>()
         var rejectFailure: Exception? = null
 
@@ -93,6 +104,20 @@ class WebSuggestionsHolderTest {
             goal = Triple(record, seconds, beforeLayoff)
             return goalResult
         }
+
+        override suspend fun replacing(
+            context: AcceptContext,
+            athleteId: String,
+            selectionEpoch: Long,
+        ) = replacePrompt ?: CreateResult.Failure("preflight", "No prompt")
+
+        override suspend fun reviseAway(
+            suggestion: Suggestion,
+            context: AcceptContext,
+            athleteId: String,
+            selectionEpoch: Long,
+            token: ReplaceToken,
+        ) = revisionResult
 
         override fun errorText(error: Exception) = error.message.orEmpty()
     }
@@ -149,6 +174,29 @@ class WebSuggestionsHolderTest {
             runCurrent()
             assertNull(holder.state.value.error)
             assertEquals(context, holder.state.value.context)
+        }
+
+    @Test
+    fun awayCalendarChangedNoticeSurvivesSuggestionReload() =
+        runTest {
+            val session = Session()
+            val prompt = CreateResult.NeedsReplaceConfirmation(ReplaceInfo("Plan", 1, today), ReplaceToken(1, listOf(10L)))
+            session.replacePrompt = prompt
+            session.revisionResult = prompt
+            session.analyses = { context.copy(suggestions = listOf(away)) }
+            val holder = WebSuggestionsHolder(session, this) {}
+            holder.load()
+            runCurrent()
+
+            holder.accept(away)
+            runCurrent()
+
+            assertEquals(prompt, holder.state.value.replace?.prompt)
+            assertTrue(holder.state.value.replace?.changed == true)
+            assertNull(holder.state.value.revision)
+            holder.load()
+            runCurrent()
+            assertTrue(holder.state.value.replace?.changed == true)
         }
 
     @Test

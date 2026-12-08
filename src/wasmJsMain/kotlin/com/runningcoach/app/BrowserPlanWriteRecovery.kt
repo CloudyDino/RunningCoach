@@ -20,6 +20,8 @@ import kotlin.uuid.Uuid
 internal class BrowserPlanWriteRecovery(
     private val journal: BrowserWriteJournal,
 ) : PlanWriteRecovery {
+    private val preservedResources = mutableMapOf<String, List<String>>()
+
     override suspend fun pending(): List<PendingPlanWrite> =
         checked {
             journal.pending().filter { it.operation == OPERATION }.map(::decode)
@@ -34,19 +36,37 @@ internal class BrowserPlanWriteRecovery(
     override suspend fun update(
         previous: PendingPlanWrite,
         next: PendingPlanWrite,
-    ): Boolean = checked { journal.expand(record(previous), record(next)) }
+    ): Boolean =
+        checked {
+            journal.expand(persistedRecord(previous), persistedRecord(next))
+        }
 
-    override suspend fun finish(pending: PendingPlanWrite): Boolean = checked { journal.finish(record(pending)) }
+    override suspend fun finish(pending: PendingPlanWrite): Boolean =
+        checked {
+            journal.finish(persistedRecord(pending)).also { if (it) preservedResources.remove(pending.id) }
+        }
 
     override suspend fun <T> withPending(
         pending: PendingPlanWrite,
         block: suspend () -> T,
-    ): T = withContext(BrowserPendingWriteContext(record(pending))) { block() }
+    ): T = withContext(BrowserPendingWriteContext(persistedRecord(pending))) { block() }
 
     private fun decode(intent: BrowserScopedWriteIntent): PendingPlanWrite {
         val pending = Json.decodeFromString(PendingPlanWrite.serializer(), intent.details)
-        require(intent == record(pending)) { "The saved plan write is invalid" }
+        val expected = record(pending)
+        require(
+            intent.id == expected.id &&
+                intent.operation == expected.operation &&
+                intent.details == expected.details &&
+                intent.resources.containsAll(expected.resources),
+        ) { "The saved plan write is invalid" }
+        preservedResources[pending.id] = intent.resources.filterNot { it in expected.resources }
         return pending
+    }
+
+    private fun persistedRecord(pending: PendingPlanWrite): BrowserScopedWriteIntent {
+        val current = record(pending)
+        return current.copy(resources = (current.resources + preservedResources[pending.id].orEmpty()).distinct())
     }
 
     private fun record(pending: PendingPlanWrite): BrowserScopedWriteIntent {
@@ -88,11 +108,11 @@ internal class BrowserPlanWriteRecovery(
                 add(WriteReservations.eventIntent(pending.athleteId, pending.id))
                 pending.confirmedPlan?.let { planId ->
                     add(WriteReservations.plan(pending.ownerId, planId))
-                    add(BrowserPreferenceResources.plan(planId.toString()))
                 }
                 pending.confirmedEvents.forEach { add(WriteReservations.calendarEvent(pending.athleteId, it)) }
                 if (pending.revises != null) {
                     add(BrowserPreferenceResources.athlete(pending.athleteId))
+                    pending.confirmedPlan?.let { add(BrowserPreferenceResources.plan(it.toString())) }
                     add(analysisAvailabilityReservation(pending.athleteId, pending.startDate))
                     val changedDates =
                         pending.confirmedEventDates.values +

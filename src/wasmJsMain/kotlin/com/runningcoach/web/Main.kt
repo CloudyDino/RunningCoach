@@ -147,6 +147,12 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 }
             }
         val generatorSetup = remember(session, store) { BrowserGeneratorSetup(editSession, store, history, generatorLoadError) }
+        val refreshPlanState: (String) -> Unit = { athleteId ->
+            scope.launch {
+                planRecovery.refresh(athleteId)
+                generatorSetup.refresh(athleteId)
+            }
+        }
         val accepting =
             remember(session, store) {
                 val journal = BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)
@@ -218,7 +224,11 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     planWriting.revisions,
                     scope,
                     Dispatchers.Default,
-                    onChanged = { suggestions.load() },
+                    onChanged = {
+                        suggestions.load()
+                        refreshPlanState(session.reads.selectedAthleteId.value)
+                    },
+                    onApplied = { athleteId, _ -> refreshPlanState(athleteId) },
                     loadError = generatorLoadError,
                 )
             }

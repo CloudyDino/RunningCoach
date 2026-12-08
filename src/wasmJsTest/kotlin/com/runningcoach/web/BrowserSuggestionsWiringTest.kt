@@ -282,61 +282,61 @@ class BrowserSuggestionsWiringTest {
                 } finally {
                     client.close()
                 }
+            }
+        }
 
-                @Test
-                fun staleSuggestionsSelectionIsRefusedBeforeRevisionWrites() =
-                    runHarnessTest {
-                        initializeTimeZones()
-                        withWriteHarness(acceptUpstream()) {
-                            seedPreferences(acceptPreferences())
-                            val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
-                            try {
-                                val reads =
-                                    AthleteReads(
-                                        client,
-                                        COACH,
-                                        listOf(COACH, RUNNER),
-                                        { Instant.parse("2026-12-07T18:00:00Z") },
-                                        { TimeZone.UTC },
-                                    )
-                                reads.select(RUNNER)
-                                val store = BrowserPreferencesStore(databaseName)
-                                val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
-                                val journal = BrowserWriteJournal(databaseName, COACH)
-                                val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
-                                val threshold =
-                                    BrowserThreshold(
-                                        calendar,
-                                        { reads.athleteIds },
-                                        { reads.selectedAthleteId.value },
-                                        journal,
-                                        BrowserRecordPresence(databaseName, COACH),
-                                    )
-                                val details = PlanDetailsWriter(calendar, BrowserPlanDetailsRecovery(journal))
-                                val writing = browserPlanWriting(calendar, databaseName)
-                                val real =
-                                    BrowserSuggestionsSession(
-                                        calendar,
-                                        AnalysisService(calendar),
-                                        service,
-                                        threshold,
-                                        details,
-                                        writing.revisions,
-                                    ) { "Read failed" }
-                                val review = acceptReview(calendar)
-                                val epoch = real.selectionEpoch
-                                reads.select(COACH)
-                                reads.select(RUNNER)
+    @Test
+    fun staleSuggestionsSelectionIsRefusedBeforeRevisionWrites() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness(acceptUpstream()) {
+                seedPreferences(acceptPreferences())
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val reads =
+                        AthleteReads(
+                            client,
+                            COACH,
+                            listOf(COACH, RUNNER),
+                            { Instant.parse("2026-12-07T18:00:00Z") },
+                            { TimeZone.UTC },
+                        )
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
+                    val journal = BrowserWriteJournal(databaseName, COACH)
+                    val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
+                    val threshold =
+                        BrowserThreshold(
+                            calendar,
+                            { reads.athleteIds },
+                            { reads.selectedAthleteId.value },
+                            journal,
+                            BrowserRecordPresence(databaseName, COACH),
+                        )
+                    val details = PlanDetailsWriter(calendar, BrowserPlanDetailsRecovery(journal))
+                    val writing = browserPlanWriting(calendar, databaseName)
+                    val real =
+                        BrowserSuggestionsSession(
+                            calendar,
+                            AnalysisService(calendar),
+                            service,
+                            threshold,
+                            details,
+                            writing.revisions,
+                        ) { "Read failed" }
+                    val review = acceptReview(calendar)
+                    val epoch = real.selectionEpoch
+                    reads.select(COACH)
+                    reads.select(RUNNER)
 
-                                assertFailsWith<IllegalArgumentException> {
-                                    real.reviseAway(review.suggestion, review.ctx, RUNNER, epoch, ReplaceToken(PLAN_FOLDER, emptyList()))
-                                }
-                                assertTrue(upstream.writes().isEmpty())
-                            } finally {
-                                client.close()
-                            }
-                        }
+                    assertFailsWith<IllegalArgumentException> {
+                        real.reviseAway(review.suggestion, review.ctx, RUNNER, epoch, ReplaceToken(PLAN_FOLDER, emptyList()))
                     }
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
             }
         }
 }

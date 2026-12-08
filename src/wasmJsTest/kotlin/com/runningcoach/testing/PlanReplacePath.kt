@@ -63,9 +63,10 @@ import kotlin.test.assertTrue
  * requests. The athlete's [day] can be moved on.
  */
 internal class PlanReplacePath(
-    private val recovery: ((BrowserWriteJournal) -> PlanWriteRecovery)? = null,
+    private val recovery: ((BrowserWriteJournal, PlanWriteSession) -> PlanWriteRecovery)? = null,
     private val matching: PlanWriteMatching = SafePlanWriteMatching,
     private val retry: Boolean = false,
+    private val selectionEpoch: Long? = null,
     val day: SyntheticDay = SyntheticDay(),
 ) : WritePathUnderTest<ReplaceToken> {
     override val athleteId: String = RUNNER
@@ -84,7 +85,7 @@ internal class PlanReplacePath(
             val pending = writer.pendingWrites(RUNNER)
             val result =
                 if (pending.isEmpty()) {
-                    writer.write(folder(), CreateMode.CREATE_AND_APPLY, RUNNER, reviewed)
+                writer.write(folder(), CreateMode.CREATE_AND_APPLY, RUNNER, reviewed, selectionEpoch)
                 } else {
                     writer.resume(pending.single().id, retry)
                 }
@@ -115,7 +116,7 @@ internal class PlanReplacePath(
     ): PlanWriter {
         val session = planSession(tab, client, day, preferences)
         val journal = BrowserWriteJournal(tab.harness.databaseName, COACH)
-        return browserPlanWriting(session, recovery?.invoke(journal) ?: BrowserPlanWriteRecovery(journal), matching).writer
+        return browserPlanWriting(session, recovery?.invoke(journal, session) ?: BrowserPlanWriteRecovery(journal), matching).writer
     }
 
     fun outcome(result: CreateResult): WriteOutcome =

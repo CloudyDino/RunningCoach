@@ -1,6 +1,8 @@
 package com.runningcoach.testing
 
 import com.runningcoach.app.BrowserPlanWriteRecovery
+import com.runningcoach.app.PlanWriteRecovery
+import com.runningcoach.app.PlanWriteStep
 import com.runningcoach.app.FolderCandidate
 import com.runningcoach.app.PendingPlanWrite
 import com.runningcoach.app.PlanWriteMatch
@@ -8,7 +10,11 @@ import com.runningcoach.app.PlanWriteMatching
 import com.runningcoach.app.SafePlanWriteMatching
 import com.runningcoach.app.WriteReservations
 import com.runningcoach.data.BrowserPreferenceResources
+import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.test.assertEquals
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -32,7 +38,10 @@ class PlanWritePathMutantTest {
     @Test
     fun forgetsTheRequestInFlight() =
         runHarnessTest(10.minutes) {
-            val unsafe = PlanReplacePath(recovery = { Translated(BrowserPlanWriteRecovery(it), onRead = { p -> p.copy(sent = false) }) })
+            val unsafe =
+                PlanReplacePath(recovery = { journal, _ ->
+                    Translated(BrowserPlanWriteRecovery(journal), onRead = { p -> p.copy(sent = false) })
+                })
             // From the first workout on: a write that recorded nothing yet is cleared before anything could be resent.
             catches("sent again while the first was in flight") {
                 PlanWriteScenarios.replace(unsafe).everyInFlightRequestBlocksAFreshAttemptUntilItLands(1 until PlanReplacePath.WRITES)
@@ -43,8 +52,45 @@ class PlanWritePathMutantTest {
     @Test
     fun recordsProgressOnlyAfterEachRequest() =
         runHarnessTest(10.minutes) {
-            val unsafe = PlanReplacePath(recovery = { Translated(BrowserPlanWriteRecovery(it), onWrite = { p -> p.copy(sent = false) }) })
+            val unsafe =
+                PlanReplacePath(recovery = { journal, _ ->
+                    Translated(BrowserPlanWriteRecovery(journal), onWrite = { p -> p.copy(sent = false) })
+                })
             catches("recorded as sent or done") { WritePathMatrix(unsafe).crashAfterCommitIsRecordedAndReconciled() }
+        }
+
+    @Test
+    fun refusesToDeleteAfterTheSelectedAthleteChanges() =
+        runHarnessTest {
+            val path =
+                PlanReplacePath(
+                    selectionEpoch = 0L,
+                    recovery = { journal, session ->
+                        val delegate = BrowserPlanWriteRecovery(journal)
+                        object : PlanWriteRecovery by delegate {
+                            override suspend fun update(
+                                previous: PendingPlanWrite,
+                                next: PendingPlanWrite,
+                            ): Boolean {
+                                val updated = delegate.update(previous, next)
+                                if (updated && next.step == PlanWriteStep.REMOVE && next.sent) {
+                                    (session.selectedAthleteId as MutableStateFlow<String>).value = COACH
+                                }
+                                return updated
+                            }
+                        }
+                    },
+                )
+            withWriteHarness(path.upstream()) {
+                path.seed(this)
+                val tab = tab("A")
+                val reviewed = path.review(tab)
+
+                assertEquals(WriteOutcome.UNCERTAIN, path.write(tab, reviewed))
+                assertTrue(upstream.writes().none { it.method == "DELETE" })
+                val pending = BrowserPlanWriteRecovery(BrowserWriteJournal(databaseName, COACH)).pending().single()
+                assertTrue(!pending.sent)
+            }
         }
 
     /** Sends an unresolved request again without the user's confirmation that they checked intervals.icu. */
@@ -62,8 +108,8 @@ class PlanWritePathMutantTest {
         runHarnessTest {
             val unsafe =
                 PlanReplacePath(
-                    recovery = {
-                        ResourcesRecovery(it) { p ->
+                    recovery = { journal, _ ->
+                        ResourcesRecovery(journal) { p ->
                             listOf(WriteReservations.eventIntent(p.athleteId, p.id)) +
                                 listOfNotNull(p.folderId?.let { id -> BrowserPreferenceResources.plan(id.toString()) })
                         }
@@ -78,8 +124,8 @@ class PlanWritePathMutantTest {
         runHarnessTest {
             val unsafe =
                 PlanReplacePath(
-                    recovery = {
-                        ResourcesRecovery(it) { p ->
+                    recovery = { journal, _ ->
+                        ResourcesRecovery(journal) { p ->
                             BrowserPlanWriteRecovery.resources(
                                 p.copy(folderId = p.folderId.takeIf { p.workoutIds.size == p.workouts.size }),
                             )

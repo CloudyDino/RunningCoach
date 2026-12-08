@@ -100,7 +100,7 @@ class PlanWriter internal constructor(
             val recovery = recovery
             if (recovery == null) {
                 createExclusive(folder, mode, token, athleteId, selectionEpoch) { ready, release ->
-                    send(folder, ready, token, athleteId, release)
+                    send(folder, ready, token, athleteId, selectionEpoch, release)
                 }
             } else {
                 writeRecoverable(recovery, folder, mode, token, athleteId, selectionEpoch)
@@ -309,6 +309,7 @@ class PlanWriter internal constructor(
         ready: Ready,
         confirmed: ReplaceToken?,
         athleteId: String,
+        selectionEpoch: Long?,
         releaseNameLock: () -> Unit,
     ): CreateResult {
         val folderStart = folder.folderStart
@@ -354,6 +355,9 @@ class PlanWriter internal constructor(
                             }
                         if (refusal != null) return unapplied(call, id, workoutIds, refusal)
                     }
+                    if (!selectionHolds(athleteId, selectionEpoch)) {
+                        return failure(call, id, workoutIds, "$OTHER_SELECTED_ATHLETE No request was sent")
+                    }
                     session.client.applyTrainingPlan(athleteId, id, folderStart)
                 }
                 id
@@ -384,7 +388,12 @@ class PlanWriter internal constructor(
             val appliedNotice = if (applying) "; the plan was applied, and the replaced plan's workouts were not deleted" else ""
             return failure(PREFERENCES_CALL, folderId, workoutIds, "failed (${e.message})$appliedNotice")
         }
-        val deleteFailure = if (applying && applied != null) deleteConfirmed(athleteId, applied, planDto, confirmed) else null
+        val deleteFailure =
+            if (applying && applied != null) {
+                deleteConfirmed(athleteId, applied, planDto, confirmed, selectionEpoch)
+            } else {
+                null
+            }
         val report =
             try {
                 verifier.run(
@@ -551,6 +560,7 @@ class PlanWriter internal constructor(
         planId: Long,
         planDto: TrainingPlanDto,
         confirmed: ReplaceToken?,
+        selectionEpoch: Long?,
     ): String? {
         val announced = confirmed?.eventIds.orEmpty()
         val today = session.analysisAthleteToday(planDto) ?: return TIMEZONE_UNKNOWN
@@ -563,7 +573,26 @@ class PlanWriter internal constructor(
             } catch (e: PreferencesException) {
                 return "${notDeleted(announced.size, announced.size)} Safety history could not be read: ${e.message}"
             }
-        return deleteReplaced(athleteId, doomed)?.let { notDeleted(doomed.size - it, doomed.size) }
+        var index = 0
+        var stoppedForSelection = false
+        val failed =
+            deleteReplaced(athleteId, doomed) {
+                index++
+                if (!selectionHolds(athleteId, selectionEpoch)) {
+                    stoppedForSelection = true
+                    false
+                } else {
+                    true
+                }
+            }
+        if (stoppedForSelection) {
+            return if (index == 1) {
+                "$OTHER_SELECTED_ATHLETE No delete request was sent"
+            } else {
+                "$OTHER_SELECTED_ATHLETE Further delete requests were not sent"
+            }
+        }
+        return failed?.let { notDeleted(doomed.size - it, doomed.size) }
     }
 
     /**
@@ -846,22 +875,28 @@ class PlanWriter internal constructor(
                         }
                         val id = checkNotNull(p.toRemove).first { it !in p.removed }
                         var current = p
+                        var selectionStop: String? = null
                         val failed =
                             deleteReplaced(athleteId, listOf(id)) {
-                                markSent(current)?.also {
-                                    current = it
-                                    if (selectionEpoch != null && !selectionHolds(athleteId, selectionEpoch)) {
-                                        current = current.copy(sent = false)
-                                        save(current)
-                                        false
+                                val marked = markSent(current) ?: return@deleteReplaced false
+                                current = marked
+                                if (selectionEpoch != null && !selectionHolds(athleteId, selectionEpoch)) {
+                                    val notSent = marked.copy(sent = false)
+                                    if (save(notSent)) {
+                                        current = notSent
+                                        selectionStop = "$OTHER_SELECTED_ATHLETE No request was sent"
                                     } else {
-                                        true
+                                        selectionStop = "$OTHER_SELECTED_ATHLETE No request was sent; safety history could not be updated"
                                     }
-                                } != null
+                                    false
+                                } else {
+                                    true
+                                }
                             }
                         p = current
                         when {
                             failed == null -> p = p.copy(removed = p.removed + id, sent = false)
+                            selectionStop != null -> return unresolved(p, "remove event $id", selectionStop)
                             !p.sent -> return notRecorded(p)
                             else -> return unresolved(p, "remove event $id", "may have taken effect")
                         }

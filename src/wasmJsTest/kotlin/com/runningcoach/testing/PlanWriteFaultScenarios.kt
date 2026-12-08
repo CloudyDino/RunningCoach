@@ -71,14 +71,16 @@ internal class PlanWriteFaultScenarios(
         scenario {
             val observed =
                 PlanReplacePath(
-                    recovery = { ObservedJournalUpdates(BrowserPlanWriteRecovery(it)) { sentBefore += upstream.writes().size } },
+                    recovery = { journal, _ ->
+                        ObservedJournalUpdates(BrowserPlanWriteRecovery(journal)) { sentBefore += upstream.writes().size }
+                    },
                 )
             assertIs<CreateResult.Success>(withWriter(observed) { write(it) })
         }
         assertTrue(sentBefore.size > PlanReplacePath.WRITES, "Fewer journal updates than requests: $sentBefore")
         for (k in 1..sentBefore.size) {
             scenario {
-                val failing = PlanReplacePath(recovery = { FailingJournalUpdate(BrowserPlanWriteRecovery(it), k) })
+                val failing = PlanReplacePath(recovery = { journal, _ -> FailingJournalUpdate(BrowserPlanWriteRecovery(journal), k) })
                 val result = assertIs<CreateResult.Failure>(withWriter(failing) { write(it) }, "update $k")
                 assertEquals(sentBefore[k - 1], upstream.writes().size, "update $k: a request was sent after the journal failed")
                 if (sentBefore[k - 1] == 0) {
@@ -179,7 +181,7 @@ internal class PlanWriteFaultScenarios(
     suspend fun abandonRefusesAWriteThatChanged() =
         scenario {
             val id = unresolvedApply()
-            val changing = PlanReplacePath(recovery = { ChangesBeforeFinish(BrowserPlanWriteRecovery(it)) })
+            val changing = PlanReplacePath(recovery = { journal, _ -> ChangesBeforeFinish(BrowserPlanWriteRecovery(journal)) })
             val result = assertIs<PlanAbandonResult.Failure>(withWriter(changing) { it.abandon(id) })
             assertEquals(PlanWriter.PENDING_CHANGED, result.message)
             assertEquals(1, storedPlanWrites(this).size)
