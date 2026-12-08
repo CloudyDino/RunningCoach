@@ -52,7 +52,6 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.readLoadErrorText
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
-import com.runningcoach.ui.theme.ThemeMode
 import com.runningcoach.ui.theme.preloadBundledFonts
 import com.runningcoach.ui.theme.preloadSymbolFallbacks
 import io.ktor.client.engine.js.Js
@@ -117,15 +116,9 @@ fun main() {
 private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
     val state by signIn.state.collectAsState()
     val session = state.session
-    val displayStorage = remember { WebStorage("localStorage") }
-    val savedTheme =
-        remember(session) {
-            try {
-                ThemeMode.entries.firstOrNull { it.name == displayStorage.get(THEME_KEY) }
-            } catch (e: Exception) {
-                null
-            } ?: ThemeMode.SYSTEM
-        }
+    val display = remember { BrowserDisplay(WebStorage("localStorage")) }
+    // Read again as the session changes, so removing local data at sign-out shows the defaults.
+    val savedTheme = remember(session) { display.theme() }
     if (session != null) {
         val scope = remember(session) { signIn.sessionScope(session) }
         val store = remember(session) { BrowserPreferencesStore("runningcoach.preferences.${session.ownerId}") }
@@ -211,12 +204,10 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     detailsRecovery.refresh()
                 }
             }
-        val storage = remember { WebStorage("localStorage") }
         val savedUnits =
-            remember {
+            remember(session) {
                 try {
-                    val saved = storage.get("runningcoach.display.units")
-                    Units.entries.firstOrNull { it.name == saved } to null
+                    display.units() to null
                 } catch (e: Exception) {
                     Units.MILES to "Could not read distance units from this browser."
                 }
@@ -249,7 +240,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             signIn,
             savedUnits.first,
             savedUnits.second,
-            { storage.set("runningcoach.display.units", it.name) },
+            display::saveUnits,
             recovery,
             actions,
             planRecovery,
@@ -260,7 +251,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             suggestions,
             detailsRecovery,
             savedTheme,
-            { displayStorage.set(THEME_KEY, it.name) },
+            display::saveTheme,
         )
         return
     }
@@ -299,9 +290,6 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
         }
     }
 }
-
-/** The display theme chosen in Settings, kept in this browser alongside the distance units. */
-private const val THEME_KEY = "runningcoach.display.theme"
 
 private fun showStartupError(): Unit =
     js("document.getElementById('app').textContent = 'Could not load the app fonts. Check your connection and reload.'")

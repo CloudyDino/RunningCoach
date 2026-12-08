@@ -681,7 +681,7 @@ private fun ReadOnlySettings(
     val stacked = LocalWindowWidth.current < Breakpoints.Expanded
     Page("Settings") {
         Section("Account", "Your connected intervals.icu account.", stacked) {
-            AccountSection(signIn, state, reads.ownerId, writing = locked)
+            AccountSection(signIn, state, reads.ownerId, writing = locked, removeDetail = WEB_REMOVE_DETAIL)
             if (signIn.offersRemember) {
                 RememberChoice(state.rememberCredentials, enabled = !state.loggingOut, onChange = signIn::setRememberCredentials)
             }

@@ -144,8 +144,8 @@ apps in intervals.icu Settings → Apps. The web sign-in flow is not implemented
    key, checks it with intervals.icu and only then stores it in place of the old one; a refused key leaves the old
    one in place. After a replace the app stays on Settings with the same athlete selected (the owner when the new key
    cannot read them), and every screen reloads, so an unsaved plan form is cleared. **Log out** deletes the key, and
-   can also remove the athletes and settings stored on this computer; it is unavailable while a plan write or a key
-   replace runs.
+   can also remove everything stored on this computer, display settings included, so the app returns to its defaults;
+   it is unavailable while a plan write or a key replace runs.
 
 ## Settings
 

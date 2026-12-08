@@ -135,10 +135,28 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
         await page.getByRole("tab", { name: "Settings" }).click({ force: true });
         await page.getByRole("button", { name: "Log out" }).click({ force: true });
         await page.getByText("Remove all local data").click({ force: true });
-        await expect(page.getByText("Athletes, injury reports, rejected suggestions and plan records; display settings stay")).toBeVisible();
+        await expect(page.getByText(/unfinished-write recovery records and display settings/)).toBeVisible();
         await page.getByRole("button", { name: "Log out" }).last().click({ force: true });
         await expect(page.getByText("Connect intervals.icu")).toBeVisible();
         expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).not.toContain("runningcoach.preferences.i900002");
+        // Everything is removed, display settings included: after connecting again they are back to their defaults.
+        expect(await page.evaluate(() => [localStorage.getItem("runningcoach.display.units"), localStorage.getItem("runningcoach.display.theme")]))
+            .toEqual([null, null]);
+        await page.getByRole("textbox").first().click({ force: true });
+        await page.waitForTimeout(300);
+        await page.keyboard.type("synthetic-key-not-real", { delay: 50 });
+        await page.getByRole("textbox", { name: "i123456" }).click({ force: true });
+        await page.waitForTimeout(300);
+        await page.keyboard.type("i900002", { delay: 50 });
+        await page.waitForTimeout(300);
+        await page.getByRole("button", { name: "Connect", exact: true }).click({ force: true });
+        await expect(page.getByText("Synthetic run").first()).toBeVisible();
+        await page.getByRole("tab", { name: "Settings" }).click({ force: true });
+        await expect(page.getByRole("tab", { name: "Kilometres", selected: true })).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Match system", selected: true })).toBeVisible();
+        await page.getByRole("button", { name: "Log out" }).click({ force: true });
+        await page.getByRole("button", { name: "Log out" }).last().click({ force: true });
+        await expect(page.getByText("Connect intervals.icu")).toBeVisible();
     }
     const privacy = await page.request.get(new URL("privacy.html", PRODUCTION_URL).href);
     expect(privacy.ok()).toBeTruthy();

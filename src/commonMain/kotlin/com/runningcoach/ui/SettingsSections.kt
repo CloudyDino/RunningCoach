@@ -74,6 +74,7 @@ internal fun AccountSection(
     state: SignInState<*>,
     ownerId: String,
     writing: Boolean,
+    removeDetail: String = DESKTOP_REMOVE_DETAIL,
 ) {
     var open by remember { mutableStateOf(AccountPanel.NONE) }
     val logoutBlocked = state.logoutBlockedReason(writing)
@@ -102,13 +103,22 @@ internal fun AccountSection(
             ReplaceKey(signIn, state) { open = AccountPanel.NONE }
             logoutBlocked?.let { Muted(it) }
         }
-        AccountPanel.LOG_OUT -> LogoutPanel(signIn, logoutBlocked, state.loggingOut, state.oauth) { open = AccountPanel.NONE }
+        AccountPanel.LOG_OUT ->
+            LogoutPanel(signIn, logoutBlocked, state.loggingOut, state.oauth, removeDetail) { open = AccountPanel.NONE }
     }
     state.error?.let { ErrorText(it) }
 }
 
 /** [location] as a sentence names it: "the macOS Keychain", but "this tab's session storage" as it is. */
 private fun theStore(location: String): String = if (location.startsWith("this ")) location else "the $location"
+
+/** What removing all local data removes on the desktop: everything, so the app starts again from its defaults. */
+internal const val DESKTOP_REMOVE_DETAIL =
+    "Athletes, injury reports, rejected suggestions, plan records and display settings; everything returns to its defaults"
+
+/** The same in a browser, which also names the unfinished-write recovery records it deletes. */
+internal const val WEB_REMOVE_DETAIL =
+    "Athletes, plan history, unfinished-write recovery records and display settings; everything returns to its defaults"
 
 /** Which panel the account row has open below it. */
 private enum class AccountPanel { NONE, REPLACE_KEY, LOG_OUT }
@@ -158,6 +168,7 @@ private fun LogoutPanel(
     blocked: String?,
     loggingOut: Boolean,
     oauth: Boolean,
+    removeDetail: String,
     onClose: () -> Unit,
 ) {
     var clear by remember { mutableStateOf(false) }
@@ -179,7 +190,7 @@ private fun LogoutPanel(
             "Remove all local data",
             clear,
             { clear = true },
-            detail = "Athletes, injury reports, rejected suggestions and plan records; display settings stay",
+            detail = removeDetail,
         )
         blocked?.let { Muted(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
