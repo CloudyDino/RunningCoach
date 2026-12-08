@@ -18,11 +18,13 @@ import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutSnapshot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
+import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -345,6 +347,34 @@ class WebSuggestionsHolderTest {
                     .suggestions
                     .isEmpty(),
             )
+        }
+
+    // Analysis cost (UNIFY_PLAN B-2): a superseded web analysis keeps running every read it started, where the desktop's
+    // is cancelled. The shared Suggestions holder (UNIFY_PLAN P6) cancels it; this test is turned on then.
+    @Ignore
+    @Test
+    fun aSupersededAnalysisIsCancelledSoItStopsReading() =
+        runTest {
+            val session = Session()
+            val first = CompletableDeferred<AnalysisContext>()
+            var cancelled = 0
+            session.analyses = {
+                try {
+                    first.await()
+                } catch (e: CancellationException) {
+                    cancelled++
+                    throw e
+                }
+            }
+            val holder = WebSuggestionsHolder(session, backgroundScope) {}
+            holder.load()
+            runCurrent()
+
+            session.analyses = { context }
+            holder.load()
+            runCurrent()
+
+            assertEquals(1, cancelled)
         }
 
     @Test

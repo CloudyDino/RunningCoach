@@ -5,6 +5,7 @@ import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
+import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
@@ -40,12 +41,15 @@ import com.runningcoach.ui.CalendarHolder
 import com.runningcoach.ui.ConnectHolder
 import com.runningcoach.ui.DashboardHolder
 import com.runningcoach.ui.GeneratorHolder
+import com.runningcoach.ui.ReadOnlyViews
 import com.runningcoach.ui.SuggestionsHolder
 import com.runningcoach.ui.waitForPreview
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plusMonth
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -67,6 +71,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.toKotlinInstant
 
 /**
  * Proves that only the allowed write paths (plan creation, plan details, Accept, the confirmed threshold write, a workout
@@ -716,6 +721,176 @@ class WriteSafetyTest {
         )
 
     private fun clockAt(day: LocalDate) = Clock.fixed(day.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
+
+    /** A constructor call of a write service or gate: the source set and file it is in, and its top-level arguments. */
+    private data class Construction(
+        val sourceSet: String,
+        val path: String,
+        val args: List<String>,
+    ) {
+        /** The argument for parameter [name] at [index], given by name or by position; null when the call leaves it out. */
+        fun arg(
+            name: String,
+            index: Int,
+        ): String? =
+            args.firstOrNull { it.startsWith("$name =") }?.substringAfter("=")?.trim()
+                ?: args.getOrNull(index)?.takeUnless { a -> args.take(index + 1).any { Regex("""^\w+ =""").containsMatchIn(it) } }
+    }
+
+    /** Each write service's recovery parameters, by name and position, as its constructor declares them. */
+    private val recoveryParameters =
+        mapOf(
+            "MoveService" to listOf("recovery" to 1),
+            "WorkoutDeleteService" to listOf("recovery" to 1),
+            "CalendarWorkoutEditService" to listOf("recovery" to 2),
+            "PlanWriter" to listOf("recovery" to 2),
+            "AcceptService" to listOf("recovery" to 2, "batchRecovery" to 3),
+            "ThresholdWriter" to listOf("recovery" to 1),
+            "PlanDetailsWriter" to listOf("recovery" to 1),
+            "AvailabilityService" to listOf("createRecovery" to 1, "changeRecovery" to 2),
+        )
+
+    /** Production sources with their source set (`main`, `commonMain`, `wasmJsMain`, …), comments left out. */
+    private fun sourcesBySet(repo: File = RepoFiles.root): List<Triple<String, String, String>> =
+        RepoFiles.kotlinSources(repo = repo).map { source ->
+            val set =
+                source.file.invariantSeparatorsPath
+                    .substringBeforeLast("/kotlin/")
+                    .substringAfterLast("/")
+            val code =
+                source.file
+                    .readText()
+                    .replace(Regex("""(?s)/\*.*?\*/"""), "")
+                    .replace(Regex("""(?<![:"])//[^\n]*"""), "")
+            Triple(set, source.path, code)
+        }
+
+    /** Every call of [type]'s constructor in [files] (not its declaration), with its arguments split at the top level. */
+    private fun constructions(
+        type: String,
+        files: List<Triple<String, String, String>>,
+    ): List<Construction> =
+        files.flatMap { (set, path, code) ->
+            Regex("""(?<![\w.])$type\s*\(""").findAll(code).mapNotNull { call ->
+                val before = code.substring(0, call.range.first).trimEnd()
+                if (before.endsWith("class") || before.endsWith("fun") || before.endsWith("constructor")) return@mapNotNull null
+                Construction(set, path, topLevelArgs(code, call.range.last))
+            }
+        }
+
+    /** The comma-separated arguments of the call whose `(` is at [open] in [code], nested brackets and lambdas kept whole. */
+    private fun topLevelArgs(
+        code: String,
+        open: Int,
+    ): List<String> {
+        val args = mutableListOf<String>()
+        val current = StringBuilder()
+        var depth = 0
+        for (c in code.substring(open + 1)) {
+            when (c) {
+                '(', '[', '{' -> depth++
+                ')', ']', '}' -> if (depth == 0) break else depth--
+            }
+            if (c == ',' && depth == 0) {
+                args += current.toString().trim()
+                current.clear()
+            } else {
+                current.append(c)
+            }
+        }
+        args += current.toString().trim()
+        return args.filter { it.isNotEmpty() }
+    }
+
+    /**
+     * The constructions outside the desktop app (`src/main`) that leave a recovery out or pass `null`: on the web such a
+     * service falls back to a default that refuses every write, or to none, and a later shared graph must pass each
+     * platform's recovery explicitly. The desktop restores on failure instead, so it may leave them out (DOMAIN "Accept").
+     */
+    private fun unrecovered(files: List<Triple<String, String, String>>): List<String> =
+        recoveryParameters.flatMap { (type, parameters) ->
+            constructions(type, files)
+                .filter { it.sourceSet != "main" }
+                .flatMap { call ->
+                    parameters
+                        .filter { (name, index) -> call.arg(name, index).let { it == null || it == "null" } }
+                        .map { (name, _) -> "${call.path}: $type without $name" }
+                }
+        }
+
+    @Test
+    fun `every write service built outside the desktop app is given its recovery, so no browser write falls back to a refusing default`() {
+        val files = sourcesBySet()
+        // The scan sees the browser's write services, so a pass is not the scan finding nothing.
+        assertTrue(constructions("MoveService", files).any { it.sourceSet == "wasmJsMain" })
+        assertTrue(constructions("AcceptService", files).any { it.sourceSet == "wasmJsMain" })
+
+        assertEquals(emptyList(), unrecovered(files))
+    }
+
+    @Test
+    fun `the recovery scan flags a browser or shared write service built without its recovery, and nothing on the desktop`() {
+        val repo = dir.toFile()
+        val snippets =
+            mapOf(
+                "src/wasmJsMain/kotlin/com/runningcoach/web/A.kt" to "val moves = MoveService(session)",
+                "src/wasmJsMain/kotlin/com/runningcoach/web/B.kt" to "val moves = MoveService(session, BrowserMoveRecovery(journal))",
+                "src/commonMain/kotlin/com/runningcoach/ui/C.kt" to "PlanDetailsWriter(\n    session,\n    null,\n)",
+                "src/commonMain/kotlin/com/runningcoach/ui/D.kt" to "CalendarWorkoutEditService(session, recovery = recoveries.loose)",
+                "src/commonMain/kotlin/com/runningcoach/ui/E.kt" to "AvailabilityService(session, creates) // no change recovery",
+                "src/commonMain/kotlin/com/runningcoach/ui/F.kt" to "AcceptService(session, VerificationRunner(session), single, batch)",
+                "src/main/kotlin/com/runningcoach/ui/G.kt" to "val moves = MoveService(session)",
+                "src/commonMain/kotlin/com/runningcoach/app/H.kt" to
+                    "class ThresholdWriter(\n    private val session: ThresholdSession,\n)",
+            )
+        snippets.forEach { (path, text) ->
+            File(repo, path).apply {
+                parentFile.mkdirs()
+                writeText(text)
+            }
+        }
+
+        assertEquals(
+            listOf(
+                "web/A.kt: MoveService without recovery",
+                "ui/C.kt: PlanDetailsWriter without recovery",
+                "ui/E.kt: AvailabilityService without changeRecovery",
+            ).sorted(),
+            unrecovered(sourcesBySet(repo)).sorted(),
+        )
+    }
+
+    @Test
+    fun `one write gate per session - production builds gates only in the sessions, and every browser edit session takes its session's`() {
+        val files = sourcesBySet()
+        val gates = { type: String -> constructions(type, files).map { it.path }.toSet() }
+
+        // The desktop session's own gate, and the browser coordinator's in-tab gate inside it.
+        assertEquals(setOf("app/AthleteSession.kt", "app/BrowserWriteGuard.kt"), gates("WriteCoordinator"))
+        // The browser session's one gate; the calendar session's default is overridden by every caller (below).
+        assertEquals(setOf("web/BrowserReadSession.kt", "web/BrowserCalendarSession.kt"), gates("BrowserWriteCoordinator"))
+        val editSessions = constructions("BrowserCalendarSession", files)
+        assertTrue(editSessions.isNotEmpty())
+        assertEquals(listOf("session.writes"), editSessions.map { it.arg("writes", Int.MAX_VALUE) }.distinct(), "$editSessions")
+    }
+
+    @Test
+    fun `AC 106 the browser's Dashboard and Calendar reads, shared code run on the desktop's engine, send no write`() =
+        runTest {
+            readOnlyRoutes()
+            val client = testClient(server)
+            val now = today.atTime(12, 0).toInstant(ZoneOffset.UTC).toKotlinInstant()
+            val reads = AthleteReads(client, OWNER, listOf(OWNER), { now }, { TimeZone.UTC })
+            val views = ReadOnlyViews(reads, { _, _ -> null }, { now })
+
+            views.dashboard(OWNER)
+            val (_, calendar) = views.calendar(OWNER, null)
+            views.calendar(OWNER, calendar.month?.plusMonth(), APPLIED_ID)
+
+            assertTrue(server.requests.isNotEmpty())
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            client.close()
+        }
 
     @Test
     fun `AC 106 connect, refreshes, generator, analysis, reject, a non-writable Accept and a declined replace send no write`() =
