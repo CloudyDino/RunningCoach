@@ -43,7 +43,7 @@ look for (the shortcut list) comes from the shared UI.
 
 | Spec | Checks |
 |---|---|
-| `production` | JS and both Wasm modules load from the subpath; `main()` runs under the CSP; the icon link is relative; the policy's directives and no inline script |
+| `production` | JS and both Wasm modules load from the subpath; `main()` runs under the CSP; the icon link is relative; the web app manifest loads under the CSP with its name, start URL, scope, standalone display, colours and 192, 512 and maskable icons, and the 180 px touch icon and both theme colours are there; the policy's directives and no inline script |
 | `compose` | Wasm, Skiko and the bundled `composeResources` fonts load from the subpath; nothing outside it; no CSP violation or error |
 | `narrow` | 320, 375 and 768 px wide: screenshot attached, no page-level horizontal scroll, no control laid out beyond the viewport; signed in to the synthetic upstream at 768 px, the Calendar keeps its month grid |
 | `framing` | Inside a cross-origin frame, `main()` stops before starting and the link opens the app in the top window |
@@ -54,9 +54,10 @@ look for (the shortcut list) comes from the shared UI.
 | `suggestions-accept` | Synthetic upstream: accept a loose calendar workout suggestion and verify its event update |
 | `keyboard` | Tab/Shift+Tab move a visible focus indicator; ⌘/ or Ctrl+/ opens the shortcut list and Esc closes it |
 | `accessibility` | axe-core on Compose's accessibility DOM, failing on any violation outside a list of known gaps; roles and names exist |
-| `phone` | Phone projects only. Sign-in, Dashboard, Calendar, Plan, the review sheet, the athlete sheet and Settings (opened from it): no control clipped (under 1 px across, or partly beyond the viewport's sides), and no touch target under 44 px beyond the project's allow-list in `tests/phone-targets/` (regenerate with `UPDATE_PHONE_TARGETS=1` when targets are fixed; the lists may only shrink, and are empty) |
+| `phone` | Phone projects only. Sign-in, Dashboard, Calendar, Plan, Suggestions, the review sheet, the athlete sheet and Settings (opened from it): no control clipped (under 1 px across, or partly beyond the viewport's sides), and no touch target under 44 px beyond the project's allow-list in `tests/phone-targets/` (regenerate with `UPDATE_PHONE_TARGETS=1` when targets are fixed; the lists may only shrink, and are empty) |
 | `phone-frame` | Phone projects only, by touch, synthetic upstream: four tabs in a bottom bar (a rail in the short landscape project) switch pages, with no Settings tab; the athlete avatar opens the sheet with Settings, Time off, the footer's links and the connection, and its Settings opens Settings; no footer on any page; the page keeps at least 85% of a 320×568 screen and 300 px of a landscape one's height; tapping Next month, Previous month and Refresh leaves no tooltip |
-| `phone-calendar` | Phone projects only, by touch, synthetic upstream: the Calendar lists the month day by day with no month grid, today's week in view; a tap on a workout opens its sheet with Move to… and Delete workout in view, and ✕ closes it; Move to… opens the date picker, then the checked move with Save in view; nothing is written |
+| `phone-calendar` | Phone projects only, by touch, synthetic upstream: the Calendar lists the month day by day with no month grid, today's week in view; a tap on a workout opens its sheet with Move to… and Delete workout in view, and ✕ closes it; Move to… opens the date picker, then the checked move with Save in view; the month, arrows and Today stay pinned while the agenda scrolls; a plan workout lifted by a long press, or moved from its sheet's Move to…, opens its checked move, and at a tablet's width the grid's chip does too; nothing is written |
+| `phone-pages` | Phone projects only, by touch, synthetic upstream: the Plan builder's Create only and Create and apply in view above the tabs without scrolling, its form folding; a suggestion's Reject and Apply side by side, whole touch targets 12 px or more apart, nothing written; the injury report's fields the full width |
 | `phone-p0` | Phone projects only, by touch, synthetic upstream: a tap on an empty day opens its time-off editor; a long press then a drag across the agenda's days offers the range (Mark away, Injury, Cancel), and Injury opens its editor; a swipe over the days or a workout still scrolls; a workout lifted by a long press goes through the checked move; the review sheet's Apply and Cancel, and the date picker's OK, Cancel and every day, are whole inside the viewport |
 
 The phone projects emulate touch: `phone-sm` (Chromium, 320×568), `phone`
@@ -94,9 +95,18 @@ script-src 'self' 'wasm-unsafe-eval';
 connect-src 'self' https://intervals.icu;
 img-src 'self';
 style-src 'self' 'sha256-Hm/tualSbYtFIS/krGDX1T6/lqsNMaVM5uCgDTlC8o4=';
+manifest-src 'self';
 base-uri 'none'; form-action 'none'; object-src 'none'
 ```
 
+- `manifest-src 'self'` lets the page load its web app manifest
+  (`manifest.webmanifest`), which makes the app installable: name, start URL and
+  scope `/RunningCoach/`, standalone display, the dark ground as its theme and
+  background colour, and 192 and 512 px icons plus a maskable 512 px one. The
+  icons and the 180 px `apple-touch-icon` are rendered from `icons/icon.svg` and
+  `icons/icon-maskable.svg` by `scripts/web-icons.sh`. There is no service worker
+  and no offline cache; the `theme-color` meta tags follow the system's light or
+  dark scheme.
 - `'wasm-unsafe-eval'` is required: without it, every browser refuses to
   compile the app's Wasm. It allows Wasm compilation only, not JavaScript
   `eval`. The bundle has no inline script, and `'unsafe-eval'` is not needed.
