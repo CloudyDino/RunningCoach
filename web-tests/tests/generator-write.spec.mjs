@@ -244,7 +244,8 @@ test("mouse drag of a plan workout opens the move review and cancel restores its
     await waitForCompose(page);
     await page.getByRole("tab", { name: "Calendar", exact: true }).click({ force: true });
 
-    const chip = page.getByRole("button", { name: "Easy 8 km", exact: true });
+    // The chip names its planned distance too, once the workout has steps.
+    const chip = page.getByRole("button", { name: /^Easy 8 km( |$)/ });
     const chipBox = await chip.boundingBox();
     const target = await page.getByText("11", { exact: true }).boundingBox();
     expect(chipBox).not.toBeNull();
