@@ -11,7 +11,7 @@ DashboardViews.kt	1
 GeneratorInputs.kt	7
 PlanPreviewViews.kt	1
 SuggestionViews.kt	1
-SuggestionsScreen.kt	2
+SuggestionsList.kt	2
 components/AppIcons.kt	2
 components/Buttons.kt	13
 components/Data.kt	25

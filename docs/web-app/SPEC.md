@@ -231,6 +231,10 @@ The web shell wires availability writes in Settings → Time off and injuries an
 editor, list grouping, drawer and receipts. Pending creates, edits and deletions are listed on load and on Refresh,
 each with Check again and an explicit release after checking intervals.icu. Away periods and injury reports are kept
 in the browser's record; those kept only on desktop are not known there, and the list says so.
+Suggestions also offers the desktop's "Report injury or illness" header action and active injury row, including
+"Mark resolved". Reports are stored through this same browser-local time-off settings path, refuse stale athlete
+selections, constrain dates to the active injury and analysis day, and analyse the selected athlete again after a
+report is saved or resolved.
 Threshold-pace writes likewise reserve their athlete and sport-settings record.
 They also reserve the athlete's preference partition before checking the
 anchor, allowing unrelated pending preference partitions to proceed.
@@ -257,6 +261,11 @@ journaled before any PUT; unresolved or partial batches remain pending for
 read-only Check again or explicit release after the user checks intervals.icu.
 Browser Accept never sends compensating writes. Other writable suggestions
 remain desktop-only.
+The browser Suggestions page uses the desktop's layout and composables: the header's analysis time, plan picker and
+Analyse again; the write rule; the method question as an attention
+notice, whose choice starts the browser's record with that method; the To review and For information filters; and the
+grouped rows, each opening to its card, with the Realign card standing in for its suggestion. A plan picked that isn't applied is analysed read-only in the browser: its
+cards can be rejected or dismissed, but Accept and goal edits for it stay in the desktop app.
 Reject and Dismiss are stored in the browser's athlete settings, not shared across devices. A pending write keeps
 Analyse again available and checking or releasing an Accept refreshes setup and analysis.
 The shared plan writer records browser plan writes step by step, finishes an
@@ -279,7 +288,10 @@ DOMAIN.md). The browser services refuse to send unless built with
 database; the calendar keeps both actions disabled until then. The shell must
 reconcile every athlete's pending moves and deletions when the calendar loads.
 Their previews read preferences scoped to the athlete and plan, so a pending
-write blocks only previews of the plan it holds.
+write blocks only previews of the plan it holds. An eligible plan workout can
+also be dragged to a day to open the same review; only plan workouts pair in a
+swap. Cancel restores the original placement, and a verified save keeps its move
+or swap placement visible until the calendar is read again.
 
 Before any destructive action re-read relevant data under the guard, compare
 the reviewed snapshot and refuse stale changes; retain the desktop preview,
@@ -294,13 +306,13 @@ by the lock.
 | Capability | Desktop | Required web release |
 |---|---|---|
 | Dashboard | Fitness, Form, race, weekly volume, workout, readiness, suggestions | Same information, units and failure/empty states |
-| Calendar | Month navigation, details, move/swap/delete, sick/injured/holiday spans | Same decisions and reviews; mouse, touch and keyboard-accessible alternatives |
+| Calendar | Month navigation, details, move/swap/delete, sick/injured/holiday spans | Same decisions and reviews; mouse, touch and keyboard-accessible alternatives, including drag-to-move plan workouts |
 | Plan | Daniels/Singles; Race, Base, Maintenance, Recovery; preview/apply/replace | Same inputs, plan output, safety checks, review and receipt |
 | Suggestions | Rule-based review, reject/accept, Away, Limited and Realign | Same content, selection, stale-review safeguards and write behavior |
 | Settings | Athlete/coach, units, theme, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
 | Persistence | File and OS keyring | IndexedDB safety records, optional saved credentials, export/import and failure recovery |
 | Access | API key and OAuth; coached athletes | API key and OAuth; authorized coached athletes |
-| Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |
+| Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; no app keyboard shortcuts (see below) |
 
 Planned figures (decision 2026-12-08): without a browser record for the
 applied plan, the Dashboard and Calendar show planned distances, paces, plan
@@ -310,6 +322,12 @@ desktop app (DOMAIN "Shared plan details and browser editing requirements").
 Parity includes the desktop's visual design, behavior and safety. Browser
 platform differences, including reserved keyboard shortcuts, require equivalent
 accessible alternatives rather than a different product experience.
+
+Keyboard shortcuts (decision 2026-12-08): a deliberate difference. The web app
+has no app keyboard shortcuts, so it shows neither the desktop's shortcuts
+header hint nor the J/K/A/R key hints in the Suggestions write-rule banner.
+Browsers reserve many of the desktop's keys (such as tab switching and reload),
+and every action stays reachable by pointer, touch and standard keyboard focus.
 `README.md`, `docs/DOMAIN.md` and
 `docs/DESIGN.md` are the behavioral baseline, including manual checks M4/M5.
 

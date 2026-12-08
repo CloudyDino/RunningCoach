@@ -17,9 +17,13 @@ export const date = (offset = 0) => {
 /**
  * Routes intervals.icu to an in-memory athlete. Reads answer from its folders, workouts, events and runs; writes change
  * them and are recorded in `writes`. With [loseFolderResponse] the first folder created is kept but its response lost;
- * [extraEvents] join the calendar; without [planApplied] no plan is applied.
+ * [extraEvents] join the calendar; without [planApplied] no plan is applied; [extendPlanForMoves] adds a third planned
+ * workout, so the plan's week around a moved one keeps its runs.
  */
-export async function syntheticUpstream(page, { loseFolderResponse = false, extraEvents = [], planApplied = true } = {}) {
+export async function syntheticUpstream(
+    page,
+    { loseFolderResponse = false, extraEvents = [], planApplied = true, extendPlanForMoves = false } = {},
+) {
     const folders = [{
         id: 3001, athlete_id: ATHLETE, name: "Old plan", type: "PLAN",
         start_date_local: `${date(-14)}T00:00:00`,
@@ -30,12 +34,21 @@ export async function syntheticUpstream(page, { loseFolderResponse = false, extr
         { id: 5002, folder_id: 3001, day: 16, name: "Easy 8 km", description: "- 8km Z2 Pace", type: "Run",
             workout_doc: { steps: [{ text: "Easy", distance: 8000, intensity: "ACTIVE" }] } },
     ];
+    if (extendPlanForMoves) {
+        workouts.push({ id: 5003, folder_id: 3001, day: 20, name: "Easy 6 km", description: "- 6km Z2 Pace", type: "Run" });
+    }
     let events = [
         { id: 6001, category: "WORKOUT", start_date_local: `${date(-1)}T07:00:00`, name: "Past", plan_folder_id: 3001, plan_workout_id: 5001 },
         { id: 6002, category: "WORKOUT", start_date_local: `${date(2)}T07:00:00`, name: "Easy 8 km", plan_folder_id: 3001, plan_workout_id: 5002 },
         { id: 6003, category: "WORKOUT", start_date_local: `${date(3)}T07:00:00`, name: "Unrelated" },
         ...extraEvents,
     ];
+    if (extendPlanForMoves) {
+        events.push({
+            id: 6004, category: "WORKOUT", start_date_local: `${date(6)}T07:00:00`, name: "Easy 6 km",
+            plan_folder_id: 3001, plan_workout_id: 5003,
+        });
+    }
     const activities = Array.from({ length: 28 }, (_, i) => i).filter(i => i % 7 < 4).map(i => ({
         id: `a${i}`, start_date_local: `${date(-i - 1)}T07:00:00`, type: "Run",
         distance: i === 14 ? 10000 : 8000, moving_time: i === 14 ? 2380 : 2500,
@@ -70,6 +83,10 @@ export async function syntheticUpstream(page, { loseFolderResponse = false, extr
         else if (method === "GET" && path === "/events") {
             json = events.filter(e => e.start_date_local.slice(0, 10) >= url.searchParams.get("oldest") &&
                 e.start_date_local.slice(0, 10) <= url.searchParams.get("newest"));
+        } else if (method === "PUT" && path.startsWith("/events/")) {
+            const id = Number(path.split("/").pop());
+            events = events.map(event => event.id === id ? { ...event, ...body } : event);
+            json = events.find(event => event.id === id);
         } else if (method === "DELETE" && path.startsWith("/events/")) {
             events = events.filter(e => e.id !== Number(path.split("/").pop()));
             return route.fulfill({ status: 200, headers, body: "" });
@@ -103,6 +120,12 @@ export async function syntheticUpstream(page, { loseFolderResponse = false, extr
                     workout_doc: { steps: [{ text: "Easy", distance: 8000, intensity: "ACTIVE" }] } };
                 workouts.push(json);
             } else json = workouts.filter(w => w.folder_id === Number(url.searchParams.get("folderId")));
+        } else if (method === "PUT" && path.startsWith("/workouts/")) {
+            const id = Number(path.split("/").pop());
+            const workout = workouts.find(item => item.id === id);
+            if (!workout) return route.fulfill({ status: 404, headers, body: "" });
+            Object.assign(workout, body);
+            json = workout;
         } else {
             throw new Error(`Unexpected synthetic request: ${method} ${path}`);
         }

@@ -1,37 +1,318 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.app.AppServices
+import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.REMOVED_WORKOUT
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutSnapshot
+import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.testClient
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class WebSuggestionsUiTest {
+    private fun ComposeUiTest.shown(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    /** Opens every collapsed row to its card, as Review does. */
+    private fun ComposeUiTest.openRows() {
+        while (shown("Review")) {
+            onAllNodesWithText("Review")[0].performScrollTo().performClick()
+            waitForIdle()
+        }
+    }
+
+    @TempDir
+    lateinit var dir: Path
+
+    @Test
+    fun `Suggestions injury action opens the report form and submits the entered date and note`() =
+        runComposeUiTest {
+            val today = LocalDate(2026, 12, 8)
+            var submitted: Pair<LocalDate, String>? = null
+            var closed = false
+            setContent {
+                var reporting by remember { mutableStateOf(false) }
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsReportAction(false, reporting) { reporting = true }
+                    if (reporting) {
+                        WebSuggestionsReportForm(
+                            today,
+                            null,
+                            null,
+                            false,
+                            { true },
+                            { date, note ->
+                                submitted = date to note
+                                true
+                            },
+                            {
+                                closed = true
+                                reporting = false
+                            },
+                        )
+                    }
+                }
+            }
+            onNodeWithText(REPORT_INJURY).performClick()
+            onNodeWithText("Start date").assertExists()
+            onNodeWithText("Choose a date").performTextInput("2026-12-06")
+            onNodeWithText("For example: sore left calf").performTextInput("sore calf")
+            onNodeWithText("Report").performClick()
+            waitUntil(timeoutMillis = 5_000) { submitted != null && closed }
+            assertEquals(today.minusDays(2) to "sore calf", submitted)
+            assertTrue(closed)
+        }
+
+    @Test
+    fun `reporting an injury through Suggestions reanalyses through the time-off change flow`() =
+        runComposeUiTest {
+            val changes = MutableStateFlow(0)
+            val session = MutableInjuryAnalysisSession()
+            lateinit var fixture: TimeOffFixture
+            lateinit var suggestions: WebSuggestionsHolder
+            setContent {
+                val scope = rememberCoroutineScope()
+                fixture = remember { timeOffFixture(dir, scope) { changes.update { it + 1 } } }
+                suggestions = remember { WebSuggestionsHolder(session, scope) {} }
+                var reporting by remember { mutableStateOf(true) }
+                var refresh by remember { mutableIntStateOf(0) }
+                val timeOffChanges by changes.collectAsState()
+                WebTimeOffChangeEffect(timeOffChanges) { refresh++ }
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsPage(
+                        holder = suggestions,
+                        setup = WebGeneratorSetupState("runner", ready = true),
+                        athleteId = "runner",
+                        locked = false,
+                        timeOff = fixture.holder,
+                        reporting = reporting,
+                        isReportCurrent = { true },
+                        onCloseReport = { reporting = false },
+                        refresh = refresh,
+                        onConfirmHistory = {},
+                        onReload = {},
+                    )
+                }
+            }
+
+            waitUntil(timeoutMillis = 5_000) { session.analyses == 1 && suggestions.state.value.context != null }
+            onNodeWithText("Start date").assertExists()
+            onNodeWithText("Choose a date").performTextInput("2026-12-06")
+            onNodeWithText("For example: sore left calf").performTextInput("sore calf")
+            onNodeWithText("Report").performClick()
+            waitUntil(timeoutMillis = 5_000) { changes.value == 1 && session.analyses == 2 }
+
+            assertEquals(1, changes.value)
+            fixture.session.close()
+        }
+
+    @Test
+    fun `the page header offers Report injury, as on the desktop, and it opens the report form`() =
+        runComposeUiTest {
+            val session = MutableInjuryAnalysisSession()
+            lateinit var fixture: TimeOffFixture
+            lateinit var suggestions: WebSuggestionsHolder
+            setContent {
+                val scope = rememberCoroutineScope()
+                fixture = remember { timeOffFixture(dir, scope) {} }
+                suggestions = remember { WebSuggestionsHolder(session, scope) {} }
+                var reporting by remember { mutableStateOf(false) }
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsPage(
+                        holder = suggestions,
+                        setup = WebGeneratorSetupState("runner", ready = true),
+                        athleteId = "runner",
+                        locked = false,
+                        refresh = 0,
+                        onConfirmHistory = {},
+                        onReload = {},
+                        timeOff = fixture.holder,
+                        reporting = reporting,
+                        isReportCurrent = { true },
+                        onCloseReport = { reporting = false },
+                        onOpenReport = { reporting = true },
+                    )
+                }
+            }
+
+            waitUntil(timeoutMillis = 5_000) { suggestions.state.value.context != null }
+            waitForIdle()
+            onNodeWithText("Start date").assertDoesNotExist()
+            onNode(hasContentDescription(REPORT_INJURY) or hasText(REPORT_INJURY)).performClick()
+            onNodeWithText("Start date").assertExists()
+            // While the form is open the header has no Report action, so only the form's title names it.
+            assertEquals(1, onAllNodesWithText(REPORT_INJURY).fetchSemanticsNodes().size)
+            fixture.session.close()
+        }
+
+    @Test
+    fun `Suggestions closes its open injury report when new analysis publishes an active injury`() =
+        runComposeUiTest {
+            val session = MutableInjuryAnalysisSession()
+            lateinit var fixture: TimeOffFixture
+            lateinit var suggestions: WebSuggestionsHolder
+            setContent {
+                val scope = rememberCoroutineScope()
+                fixture = remember { timeOffFixture(dir, scope) {} }
+                suggestions = remember { WebSuggestionsHolder(session, scope) {} }
+                var reporting by remember { mutableStateOf(true) }
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsPage(
+                        holder = suggestions,
+                        setup = WebGeneratorSetupState("runner", ready = true),
+                        athleteId = "runner",
+                        locked = false,
+                        timeOff = fixture.holder,
+                        reporting = reporting,
+                        isReportCurrent = { true },
+                        onCloseReport = { reporting = false },
+                        refresh = 0,
+                        onConfirmHistory = {},
+                        onReload = {},
+                    )
+                }
+            }
+
+            waitUntil(timeoutMillis = 5_000) { session.analyses == 1 && suggestions.state.value.context != null }
+            onNodeWithText("Start date").assertExists()
+            session.activeInjury = InjuryReport(LocalDate(2026, 12, 7), "sore calf", null)
+            suggestions.load()
+            waitUntil(timeoutMillis = 5_000) {
+                suggestions.state.value.context
+                    ?.activeInjury != null
+            }
+            waitForIdle()
+
+            onNodeWithText("Injury or illness since Mon 7 Dec 2026: sore calf").assertExists()
+            onNodeWithText("Start date").assertDoesNotExist()
+            onNodeWithText("Resolved on").assertDoesNotExist()
+            fixture.session.close()
+        }
+
+    @Test
+    fun `active injury row opens its bounded resolution form and closes after success`() =
+        runComposeUiTest {
+            val today = LocalDate(2026, 12, 8)
+            val start = today.minusDays(1)
+            val active = InjuryReport(start, "sore calf", null)
+            var opened by mutableStateOf(false)
+            var resolved: LocalDate? = null
+            var closed by mutableStateOf(false)
+            setContent {
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsActiveInjury(active) { opened = true }
+                    if (opened) {
+                        WebSuggestionsResolveForm(
+                            active,
+                            today,
+                            null,
+                            null,
+                            false,
+                            { true },
+                            {
+                                resolved = it
+                                true
+                            },
+                            { closed = true },
+                        )
+                    }
+                }
+            }
+
+            onNodeWithText("Injury or illness since Mon 7 Dec 2026: sore calf").assertExists()
+            onNodeWithText("Mark resolved").performClick()
+            onNodeWithText("Resolved on").assertExists()
+            onNodeWithText("Choose a date").performTextInput("2026-12-08")
+            onNodeWithText("Resolve").performClick()
+            waitUntil(timeoutMillis = 5_000) { resolved != null && closed }
+
+            assertEquals(today, resolved)
+            assertTrue(injuryDateSelectable(start, today, start))
+            assertTrue(injuryDateSelectable(today, today, start))
+            assertFalse(injuryDateSelectable(start.minusDays(1), today, start))
+            assertFalse(injuryDateSelectable(today.plusDays(1), today, start))
+        }
+
+    @Test
+    fun `Suggestions injury report is disabled when its athlete selection becomes stale`() =
+        runComposeUiTest {
+            val today = LocalDate(2026, 12, 8)
+            var current by mutableStateOf(true)
+            var submitted = false
+            setContent {
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsReportForm(
+                        today,
+                        null,
+                        null,
+                        false,
+                        { current },
+                        { _, _ ->
+                            submitted = true
+                            true
+                        },
+                        {},
+                    )
+                }
+            }
+            onNodeWithText("Choose a date").performTextInput("2026-12-06")
+            current = false
+            waitForIdle()
+            onNodeWithText("Report").assertIsNotEnabled()
+            assertTrue(!submitted)
+        }
+
     @Test
     fun `unsupported and advisory cards explain their missing Accept action`() =
         runComposeUiTest {
@@ -61,7 +342,17 @@ class WebSuggestionsUiTest {
                     override val selectionEpoch = 0L
 
                     override suspend fun analyse() =
-                        AnalysisContext(emptyList(), 1, true, listOf(unsupported, away, advisory), null, false, null, today = date)
+                        AnalysisContext(
+                            emptyList(),
+                            1,
+                            true,
+                            listOf(unsupported, away, advisory),
+                            null,
+                            false,
+                            null,
+                            today = date,
+                            appliedFolderId = 1,
+                        )
 
                     override suspend fun reject(
                         athleteId: String,
@@ -94,21 +385,18 @@ class WebSuggestionsUiTest {
                     WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
                 }
             }
-            waitUntil(timeoutMillis = 5_000) {
-                onAllNodes(
-                    androidx.compose.ui.test
-                        .hasText("Accept this suggestion in the desktop app."),
-                ).fetchSemanticsNodes().isNotEmpty()
-            }
+            waitUntil(timeoutMillis = 5_000) { shown("Review") }
+            openRows()
+            // The week card is accepted in the desktop app; the Away card applies its revision here, once it is read.
+            assertEquals(1, onAllNodesWithText(ACCEPT_ON_DESKTOP).fetchSemanticsNodes().size)
+            assertTrue(shown("Apply"))
+            assertTrue(listOf("Tuesday", "Easy 5 mi", "Easy 4 mi", "Wednesday", "Tempo", REMOVED_WORKOUT).all { shown(it) })
+            // For information shows only the advisory cards, as on the desktop.
+            onNodeWithText("Show").performScrollTo().performClick()
+            openRows()
             onNodeWithText("Accept").assertDoesNotExist()
-            onNodeWithText("Advisory only: This is an outside plan.").assertExists()
-            onNodeWithText("10 → 8").assertExists()
-            onNodeWithText("Tuesday").assertExists()
-            onNodeWithText("Easy 5 mi").assertExists()
-            onNodeWithText("Easy 4 mi").assertExists()
-            onNodeWithText("Wednesday").assertExists()
-            onNodeWithText("Tempo").assertExists()
-            onNodeWithText(REMOVED_WORKOUT).assertExists()
+            assertTrue(shown(INFORMATION_EXTERNAL))
+            assertTrue(shown("10 → 8"))
             onNodeWithText("Dismiss").assertExists()
         }
 
@@ -186,7 +474,18 @@ class WebSuggestionsUiTest {
                     ) = Unit
 
                     override suspend fun analyse() =
-                        AnalysisContext(emptyList(), 1, true, emptyList(), null, true, null, record = record, today = date)
+                        AnalysisContext(
+                            emptyList(),
+                            1,
+                            true,
+                            emptyList(),
+                            null,
+                            true,
+                            null,
+                            record = record,
+                            today = date,
+                            appliedFolderId = 1,
+                        )
 
                     override suspend fun accept(
                         suggestion: Suggestion,
@@ -227,7 +526,7 @@ class WebSuggestionsUiTest {
             onNodeWithText("50:00").performTextClearance()
             onNode(hasSetTextAction()).performTextInput("55:00")
             assertEquals(null, saved)
-            onNodeWithText("Save goal").performClick()
+            onNodeWithText("Save").performClick()
             waitUntil(timeoutMillis = 5_000) { saved != null }
             assertEquals(3300, saved)
         }
@@ -254,6 +553,7 @@ class WebSuggestionsUiTest {
                 )
             val context = AcceptContext(1, DanielsMethod(), null, 1, 0, date, emptyList())
             var writes = 0
+            var reloads = 0
             val session =
                 object : WebSuggestionsSession {
                     override val athleteId = "runner"
@@ -265,7 +565,7 @@ class WebSuggestionsUiTest {
                     ) = Unit
 
                     override suspend fun analyse() =
-                        AnalysisContext(emptyList(), 1, true, listOf(suggestion), context, true, null, today = date)
+                        AnalysisContext(emptyList(), 1, true, listOf(suggestion), context, true, null, today = date, appliedFolderId = 1)
 
                     override suspend fun accept(
                         suggestion: Suggestion,
@@ -293,19 +593,18 @@ class WebSuggestionsUiTest {
                 val scope = rememberCoroutineScope()
                 val holder = remember { WebSuggestionsHolder(session, scope) {} }
                 RunningCoachTheme(ThemeMode.DARK) {
-                    WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
+                    WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, { reloads++ })
                 }
             }
-            waitUntil(timeoutMillis = 5_000) {
-                onAllNodes(
-                    androidx.compose.ui.test
-                        .hasText("Accept"),
-                ).fetchSemanticsNodes().isNotEmpty()
-            }
-            onNodeWithText("Before workout").assertExists()
-            onNodeWithText("After workout").assertExists()
+            waitUntil(timeoutMillis = 5_000) { shown("Review") }
+            openRows()
+            assertTrue(shown("Before workout"))
+            assertTrue(shown("After workout"))
             assertEquals(0, writes)
-            onNodeWithText("Accept").performClick()
+            // Analyse again goes through the setup check and the page refresh, never straight to the analysis.
+            onNodeWithText("Analyse again").performClick()
+            assertEquals(1, reloads)
+            onNodeWithText("Accept").performScrollTo().performClick()
             waitUntil(timeoutMillis = 5_000) { writes == 1 }
         }
 
@@ -359,16 +658,68 @@ class WebSuggestionsUiTest {
                     WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
                 }
             }
-            waitUntil(timeoutMillis = 5_000) {
-                onAllNodes(
-                    androidx.compose.ui.test
-                        .hasText("Accept"),
-                ).fetchSemanticsNodes().isNotEmpty()
-            }
-            onNodeWithText("Accept").performClick()
+            waitUntil(timeoutMillis = 5_000) { shown("Review") }
+            openRows()
+            onNodeWithText("Accept").performScrollTo().performClick()
             onNodeWithText("Change the Run threshold pace?").assertExists()
             assertEquals(0, writes)
             onNodeWithText("Change threshold").performClick()
             waitUntil(timeoutMillis = 5_000) { writes == 1 }
         }
+}
+
+private data class TimeOffFixture(
+    val session: AthleteSession,
+    val holder: TimeOffHolder,
+)
+
+private fun timeOffFixture(
+    dir: Path,
+    scope: CoroutineScope,
+    onChanged: () -> Unit,
+): TimeOffFixture {
+    val server = FakeIntervalsServer()
+    server.onJson(HttpMethod.Get, "/athlete/runner/training-plan", body = """{"timezone":"UTC"}""")
+    server.onJson(HttpMethod.Get, "/athlete/runner/events", body = "[]")
+    val preferences = PreferencesStore(dir.resolve("preferences.json")).also { it.save(AppPreferences()) }
+    val clock = Clock.fixed(Instant.parse("2026-12-08T08:00:00Z"), ZoneOffset.UTC)
+    val services = AppServices({ server.engine }, InMemorySecretStore(), preferences, clock, {}, {})
+    val session = AthleteSession(testClient(server), "runner", listOf("runner"), services)
+    return TimeOffFixture(session, TimeOffHolder(session, scope, onChanged))
+}
+
+private class MutableInjuryAnalysisSession : WebSuggestionsSession {
+    override val athleteId = "runner"
+    override val selectionEpoch = 0L
+    var analyses = 0
+    var activeInjury: InjuryReport? = null
+
+    override suspend fun analyse(): AnalysisContext {
+        analyses++
+        return AnalysisContext(emptyList(), 1, true, emptyList(), null, false, activeInjury, today = LocalDate(2026, 12, 8))
+    }
+
+    override suspend fun reject(
+        athleteId: String,
+        fingerprint: String,
+    ) = Unit
+
+    override suspend fun accept(
+        suggestion: Suggestion,
+        context: AcceptContext,
+        athleteId: String,
+    ): AcceptResult = error("Unexpected write")
+
+    override suspend fun threshold(
+        athleteId: String,
+        action: SuggestionAction.WriteThreshold,
+    ): AcceptResult = error("Unexpected write")
+
+    override suspend fun editGoal(
+        record: PlanRecord,
+        seconds: Int,
+        beforeLayoff: GoalBeforeLayoffRecord?,
+    ): PlanDetailsWriteResult = error("Unexpected write")
+
+    override fun errorText(error: Exception) = error.message.orEmpty()
 }

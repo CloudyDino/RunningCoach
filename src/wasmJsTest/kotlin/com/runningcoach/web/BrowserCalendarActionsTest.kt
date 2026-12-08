@@ -28,10 +28,12 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.UpstreamBehavior
 import com.runningcoach.testing.withWriteHarness
 import com.runningcoach.ui.ReadOnlyViews
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -290,6 +292,65 @@ class BrowserCalendarActionsTest {
         }
 
     @Test
+    fun dropFromAnUnacceptedSelectionDoesNotQueueADestinationForTheSelectedWorkout() =
+        runHarnessTest {
+            val scope = this
+            initializeTimeZones()
+            withWriteHarness {
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
+                    val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
+                    val calendar = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now).calendar(RUNNER, null).second
+                    val entries = calendar.weeks.flatMap { it.days }.flatMap { it.entries }
+                    val selected =
+                        entries
+                            .first { it.event?.id == EDITED_EVENT }
+                    val rejected =
+                        entries.first {
+                            it.workout?.id != null &&
+                                it.workout.id != selected.workout?.id &&
+                                actions.draggable(it, calendar)
+                        }
+
+                    actions.select(selected, calendar)
+                    assertTrue(eventually { actions.editStatus.value.needsMethod })
+                    actions.chooseMethod(MethodId.DANIELS)
+                    actions.drop(rejected, MOVE_DESTINATION, calendar)
+                    assertNotNull(actions.startHistory()).join()
+                    assertTrue(eventually { actions.state.value.move != null })
+                    assertEquals(
+                        selected.date,
+                        actions.state.value.move
+                            ?.date,
+                    )
+                    assertEquals(
+                        null,
+                        actions.state.value.move
+                            ?.preview,
+                    )
+                    assertEquals(
+                        null,
+                        actions.state.value.move
+                            ?.to,
+                    )
+                    assertEquals(
+                        false,
+                        actions.state.value.move
+                            ?.checking,
+                    )
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
     fun lostMoveResponseIsReconciledWithoutResending() =
         runHarnessTest {
             val scope = this
@@ -385,14 +446,46 @@ class BrowserCalendarActionsTest {
                         assertTrue(eventually { !actions.editStatus.value.loading })
                         assertNotNull(actions.state.value.move, actions.editStatus.value.error)
                     }
-                    selectEvent()
-                    actions.chooseMoveDate(MOVE_DESTINATION)?.join()
+                    val calendar = views.calendar(RUNNER, null).second
+                    val entry =
+                        calendar.weeks
+                            .flatMap { it.days }
+                            .flatMap { it.entries }
+                            .first { it.event?.id == EDITED_EVENT }
+                    actions.select(entry, calendar)
+                    assertTrue(actions.draggable(entry, calendar))
+                    actions.drop(entry, MOVE_DESTINATION, calendar)
+                    assertTrue(
+                        eventually {
+                            !actions.editStatus.value.loading &&
+                                actions.state.value.move
+                                    ?.preview != null
+                        },
+                    )
                     assertNotNull(
                         actions.state.value.move
                             ?.preview,
                         actions.state.value.move
                             ?.error,
                     )
+                    actions.cancelMove()
+                    assertTrue(
+                        actions.state.value.move
+                            ?.preview == null,
+                    )
+                    assertTrue(upstream.writes().isEmpty())
+                    actions.drop(entry, MOVE_DESTINATION, calendar)
+                    assertTrue(
+                        eventually {
+                            actions.state.value.move
+                                ?.preview != null
+                        },
+                    )
+                    val landing =
+                        checkNotNull(
+                            actions.state.value.move
+                                ?.preview,
+                        ).check.changes
                     actions.setDeviationAccepted(true)
                     actions.setDeviationReason("Synthetic test")
                     assertNotNull(actions.saveMove()).join()
@@ -401,6 +494,17 @@ class BrowserCalendarActionsTest {
                             ?.verified == true,
                         actions.state.value.move
                             ?.error,
+                    )
+                    assertEquals(
+                        landing,
+                        actions.state.value.move
+                            ?.landing,
+                    )
+                    actions.calendarLoaded(views.calendar(RUNNER, null).second)
+                    assertTrue(
+                        actions.state.value.move
+                            ?.landing
+                            ?.isEmpty() == true,
                     )
                     actions.openMovePicker()
                     assertEquals(
@@ -446,6 +550,87 @@ class BrowserCalendarActionsTest {
                         actions.state.value.delete
                             ?.error,
                     )
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun draggingIsDisabledWhileAPlanMoveOrDeleteIsBeingWritten() =
+        runHarnessTest {
+            val scope = this
+            initializeTimeZones()
+            withWriteHarness {
+                seedPreferences(calendarEditPreferences())
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
+                    val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
+                    val views = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now)
+                    val calendar = views.calendar(RUNNER, null).second
+                    val entry =
+                        calendar.weeks
+                            .flatMap { it.days }
+                            .flatMap { it.entries }
+                            .first { it.event?.id == EDITED_EVENT }
+                    actions.select(entry, calendar)
+                    assertTrue(eventually { !actions.editStatus.value.loading && actions.state.value.move != null })
+                    actions.chooseMoveDate(MOVE_DESTINATION)?.join()
+                    actions.setDeviationAccepted(true)
+                    actions.setDeviationReason("Synthetic test")
+                    assertTrue(
+                        actions.state.value.move
+                            ?.canSave == true,
+                    )
+
+                    val moveEntered = CompletableDeferred<Unit>()
+                    val releaseMove = CompletableDeferred<Unit>()
+                    upstream.script(ANY_WRITE, behavior = Faults.pause(moveEntered, releaseMove))
+                    val moveSave = assertNotNull(actions.saveMove())
+                    try {
+                        moveEntered.await()
+                        assertFalse(actions.draggable(entry, calendar))
+                    } finally {
+                        releaseMove.complete(Unit)
+                    }
+                    moveSave.join()
+                    upstream.clearScripts()
+
+                    val updatedCalendar = views.calendar(RUNNER, null).second
+                    val movedEntry =
+                        updatedCalendar.weeks
+                            .flatMap { it.days }
+                            .flatMap { it.entries }
+                            .first { it.workout?.id == entry.workout?.id }
+                    actions.select(movedEntry, updatedCalendar)
+                    assertTrue(eventually { !actions.editStatus.value.loading && actions.state.value.delete != null })
+                    assertNotNull(actions.openDeleteCheck()).join()
+                    assertTrue(
+                        actions.state.value.delete
+                            ?.preview
+                            ?.check
+                            ?.hardBlocks
+                            ?.isEmpty() == true,
+                    )
+
+                    val deleteEntered = CompletableDeferred<Unit>()
+                    val releaseDelete = CompletableDeferred<Unit>()
+                    upstream.script(ANY_WRITE, behavior = Faults.pause(deleteEntered, releaseDelete))
+                    val delete = assertNotNull(actions.confirmDelete())
+                    try {
+                        deleteEntered.await()
+                        assertFalse(actions.draggable(movedEntry, updatedCalendar))
+                    } finally {
+                        releaseDelete.complete(Unit)
+                    }
+                    delete.join()
+                    upstream.clearScripts()
                 } finally {
                     client.close()
                 }

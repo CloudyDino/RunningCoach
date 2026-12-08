@@ -22,12 +22,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
 
 internal interface WebSuggestionsSession {
     val athleteId: String
     val selectionEpoch: Long
 
     suspend fun analyse(): AnalysisContext
+
+    /** Analyses the owner's folder [folderId] instead, by default the applied plan, as the desktop's plan picker does. */
+    suspend fun analyse(folderId: Long?): AnalysisContext = analyse()
 
     suspend fun reject(
         athleteId: String,
@@ -84,15 +91,23 @@ internal data class WebSuggestionsState(
     val error: String? = null,
     val notice: String? = null,
     val confirming: PendingThreshold? = null,
+    val picked: Long? = null,
+    val analysedAt: LocalTime? = null,
     val replace: ReplaceRead? = null,
     val revision: CreateResult? = null,
     val replaced: ReplaceInfo? = null,
 )
 
-/** Owns one analysis and discards results for a selection or load that has since changed. */
+/**
+ * Owns one analysis, of the plan picked ([selectFolder]) or else the applied one, and discards results for a selection or
+ * load that has since changed; [now] is when an analysis finished, shown as the desktop shows it. Only an explicit pick
+ * is kept ([WebSuggestionsState.picked]), and only while it is another plan than the applied one, so an analysis
+ * follows the applied plan as it changes, here or elsewhere.
+ */
 internal class WebSuggestionsHolder(
     private val session: WebSuggestionsSession,
     private val scope: CoroutineScope,
+    private val now: () -> LocalTime = ::localTimeNow,
     private val afterWrite: suspend () -> Unit,
 ) {
     private val mutable = MutableStateFlow(WebSuggestionsState())
@@ -107,24 +122,30 @@ internal class WebSuggestionsHolder(
         val athlete = session.athleteId
         val epoch = session.selectionEpoch
         val current = ++generation
+        val same = state.value.athleteId == athlete && state.value.selectionEpoch == epoch
+        val folderId = state.value.picked.takeIf { same }
         val replaceChanged =
             state.value.replace
-                ?.takeIf { it.athleteId == athlete && state.value.selectionEpoch == epoch }
+                ?.takeIf { it.athleteId == athlete && same }
                 ?.changed == true
         mutable.value =
             WebSuggestionsState(
                 athleteId = athlete,
                 selectionEpoch = epoch,
                 loading = true,
-                result = state.value.result.takeIf { state.value.athleteId == athlete && state.value.selectionEpoch == epoch },
-                notice = state.value.notice.takeIf { state.value.athleteId == athlete && state.value.selectionEpoch == epoch },
-                revision = state.value.revision.takeIf { state.value.athleteId == athlete && state.value.selectionEpoch == epoch },
-                replaced = state.value.replaced.takeIf { state.value.athleteId == athlete && state.value.selectionEpoch == epoch },
+                result = state.value.result.takeIf { same },
+                notice = state.value.notice.takeIf { same },
+                revision = state.value.revision.takeIf { same },
+                replaced = state.value.replaced.takeIf { same },
+                picked = folderId,
             )
         return scope.launch {
             try {
-                val context = session.analyse()
-                val revising = context.suggestions.any { it.writable && it.action is SuggestionAction.ReviseForAway }
+                val context = if (folderId == null) session.analyse() else session.analyse(folderId)
+                // Only the applied plan is revised here, so only its replacement is read.
+                val revising =
+                    context.showsAppliedPlan &&
+                        context.suggestions.any { it.writable && it.action is SuggestionAction.ReviseForAway }
                 val replace =
                     if (revising && context.accept != null) {
                         val read =
@@ -140,7 +161,13 @@ internal class WebSuggestionsHolder(
                     } else {
                         null
                     }
-                if (isCurrent(athlete, epoch, current)) mutable.update { it.copy(context = context, replace = replace, loading = false) }
+                if (isCurrent(athlete, epoch, current)) {
+                    // A pick that is the applied plan now, or no longer exists, is dropped.
+                    val kept = folderId?.takeIf { it == context.folderId && it != context.appliedFolderId }
+                    mutable.update {
+                        it.copy(context = context, replace = replace, loading = false, picked = kept, analysedAt = now())
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -150,6 +177,16 @@ internal class WebSuggestionsHolder(
             }
         }
     }
+
+    /** Analyses folder [id] instead, unless a write is in flight. */
+    fun selectFolder(id: Long): Job {
+        if (state.value.writing) return scope.launch {}
+        mutable.update { it.copy(picked = id, result = null, confirming = null) }
+        return load()
+    }
+
+    /** Drops the plan picked, so the next analysis is of the applied plan, as after the web applies a new one. */
+    fun followApplied() = mutable.update { it.copy(picked = null) }
 
     fun accept(suggestion: Suggestion) {
         val current = state.value
@@ -162,7 +199,7 @@ internal class WebSuggestionsHolder(
         ) {
             return
         }
-        if (!suggestion.writable) return
+        if (!suggestion.writable || !context.showsAppliedPlan) return
         when (val action = suggestion.action) {
             is SuggestionAction.WriteThreshold ->
                 mutable.update { it.copy(confirming = PendingThreshold(session.athleteId, action)) }
@@ -272,7 +309,7 @@ internal class WebSuggestionsHolder(
 
     fun setGoal(seconds: Int) {
         val current = state.value
-        val record = current.context?.record ?: return
+        val record = current.context?.takeIf { it.showsAppliedPlan }?.record ?: return
         if (current.loading ||
             current.writing ||
             current.athleteId != session.athleteId ||
@@ -346,3 +383,16 @@ internal class WebSuggestionsHolder(
         current: Long,
     ): Boolean = session.athleteId == athlete && session.selectionEpoch == epoch && generation == current
 }
+
+/**
+ * Whether this analysis is of the plan applied to the athlete's calendar, or of no plan: the web accepts only there, as a
+ * plan picked that isn't applied is changed in the desktop app.
+ */
+internal val AnalysisContext.showsAppliedPlan: Boolean get() = folderId == null || folderId == appliedFolderId
+
+/** The time now on this device's clock, in its time zone. */
+internal fun localTimeNow(): LocalTime =
+    Clock.System
+        .now()
+        .toLocalDateTime(TimeZone.currentSystemDefault())
+        .time

@@ -22,6 +22,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -55,7 +56,7 @@ class WebSuggestionsHolderTest {
         )
     private val acceptContext = AcceptContext(1, DanielsMethod(), null, 1, 0, today, emptyList())
     private val context =
-        AnalysisContext(emptyList(), 1, true, listOf(edit, thresholdCard), acceptContext, true, null, today = today)
+        AnalysisContext(emptyList(), 1, true, listOf(edit, thresholdCard), acceptContext, true, null, today = today, appliedFolderId = 1)
 
     private inner class Session : WebSuggestionsSession {
         override var athleteId = "runner"
@@ -69,7 +70,17 @@ class WebSuggestionsHolderTest {
         val rejected = mutableListOf<Pair<String, String>>()
         var rejectFailure: Exception? = null
 
-        override suspend fun analyse() = analyses()
+        val folders = mutableListOf<Long?>()
+
+        override suspend fun analyse(): AnalysisContext {
+            folders += null
+            return analyses()
+        }
+
+        override suspend fun analyse(folderId: Long?): AnalysisContext {
+            folders += folderId
+            return analyses().let { analysed -> folderId?.let { analysed.copy(folderId = it) } ?: analysed }
+        }
 
         override suspend fun reject(
             athleteId: String,
@@ -121,6 +132,67 @@ class WebSuggestionsHolderTest {
 
         override fun errorText(error: Exception) = error.message.orEmpty()
     }
+
+    @Test
+    fun aPlanPickedThatIsNotAppliedIsAnalysedButNotWritten() =
+        runTest {
+            val session = Session()
+            val record = PlanRecord(2, "coach", "runner", "DANIELS", goalTimeSec = 3000)
+            session.analyses = { context.copy(record = record) }
+            val holder = WebSuggestionsHolder(session, this, { LocalTime(9, 30) }) {}
+            holder.load()
+            runCurrent()
+            holder.selectFolder(2)
+            runCurrent()
+
+            assertEquals(listOf(null, 2L), session.folders)
+            assertEquals(2L, holder.state.value.picked)
+            assertEquals(LocalTime(9, 30), holder.state.value.analysedAt)
+            holder.accept(edit)
+            holder.setGoal(3300)
+            runCurrent()
+            assertEquals(emptyList(), session.writes)
+            assertNull(session.goal)
+            // A later analysis keeps the plan picked; Reject still works, as it only sets the card aside.
+            holder.load()
+            runCurrent()
+            assertEquals(2L, session.folders.last())
+            holder.reject(edit)
+            runCurrent()
+            assertEquals(listOf("runner" to "edit"), session.rejected)
+        }
+
+    @Test
+    fun theAnalysisFollowsTheAppliedPlanAsItChanges() =
+        runTest {
+            val session = Session()
+            val holder = WebSuggestionsHolder(session, this) {}
+            holder.load()
+            runCurrent()
+            // Another plan is applied, here or elsewhere: the next analysis is of it, not of the first one analysed.
+            session.analyses = { context.copy(folderId = 3, appliedFolderId = 3) }
+            holder.load()
+            runCurrent()
+            assertEquals(listOf<Long?>(null, null), session.folders)
+            assertNull(holder.state.value.picked)
+            holder.accept(edit)
+            runCurrent()
+            assertEquals(listOf("workout:runner"), session.writes)
+
+            // A pick that becomes the applied plan is dropped, and so is a pick once the web applies a plan.
+            session.analyses = { context.copy(appliedFolderId = 2) }
+            holder.selectFolder(2)
+            runCurrent()
+            assertNull(holder.state.value.picked)
+            session.analyses = { context.copy(appliedFolderId = 3) }
+            holder.selectFolder(2)
+            runCurrent()
+            assertEquals(2L, holder.state.value.picked)
+            holder.followApplied()
+            holder.load()
+            runCurrent()
+            assertNull(session.folders.last())
+        }
 
     @Test
     fun rejectRemovesOnlyTheReviewedCardForTheSelectedAthlete() =

@@ -1,8 +1,8 @@
 package com.runningcoach.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,23 +13,53 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.runningcoach.app.valueChange
+import com.runningcoach.app.AnalysisContext
+import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
-import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
-import com.runningcoach.domain.formatDuration
-import com.runningcoach.domain.parseGoalTime
+import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.ui.components.AppButton
+import com.runningcoach.ui.components.AppIcons
+import com.runningcoach.ui.components.ButtonKind
+import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
+import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Said in place of Accept on a card the web doesn't write. */
+internal const val ACCEPT_ON_DESKTOP = "Accept this suggestion in the desktop app."
+
+/** Said in place of Accept on a card of a plan picked that isn't applied to the athlete's calendar. */
+internal const val ACCEPT_APPLIED_ONLY = "Accept suggestions for a plan that isn't applied in the desktop app."
+
+/** Said once on the web's Suggestions page, as a write elsewhere between its check and its save may be overwritten. */
+internal const val ONE_PLACE_AT_A_TIME =
+    "Edit a plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten."
+
+/** Said until the browser keeps its own record of the applied plan's changes. */
+internal const val WEB_RECORD_NOTE =
+    "RunningCoach on the web keeps its own record in this browser; changes made elsewhere aren't known here."
+
+/**
+ * The web's Suggestions page, laid out as the desktop's ([SuggestionsScreen]): the header with when the analysis finished,
+ * the plan picker and Analyse again; the write rule; the method question; the race goal; and the triage list, each row
+ * opening to its card. [recovery] shows the unfinished writes to check first. Until the browser keeps a record of the
+ * applied plan ([setup]), the page asks to start one ([onConfirmHistory]), naming the method when none is known; Accept
+ * is offered only for what the web writes, and only on the applied plan. While [reporting], [timeOff] reports or resolves
+ * the athlete's injury or illness in the desktop's place ([InjuryRow]); [onOpenReport] and [onCloseReport] open and close
+ * the form, kept only while [isReportCurrent].
+ */
 @Composable
 internal fun WebSuggestionsPage(
     holder: WebSuggestionsHolder,
@@ -41,11 +71,16 @@ internal fun WebSuggestionsPage(
     onReload: () -> Unit,
     athleteName: String? = null,
     realign: RealignHolder? = null,
-    onViewCalendar: () -> Unit = {},
+    onViewCalendar: (() -> Unit)? = null,
+    timeOff: TimeOffHolder? = null,
+    reporting: Boolean = false,
+    isReportCurrent: () -> Boolean = { false },
+    onCloseReport: () -> Unit = {},
+    onOpenReport: () -> Unit = {},
+    recovery: @Composable ColumnScope.() -> Unit = {},
 ) {
     val state by holder.state.collectAsState()
     val realigning by realign?.state?.collectAsState() ?: remember { mutableStateOf(RealignState()) }
-    var method by remember(athleteId, setup.folderId) { mutableStateOf<MethodId?>(null) }
     DisposableEffect(holder, athleteId) { onDispose { holder.cancelThreshold() } }
     LaunchedEffect(holder, athleteId, holder.selectionEpoch, setup.ready, setup.busy, refresh) {
         if (setup.athleteId == athleteId &&
@@ -56,153 +91,339 @@ internal fun WebSuggestionsPage(
             holder.load()
         }
     }
-    setup.error?.let {
-        ErrorText(
-            if (setup.pendingWrite) {
-                "A change is pending. Check unfinished writes above, or on the Calendar or Plan tab, before analysing."
-            } else {
-                it
-            },
-        )
-    }
-    if (setup.athleteId == athleteId && setup.needsHistory) {
-        Muted("RunningCoach on the web keeps its own record in this browser; changes made elsewhere aren't known here.")
-        if (setup.needsMethod) {
-            Muted(methodQuestion(null))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                MethodId.entries.forEach { choice ->
-                    AppButton(choice.displayName, { method = choice }, enabled = !locked)
+    val ready = setup.athleteId == athleteId && setup.ready
+    val context = state.context.takeIf { ready && state.athleteId == athleteId }
+    val planName = analysedPlanName(context, state.picked)
+    Page(
+        AppTab.SUGGESTIONS.title,
+        context = athleteName,
+        contextDetail = planName.takeUnless { planPickerShown(context) },
+        loading = state.loading || state.writing || setup.busy,
+        actions = {
+            SuggestionsHeaderActions(
+                state.analysedAt.takeIf { context != null },
+                context,
+                state.picked,
+                { if (!locked) holder.selectFolder(it) },
+                // As before, through the setup check and the page refresh, which also check the threshold recovery.
+                onReload,
+                !locked && !state.loading && !state.writing && !setup.busy,
+                pickerEnabled = !locked && !state.loading && !state.writing,
+            ) {
+                // As on the desktop, Report sits in the header once the selected athlete's analysis is shown.
+                if (context != null && timeOff != null && state.selectionEpoch == holder.selectionEpoch) {
+                    WebSuggestionsReportAction(context.activeInjury != null, reporting) { if (!locked) onOpenReport() }
                 }
             }
-            method?.let { Muted("Selected: ${it.displayName}") }
+        },
+    ) {
+        recovery()
+        setup.error?.let {
+            ErrorText(
+                if (setup.pendingWrite) {
+                    "A change is pending. Check unfinished writes above, or on the Calendar or Plan tab, before analysing."
+                } else {
+                    it
+                },
+            )
         }
-        AppButton("Continue", { onConfirmHistory(method) }, enabled = !locked && (!setup.needsMethod || method != null))
-    }
-    if (setup.athleteId != athleteId || !setup.ready) {
-        if (setup.athleteId == athleteId && setup.pendingWrite) {
-            AppButton("Analyse again", onReload, enabled = !locked && !setup.busy)
-        }
-        return
-    }
-    Muted(DESKTOP_SETTINGS_UNKNOWN)
-    Muted(WEB_TIME_OFF_NOTE)
-    Muted("Edit a plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.")
-    AppButton("Analyse again", onReload, enabled = !locked && !state.loading && !state.writing)
-    state.error?.let { ErrorText(it) }
-    state.notice?.let { Muted(it) }
-    state.result?.let { AcceptResultView(it) }
-    state.revision?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar = onViewCalendar) }
-    if (state.athleteId != athleteId) return
-    if (state.loading) Muted("Analysing…")
-    val context = state.context ?: return
-    if (realign != null) {
-        context.suggestions.filter { it.action is SuggestionAction.Realign }.forEach { suggestion ->
-            val epoch = state.selectionEpoch
-            LaunchedEffect(suggestion.fingerprint, epoch) {
-                if (epoch != null) realign.show(context, suggestion, epoch)
-            }
-        }
-    }
-    if (realign != null && (realigning.open || realigning.result != null)) RealignCard(realign, athleteName, onViewCalendar)
-    context.record?.takeIf { record -> PlanType.entries.firstOrNull { it.name == record.planType }?.hasRace == true }?.let { record ->
-        var editing by remember(athleteId, record.folderId) { mutableStateOf(false) }
-        var text by remember(athleteId, record.folderId, record.goalTimeSec) {
-            mutableStateOf(record.goalTimeSec?.let { formatDuration(it.toLong()) }.orEmpty())
-        }
-        Panel(Modifier.fillMaxWidth()) {
-            Text("Race goal", style = MaterialTheme.typography.titleSmall)
-            if (editing) {
-                Field("Goal time", text, { text = it }, placeholder = RACE_TIME_PLACEHOLDER, error = goalTimeError(text))
-                val seconds = parseGoalTime(text)
-                AppButton(
-                    "Save goal",
-                    {
-                        seconds?.let(holder::setGoal)
-                        editing = false
-                    },
-                    enabled = seconds != null && !locked && !state.writing,
-                )
-                AppButton("Cancel", { editing = false })
+        if (setup.athleteId == athleteId && setup.needsHistory) {
+            if (setup.needsMethod) {
+                // Choosing the method starts the browser's record with it, as choosing one records it on the desktop.
+                MethodQuestion(null, { if (!locked) onConfirmHistory(it) }, enabled = !locked && !setup.busy)
+                Muted(WEB_RECORD_NOTE)
             } else {
-                Muted(record.goalTimeSec?.let { formatDuration(it.toLong()) } ?: "No race goal is set for this plan.")
-                AppButton(if (record.goalTimeSec == null) "Set goal" else "Edit goal", { editing = true }, enabled = !locked)
+                Notice(WEB_RECORD_NOTE) {
+                    AppButton("Continue", { if (!locked) onConfirmHistory(null) }, enabled = !locked && !setup.busy)
+                }
             }
         }
-    }
-    if (context.suggestions.isEmpty()) Muted(noSuggestionsText(context.folderId != null, context.calendar))
-    context.suggestions
-        .filterNot { realign != null && it.action is SuggestionAction.Realign }
-        .forEach { suggestion ->
-            Panel(Modifier.fillMaxWidth()) {
-                val title = cardTitle(suggestion, LocalUnits.current)
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Muted(suggestionMeta(suggestion, onCard = true))
-                Text(suggestion.reason)
-                if (suggestion.before != null && suggestion.after != null) DiffView(suggestion)
-                if (suggestion.planDiff.isNotEmpty()) {
-                    val realignAction =
-                        if (realign != null) {
-                            awayRealignAction(suggestion) {
-                                state.selectionEpoch?.let { realign.show(context, null, it) }
-                            }
-                        } else {
-                            null
+        if (!ready) return@Page
+        state.error?.let { ErrorText(it) }
+        state.notice?.let { Muted(it) }
+        if (context != null) {
+            WriteRule(athleteName)
+            // What the web can't know, said once under the write rule.
+            Muted("$DESKTOP_SETTINGS_UNKNOWN $WEB_TIME_OFF_NOTE $ONE_PLACE_AT_A_TIME")
+            context.calendar?.let { CalendarNotice(it) }
+            InjuryRow(context, timeOff, reporting, locked || state.loading || state.writing, isReportCurrent, onCloseReport, onOpenReport)
+            context.record?.let { record ->
+                GoalRow(record, { if (!locked) holder.setGoal(it) }, enabled = !locked && !state.writing && context.showsAppliedPlan)
+            }
+        }
+        state.result?.let { AcceptResultView(it, athleteName, onViewCalendar) }
+        state.revision?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar = onViewCalendar) }
+        // The Realign card stands in for its suggestion, as on the desktop; only the applied plan is realigned here.
+        val realignHere = realign.takeIf { context == null || context.showsAppliedPlan }
+        val realignShown = realignHere != null && (realigning.open || realigning.result != null)
+        val epoch = state.selectionEpoch
+        if (context != null && !state.loading) {
+            if (realignHere != null && epoch != null) {
+                context.suggestions.filter { it.action is SuggestionAction.Realign }.forEach { suggestion ->
+                    LaunchedEffect(suggestion.fingerprint, epoch) { realignHere.show(context, suggestion, epoch) }
+                }
+            }
+            TriageList(
+                context.suggestions,
+                context.fullyLabelled,
+                SuggestionActions(
+                    { if (!locked) holder.accept(it) },
+                    { if (!locked) holder.reject(it) },
+                    acceptEnabled = !locked && !state.writing,
+                    rejectEnabled = !locked && !state.writing,
+                    acceptUnavailable = { suggestion ->
+                        when {
+                            !context.showsAppliedPlan -> ACCEPT_APPLIED_ONLY
+                            !webAccepts(suggestion) -> ACCEPT_ON_DESKTOP
+                            else -> null
                         }
-                    AwayCardBody(suggestion, realignAction)
-                }
-                suggestion.threshold?.let { ThresholdBasisView(it) }
-                if (suggestion.before == null &&
-                    suggestion.after == null &&
-                    suggestion.threshold == null &&
-                    (suggestion.currentValue != null || suggestion.proposedValue != null) &&
-                    title != valueChange(suggestion)
-                ) {
-                    Text(valueChange(suggestion))
-                }
-                suggestion.notes.forEach { Muted(it) }
-                if (suggestion.calendarWorkout) {
-                    Muted(if (suggestion.weekEdits.isEmpty()) CALENDAR_CARD_NOTE else CALENDAR_WEEK_CARD_NOTE)
-                }
-                Muted(suggestion.citation)
-                if (!suggestion.writable) Notice(advisoryNotice(suggestion), transparent = true)
-                val revising = suggestion.writable && suggestion.action is SuggestionAction.ReviseForAway
-                val supported =
-                    suggestion.writable &&
-                        (
-                            !suggestion.calendarWorkout &&
-                                suggestion.action == SuggestionAction.WorkoutEdit ||
-                                suggestion.action == null &&
-                                !suggestion.calendarWorkout &&
-                                suggestion.targetWorkoutId != null &&
-                                suggestion.after != null ||
-                                suggestion.calendarWorkout &&
-                                suggestion.action == SuggestionAction.CalendarEdit &&
-                                suggestion.targetWorkoutId != null &&
-                                suggestion.after != null ||
-                                suggestion.action == SuggestionAction.TrimWeek &&
-                                suggestion.weekEdits.any { it.writable } ||
-                                suggestion.action is SuggestionAction.WriteThreshold ||
-                                suggestion.action is SuggestionAction.StoreGoal ||
-                                revising
-                        )
-                if (revising) ApplyRewrites(state.replace, athleteName)
-                if (supported) {
-                    AppButton(
-                        if (revising) "Apply" else "Accept",
-                        { holder.accept(suggestion) },
-                        enabled = !locked && !state.writing && (!revising || state.replace?.prompt != null),
-                    )
-                } else if (suggestion.writable) {
-                    Muted("Accept this suggestion in the desktop app.")
-                }
-                AppButton(
-                    if (suggestion.writable) "Reject" else "Dismiss",
-                    { holder.reject(suggestion) },
-                    enabled = !locked && !state.writing,
-                )
-            }
+                    },
+                ),
+                realignHere?.let { holder -> { epoch?.let { holder.show(context, null, it) } } },
+                context.folderId != null,
+                state.replace,
+                athleteName,
+                context.calendar,
+                realignHere?.let { holder ->
+                    { shown -> if (shown && realignShown) RealignCard(holder, athleteName, onViewCalendar) }
+                },
+            )
+        } else if (realignShown) {
+            RealignCard(realignHere, athleteName, onViewCalendar)
         }
+    }
     state.confirming?.let {
         ThresholdConfirm(it, { if (!locked) holder.confirmThreshold() }, holder::cancelThreshold)
+    }
+}
+
+/**
+ * Whether the web writes [suggestion]'s Accept: a workout or calendar edit, a week's trims, the threshold, the goal or an
+ * Away revision. A Realign suggestion is written from its Realign card.
+ */
+internal fun webAccepts(suggestion: Suggestion): Boolean =
+    suggestion.writable &&
+        (
+            !suggestion.calendarWorkout &&
+                suggestion.action == SuggestionAction.WorkoutEdit ||
+                suggestion.action == null &&
+                !suggestion.calendarWorkout &&
+                suggestion.targetWorkoutId != null &&
+                suggestion.after != null ||
+                suggestion.calendarWorkout &&
+                suggestion.action == SuggestionAction.CalendarEdit &&
+                suggestion.targetWorkoutId != null &&
+                suggestion.after != null ||
+                suggestion.action == SuggestionAction.TrimWeek &&
+                suggestion.weekEdits.any { it.writable } ||
+                suggestion.action is SuggestionAction.WriteThreshold ||
+                suggestion.action is SuggestionAction.StoreGoal ||
+                suggestion.action is SuggestionAction.ReviseForAway
+        )
+
+/**
+ * The athlete's injury or illness, as the desktop's row: an active one with Mark resolved ([onOpenReport]); while
+ * [reporting], the form that reports one or resolves the active one. A new analysis that shows an injury closes a report
+ * form left open ([onCloseReport]).
+ */
+@Composable
+private fun InjuryRow(
+    context: AnalysisContext,
+    timeOff: TimeOffHolder?,
+    reporting: Boolean,
+    locked: Boolean,
+    isReportCurrent: () -> Boolean,
+    onCloseReport: () -> Unit,
+    onOpenReport: () -> Unit,
+) {
+    var previousActiveInjury by remember { mutableStateOf(context.activeInjury) }
+    LaunchedEffect(context.activeInjury) {
+        if (previousActiveInjury != context.activeInjury && context.activeInjury != null && reporting) onCloseReport()
+        previousActiveInjury = context.activeInjury
+    }
+    if (reporting && timeOff != null) {
+        InjuryReportForm(timeOff, context.today, context.activeInjury, locked, isReportCurrent, onCloseReport)
+    } else {
+        context.activeInjury?.let { WebSuggestionsActiveInjury(it) { if (!locked) onOpenReport() } }
+    }
+}
+
+@Composable
+internal fun WebSuggestionsActiveInjury(
+    activeInjury: InjuryReport,
+    onMarkResolved: () -> Unit,
+) {
+    Notice(
+        "Injury or illness since ${formatDisplayDate(activeInjury.startDate)}: ${activeInjury.note}",
+        tone = Tone.ATTENTION,
+        icon = AppIcons.Heart,
+    ) {
+        AppButton("Mark resolved", onMarkResolved)
+    }
+}
+
+internal fun injuryDateSelectable(
+    date: LocalDate,
+    today: LocalDate,
+    injuryStart: LocalDate?,
+): Boolean = date <= today && (injuryStart == null || date >= injuryStart)
+
+@Composable
+internal fun WebSuggestionsReportAction(
+    activeInjury: Boolean,
+    reporting: Boolean,
+    onReport: () -> Unit,
+) {
+    if (activeInjury || reporting) return
+    if (LocalWindowWidth.current >= Breakpoints.Expanded) {
+        AppButton(REPORT_INJURY, onReport, kind = ButtonKind.GHOST, icon = AppIcons.Heart)
+    } else {
+        IconAction(AppIcons.Heart, REPORT_INJURY, onReport)
+    }
+}
+
+@Composable
+private fun InjuryReportForm(
+    holder: TimeOffHolder,
+    today: LocalDate,
+    activeInjury: InjuryReport?,
+    locked: Boolean,
+    isCurrent: () -> Boolean,
+    onClose: () -> Unit,
+) {
+    val state by holder.state.collectAsState()
+    if (activeInjury == null) {
+        WebSuggestionsReportForm(
+            today,
+            state.fieldErrors[TimeOffHolder.FIELD_START],
+            state.error,
+            locked,
+            isCurrent,
+            { start, note ->
+                holder.reportInjury(start, note, today).join()
+                val after = holder.state.value
+                after.error == null && after.fieldErrors[TimeOffHolder.FIELD_START] == null
+            },
+            onClose,
+        )
+    } else {
+        WebSuggestionsResolveForm(
+            activeInjury,
+            today,
+            state.fieldErrors[TimeOffHolder.FIELD_RESOLVED],
+            state.error,
+            locked,
+            isCurrent,
+            { date ->
+                holder.resolveInjury(activeInjury.startDate, date, today).join()
+                val after = holder.state.value
+                after.error == null && after.fieldErrors[TimeOffHolder.FIELD_RESOLVED] == null
+            },
+            onClose,
+        )
+    }
+}
+
+@Composable
+internal fun WebSuggestionsResolveForm(
+    activeInjury: InjuryReport,
+    today: LocalDate,
+    dateError: String?,
+    error: String?,
+    locked: Boolean,
+    isCurrent: () -> Boolean,
+    onResolve: suspend (LocalDate) -> Boolean,
+    onClose: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var date by remember(activeInjury, today) { mutableStateOf<LocalDate?>(null) }
+    var saving by remember(activeInjury, today) { mutableStateOf(false) }
+    Panel(Modifier.fillMaxWidth()) {
+        Text("Mark resolved", style = MaterialTheme.typography.titleSmall)
+        Muted("Reporting one pauses quality sessions and adds return-to-run suggestions.")
+        DateField(
+            "Resolved on",
+            date,
+            { date = it },
+            { injuryDateSelectable(it, today, activeInjury.startDate) },
+            error = dateError,
+        )
+        error?.let { ErrorText(it) }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            AppButton(
+                "Resolve",
+                {
+                    val resolvedOn = date
+                    if (resolvedOn != null && isCurrent()) {
+                        saving = true
+                        scope.launch {
+                            try {
+                                if (isCurrent() && onResolve(resolvedOn) && isCurrent()) onClose()
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    }
+                },
+                kind = ButtonKind.PRIMARY,
+                enabled = date != null && !locked && isCurrent() && !saving,
+                busy = saving,
+            )
+            AppButton("Cancel", onClose, kind = ButtonKind.GHOST, enabled = !saving)
+        }
+    }
+}
+
+@Composable
+internal fun WebSuggestionsReportForm(
+    today: LocalDate,
+    startError: String?,
+    error: String?,
+    locked: Boolean,
+    isCurrent: () -> Boolean,
+    onReport: suspend (LocalDate, String) -> Boolean,
+    onClose: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var date by remember(today) { mutableStateOf<LocalDate?>(null) }
+    var note by remember(today) { mutableStateOf("") }
+    var saving by remember(today) { mutableStateOf(false) }
+    Panel(Modifier.fillMaxWidth()) {
+        Text(REPORT_INJURY, style = MaterialTheme.typography.titleSmall)
+        Muted("Reporting one pauses quality sessions and adds return-to-run suggestions.")
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
+            DateField(
+                "Start date",
+                date,
+                { date = it },
+                { injuryDateSelectable(it, today, null) },
+                Modifier.weight(1f),
+                error = startError,
+            )
+            Field("Note", note, { note = it }, Modifier.weight(2f), placeholder = "For example: sore left calf")
+        }
+        error?.let { ErrorText(it) }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            AppButton(
+                "Report",
+                {
+                    val start = date
+                    if (start != null && isCurrent()) {
+                        saving = true
+                        scope.launch {
+                            try {
+                                if (isCurrent() && onReport(start, note.trim()) && isCurrent()) onClose()
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    }
+                },
+                kind = ButtonKind.PRIMARY,
+                enabled = date != null && !locked && isCurrent() && !saving,
+                busy = saving,
+            )
+            AppButton("Cancel", onClose, kind = ButtonKind.GHOST, enabled = !saving)
+        }
     }
 }

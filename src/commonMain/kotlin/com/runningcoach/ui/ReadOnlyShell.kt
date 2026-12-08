@@ -182,6 +182,7 @@ internal fun ReadOnlyShell(
     var folder by remember(athlete) { mutableStateOf<Long?>(null) }
     var selection by remember(athlete, month, folder) { mutableStateOf<CalendarSelection?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var reportTarget by remember(athlete) { mutableStateOf<Pair<String, Long>?>(null) }
     var analysisStale by remember { mutableIntStateOf(0) }
     val summaryState by (summary?.state ?: remember { MutableStateFlow(WebSuggestionsSummaryState()) }).collectAsState()
     val shownSuggestions = summaryState.suggestions.takeIf { summaryState.athleteId == athlete } ?: SuggestionsState()
@@ -263,6 +264,8 @@ internal fun ReadOnlyShell(
 
     LaunchedEffect(generatorChanges) {
         if (generatorChanges > 0) {
+            // A plan created and applied here is the one to analyse next, as the desktop follows it.
+            suggestions.followApplied()
             refresh++
             analysisStale++
         }
@@ -275,11 +278,9 @@ internal fun ReadOnlyShell(
         }
     }
 
-    LaunchedEffect(timeOffChanges) {
-        if (timeOffChanges > 0) {
-            refresh++
-            analysisStale++
-        }
+    WebTimeOffChangeEffect(timeOffChanges) {
+        refresh++
+        analysisStale++
     }
 
     // As the desktop analyses each athlete as they are selected and again after a change made here, for the Dashboard's
@@ -497,7 +498,45 @@ internal fun ReadOnlyShell(
                         !generatorSetupState.busy,
                 )
             tab == AppTab.SUGGESTIONS ->
-                Page(tab.title, context = name) {
+                WebSuggestionsPage(
+                    suggestions,
+                    generatorSetupState,
+                    athlete,
+                    locked,
+                    refresh,
+                    { method ->
+                        if (!editLocked()) {
+                            sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                generatorSetup.confirm(athlete, method)
+                            }
+                        }
+                    },
+                    {
+                        if (!editLocked()) {
+                            sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                generatorSetup.refresh(athlete)
+                                if (reads.selectedAthleteId.value == athlete) refresh++
+                            }
+                        }
+                    },
+                    name ?: signInState.nameOf(athlete),
+                    realign,
+                    { if (!editLocked()) tab = AppTab.CALENDAR },
+                    timeOff = timeOff.holder,
+                    reporting = reportTarget == (athlete to suggestions.selectionEpoch),
+                    isReportCurrent = {
+                        reportTarget == (athlete to suggestions.selectionEpoch) &&
+                            reads.selectedAthleteId.value == athlete
+                    },
+                    onCloseReport = {
+                        if (reportTarget ==
+                            (athlete to suggestions.selectionEpoch)
+                        ) {
+                            reportTarget = null
+                        }
+                    },
+                    onOpenReport = { if (!editLocked()) reportTarget = athlete to suggestions.selectionEpoch },
+                ) {
                     WebAcceptRecoveryPanel(
                         acceptRecoveryState,
                         locked,
@@ -598,31 +637,6 @@ internal fun ReadOnlyShell(
                                 refresh++
                             }
                         },
-                    )
-                    WebSuggestionsPage(
-                        suggestions,
-                        generatorSetupState,
-                        athlete,
-                        locked,
-                        refresh,
-                        { method ->
-                            if (!editLocked()) {
-                                sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    generatorSetup.confirm(athlete, method)
-                                }
-                            }
-                        },
-                        {
-                            if (!editLocked()) {
-                                sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    generatorSetup.refresh(athlete)
-                                    if (reads.selectedAthleteId.value == athlete) refresh++
-                                }
-                            }
-                        },
-                        signInState.nameOf(athlete),
-                        realign,
-                        { if (!editLocked()) tab = AppTab.CALENDAR },
                     )
                 }
             error != null ->
@@ -949,8 +963,11 @@ internal fun ReadOnlyCalendar(
     val spans = timeOff.calendar
     val spanState by spans.state.collectAsState()
     val editing by spans.spans.state.collectAsState()
-    val gesturesOpen = !locked && editState.move?.open != true && editState.delete?.open != true && editState.loose?.open != true
+    val gesturesOpen =
+        !locked && !loading && editState.move?.open != true && editState.delete?.open != true && editState.loose?.open != true
+    val shownPlanChanges = shownMove(editState.move, state.weeks) { actions.draggable(it, state) }
     val shownLooseChanges = shownLooseMove(editState.loose, state.weeks) { actions.draggable(it, state) }
+    val shownChanges = shownPlanChanges + shownLooseChanges
     val width = LocalWindowWidth.current
     // In a phone frame the month is an agenda, day by day, and the detail a bottom sheet (PLAN phase 4).
     val phone = windowClass.compact
@@ -1110,7 +1127,7 @@ internal fun ReadOnlyCalendar(
             state.error?.let { ErrorText(it) }
             if (phone) {
                 CalendarAgenda(
-                    previewWeeks(state.weeks, shownLooseChanges),
+                    previewWeeks(state.weeks, shownChanges),
                     shown,
                     Modifier.fillMaxWidth(),
                     onSelection,
@@ -1146,13 +1163,13 @@ internal fun ReadOnlyCalendar(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 MonthGridView(
-                    previewWeeks(state.weeks, shownLooseChanges),
+                    previewWeeks(state.weeks, shownChanges),
                     shown,
                     strips = !docked,
                     Modifier.weight(1f),
                     onSelection,
                     { gesturesOpen && actions.draggable(it, state) },
-                    shownLooseChanges,
+                    shownChanges,
                     spanState.range?.days,
                     DayGestures(
                         { if (gesturesOpen) spans.clickDay(it) },

@@ -69,16 +69,14 @@ test("manual race-goal edit writes only verified plan details", async ({ page })
     await page.goto(PRODUCTION_URL);
     await waitForCompose(page);
     await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
-    await expect(page.getByRole("button", { name: "Continue" })).toBeVisible();
+    // Choosing the method starts the browser's record with it, as on the desktop.
     await page.getByRole("button", { name: "Daniels", exact: true }).click({ force: true });
-    await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
-    await page.getByRole("button", { name: "Continue" }).click({ force: true });
     await page.getByRole("button", { name: "Set goal" }).click({ force: true, timeout: 30_000 });
     const goalInput = page.getByRole("textbox").last();
     await goalInput.click({ force: true });
     await page.waitForTimeout(300);
     await page.keyboard.type("55:00", { delay: 50 });
-    await page.getByRole("button", { name: "Save goal" }).click({ force: true });
+    await page.getByRole("button", { name: "Save", exact: true }).click({ force: true });
 
     await expect(page.getByText("Goal saved and plan details updated.")).toBeVisible({ timeout: 30_000 });
     expect(writes).toHaveLength(1);

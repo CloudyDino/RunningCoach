@@ -68,7 +68,10 @@ internal fun awayRealignAction(
     open: () -> Unit,
 ): (() -> Unit)? = open.takeIf { (suggestion.action as? SuggestionAction.ReviseForAway)?.realignOffered == true }
 
-/** The write rule, stated once: Accept writes to [athleteName]'s calendar, after showing what it adds and removes; then the keys. */
+/**
+ * The write rule, stated once: Accept writes to [athleteName]'s calendar, after showing what it adds and removes; then the
+ * keys, where they work.
+ */
 @Composable
 internal fun WriteRule(athleteName: String?) {
     val text =
@@ -80,7 +83,8 @@ internal fun WriteRule(athleteName: String?) {
             if (athleteName != null && at >= 0) addStyle(SpanStyle(fontWeight = FontWeight.Medium), at, at + name.length)
         }
     Notice(text) {
-        if (LocalWindowWidth.current >= Breakpoints.Medium) KeyHints()
+        // The keys work only where the app handles them, so a browser without them shows none.
+        if (LocalWindowWidth.current >= Breakpoints.Medium && LocalShortcuts.current != null) KeyHints()
     }
 }
 
