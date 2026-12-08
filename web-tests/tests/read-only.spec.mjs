@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { PRODUCTION_URL, waitForCompose } from "./support.mjs";
+import { inViewport } from "./touch.mjs";
 
 test.use({ timezoneId: "UTC" });
 
@@ -103,7 +104,8 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
         await page.getByRole("tab", { name: "Settings" }).click({ force: true });
     }
     if (viewport.width === 1280) {
-        await expect(page.getByText("Add from the Calendar: tap or click a day, or press and hold, then drag across days.")).toBeVisible();
+        // By mouse at a desktop's size, as in the desktop app; a phone frame or a touch says to press and hold.
+        await expect(page.getByText("Add from the Calendar: click a day or drag across days.")).toBeVisible();
         await expect(page.getByText(/kept only in the desktop app aren't known here/)).toBeVisible();
         await expect(page.getByRole("tab", { name: "Kilometres", selected: true })).toBeVisible();
         await page.getByRole("tab", { name: "Miles" }).click({ force: true });
@@ -197,8 +199,17 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     const privacy = await page.request.get(new URL("privacy.html", PRODUCTION_URL).href);
     expect(privacy.ok()).toBeTruthy();
     expect(await privacy.text()).toContain("privacy policy");
+    const privacyLink = page.getByRole("button", { name: "Privacy" });
+    if (phone) {
+        // On a phone the sign-in page pins nothing: its links end the form's scroll, under Connect.
+        await page.mouse.move(viewport.width / 2, viewport.height / 2);
+        for (let i = 0; i < 20 && !(await inViewport(page, privacyLink)); i++) {
+            await page.mouse.wheel(0, 300);
+            await page.waitForTimeout(150);
+        }
+    }
     const popup = page.waitForEvent("popup");
-    await page.getByRole("button", { name: "Privacy" }).click({ force: true });
+    await privacyLink.click({ force: true });
     const privacyPage = await popup;
     await expect(privacyPage).toHaveURL(new URL("privacy.html", PRODUCTION_URL).href);
     await expect(privacyPage.getByRole("heading", { name: /privacy policy/i })).toBeVisible();

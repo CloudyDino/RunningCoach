@@ -57,6 +57,7 @@ import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.LocalTextFocus
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.TextFocus
+import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.PhoneFrameSize
 import com.runningcoach.ui.theme.PhoneSpacing
@@ -75,13 +76,76 @@ internal val PhoneTabs = listOf(AppTab.DASHBOARD, AppTab.CALENDAR, AppTab.GENERA
 val LocalTopBarAvatar = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
 
 /**
- * The browser's frame in a [WindowClass.compact] window (PLAN phase 2): on a phone, [page] above a bottom tab bar, each
+ * The links the athlete sheet offers after Settings and Time off: [onDownload] ("Download desktop app") and [onPrivacy].
+ * Each is left out when null, as the desktop app, already installed with its own privacy notes, needs neither.
+ */
+internal data class FrameLinks(
+    val onDownload: (() -> Unit)? = null,
+    val onPrivacy: (() -> Unit)? = null,
+)
+
+/**
+ * The phone frame every shell uses in a [WindowClass.compact] window, whatever the platform: [CompactFrame] with the
+ * selected athlete's [AvatarButton], which opens the [AvatarSheet] of [athletes] ([onSheetOpen], say to read their weeks
+ * again). The sheet's Settings and Time off open the Settings tab through [onTab]; an athlete is chosen through
+ * [onSelectAthlete]. Nothing opens while not [enabled], as while a move saves.
+ */
+@Composable
+internal fun PhoneFrame(
+    window: WindowClass,
+    tab: AppTab,
+    onTab: (AppTab) -> Unit,
+    suggestionCount: Int,
+    athletes: List<SheetAthlete>,
+    selected: String,
+    status: SheetStatus,
+    enabled: Boolean,
+    onSheetOpen: () -> Unit,
+    onSelectAthlete: (String) -> Unit,
+    links: FrameLinks,
+    note: (@Composable () -> Unit)?,
+    page: @Composable () -> Unit,
+) {
+    var sheetOpen by remember { mutableStateOf(false) }
+    val index = athletes.indexOfFirst { it.id == selected }.coerceAtLeast(0)
+    val name = athletes.firstOrNull { it.id == selected }?.name ?: selected
+    CompactFrame(
+        window,
+        tab,
+        onTab,
+        suggestionCount,
+        {
+            AvatarButton(name, athleteColor(index), athletes.any { it.id != selected && it.flag }, enabled) {
+                sheetOpen = true
+                onSheetOpen()
+            }
+        },
+        note,
+        page,
+    )
+    if (sheetOpen) {
+        AvatarSheet(
+            athletes,
+            selected,
+            { athleteColor(it) },
+            status,
+            onSelectAthlete,
+            { onTab(AppTab.SETTINGS) },
+            { onTab(AppTab.SETTINGS) },
+            links.onDownload,
+            links.onPrivacy,
+        ) { sheetOpen = false }
+    }
+}
+
+/**
+ * The frame in a [WindowClass.compact] window (PLAN phase 2), inside [PhoneFrame]: on a phone, [page] above a bottom tab bar, each
  * page's top bar ending in [avatar]; in a short window, as a phone held sideways, a compact rail with [avatar] at its
  * top beside [page]. [note] shows once above the page. Both keep clear of the browser's safe area, and while the
  * on-screen keyboard is up (or a text field has focus) the bottom bar gives way so it never covers the field (G7).
  */
 @Composable
-internal fun CompactFrame(
+private fun CompactFrame(
     window: WindowClass,
     tab: AppTab,
     onTab: (AppTab) -> Unit,
@@ -297,6 +361,18 @@ internal data class SheetAthlete(
     val flag: Boolean,
 )
 
+/** [ids] as the athlete sheet lists them: each by name ([nameOf]), with this week's line and flags from [summaries]. */
+internal fun sheetAthletes(
+    ids: List<String>,
+    ownerId: String,
+    summaries: Map<String, AthleteSummary>,
+    nameOf: (String) -> String,
+): List<SheetAthlete> =
+    ids.map { id ->
+        val summary = summaries[id]
+        SheetAthlete(id, nameOf(id), switcherLine(id == ownerId, summary), summary?.missedRuns == true, summary?.flagged == true)
+    }
+
 /** The connection status row's words: [status], then when the data shown was last read. */
 internal data class SheetStatus(
     val status: ConnectionStatus,
@@ -305,7 +381,8 @@ internal data class SheetStatus(
 
 /**
  * The athlete sheet a phone's avatar opens (option 1A): the [athletes], [selected] ticked, each switching to itself;
- * Settings, Time off, Download desktop app and Privacy; then the connection [status]. Every row closes the sheet first.
+ * Settings, Time off, then Download desktop app and Privacy where given; then the connection [status]. Every row closes
+ * the sheet first.
  */
 @Composable
 internal fun AvatarSheet(
@@ -316,8 +393,8 @@ internal fun AvatarSheet(
     onSelect: (String) -> Unit,
     onSettings: () -> Unit,
     onTimeOff: () -> Unit,
-    onDownload: () -> Unit,
-    onPrivacy: () -> Unit,
+    onDownload: (() -> Unit)?,
+    onPrivacy: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -350,13 +427,17 @@ internal fun AvatarSheet(
             onDismiss()
             onTimeOff()
         }
-        LinkRow(AppIcons.Download, DOWNLOAD_LABEL, AppIcons.External) {
-            onDismiss()
-            onDownload()
+        onDownload?.let { open ->
+            LinkRow(AppIcons.Download, DOWNLOAD_LABEL, AppIcons.External) {
+                onDismiss()
+                open()
+            }
         }
-        LinkRow(AppIcons.Shield, PRIVACY_LABEL, AppIcons.External) {
-            onDismiss()
-            onPrivacy()
+        onPrivacy?.let { open ->
+            LinkRow(AppIcons.Shield, PRIVACY_LABEL, AppIcons.External) {
+                onDismiss()
+                open()
+            }
         }
         Hairline(Modifier.padding(vertical = Spacing.s), color = colors.outline)
         StatusRow(status)

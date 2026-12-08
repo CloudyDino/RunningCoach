@@ -21,7 +21,6 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.runningcoach.data.ConnectionStatus
-import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import org.junit.jupiter.api.Test
@@ -45,31 +44,26 @@ class PhoneFrameUiTest {
             val size = DpSize(WIDTH.dp, HEIGHT.dp)
             CompositionLocalProvider(LocalWindowSize provides size, LocalWindowWidth provides size.width) {
                 var shown by remember { mutableStateOf(AppTab.DASHBOARD) }
-                var sheet by remember { mutableStateOf(false) }
-                CompactFrame(
+                PhoneFrame(
                     WindowClass.of(size),
                     shown,
-                    { shown = it },
+                    {
+                        if (it == AppTab.SETTINGS) onSettings()
+                        shown = it
+                    },
                     SUGGESTIONS,
-                    { AvatarButton("Alex Rivera", athleteColor(0), flag = true, enabled = true) { sheet = true } },
-                    null,
+                    listOf(
+                        SheetAthlete("i1", "Alex Rivera", "You · 1 of 5 runs this week", attention = false, flag = false),
+                        SheetAthlete("i2", "Jordan Kim", "2 missed this week", attention = true, flag = true),
+                    ),
+                    "i1",
+                    SheetStatus(ConnectionStatus.CONNECTED, null),
+                    enabled = true,
+                    onSheetOpen = {},
+                    onSelectAthlete = onSelect,
+                    links = FrameLinks({}, {}),
+                    note = null,
                 ) { Page(shown.title, context = "Alex Rivera") { Text("Body of ${shown.title}") } }
-                if (sheet) {
-                    AvatarSheet(
-                        listOf(
-                            SheetAthlete("i1", "Alex Rivera", "You · 1 of 5 runs this week", attention = false, flag = false),
-                            SheetAthlete("i2", "Jordan Kim", "2 missed this week", attention = true, flag = true),
-                        ),
-                        "i1",
-                        { athleteColor(it) },
-                        SheetStatus(ConnectionStatus.CONNECTED, null),
-                        onSelect,
-                        onSettings,
-                        {},
-                        {},
-                        {},
-                    ) { sheet = false }
-                }
             }
         }
     }

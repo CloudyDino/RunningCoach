@@ -21,6 +21,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -51,6 +52,7 @@ fun sectionGap(): Dp = if (windowClass.phone) PhoneSpacing.section else Spacing.
  * the scroll area. On a phone the header is a top bar ([PhoneTopBar]) that scrolls with the page. With [pinnedHeader], in a
  * phone frame ([WindowClass.compact]) the header stays above the scrolling content, as the Calendar's agenda keeps its
  * month, arrows and Today in view; on a phone only the title and [titleActions] stay, and [actions] scroll away first.
+ * Then a new [scrollKey] scrolls the content back to its top.
  */
 @Composable
 fun Page(
@@ -62,12 +64,15 @@ fun Page(
     actions: @Composable RowScope.() -> Unit = {},
     footer: (@Composable () -> Unit)? = null,
     pinnedHeader: Boolean = false,
+    scrollKey: Any? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = rememberScrollState()
     val pad = pagePadding()
     val phone = windowClass.phone
     val pinned = windowClass.compact && pinnedHeader
+    // Under a pinned header the content starts again at its top as [scrollKey] changes, as the agenda does for a new month.
+    if (pinned) LaunchedEffect(scrollKey) { scroll.scrollTo(0) }
     val shownContext = listOfNotNull(context, contextDetail)
     Column(Modifier.fillMaxSize()) {
         if (pinned) {

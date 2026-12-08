@@ -25,8 +25,17 @@ import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.PointerKind
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
+
+/**
+ * How the Calendar adds time off, on every platform: by tap or a long press and drag in a phone frame or once a touch was
+ * seen ([PointerKind]), else by click or drag (T2).
+ */
+@Composable
+internal fun addFromCalendarHint(): String =
+    if (windowClass.compact || PointerKind.touch.value) TimeOffHolder.ADD_FROM_CALENDAR_ANY_POINTER else TimeOffHolder.ADD_FROM_CALENDAR
 
 /**
  * Settings → Time off and injuries (availability SPEC AC 59–75): where entries are added, why intervals.icu's or the
@@ -38,7 +47,7 @@ import com.runningcoach.ui.theme.Spacing
 @Composable
 fun TimeOffSection(
     holder: TimeOffHolder,
-    addHint: String = TimeOffHolder.ADD_FROM_CALENDAR,
+    addHint: String = addFromCalendarHint(),
 ) {
     val state by holder.state.collectAsState()
     val awayState by holder.away.state.collectAsState()

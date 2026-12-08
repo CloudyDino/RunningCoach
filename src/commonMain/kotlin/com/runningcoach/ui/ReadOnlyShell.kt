@@ -48,13 +48,11 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MethodId
-import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
-import com.runningcoach.ui.components.BottomSheet
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.Dropdown
@@ -62,7 +60,6 @@ import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.ExpandChevron
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
-import com.runningcoach.ui.components.LocalPanelBare
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
@@ -70,6 +67,7 @@ import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.components.firstName
+import com.runningcoach.ui.components.watchPointerKind
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
@@ -88,8 +86,8 @@ import kotlinx.datetime.plusMonth
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-private const val DESKTOP_DOWNLOAD = "https://github.com/CloudyDino/RunningCoach/releases"
-private const val PRIVACY_PAGE = "privacy.html"
+internal const val DESKTOP_DOWNLOAD = "https://github.com/CloudyDino/RunningCoach/releases"
+internal const val PRIVACY_PAGE = "privacy.html"
 private const val DESKTOP_RECOMMENDED = "For everyday use, the desktop app is recommended."
 private val AthleteRailWidth = 48.dp
 private val AthleteBorderWidth = 1.dp
@@ -420,7 +418,7 @@ internal fun ReadOnlyShell(
                     {
                         spanPending()
                         Muted(WEB_TIME_OFF_NOTE)
-                        TimeOffSection(timeOff.holder, TimeOffHolder.ADD_FROM_CALENDAR_ANY_POINTER)
+                        TimeOffSection(timeOff.holder)
                     },
                     { selected ->
                         try {
@@ -703,59 +701,32 @@ internal fun ReadOnlyShell(
     // The page keeps its state when the window crosses into or out of the phone frame, as a phone turns sideways.
     val movablePage = remember { movableContentOf { content: @Composable () -> Unit -> content() } }
     var phoneNoteDismissed by remember { mutableStateOf(false) }
-    var sheetOpen by remember { mutableStateOf(false) }
     var updatedAt by remember(athlete) { mutableStateOf<Instant?>(null) }
     LaunchedEffect(dashboard, calendar) { if (dashboard != null || calendar != null) updatedAt = Clock.System.now() }
     val summaries by (athleteSummaries?.summaries ?: remember { MutableStateFlow(emptyMap<String, AthleteSummary>()) }).collectAsState()
 
     RunningCoachTheme(theme) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.fillMaxSize().watchPointerKind(), color = MaterialTheme.colorScheme.background) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val size = DpSize(maxWidth, maxHeight)
                 val window = WindowClass.of(size)
                 CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalWindowSize provides size, LocalUnits provides units) {
                     if (window.compact) {
                         val dashboardNote = tab == AppTab.DASHBOARD && dashboard?.historyMissing == true && !phoneNoteDismissed
-                        CompactFrame(
+                        PhoneFrame(
                             window,
                             tab,
                             switchTab,
                             suggestionCount,
-                            {
-                                AvatarButton(
-                                    signInState.nameOf(athlete),
-                                    athleteColor(athletes.indexOf(athlete).coerceAtLeast(0)),
-                                    othersFlagged(summaries, athlete),
-                                    !locked,
-                                ) {
-                                    sheetOpen = true
-                                    athleteSummaries?.load()
-                                }
-                            },
-                            if (dashboardNote) ({ PhoneNote(PLAN_SETTINGS_UNKNOWN) { phoneNoteDismissed = true } }) else null,
+                            sheetAthletes(athletes, reads.ownerId, summaries, signInState::nameOf),
+                            athlete,
+                            SheetStatus(status, updatedAt),
+                            enabled = !locked,
+                            onSheetOpen = { athleteSummaries?.load() },
+                            onSelectAthlete = { id -> if (!editLocked()) reads.select(id) },
+                            links = FrameLinks({ uri.openUri(DESKTOP_DOWNLOAD) }, { uri.openUri(PRIVACY_PAGE) }),
+                            note = if (dashboardNote) ({ PhoneNote(PLAN_SETTINGS_UNKNOWN) { phoneNoteDismissed = true } }) else null,
                         ) { movablePage(page) }
-                        if (sheetOpen) {
-                            AvatarSheet(
-                                athletes.map { id ->
-                                    val summary = summaries[id]
-                                    SheetAthlete(
-                                        id,
-                                        signInState.nameOf(id),
-                                        switcherLine(id == reads.ownerId, summary),
-                                        summary?.missedRuns == true,
-                                        summary?.flagged == true,
-                                    )
-                                },
-                                athlete,
-                                { athleteColor(it) },
-                                SheetStatus(status, updatedAt),
-                                { id -> if (!editLocked()) reads.select(id) },
-                                { switchTab(AppTab.SETTINGS) },
-                                { switchTab(AppTab.SETTINGS) },
-                                { uri.openUri(DESKTOP_DOWNLOAD) },
-                                { uri.openUri(PRIVACY_PAGE) },
-                            ) { sheetOpen = false }
-                        }
                         return@CompositionLocalProvider
                     }
                     val insets = LocalScreenInsets.current
@@ -1000,28 +971,8 @@ internal fun ReadOnlyCalendar(
         }
     }
     val editor = editing.editor
-    // The agenda's long-press range, marked while dragged and then offered to the time-off editor by its bar.
-    var range by remember(month) { mutableStateOf<RangeDrag?>(null) }
-    var ranging by remember { mutableStateOf(false) }
-    val markRange = { kind: SpanKind ->
-        val days = range?.days
-        range = null
-        if (days != null && gesturesOpen) {
-            spans.startRange(days.start)
-            spans.rangeTo(days.endInclusive)
-            spans.endRange()
-            spans.spans.setKind(kind)
-        }
-    }
-    // The agenda brings today's week into view once each month with today loads, and again on Today.
-    var todayRequests by remember { mutableIntStateOf(0) }
-    var scrolledMonth by remember { mutableStateOf<YearMonth?>(null) }
-    LaunchedEffect(phone, month, loading) {
-        if (phone && !loading && scrolledMonth != month) {
-            scrolledMonth = month
-            todayRequests++
-        }
-    }
+    // The agenda's long-press range and its bar, and today's week brought into view (PLAN phase 4).
+    val agenda = rememberPhoneCalendar(month, loading, active = phone)
     val detail: (@Composable () -> Unit)? =
         when {
             editor != null -> {
@@ -1062,7 +1013,7 @@ internal fun ReadOnlyCalendar(
                         val today = state.today?.let { YearMonth(it.year, it.month) }
                         when {
                             today != null && today != month -> onMonth(today)
-                            phone -> todayRequests++
+                            phone -> agenda.showToday()
                         }
                     },
                     enabled = !locked,
@@ -1087,11 +1038,17 @@ internal fun ReadOnlyCalendar(
                 }
             },
             footer =
-                range?.days?.takeIf { phone && !ranging && gesturesOpen && editor == null }?.let { days ->
-                    { AgendaRangeBar(days, { markRange(SpanKind.HOLIDAY) }, { markRange(SpanKind.INJURED) }, { range = null }) }
+                agenda.rangeBar(phone && gesturesOpen && editor == null) { days, kind ->
+                    if (gesturesOpen) {
+                        spans.startRange(days.start)
+                        spans.rangeTo(days.endInclusive)
+                        spans.endRange()
+                        spans.spans.setKind(kind)
+                    }
                 },
             // The month, its arrows and Today stay in view over the agenda, which opens on today's week.
             pinnedHeader = phone,
+            scrollKey = month,
         ) {
             val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
             // The agenda's cards name their zones, so a phone has no legend.
@@ -1126,38 +1083,21 @@ internal fun ReadOnlyCalendar(
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             state.error?.let { ErrorText(it) }
             if (phone) {
-                CalendarAgenda(
+                PhoneCalendarAgenda(
+                    agenda,
                     previewWeeks(state.weeks, shownChanges),
                     shown,
-                    Modifier.fillMaxWidth(),
+                    gesturesOpen,
+                    { actions.draggable(it, state) },
                     onSelection,
-                    { gesturesOpen && actions.draggable(it, state) },
-                    range?.days,
-                    DayGestures(
-                        {
-                            if (gesturesOpen) {
-                                range = null
-                                spans.clickDay(it)
-                            }
-                        },
-                        {
-                            if (gesturesOpen) {
-                                range = RangeDrag(it, it)
-                                ranging = true
-                            }
-                        },
-                        // Over a week's header or a span's row the range keeps its last day.
-                        { day -> day?.let { range = range?.copy(to = it) } },
-                        { ranging = false },
-                    ),
-                    todayRequests,
-                ) { entry, date ->
+                    spans::clickDay,
                     // As a chip dropped on the grid: the workout opens with the move to that day checked.
-                    if (gesturesOpen && date != null && date != entry.date) {
+                    { entry, date ->
                         onSelection(CalendarSelection.Entry(entry))
                         actions.drop(entry, date, state)
-                    }
-                }
+                    },
+                    Modifier.fillMaxWidth(),
+                )
                 if (state.weeks.isEmpty() && !loading) Muted("Nothing on the calendar for this month.")
                 return@Page
             }
@@ -1200,7 +1140,7 @@ internal fun ReadOnlyCalendar(
         }
         if (phone && detail != null) {
             // A tap outside, Back or Esc closes an open picker, check or editor first, sending nothing, then the sheet.
-            BottomSheet(escape) { CompositionLocalProvider(LocalPanelBare provides true) { detail() } }
+            CalendarDetailSheet(detail, escape)
         } else if (!docked && detail != null) {
             Scrim(close)
             val pad = pagePadding()

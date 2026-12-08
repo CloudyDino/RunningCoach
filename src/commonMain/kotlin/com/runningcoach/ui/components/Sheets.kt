@@ -57,6 +57,7 @@ fun BottomSheet(
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
+                .watchPointerKind()
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss),
             contentAlignment = Alignment.BottomCenter,
         ) {
@@ -115,7 +116,7 @@ fun AdaptiveSheet(
     }
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         val insets = LocalScreenInsets.current
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Surface(Modifier.fillMaxSize().watchPointerKind(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().padding(start = insets.start, top = insets.top, end = insets.end)) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.xs, vertical = Spacing.xs),

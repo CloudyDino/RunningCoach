@@ -338,7 +338,7 @@ class TimeOffHolder(
         /** The list's line saying where entries are added (AC 63). */
         const val ADD_FROM_CALENDAR = "Add from the Calendar: click a day or drag across days."
 
-        /** The same line in the browser, which may be used by mouse or by touch, where a drag starts with a long press (T2). */
+        /** The same line in a phone frame or after a touch, where a drag starts with a long press (T2); see [addFromCalendarHint]. */
         const val ADD_FROM_CALENDAR_ANY_POINTER = "Add from the Calendar: tap or click a day, or press and hold, then drag across days."
     }
 }

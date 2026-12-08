@@ -327,6 +327,13 @@ The browser has two more window classes (`WindowClass`, from `LocalWindowSize`):
 **short**, under 480 dp tall, as a phone held sideways. The desktop app's minimum window (640×600) is neither, so phone
 layouts never change a desktop render; `Breakpoints` keeps its values.
 
+Phone layouts are shared code, chosen by the window's class and never by platform: the desktop app's shell and the
+browser's both use the one `PhoneFrame` (bottom bar or rail, top bar, athlete sheet), the Calendar's agenda pieces
+(`CalendarPhone.kt`), `AdaptiveSheet` and the sign-in page (`SignInFrame`), so a desktop window at a phone's size gets
+them too. Only platform services stay per platform: the browser's safe area and keyboard (`LocalScreenInsets`, zero on
+the desktop), storage, sign-in, and the tooltip primitive (Material's on the web, `TooltipArea` on the desktop). Touch
+is told apart from a mouse in shared code (`PointerKind`), from each press's pointer type.
+
 - On a phone the sidebar and footer give way to a bottom bar of four tabs (Dashboard, Calendar, Plan, Suggestions with
   its count), each an icon over its label, 56 dp tall above the safe area. A short window has a compact rail instead:
   the avatar, then the four tabs as icons, scrolling when it is too short, so nothing is clipped.
