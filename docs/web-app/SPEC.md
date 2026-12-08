@@ -292,6 +292,12 @@ explanation, and each change can be made in intervals.icu. Enabling it needs the
 multi-workout recovery, its durable safety records and tests on Wasm; web
 support comes later.
 
+Planned figures (decision 2026-12-08): without a browser record for the
+applied plan, the Dashboard and Calendar show planned distances, paces, plan
+week and season derived from the plan's workouts as the desktop does without a
+record, with one muted note that some plan settings are only known to the
+desktop app (DOMAIN "Shared plan details and browser editing requirements").
+
 Parity includes the desktop's visual design, behavior and safety. Browser
 platform differences, including reserved keyboard shortcuts, require equivalent
 accessible alternatives rather than a different product experience.

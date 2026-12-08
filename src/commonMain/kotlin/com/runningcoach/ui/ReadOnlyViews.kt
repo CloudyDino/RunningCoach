@@ -94,17 +94,15 @@ internal class ReadOnlyViews(
                 emptyList()
             }
         val moved = MovedEvents.of(record, planId, reads.ownerId, athleteId, events)
-        // With the plan's details known, the season strip, the chart's easy and harder split and its ceiling are what
-        // the desktop dashboard shows; without them the browser claims none of them.
+        // As the desktop dashboard does, the plan's workouts give its season, the chart's split and ceiling, paces and plan
+        // week; the plan's details refine them where this browser has them, and the desktop's defaults stand in otherwise.
         val analysed =
-            details?.let { known ->
-                trainingPlan.trainingPlanStartDate?.let { start ->
-                    AnalysisService.classify(
-                        FolderSnapshot(planId ?: 0L, trainingPlan.trainingPlan?.name.orEmpty(), LocalDate.parse(start)),
-                        workouts,
-                        known,
-                    )
-                }
+            trainingPlan.trainingPlanStartDate?.let { start ->
+                AnalysisService.classify(
+                    FolderSnapshot(planId ?: 0L, trainingPlan.trainingPlan?.name.orEmpty(), LocalDate.parse(start)),
+                    workouts,
+                    details,
+                )
             }
         val workoutByEvent =
             analysed
@@ -114,7 +112,7 @@ internal class ReadOnlyViews(
                 .orEmpty()
         val method = details.trainingMethod
         val ceiling =
-            if (details != null && planFailure == null && method.volumeUnit == VolumeUnit.DISTANCE_M) {
+            if (planFailure == null && method.volumeUnit == VolumeUnit.DISTANCE_M) {
                 planCeiling(prefs?.settings(athleteId) ?: AthleteSettings(), method.volumeUnit, analysed, applied = true, details)
             } else {
                 null
@@ -127,8 +125,8 @@ internal class ReadOnlyViews(
                     workouts.associateBy { it.id },
                     today,
                     moved,
-                    if (record == null) false else record.walksCountedIn,
-                ).map { if (planId != null && record == null) it.copy(plannedDistanceM = null) else it }
+                    record.walksCountedIn,
+                )
         val plan =
             if (planFailure != null) {
                 null
@@ -144,23 +142,19 @@ internal class ReadOnlyViews(
                                 it.state.planned
                         },
                     plannedWeeks =
-                        if (planId != null && record == null) {
-                            emptyList()
-                        } else {
-                            (1..PLANNED_WEEKS_AHEAD).map { n ->
-                                val first = monday.plus(n, DateTimeUnit.WEEK)
-                                first to
-                                    entries
-                                        .filter { it.date >= first && it.date < first.plus(1, DateTimeUnit.WEEK) }
-                                        .sumOf { it.plannedDistanceM ?: 0.0 }
-                            }
+                        (1..PLANNED_WEEKS_AHEAD).map { n ->
+                            val first = monday.plus(n, DateTimeUnit.WEEK)
+                            first to
+                                entries
+                                    .filter { it.date >= first && it.date < first.plus(1, DateTimeUnit.WEEK) }
+                                    .sumOf { it.plannedDistanceM ?: 0.0 }
                         },
-                    paces = if (planId != null && details == null) emptyMap() else WorkoutClassifier.labelledPaces(workouts),
+                    paces = WorkoutClassifier.labelledPaces(workouts),
                     activeSpan = EventSpans.covering(EventSpans.spans(events), today).firstOrNull { it.kind.illness },
                     planWeek =
-                        details?.let { trainingPlan.trainingPlanStartDate }?.let { start ->
+                        trainingPlan.trainingPlanStartDate?.let { start ->
                             workouts.maxOfOrNull { it.day }?.let {
-                                planWeek(LocalDate.parse(start), it, today, details.requestedStartDate?.let(LocalDate::parse))
+                                planWeek(LocalDate.parse(start), it, today, details?.requestedStartDate?.let(LocalDate::parse))
                             }
                         },
                     pacesEstimated = details?.pacesEstimated == true,
@@ -242,17 +236,8 @@ internal class ReadOnlyViews(
                     today,
                     away,
                     moved = moved,
-                    walksCounted = if (record == null) false else record.walksCountedIn,
-                ).map { week ->
-                    if (planId == null || record != null) {
-                        week
-                    } else {
-                        week.copy(
-                            plannedDistanceM = 0.0,
-                            days = week.days.map { day -> day.copy(entries = day.entries.map { it.copy(plannedDistanceM = null) }) },
-                        )
-                    }
-                }
+                    walksCounted = record.walksCountedIn,
+                )
         return (athlete.name ?: athlete.id) to
             CalendarState(
                 appliedPlanId = planId,

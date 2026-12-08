@@ -61,8 +61,7 @@ class ReadOnlyViewsTest {
                     assertNotNull(plan.planWeek)
                     assertTrue(plan.pacesEstimated)
                     assertNotNull(plan.season)
-                    assertTrue(plan.plannedWeeks.isEmpty())
-                    assertTrue(plan.thisWeek.all { it.plannedDistanceM == null })
+                    assertTrue(plan.plannedWeeks.isNotEmpty())
                     val local = record.copy(pacesEstimated = false)
                     val localView =
                         ReadOnlyViews(
@@ -170,14 +169,12 @@ class ReadOnlyViewsTest {
                     assertTrue(dashboard.recent.isNotEmpty())
                     assertTrue(dashboard.wellness.isNotEmpty())
                     assertTrue(dashboard.plan?.thisWeek?.isNotEmpty() == true)
+                    // Without the plan's details, its workouts give the planned figures with the desktop's defaults: walks count.
                     val plan = assertNotNull(dashboard.plan)
-                    assertNull(plan.planWeek)
-                    assertNull(plan.season, "missing history season")
-                    assertTrue(plan.weekSplits.isEmpty(), "missing history week splits")
-                    assertNull(dashboard.ceilingM, "missing history ceiling")
-                    assertTrue(plan.paces.isEmpty(), "missing history paces")
-                    assertTrue(plan.plannedWeeks.isEmpty(), "missing history planned weeks")
-                    assertTrue(plan.thisWeek.all { it.plannedDistanceM == null }, "missing history entry distances")
+                    assertNotNull(plan.planWeek, "missing history plan week")
+                    assertNotNull(plan.season, "missing history season")
+                    assertEquals(PLANNED_WEEKS_AHEAD, plan.plannedWeeks.size, "missing history planned weeks")
+                    assertTrue(plan.thisWeek.any { it.plannedDistanceM == 9000.0 }, "missing history entry distances")
                     val (_, calendar) = views.calendar(RUNNER, null)
                     assertTrue(
                         calendar.weeks
@@ -190,7 +187,7 @@ class ReadOnlyViewsTest {
                         calendar.weeks
                             .flatMap { it.days }
                             .flatMap { it.entries }
-                            .all { it.plannedDistanceM == null },
+                            .any { it.plannedDistanceM == 9000.0 },
                         "missing history calendar distances",
                     )
                     val record =

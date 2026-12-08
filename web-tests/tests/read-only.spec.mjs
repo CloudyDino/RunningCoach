@@ -131,7 +131,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
         await page.keyboard.type("synthetic-key-not-real", { delay: 50 });
         await page.getByRole("button", { name: "Connect", exact: true }).click({ force: true });
         await expect(page.getByText("Synthetic run").first()).toBeVisible();
-        await expect(page.getByText("Some plan details are only available in the desktop app.")).toBeVisible();
+        await expect(page.getByText("Some plan settings are only known to the desktop app, so planned figures may differ.")).toBeVisible();
         await page.getByRole("tab", { name: "Settings" }).click({ force: true });
         await page.getByRole("button", { name: "Log out" }).click({ force: true });
         await page.getByText("Remove all local data").click({ force: true });
