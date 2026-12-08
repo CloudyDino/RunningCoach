@@ -262,7 +262,7 @@ read-only Check again or explicit release after the user checks intervals.icu.
 Browser Accept never sends compensating writes. Other writable suggestions
 remain desktop-only.
 The browser Suggestions page uses the desktop's layout and composables: the header's analysis time, plan picker and
-Analyse again; the write rule (its key hints only where shortcuts are handled); the method question as an attention
+Analyse again; the write rule; the method question as an attention
 notice, whose choice starts the browser's record with that method; the To review and For information filters; and the
 grouped rows, each opening to its card, with the Realign card standing in for its suggestion. A plan picked that isn't applied is analysed read-only in the browser: its
 cards can be rejected or dismissed, but Accept and goal edits for it stay in the desktop app.
@@ -312,7 +312,7 @@ by the lock.
 | Settings | Athlete/coach, units, theme, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
 | Persistence | File and OS keyring | IndexedDB safety records, optional saved credentials, export/import and failure recovery |
 | Access | API key and OAuth; coached athletes | API key and OAuth; authorized coached athletes |
-| Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |
+| Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; no app keyboard shortcuts (see below) |
 
 Planned figures (decision 2026-12-08): without a browser record for the
 applied plan, the Dashboard and Calendar show planned distances, paces, plan
@@ -322,6 +322,12 @@ desktop app (DOMAIN "Shared plan details and browser editing requirements").
 Parity includes the desktop's visual design, behavior and safety. Browser
 platform differences, including reserved keyboard shortcuts, require equivalent
 accessible alternatives rather than a different product experience.
+
+Keyboard shortcuts (decision 2026-12-08): a deliberate difference. The web app
+has no app keyboard shortcuts, so it shows neither the desktop's shortcuts
+header hint nor the J/K/A/R key hints in the Suggestions write-rule banner.
+Browsers reserve many of the desktop's keys (such as tab switching and reload),
+and every action stays reachable by pointer, touch and standard keyboard focus.
 `README.md`, `docs/DOMAIN.md` and
 `docs/DESIGN.md` are the behavioral baseline, including manual checks M4/M5.
 
