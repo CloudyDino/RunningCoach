@@ -1,0 +1,78 @@
+{
+  "sign-in": [
+    "button Connect",
+    "button Download desktop app",
+    "button Privacy",
+    "button Show",
+    "button Sign in with intervals.icu",
+    "checkbox Remember me on this device",
+    "textbox ",
+    "textbox i123456"
+  ],
+  "dashboard": [
+    "button Download desktop app",
+    "button Privacy",
+    "button Refresh"
+  ],
+  "calendar": [
+    "button Download desktop app",
+    "button Easy 8 km",
+    "button Next month",
+    "button Past",
+    "button Previous month",
+    "button Privacy",
+    "button Refresh",
+    "button Synthetic run",
+    "button Unrelated"
+  ],
+  "plan": [
+    "button Continue",
+    "button Daniels",
+    "button Download desktop app",
+    "button Norwegian Singles",
+    "button Privacy",
+    "button Reload athlete data"
+  ],
+  "review sheet": [
+    "button Add a race result",
+    "button Apply to i900001's calendar",
+    "button Cancel",
+    "button Create and apply",
+    "button Create only",
+    "button Download desktop app",
+    "button Fewer runs per week",
+    "button More runs per week",
+    "button Pick a date",
+    "button Privacy",
+    "button Reload athlete data",
+    "button Show all 16 runs",
+    "button Show all weeks",
+    "button Sunday",
+    "checkbox ",
+    "checkbox Friday available",
+    "checkbox Monday available",
+    "checkbox Saturday available",
+    "checkbox Sunday available",
+    "checkbox Thursday available",
+    "checkbox Tuesday available",
+    "checkbox Wednesday available",
+    "tab Base building",
+    "tab Maintenance",
+    "tab Post-race recovery",
+    "tab Race",
+    "textbox 32.5 km",
+    "textbox Maintenance · Dec 2026",
+    "textbox Mon 14 Dec 2026"
+  ],
+  "settings": [
+    "button Add athlete",
+    "button Disconnect",
+    "button Download desktop app",
+    "button Privacy",
+    "button Remove all local data",
+    "checkbox Remember me on this device",
+    "tab km",
+    "tab mi",
+    "textbox "
+  ]
+}

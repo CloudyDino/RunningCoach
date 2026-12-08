@@ -4,8 +4,14 @@ import { defineConfig, devices } from "@playwright/test";
 const dist = "../build/dist/wasmJs";
 const production = `${dist}/productionExecutable`;
 
-export const PRODUCTION_PORT = 4173;
-export const PREVIEW_PORT = 4174;
+const PHONE_SPECS = /phone.*\.spec\.mjs$/;
+
+/** A phone of [width] by [height] CSS px, emulated with touch in the browser's mobile mode. */
+const phone = (width, height) => ({ viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+
+// WEB_TESTS_PORT moves both servers (the preview's is the next port), e.g. when another checkout already uses these.
+export const PRODUCTION_PORT = Number(process.env.WEB_TESTS_PORT ?? 4173);
+export const PREVIEW_PORT = PRODUCTION_PORT + 1;
 
 export default defineConfig({
     testDir: "tests",
@@ -15,10 +21,21 @@ export default defineConfig({
     retries: process.env.CI ? 1 : 0,
     reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
     use: { trace: "retain-on-failure" },
+    // Desktop projects run every spec but the phone ones; phone projects run only `phone*.spec.mjs`, by touch.
     projects: [
-        { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-        { name: "firefox", use: { ...devices["Desktop Firefox"] } },
-        { name: "webkit", use: { ...devices["Desktop Safari"] } },
+        { name: "chromium", testIgnore: PHONE_SPECS, use: { ...devices["Desktop Chrome"] } },
+        { name: "firefox", testIgnore: PHONE_SPECS, use: { ...devices["Desktop Firefox"] } },
+        { name: "webkit", testIgnore: PHONE_SPECS, use: { ...devices["Desktop Safari"] } },
+        { name: "phone-sm", testMatch: PHONE_SPECS, use: { ...devices["Desktop Chrome"], ...phone(320, 568) } },
+        { name: "phone", testMatch: PHONE_SPECS, use: { ...devices["Desktop Chrome"], ...phone(390, 844) } },
+        { name: "phone-webkit", testMatch: PHONE_SPECS, use: { ...devices["iPhone 13"], viewport: { width: 390, height: 844 } } },
+        // Firefox has no mobile emulation (isMobile), so this is a touch-enabled Firefox at a phone's size.
+        {
+            name: "phone-firefox",
+            testMatch: PHONE_SPECS,
+            use: { ...devices["Desktop Firefox"], viewport: { width: 390, height: 844 }, hasTouch: true },
+        },
+        { name: "phone-land", testMatch: PHONE_SPECS, use: { ...devices["Desktop Chrome"], ...phone(844, 390) } },
     ],
     // Both builds are served only under /RunningCoach/, as on GitHub Pages. The preview has no CSP of its own, so it
     // gets the production page's policy as a header, plus hashes for its own inline import map and style.

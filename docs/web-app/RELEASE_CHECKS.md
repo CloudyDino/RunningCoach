@@ -14,6 +14,10 @@ npm run build    # ./gradlew wasmJsBrowserDistribution wasmJsPreviewDistribution
 npm test         # all browsers; --project=webkit for one
 ```
 
+`WEB_TESTS_PORT` moves both local servers (production on it, the preview on the
+next port) when the default 4173 and 4174 are taken, for instance by another
+checkout: Playwright reuses a server already listening there, whatever it serves.
+
 `.github/workflows/web-checks.yml` runs the same steps on `ubuntu-latest` for
 pull requests and manual runs. It uploads the Playwright report, including the
 narrow-screen screenshots, the axe results and the ARIA snapshot. It builds
@@ -48,8 +52,20 @@ look for (the shortcut list) comes from the shared UI.
 | `loose-calendar` | Synthetic upstream: start browser history, drag and save a calendar workout move, preview and cancel a swap, then preview and delete it |
 | `keyboard` | Tab/Shift+Tab move a visible focus indicator; ⌘/ or Ctrl+/ opens the shortcut list and Esc closes it |
 | `accessibility` | axe-core on Compose's accessibility DOM, failing on any violation outside a list of known gaps; roles and names exist |
+| `phone` | Phone projects only. Sign-in, Dashboard, Calendar, Plan, the review sheet and Settings: no control clipped (under 1 px across, or partly beyond the viewport's sides), and no touch target under 44 px beyond the project's allow-list in `tests/phone-targets/` (regenerate with `UPDATE_PHONE_TARGETS=1` once targets are fixed) |
+| `phone-p0` | Phone projects only, by touch, synthetic upstream: a tap on an empty day opens its time-off editor; a long press then a drag selects a range; a swipe over the days or a workout still scrolls; a workout lifted by a long press goes through the checked move; the review sheet's Apply and Cancel, and the date picker's OK, Cancel and every day, are whole inside the viewport |
 
-Every spec runs in Chromium, Firefox and WebKit (Playwright's Safari engine).
+The phone projects emulate touch: `phone-sm` (Chromium, 320×568), `phone`
+(Chromium, 390×844), `phone-webkit` (WebKit with the iPhone 13 profile at
+390×844), `phone-land` (Chromium, 844×390), all with `isMobile` and `hasTouch`,
+and `phone-firefox` (Firefox at 390×844 with `hasTouch`; Firefox has no
+`isMobile`). `tests/upstream.mjs` is the shared synthetic intervals.icu and
+signed-in start; `tests/touch.mjs` holds the touch gestures Playwright has no API
+for (a long press, a drag after it, a swipe): real touch input through the
+DevTools protocol in Chromium, touch pointer events on Compose's canvas in WebKit
+and Firefox.
+
+Every other spec runs in Chromium, Firefox and WebKit (Playwright's Safari engine).
 Checked on 7 December 2026 with Playwright 1.65.2: all pass on macOS.
 Desktop Safari, Chrome and Firefox, mobile browsers, touch input and screen
 readers still need manual checks.
