@@ -1,11 +1,15 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,22 +19,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.label
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseRaceTime
+import com.runningcoach.ui.components.AdaptiveSheet
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.Dropdown
+import com.runningcoach.ui.components.ExpandChevron
 import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.Labelled
@@ -40,13 +48,19 @@ import com.runningcoach.ui.components.OptionCard
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.withCurrentDate
+import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.TouchTarget
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.format
 import kotlin.math.roundToLong
 
-/** The plan form: plan type, method, the type's fields, days, ceiling, notes, fitness anchor and hard efforts. */
+/**
+ * The plan form: plan type, method, the type's fields, days, ceiling, notes, fitness anchor and hard efforts. In a phone
+ * frame ([WindowClass.compact]) its parts are sections that fold to a one-line summary ([FormSection]), Basics open,
+ * a section with an error always open; the hard efforts open in a full-screen list ([HardEffortsSheet]).
+ */
 @Composable
 internal fun FormCard(
     state: GeneratorState,
@@ -54,65 +68,217 @@ internal fun FormCard(
 ) {
     val errors = state.shownErrors
     val units = LocalUnits.current
+    val compact = windowClass.compact
+    val availabilityErrors = listOf(PlanRequestValidator.FIELD_RUNS_PER_WEEK, PlanRequestValidator.FIELD_LONG_RUN_DAY)
+    val volumeErrors = listOf(GeneratorFields.CURRENT_VOLUME, PlanRequestValidator.FIELD_VOLUME_CEILING)
     Panel(Modifier.fillMaxWidth(), spacing = Spacing.xl) {
-        PlanTypeSelector(state, holder)
-        Labelled("Method") {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                MethodId.entries.forEach { method ->
-                    OptionCard(method.displayName, state.method == method, { holder.setMethod(method) }, detail = METHOD_DETAILS[method])
-                }
-            }
-        }
-        PlanTypeFields(state, holder)
-        PlanNoticeRows(state, holder)
-        Labelled("Runs per week and available days", error = errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK]) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.l),
-                verticalArrangement = Arrangement.spacedBy(Spacing.m),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Stepper(state.runsPerWeek, 1, DayOfWeek.entries.size, holder::setRunsPerWeek)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    DayOfWeek.entries.forEach { day ->
-                        DayToggle(day, day !in state.unavailableDays, state.limitedLabel(day)) { holder.toggleUnavailableDay(day) }
+        FormSection(
+            compact,
+            "Basics",
+            "${state.planType.displayName} · ${state.method.displayName}",
+            initiallyOpen = true,
+            forceOpen = errors.keys.any { it !in availabilityErrors && it !in volumeErrors },
+            first = true,
+        ) {
+            PlanTypeSelector(state, holder)
+            Labelled("Method") {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    MethodId.entries.forEach { method ->
+                        OptionCard(
+                            method.displayName,
+                            state.method == method,
+                            { holder.setMethod(method) },
+                            detail = METHOD_DETAILS[method],
+                        )
                     }
                 }
             }
+            PlanTypeFields(state, holder)
+            PlanNoticeRows(state, holder)
         }
-        LongRunRow(state, holder) {
-            Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY]) {
-                Dropdown(DayOfWeek.entries, state.longRunDay, ::dayName, holder::setLongRunDay, fillWidth = true)
+        FormSection(
+            compact,
+            "Availability",
+            "${countOf(state.runsPerWeek, "run")} a week · long run ${dayName(state.longRunDay)}",
+            forceOpen = availabilityErrors.any { it in errors },
+        ) {
+            Labelled("Runs per week and available days", error = errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK]) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.m),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Stepper(state.runsPerWeek, 1, DayOfWeek.entries.size, holder::setRunsPerWeek)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.s),
+                    ) {
+                        DayOfWeek.entries.forEach { day ->
+                            DayToggle(day, day !in state.unavailableDays, state.limitedLabel(day)) { holder.toggleUnavailableDay(day) }
+                        }
+                    }
+                }
+            }
+            LongRunRow(state, holder) {
+                Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY]) {
+                    Dropdown(DayOfWeek.entries, state.longRunDay, ::dayName, holder::setLongRunDay, fillWidth = true)
+                }
             }
         }
-        VolumeFields(state, holder)
-        Hairline()
-        Text("Fitness anchor", style = MaterialTheme.typography.titleSmall)
+        FormSection(compact, "Volume", volumeSummary(state, units), forceOpen = volumeErrors.any { it in errors }) {
+            VolumeFields(state, holder)
+        }
+        if (!compact) Hairline()
         val estimate = state.selectedAnchor?.takeIf { state.anchorEstimated }
-        when {
-            state.candidates.isNotEmpty() -> Unit
-            estimate != null -> Notice(estimatedAnchorText(estimate, state.typicalEasyPace, units))
-            else -> Muted(PlanRequestValidator.NO_ANCHOR_MESSAGE)
+        FormSection(
+            compact,
+            "Fitness anchor",
+            state.selectedAnchor?.let { "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(it))}" } ?: "None yet",
+        ) {
+            if (!compact) Text("Fitness anchor", style = MaterialTheme.typography.titleSmall)
+            when {
+                state.candidates.isNotEmpty() -> Unit
+                estimate != null -> Notice(estimatedAnchorText(estimate, state.typicalEasyPace, units))
+                else -> Muted(PlanRequestValidator.NO_ANCHOR_MESSAGE)
+            }
+            state.candidates.forEach { c ->
+                OptionCard(
+                    "${distanceLabel(c.distanceM, units)} · ${formatDuration(c.timeSec.roundToLong())}",
+                    c == state.selectedAnchor,
+                    { holder.selectAnchor(c) },
+                    detail = "${c.source.label} · ${c.date.format(Dates.dayMonthYear)}",
+                    trailing = "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(c))}",
+                )
+                // A ticked run as slow as the athlete's easy running would set every pace too slow (QA-1).
+                val run = state.recentRuns.firstOrNull { it.id == c.activityId }
+                if (AnchorSelector.looksEasy(
+                        c,
+                        state.typicalEasyPace,
+                        run,
+                    )
+                ) {
+                    Notice(AnchorSelector.LOOKS_EASY_WARNING, tone = Tone.ATTENTION)
+                }
+            }
+            ManualRaceForm(holder)
         }
-        state.candidates.forEach { c ->
-            OptionCard(
-                "${distanceLabel(c.distanceM, units)} · ${formatDuration(c.timeSec.roundToLong())}",
-                c == state.selectedAnchor,
-                { holder.selectAnchor(c) },
-                detail = "${c.source.label} · ${c.date.format(Dates.dayMonthYear)}",
-                trailing = "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(c))}",
-            )
-            // A ticked run as slow as the athlete's easy running would set every pace too slow (QA-1).
-            val run = state.recentRuns.firstOrNull { it.id == c.activityId }
-            if (AnchorSelector.looksEasy(c, state.typicalEasyPace, run)) Notice(AnchorSelector.LOOKS_EASY_WARNING, tone = Tone.ATTENTION)
+        if (compact) {
+            HardEffortsSheet(state, holder)
+        } else {
+            Hairline()
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                Text("Hard efforts", style = MaterialTheme.typography.titleSmall)
+                Muted("Tick runs that were races or workouts")
+            }
+            HardEfforts(state, holder::toggleHardEffort)
         }
-        ManualRaceForm(holder)
-        Hairline()
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            Text("Hard efforts", style = MaterialTheme.typography.titleSmall)
-            Muted("Tick runs that were races or workouts")
-        }
-        HardEfforts(state, holder::toggleHardEffort)
     }
+}
+
+/**
+ * One part of the plan form. At desktop sizes ([compact] false) just its [content], as it always was; in a phone frame a
+ * row of [title] and its one-line [summary] that folds [content] away or opens it, at first open when [initiallyOpen],
+ * and always while [forceOpen] (an error inside it), so no error hides in a folded section; a hairline parts it from the
+ * section before, unless it is the [first].
+ */
+@Composable
+private fun ColumnScope.FormSection(
+    compact: Boolean,
+    title: String,
+    summary: String,
+    initiallyOpen: Boolean = false,
+    forceOpen: Boolean = false,
+    first: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (!compact) {
+        content()
+        return
+    }
+    var open by remember { mutableStateOf(initiallyOpen) }
+    val shown = open || forceOpen
+    if (!first) Hairline()
+    SectionRow(title, summary, shown, enabled = !forceOpen) { open = !open }
+    if (shown) Column(verticalArrangement = Arrangement.spacedBy(Spacing.xl), content = content)
+}
+
+/** A folding section's row: [title], its [summary] muted after it, and a chevron; a whole touch target. */
+@Composable
+private fun SectionRow(
+    title: String,
+    summary: String,
+    open: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = TouchTarget.min)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Muted(summary, Modifier.weight(1f), maxLines = 1)
+        ExpandChevron(open, IconSize.inline)
+    }
+}
+
+/**
+ * The hard efforts in a phone frame: a row saying how many runs are ticked, which opens them as a full-screen list
+ * ([AdaptiveSheet]) to tick; Done or ✕ closes it, keeping what was ticked, as each tick takes effect at once.
+ */
+@Composable
+private fun HardEffortsSheet(
+    state: GeneratorState,
+    holder: GeneratorActions,
+) {
+    var open by remember { mutableStateOf(false) }
+    val ticked = state.hardEffortIds.size
+    Hairline()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = TouchTarget.min)
+            .clickable(role = Role.Button, onClickLabel = HARD_EFFORTS) { open = true },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+        Text(HARD_EFFORTS, style = MaterialTheme.typography.titleSmall)
+        Muted(if (ticked == 0) "None ticked" else "$ticked ticked", Modifier.weight(1f), maxLines = 1)
+        Icon(AppIcons.ChevronRight, null, Modifier.size(IconSize.inline), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (open) {
+        AdaptiveSheet(
+            { open = false },
+            HARD_EFFORTS,
+            actions = { AppButton("Done", { open = false }, kind = ButtonKind.PRIMARY, fullWidth = true) },
+            content = {
+                Muted("Tick runs that were races or workouts")
+                HardEfforts(state, holder::toggleHardEffort)
+            },
+            dialog = {},
+        )
+    }
+}
+
+private const val HARD_EFFORTS = "Hard efforts"
+
+/** The volume section's summary: the current weekly volume and, when there is one, the ceiling, in the display unit. */
+private fun volumeSummary(
+    state: GeneratorState,
+    units: Units,
+): String {
+    val distance = methodFor(state.method).volumeUnit == VolumeUnit.DISTANCE_M
+    val perUnit = if (distance) units.metres else SECONDS_PER_MINUTE.toDouble()
+    val suffix = if (distance) units.distanceLabel else "min"
+    val current = state.currentVolumeText(perUnit).ifBlank { state.currentVolumeHint(perUnit).orEmpty() }
+    val ceiling = state.ceilingText(perUnit).ifBlank { state.ceilingHint(perUnit).orEmpty() }
+    return listOfNotNull(
+        current.takeIf { it.isNotBlank() }?.let { "$it $suffix" },
+        ceiling.takeIf { it.isNotBlank() && ceilingLabel(state.planType) != null }?.let { "ceiling $it" },
+    ).joinToString(" → ").ifEmpty { "Not set" }
 }
 
 /**
