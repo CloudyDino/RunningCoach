@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,6 +36,8 @@ import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
+import com.runningcoach.ui.AppTab
+import com.runningcoach.ui.Brand
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.ConnectScreen
 import com.runningcoach.ui.ReadOnlyShell
@@ -52,7 +55,6 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.readLoadErrorText
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
-import com.runningcoach.ui.theme.ThemeMode
 import com.runningcoach.ui.theme.preloadBundledFonts
 import com.runningcoach.ui.theme.preloadSymbolFallbacks
 import io.ktor.client.engine.js.Js
@@ -117,10 +119,14 @@ fun main() {
 private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
     val state by signIn.state.collectAsState()
     val session = state.session
+    val display = remember { BrowserDisplay(WebStorage("localStorage")) }
+    // Read again as the session changes, so removing local data at sign-out shows the defaults.
+    val savedTheme = remember(session) { display.theme() }
     if (session != null) {
+        var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
         val scope = remember(session) { signIn.sessionScope(session) }
         val store = remember(session) { BrowserPreferencesStore("runningcoach.preferences.${session.ownerId}") }
-        val editSession = remember(session, store) { BrowserCalendarSession(session.client, session.reads, store) }
+        val editSession = remember(session, store) { BrowserCalendarSession(session.client, session.reads, store, writes = session.writes) }
         val edits =
             remember(session, store) {
                 val journal = BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)
@@ -216,12 +222,10 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     loadError = generatorLoadError,
                 )
             }
-        val storage = remember { WebStorage("localStorage") }
         val savedUnits =
-            remember {
+            remember(session) {
                 try {
-                    val saved = storage.get("runningcoach.display.units")
-                    Units.entries.firstOrNull { it.name == saved } to null
+                    display.units() to null
                 } catch (e: Exception) {
                     Units.MILES to "Could not read distance units from this browser."
                 }
@@ -247,29 +251,37 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 val loader = BrowserViewPreferences(store, session.ownerId) { athleteId, folderId -> history.start(athleteId, folderId) }
                 loader::load
             }
-        ReadOnlyShell(
-            session.reads,
-            preferences,
-            scope,
-            signIn,
-            savedUnits.first,
-            savedUnits.second,
-            { storage.set("runningcoach.display.units", it.name) },
-            recovery,
-            actions,
-            planRecovery,
-            generator,
-            generatorSetup,
-            timeOff,
-            acceptRecovery,
-            suggestions,
-            detailsRecovery,
-            realign,
-        )
+        // Keyed to the session, as on the desktop: a key replace starts every screen afresh on the new session (its
+        // reads, the calendar's day gestures, the account row's "Key replaced"), while the page shown stays.
+        key(session) {
+            ReadOnlyShell(
+                session.reads,
+                preferences,
+                scope,
+                signIn,
+                savedUnits.first,
+                savedUnits.second,
+                display::saveUnits,
+                recovery,
+                actions,
+                planRecovery,
+                generator,
+                generatorSetup,
+                timeOff,
+                acceptRecovery,
+                suggestions,
+                detailsRecovery,
+                realign,
+                savedTheme,
+                display::saveTheme,
+                tab,
+                { tab = it },
+            )
+        }
         return
     }
     val uri = LocalUriHandler.current
-    RunningCoachTheme(ThemeMode.SYSTEM) {
+    RunningCoachTheme(savedTheme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
@@ -278,7 +290,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     } else {
                         ConnectScreen(
                             signIn,
-                            brand = { Text("RunningCoach", style = MaterialTheme.typography.titleLarge) },
+                            brand = { Brand() },
                             keyHelp = "Your key is kept in this tab unless you choose to remember it.",
                             connectingHelp = "Complete sign-in on intervals.icu.",
                         )

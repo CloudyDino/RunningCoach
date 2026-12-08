@@ -125,6 +125,10 @@ open class SignInHolder<S : ConnectedSession>(
     private val mutableState =
         MutableStateFlow(SignInState<S>(starting = true, rememberCredentials = platform.credentialChoice?.remember == true))
     val state: StateFlow<SignInState<S>> = mutableState.asStateFlow()
+    private val clears = MutableStateFlow(0)
+
+    /** How many times a logout has removed all local data; display settings follow it back to their defaults. */
+    val localDataCleared: StateFlow<Int> = clears.asStateFlow()
 
     /** The current session and the job its work runs under; not a child of [scope], so it never holds that scope open. */
     @Volatile
@@ -137,6 +141,9 @@ open class SignInHolder<S : ConnectedSession>(
 
     /** Where the API key is kept, as Settings names it. */
     val keyLocation: String get() = platform.secretStore.locationLabel
+
+    /** Where local data is kept, as a person names it: "this computer" or "this browser". */
+    val deviceName: String get() = platform.deviceName
 
     /** Whether the user may choose to keep credentials beyond this session, with [setRememberCredentials]. */
     val offersRemember: Boolean get() = platform.credentialChoice != null
@@ -601,8 +608,8 @@ open class SignInHolder<S : ConnectedSession>(
     /**
      * Logs out: attempts OAuth revocation when applicable, deletes the credential from the OS secret store, stops the
      * session's work and closes its client. With
-     * [clearLocalData] the preferences file is reset too, keeping only display settings; otherwise the athletes and
-     * settings stay for the next connect. Refused, with the reason in [SignInState.error], while a plan write is
+     * [clearLocalData] everything local is removed, display settings included, so the app is back to its defaults
+     * ([localDataCleared]); otherwise the athletes and settings stay for the next connect. Refused, with the reason in [SignInState.error], while a plan write is
      * running, so a write is never cut off halfway, and while the key is being replaced (it is not queued); a failed key
      * credential deletion keeps the session and reports the error.
      */
@@ -641,7 +648,7 @@ open class SignInHolder<S : ConnectedSession>(
                 return@launch
             }
             endWork(session)
-            val prefsError = if (clearLocalData) savePrefs { AppPreferences(display = it.display) } else null
+            val prefsError = if (clearLocalData) savePrefs { AppPreferences() } else null
             val forgetError = if (clearLocalData) forgetRemembered() else null
             val additionalError =
                 if (clearLocalData) {
@@ -657,6 +664,7 @@ open class SignInHolder<S : ConnectedSession>(
                     null
                 }
             session.close()
+            if (clearLocalData) clears.update { it + 1 }
             val warning =
                 if (revokeFailed) {
                     "Token removed from ${platform.deviceName}, but access could not be revoked. Revoke RunningCoach in intervals.icu Settings → Apps."

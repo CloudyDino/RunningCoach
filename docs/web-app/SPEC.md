@@ -112,7 +112,10 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   the coached athletes' names, and the "Remember me" choice stays ticked for
   the next sign-in; the signed-out tab still prefills its own form from
   `sessionStorage`. Removing local data also removes the names and the
-  choice.
+  choice, and everything else this browser keeps: plan history,
+  unfinished-write recovery records and display settings (theme and units),
+  which return to their defaults (decision 2026-12-08; the desktop's log out
+  resets its preferences file the same way).
 - All GitHub Pages project sites of one account share a single origin and so
   share browser storage; a remembered credential is readable by any script
   served from that origin. The owner accepts this risk, so the option carries
@@ -302,6 +305,12 @@ single-workout Accept recovery only. The card is shown with its changes and an
 explanation, and each change can be made in intervals.icu. Enabling it needs the
 multi-workout recovery, its durable safety records and tests on Wasm; web
 support comes later.
+
+Planned figures (decision 2026-12-08): without a browser record for the
+applied plan, the Dashboard and Calendar show planned distances, paces, plan
+week and season derived from the plan's workouts as the desktop does without a
+record, with one muted note that some plan settings are only known to the
+desktop app (DOMAIN "Shared plan details and browser editing requirements").
 
 Parity includes the desktop's visual design, behavior and safety. Browser
 platform differences, including reserved keyboard shortcuts, require equivalent
