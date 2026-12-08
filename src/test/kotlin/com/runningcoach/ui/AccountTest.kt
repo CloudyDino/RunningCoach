@@ -246,17 +246,38 @@ class AccountTest {
         }
 
     @Test
-    fun `logging out and removing local data resets the preferences but keeps display settings`() =
+    fun `logging out and removing local data resets everything, display settings included`() =
         runTest {
             val holder = connected(this, COACHED, names = mapOf(OWNER to "Owner Example"))
-            prefs.update { it.copy(display = DisplayPrefs(units = "KILOMETRES", theme = "DARK")) }
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
+            val display = DisplayHolder(services, backgroundScope, holder.localDataCleared)
+            display.setUnits(Units.KILOMETRES).join()
+            display.setTheme(com.runningcoach.ui.theme.ThemeMode.DARK).join()
+            assertEquals(DisplayPrefs(units = "KILOMETRES", theme = "DARK"), prefs.load().display)
 
             holder.logout(clearLocalData = true).join()
+            testScheduler.runCurrent()
 
             assertNull(holder.state.value.session)
             assertEquals("", holder.state.value.ownIdInput)
             assertFalse(API_KEY_ACCOUNT in secrets.entries)
-            assertEquals(AppPreferences(display = DisplayPrefs(units = "KILOMETRES", theme = "DARK")), prefs.load())
+            assertEquals(AppPreferences(), prefs.load())
+            assertEquals(DisplayState(), display.state.value)
+        }
+
+    @Test
+    fun `logging out and keeping local data keeps the display settings`() =
+        runTest {
+            val holder = connected(this, COACHED, names = mapOf(OWNER to "Owner Example"))
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
+            val display = DisplayHolder(services, backgroundScope, holder.localDataCleared)
+            display.setTheme(com.runningcoach.ui.theme.ThemeMode.DARK).join()
+
+            holder.logout(clearLocalData = false).join()
+            testScheduler.runCurrent()
+
+            assertEquals(com.runningcoach.ui.theme.ThemeMode.DARK, display.state.value.theme)
+            assertEquals("DARK", prefs.load().display.theme)
         }
 
     @Test

@@ -37,6 +37,8 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
             body = [{ id: "a1", start_date_local: `${today}T07:00:00`, type: "Run", distance: 5000, name: "Synthetic run" }];
         } else if (path === "/api/v1/athlete/i900002/wellness") {
             body = [];
+        } else if (path === "/api/v1/athlete/i900002/folders") {
+            body = [];
         } else if (path === "/api/v1/athlete/i900002/events") {
             body = [{ id: 1, category: "WORKOUT", start_date_local: `${today}T00:00:00`, name: "Synthetic workout" }];
         } else {
@@ -62,6 +64,9 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await expect(page.getByText("Synthetic run").first()).toBeVisible();
     expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).not.toContain("runningcoach.preferences.i900002");
     await expect(page.getByText("For everyday use, the desktop app is recommended.")).toBeVisible();
+    // The suggestions card, analysed read-only before this browser keeps any record, as the desktop's.
+    await expect(page.getByText("Suggestions", { exact: true }).last()).toBeVisible();
+    await expect(page.getByText("No plan is applied.", { exact: true })).toBeVisible();
 
     await page.getByRole("tab", { name: "Calendar" }).click({ force: true });
     await expect(page.getByText("Synthetic workout").first()).toBeVisible();
@@ -91,13 +96,36 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     if (viewport.width === 1280) {
         await expect(page.getByText("Add from the Calendar: tap or click a day, or press and hold, then drag across days.")).toBeVisible();
         await expect(page.getByText(/kept only in the desktop app aren't known here/)).toBeVisible();
-        await expect(page.getByRole("tab", { name: "km", selected: true })).toBeVisible();
-        await page.getByRole("tab", { name: "mi" }).click({ force: true });
+        await expect(page.getByRole("tab", { name: "Kilometres", selected: true })).toBeVisible();
+        await page.getByRole("tab", { name: "Miles" }).click({ force: true });
         expect(await page.evaluate(() => localStorage.getItem("runningcoach.display.units"))).toBe("MILES");
+        await page.getByRole("tab", { name: "Dark" }).click({ force: true });
+        expect(await page.evaluate(() => localStorage.getItem("runningcoach.display.theme"))).toBe("DARK");
         await page.reload();
         await expect(page.getByRole("tab", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
         await page.getByRole("tab", { name: "Settings" }).click({ force: true });
-        await expect(page.getByRole("tab", { name: "mi", selected: true })).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Miles", selected: true })).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Dark", selected: true })).toBeVisible();
+        // A key replace starts every screen afresh on the new session and stays on Settings.
+        await page.getByRole("button", { name: "Replace key" }).click({ force: true });
+        await expect(page.getByText("New API key")).toBeVisible();
+        await page.waitForTimeout(500);
+        const keyField = await page.getByRole("textbox").first().boundingBox();
+        await page.mouse.click(keyField.x + 40, keyField.y + keyField.height / 2);
+        await page.waitForTimeout(300);
+        await page.keyboard.type("synthetic-new-key-not-real", { delay: 20 });
+        await page.getByRole("button", { name: "Save key" }).click({ force: true });
+        await expect(page.getByText("Key replaced. RunningCoach now uses the new key.")).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Settings", selected: true })).toBeVisible();
+        // The new session's calendar takes day clicks: one opens the editor to add time off.
+        await page.getByRole("tab", { name: "Calendar" }).click({ force: true });
+        await expect(page.getByText("Synthetic workout").first()).toBeVisible();
+        const free = new Date().getUTCDate() === 15 ? "16" : "15";
+        const day = await page.getByText(free, { exact: true }).first().boundingBox();
+        await page.mouse.click(day.x + 30, day.y + 35);
+        await expect(page.getByText("ADD TO CALENDAR")).toBeVisible();
+        await page.getByRole("button", { name: "Cancel", exact: true }).click({ force: true });
+        await page.getByRole("tab", { name: "Settings" }).click({ force: true });
         await page.evaluate(async () => {
             await new Promise((resolve, reject) => {
                 const request = indexedDB.open("runningcoach.preferences.i900002", 1);
@@ -113,7 +141,13 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
             });
         });
     }
-    await page.getByRole("button", { name: "Disconnect" }).click({ force: true });
+    await page.getByRole("button", { name: "Log out" }).click({ force: true });
+    await expect(page.getByText(/Keep athletes, plans/)).toBeVisible();
+    // On a narrow screen the panel's own button is below the fold of Compose's canvas.
+    await page.mouse.move(viewport.width / 2, viewport.height / 2);
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(500);
+    await page.getByRole("button", { name: "Log out" }).last().click({ force: true });
     await expect(page.getByText("Connect intervals.icu")).toBeVisible();
     if (viewport.width === 1280) {
         expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).toContain("runningcoach.preferences.i900002");
@@ -122,13 +156,34 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
         await page.keyboard.type("synthetic-key-not-real", { delay: 50 });
         await page.getByRole("button", { name: "Connect", exact: true }).click({ force: true });
         await expect(page.getByText("Synthetic run").first()).toBeVisible();
-        await expect(page.getByText("Some plan details are only available in the desktop app.")).toBeVisible();
+        await expect(page.getByText("Some plan settings are only known to the desktop app, so planned figures may differ.")).toBeVisible();
         await page.getByRole("tab", { name: "Settings" }).click({ force: true });
-        await page.getByRole("button", { name: "Remove all local data" }).click({ force: true });
-        await expect(page.getByText("This removes athletes, plan history and unfinished-write recovery records from this browser.")).toBeVisible();
-        await page.getByRole("button", { name: "Remove data and disconnect" }).click({ force: true });
+        await page.getByRole("button", { name: "Log out" }).click({ force: true });
+        await page.getByText("Remove all local data").click({ force: true });
+        await expect(page.getByText(/unfinished-write recovery records and display settings/)).toBeVisible();
+        await page.getByRole("button", { name: "Log out" }).last().click({ force: true });
         await expect(page.getByText("Connect intervals.icu")).toBeVisible();
         expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).not.toContain("runningcoach.preferences.i900002");
+        // Everything is removed, display settings included: after connecting again they are back to their defaults.
+        expect(await page.evaluate(() => [localStorage.getItem("runningcoach.display.units"), localStorage.getItem("runningcoach.display.theme")]))
+            .toEqual([null, null]);
+        await page.getByRole("textbox").first().click({ force: true });
+        await page.waitForTimeout(300);
+        await page.keyboard.type("synthetic-key-not-real", { delay: 50 });
+        await page.getByRole("textbox", { name: "i123456" }).click({ force: true });
+        await page.waitForTimeout(300);
+        await page.keyboard.type("i900002", { delay: 50 });
+        await page.waitForTimeout(300);
+        await page.getByRole("button", { name: "Connect", exact: true }).click({ force: true });
+        await expect(page.getByText("Synthetic run").first()).toBeVisible();
+        await page.getByRole("tab", { name: "Settings" }).click({ force: true });
+        await expect(page.getByRole("tab", { name: "Kilometres", selected: true })).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Match system", selected: true })).toBeVisible();
+        await page.getByRole("button", { name: "Log out" }).click({ force: true });
+        await expect(page.getByText(/Keep athletes, plans/)).toBeVisible();
+        await page.waitForTimeout(300);
+        await page.getByRole("button", { name: "Log out" }).last().click({ force: true });
+        await expect(page.getByText("Connect intervals.icu")).toBeVisible();
     }
     const privacy = await page.request.get(new URL("privacy.html", PRODUCTION_URL).href);
     expect(privacy.ok()).toBeTruthy();

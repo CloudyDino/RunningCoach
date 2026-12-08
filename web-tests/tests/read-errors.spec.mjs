@@ -27,7 +27,7 @@ for (const [status, message] of [
     });
 }
 
-test("restored API key 401 gives browser-specific guidance", async ({ page }) => {
+test("restored API key 401 points to the key in Settings", async ({ page }) => {
     await page.addInitScript(() => {
         localStorage.setItem("runningcoach.signin.remember", "true");
         localStorage.setItem("runningcoach.signin.record", JSON.stringify({
@@ -43,6 +43,6 @@ test("restored API key 401 gives browser-specific guidance", async ({ page }) =>
     await page.goto(PRODUCTION_URL);
     await waitForCompose(page);
     await expect(page.getByText(
-        "intervals.icu refused the API key (HTTP 401). Disconnect in Settings and connect again with a current key.",
+        "intervals.icu refused the API key (HTTP 401). Check it in Settings, then refresh.",
     )).toBeVisible();
 });

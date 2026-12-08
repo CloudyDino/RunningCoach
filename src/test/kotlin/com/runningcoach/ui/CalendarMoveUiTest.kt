@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -34,11 +35,14 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.DeletePreview
+import com.runningcoach.app.LoosePreview
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.MovePreview
 import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.DeleteCheckResult
+import com.runningcoach.domain.LooseEditCheck
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveCheckResult
 import com.runningcoach.domain.MoveViolation
@@ -157,6 +161,61 @@ class CalendarMoveUiTest {
     }
 
     @Test
+    fun `a loose swap shows one flight per workout and stops once both workouts land`() {
+        val first = looseChipOn(mar(4), 91, "Loose A")
+        val second = looseChipOn(mar(5), 92, "Loose B")
+        val firstEvent = checkNotNull(first.event)
+        val secondEvent = checkNotNull(second.event)
+        val raw =
+            listOf(
+                MoveChange(91, 91, first.title, mar(4), mar(5)),
+                MoveChange(92, 92, second.title, mar(5), mar(4)),
+            )
+        val expected =
+            listOf(
+                raw[0].copy(receivingWorkoutId = 92),
+                raw[1].copy(receivingWorkoutId = 91),
+            )
+        val preview =
+            LoosePreview(
+                "runner",
+                1,
+                firstEvent.id,
+                first.title,
+                first.date,
+                mar(5),
+                LooseEditCheck(emptyList(), null, raw),
+                emptyList(),
+                "snapshot",
+            )
+        val loose = LooseState(firstEvent.id, first.title, first.date, mar(1), mar(31), preview = preview)
+        val before = weeksOf(first, second)
+        val firstBounds = Rect(0f, 0f, 80f, 24f)
+        val secondBounds = Rect(100f, 0f, 180f, 24f)
+        val shown = shownLooseMove(loose, before) { true }
+
+        assertEquals(expected, shown)
+        assertEquals(
+            listOf(
+                SwapFlight(first, firstBounds, secondBounds),
+                SwapFlight(second, secondBounds, firstBounds),
+            ),
+            swapFlights(
+                shown,
+                before,
+                mapOf((mar(4) to 91L) to firstBounds, (mar(5) to 92L) to secondBounds),
+            ),
+        )
+
+        val landed =
+            weeksOf(
+                first.copy(date = mar(5), event = firstEvent.copy(date = mar(5))),
+                second.copy(date = mar(4), event = secondEvent.copy(date = mar(4))),
+            )
+        assertEquals(emptyList(), shownLooseMove(loose.copy(preview = null, landing = expected), landed) { true })
+    }
+
+    @Test
     fun `a moved session's chip flies below the new day's own, and none while that place is not laid out`() {
         val five = chipOn(mar(5), 82, "Easy 5 mi")
         val fiveAt = Rect(100f, 40f, 190f, 60f)
@@ -209,6 +268,24 @@ class CalendarMoveUiTest {
         null,
         null,
         PlanWorkout(workoutId, PLAN_ID, 0, title, null, null),
+        null,
+    )
+
+    /** A loose calendar workout [workoutId] on [date], titled [title]. */
+    private fun looseChipOn(
+        date: LocalDate,
+        workoutId: Long,
+        title: String,
+    ) = DayEntry(
+        date,
+        title,
+        EntryState.PLANNED,
+        null,
+        false,
+        null,
+        null,
+        CalendarEvent(workoutId, CalendarEvent.WORKOUT, date, title, null, null, type = "Run"),
+        null,
         null,
     )
 
@@ -328,6 +405,149 @@ class CalendarMoveUiTest {
                 onNodeWithText(
                     "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
                 ).assertExists()
+            }
+        } finally {
+            scope.cancel()
+            session.close()
+        }
+    }
+
+    @Test
+    fun `web calendar drawer shows a workout's steps as the desktop drawer does`() {
+        val calendar = MoveCalendar(dir)
+        val session = calendar.session()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val holder = CalendarHolder(session, scope)
+            val actions =
+                object : WebCalendarActions, CalendarEditActions by holder, LooseCalendarActions by holder {
+                    override val state get() = holder.state
+                    override val editStatus = MutableStateFlow(WebCalendarEditStatus())
+                    override val changes = MutableStateFlow(0)
+
+                    override fun draggable(
+                        entry: DayEntry,
+                        calendar: CalendarState,
+                    ) = false
+
+                    override fun drop(
+                        entry: DayEntry,
+                        date: kotlinx.datetime.LocalDate?,
+                        calendar: CalendarState,
+                    ) = Unit
+
+                    override fun select(
+                        entry: DayEntry?,
+                        calendar: CalendarState,
+                    ) = Unit
+
+                    override fun calendarLoaded(calendar: CalendarState) = Unit
+
+                    override fun startHistory() = null
+
+                    override fun chooseMethod(method: com.runningcoach.domain.MethodId) = Unit
+                }
+            val step = { label: String, miles: Double ->
+                com.runningcoach.domain.LeafStep(
+                    label,
+                    null,
+                    miles * com.runningcoach.domain.METERS_PER_MILE,
+                    com.runningcoach.domain.DistanceUnit.MI,
+                    com.runningcoach.domain.PaceBand(530.0, 580.0),
+                    com.runningcoach.domain.StepIntensity.ACTIVE,
+                )
+            }
+            val doc = com.runningcoach.domain.WorkoutDoc(listOf(step("warm up", 2.0), step("easy", 3.0)))
+            val planned = chipOn(mar(5), 82, "Easy 5 mi").let { it.copy(workout = it.workout?.copy(description = "- 5mi Pace", doc = doc)) }
+            // A workout event no plan workout is known for still shows the steps intervals.icu parsed from its text.
+            val event =
+                com.runningcoach.domain.CalendarEvent(
+                    id = 700,
+                    category = com.runningcoach.domain.CalendarEvent.WORKOUT,
+                    date = mar(6),
+                    name = "Unlinked easy",
+                    planFolderId = null,
+                    planWorkoutId = null,
+                    description = "- 3mi easy",
+                    doc = com.runningcoach.domain.WorkoutDoc(listOf(step("loose easy", 3.0))),
+                )
+            val loose = chipOn(mar(6), 0, "Unlinked easy").copy(workout = null, event = event)
+            val state = CalendarState(month = YearMonth(2027, 3), weeks = weeksOf(planned, loose))
+            var selected by mutableStateOf(planned)
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalWindowWidth provides DOCKED) {
+                        RunningCoachTheme(ThemeMode.DARK) {
+                            ReadOnlyCalendar(
+                                state,
+                                "Runner",
+                                CalendarSelection.Entry(selected),
+                                {},
+                                {},
+                                {},
+                                CalendarRecoveryState(),
+                                {},
+                                {},
+                                actions,
+                                state,
+                                WebCalendarEditStatus(),
+                                false,
+                                { it },
+                                webTimeOff(session, scope),
+                                {},
+                                {},
+                            )
+                        }
+                    }
+                }
+                onNodeWithText("FRI 5 MAR · WORKOUT").assertExists()
+                onNodeWithText("Planned").assertExists()
+                onNodeWithText("2 mi warm up").assertExists()
+                onNodeWithText("3 mi easy").assertExists()
+                onNodeWithText("Show workout text").assertExists()
+                onNodeWithText("- 5mi Pace").assertDoesNotExist()
+                runOnIdle { selected = loose }
+                onNodeWithText("3 mi loose easy").assertExists()
+                onNodeWithText("- 3mi easy").assertDoesNotExist()
+            }
+            // Docked with nothing chosen, today's workout shows until the drawer is closed, as on the desktop (CA-12).
+            val months = mutableListOf<YearMonth>()
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalWindowWidth provides DOCKED) {
+                        RunningCoachTheme(ThemeMode.DARK) {
+                            ReadOnlyCalendar(
+                                state.copy(
+                                    today = mar(5),
+                                    weeks = state.weeks.map { w -> w.copy(days = w.days.map { it.copy(isToday = it.date == mar(5)) }) },
+                                ),
+                                "Runner",
+                                null,
+                                {},
+                                { months += it },
+                                {},
+                                CalendarRecoveryState(),
+                                {},
+                                {},
+                                actions,
+                                state,
+                                WebCalendarEditStatus(),
+                                false,
+                                { it },
+                                webTimeOff(session, scope),
+                                {},
+                                {},
+                            )
+                        }
+                    }
+                }
+                onNodeWithText("2 mi warm up").assertExists()
+                onNodeWithContentDescription("Close").performClick()
+                onNodeWithText("Select a workout to see its steps and how it went.").assertExists()
+                onNodeWithText("2 mi warm up").assertDoesNotExist()
+                // Today on the month already shown reads nothing again.
+                onNodeWithText("Today").performClick()
+                runOnIdle { assertTrue(months.isEmpty()) }
             }
         } finally {
             scope.cancel()

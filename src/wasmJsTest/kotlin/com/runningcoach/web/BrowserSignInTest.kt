@@ -23,6 +23,8 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.STRANGER
 import com.runningcoach.ui.OAuthRedirect
 import com.runningcoach.ui.SignInHolder
+import com.runningcoach.ui.Units
+import com.runningcoach.ui.theme.ThemeMode
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -74,6 +76,7 @@ class BrowserSignInTest {
                         { client, owner, ids, _ -> TestSession(client, owner, ids) },
                         dispatcher,
                         clearHistory = { clearHistory(it) },
+                        display = BrowserDisplay(persistent),
                     ),
                     scope,
                     redirect,
@@ -111,6 +114,33 @@ class BrowserSignInTest {
                     "Could not remove browser plan history. Close other tabs and try again.",
                     tab.holder.state.value.error,
                 )
+            }
+        }
+
+    @Test
+    fun removingLocalDataReturnsTheDisplaySettingsToTheirDefaults() =
+        runHarnessTest {
+            val upstream = SyntheticIntervals.upstream()
+            upstream.serveFetchWithClientEngine { engine ->
+                val profile = Profile(engine, this)
+                val display = BrowserDisplay(profile.persistent)
+                display.saveUnits(Units.KILOMETRES)
+                display.saveTheme(ThemeMode.DARK)
+                val tab = profile.tab(pages)
+                tab.holder.onApiKey(API_KEY)
+                tab.holder.onOwnId(COACH)
+                tab.holder.save().join()
+                tab.holder.logout(clearLocalData = false).join()
+                assertEquals(Units.KILOMETRES, display.units())
+                assertEquals(ThemeMode.DARK, display.theme())
+                tab.holder.onApiKey(API_KEY)
+                tab.holder.save().join()
+                assertNotNull(tab.holder.state.value.session)
+                tab.holder.logout(clearLocalData = true).join()
+                assertNull(tab.holder.state.value.session)
+                assertNull(tab.holder.state.value.error)
+                assertNull(display.units())
+                assertEquals(ThemeMode.SYSTEM, display.theme())
             }
         }
 
