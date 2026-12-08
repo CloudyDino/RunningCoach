@@ -1120,8 +1120,8 @@ unless a rule names its source.
   all of them back. A failed PUT, one whose response was lost, a read-back that differs, or a cancellation restores the
   ones already sent, the last first, under `NonCancellable`, each only while it still holds its edit, by the same rules
   as one event's restore below; the receipt lists each workout as written, restored, not restored or uncertain. A
-  read-back GET that fails leaves them written but unverified. Desktop only: the web app keeps this Accept disabled
-  until it has multi-workout recovery (web SPEC). A single fix's Accept writes, under the athlete's write lock, one
+  read-back GET that fails leaves them written but unverified. In the browser, batch recovery journals every target before
+  the first PUT and never compensates with restore writes; see Browser recovery below. A single fix's Accept writes, under the athlete's write lock, one
   `PUT /athlete/{athlete}/events/{eventId}` with the event's new `name` and `description` alone: no date, category or
   plan link is sent, and no plan, folder or workout is created or changed. The event is read again first and written
   only while it is still a run WORKOUT on its day with no plan link and the name and text the card showed, and the
@@ -1464,28 +1464,26 @@ planned workout from today. See
 [AcceptService.kt](/src/commonMain/kotlin/com/runningcoach/app/AcceptService.kt) and
 [AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
 
-**Browser recovery.** An Accept is reserved in the browser's write journal before its first read: the folder workout,
-the plan record, the only preferences it writes, and the analysis calendar window. Once checked as above, the
-reservation adds the calendar event it edits, by its plan link (or, for one the plan record maps, by the workout it
-maps to), and records both PUTs with the fields they send and replace, before the first is sent; if that record fails,
-the reservation is released, as nothing was sent. A PUT that fails is read once: shown landed, the Accept goes on;
-otherwise nothing is restored or sent again and the Accept stays pending, blocking other writes to that workout, event,
-plan record and calendar window. An event that already holds the edit when read again is not written; that is recorded
-instead, so every event PUT sent starts from the event as before and a read showing the edit shows it landed. A
-read-back that differs leaves the Accept pending too. Only a plan applied since, or an applied plan or event that
-cannot be read again, or an event changed since, once the workout PUT is known to have landed and before the event PUT
-is sent, puts the workout back as above, and the restore is recorded before it is sent; restored, already as before, or
-changed since, nothing more can arrive and the Accept is released. A stopped or crashed tab leaves the recorded state.
-The next review settles every athlete's pending Accepts, each under that athlete's write lock, from GET requests alone:
-nothing sent releases it; both objects reading back as written drop the workout's deviations and release it; a restored
-workout reading as before releases it. Anything else stays pending until the user checks intervals.icu and confirms;
-the app then releases it with no write, drops the workout's deviations only when it reads as written and no restore was
-recorded, lists each object as written, as before or changed, and warns that the original request could still arrive.
-The web Suggestions page checks these records on entry and lists any unresolved Accepts with Check again and explicit
-release controls. It offers single-workout plan edits and threshold changes; other writable suggestions direct the user
-to the desktop app. Reject and Dismiss save the suggestion fingerprint in this browser's athlete settings, not in
-intervals.icu; a rejection on another device is not shared. A pending write explains why analysis is unavailable and
-keeps Analyse again available; checking or releasing an Accept refreshes setup and analysis.
+**Browser recovery.** An Accept is reserved in the browser's write journal before its first read: its plan/workout
+targets, applied-plan resource, athlete preferences and analysis calendar window. Once checked as above, the reservation
+adds every discovered calendar event by ID and plan link, and journals every intended PUT with its before/after fields
+before the first request. The batch advances its durable progress before each PUT; it never blindly resends a request,
+and it never sends compensating or restore writes. A response that is lost, a read-back that differs or fails, a
+selection change, or a stop leaves the batch pending and blocks conflicting writes to its targets, plan, preferences
+and date span. The next review checks every athlete's pending Accepts under that athlete's write lock using GET requests
+only. If every target reads as written, plan Accept drops deviations involving those workouts with scoped preferences
+access and releases the journal. Otherwise it remains pending for Check again or explicit release after the athlete
+checks intervals.icu; explicit release performs no writes, keeps deviations for targets not known to be written, lists
+each target's read-back state and warns that an earlier request could still arrive. The same rules apply to a single
+unplanned calendar workout, a calendar week card and a plan week card. Desktop retains its restore behavior above.
+If a plan-week read-back GET fails, deviations for workouts already written and the current in-flight workout are
+dropped immediately, matching desktop; workouts not yet sent keep their deviations.
+The web Suggestions page checks these records on entry and lists unresolved Accepts with Check again and explicit
+release controls. It offers single-workout plan edits, plan-week and calendar-workout Accepts, and threshold changes;
+other writable suggestions direct the user to the desktop app. Reject and Dismiss save the suggestion fingerprint in
+this browser's athlete settings, not in intervals.icu; a rejection on another device is not shared. A pending write
+explains why analysis is unavailable and keeps Analyse again available; checking or releasing an Accept refreshes setup
+and analysis.
 Desktop keeps the restore behaviour above. See
 [BrowserAcceptRecovery.kt](/src/wasmJsMain/kotlin/com/runningcoach/app/BrowserAcceptRecovery.kt) and
 [AcceptWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/AcceptWritePathTest.kt). app default (no book

@@ -366,6 +366,8 @@ class WriteSafetyTest {
                 "app/AcceptService.kt: session.client.updateEvent(athleteId, checkNotNull(edit.event).id, body)",
                 "app/AcceptService.kt: session.client.updateEvent(athleteId, edit.eventId, edit.body(edit.after))",
                 "app/AcceptService.kt: session.client.updateEvent(athleteId, edit.eventId, edit.body(edit.after))",
+                // Browser batch Accept sends each journaled calendar event by ID.
+                "app/AcceptService.kt: session.client.updateEvent(pending.athleteId, write.id, checkNotNull(write.eventAfter))",
                 // A calendar workout's move of its date, and its restore only while it holds the move.
                 "app/CalendarWorkoutEditService.kt: if (runCatchingApi { session.client.updateEvent(write.athleteId, write.eventId, write.original) } != null) {",
                 "app/CalendarWorkoutEditService.kt: session.client.updateEvent(athleteId, write.eventId, write.body)",

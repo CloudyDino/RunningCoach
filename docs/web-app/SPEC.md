@@ -251,8 +251,12 @@ preference records; the journal rejects conflicts symmetrically with moves,
 loose edits, Accept, time off, threshold and plan-details writes. Partial or
 uncertain revisions remain pending with Check again and explicit release
 actions, which warn that a request could still arrive. Desktop-only away
-periods remain unknown to the browser. Other writable suggestions remain
-desktop-only.
+periods remain unknown to the browser. Suggestions also supports browser Accept
+for week cards and unplanned calendar workouts. Batch targets are durably
+journaled before any PUT; unresolved or partial batches remain pending for
+read-only Check again or explicit release after the user checks intervals.icu.
+Browser Accept never sends compensating writes. Other writable suggestions
+remain desktop-only.
 Reject and Dismiss are stored in the browser's athlete settings, not shared across devices. A pending write keeps
 Analyse again available and checking or releasing an Accept refreshes setup and analysis.
 The shared plan writer records browser plan writes step by step, finishes an
@@ -298,20 +302,11 @@ by the lock.
 | Access | API key and OAuth; coached athletes | API key and OAuth; authorized coached athletes |
 | Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |
 
-Exception (decision 2026-12-07): the rule 1 week card's single Accept, which
-writes several workouts and restores the ones already written when one fails
-(DOMAIN "§6 rule 1"), stays disabled in the browser, which so far has
-single-workout Accept recovery only. The card is shown with its changes and an
-explanation, and each change can be made in intervals.icu. Enabling it needs the
-multi-workout recovery, its durable safety records and tests on Wasm; web
-support comes later.
-
 Planned figures (decision 2026-12-08): without a browser record for the
 applied plan, the Dashboard and Calendar show planned distances, paces, plan
 week and season derived from the plan's workouts as the desktop does without a
 record, with one muted note that some plan settings are only known to the
 desktop app (DOMAIN "Shared plan details and browser editing requirements").
-
 Parity includes the desktop's visual design, behavior and safety. Browser
 platform differences, including reserved keyboard shortcuts, require equivalent
 accessible alternatives rather than a different product experience.

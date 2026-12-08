@@ -135,4 +135,10 @@ internal class BrowserAcceptRecovery(
 internal fun browserAcceptService(
     session: AcceptSession,
     journal: BrowserWriteJournal,
-): AcceptService = AcceptService(session, VerificationRunner(session), BrowserAcceptRecovery(journal))
+): AcceptService =
+    AcceptService(
+        session,
+        VerificationRunner(session),
+        BrowserAcceptRecovery(journal),
+        BrowserAcceptBatchRecovery(journal),
+    )
