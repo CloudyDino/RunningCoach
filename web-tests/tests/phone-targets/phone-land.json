@@ -1,12 +1,7 @@
 {
   "sign-in": [],
   "dashboard": [],
-  "calendar": [
-    "button Easy 8 km",
-    "button Past missed",
-    "button Unrelated",
-    "button done"
-  ],
+  "calendar": [],
   "plan": [],
   "review sheet": [],
   "athlete sheet": [],

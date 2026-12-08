@@ -1,6 +1,6 @@
-// The P0 phone fixes, by touch at each phone project's size: time off from the calendar by a tap or a long press and
-// drag, a workout lifted by a long press, a swipe that still scrolls, the review sheet's Apply and Cancel and the date
-// picker's OK and Cancel inside the viewport. Writes go to the synthetic upstream only, and none are made here.
+// The P0 phone fixes, by touch at each phone project's size: time off from the calendar's agenda by a tap or a long
+// press and drag, a workout lifted by a long press, a swipe that still scrolls, the review sheet's Apply and Cancel and
+// the date picker's OK and Cancel inside the viewport. Writes go to the synthetic upstream only, and none are made here.
 import { expect, test } from "@playwright/test";
 import { bringIntoView, centre, inViewport, longPressDrag, swipe, tap } from "./touch.mjs";
 import { date, openReview, openSignedIn, syntheticUpstream } from "./upstream.mjs";
@@ -9,7 +9,7 @@ test.use({ timezoneId: "UTC" });
 
 const MIN_TARGET = 44;
 
-/** The day number [day] of the shown month (December 2026), the first reading it, for days that show once. */
+/** The day number [day] of the shown month (December 2026) in its agenda row, the first reading it. */
 const dayNumber = (page, day) => page.getByText(String(day), { exact: true }).first();
 
 async function openCalendar(page, { planApplied = true } = {}) {
@@ -19,9 +19,12 @@ async function openCalendar(page, { planApplied = true } = {}) {
     await openSignedIn(page);
     await page.getByRole("tab", { name: "Calendar", exact: true }).tap({ force: true });
     await expect(page.getByText("December 2026")).toBeAttached({ timeout: 30_000 });
-    await expect(page.getByRole("button", { name: "Loose run" })).toBeAttached({ timeout: 30_000 });
+    await expect(looseRun(page)).toBeAttached({ timeout: 30_000 });
     return fake;
 }
+
+/** The loose workout's card, read as its title, kind and figure. */
+const looseRun = (page) => page.getByRole("button", { name: /^Loose run,/ });
 
 // The time-off editor's date fields, First day then Last day; their labels are not tied to them in the accessibility DOM.
 const firstDay = (page) => page.getByRole("textbox").nth(0);
@@ -38,12 +41,20 @@ test("a tap on an empty day opens its time-off editor, as a click does on deskto
     expect(fake.writes).toEqual([]);
 });
 
-test("a long press then a drag across days selects the range for time off", async ({ page }) => {
+test("a long press then a drag across days offers the range to time off, which opens its editor", async ({ page }) => {
     const fake = await openCalendar(page);
     await bringIntoView(page, dayNumber(page, 15));
     await longPressDrag(page, await centre(dayNumber(page, 15)), await centre(dayNumber(page, 17)));
 
+    await expect(page.getByText("15–17 Dec · 3 days")).toBeAttached();
+    await expect(page.getByText("ADD TO CALENDAR"), "nothing opens before the bar is answered").toHaveCount(0);
+    for (const label of ["Mark away", "Injury", "Cancel"]) {
+        await expect.poll(() => inViewport(page, page.getByRole("button", { name: label, exact: true }))).toBe(true);
+    }
+    await tap(page, page.getByRole("button", { name: "Injury", exact: true }));
+
     await expect(page.getByText("ADD TO CALENDAR")).toBeAttached();
+    await expect(page.getByText("15–17 Dec · 3 days")).toHaveCount(0);
     await expect(firstDay(page)).toHaveText(/Tue 15 Dec 2026/);
     await expect(lastDay(page)).toHaveText(/Thu 17 Dec 2026/);
     expect(fake.writes).toEqual([]);
@@ -70,23 +81,24 @@ test("a swipe over the calendar's days scrolls the page and marks nothing", asyn
 
 test("a workout lifts only after a long press: a swipe over it scrolls, a held drag goes through the checked move", async ({ page }) => {
     const fake = await openCalendar(page, { planApplied: false });
-    const chip = page.getByRole("button", { name: "Loose run", exact: true });
+    const chip = looseRun(page);
     await bringIntoView(page, chip);
     const before = (await chip.boundingBox()).y;
     const at = await centre(chip);
     await swipe(page, at, { x: at.x, y: at.y - 120 });
     await page.waitForTimeout(500);
     expect((await chip.boundingBox()).y, "the page scrolled under the swipe").toBeLessThan(before - 20);
-    await expect(page.getByRole("button", { name: "Continue" }), "and nothing moved").toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Continue", exact: true }), "and nothing moved").toHaveCount(0);
 
     await bringIntoView(page, chip);
     await longPressDrag(page, await centre(chip), await centre(dayNumber(page, 12)));
     // A first move in this browser starts its record of changes, as with the mouse; nothing is written before Save.
-    const proceed = page.getByRole("button", { name: "Continue" });
+    const proceed = page.getByRole("button", { name: "Continue", exact: true });
     await expect(proceed).toBeAttached({ timeout: 15_000 });
-    await bringIntoView(page, proceed);
+    // In the workout's sheet, which rises over the agenda.
+    await expect.poll(() => inViewport(page, proceed)).toBe(true);
     await tap(page, proceed);
-    await expect(page.getByRole("button", { name: "Save" })).toBeEnabled({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled({ timeout: 15_000 });
     await expect(page.getByText(/Sat 12 Dec/).first()).toBeAttached();
     expect(fake.writes).toEqual([]);
 });

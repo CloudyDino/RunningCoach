@@ -159,6 +159,7 @@ internal class DateInputState(
  * shown form passes that date to [onChange] (AC 94); text that is no date, or a date [selectable] refuses, shows an
  * error ([refusal] says why a refused date is) and never reaches [onChange]; blank text changes nothing. The calendar icon opens a picker offering only the
  * dates [selectable] allows (AC 93, 96, 97). A typed error shows once the user leaves the field, and [onBlur] runs then.
+ * With [openPicker] the picker opens as the field first shows, as a phone's "Move to…" does.
  */
 @Composable
 fun DateField(
@@ -171,10 +172,11 @@ fun DateField(
     help: String? = null,
     onBlur: (() -> Unit)? = null,
     refusal: (LocalDate) -> String = { UNAVAILABLE_DATE_MESSAGE },
+    openPicker: Boolean = false,
 ) {
     val input = remember { DateInputState(value) }
     LaunchedEffect(value) { input.sync(value) }
-    var picking by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(openPicker) }
     val shown = input.shownError ?: error
     Labelled(label, modifier, error = shown, help = help) {
         Input(

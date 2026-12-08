@@ -202,3 +202,19 @@ object PhoneFrameSize {
     val rail = 64.dp
     val statusDot = 8.dp
 }
+
+/**
+ * The phone Calendar's agenda (PLAN phase 4): the date column's width, today's date disc, a day row's least height (a
+ * whole touch target), the stripe a span tints its days with, a workout card's padding, its done check, its zone dot and
+ * the border of the one selected.
+ */
+object AgendaSize {
+    val dateColumn = 44.dp
+    val today = 30.dp
+    val row = 44.dp
+    val spanStripe = 3.dp
+    val cardPadding = 12.dp
+    val check = 18.dp
+    val dot = 8.dp
+    val selected = 2.dp
+}

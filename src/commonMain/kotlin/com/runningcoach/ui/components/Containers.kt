@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +53,13 @@ import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.notice
 import com.runningcoach.ui.windowClass
 
-/** A hairline-bordered card, the app's one container; a little tighter on a phone. */
+/**
+ * Whether a [Panel] draws bare, as its content alone: inside a phone sheet, whose surface is the card already (PLAN §3,
+ * no panel inside a panel). Nothing provides it at desktop sizes.
+ */
+val LocalPanelBare = compositionLocalOf { false }
+
+/** A hairline-bordered card, the app's one container; a little tighter on a phone, and bare in a sheet ([LocalPanelBare]). */
 @Composable
 fun Panel(
     modifier: Modifier = Modifier,
@@ -65,6 +72,10 @@ fun Panel(
     spacing: Dp = Spacing.l,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalPanelBare.current) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing), content = content)
+        return
+    }
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,

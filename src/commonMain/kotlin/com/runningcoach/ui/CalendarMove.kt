@@ -55,6 +55,8 @@ internal fun MoveSection(
                     move::selectable,
                     help = "${move.first.format(Dates.weekdayDayMonth)} to ${move.last.format(Dates.weekdayDayMonth)}",
                     refusal = { move.refusal(it, holder.state.value.today) },
+                    // On a phone "Move to…" opens the date picker at once.
+                    openPicker = windowClass.compact,
                 )
                 AppButton("Cancel", holder::cancelMove, kind = ButtonKind.GHOST)
             }

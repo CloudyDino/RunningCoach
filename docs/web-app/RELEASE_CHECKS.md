@@ -45,7 +45,7 @@ look for (the shortcut list) comes from the shared UI.
 |---|---|
 | `production` | JS and both Wasm modules load from the subpath; `main()` runs under the CSP; the icon link is relative; the policy's directives and no inline script |
 | `compose` | Wasm, Skiko and the bundled `composeResources` fonts load from the subpath; nothing outside it; no CSP violation or error |
-| `narrow` | 320, 375 and 768 px wide: screenshot attached, no page-level horizontal scroll, no control laid out beyond the viewport |
+| `narrow` | 320, 375 and 768 px wide: screenshot attached, no page-level horizontal scroll, no control laid out beyond the viewport; signed in to the synthetic upstream at 768 px, the Calendar keeps its month grid |
 | `framing` | Inside a cross-origin frame, `main()` stops before starting and the link opens the app in the top window |
 | `service-worker` | Under a pass-through service worker the app does not install, `main()` stops before starting; a hostile worker could bypass this (Chromium and WebKit; Playwright cannot supply the worker in Firefox) |
 | `server` | The local server answers malformed escapes with 400 and unknown paths with a fixed plain-text 404 |
@@ -54,9 +54,10 @@ look for (the shortcut list) comes from the shared UI.
 | `suggestions-accept` | Synthetic upstream: accept a loose calendar workout suggestion and verify its event update |
 | `keyboard` | Tab/Shift+Tab move a visible focus indicator; ⌘/ or Ctrl+/ opens the shortcut list and Esc closes it |
 | `accessibility` | axe-core on Compose's accessibility DOM, failing on any violation outside a list of known gaps; roles and names exist |
-| `phone` | Phone projects only. Sign-in, Dashboard, Calendar, Plan, the review sheet, the athlete sheet and Settings (opened from it): no control clipped (under 1 px across, or partly beyond the viewport's sides), and no touch target under 44 px beyond the project's allow-list in `tests/phone-targets/` (regenerate with `UPDATE_PHONE_TARGETS=1` when targets are fixed; the lists may only shrink, and hold only the month grid's workout chips) |
+| `phone` | Phone projects only. Sign-in, Dashboard, Calendar, Plan, the review sheet, the athlete sheet and Settings (opened from it): no control clipped (under 1 px across, or partly beyond the viewport's sides), and no touch target under 44 px beyond the project's allow-list in `tests/phone-targets/` (regenerate with `UPDATE_PHONE_TARGETS=1` when targets are fixed; the lists may only shrink, and are empty) |
 | `phone-frame` | Phone projects only, by touch, synthetic upstream: four tabs in a bottom bar (a rail in the short landscape project) switch pages, with no Settings tab; the athlete avatar opens the sheet with Settings, Time off, the footer's links and the connection, and its Settings opens Settings; no footer on any page; the page keeps at least 85% of a 320×568 screen and 300 px of a landscape one's height; tapping Next month, Previous month and Refresh leaves no tooltip |
-| `phone-p0` | Phone projects only, by touch, synthetic upstream: a tap on an empty day opens its time-off editor; a long press then a drag selects a range; a swipe over the days or a workout still scrolls; a workout lifted by a long press goes through the checked move; the review sheet's Apply and Cancel, and the date picker's OK, Cancel and every day, are whole inside the viewport |
+| `phone-calendar` | Phone projects only, by touch, synthetic upstream: the Calendar lists the month day by day with no month grid, today's week in view; a tap on a workout opens its sheet with Move to… and Delete workout in view, and ✕ closes it; Move to… opens the date picker, then the checked move with Save in view; nothing is written |
+| `phone-p0` | Phone projects only, by touch, synthetic upstream: a tap on an empty day opens its time-off editor; a long press then a drag across the agenda's days offers the range (Mark away, Injury, Cancel), and Injury opens its editor; a swipe over the days or a workout still scrolls; a workout lifted by a long press goes through the checked move; the review sheet's Apply and Cancel, and the date picker's OK, Cancel and every day, are whole inside the viewport |
 
 The phone projects emulate touch: `phone-sm` (Chromium, 320×568), `phone`
 (Chromium, 390×844), `phone-webkit` (WebKit with the iPhone 13 profile at

@@ -48,11 +48,13 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
+import com.runningcoach.ui.components.BottomSheet
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.Dropdown
@@ -60,6 +62,7 @@ import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.ExpandChevron
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
+import com.runningcoach.ui.components.LocalPanelBare
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
@@ -906,9 +909,11 @@ internal fun ReadOnlyCalendar(
     val gesturesOpen = !locked && editState.move?.open != true && editState.delete?.open != true && editState.loose?.open != true
     val shownLooseChanges = shownLooseMove(editState.loose, state.weeks) { actions.draggable(it, state) }
     val width = LocalWindowWidth.current
+    // In a phone frame the month is an agenda, day by day, and the detail a bottom sheet (PLAN phase 4).
+    val phone = windowClass.compact
     // As on the desktop: from the Wide width the detail docks beside the grid, showing today's or the next workout until
     // one is chosen or it is closed (CA-12); below it, it overlays the grid, whose weeks become strips.
-    val docked = width >= Breakpoints.Wide
+    val docked = !phone && width >= Breakpoints.Wide
     var dismissed by remember(month) { mutableStateOf(false) }
     val shown =
         selection
@@ -935,6 +940,28 @@ internal fun ReadOnlyCalendar(
         }
     }
     val editor = editing.editor
+    // The agenda's long-press range, marked while dragged and then offered to the time-off editor by its bar.
+    var range by remember(month) { mutableStateOf<RangeDrag?>(null) }
+    var ranging by remember { mutableStateOf(false) }
+    val markRange = { kind: SpanKind ->
+        val days = range?.days
+        range = null
+        if (days != null && gesturesOpen) {
+            spans.startRange(days.start)
+            spans.rangeTo(days.endInclusive)
+            spans.endRange()
+            spans.spans.setKind(kind)
+        }
+    }
+    // The agenda brings today's week into view once each month with today loads, and again on Today.
+    var todayRequests by remember { mutableIntStateOf(0) }
+    var scrolledMonth by remember { mutableStateOf<YearMonth?>(null) }
+    LaunchedEffect(phone, month, loading) {
+        if (phone && !loading && scrolledMonth != month) {
+            scrolledMonth = month
+            todayRequests++
+        }
+    }
     val detail: (@Composable () -> Unit)? =
         when {
             editor != null -> {
@@ -972,10 +999,11 @@ internal fun ReadOnlyCalendar(
                 AppButton(
                     "Today",
                     {
-                        state.today
-                            ?.let { YearMonth(it.year, it.month) }
-                            ?.takeIf { it != month }
-                            ?.let(onMonth)
+                        val today = state.today?.let { YearMonth(it.year, it.month) }
+                        when {
+                            today != null && today != month -> onMonth(today)
+                            phone -> todayRequests++
+                        }
                     },
                     enabled = !locked,
                 )
@@ -998,9 +1026,14 @@ internal fun ReadOnlyCalendar(
                     )
                 }
             },
+            footer =
+                range?.days?.takeIf { phone && !ranging && gesturesOpen && editor == null }?.let { days ->
+                    { AgendaRangeBar(days, { markRange(SpanKind.HOLIDAY) }, { markRange(SpanKind.INJURED) }, { range = null }) }
+                },
         ) {
             val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
-            Legend(width >= Breakpoints.Medium, strides)
+            // The agenda's cards name their zones, so a phone has no legend.
+            if (!phone) Legend(width >= Breakpoints.Medium, strides)
             recovery.message?.let { Muted(it) }
             editState.retryError?.let { ErrorText(it) }
             if (shown !is CalendarSelection.Entry) editStatus.error?.let { ErrorText(it) }
@@ -1030,6 +1063,42 @@ internal fun ReadOnlyCalendar(
             if (state.awayUnreadable) Muted(PLAN_SETTINGS_UNKNOWN)
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             state.error?.let { ErrorText(it) }
+            if (phone) {
+                CalendarAgenda(
+                    previewWeeks(state.weeks, shownLooseChanges),
+                    shown,
+                    Modifier.fillMaxWidth(),
+                    onSelection,
+                    { gesturesOpen && actions.draggable(it, state) },
+                    range?.days,
+                    DayGestures(
+                        {
+                            if (gesturesOpen) {
+                                range = null
+                                spans.clickDay(it)
+                            }
+                        },
+                        {
+                            if (gesturesOpen) {
+                                range = RangeDrag(it, it)
+                                ranging = true
+                            }
+                        },
+                        // Over a week's header or a span's row the range keeps its last day.
+                        { day -> day?.let { range = range?.copy(to = it) } },
+                        { ranging = false },
+                    ),
+                    todayRequests,
+                ) { entry, date ->
+                    // As a chip dropped on the grid: the workout opens with the move to that day checked.
+                    if (gesturesOpen && date != null && date != entry.date) {
+                        onSelection(CalendarSelection.Entry(entry))
+                        actions.drop(entry, date, state)
+                    }
+                }
+                if (state.weeks.isEmpty() && !loading) Muted("Nothing on the calendar for this month.")
+                return@Page
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 MonthGridView(
                     previewWeeks(state.weeks, shownLooseChanges),
@@ -1067,7 +1136,10 @@ internal fun ReadOnlyCalendar(
             }
             if (state.weeks.isEmpty() && !loading) Muted("Nothing on the calendar for this month.")
         }
-        if (!docked && detail != null) {
+        if (phone && detail != null) {
+            // A tap outside, Back or Esc closes an open picker, check or editor first, sending nothing, then the sheet.
+            BottomSheet(escape) { CompositionLocalProvider(LocalPanelBare provides true) { detail() } }
+        } else if (!docked && detail != null) {
             Scrim(close)
             val pad = pagePadding()
             OverlayDrawer(

@@ -1,0 +1,77 @@
+// The phone Calendar (PLAN phase 4), by touch at each phone project's size: the month as an agenda of days with no
+// month grid, a workout's detail in a bottom sheet with Move to… and Delete, and Move to… through the date picker to
+// the checked move, which the synthetic upstream would record but never receives.
+import { expect, test } from "@playwright/test";
+import { bringIntoView, inViewport, tap } from "./touch.mjs";
+import { date, openSignedIn, syntheticUpstream } from "./upstream.mjs";
+
+test.use({ timezoneId: "UTC" });
+
+async function openCalendar(page) {
+    // A calendar workout outside any plan, which the browser may move while no plan is applied.
+    const loose = { id: 6101, category: "WORKOUT", start_date_local: `${date(4)}T07:00:00`, name: "Loose run", type: "Run" };
+    const fake = await syntheticUpstream(page, { extraEvents: [loose], planApplied: false });
+    await openSignedIn(page);
+    await page.getByRole("tab", { name: "Calendar", exact: true }).tap({ force: true });
+    await expect(page.getByText("December 2026").first()).toBeAttached({ timeout: 30_000 });
+    await expect(looseRun(page)).toBeAttached({ timeout: 30_000 });
+    return fake;
+}
+
+const looseRun = (page) => page.getByRole("button", { name: /^Loose run,/ });
+
+/** A button by its exact name; the sheet's scrim is a button holding the whole sheet's text. */
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+
+/** Opens the loose workout's sheet and starts this browser's record of changes, as a first edit here asks. */
+async function openLooseRun(page) {
+    await bringIntoView(page, looseRun(page));
+    await tap(page, looseRun(page));
+    await expect(page.getByText("FRI 11 DEC · WORKOUT")).toBeAttached();
+    await expect(button(page, "Continue")).toBeAttached({ timeout: 15_000 });
+    await tap(page, button(page, "Continue"));
+    await expect(button(page, "Move to…")).toBeEnabled({ timeout: 15_000 });
+}
+
+test("the Calendar lists the month day by day, with each week's figures and no month grid", async ({ page }) => {
+    await openCalendar(page);
+    // Every day of the month has its row; the grid would show each weekday once, as its column head.
+    for (const day of [1, 15, 31]) await expect(page.getByText(String(day), { exact: true }).first()).toBeAttached();
+    expect(await page.getByText("MON", { exact: true }).count()).toBeGreaterThan(1);
+    await expect(page.getByText("7–13 DEC")).toBeAttached();
+    await expect(page.getByText("7 DEC", { exact: true })).toHaveCount(0);
+    // Today's week is brought into view on open.
+    await expect.poll(() => inViewport(page, page.getByText("7–13 DEC"))).toBe(true);
+});
+
+test("a tap on a workout opens its detail in a sheet with Move to… and Delete workout in view", async ({ page }) => {
+    const fake = await openCalendar(page);
+    await openLooseRun(page);
+
+    for (const name of ["Move to…", "Delete workout", "Close"]) {
+        await expect.poll(() => inViewport(page, button(page, name)), name).toBe(true);
+    }
+    await tap(page, button(page, "Close"));
+    await expect(button(page, "Move to…")).toHaveCount(0);
+    expect(fake.writes).toEqual([]);
+});
+
+test("Move to… opens the date picker, then the checked move with Save, and Cancel writes nothing", async ({ page }) => {
+    const fake = await openCalendar(page);
+    await openLooseRun(page);
+    await tap(page, button(page, "Move to…"));
+
+    const ok = button(page, "OK");
+    await expect(ok).toBeAttached();
+    await expect.poll(() => inViewport(page, ok)).toBe(true);
+    await tap(page, page.getByRole("button", { name: /\b12 December 2026$/ }));
+    await tap(page, ok);
+
+    await expect(button(page, "Save")).toBeEnabled({ timeout: 15_000 });
+    await expect(page.getByText("Loose run: Fri 11 Dec → Sat 12 Dec")).toBeAttached();
+    await expect.poll(() => inViewport(page, button(page, "Save"))).toBe(true);
+    expect(fake.writes, "nothing is written before Save").toEqual([]);
+    await tap(page, button(page, "Cancel"));
+    await expect(button(page, "Save")).toHaveCount(0);
+    expect(fake.writes).toEqual([]);
+});

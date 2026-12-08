@@ -125,7 +125,7 @@ internal const val AWAY_UNREADABLE_NOTE = "Away periods couldn't be loaded, so t
  * How strongly a day cell under a dragged chip is tinted, so the day it would move to shows (move SPEC AC 18), and a day
  * a drag across empty day space marks (availability SPEC AC 3).
  */
-private const val DROP_TARGET_ALPHA = 0.16f
+internal const val DROP_TARGET_ALPHA = 0.16f
 
 /** Whether a drag across empty day space marks the day; for tests (availability SPEC AC 3). */
 internal val DayMarked = SemanticsPropertyKey<Boolean>("DayMarked")
@@ -139,7 +139,7 @@ internal val ChipAlpha = SemanticsPropertyKey<Float>("ChipAlpha")
 private var SemanticsPropertyReceiver.chipAlpha by ChipAlpha
 
 /** How strongly a planned workout on a sick or injured day that restricts training shows (AC 28; SPEC AC 20). */
-private const val DE_EMPHASISED_ALPHA = 0.4f
+internal const val DE_EMPHASISED_ALPHA = 0.4f
 
 /** The zones the legend explains, in order; strides join them only when the month has a strides chip (CA-7). */
 private val LEGEND_ZONES = listOf(Zone.E, Zone.M, Zone.SUB_T, Zone.T, Zone.I, Zone.R)
@@ -400,7 +400,7 @@ private fun LiftedChip(
  * What a chip's drag reports to the grid: whether it may be [draggable], its start with the chip's bounds and where in
  * it the pointer went down, moves, end and cancel.
  */
-private class ChipDragging(
+internal class ChipDragging(
     val draggable: (DayEntry) -> Boolean,
     val onStart: (DayEntry, Rect, Offset) -> Unit,
     val onMove: (Offset) -> Unit,
@@ -425,7 +425,7 @@ internal class DayGestures(
  * range drag, from then on consumed.
  */
 @Composable
-private fun Modifier.onEmptyDays(
+internal fun Modifier.onEmptyDays(
     dayAt: (Offset) -> LocalDate?,
     gestures: DayGestures,
 ): Modifier {
@@ -538,7 +538,7 @@ private suspend fun AwaitPointerEventScope.touchOnEmptyDays(
  * so a swipe over a chip still scrolls the page, then it follows the touch, consumed, until it is let go.
  */
 @Composable
-private fun Modifier.dragToMove(
+internal fun Modifier.dragToMove(
     entry: DayEntry,
     chipDrag: ChipDragging,
 ): Modifier {
@@ -747,7 +747,7 @@ private fun WeekSummary(
 
 /** The week's distance: done out of planned, done alone, or planned alone before any run. */
 @Composable
-private fun WeekFigure(week: CalendarWeek) {
+internal fun WeekFigure(week: CalendarWeek) {
     val units = LocalUnits.current
     val done = week.doneDistanceM > 0 || week.plannedDistanceM == 0.0
     val suffix =

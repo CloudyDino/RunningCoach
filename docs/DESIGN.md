@@ -358,3 +358,24 @@ In a phone or short window every control is a touch target (G4): at least 48 dp 
   takes its own line under the title, the Dashboard is one column (season, this week, the weekly chart, Today,
   readiness, Fitness, then suggestions, recent runs and the week ahead) with a smaller headline figure and countdown,
   and a bar chart's value labels thin out, counting back from the last bar, rather than meet.
+
+The Calendar in a phone or short window is an agenda, day by day (`CalendarAgenda`), with no month grid and no switch
+to one; a tablet and the desktop keep the grid.
+
+- The top bar keeps the month, ◀ ▶ and Today; on open, and on Today, today's week is brought to the top of the page
+  (unless it is the month's first). Each week starts with a header: its days ("7–13 DEC"), its distance done against
+  planned with the bar between, and "1 of 5", "2 missed" or "Rest week".
+- Each day is a row: its weekday over its date, today's in a disc, then its workouts as cards (`AgendaSize`), drawn as
+  the grid's chips are: tinted done with a check, outlined planned, dashed and struck through missed; the zone, title,
+  kind (and any off-target miss, with its warning triangle) and the distance or time. An empty day of a week with a plan
+  says "Rest"; a sick, injured or limited day's workouts are faint, as on the grid. A span's tinted row (its label and
+  days, a chevron) stands before the first of its days each week, and the days it covers carry a stripe of its colour.
+- A tap on a card or a span's row opens its detail in a bottom sheet (`BottomSheet`, whose `Panel`s draw bare through
+  `LocalPanelBare`) in place of the docked or overlaid drawer: the shared workout detail with Move to… and Delete,
+  the span's, or the time-off editor. Move to… opens the date picker at once, then the same checked move with Save and
+  Cancel. A tap outside, Back or Esc first closes an open picker, check or editor, sending nothing, then the sheet.
+- On empty day space a tap opens the day's time-off editor, as a click does; a long press (the platform's timeout,
+  nothing consumed before it, so a swipe still scrolls) then a drag marks days, and once let go a bar pinned under the
+  page offers them: "12–15 Dec · 4 days", **Mark away** (a Holiday), **Injury** and Cancel, the first two opening the
+  editor on those days. A card lifted by a long press and let go on another day's row (tinted while over it) opens the
+  same checked move as a drop on the grid.
