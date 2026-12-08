@@ -21,7 +21,8 @@ import com.runningcoach.ui.components.Split
 import com.runningcoach.ui.theme.Spacing
 import kotlin.time.Instant
 
-private val WebCompactHeaderWidth = 400.dp
+/** Below this width, which only a phone browser reaches, the weekly chart's header wraps. */
+private val CompactHeaderWidth = 400.dp
 
 /**
  * The season strip, one headline figure and sentence, the weekly chart, today's workout, readiness and the suggestions
@@ -36,7 +37,6 @@ fun DashboardContent(
     now: () -> Instant,
     onRefresh: () -> Unit,
     onNavigate: (AppTab) -> Unit,
-    showSuggestions: Boolean = true,
 ) {
     val width = LocalWindowWidth.current
     // Below the Expanded width the two-column card rows stack; below the Medium width the season strip compresses.
@@ -58,24 +58,23 @@ fun DashboardContent(
     ) {
         state.error?.let { ErrorText(it) }
         plan?.season?.let { SeasonCard(it, compact = width < Breakpoints.Medium) }
-        Split(stack, 4f, 7f, { Headline(state) }, { VolumeCard(state, compactHeader = !showSuggestions && width < WebCompactHeaderWidth) })
+        Split(stack, 4f, 7f, { Headline(state) }, { VolumeCard(state, compactHeader = width < CompactHeaderWidth) })
         val readiness = state.readiness
         val cards =
             listOfNotNull<@Composable (Modifier) -> Unit>(
-                { m -> TodayCard(state, m, readOnly = !showSuggestions) },
+                { m -> TodayCard(state, m) },
                 readiness?.let { view ->
                     { m -> ReadinessCard(view, m, trends, if (tiles.isEmpty()) null else ({ trends = !trends })) }
                 },
-                if (showSuggestions) ({ m -> SuggestionsSummaryCard(suggestionsState, { onNavigate(AppTab.SUGGESTIONS) }, m) }) else null,
+                { m -> SuggestionsSummaryCard(suggestionsState, { onNavigate(AppTab.SUGGESTIONS) }, m) },
             )
         when {
             // Today, Readiness and Suggestions side by side when wide; Suggestions under the other two at medium widths.
             width >= Breakpoints.Wide -> Panes(false, TODAY_ROW_WEIGHTS.take(cards.size), equalHeight = true) { i, m -> cards[i](m) }
-            width >= Breakpoints.Medium && (showSuggestions || cards.size > 2) -> {
+            width >= Breakpoints.Medium -> {
                 Panes(false, listOf(1f, 1f).take(cards.size - 1), equalHeight = true) { i, m -> cards[i](m) }
                 cards.last()(Modifier)
             }
-            width >= Breakpoints.Medium -> Panes(false, List(cards.size) { 1f }, equalHeight = true) { i, m -> cards[i](m) }
             else -> cards.forEach { it(Modifier) }
         }
         if (trends) WellnessTiles(tiles)

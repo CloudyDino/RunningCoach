@@ -46,6 +46,7 @@ import com.runningcoach.ui.SignInHolder
 import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.Units
 import com.runningcoach.ui.WebSuggestionsHolder
+import com.runningcoach.ui.WebSuggestionsSummary
 import com.runningcoach.ui.WebTimeOff
 import com.runningcoach.ui.browserReadErrorText
 import com.runningcoach.ui.components.AppButton
@@ -189,17 +190,37 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     changes,
                 )
             }
+        val suggestionsSession =
+            remember(session, store) {
+                BrowserSuggestionsSession(
+                    editSession,
+                    AnalysisService(editSession),
+                    accepting,
+                    timeOff.threshold,
+                    detailsWriter,
+                    generatorLoadError,
+                )
+            }
+        val summary =
+            remember(session, store) {
+                val database = "runningcoach.preferences.${session.ownerId}"
+                val analysis = AnalysisService(BrowserSummaryAnalysis(editSession, BrowserRecordPresence(database, session.ownerId)))
+                WebSuggestionsSummary(
+                    scope,
+                    { athlete ->
+                        val epoch = session.reads.selectionEpoch
+                        if (session.reads.selectedAthleteId.value != athlete) throw CancellationException("Another athlete is selected")
+                        val context = analysis.analyse(null, null)
+                        if (session.reads.selectionEpoch != epoch) throw CancellationException("Another athlete was selected")
+                        context
+                    },
+                    suggestionsSession::errorText,
+                )
+            }
         val suggestions =
             remember(session, store) {
                 WebSuggestionsHolder(
-                    BrowserSuggestionsSession(
-                        editSession,
-                        AnalysisService(editSession),
-                        accepting,
-                        timeOff.threshold,
-                        detailsWriter,
-                        generatorLoadError,
-                    ),
+                    suggestionsSession,
                     scope,
                 ) {
                     acceptRecovery.refresh()
@@ -260,6 +281,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 display::saveTheme,
                 tab,
                 { tab = it },
+                summary,
             )
         }
         return

@@ -112,6 +112,7 @@ internal fun ReadOnlyShell(
     saveTheme: (ThemeMode) -> Unit = {},
     initialTab: AppTab = AppTab.DASHBOARD,
     onTab: (AppTab) -> Unit = {},
+    summary: WebSuggestionsSummary? = null,
 ) {
     var tab by remember { mutableStateOf(initialTab) }
     LaunchedEffect(tab) { onTab(tab) }
@@ -170,6 +171,10 @@ internal fun ReadOnlyShell(
     var folder by remember(athlete) { mutableStateOf<Long?>(null) }
     var selection by remember(athlete, month, folder) { mutableStateOf<CalendarSelection?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var analysisStale by remember { mutableIntStateOf(0) }
+    val summaryState by (summary?.state ?: remember { MutableStateFlow(WebSuggestionsSummaryState()) }).collectAsState()
+    val shownSuggestions = summaryState.suggestions.takeIf { summaryState.athleteId == athlete } ?: SuggestionsState()
+    val suggestionCount = actionableCount(shownSuggestions.context?.suggestions.orEmpty())
     var name by remember(athlete) { mutableStateOf<String?>(null) }
     var dashboard by remember(athlete, refresh) { mutableStateOf<ReadOnlyDashboard?>(null) }
     var calendar by remember(athlete, month, folder, refresh) { mutableStateOf<CalendarState?>(null) }
@@ -233,20 +238,50 @@ internal fun ReadOnlyShell(
     }
 
     LaunchedEffect(changes) {
-        if (changes > 0) refresh++
+        if (changes > 0) {
+            refresh++
+            analysisStale++
+        }
     }
 
     LaunchedEffect(generatorChanges) {
-        if (generatorChanges > 0) refresh++
+        if (generatorChanges > 0) {
+            refresh++
+            analysisStale++
+        }
     }
 
     LaunchedEffect(suggestionsChanges) {
-        if (suggestionsChanges > 0) refresh++
+        if (suggestionsChanges > 0) {
+            refresh++
+            analysisStale++
+        }
     }
 
     LaunchedEffect(timeOffChanges) {
-        if (timeOffChanges > 0) refresh++
+        if (timeOffChanges > 0) {
+            refresh++
+            analysisStale++
+        }
     }
+
+    // As the desktop analyses each athlete as they are selected and again after a change made here, for the Dashboard's
+    // suggestions card, the sidebar count and the switcher's flags; the Suggestions page's own newer analysis replaces it.
+    LaunchedEffect(summary, athlete, analysisStale) { summary?.load(athlete) }
+
+    LaunchedEffect(summary, suggestionsState.context, suggestionsState.loading) {
+        val context = suggestionsState.context
+        if (summary != null &&
+            context != null &&
+            !suggestionsState.loading &&
+            suggestionsState.athleteId == athlete &&
+            suggestionsState.selectionEpoch == reads.selectionEpoch
+        ) {
+            summary.show(athlete, context)
+        }
+    }
+
+    LaunchedEffect(summary, athletes) { summary?.keep(athletes) }
 
     LaunchedEffect(timeOff, tab, athlete, refresh) {
         when (tab) {
@@ -264,7 +299,10 @@ internal fun ReadOnlyShell(
     }
 
     LaunchedEffect(planRecoveryState.result) {
-        if (planRecoveryState.result != null) refresh++
+        if (planRecoveryState.result != null) {
+            refresh++
+            analysisStale++
+        }
     }
 
     LaunchedEffect(athlete) {
@@ -337,7 +375,7 @@ internal fun ReadOnlyShell(
                 CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalUnits provides units) {
                     val rail = maxWidth < Breakpoints.Expanded
                     Row(Modifier.fillMaxSize()) {
-                        AppSidebar(tab, { if (!editLocked()) tab = it }, rail, 0, status) {
+                        AppSidebar(tab, { if (!editLocked()) tab = it }, rail, suggestionCount, status) {
                             ReadOnlyAthleteSwitcher(reads, athletes, athlete, signInState::nameOf, rail, !locked, ::editLocked) {
                                 tab = AppTab.SETTINGS
                             }
@@ -548,12 +586,11 @@ internal fun ReadOnlyShell(
                                     tab == AppTab.DASHBOARD && dashboard != null ->
                                         DashboardContent(
                                             dashboard!!.state,
-                                            SuggestionsState(),
+                                            shownSuggestions,
                                             name,
                                             { Clock.System.now() },
                                             { if (!editLocked()) refresh++ },
-                                            {},
-                                            showSuggestions = false,
+                                            { if (!editLocked()) tab = it },
                                         )
                                     tab == AppTab.CALENDAR && shownCalendar != null ->
                                         ReadOnlyCalendar(
