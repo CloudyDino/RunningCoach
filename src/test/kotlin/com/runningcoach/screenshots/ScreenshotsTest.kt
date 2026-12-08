@@ -267,6 +267,29 @@ class ScreenshotsTest {
         assertTrue(offTarget)
     }
 
+    @Test
+    fun `render a planned non-run workout with its duration in place of distance`() {
+        val text = "- Strength 35m"
+        val strength =
+            EventDto(
+                id = 8504,
+                category = "WORKOUT",
+                startDateLocal = "${today}T00:00:00",
+                name = "Strength",
+                description = text,
+                type = "WeightTraining",
+                distance = 0.0,
+                workoutDoc = IcuText.docDto(text),
+            )
+        renderCalendar("dark-1440-calendar-strength-duration", emptyMap(), listOf(strength)) { holder ->
+            val entry =
+                holder.state.value.weeks
+                    .flatMap { week -> week.days.flatMap { it.entries } }
+                    .single { it.event?.id == strength.id }
+            holder.select(entry)
+        }
+    }
+
     /**
      * The plan form once its auto preview has run (SPEC AC 114): with no Preview button and nothing touched yet, no field
      * shows an error; the preview card's checklist says the race date is still needed, and so does the line by its

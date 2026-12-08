@@ -215,6 +215,34 @@ class MonthGridTest {
     }
 
     @Test
+    fun `a non-run event uses its parsed duration without changing planned distance totals`() {
+        val strength =
+            CalendarEvent(
+                40,
+                CalendarEvent.WORKOUT,
+                LocalDate(2026, 12, 9),
+                "Strength",
+                null,
+                null,
+                type = "WeightTraining",
+                distanceM = 0.0,
+                doc = WorkoutDoc(listOf(leaf("Strength", durationSec = 2100))),
+            )
+
+        val week =
+            MonthGrid.build(YearMonth(2026, 12), listOf(strength), emptyList(), emptyMap(), today).single {
+                it.days.any { day -> day.entries.any { it.event?.id == strength.id } }
+            }
+        val entry = week.days.flatMap { it.entries }.single { it.event?.id == strength.id }
+
+        assertEquals(2100.0, entry.plannedTimeSec)
+        assertEquals(0.0, entry.plannedDistanceM)
+        assertEquals(0.0, week.plannedDistanceM)
+        assertEquals(1, week.planned)
+        assertEquals("35 min", entry.chipMeta(Units.MILES))
+    }
+
+    @Test
     fun `a run with no planned workout counts in the week's distance but not in its planned or done counts`() {
         val done = event(10, LocalDate(2026, 12, 1), easy.id)
         val weeks =

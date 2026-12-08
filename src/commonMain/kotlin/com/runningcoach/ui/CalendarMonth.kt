@@ -408,15 +408,32 @@ object MonthGrid {
             plannedDistanceM =
                 workout?.let { volume(it, leaves, VolumeUnit.DISTANCE_M, walksCounted) { leaf -> leaf.distanceM } }
                     ?: event?.takeIf { it.category == CalendarEvent.WORKOUT }?.let { it.distanceM ?: it.distanceTargetM },
-            plannedTimeSec = workout?.let { volume(it, leaves, VolumeUnit.TIME_SEC, walksCounted) { leaf -> leaf.durationSec } },
+            plannedTimeSec =
+                workout?.let { volume(it, leaves, VolumeUnit.TIME_SEC, walksCounted) { leaf -> leaf.durationSec } }
+                    ?: event
+                        ?.takeIf { it.isNonRunWorkout }
+                        ?.let { eventDuration(it, walksCounted) },
             event = event,
             workout = workout,
             activity = activity,
         )
     }
 
+    /** A non-run calendar event's known duration, read from intervals.icu's parsed workout steps. */
+    private fun eventDuration(
+        event: CalendarEvent,
+        walksCounted: Boolean,
+    ): Double? {
+        val leaves = event.doc?.leaves().orEmpty()
+        return if (leaves.none { it.durationSec != null }) {
+            null
+        } else {
+            volumeOf(event.doc?.steps.orEmpty(), VolumeUnit.TIME_SEC, walksCounted).takeIf { it > 0 }
+        }
+    }
+
     /**
-     * [workout]'s domain volume in [unit], its walks counted or not as [walksCounted] says, or null when none of its steps
+     * [workout]'s domain volume in [unit], its walks counted or not as [walksCounted], or null when none of its steps
      * states that kind of volume.
      */
     private fun volume(
