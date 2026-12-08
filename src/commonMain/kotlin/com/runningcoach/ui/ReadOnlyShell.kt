@@ -69,6 +69,7 @@ import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
 import com.runningcoach.ui.theme.caption
+import com.runningcoach.ui.theme.ext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -113,6 +114,7 @@ internal fun ReadOnlyShell(
     initialTab: AppTab = AppTab.DASHBOARD,
     onTab: (AppTab) -> Unit = {},
     summary: WebSuggestionsSummary? = null,
+    athleteSummaries: AthleteSummaries? = null,
 ) {
     var tab by remember { mutableStateOf(initialTab) }
     LaunchedEffect(tab) { onTab(tab) }
@@ -376,7 +378,16 @@ internal fun ReadOnlyShell(
                     val rail = maxWidth < Breakpoints.Expanded
                     Row(Modifier.fillMaxSize()) {
                         AppSidebar(tab, { if (!editLocked()) tab = it }, rail, suggestionCount, status) {
-                            ReadOnlyAthleteSwitcher(reads, athletes, athlete, signInState::nameOf, rail, !locked, ::editLocked) {
+                            ReadOnlyAthleteSwitcher(
+                                reads,
+                                athletes,
+                                athlete,
+                                signInState::nameOf,
+                                rail,
+                                !locked,
+                                ::editLocked,
+                                athleteSummaries,
+                            ) {
                                 tab = AppTab.SETTINGS
                             }
                         }
@@ -665,11 +676,20 @@ private fun ReadOnlyAthleteSwitcher(
     rail: Boolean,
     enabled: Boolean,
     editLocked: () -> Boolean,
+    athleteSummaries: AthleteSummaries?,
     onManage: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    // As on the desktop: opening the menu reads every athlete's week again, and the others' flags show on the avatar.
+    val summaries by (athleteSummaries?.summaries ?: remember { MutableStateFlow(emptyMap<String, AthleteSummary>()) }).collectAsState()
+    val open = {
+        expanded = true
+        athleteSummaries?.load()
+        Unit
+    }
     val colors = MaterialTheme.colorScheme
     val index = athletes.indexOf(athlete).coerceAtLeast(0)
+    val flagged = othersFlagged(summaries, athlete)
     Box {
         if (rail) {
             Column(
@@ -678,11 +698,11 @@ private fun ReadOnlyAthleteSwitcher(
                     .clip(MaterialTheme.shapes.medium)
                     .background(colors.surface)
                     .border(AthleteBorderWidth, if (expanded) colors.primary else colors.outline, MaterialTheme.shapes.medium)
-                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Switch athlete") { expanded = true }
+                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Switch athlete") { open() }
                     .padding(horizontal = Spacing.xs, vertical = Spacing.s),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Avatar(nameOf(athlete), athleteColor(index))
+                Avatar(nameOf(athlete), athleteColor(index), flag = flagged)
                 Text(
                     firstName(nameOf(athlete)),
                     Modifier.padding(top = Spacing.xxs),
@@ -696,11 +716,11 @@ private fun ReadOnlyAthleteSwitcher(
         } else {
             SelectButton(
                 nameOf(athlete),
-                { expanded = true },
+                { open() },
                 expanded = expanded,
                 enabled = enabled,
                 fillWidth = true,
-                leading = { Avatar(nameOf(athlete), athleteColor(index)) },
+                leading = { Avatar(nameOf(athlete), athleteColor(index), flag = flagged) },
                 subtitle = athleteSubtitle(athlete == reads.ownerId, athletes.size),
                 shape = MaterialTheme.shapes.medium,
                 contentPadding = PaddingValues(horizontal = Spacing.ml, vertical = Spacing.ml),
@@ -708,12 +728,14 @@ private fun ReadOnlyAthleteSwitcher(
         }
         AppMenu(expanded, { expanded = false }, offset = DpOffset(MenuOffsetX, Spacing.s), header = "Athletes") {
             athletes.forEachIndexed { i, id ->
+                val summary = summaries[id]
                 MenuRow(
                     nameOf(id),
                     { if (!editLocked()) reads.select(id) },
                     selected = id == athlete,
-                    subtitle = switcherLine(id == reads.ownerId, null),
-                    leading = { Avatar(nameOf(id), athleteColor(i), size = AthleteMenuAvatarSize) },
+                    subtitle = switcherLine(id == reads.ownerId, summary),
+                    subtitleColor = if (summary?.missedRuns == true) ext.attentionText else MaterialTheme.colorScheme.onSurfaceVariant,
+                    leading = { Avatar(nameOf(id), athleteColor(i), size = AthleteMenuAvatarSize, flag = summary?.flagged == true) },
                 )
             }
             MenuDivider()

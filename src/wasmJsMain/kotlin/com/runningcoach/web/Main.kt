@@ -37,6 +37,7 @@ import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
 import com.runningcoach.ui.AppTab
+import com.runningcoach.ui.AthleteSummaries
 import com.runningcoach.ui.Brand
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.ConnectScreen
@@ -57,6 +58,7 @@ import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.preloadBundledFonts
 import com.runningcoach.ui.theme.preloadSymbolFallbacks
+import com.runningcoach.ui.weekProgress
 import io.ktor.client.engine.js.Js
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +66,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.plus
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
@@ -217,6 +220,11 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     suggestionsSession::errorText,
                 )
             }
+        val athleteSummaries =
+            remember(session, store) {
+                val reads = session.reads
+                AthleteSummaries(scope, { reads.athleteIds }, reads.athletes, summary.pendingWritable, reads::weekProgress, ::println)
+            }
         val suggestions =
             remember(session, store) {
                 WebSuggestionsHolder(
@@ -282,6 +290,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 tab,
                 { tab = it },
                 summary,
+                athleteSummaries,
             )
         }
         return
