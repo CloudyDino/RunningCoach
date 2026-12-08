@@ -1,7 +1,11 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferenceResources
+import com.runningcoach.data.updateScoped
+import com.runningcoach.domain.MAX_GOAL_TIME_SEC
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -50,6 +54,53 @@ class PlanDetailsWriter(
     suspend fun updateGoal(record: PlanRecord): PlanDetailsWriteResult =
         session.writes.runOrBusy(record.athleteId, PlanDetailsWriteResult.Busy) {
             writeExclusive(record, setup = false)
+        }
+
+    /** Saves a reviewed goal locally and syncs its folder while the plan and folder remain reserved. */
+    suspend fun editGoal(
+        expected: PlanRecord,
+        seconds: Int,
+        beforeLayoff: GoalBeforeLayoffRecord?,
+    ): PlanDetailsWriteResult =
+        session.writes.runOrBusy(expected.athleteId, PlanDetailsWriteResult.Busy) {
+            if (expected.ownerId != session.ownerId || expected.athleteId !in session.analysisAthleteIds || expected.folderId <= 0) {
+                return@runOrBusy PlanDetailsWriteResult.Refused("The plan does not belong to this account and athlete.")
+            }
+            if (seconds !in 1..MAX_GOAL_TIME_SEC) return@runOrBusy PlanDetailsWriteResult.Refused("Enter a valid goal time.")
+            val active = recovery ?: return@runOrBusy PlanDetailsWriteResult.Refused("Browser safety history is unavailable.")
+            val pending =
+                try {
+                    active.begin(expected.athleteId, expected.ownerId, expected.folderId)
+                        ?: return@runOrBusy PlanDetailsWriteResult.Refused(PENDING)
+                } catch (e: PlanDetailsRecoveryException) {
+                    return@runOrBusy PlanDetailsWriteResult.Refused(e.message.orEmpty())
+                }
+            active.withPending(pending) {
+                val key = expected.folderId.toString()
+                var saved: PlanRecord? = null
+                try {
+                    session.verificationPreferences.preferencesIo("save") { access ->
+                        access.updateScoped(setOf(PreferenceResources.plan(key))) { preferences ->
+                            val current = preferences.plans[key]
+                            if (current != expected) {
+                                preferences
+                            } else {
+                                val changed = current.copy(goalTimeSec = seconds, goalBeforeLayoff = beforeLayoff)
+                                saved = changed
+                                preferences.copy(plans = preferences.plans + (key to changed))
+                            }
+                        }
+                    }
+                } catch (e: PreferencesException) {
+                    return@withPending beforeSendFailure(
+                        pending,
+                        "${e.message}; no plan details were sent. Check the saved goal before retrying.",
+                    )
+                }
+                val record =
+                    saved ?: return@withPending beforeSendFailure(pending, "The plan changed. Analyse again before editing its goal.")
+                prepareAndWrite(record, setup = false, pending)
+            }
         }
 
     /** Creates a block only when no block exists; it never replaces another device's shared details. */

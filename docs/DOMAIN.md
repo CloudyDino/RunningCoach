@@ -112,6 +112,10 @@ later, a run arriving late) never moves the goal twice for the same days. Past f
 instead. With no goal set there is no goal card: the rule's other cards say nothing of a goal, and a goal can be set
 or changed at any time from the plan view on the Suggestions page. A goal is at most 24 hours.
 
+The browser goal-edit primitive reserves both the plan's local record and the folder before checking the reviewed record;
+it saves locally under that reservation, then journals the full-document folder PUT before sending. A changed record is
+refused, and an uncertain folder PUT keeps both resources reserved until the user checks and releases it.
+
 Source: [LayoffRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/LayoffRule.kt),
 [CalendarMonth.kt](/src/commonMain/kotlin/com/runningcoach/ui/CalendarMonth.kt),
 [DashboardHolder.kt](/src/main/kotlin/com/runningcoach/ui/DashboardHolder.kt)

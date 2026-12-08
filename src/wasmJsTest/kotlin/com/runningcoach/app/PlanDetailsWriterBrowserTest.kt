@@ -22,6 +22,57 @@ import kotlin.test.assertTrue
 
 class PlanDetailsWriterBrowserTest {
     @Test
+    fun goalEditKeepsLocalValueAndReservesItAfterAnUncertainFolderWrite() =
+        runHarnessTest {
+            withWriteHarness {
+                val preferences = calendarEditPreferences()
+                seedPreferences(preferences)
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), BrowserPreferencesAccess(store, COACH))
+                    val writer = PlanDetailsWriter(session, BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)))
+                    val original = preferences.plans.getValue("$PLAN_FOLDER")
+                    upstream.script(ANY_WRITE, behavior = Faults.landThenDisconnect())
+                    assertIs<PlanDetailsWriteResult.Uncertain>(writer.editGoal(original, 3300, null))
+                    val pending = writer.pending().single()
+                    assertTrue(pending.sending)
+                    assertIs<PlanDetailsWriteResult.Refused>(writer.editGoal(original.copy(goalTimeSec = 3300), 3400, null))
+                    assertEquals(1, upstream.writes().size)
+                    assertIs<PlanDetailsCheckResult.Checked>(writer.confirmChecked(pending))
+                    assertTrue(writer.pending().isEmpty())
+                    assertEquals(3300, storedPreferences()!!.plans.getValue("$PLAN_FOLDER").goalTimeSec)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun changedRecordIsRefusedBeforeTheFolderWrite() =
+        runHarnessTest {
+            withWriteHarness {
+                val preferences = calendarEditPreferences()
+                seedPreferences(preferences)
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), BrowserPreferencesAccess(store, COACH))
+                    val writer = PlanDetailsWriter(session, BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)))
+                    val stale = preferences.plans.getValue("$PLAN_FOLDER").copy(goalTimeSec = 9999)
+                    assertIs<PlanDetailsWriteResult.Refused>(writer.editGoal(stale, 3300, null))
+                    assertIs<PlanDetailsWriteResult.Refused>(
+                        writer.editGoal(preferences.plans.getValue("$PLAN_FOLDER"), 86401, null),
+                    )
+                    assertTrue(upstream.writes().isEmpty())
+                    assertTrue(writer.pending().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
     fun successfulSetupVerifiesAndReleasesReservation() =
         runHarnessTest {
             withWriteHarness {

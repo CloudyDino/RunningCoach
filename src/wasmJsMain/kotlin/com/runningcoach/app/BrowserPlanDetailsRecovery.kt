@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.BrowserPendingWriteContext
 import com.runningcoach.data.BrowserPendingWriteException
+import com.runningcoach.data.BrowserPreferenceResources
 import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserStorageException
 import com.runningcoach.data.BrowserWriteJournal
@@ -50,7 +51,11 @@ internal class BrowserPlanDetailsRecovery(
         return BrowserScopedWriteIntent(
             id = pending.id,
             operation = OPERATION,
-            resources = listOf(WriteReservations.libraryFolder(pending.ownerId, pending.folderId)),
+            resources =
+                listOf(
+                    WriteReservations.libraryFolder(pending.ownerId, pending.folderId),
+                    BrowserPreferenceResources.plan(pending.folderId.toString()),
+                ),
             details = Json.encodeToString(PendingPlanDetails.serializer(), pending),
         )
     }
