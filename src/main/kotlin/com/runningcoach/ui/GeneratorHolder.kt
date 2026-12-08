@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.PlanWriteSession
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.data.IntervalsApiException
@@ -27,7 +28,15 @@ class GeneratorHolder(
     compute: CoroutineDispatcher,
     onWritten: () -> Unit = {},
     onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
-) : SharedGeneratorHolder(DesktopGeneratorSession(session), writer, scope, compute, onWritten, onApplied) {
+) : SharedGeneratorHolder(
+        DesktopGeneratorSession(session),
+        writer,
+        scope,
+        compute,
+        onWritten,
+        onApplied,
+        PlanDetailsWriter(session, null),
+    ) {
     companion object {
         const val FIELD_NAME = SharedGeneratorHolder.FIELD_NAME
         const val FIELD_CURRENT_VOLUME = SharedGeneratorHolder.FIELD_CURRENT_VOLUME

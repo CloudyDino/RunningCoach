@@ -6,6 +6,7 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.data.updateScoped
 import com.runningcoach.domain.MAX_GOAL_TIME_SEC
+import com.runningcoach.domain.VolumeUnit
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -53,7 +54,9 @@ class PlanDetailsWriter(
 
     suspend fun updateGoal(record: PlanRecord): PlanDetailsWriteResult =
         session.writes.runOrBusy(record.athleteId, PlanDetailsWriteResult.Busy) {
-            writeExclusive(record, setup = false)
+            writeExclusive(record, setup = false) { local, base ->
+                base.copy(goalTimeSec = local.goalTimeSec, goalBeforeLayoff = local.goalBeforeLayoff)
+            }
         }
 
     /** Saves a reviewed goal locally and syncs its folder while the plan and folder remain reserved. */
@@ -112,10 +115,105 @@ class PlanDetailsWriter(
                         "The selected athlete changed. Check the saved goal; no plan details were sent.",
                     )
                 }
-                prepareAndWrite(record, setup = false, pending) {
+                prepareAndWrite(record, setup = false, pending, { expected, base ->
+                    base.copy(goalTimeSec = expected.goalTimeSec, goalBeforeLayoff = expected.goalBeforeLayoff)
+                }) {
                     session.selectedAthleteId.value == expected.athleteId && session.selectionEpoch == epoch
                 }
             }
+        }
+    }
+
+    /** Saves and shares the selected plan's ceiling override, preserving the other shared plan details. */
+    suspend fun editVolumeCeiling(
+        expected: PlanRecord,
+        unit: VolumeUnit,
+        value: Double?,
+    ): PlanDetailsWriteResult {
+        val epoch = session.selectionEpoch
+        return session.writes.runOrBusy(expected.athleteId, PlanDetailsWriteResult.Busy) {
+            if (session.selectedAthleteId.value != expected.athleteId || session.selectionEpoch != epoch) {
+                return@runOrBusy PlanDetailsWriteResult.Refused("The selected athlete changed. Analyse again.")
+            }
+            if (expected.ownerId != session.ownerId || expected.athleteId !in session.analysisAthleteIds || expected.folderId <= 0) {
+                return@runOrBusy PlanDetailsWriteResult.Refused("The plan does not belong to this account and athlete.")
+            }
+            if (expected.external) {
+                return@runOrBusy PlanDetailsWriteResult.Refused("Only a generated plan can store a shared volume ceiling.")
+            }
+            if (value != null && (!value.isFinite() || value <= 0.0)) {
+                return@runOrBusy PlanDetailsWriteResult.Refused("Enter a valid weekly ceiling.")
+            }
+            val active = recovery
+            val pending =
+                try {
+                    if (active == null) {
+                        null
+                    } else {
+                        active.begin(expected.athleteId, expected.ownerId, expected.folderId)
+                            ?: return@runOrBusy PlanDetailsWriteResult.Refused(PENDING)
+                    }
+                } catch (e: PlanDetailsRecoveryException) {
+                    return@runOrBusy PlanDetailsWriteResult.Refused(e.message.orEmpty())
+                }
+
+            suspend fun saveAndWrite(): PlanDetailsWriteResult {
+                val key = expected.folderId.toString()
+                var saved: PlanRecord? = null
+                try {
+                    session.verificationPreferences.preferencesIo("save") { access ->
+                        access.updateScoped(setOf(PreferenceResources.plan(key))) { preferences ->
+                            val current = preferences.plans[key]
+                            if (current != expected ||
+                                session.selectedAthleteId.value != expected.athleteId ||
+                                session.selectionEpoch != epoch
+                            ) {
+                                preferences
+                            } else {
+                                val changed =
+                                    when (unit) {
+                                        VolumeUnit.DISTANCE_M ->
+                                            current.copy(volumeCeilingMeters = value, volumeCeilingMetersConfigured = true)
+                                        VolumeUnit.TIME_SEC ->
+                                            current.copy(volumeCeilingSeconds = value, volumeCeilingSecondsConfigured = true)
+                                    }
+                                saved = changed
+                                preferences.copy(plans = preferences.plans + (key to changed))
+                            }
+                        }
+                    }
+                } catch (e: PreferencesException) {
+                    return beforeSendFailure(
+                        pending,
+                        "${e.message}; no plan details were sent. Check the saved ceiling before retrying.",
+                    )
+                }
+                val record =
+                    saved ?: return beforeSendFailure(pending, "The plan changed. Analyse again before editing its ceiling.")
+                if (session.selectedAthleteId.value != expected.athleteId || session.selectionEpoch != epoch) {
+                    return beforeSendFailure(
+                        pending,
+                        "The selected athlete changed. Check the saved ceiling; no plan details were sent.",
+                    )
+                }
+                return prepareAndWrite(record, setup = false, pending, { local, base ->
+                    when (unit) {
+                        VolumeUnit.DISTANCE_M ->
+                            base.copy(
+                                volumeCeilingMeters = local.volumeCeilingMeters,
+                                volumeCeilingMetersConfigured = local.volumeCeilingMetersConfigured,
+                            )
+                        VolumeUnit.TIME_SEC ->
+                            base.copy(
+                                volumeCeilingSeconds = local.volumeCeilingSeconds,
+                                volumeCeilingSecondsConfigured = local.volumeCeilingSecondsConfigured,
+                            )
+                    }
+                }) {
+                    session.selectedAthleteId.value == expected.athleteId && session.selectionEpoch == epoch
+                }
+            }
+            if (pending == null) saveAndWrite() else active!!.withPending(pending) { saveAndWrite() }
         }
     }
 
@@ -156,6 +254,7 @@ class PlanDetailsWriter(
     private suspend fun writeExclusive(
         record: PlanRecord,
         setup: Boolean,
+        sharedEdit: (PlanRecord, PlanRecord) -> PlanRecord = { _, base -> base },
     ): PlanDetailsWriteResult {
         if (record.ownerId != session.ownerId || record.athleteId !in session.analysisAthleteIds || record.folderId <= 0) {
             return PlanDetailsWriteResult.Refused("The plan does not belong to this account and athlete.")
@@ -168,9 +267,9 @@ class PlanDetailsWriter(
                 return PlanDetailsWriteResult.Refused(e.message.orEmpty())
             }
         return if (pending == null) {
-            prepareAndWrite(record, setup, null)
+            prepareAndWrite(record, setup, null, sharedEdit)
         } else {
-            recovery!!.withPending(pending) { prepareAndWrite(record, setup, pending) }
+            recovery!!.withPending(pending) { prepareAndWrite(record, setup, pending, sharedEdit) }
         }
     }
 
@@ -178,6 +277,7 @@ class PlanDetailsWriter(
         record: PlanRecord,
         setup: Boolean,
         pending: PendingPlanDetails?,
+        sharedEdit: (PlanRecord, PlanRecord) -> PlanRecord = { _, base -> base },
         selectionValid: () -> Boolean = { true },
     ): PlanDetailsWriteResult {
         val before =
@@ -201,7 +301,7 @@ class PlanDetailsWriter(
                     }
                     PlanDetailsBlock.descriptionFor(record, description)
                 } else {
-                    PlanDetailsBlock.descriptionForGoalEdit(record, description)
+                    PlanDetailsBlock.descriptionForEdit(record, description) { base -> sharedEdit(record, base) }
                 }
             } catch (e: IllegalArgumentException) {
                 return beforeSendFailure(pending, INVALID)

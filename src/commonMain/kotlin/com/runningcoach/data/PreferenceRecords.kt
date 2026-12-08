@@ -224,6 +224,16 @@ data class PlanRecord(
      */
     val walksCounted: Boolean? = null,
     val deletedWorkouts: Map<Long, DeletedWorkoutRecord> = emptyMap(),
+    /** A plan-specific override, shared in folder details; null for the method's default. */
+    val volumeCeilingMeters: Double? = null,
+    /** A plan-specific override, shared in folder details; null for the method's default. */
+    val volumeCeilingSeconds: Double? = null,
+    /** Distinguishes an explicitly cleared plan override from an older plan with no shared setting. */
+    val volumeCeilingMetersConfigured: Boolean = false,
+    /** Distinguishes an explicitly cleared plan override from an older plan with no shared setting. */
+    val volumeCeilingSecondsConfigured: Boolean = false,
+    /** The fitness anchor whose VDOT supplied this plan's paces; null in older and external plans. */
+    val fitnessAnchor: FitnessAnchorRecord? = null,
     /** The first date this browser tracked this plan; earlier local change history is not known. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val browserHistoryStartedOn: String? = null,
@@ -258,6 +268,17 @@ data class PlanRecord(
         const val RACE_PLAN_TYPE = "RACE"
     }
 }
+
+/** The selected plan-builder anchor and the VDOT used to generate its paces. */
+@Serializable
+data class FitnessAnchorRecord(
+    val source: String,
+    val date: String,
+    val distanceMeters: Double,
+    val timeSeconds: Double,
+    val vdot: Double,
+    val activityId: String? = null,
+)
 
 /** A moved calendar event of [PlanRecord.movedEvents]: the plan workout [workoutId] it holds, on athlete [athleteId]'s calendar. */
 @Serializable

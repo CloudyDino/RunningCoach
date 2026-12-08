@@ -5,6 +5,8 @@ import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.AnalysedPlan
+import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanWorkout
@@ -45,6 +47,23 @@ class PlanRecordAnalysisTest {
         assertEquals(
             20000.0,
             planCeiling(settings, VolumeUnit.DISTANCE_M, null, false, plan.copy(peakCeiling = 30000.0, origin = PlanOrigin.EXTERNAL), true),
+        )
+    }
+
+    @Test
+    fun `shared plan ceiling overrides legacy local ceiling and an explicit clear uses the built peak`() {
+        val settings = AthleteSettings(volumeCeilingMeters = 20000.0)
+        val shared = plan.copy(peakCeiling = 30000.0, volumeCeilingMeters = 15000.0, volumeCeilingMetersConfigured = true)
+        val appliedPlan = AnalysedPlan(FolderSnapshot(1, "plan", LocalDate(2026, 12, 7)), DanielsMethod(), emptyMap(), emptyList())
+        assertEquals(15000.0, planCeiling(settings, VolumeUnit.DISTANCE_M, appliedPlan, true, shared))
+        assertEquals(
+            30000.0,
+            planCeiling(settings, VolumeUnit.DISTANCE_M, appliedPlan, true, shared.copy(volumeCeilingMeters = null)),
+        )
+        assertEquals(
+            20000.0,
+            planCeiling(settings, VolumeUnit.DISTANCE_M, appliedPlan, true, plan.copy(peakCeiling = 30000.0)),
+            "older plans keep their previous local override until a shared setting is written",
         )
     }
 

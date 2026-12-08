@@ -279,6 +279,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     scope,
                     Dispatchers.Default,
                     onWritten = { scope.launch { planRecovery.refresh(session.reads.selectedAthleteId.value) } },
+                    planDetailsWriter = detailsWriter,
                 ).also { it.setUnits(savedUnits.first ?: Units.MILES) }
             }
         val actions =

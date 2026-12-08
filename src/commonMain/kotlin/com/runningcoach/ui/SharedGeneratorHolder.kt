@@ -3,12 +3,15 @@ package com.runningcoach.ui
 import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.analysisWindowActivities
 import com.runningcoach.app.anchorCandidates
 import com.runningcoach.app.ceiling
+import com.runningcoach.app.hasCeilingSetting
 import com.runningcoach.app.preferenceReadResources
 import com.runningcoach.app.preferencesIo
 import com.runningcoach.app.withCeiling
@@ -69,6 +72,7 @@ open class SharedGeneratorHolder(
     private val compute: CoroutineDispatcher,
     private val onWritten: () -> Unit = {},
     private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
+    private val planDetailsWriter: PlanDetailsWriter? = null,
 ) : GeneratorActions {
     private val mutableState = MutableStateFlow(GeneratorState())
     val state: StateFlow<GeneratorState> = mutableState.asStateFlow()
@@ -320,7 +324,7 @@ open class SharedGeneratorHolder(
                         selectedAnchor =
                             AnchorSelector.defaultAnchor(candidates, day)
                                 ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day, hrFloor),
-                        ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
+                        ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored, applied)),
                     )
                 withNameErrors(GeneratorDefaults.apply(form, inputs, touched))
             }
@@ -355,7 +359,7 @@ open class SharedGeneratorHolder(
         return form.copy(
             method = method,
             currentVolume = if (sameUnit) form.currentVolume else VolumeInput(),
-            ceiling = VolumeInput(ceilingFor(session.selectedAthleteId.value, method, loaded.settings)),
+            ceiling = VolumeInput(ceilingFor(session.selectedAthleteId.value, method, loaded.settings, loaded.appliedRecord)),
         )
     }
 
@@ -512,6 +516,7 @@ open class SharedGeneratorHolder(
         val input = ceiling.text
         val athleteId = session.selectedAthleteId.value
         val unit = methodFor(state.value.method).volumeUnit
+        val appliedRecord = loaded.appliedRecord
         val editId = ++ceilingEdits
         ceilingDrafts[athleteId to unit] = CeilingDraft(input, editId)
         val value = ceiling.number
@@ -520,7 +525,43 @@ open class SharedGeneratorHolder(
             delay(CEILING_SAVE_DELAY_MS)
             ceilingSaves.withLock {
                 if (ceilingDrafts[athleteId to unit]?.editId != editId) return@launch
-                updateSettings(athleteId) { it.withCeiling(unit, value) }
+                val applied = appliedRecord?.takeIf { it.athleteId == athleteId && !it.external }
+                if (applied == null) {
+                    updateSettings(athleteId) { it.withCeiling(unit, value) }
+                } else {
+                    val details = planDetailsWriter
+                    if (details == null) {
+                        mutableState.update { it.copy(error = "Shared plan details are unavailable; the ceiling was not saved.") }
+                    } else {
+                        when (val result = details.editVolumeCeiling(applied, unit, value)) {
+                            PlanDetailsWriteResult.Verified -> {
+                                if (session.selectedAthleteId.value == athleteId) {
+                                    loaded =
+                                        loaded.copy(
+                                            appliedRecord =
+                                                when (unit) {
+                                                    VolumeUnit.DISTANCE_M ->
+                                                        applied.copy(
+                                                            volumeCeilingMeters = value,
+                                                            volumeCeilingMetersConfigured = true,
+                                                        )
+                                                    VolumeUnit.TIME_SEC ->
+                                                        applied.copy(
+                                                            volumeCeilingSeconds = value,
+                                                            volumeCeilingSecondsConfigured = true,
+                                                        )
+                                                },
+                                        )
+                                }
+                                noteWritten()
+                            }
+                            PlanDetailsWriteResult.Busy ->
+                                mutableState.update { it.copy(error = "Another calendar write is in progress; the ceiling was not saved.") }
+                            is PlanDetailsWriteResult.Refused -> mutableState.update { it.copy(error = result.message) }
+                            is PlanDetailsWriteResult.Uncertain -> mutableState.update { it.copy(error = result.message) }
+                        }
+                    }
+                }
             }
         }
     }
@@ -846,9 +887,13 @@ open class SharedGeneratorHolder(
         athleteId: String,
         method: MethodId,
         stored: AthleteSettings,
+        applied: com.runningcoach.data.PlanRecord?,
     ): String {
         val unit = methodFor(method).volumeUnit
         ceilingDrafts[athleteId to unit]?.let { return it.input }
+        if (applied?.external == false && applied.hasCeilingSetting(unit)) {
+            return applied.ceiling(unit)?.let(::formatDecimal).orEmpty()
+        }
         return stored.ceiling(unit)?.let(::formatDecimal).orEmpty()
     }
 

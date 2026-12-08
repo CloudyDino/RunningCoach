@@ -5,6 +5,8 @@ import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
+import com.runningcoach.app.PlanDetailsBlock
+import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
 import com.runningcoach.app.ThresholdWriter
@@ -72,6 +74,7 @@ import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -1918,11 +1921,24 @@ class GeneratorHolderTest {
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)
             val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY.toJavaDayOfWeek()))
-            bed.server.onJson(
-                HttpMethod.Get,
-                "/athlete/$OWNER/folders",
-                body = """[{"id":$APPLIED_ID,"name":"Spring block","start_date_local":"${monday}T00:00:00"}]""",
-            )
+            var folderDescription: String? = null
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                val description =
+                    folderDescription?.let {
+                        kotlinx.serialization.json
+                            .JsonPrimitive(it)
+                            .toString()
+                    } ?: "null"
+                respondJson(
+                    """[{"id":$APPLIED_ID,"name":"Spring block","athlete_id":"$OWNER","start_date_local":"${monday}T00:00:00","description":$description}]""",
+                )
+            }
+            bed.server.on(HttpMethod.Put, "/athlete/$OWNER/folders/$APPLIED_ID") { request ->
+                val body = Json.parseToJsonElement(request.bodyText()).jsonObject
+                assertEquals(setOf("id", "name", "description"), body.keys)
+                folderDescription = body.getValue("description").jsonPrimitive.content
+                respondJson(request.bodyText())
+            }
             // A 22 km week from today: an 8 km easy run and a 14 km long run.
             bed.server.onJson(
                 HttpMethod.Get,
@@ -1944,22 +1960,35 @@ class GeneratorHolderTest {
             holder.load().join()
             holder.setCeilingIn("10000", 1.0).join()
             assertEquals(
-                10000.0,
+                null,
                 bed.store
                     .load()
                     .athletes[OWNER]
                     ?.volumeCeilingMeters,
             )
+            val editedPlan =
+                bed.store
+                    .load()
+                    .plans
+                    .getValue("$APPLIED_ID")
+            assertEquals(10000.0, editedPlan.volumeCeilingMeters)
+            assertTrue(editedPlan.volumeCeilingMetersConfigured)
+            assertEquals(
+                10000.0,
+                assertIs<PlanDetailsRead.Found>(
+                    PlanDetailsBlock.read(folderDescription, OWNER, OWNER, APPLIED_ID),
+                ).record.volumeCeilingMeters,
+            )
 
             holder.setCeilingIn("", 1.0).join()
 
-            assertNull(
+            val clearedPlan =
                 bed.store
                     .load()
-                    .athletes
-                    .getValue(OWNER)
-                    .volumeCeilingMeters,
-            )
+                    .plans
+                    .getValue("$APPLIED_ID")
+            assertNull(clearedPlan.volumeCeilingMeters)
+            assertTrue(clearedPlan.volumeCeilingMetersConfigured)
             val rule1 = AnalysisService(session).analyse(null, null).suggestions.filter { it.ruleId == RuleIds.rule(1) }
             assertEquals(listOf(1L), rule1.weekEditIds())
             assertTrue("over the 12.4 mi ceiling" in rule1.single().reason, rule1.single().reason)

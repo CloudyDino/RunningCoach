@@ -2,6 +2,9 @@ package com.runningcoach.app
 
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.AnchorCandidate
+import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
@@ -14,6 +17,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlin.math.abs
 
 sealed interface PlanDetailsRead {
     data class Found(
@@ -79,6 +83,19 @@ object PlanDetailsBlock {
             "pacesEstimated",
             "distanceUnit",
             "walksCounted",
+            "volumeCeilingMeters",
+            "volumeCeilingSeconds",
+            "volumeCeilingMetersConfigured",
+            "volumeCeilingSecondsConfigured",
+            "fitnessAnchor",
+        )
+    private val optionalShared =
+        setOf(
+            "volumeCeilingMeters",
+            "volumeCeilingSeconds",
+            "volumeCeilingMetersConfigured",
+            "volumeCeilingSecondsConfigured",
+            "fitnessAnchor",
         )
 
     /** Returns the existing text unchanged outside the block. Rejects ambiguous or invalid existing blocks. */
@@ -106,6 +123,19 @@ object PlanDetailsBlock {
     fun descriptionForGoalEdit(
         local: PlanRecord,
         existingDescription: String?,
+    ): String =
+        descriptionForEdit(local, existingDescription) { base ->
+            base.copy(goalTimeSec = local.goalTimeSec, goalBeforeLayoff = local.goalBeforeLayoff)
+        }
+
+    /**
+     * Applies one shared-field edit to the latest block, preserving unrelated shared intent and user text.
+     * When no block exists, the local record supplies the remaining plan details.
+     */
+    fun descriptionForEdit(
+        local: PlanRecord,
+        existingDescription: String?,
+        update: (PlanRecord) -> PlanRecord,
     ): String {
         require(local.folderId > 0) { "Invalid plan folder" }
         val base =
@@ -114,10 +144,7 @@ object PlanDetailsBlock {
                 PlanDetailsRead.Missing -> local
                 PlanDetailsRead.Invalid -> throw IllegalArgumentException("Invalid plan details block in existing description")
             }
-        return descriptionFor(
-            base.copy(goalTimeSec = local.goalTimeSec, goalBeforeLayoff = local.goalBeforeLayoff),
-            existingDescription,
-        )
+        return descriptionFor(update(base), existingDescription)
     }
 
     fun read(
@@ -133,12 +160,20 @@ object PlanDetailsBlock {
         if (encoded.length > MAX_BLOCK) return PlanDetailsRead.Invalid
         return try {
             val fields = json.parseToJsonElement(encoded).jsonObject
-            if (fields.keys != details) return PlanDetailsRead.Invalid
+            if (fields.keys.any { it !in details } || (details - fields.keys).any { it !in optionalShared }) {
+                return PlanDetailsRead.Invalid
+            }
             val empty = json.encodeToJsonElement(PlanRecord.serializer(), PlanRecord(1, "owner", "athlete", "DANIELS")).jsonObject
             if (folderId <= 0) return PlanDetailsRead.Invalid
             val full = JsonObject(fields + ("folderId" to JsonPrimitive(folderId)) + empty.filterKeys { it in localOnly })
             val record = json.decodeFromJsonElement(PlanRecord.serializer(), full)
-            if (payload(record) != encoded || !valid(record, ownerId, athleteId, folderId)) {
+            val canonicalFields =
+                json
+                    .encodeToJsonElement(PlanRecord.serializer(), record)
+                    .jsonObject
+                    .filterKeys { it in fields.keys }
+            val canonical = json.encodeToString(JsonObject.serializer(), JsonObject(canonicalFields))
+            if (canonical != encoded || !valid(record, ownerId, athleteId, folderId)) {
                 PlanDetailsRead.Invalid
             } else {
                 PlanDetailsRead.Found(record)
@@ -163,6 +198,30 @@ object PlanDetailsBlock {
         val shared = (read(description, ownerId, athleteId, folderId) as? PlanDetailsRead.Found)?.record
         if (matchingLocal != null) return SelectedPlanDetails(matchingLocal, localHistoryAvailable = true, shared = false)
         return shared?.let { SelectedPlanDetails(it, localHistoryAvailable = false, shared = true) }
+    }
+
+    /**
+     * The shared fields from the latest folder description, with only device-local history from [local] retained.
+     * Shared details win over a stale local copy, so another device's plan settings and anchor take effect on analysis.
+     */
+    fun withSharedDetails(
+        local: PlanRecord?,
+        description: String?,
+        ownerId: String,
+        athleteId: String,
+        folderId: Long,
+    ): PlanRecord? {
+        val matchingLocal =
+            local?.takeIf { it.folderId == folderId && it.ownerId == ownerId && it.athleteId == athleteId }
+        val shared = (read(description, ownerId, athleteId, folderId) as? PlanDetailsRead.Found)?.record
+        if (shared == null) return local
+        return shared.copy(
+            movedEvents = matchingLocal?.movedEvents.orEmpty(),
+            movedWorkouts = matchingLocal?.movedWorkouts.orEmpty(),
+            acceptedDeviations = matchingLocal?.acceptedDeviations.orEmpty(),
+            deletedWorkouts = matchingLocal?.deletedWorkouts.orEmpty(),
+            browserHistoryStartedOn = matchingLocal?.browserHistoryStartedOn,
+        )
     }
 
     private fun payload(record: PlanRecord): String {
@@ -210,8 +269,35 @@ object PlanDetailsBlock {
             listOf(record.raceDate, record.requestedStartDate, record.builtOn).all(::validDate) &&
             nonnegative(record.raceDistanceMeters) &&
             nonnegative(record.peakCeiling) &&
+            nonnegative(record.volumeCeilingMeters) &&
+            nonnegative(record.volumeCeilingSeconds) &&
             nonnegative(record.postRaceVolume) &&
             nonnegative(record.buildPeakWeek) &&
+            (
+                record.fitnessAnchor == null ||
+                    (
+                        record.fitnessAnchor.source in AnchorSource.entries.map { it.name } &&
+                            validDate(record.fitnessAnchor.date) &&
+                            record.fitnessAnchor.distanceMeters.isFinite() &&
+                            record.fitnessAnchor.distanceMeters > 0.0 &&
+                            record.fitnessAnchor.timeSeconds.isFinite() &&
+                            record.fitnessAnchor.timeSeconds > 0.0 &&
+                            record.fitnessAnchor.vdot.isFinite() &&
+                            record.fitnessAnchor.vdot > 0.0 &&
+                            (record.fitnessAnchor.activityId == null || record.fitnessAnchor.activityId.isNotBlank()) &&
+                            abs(
+                                AnchorSelector.anchorVdot(
+                                    AnchorCandidate(
+                                        AnchorSource.valueOf(record.fitnessAnchor.source),
+                                        LocalDate.parse(record.fitnessAnchor.date),
+                                        record.fitnessAnchor.distanceMeters,
+                                        record.fitnessAnchor.timeSeconds,
+                                        record.fitnessAnchor.activityId,
+                                    ),
+                                ) - record.fitnessAnchor.vdot,
+                            ) <= 0.000000001
+                    )
+            ) &&
             (record.goalTimeSec == null || record.goalTimeSec > 0) &&
             (record.runsPerWeek == null || record.runsPerWeek in PlanRequestValidator.RUNS_PER_WEEK) &&
             (record.taperWeeks == null || record.taperWeeks in 0..maxWeeks) &&

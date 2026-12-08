@@ -2,11 +2,18 @@ package com.runningcoach.data
 
 import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsRead
+import com.runningcoach.domain.AnchorCandidate
+import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.AnchorSource
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlanDetailsBlockTest {
@@ -54,6 +61,56 @@ class PlanDetailsBlockTest {
         assertEquals(
             found.record.copy(folderId = 43),
             assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 43)).record,
+        )
+    }
+
+    @Test
+    fun `older v1 blocks read with defaults and the expanded v1 schema shares anchor and ceilings`() {
+        val shared =
+            record.copy(
+                fitnessAnchor =
+                    FitnessAnchorRecord(
+                        "MANUAL",
+                        "2027-01-02",
+                        5000.0,
+                        1200.0,
+                        AnchorSelector.anchorVdot(
+                            AnchorCandidate(AnchorSource.MANUAL, LocalDate(2027, 1, 2), 5000.0, 1200.0, null),
+                        ),
+                    ),
+                volumeCeilingMeters = 25000.0,
+                volumeCeilingMetersConfigured = true,
+            )
+        val description = PlanDetailsBlock.descriptionFor(shared, null)
+        val start = description.indexOf("<!-- runningcoach:v1\n") + "<!-- runningcoach:v1\n".length
+        val end = description.indexOf("\n/runningcoach -->", start)
+        val current = IntervalsJson.parseToJsonElement(description.substring(start, end)).jsonObject
+        val legacyKeys =
+            setOf(
+                "volumeCeilingMeters",
+                "volumeCeilingSeconds",
+                "volumeCeilingMetersConfigured",
+                "volumeCeilingSecondsConfigured",
+                "fitnessAnchor",
+            )
+        val legacyPayload = IntervalsJson.encodeToString(JsonObject.serializer(), JsonObject(current.filterKeys { it !in legacyKeys }))
+        val legacyDescription = description.substring(0, start) + legacyPayload + description.substring(end)
+        val legacy = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(legacyDescription, "i1", "i2", 42)).record
+        assertNull(legacy.fitnessAnchor)
+        assertEquals(false, legacy.volumeCeilingMetersConfigured)
+
+        val found = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 42)).record
+        assertEquals(shared.fitnessAnchor, found.fitnessAnchor)
+        assertEquals(25000.0, found.volumeCeilingMeters)
+        assertTrue(found.volumeCeilingMetersConfigured)
+        val storedVdot = shared.fitnessAnchor!!.vdot
+        assertEquals(
+            PlanDetailsRead.Invalid,
+            PlanDetailsBlock.read(description.replace("\"vdot\":$storedVdot", "\"vdot\":${storedVdot + 1}"), "i1", "i2", 42),
+        )
+        assertEquals(
+            PlanDetailsRead.Invalid,
+            PlanDetailsBlock.read(description.replace("\"fitnessAnchor\":", "\"futureField\":null,\"fitnessAnchor\":"), "i1", "i2", 42),
         )
     }
 
@@ -136,5 +193,7 @@ class PlanDetailsBlockTest {
         )
         assertEquals(local, PlanDetailsBlock.select(local, "invalid", "i1", "i2", 42)!!.record)
         assertEquals(null, PlanDetailsBlock.select(null, description, "other", "i2", 42))
+        val mismatchedLocal = local.copy(ownerId = "other")
+        assertEquals(mismatchedLocal, PlanDetailsBlock.withSharedDetails(mismatchedLocal, "ordinary notes", "i1", "i2", 42))
     }
 }
