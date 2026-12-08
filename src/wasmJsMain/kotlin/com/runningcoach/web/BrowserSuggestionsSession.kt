@@ -8,6 +8,8 @@ import com.runningcoach.app.PreferencesException
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferenceResources
+import com.runningcoach.data.updateScoped
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.ui.WebSuggestionsSession
@@ -25,6 +27,20 @@ internal class BrowserSuggestionsSession(
     override val selectionEpoch get() = session.selectionEpoch
 
     override suspend fun analyse() = analysis.analyse(null, null)
+
+    override suspend fun reject(
+        athleteId: String,
+        fingerprint: String,
+    ) {
+        val epoch = session.selectionEpoch
+        require(session.selectedAthleteId.value == athleteId) { "The selected athlete changed. Try again." }
+        session.verificationPreferences.preferences.updateScoped(setOf(PreferenceResources.athlete(athleteId))) { prefs ->
+            require(session.selectedAthleteId.value == athleteId && session.selectionEpoch == epoch) {
+                "The selected athlete changed. Try again."
+            }
+            prefs.withAthlete(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + fingerprint) }
+        }
+    }
 
     override suspend fun accept(
         suggestion: Suggestion,
@@ -47,6 +63,7 @@ internal class BrowserSuggestionsSession(
         when (error) {
             is IntervalsApiException -> readError(error)
             is PreferencesException -> error.message ?: "Browser safety history is unavailable."
+            is com.runningcoach.data.PreferencesAccessException -> error.message ?: "Browser safety history is unavailable."
             is IllegalArgumentException ->
                 if (error.message == "Set your time zone in intervals.icu before editing.") {
                     error.message.orEmpty()

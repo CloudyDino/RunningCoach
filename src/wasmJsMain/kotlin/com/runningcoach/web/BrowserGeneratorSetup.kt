@@ -144,6 +144,7 @@ internal class BrowserGeneratorSetup(
                 WebGeneratorSetupState(
                     athleteId,
                     error = "A plan write is pending. Check the unfinished writes before creating a plan.",
+                    pendingWrite = true,
                 )
             }
         } catch (e: IntervalsApiException) {

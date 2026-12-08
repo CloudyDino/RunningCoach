@@ -25,6 +25,11 @@ internal interface WebSuggestionsSession {
 
     suspend fun analyse(): AnalysisContext
 
+    suspend fun reject(
+        athleteId: String,
+        fingerprint: String,
+    )
+
     suspend fun accept(
         suggestion: Suggestion,
         context: AcceptContext,
@@ -113,6 +118,7 @@ internal class WebSuggestionsHolder(
             is SuggestionAction.WriteThreshold ->
                 mutable.update { it.copy(confirming = PendingThreshold(session.athleteId, action)) }
             SuggestionAction.WorkoutEdit, null -> {
+                if (suggestion.calendarWorkout) return
                 val acceptContext = context.accept ?: return
                 write(current.athleteId, { session.accept(suggestion, acceptContext, current.athleteId) }) { st, result ->
                     st.copy(result = result)
@@ -127,6 +133,45 @@ internal class WebSuggestionsHolder(
     }
 
     fun cancelThreshold() = mutable.update { it.copy(confirming = null) }
+
+    fun reject(suggestion: Suggestion) {
+        val current = state.value
+        val context = current.context ?: return
+        val athlete = current.athleteId ?: return
+        val epoch = current.selectionEpoch ?: return
+        if (current.loading ||
+            current.writing ||
+            athlete != session.athleteId ||
+            epoch != session.selectionEpoch ||
+            suggestion !in context.suggestions
+        ) {
+            return
+        }
+        val revision = ++generation
+        mutable.update { it.copy(writing = true, confirming = null, error = null) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                session.reject(athlete, suggestion.fingerprint)
+                if (isCurrent(athlete, epoch, revision)) {
+                    mutable.update { st ->
+                        st.copy(
+                            context =
+                                st.context?.let { c ->
+                                    c.copy(suggestions = c.suggestions.filterNot { it.fingerprint == suggestion.fingerprint })
+                                },
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isCurrent(athlete, epoch, revision)) mutable.update { it.copy(error = session.errorText(e)) }
+            } finally {
+                mutable.update { it.copy(writing = false) }
+                if (session.athleteId != athlete || session.selectionEpoch != epoch) mutableChanges.update { it + 1 }
+            }
+        }
+    }
 
     fun confirmThreshold() {
         val pending = state.value.confirming ?: return
@@ -200,8 +245,8 @@ internal class WebSuggestionsHolder(
                 try {
                     afterWrite()
                 } finally {
-                    mutableChanges.update { it + 1 }
                     mutable.update { it.copy(writing = false, context = null, confirming = null) }
+                    mutableChanges.update { it + 1 }
                 }
             }
         }

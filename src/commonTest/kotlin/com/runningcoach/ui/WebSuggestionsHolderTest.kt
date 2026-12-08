@@ -55,8 +55,18 @@ class WebSuggestionsHolderTest {
         val writes = mutableListOf<String>()
         var goal: Triple<PlanRecord, Int, GoalBeforeLayoffRecord?>? = null
         var goalResult: PlanDetailsWriteResult = PlanDetailsWriteResult.Verified
+        val rejected = mutableListOf<Pair<String, String>>()
+        var rejectFailure: Exception? = null
 
         override suspend fun analyse() = analyses()
+
+        override suspend fun reject(
+            athleteId: String,
+            fingerprint: String,
+        ) {
+            rejectFailure?.let { throw it }
+            rejected += athleteId to fingerprint
+        }
 
         override suspend fun accept(
             suggestion: Suggestion,
@@ -86,6 +96,60 @@ class WebSuggestionsHolderTest {
 
         override fun errorText(error: Exception) = error.message.orEmpty()
     }
+
+    @Test
+    fun rejectRemovesOnlyTheReviewedCardForTheSelectedAthlete() =
+        runTest {
+            val session = Session()
+            val holder = WebSuggestionsHolder(session, this) {}
+            holder.load()
+            runCurrent()
+            holder.reject(edit)
+            runCurrent()
+            assertEquals(listOf("runner" to "edit"), session.rejected)
+            assertEquals(
+                listOf(thresholdCard),
+                holder.state.value.context
+                    ?.suggestions,
+            )
+            session.selectionEpoch++
+            holder.reject(thresholdCard)
+            assertEquals(1, session.rejected.size)
+        }
+
+    @Test
+    fun rejectFailureLeavesTheCardVisibleAndExplainsTheFailure() =
+        runTest {
+            val session = Session()
+            session.rejectFailure = IllegalStateException("Browser history is unavailable")
+            val holder = WebSuggestionsHolder(session, this) {}
+            holder.load()
+            runCurrent()
+            holder.reject(edit)
+            runCurrent()
+            assertEquals(
+                context.suggestions,
+                holder.state.value.context
+                    ?.suggestions,
+            )
+            assertEquals("Browser history is unavailable", holder.state.value.error)
+        }
+
+    @Test
+    fun analysisCanBeRetriedAfterAPendingWriteIsCleared() =
+        runTest {
+            val session = Session()
+            session.analyses = { throw IllegalStateException("A write is pending") }
+            val holder = WebSuggestionsHolder(session, this) {}
+            holder.load()
+            runCurrent()
+            assertEquals("A write is pending", holder.state.value.error)
+            session.analyses = { context }
+            holder.load()
+            runCurrent()
+            assertNull(holder.state.value.error)
+            assertEquals(context, holder.state.value.context)
+        }
 
     @Test
     fun thresholdNeedsConfirmationAndOldSelectionCannotWrite() =

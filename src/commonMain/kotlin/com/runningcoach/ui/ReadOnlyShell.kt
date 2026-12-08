@@ -195,7 +195,12 @@ internal fun ReadOnlyShell(
     }
 
     LaunchedEffect(acceptRecovery, tab, athlete) {
-        if (tab == AppTab.SUGGESTIONS) inSession(sessionScope) { acceptRecovery.refresh() }
+        if (tab == AppTab.SUGGESTIONS) {
+            inSession(sessionScope) {
+                acceptRecovery.refresh()
+                if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
+            }
+        }
     }
 
     LaunchedEffect(detailsRecovery, tab, athlete) {
@@ -203,7 +208,7 @@ internal fun ReadOnlyShell(
     }
 
     LaunchedEffect(generatorSetup, tab, athlete) {
-        if (tab == AppTab.GENERATE || tab == AppTab.SUGGESTIONS) inSession(sessionScope) { generatorSetup.refresh(athlete) }
+        if (tab == AppTab.GENERATE) inSession(sessionScope) { generatorSetup.refresh(athlete) }
     }
 
     LaunchedEffect(changes) {
@@ -418,6 +423,7 @@ internal fun ReadOnlyShell(
                                                     if (!editLocked()) {
                                                         sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
                                                             acceptRecovery.refresh()
+                                                            if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
                                                             refresh++
                                                         }
                                                     }
@@ -426,11 +432,15 @@ internal fun ReadOnlyShell(
                                                     if (!editLocked()) {
                                                         sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
                                                             acceptRecovery.confirmChecked(id)
+                                                            if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
                                                             refresh++
                                                         }
                                                     }
                                                 },
                                             )
+                                            if (acceptRecoveryState.pending.any { it.athleteId == athlete }) {
+                                                Muted("A suggestion change is pending. Check the unfinished write above before analysing.")
+                                            }
                                             PendingWritesPanel(
                                                 "These plan-details changes may still arrive. Check the folder before releasing them.",
                                                 detailsRecoveryState,
@@ -475,7 +485,14 @@ internal fun ReadOnlyShell(
                                                         }
                                                     }
                                                 },
-                                                { if (!editLocked()) suggestions.load() },
+                                                {
+                                                    if (!editLocked()) {
+                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                            generatorSetup.refresh(athlete)
+                                                            if (reads.selectedAthleteId.value == athlete) refresh++
+                                                        }
+                                                    }
+                                                },
                                             )
                                         }
                                     error != null ->

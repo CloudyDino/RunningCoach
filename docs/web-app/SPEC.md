@@ -240,6 +240,8 @@ after the shared confirmation. Browser Suggestions can also accept single-workou
 cards, and edit a race goal manually. Goal edits reserve the local plan record and folder, save locally first, and
 verify the full folder update. An uncertain update remains pending until explicitly released after the user checks
 intervals.icu; the panel warns that the request could still arrive. Other writable suggestions remain desktop-only.
+Reject and Dismiss are stored in the browser's athlete settings, not shared across devices. A pending write keeps
+Analyse again available and checking or releasing an Accept refreshes setup and analysis.
 The shared plan writer records browser plan writes step by step, finishes an
 interrupted one from fresh reads, and needs explicit user reconciliation before
 sending a request that was not found again; its browser screens stay disabled

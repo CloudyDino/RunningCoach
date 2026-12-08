@@ -11,6 +11,7 @@ internal data class WebGeneratorSetupState(
     val needsMethod: Boolean = false,
     val folderId: Long? = null,
     val error: String? = null,
+    val pendingWrite: Boolean = false,
 )
 
 internal interface WebGeneratorSetup {

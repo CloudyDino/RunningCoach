@@ -1464,7 +1464,9 @@ the app then releases it with no write, drops the workout's deviations only when
 recorded, lists each object as written, as before or changed, and warns that the original request could still arrive.
 The web Suggestions page checks these records on entry and lists any unresolved Accepts with Check again and explicit
 release controls. It offers single-workout plan edits and threshold changes; other writable suggestions direct the user
-to the desktop app.
+to the desktop app. Reject and Dismiss save the suggestion fingerprint in this browser's athlete settings, not in
+intervals.icu; a rejection on another device is not shared. A pending write explains why analysis is unavailable and
+keeps Analyse again available; checking or releasing an Accept refreshes setup and analysis.
 Desktop keeps the restore behaviour above. See
 [BrowserAcceptRecovery.kt](/src/wasmJsMain/kotlin/com/runningcoach/app/BrowserAcceptRecovery.kt) and
 [AcceptWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/AcceptWritePathTest.kt). app default (no book

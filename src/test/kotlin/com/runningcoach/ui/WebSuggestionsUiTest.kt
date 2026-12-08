@@ -30,6 +30,129 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class WebSuggestionsUiTest {
     @Test
+    fun `unsupported and advisory cards explain their missing Accept action`() =
+        runComposeUiTest {
+            val date = LocalDate(2026, 12, 7)
+            val unsupported =
+                Suggestion("1", "Week", "Source", null, null, null, true, null, null, null, null, "week", SuggestionAction.TrimWeek)
+            val advisory =
+                unsupported.copy(
+                    fingerprint = "advisory",
+                    writable = false,
+                    advisoryReason = "This is an outside plan",
+                    currentValue = "10",
+                    proposedValue = "8",
+                    action = null,
+                )
+            val session =
+                object : WebSuggestionsSession {
+                    override val athleteId = "runner"
+                    override val selectionEpoch = 0L
+
+                    override suspend fun analyse() =
+                        AnalysisContext(emptyList(), 1, true, listOf(unsupported, advisory), null, false, null, today = date)
+
+                    override suspend fun reject(
+                        athleteId: String,
+                        fingerprint: String,
+                    ) = Unit
+
+                    override suspend fun accept(
+                        suggestion: Suggestion,
+                        context: AcceptContext,
+                        athleteId: String,
+                    ): AcceptResult = error("Unexpected write")
+
+                    override suspend fun threshold(
+                        athleteId: String,
+                        action: SuggestionAction.WriteThreshold,
+                    ): AcceptResult = error("Unexpected write")
+
+                    override suspend fun editGoal(
+                        record: PlanRecord,
+                        seconds: Int,
+                        beforeLayoff: GoalBeforeLayoffRecord?,
+                    ): PlanDetailsWriteResult = error("Unexpected write")
+
+                    override fun errorText(error: Exception) = error.message.orEmpty()
+                }
+            setContent {
+                val scope = rememberCoroutineScope()
+                val holder = remember { WebSuggestionsHolder(session, scope) {} }
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodes(
+                    androidx.compose.ui.test
+                        .hasText("Accept this suggestion in the desktop app."),
+                ).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Accept").assertDoesNotExist()
+            onNodeWithText("Advisory only: This is an outside plan.").assertExists()
+            onNodeWithText("10 → 8").assertExists()
+            onNodeWithText("Reject").assertExists()
+            onNodeWithText("Dismiss").assertExists()
+        }
+
+    @Test
+    fun `pending setup still offers analysis retry`() =
+        runComposeUiTest {
+            val date = LocalDate(2026, 12, 7)
+            val session =
+                object : WebSuggestionsSession {
+                    override val athleteId = "runner"
+                    override val selectionEpoch = 0L
+
+                    override suspend fun analyse() = AnalysisContext(emptyList(), null, true, emptyList(), null, true, null, today = date)
+
+                    override suspend fun reject(
+                        athleteId: String,
+                        fingerprint: String,
+                    ) = Unit
+
+                    override suspend fun accept(
+                        suggestion: Suggestion,
+                        context: AcceptContext,
+                        athleteId: String,
+                    ): AcceptResult = error("Unexpected write")
+
+                    override suspend fun threshold(
+                        athleteId: String,
+                        action: SuggestionAction.WriteThreshold,
+                    ): AcceptResult = error("Unexpected write")
+
+                    override suspend fun editGoal(
+                        record: PlanRecord,
+                        seconds: Int,
+                        beforeLayoff: GoalBeforeLayoffRecord?,
+                    ): PlanDetailsWriteResult = error("Unexpected write")
+
+                    override fun errorText(error: Exception) = error.message.orEmpty()
+                }
+            var retries = 0
+            setContent {
+                val scope = rememberCoroutineScope()
+                val holder = remember { WebSuggestionsHolder(session, scope) {} }
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsPage(
+                        holder,
+                        WebGeneratorSetupState("runner", error = "plan builder", pendingWrite = true),
+                        "runner",
+                        false,
+                        0,
+                        {},
+                        { retries++ },
+                    )
+                }
+            }
+            onNodeWithText("A change is pending. Check the unfinished writes above before analysing.").assertExists()
+            onNodeWithText("Analyse again").performClick()
+            assertEquals(1, retries)
+        }
+
+    @Test
     fun `race goal is saved only after editing`() =
         runComposeUiTest {
             val date = LocalDate(2026, 12, 7)
@@ -39,6 +162,11 @@ class WebSuggestionsUiTest {
                 object : WebSuggestionsSession {
                     override val athleteId = "runner"
                     override val selectionEpoch = 0L
+
+                    override suspend fun reject(
+                        athleteId: String,
+                        fingerprint: String,
+                    ) = Unit
 
                     override suspend fun analyse() =
                         AnalysisContext(emptyList(), 1, true, emptyList(), null, true, null, record = record, today = date)
@@ -114,6 +242,11 @@ class WebSuggestionsUiTest {
                     override val athleteId = "runner"
                     override val selectionEpoch = 0L
 
+                    override suspend fun reject(
+                        athleteId: String,
+                        fingerprint: String,
+                    ) = Unit
+
                     override suspend fun analyse() =
                         AnalysisContext(emptyList(), 1, true, listOf(suggestion), context, true, null, today = date)
 
@@ -171,6 +304,11 @@ class WebSuggestionsUiTest {
                 object : WebSuggestionsSession {
                     override val athleteId = "runner"
                     override val selectionEpoch = 0L
+
+                    override suspend fun reject(
+                        athleteId: String,
+                        fingerprint: String,
+                    ) = Unit
 
                     override suspend fun analyse() =
                         AnalysisContext(emptyList(), null, true, listOf(suggestion), null, true, null, today = date)

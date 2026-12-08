@@ -7,12 +7,16 @@ import com.runningcoach.app.BrowserPlanDetailsRecovery
 import com.runningcoach.app.BrowserWriteCoordinator
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.PlanDetailsWriter
+import com.runningcoach.app.analysisCurrentThresholdAnchor
 import com.runningcoach.app.browserAcceptService
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.testing.acceptPreferences
 import com.runningcoach.testing.acceptReview
 import com.runningcoach.testing.acceptUpstream
@@ -25,6 +29,7 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.upstream.SyntheticIntervals.RUN_SETTINGS
 import com.runningcoach.testing.withWriteHarness
 import com.runningcoach.ui.WebSuggestionsHolder
 import com.runningcoach.ui.WebSuggestionsSession
@@ -33,10 +38,141 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class BrowserSuggestionsWiringTest {
+    @Test
+    fun thresholdNeedsConfirmationBeforeTheBrowserWrites() =
+        runHarnessTest {
+            initializeTimeZones()
+            val scope = this
+            withWriteHarness(acceptUpstream()) {
+                seedPreferences(acceptPreferences())
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val reads =
+                        AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val calendar = BrowserCalendarSession(client, reads, store) { Instant.parse("2026-12-07T18:00:00Z") }
+                    val journal = BrowserWriteJournal(databaseName, COACH)
+                    val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
+                    val recovery = BrowserAcceptRecoveryController(COACH, store, service)
+                    val threshold =
+                        BrowserThreshold(
+                            calendar,
+                            { reads.athleteIds },
+                            { reads.selectedAthleteId.value },
+                            journal,
+                            BrowserRecordPresence(databaseName, COACH),
+                        )
+                    val details = PlanDetailsWriter(calendar, BrowserPlanDetailsRecovery(journal))
+                    val real = BrowserSuggestionsSession(calendar, AnalysisService(calendar), service, threshold, details) { "Read failed" }
+                    val anchor = assertNotNull(calendar.analysisCurrentThresholdAnchor(RUNNER))
+                    val action = SuggestionAction.WriteThreshold(RUN_SETTINGS + 1, 450.0, anchor, METERS_PER_MILE / 4.0)
+                    val card =
+                        Suggestion(
+                            "threshold",
+                            "Threshold",
+                            "Synthetic",
+                            null,
+                            null,
+                            null,
+                            true,
+                            null,
+                            null,
+                            null,
+                            null,
+                            "threshold",
+                            action,
+                        )
+                    val session =
+                        object : WebSuggestionsSession by real {
+                            override suspend fun analyse() = real.analyse().copy(suggestions = listOf(card))
+                        }
+                    val holder = WebSuggestionsHolder(session, scope) { recovery.refresh() }
+                    holder.load().join()
+                    holder.accept(card)
+                    assertNotNull(holder.state.value.confirming)
+                    assertTrue(upstream.writes().isEmpty())
+                    holder.confirmThreshold()
+                    val state = withTimeout(10_000) { holder.state.first { !it.writing && (it.result != null || it.error != null) } }
+                    assertIs<AcceptResult.Success>(state.result, state.error)
+                    assertTrue(upstream.writes().isNotEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun pendingAcceptCanBeCheckedAndSuggestionsAnalysedAgain() =
+        runHarnessTest {
+            initializeTimeZones()
+            val scope = this
+            withWriteHarness(acceptUpstream()) {
+                seedPreferences(acceptPreferences())
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val reads =
+                        AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val calendar = BrowserCalendarSession(client, reads, store) { Instant.parse("2026-12-07T18:00:00Z") }
+                    val journal = BrowserWriteJournal(databaseName, COACH)
+                    val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
+                    val recovery = BrowserAcceptRecoveryController(COACH, store, service)
+                    val threshold =
+                        BrowserThreshold(
+                            calendar,
+                            { reads.athleteIds },
+                            { reads.selectedAthleteId.value },
+                            journal,
+                            BrowserRecordPresence(databaseName, COACH),
+                        )
+                    val details = PlanDetailsWriter(calendar, BrowserPlanDetailsRecovery(journal))
+                    val real = BrowserSuggestionsSession(calendar, AnalysisService(calendar), service, threshold, details) { "Read failed" }
+                    val review = acceptReview(calendar)
+                    val session =
+                        object : WebSuggestionsSession by real {
+                            override suspend fun analyse() = real.analyse().copy(suggestions = listOf(review.suggestion))
+                        }
+                    val holder = WebSuggestionsHolder(session, scope) { recovery.refresh() }
+                    holder.load().join()
+                    upstream.script(ANY_WRITE, skip = 1, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
+                    holder.accept(review.suggestion)
+                    val failed = withTimeout(10_000) { holder.state.first { !it.writing && it.result != null } }
+                    assertTrue(assertIs<AcceptResult.Failure>(failed.result).pending)
+                    assertTrue(
+                        recovery.state.value.pending
+                            .isNotEmpty(),
+                    )
+                    upstream.clearScripts()
+                    val pending =
+                        recovery.state.value.pending
+                            .single()
+                    recovery.refresh()
+                    if (recovery.state.value.pending
+                            .isNotEmpty()
+                    ) {
+                        recovery.confirmChecked(pending.id)
+                    }
+                    assertTrue(
+                        recovery.state.value.pending
+                            .isEmpty(),
+                    )
+                    holder.load().join()
+                    assertIs<com.runningcoach.app.AnalysisContext>(holder.state.value.context, holder.state.value.error)
+                    real.reject(RUNNER, "test-rejected")
+                    assertTrue(checkNotNull(storedPreferences()).settings(RUNNER).rejectedFingerprints.contains("test-rejected"))
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun uncertainGoalEditRemainsVisibleUntilExplicitRelease() =
         runHarnessTest {

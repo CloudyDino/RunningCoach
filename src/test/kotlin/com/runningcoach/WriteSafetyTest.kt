@@ -356,7 +356,7 @@ class WriteSafetyTest {
 
         assertTrue("put(\"/athlete/\${segment(athleteId)}/events/\$eventId\", body)" in clientBodies(client).getValue("updateEvent"))
         // However referenced (`client.updateEvent(…)`, `client::updateEvent`, `with(client) { updateEvent(…) }`), only
-        // its definition and MoveService's and AcceptService's sends and restores name it.
+        // its definition and the allowed services' sends and restores name it.
         assertEquals(
             listOf(
                 // A calendar workout's restore (DOMAIN "Calendar workouts"), then a plan workout's event's.
