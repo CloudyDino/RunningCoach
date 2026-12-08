@@ -389,7 +389,7 @@ class NonRacePlanTest {
         private const val EPSILON = 1e-6
         private const val BASE_WEEKS = 10
         private const val MAINTENANCE_WEEKS = 16
-        private const val HILL_SPRINT_SEC = 8
+        private const val HILL_SPRINT_SEC = 10
         private const val WALK_BACK_SEC = 90
         private const val FIRST_HILL_REPS = 2
         private const val FIRST_HILL_WEEK = 3
