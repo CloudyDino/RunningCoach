@@ -3,8 +3,8 @@ package com.runningcoach.ui
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisContext
-import com.runningcoach.app.CreateResult
 import com.runningcoach.app.CalendarCheck
+import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.ReplaceInfo
