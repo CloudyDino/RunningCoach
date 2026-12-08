@@ -3,9 +3,14 @@ package com.runningcoach.ui
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.data.GoalBeforeLayoffRecord
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.GoalBeforeLayoff
+import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutSnapshot
@@ -48,6 +53,8 @@ class WebSuggestionsHolderTest {
         override var selectionEpoch = 0L
         var analyses: suspend () -> AnalysisContext = { context }
         val writes = mutableListOf<String>()
+        var goal: Triple<PlanRecord, Int, GoalBeforeLayoffRecord?>? = null
+        var goalResult: PlanDetailsWriteResult = PlanDetailsWriteResult.Verified
 
         override suspend fun analyse() = analyses()
 
@@ -66,6 +73,15 @@ class WebSuggestionsHolderTest {
         ): AcceptResult {
             writes += "threshold:$athleteId"
             return AcceptResult.Stale
+        }
+
+        override suspend fun editGoal(
+            record: PlanRecord,
+            seconds: Int,
+            beforeLayoff: GoalBeforeLayoffRecord?,
+        ): PlanDetailsWriteResult {
+            goal = Triple(record, seconds, beforeLayoff)
+            return goalResult
         }
 
         override fun errorText(error: Exception) = error.message.orEmpty()
@@ -153,5 +169,60 @@ class WebSuggestionsHolderTest {
             recovery.complete(Unit)
             runCurrent()
             assertEquals(false, holder.state.value.writing)
+        }
+
+    @Test
+    fun manualGoalAndGoalSuggestionKeepTheReviewedLayoffBasis() =
+        runTest {
+            val session = Session()
+            val record = PlanRecord(1, "coach", "runner", "DANIELS", goalTimeSec = 3000)
+            val from = GoalBeforeLayoff(today, 3000, today)
+            val card = edit.copy(fingerprint = "goal", action = SuggestionAction.StoreGoal(GoalUpdate(3030, from)))
+            session.analyses = { context.copy(record = record, suggestions = listOf(card)) }
+            val holder = WebSuggestionsHolder(session, this) {}
+            holder.load()
+            runCurrent()
+            holder.setGoal(3200)
+            runCurrent()
+            assertEquals(Triple(record, 3200, null), session.goal)
+            assertEquals("Goal saved and plan details updated.", holder.state.value.notice)
+            holder.load()
+            runCurrent()
+            holder.accept(card)
+            runCurrent()
+            assertEquals(3030, session.goal?.second)
+            assertEquals(GoalBeforeLayoffRecord(today.toString(), 3000, today.toString()), session.goal?.third)
+        }
+
+    @Test
+    fun foreignOrStaleSelectionCannotSaveAndUncertainWriteIsVisible() =
+        runTest {
+            val session = Session()
+            val record = PlanRecord(1, "coach", "other", "DANIELS")
+            session.analyses = { context.copy(record = record) }
+            val holder = WebSuggestionsHolder(session, this) {}
+            holder.load()
+            runCurrent()
+            holder.setGoal(3000)
+            assertNull(session.goal)
+            assertTrue(
+                holder.state.value.error!!
+                    .contains("another athlete"),
+            )
+            session.analyses = { context.copy(record = record.copy(athleteId = "runner")) }
+            holder.load()
+            runCurrent()
+            session.selectionEpoch++
+            holder.setGoal(3000)
+            assertNull(session.goal)
+            holder.load()
+            runCurrent()
+            session.goalResult = PlanDetailsWriteResult.Uncertain("The folder may still change.")
+            holder.setGoal(3000)
+            runCurrent()
+            assertTrue(
+                holder.state.value.notice!!
+                    .contains("folder may still change"),
+            )
         }
 }

@@ -3,12 +3,18 @@ package com.runningcoach.ui
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.data.GoalBeforeLayoffRecord
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DanielsMethod
@@ -23,6 +29,63 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class WebSuggestionsUiTest {
+    @Test
+    fun `race goal is saved only after editing`() =
+        runComposeUiTest {
+            val date = LocalDate(2026, 12, 7)
+            val record = PlanRecord(1, "coach", "runner", "DANIELS", goalTimeSec = 3000)
+            var saved: Int? = null
+            val session =
+                object : WebSuggestionsSession {
+                    override val athleteId = "runner"
+                    override val selectionEpoch = 0L
+
+                    override suspend fun analyse() =                     AnalysisContext(emptyList(), 1, true, emptyList(), null, true, null, record = record, today = date)
+
+                    override suspend fun accept(
+                        suggestion: Suggestion,
+                        context: AcceptContext,
+                        athleteId: String,
+                    ): AcceptResult = error("Unexpected workout write")
+
+                    override suspend fun threshold(
+                        athleteId: String,
+                        action: SuggestionAction.WriteThreshold,
+                    ): AcceptResult = error("Unexpected threshold write")
+
+                    override suspend fun editGoal(
+                        record: PlanRecord,
+                        seconds: Int,
+                        beforeLayoff: GoalBeforeLayoffRecord?,
+                    ): PlanDetailsWriteResult {
+                        saved = seconds
+                        return PlanDetailsWriteResult.Verified
+                    }
+
+                    override fun errorText(error: Exception) = error.message.orEmpty()
+                }
+            setContent {
+                val scope = rememberCoroutineScope()
+                val holder = remember { WebSuggestionsHolder(session, scope) {} }
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodes(
+                    androidx.compose.ui.test
+                        .hasText("Edit goal"),
+                ).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Edit goal").performClick()
+            onNodeWithText("50:00").performTextClearance()
+            onNode(hasSetTextAction()).performTextInput("55:00")
+            assertEquals(null, saved)
+            onNodeWithText("Save goal").performClick()
+            waitUntil(timeoutMillis = 5_000) { saved != null }
+            assertEquals(3300, saved)
+        }
+
     @Test
     fun `workout edit shows both versions before accepting`() =
         runComposeUiTest {
@@ -68,6 +131,12 @@ class WebSuggestionsUiTest {
                     ): AcceptResult = error("Unexpected threshold write")
 
                     override fun errorText(error: Exception) = error.message.orEmpty()
+
+                    override suspend fun editGoal(
+                        record: PlanRecord,
+                        seconds: Int,
+                        beforeLayoff: GoalBeforeLayoffRecord?,
+                    ): PlanDetailsWriteResult = error("Unexpected goal write")
                 }
             setContent {
                 val scope = rememberCoroutineScope()
@@ -120,6 +189,12 @@ class WebSuggestionsUiTest {
                     }
 
                     override fun errorText(error: Exception) = error.message.orEmpty()
+
+                    override suspend fun editGoal(
+                        record: PlanRecord,
+                        seconds: Int,
+                        beforeLayoff: GoalBeforeLayoffRecord?,
+                    ): PlanDetailsWriteResult = error("Unexpected goal write")
                 }
             setContent {
                 val scope = rememberCoroutineScope()

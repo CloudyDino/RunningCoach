@@ -115,6 +115,9 @@ or changed at any time from the plan view on the Suggestions page. A goal is at 
 The browser goal-edit primitive reserves both the plan's local record and the folder before checking the reviewed record;
 it saves locally under that reservation, then journals the full-document folder PUT before sending. A changed record is
 refused, and an uncertain folder PUT keeps both resources reserved until the user checks and releases it.
+On the web, Suggestions offers manual goal editing and the goal-adjustment card. A pending folder change is listed
+there for every athlete; only the selected athlete's change can be released after checking intervals.icu. The panel
+warns that the earlier request could still arrive after release. A local goal may already be saved even if syncing fails.
 
 Source: [LayoffRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/LayoffRule.kt),
 [CalendarMonth.kt](/src/commonMain/kotlin/com/runningcoach/ui/CalendarMonth.kt),

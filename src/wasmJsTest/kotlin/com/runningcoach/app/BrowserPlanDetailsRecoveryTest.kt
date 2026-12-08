@@ -42,8 +42,7 @@ class BrowserPlanDetailsRecoveryTest {
                         listOf(BrowserPreferenceResources.plan(PLAN_FOLDER.toString())),
                         "local edit",
                     )
-                assertTrue(journal.begin(localEdit))
-                assertTrue(journal.finish(localEdit))
+                assertFalse(journal.begin(localEdit))
                 val sending = assertNotNull(recovery.markSending(pending))
                 assertFailsWith<PlanDetailsRecoveryException> { recovery.markSending(sending) }
                 assertEquals(listOf(sending), BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)).pending())
@@ -54,6 +53,8 @@ class BrowserPlanDetailsRecoveryTest {
                 )
                 assertFalse(recovery.finish(pending))
                 assertTrue(recovery.finish(sending))
+                assertTrue(journal.begin(localEdit))
+                assertTrue(journal.finish(localEdit))
                 assertTrue(journal.begin(conflicting))
                 assertTrue(journal.finish(conflicting))
             }

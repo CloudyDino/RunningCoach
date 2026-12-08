@@ -3,6 +3,10 @@ package com.runningcoach.ui
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.data.GoalBeforeLayoffRecord
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import kotlinx.coroutines.CancellationException
@@ -32,6 +36,12 @@ internal interface WebSuggestionsSession {
         action: SuggestionAction.WriteThreshold,
     ): AcceptResult
 
+    suspend fun editGoal(
+        record: PlanRecord,
+        seconds: Int,
+        beforeLayoff: GoalBeforeLayoffRecord?,
+    ): PlanDetailsWriteResult
+
     fun errorText(error: Exception): String
 }
 
@@ -43,6 +53,7 @@ internal data class WebSuggestionsState(
     val context: AnalysisContext? = null,
     val result: AcceptResult? = null,
     val error: String? = null,
+    val notice: String? = null,
     val confirming: PendingThreshold? = null,
 )
 
@@ -70,6 +81,7 @@ internal class WebSuggestionsHolder(
                 selectionEpoch = epoch,
                 loading = true,
                 result = state.value.result.takeIf { state.value.athleteId == athlete && state.value.selectionEpoch == epoch },
+                notice = state.value.notice.takeIf { state.value.athleteId == athlete && state.value.selectionEpoch == epoch },
             )
         return scope.launch {
             try {
@@ -102,7 +114,13 @@ internal class WebSuggestionsHolder(
                 mutable.update { it.copy(confirming = PendingThreshold(session.athleteId, action)) }
             SuggestionAction.WorkoutEdit, null -> {
                 val acceptContext = context.accept ?: return
-                write(current.athleteId) { session.accept(suggestion, acceptContext, current.athleteId) }
+                write(current.athleteId, { session.accept(suggestion, acceptContext, current.athleteId) }) { st, result ->
+                    st.copy(result = result)
+                }
+            }
+            is SuggestionAction.StoreGoal -> {
+                val record = context.record ?: return
+                saveGoal(record, action.update.goalSec, DtoMapping.goalBeforeLayoffRecord(action.update.from))
             }
             else -> Unit
         }
@@ -116,21 +134,56 @@ internal class WebSuggestionsHolder(
             cancelThreshold()
             return
         }
-        write(pending.athleteId) { session.threshold(pending.athleteId, pending.write) }
+        write(pending.athleteId, { session.threshold(pending.athleteId, pending.write) }) { st, result -> st.copy(result = result) }
     }
 
-    private fun write(
+    fun setGoal(seconds: Int) {
+        val current = state.value
+        val record = current.context?.record ?: return
+        if (current.loading ||
+            current.writing ||
+            current.athleteId != session.athleteId ||
+            current.selectionEpoch != session.selectionEpoch
+        ) {
+            return
+        }
+        saveGoal(record, seconds, null)
+    }
+
+    private fun saveGoal(
+        record: PlanRecord,
+        seconds: Int,
+        beforeLayoff: GoalBeforeLayoffRecord?,
+    ) {
+        if (record.athleteId != session.athleteId) {
+            mutable.update { it.copy(error = "This plan's goal belongs to another athlete and was not changed.") }
+            return
+        }
+        write(record.athleteId, { session.editGoal(record, seconds, beforeLayoff) }) { st, result ->
+            val message =
+                when (result) {
+                    PlanDetailsWriteResult.Verified -> "Goal saved and plan details updated."
+                    PlanDetailsWriteResult.Busy -> WRITE_BUSY
+                    is PlanDetailsWriteResult.Refused -> "${result.message} Check the saved goal."
+                    is PlanDetailsWriteResult.Uncertain -> "${result.message} Check the saved goal and plan details."
+                }
+            st.copy(notice = message)
+        }
+    }
+
+    private fun <T> write(
         athlete: String,
-        operation: suspend () -> AcceptResult,
+        operation: suspend () -> T,
+        show: (WebSuggestionsState, T) -> WebSuggestionsState,
     ) {
         val epoch = session.selectionEpoch
         val current = ++generation
-        mutable.update { it.copy(writing = true, confirming = null, result = null, error = null) }
+        mutable.update { it.copy(writing = true, confirming = null, result = null, error = null, notice = null) }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val result = operation()
                 if (isCurrent(athlete, epoch, current)) {
-                    mutable.update { it.copy(result = result, context = null) }
+                    mutable.update { show(it, result).copy(context = null) }
                 }
             } catch (e: CancellationException) {
                 throw e

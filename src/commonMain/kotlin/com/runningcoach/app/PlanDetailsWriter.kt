@@ -61,8 +61,12 @@ class PlanDetailsWriter(
         expected: PlanRecord,
         seconds: Int,
         beforeLayoff: GoalBeforeLayoffRecord?,
-    ): PlanDetailsWriteResult =
-        session.writes.runOrBusy(expected.athleteId, PlanDetailsWriteResult.Busy) {
+    ): PlanDetailsWriteResult {
+        val epoch = session.selectionEpoch
+        return session.writes.runOrBusy(expected.athleteId, PlanDetailsWriteResult.Busy) {
+            if (session.selectedAthleteId.value != expected.athleteId || session.selectionEpoch != epoch) {
+                return@runOrBusy PlanDetailsWriteResult.Refused("The selected athlete changed. Analyse again.")
+            }
             if (expected.ownerId != session.ownerId || expected.athleteId !in session.analysisAthleteIds || expected.folderId <= 0) {
                 return@runOrBusy PlanDetailsWriteResult.Refused("The plan does not belong to this account and athlete.")
             }
@@ -82,7 +86,10 @@ class PlanDetailsWriter(
                     session.verificationPreferences.preferencesIo("save") { access ->
                         access.updateScoped(setOf(PreferenceResources.plan(key))) { preferences ->
                             val current = preferences.plans[key]
-                            if (current != expected) {
+                            if (current != expected ||
+                                session.selectedAthleteId.value != expected.athleteId ||
+                                session.selectionEpoch != epoch
+                            ) {
                                 preferences
                             } else {
                                 val changed = current.copy(goalTimeSec = seconds, goalBeforeLayoff = beforeLayoff)
@@ -99,9 +106,18 @@ class PlanDetailsWriter(
                 }
                 val record =
                     saved ?: return@withPending beforeSendFailure(pending, "The plan changed. Analyse again before editing its goal.")
-                prepareAndWrite(record, setup = false, pending)
+                if (session.selectedAthleteId.value != expected.athleteId || session.selectionEpoch != epoch) {
+                    return@withPending beforeSendFailure(
+                        pending,
+                        "The selected athlete changed. Check the saved goal; no plan details were sent.",
+                    )
+                }
+                prepareAndWrite(record, setup = false, pending) {
+                    session.selectedAthleteId.value == expected.athleteId && session.selectionEpoch == epoch
+                }
             }
         }
+    }
 
     /** Creates a block only when no block exists; it never replaces another device's shared details. */
     suspend fun setup(record: PlanRecord): PlanDetailsWriteResult =
@@ -162,6 +178,7 @@ class PlanDetailsWriter(
         record: PlanRecord,
         setup: Boolean,
         pending: PendingPlanDetails?,
+        selectionValid: () -> Boolean = { true },
     ): PlanDetailsWriteResult {
         val before =
             try {
@@ -190,6 +207,9 @@ class PlanDetailsWriter(
                 return beforeSendFailure(pending, INVALID)
             }
         val after = JsonObject(before + ("description" to JsonPrimitive(nextDescription)))
+        if (!selectionValid()) {
+            return beforeSendFailure(pending, "The selected athlete changed. Check the saved goal; no plan details were sent.")
+        }
         if (after == before) return if (finish(pending)) PlanDetailsWriteResult.Verified else PlanDetailsWriteResult.Uncertain(PENDING)
         val sending =
             try {
@@ -201,6 +221,9 @@ class PlanDetailsWriter(
             } catch (e: PlanDetailsRecoveryException) {
                 return PlanDetailsWriteResult.Uncertain(e.message.orEmpty())
             }
+        if (!selectionValid()) {
+            return beforeSendFailure(sending, "The selected athlete changed. Check the saved goal; no plan details were sent.")
+        }
         try {
             session.client.updateFolderDocument(record.ownerId, record.folderId, after)
             val read = ownedFolder(record.ownerId, record.folderId)

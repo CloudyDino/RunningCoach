@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.window.ComposeViewport
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.BrowserCalendarEdits
+import com.runningcoach.app.BrowserPlanDetailsRecovery
+import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.browserAcceptService
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPreferencesStore
@@ -145,6 +147,14 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             }
         val acceptRecovery =
             remember(session, store) { BrowserAcceptRecoveryController(session.ownerId, store, accepting) }
+        val detailsWriter =
+            remember(session, store) {
+                PlanDetailsWriter(
+                    editSession,
+                    BrowserPlanDetailsRecovery(BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)),
+                )
+            }
+        val detailsRecovery = remember(session, store) { BrowserDetailsRecovery(detailsWriter) { session.reads.selectedAthleteId.value } }
         val timeOff =
             remember(session, store) {
                 val database = "runningcoach.preferences.${session.ownerId}"
@@ -176,11 +186,19 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
         val suggestions =
             remember(session, store) {
                 WebSuggestionsHolder(
-                    BrowserSuggestionsSession(editSession, AnalysisService(editSession), accepting, timeOff.threshold, generatorLoadError),
+                    BrowserSuggestionsSession(
+                        editSession,
+                        AnalysisService(editSession),
+                        accepting,
+                        timeOff.threshold,
+                        detailsWriter,
+                        generatorLoadError,
+                    ),
                     scope,
                 ) {
                     acceptRecovery.refresh()
                     timeOff.threshold.refresh()
+                    detailsRecovery.refresh()
                 }
             }
         val storage = remember { WebStorage("localStorage") }
@@ -230,6 +248,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             timeOff,
             acceptRecovery,
             suggestions,
+            detailsRecovery,
         )
         return
     }

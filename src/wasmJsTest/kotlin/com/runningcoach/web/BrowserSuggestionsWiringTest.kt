@@ -3,17 +3,27 @@ package com.runningcoach.web
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteReads
+import com.runningcoach.app.BrowserPlanDetailsRecovery
+import com.runningcoach.app.BrowserWriteCoordinator
+import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.browserAcceptService
 import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.testing.acceptPreferences
 import com.runningcoach.testing.acceptReview
 import com.runningcoach.testing.acceptUpstream
+import com.runningcoach.testing.calendarEditPreferences
+import com.runningcoach.testing.calendarEditSession
 import com.runningcoach.testing.runHarnessTest
+import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
+import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.withWriteHarness
 import com.runningcoach.ui.WebSuggestionsHolder
@@ -27,6 +37,48 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class BrowserSuggestionsWiringTest {
+    @Test
+    fun uncertainGoalEditRemainsVisibleUntilExplicitRelease() =
+        runHarnessTest {
+            withWriteHarness {
+                val preferences = calendarEditPreferences()
+                seedPreferences(preferences)
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), BrowserPreferencesAccess(store, COACH))
+                    val writer = PlanDetailsWriter(session, BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)))
+                    val recovery = BrowserDetailsRecovery(writer) { RUNNER }
+                    upstream.script(ANY_WRITE, behavior = Faults.landThenDisconnect())
+                    assertIs<PlanDetailsWriteResult.Uncertain>(
+                        writer.editGoal(preferences.plans.getValue("$PLAN_FOLDER"), 3300, null),
+                    )
+                    recovery.refresh()
+                    val pending =
+                        recovery.state.value.pending
+                            .single()
+                    recovery.check(pending)
+                    assertTrue(
+                        recovery.state.value.message!!
+                            .contains("could still arrive"),
+                    )
+                    assertTrue(writer.pending().isNotEmpty())
+                    recovery.release(pending)
+                    assertTrue(
+                        recovery.state.value.pending
+                            .isEmpty(),
+                    )
+                    assertTrue(writer.pending().isEmpty())
+                    assertTrue(
+                        recovery.state.value.message!!
+                            .contains("could still arrive"),
+                    )
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun reviewedWorkoutUsesTheJournaledBrowserService() =
         runHarnessTest {
@@ -46,7 +98,8 @@ class BrowserSuggestionsWiringTest {
                     val recovery = BrowserAcceptRecoveryController(COACH, store, service)
                     val record = BrowserRecordPresence(databaseName, COACH)
                     val threshold = BrowserThreshold(calendar, { reads.athleteIds }, { reads.selectedAthleteId.value }, journal, record)
-                    val real = BrowserSuggestionsSession(calendar, AnalysisService(calendar), service, threshold) { "Read failed" }
+                    val details = PlanDetailsWriter(calendar, BrowserPlanDetailsRecovery(journal))
+                    val real = BrowserSuggestionsSession(calendar, AnalysisService(calendar), service, threshold, details) { "Read failed" }
                     val review = acceptReview(calendar)
                     val session =
                         object : WebSuggestionsSession by real {

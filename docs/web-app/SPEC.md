@@ -236,8 +236,10 @@ After an uncertain threshold PUT, the same record remains blocked until explicit
 reconciliation; a fresh read alone cannot establish that the earlier request has
 finished. The UI must warn that it can arrive after reconciliation. Suggestions lists pending threshold changes the same way,
 with checks and releases for the selected athlete only. The browser threshold card calls `WebThreshold.write` only
-after the shared confirmation. Browser Suggestions can also accept single-workout plan edits; other writable
-suggestions remain desktop-only.
+after the shared confirmation. Browser Suggestions can also accept single-workout plan edits and goal-adjustment
+cards, and edit a race goal manually. Goal edits reserve the local plan record and folder, save locally first, and
+verify the full folder update. An uncertain update remains pending until explicitly released after the user checks
+intervals.icu; the panel warns that the request could still arrive. Other writable suggestions remain desktop-only.
 The shared plan writer records browser plan writes step by step, finishes an
 interrupted one from fresh reads, and needs explicit user reconciliation before
 sending a request that was not found again; its browser screens stay disabled

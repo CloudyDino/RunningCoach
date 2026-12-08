@@ -3,8 +3,11 @@ package com.runningcoach.web
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisService
+import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.PreferencesException
+import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.ui.WebSuggestionsSession
@@ -15,6 +18,7 @@ internal class BrowserSuggestionsSession(
     private val analysis: AnalysisService,
     private val accepting: AcceptService,
     private val thresholdWriter: WebThreshold,
+    private val detailsWriter: PlanDetailsWriter,
     private val readError: (IntervalsApiException) -> String,
 ) : WebSuggestionsSession {
     override val athleteId get() = session.selectedAthleteId.value
@@ -32,6 +36,12 @@ internal class BrowserSuggestionsSession(
         athleteId: String,
         action: SuggestionAction.WriteThreshold,
     ) = thresholdWriter.write(athleteId, action)
+
+    override suspend fun editGoal(
+        record: PlanRecord,
+        seconds: Int,
+        beforeLayoff: GoalBeforeLayoffRecord?,
+    ) = detailsWriter.editGoal(record, seconds, beforeLayoff)
 
     override fun errorText(error: Exception): String =
         when (error) {

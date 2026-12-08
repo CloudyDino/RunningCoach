@@ -104,6 +104,7 @@ internal fun ReadOnlyShell(
     timeOff: WebTimeOff,
     acceptRecovery: WebAcceptRecovery,
     suggestions: WebSuggestionsHolder,
+    detailsRecovery: PendingWrites,
 ) {
     var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
     var units by remember { mutableStateOf(initialUnits ?: Units.MILES) }
@@ -127,12 +128,14 @@ internal fun ReadOnlyShell(
     val acceptRecoveryState by acceptRecovery.state.collectAsState()
     val suggestionsState by suggestions.state.collectAsState()
     val suggestionsChanges by suggestions.changes.collectAsState()
+    val detailsRecoveryState by detailsRecovery.state.collectAsState()
     val locked =
         editState.lockHint != null ||
             editState.retrying ||
             editStatus.loading ||
             planRecoveryState.busy ||
             acceptRecoveryState.busy ||
+            detailsRecoveryState.busy ||
             suggestionsState.writing ||
             generatorSetupState.busy ||
             generatorWrites > 0
@@ -143,6 +146,7 @@ internal fun ReadOnlyShell(
             actions.editStatus.value.loading ||
             planRecovery.state.value.busy ||
             acceptRecovery.state.value.busy ||
+            detailsRecovery.state.value.busy ||
             suggestions.state.value.writing ||
             generatorSetup.state.value.busy ||
             generator.writeLaunches.value > 0
@@ -192,6 +196,10 @@ internal fun ReadOnlyShell(
 
     LaunchedEffect(acceptRecovery, tab, athlete) {
         if (tab == AppTab.SUGGESTIONS) inSession(sessionScope) { acceptRecovery.refresh() }
+    }
+
+    LaunchedEffect(detailsRecovery, tab, athlete) {
+        if (tab == AppTab.SUGGESTIONS) inSession(sessionScope) { detailsRecovery.refresh() }
     }
 
     LaunchedEffect(generatorSetup, tab, athlete) {
@@ -422,6 +430,29 @@ internal fun ReadOnlyShell(
                                                         }
                                                     }
                                                 },
+                                            )
+                                            PendingWritesPanel(
+                                                "These plan-details changes may still arrive. Check the folder before releasing them.",
+                                                detailsRecoveryState,
+                                                locked,
+                                                signInState::nameOf,
+                                                { write ->
+                                                    if (!editLocked()) {
+                                                        sessionScope.launch(
+                                                            start = CoroutineStart.UNDISPATCHED,
+                                                        ) { detailsRecovery.check(write) }
+                                                    }
+                                                },
+                                                { write ->
+                                                    if (!editLocked()) {
+                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                            detailsRecovery.release(write)
+                                                            refresh++
+                                                        }
+                                                    }
+                                                },
+                                                athlete,
+                                                selectedOnly = true,
                                             )
                                             ThresholdRecoveryPanel(
                                                 thresholdState,

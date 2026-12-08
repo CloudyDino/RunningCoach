@@ -16,9 +16,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ErrorText
+import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.theme.Spacing
@@ -67,10 +71,36 @@ internal fun WebSuggestionsPage(
     Muted("Edit a plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.")
     AppButton("Analyse again", onReload, enabled = !locked && !state.loading && !state.writing)
     state.error?.let { ErrorText(it) }
+    state.notice?.let { Muted(it) }
     state.result?.let { AcceptResultView(it) }
     if (state.athleteId != athleteId) return
     if (state.loading) Muted("Analysing…")
     val context = state.context ?: return
+    context.record?.takeIf { record -> PlanType.entries.firstOrNull { it.name == record.planType }?.hasRace == true }?.let { record ->
+        var editing by remember(athleteId, record.folderId) { mutableStateOf(false) }
+        var text by remember(athleteId, record.folderId, record.goalTimeSec) {
+            mutableStateOf(record.goalTimeSec?.let { formatDuration(it.toLong()) }.orEmpty())
+        }
+        Panel(Modifier.fillMaxWidth()) {
+            Text("Race goal", style = MaterialTheme.typography.titleSmall)
+            if (editing) {
+                Field("Goal time", text, { text = it }, placeholder = RACE_TIME_PLACEHOLDER, error = goalTimeError(text))
+                val seconds = parseGoalTime(text)
+                AppButton(
+                    "Save goal",
+                    {
+                        seconds?.let(holder::setGoal)
+                        editing = false
+                    },
+                    enabled = seconds != null && !locked && !state.writing,
+                )
+                AppButton("Cancel", { editing = false })
+            } else {
+                Muted(record.goalTimeSec?.let { formatDuration(it.toLong()) } ?: "No race goal is set for this plan.")
+                AppButton(if (record.goalTimeSec == null) "Set goal" else "Edit goal", { editing = true }, enabled = !locked)
+            }
+        }
+    }
     if (context.suggestions.isEmpty()) Muted(noSuggestionsText(context.folderId != null, context.calendar))
     context.suggestions.forEach { suggestion ->
         Panel(Modifier.fillMaxWidth()) {
@@ -88,7 +118,8 @@ internal fun WebSuggestionsPage(
                             suggestion.action == null &&
                             suggestion.targetWorkoutId != null &&
                             suggestion.after != null ||
-                            suggestion.action is SuggestionAction.WriteThreshold
+                            suggestion.action is SuggestionAction.WriteThreshold ||
+                            suggestion.action is SuggestionAction.StoreGoal
                     )
             if (supported) {
                 AppButton("Accept", { holder.accept(suggestion) }, enabled = !locked && !state.writing)

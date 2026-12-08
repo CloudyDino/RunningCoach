@@ -13,7 +13,9 @@ import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
+import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.withWriteHarness
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -21,6 +23,35 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PlanDetailsWriterBrowserTest {
+    @Test
+    fun goalEditPreservesFolderAndWritesTheGoalToLocalAndSharedDetails() =
+        runHarnessTest {
+            withWriteHarness {
+                val preferences = calendarEditPreferences()
+                seedPreferences(preferences)
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), BrowserPreferencesAccess(store, COACH))
+                    val writer = PlanDetailsWriter(session, BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)))
+                    val before = client.getFolderDocuments(COACH).single { it["id"]?.jsonPrimitive?.content == "$PLAN_FOLDER" }
+                    val original = preferences.plans.getValue("$PLAN_FOLDER")
+                    assertEquals(PlanDetailsWriteResult.Verified, writer.editGoal(original, 3300, null))
+                    val after = client.getFolderDocuments(COACH).single { it["id"]?.jsonPrimitive?.content == "$PLAN_FOLDER" }
+                    assertEquals(before - "description", after - "description")
+                    assertEquals(3300, storedPreferences()!!.plans.getValue("$PLAN_FOLDER").goalTimeSec)
+                    val shared =
+                        assertIs<PlanDetailsRead.Found>(
+                            PlanDetailsBlock.read(after.getValue("description").jsonPrimitive.content, COACH, RUNNER, PLAN_FOLDER),
+                        )
+                    assertEquals(3300, shared.record.goalTimeSec)
+                    assertTrue(writer.pending().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun goalEditKeepsLocalValueAndReservesItAfterAnUncertainFolderWrite() =
         runHarnessTest {
@@ -61,6 +92,9 @@ class PlanDetailsWriterBrowserTest {
                     val writer = PlanDetailsWriter(session, BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)))
                     val stale = preferences.plans.getValue("$PLAN_FOLDER").copy(goalTimeSec = 9999)
                     assertIs<PlanDetailsWriteResult.Refused>(writer.editGoal(stale, 3300, null))
+                    assertIs<PlanDetailsWriteResult.Refused>(
+                        writer.editGoal(preferences.plans.getValue("$PLAN_FOLDER").copy(athleteId = COACH), 3300, null),
+                    )
                     assertIs<PlanDetailsWriteResult.Refused>(
                         writer.editGoal(preferences.plans.getValue("$PLAN_FOLDER"), 86401, null),
                     )
