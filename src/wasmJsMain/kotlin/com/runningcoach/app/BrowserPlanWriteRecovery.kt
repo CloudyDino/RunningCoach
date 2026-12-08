@@ -20,8 +20,6 @@ import kotlin.uuid.Uuid
 internal class BrowserPlanWriteRecovery(
     private val journal: BrowserWriteJournal,
 ) : PlanWriteRecovery {
-    private val preservedResources = mutableMapOf<String, List<String>>()
-
     override suspend fun pending(): List<PendingPlanWrite> =
         checked {
             journal.pending().filter { it.operation == OPERATION }.map(::decode)
@@ -38,35 +36,23 @@ internal class BrowserPlanWriteRecovery(
         next: PendingPlanWrite,
     ): Boolean =
         checked {
-            journal.expand(persistedRecord(previous), persistedRecord(next))
+            journal.expand(record(previous), record(next))
         }
 
     override suspend fun finish(pending: PendingPlanWrite): Boolean =
         checked {
-            journal.finish(persistedRecord(pending)).also { if (it) preservedResources.remove(pending.id) }
+            journal.finish(record(pending))
         }
 
     override suspend fun <T> withPending(
         pending: PendingPlanWrite,
         block: suspend () -> T,
-    ): T = withContext(BrowserPendingWriteContext(persistedRecord(pending))) { block() }
+    ): T = withContext(BrowserPendingWriteContext(record(pending))) { block() }
 
     private fun decode(intent: BrowserScopedWriteIntent): PendingPlanWrite {
         val pending = Json.decodeFromString(PendingPlanWrite.serializer(), intent.details)
-        val expected = record(pending)
-        require(
-            intent.id == expected.id &&
-                intent.operation == expected.operation &&
-                intent.details == expected.details &&
-                intent.resources.containsAll(expected.resources),
-        ) { "The saved plan write is invalid" }
-        preservedResources[pending.id] = intent.resources.filterNot { it in expected.resources }
+        require(intent == record(pending)) { "The saved plan write is invalid" }
         return pending
-    }
-
-    private fun persistedRecord(pending: PendingPlanWrite): BrowserScopedWriteIntent {
-        val current = record(pending)
-        return current.copy(resources = (current.resources + preservedResources[pending.id].orEmpty()).distinct())
     }
 
     private fun record(pending: PendingPlanWrite): BrowserScopedWriteIntent {

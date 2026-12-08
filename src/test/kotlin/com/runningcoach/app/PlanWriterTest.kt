@@ -64,6 +64,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlanWriterTest {
@@ -1290,7 +1291,7 @@ class PlanWriterTest {
         }
 
     @Test
-    fun `revision does not delete replaced events after the selected athlete changes`() =
+    fun `revision finishes deleting replaced events for the captured athlete after selection changes`() =
         runTest {
             val intervals = Intervals(appliedPlanId = APPLIED_ID, events = "[${event(1, today.plusDays(2), APPLIED_ID)}]")
             val writer = writer()
@@ -1309,9 +1310,12 @@ class PlanWriterTest {
                     ),
                 )
 
-            assertTrue(intervals.deleted.isEmpty())
-            assertTrue(result.deleteFailure?.contains(OTHER_SELECTED_ATHLETE) == true, "${result.deleteFailure}")
-            assertTrue(server.writes().none { it.method == "DELETE" })
+            assertNull(result.deleteFailure)
+            assertEquals(listOf(1L), intervals.deleted)
+            assertEquals(
+                listOf("/athlete/$COACHED/events/1"),
+                server.writes().filter { it.method == "DELETE" }.map { it.path },
+            )
         }
 
     /** Reads of the owner's own applied plan or calendar, which a write for [COACHED] must never make. */

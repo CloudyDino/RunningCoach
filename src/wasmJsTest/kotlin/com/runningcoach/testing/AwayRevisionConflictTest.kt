@@ -6,7 +6,6 @@ import com.runningcoach.app.PendingPlanWrite
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.WriteReservations
 import com.runningcoach.data.ApiCredentials
-import com.runningcoach.data.BrowserPreferenceResources
 import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
@@ -119,7 +118,7 @@ class AwayRevisionConflictTest {
         }
 
     @Test
-    fun legacyConfirmedPlanReservationCanStillBeReadAndReleased() =
+    fun mainFormatPlanWriteCanBeReadAndReleasedAfterUpgrade() =
         runHarnessTest {
             val path = AwayRevisionPath()
             withWriteHarness(path.upstream()) {
@@ -141,14 +140,21 @@ class AwayRevisionConflictTest {
                         confirmedEvents = listOf(1L),
                         record = PlanRecord(planId, COACH, RUNNER, MethodId.DANIELS.name),
                     )
-                val expected = BrowserPlanWriteRecovery.resources(pending)
+                val resources =
+                    listOf(
+                        WriteReservations.eventIntent(RUNNER, pending.id),
+                        WriteReservations.plan(COACH, planId),
+                        WriteReservations.calendarEvent(RUNNER, 1L),
+                    )
+                val details = Json.encodeToString(PendingPlanWrite.serializer(), pending)
                 val legacy =
                     BrowserScopedWriteIntent(
                         pending.id,
                         BrowserPlanWriteRecovery.OPERATION,
-                        (expected + BrowserPreferenceResources.plan(planId.toString())).distinct(),
-                        Json.encodeToString(PendingPlanWrite.serializer(), pending),
+                        resources,
+                        details,
                     )
+                assertFalse("confirmedEventDates" in details)
                 val journal = BrowserWriteJournal(databaseName, COACH)
                 assertTrue(journal.begin(legacy))
 
