@@ -21,11 +21,13 @@ test("a calendar workout can be moved and deleted with browser history", async (
             "access-control-allow-headers": "authorization, content-type",
         };
         if (method === "OPTIONS") return route.fulfill({ status: 204, headers });
-        if (method === "PUT" && path === "/events/8801") {
+        if (method === "PUT" && path.startsWith("/events/")) {
+            const id = Number(path.split("/").pop());
+            if (![8801, 8802].includes(id)) throw new Error(`Unexpected synthetic event write: ${path}`);
             const body = request.postDataJSON();
             writes.push({ method, path, body });
-            events = events.map(event => event.id === 8801 ? { ...event, ...body } : event);
-            return route.fulfill({ status: 200, headers, json: events[0] });
+            events = events.map(event => event.id === id ? { ...event, ...body } : event);
+            return route.fulfill({ status: 200, headers, json: events.find(event => event.id === id) });
         }
         if (method === "DELETE" && path === "/events/8801") {
             writes.push({ method, path });
@@ -88,8 +90,45 @@ test("a calendar workout can be moved and deleted with browser history", async (
     await expect(page.getByText("Tempo: Sat 12 Dec → Fri 11 Dec")).toBeVisible();
     await page.getByRole("button", { name: "Cancel", exact: true }).click({ force: true });
     expect(writes).toHaveLength(1);
+
+    await page.getByRole("button", { name: "Easy run", exact: true }).click({ force: true });
+    await expect(page.getByRole("button", { name: "Move to…" })).toBeVisible();
+    const movedAfterCancel = await page.getByRole("button", { name: "Easy run", exact: true }).boundingBox();
+    const partnerAfterCancel = await page.getByRole("button", { name: "Tempo", exact: true }).boundingBox();
+    await page.mouse.move(movedAfterCancel.x + movedAfterCancel.width / 2, movedAfterCancel.y + movedAfterCancel.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+        partnerAfterCancel.x + partnerAfterCancel.width / 2,
+        partnerAfterCancel.y + partnerAfterCancel.height / 2,
+        { steps: 12 },
+    );
+    await page.mouse.up();
+    await expect(page.getByText("Easy run: Fri 11 Dec → Sat 12 Dec")).toBeVisible();
+    await expect(page.getByText("Tempo: Sat 12 Dec → Fri 11 Dec")).toBeVisible();
+    await expect(page.getByText("Moved and verified.")).toHaveCount(0);
+    await page.getByRole("button", { name: "Save", exact: true }).click({ force: true });
+    await expect(page.getByText("Moved and verified.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    await expect.poll(() => writes.length).toBe(3);
+    expect(writes.slice(1)).toEqual([
+        { method: "PUT", path: "/events/8801", body: { start_date_local: "2026-12-12T07:15:00" } },
+        { method: "PUT", path: "/events/8802", body: { start_date_local: "2026-12-11T08:30:00" } },
+    ]);
+
+    await page.waitForTimeout(800);
+    const swapped = await page.getByRole("button", { name: "Easy run", exact: true }).boundingBox();
+    const swappedPartner = await page.getByRole("button", { name: "Tempo", exact: true }).boundingBox();
+    const eleven = await page.getByText("11", { exact: true }).boundingBox();
+    const twelve = await page.getByText("12", { exact: true }).boundingBox();
+    expect(swapped).not.toBeNull();
+    expect(swappedPartner).not.toBeNull();
+    expect(eleven).not.toBeNull();
+    expect(twelve).not.toBeNull();
+    expect(Math.abs(swapped.x - twelve.x)).toBeLessThan(100);
+    expect(Math.abs(swappedPartner.x - eleven.x)).toBeLessThan(100);
+
     await page.getByRole("button", { name: "Delete workout" }).click({ force: true });
     await page.getByRole("button", { name: "Delete", exact: true }).click({ force: true });
-    await expect.poll(() => writes.length).toBe(2);
-    expect(writes[1]).toEqual({ method: "DELETE", path: "/events/8801" });
+    await expect.poll(() => writes.length).toBe(4);
+    expect(writes[3]).toEqual({ method: "DELETE", path: "/events/8801" });
 });
