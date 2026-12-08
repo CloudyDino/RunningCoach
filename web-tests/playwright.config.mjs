@@ -9,9 +9,11 @@ const PHONE_SPECS = /phone.*\.spec\.mjs$/;
 /** A phone of [width] by [height] CSS px, emulated with touch in the browser's mobile mode. */
 const phone = (width, height) => ({ viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 
-// WEB_TESTS_PORT moves both servers (the preview's is the next port), e.g. when another checkout already uses these.
-export const PRODUCTION_PORT = Number(process.env.WEB_TESTS_PORT ?? 4173);
-export const PREVIEW_PORT = PRODUCTION_PORT + 1;
+// RUNNINGCOACH_PRODUCTION_PORT and RUNNINGCOACH_PREVIEW_PORT move each server; WEB_TESTS_PORT moves both (the preview's
+// is the next port), e.g. when another checkout already uses these.
+const base = process.env.WEB_TESTS_PORT ? Number(process.env.WEB_TESTS_PORT) : undefined;
+export const PRODUCTION_PORT = Number(process.env.RUNNINGCOACH_PRODUCTION_PORT ?? base ?? 4173);
+export const PREVIEW_PORT = Number(process.env.RUNNINGCOACH_PREVIEW_PORT ?? (base ? base + 1 : 4174));
 
 export default defineConfig({
     testDir: "tests",

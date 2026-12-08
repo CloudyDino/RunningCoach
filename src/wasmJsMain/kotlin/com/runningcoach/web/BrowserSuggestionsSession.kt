@@ -48,6 +48,12 @@ internal class BrowserSuggestionsSession(
         athleteId: String,
     ) = accepting.accept(suggestion, context, athleteId)
 
+    override suspend fun acceptCalendar(
+        suggestion: Suggestion,
+        check: com.runningcoach.app.CalendarCheck,
+        athleteId: String,
+    ) = accepting.acceptCalendar(suggestion, check, athleteId)
+
     override suspend fun threshold(
         athleteId: String,
         action: SuggestionAction.WriteThreshold,

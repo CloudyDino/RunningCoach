@@ -31,34 +31,45 @@ internal class BrowserAcceptRecoveryController(
                     mutable.value = WebAcceptRecoveryState(busy = true)
                     return@runOperation
                 }
-                val results = accept.reconcile()
+                val results = accept.reconcile() + accept.reconcileAcceptBatches()
                 updatePending(results.mapNotNull(::message).firstOrNull())
             }
         }
 
     override suspend fun confirmChecked(id: String) =
         mutex.withLock {
-            runOperation { updatePending(message(accept.confirmCheckedAccept(id))) }
+            runOperation {
+                val isBatch =
+                    when (val batches = accept.pendingAcceptBatches()) {
+                        is PendingEdits.Failure -> return@runOperation updatePending(batches.message)
+                        is PendingEdits.Listed -> batches.pending.any { it.id == id }
+                    }
+                val result =
+                    if (isBatch) accept.confirmCheckedAcceptBatch(id) else accept.confirmCheckedAccept(id)
+                updatePending(message(result))
+            }
         }
 
     private suspend fun updatePending(message: String?) {
-        when (val listed = accept.pendingAccepts()) {
-            is PendingEdits.Failure -> mutable.update { it.copy(message = listed.message) }
-            is PendingEdits.Listed ->
-                mutable.update {
-                    it.copy(
-                        pending =
-                            listed.pending.map { pending ->
-                                PendingWebAccept(
-                                    pending.id,
-                                    pending.athleteId,
-                                    pending.workoutPut?.before?.name ?: "Workout ${pending.workoutId}",
-                                )
-                            },
-                        message = message,
-                    )
+        val accepts = accept.pendingAccepts()
+        val batches = accept.pendingAcceptBatches()
+        val error =
+            (accepts as? PendingEdits.Failure)?.message
+                ?: (batches as? PendingEdits.Failure)?.message
+        val pending =
+            (accepts as? PendingEdits.Listed)?.pending.orEmpty().map {
+                PendingWebAccept(it.id, it.athleteId, it.workoutPut?.before?.name ?: "Workout ${it.workoutId}")
+            } +
+                (batches as? PendingEdits.Listed)?.pending.orEmpty().map {
+                    val label =
+                        when {
+                            it.workoutIds.isNotEmpty() -> "Week Accept (${it.workoutIds.size} workouts)"
+                            it.eventIds.size == 1 -> "Calendar workout ${it.eventIds.single()}"
+                            else -> "Calendar workouts (${it.eventIds.size})"
+                        }
+                    PendingWebAccept(it.id, it.athleteId, label)
                 }
-        }
+        mutable.update { it.copy(pending = pending, message = error ?: message) }
     }
 
     private suspend fun runOperation(block: suspend () -> Unit) {

@@ -17,6 +17,7 @@ npm test         # all browsers; --project=webkit for one
 `WEB_TESTS_PORT` moves both local servers (production on it, the preview on the
 next port) when the default 4173 and 4174 are taken, for instance by another
 checkout: Playwright reuses a server already listening there, whatever it serves.
+`RUNNINGCOACH_PRODUCTION_PORT` and `RUNNINGCOACH_PREVIEW_PORT` move each one alone and win over it.
 
 `.github/workflows/web-checks.yml` runs the same steps on `ubuntu-latest` for
 pull requests and manual runs. It uploads the Playwright report, including the
@@ -50,6 +51,7 @@ look for (the shortcut list) comes from the shared UI.
 | `server` | The local server answers malformed escapes with 400 and unknown paths with a fixed plain-text 404 |
 | `generator-write` | Synthetic upstream: kilometre preview and write, confirmed replacement and exact deletions, stale review refusal, and recovery after a lost response and reload |
 | `loose-calendar` | Synthetic upstream: start browser history, drag and save a calendar workout move, preview and cancel a swap, then preview and delete it |
+| `suggestions-accept` | Synthetic upstream: accept a loose calendar workout suggestion and verify its event update |
 | `keyboard` | Tab/Shift+Tab move a visible focus indicator; ⌘/ or Ctrl+/ opens the shortcut list and Esc closes it |
 | `accessibility` | axe-core on Compose's accessibility DOM, failing on any violation outside a list of known gaps; roles and names exist |
 | `phone` | Phone projects only. Sign-in, Dashboard, Calendar, Plan, the review sheet, the athlete sheet and Settings (opened from it): no control clipped (under 1 px across, or partly beyond the viewport's sides), and no touch target under 44 px beyond the project's allow-list in `tests/phone-targets/` (regenerate with `UPDATE_PHONE_TARGETS=1` when targets are fixed; the lists may only shrink) |

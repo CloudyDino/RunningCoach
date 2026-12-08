@@ -8,6 +8,7 @@ import com.runningcoach.data.PreferenceResources
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.data.loadScoped
+import com.runningcoach.data.updateScoped
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.CheckResult
@@ -36,6 +37,7 @@ class AcceptService(
     private val session: AcceptSession,
     private val verifier: VerificationRunner,
     private val recovery: AcceptRecovery? = defaultAcceptRecovery(),
+    private val batchRecovery: AcceptBatchRecovery? = null,
 ) {
     /**
      * Writes [suggestion]'s edit for [athleteId] (the athlete [ctx] was analysed for) under its write lock: the workout
@@ -53,6 +55,11 @@ class AcceptService(
     ): AcceptResult {
         if (!suggestion.writable) return AcceptResult.NotWritable("the suggestion is advisory only")
         if (suggestion.action == SuggestionAction.TrimWeek) {
+            if (batchRecovery != null) {
+                return session.writes.runOrBusy(athleteId, AcceptResult.Busy) {
+                    acceptRecoveredWeek(batchRecovery, suggestion, ctx, athleteId)
+                }
+            }
             if (recovery != null) return AcceptResult.NotWritable("Week Accept is not yet available in the browser.")
             return acceptWeek(suggestion, ctx, athleteId)
         }
@@ -64,6 +71,18 @@ class AcceptService(
             acceptExclusive(suggestion, after, workoutId, ctx, athleteId)
         }
     }
+
+    private suspend fun recordBatchAccepted(
+        recovery: AcceptBatchRecovery,
+        pending: PendingAcceptBatch,
+        workoutWriteIndices: Set<Int>? = null,
+    ): Boolean =
+        try {
+            val current = recovery.pending(pending.athleteId).firstOrNull { it.id == pending.id } ?: return false
+            recovery.withPending(current) { recordBatchAccepted(current, workoutWriteIndices = workoutWriteIndices) }
+        } catch (e: AcceptRecoveryException) {
+            false
+        }
 
     private suspend fun acceptExclusive(
         suggestion: Suggestion,
@@ -554,8 +573,8 @@ class AcceptService(
             ) {
                 retryingUpdate(true) {
                     session.verificationPreferences.preferencesIo("write") { store ->
-                        store.update { p ->
-                            val record = p.plans[key] ?: return@update p
+                        store.updateScoped(setOf(PreferenceResources.plan(key))) { p ->
+                            val record = p.plans[key] ?: return@updateScoped p
                             p.copy(
                                 plans =
                                     p.plans + (key to record.copy(acceptedDeviations = record.acceptedDeviations.filterNot(involves))),
@@ -649,6 +668,159 @@ class AcceptService(
         }
     }
 
+    /** Browser week/calendar Accepts whose outcome is not yet established. */
+    suspend fun pendingAcceptBatches(athleteId: String? = null): PendingEdits<PendingAcceptBatch> =
+        try {
+            PendingEdits.Listed(batchRecovery?.pending(athleteId).orEmpty())
+        } catch (e: AcceptRecoveryException) {
+            PendingEdits.Failure(e.message.orEmpty())
+        }
+
+    /** Reconciles browser Accept batches using reads only. */
+    suspend fun reconcileAcceptBatches(): List<PendingEditResult> {
+        val recovery = batchRecovery ?: return emptyList()
+        val athletes =
+            when (val listed = pendingAcceptBatches()) {
+                is PendingEdits.Failure -> return listOf(PendingEditResult.Failure(listed.message))
+                is PendingEdits.Listed -> listed.pending.map { it.athleteId }.distinct()
+            }
+        return athletes.flatMap { athleteId ->
+            session.writes.runOrBusy(athleteId, listOf(PendingEditResult.Busy)) {
+                val pending =
+                    try {
+                        recovery.pending(athleteId)
+                    } catch (e: AcceptRecoveryException) {
+                        return@runOrBusy listOf(PendingEditResult.Failure(e.message.orEmpty()))
+                    }
+                pending.map { settleBatch(recovery, it, checked = false) }
+            }
+        }
+    }
+
+    /** Explicitly releases a batch only after the user has checked intervals.icu. */
+    suspend fun confirmCheckedAcceptBatch(id: String): PendingEditResult {
+        val recovery = batchRecovery ?: return PendingEditResult.NotPending
+        val athleteId =
+            when (val listed = pendingAcceptBatches()) {
+                is PendingEdits.Failure -> return PendingEditResult.Failure(listed.message)
+                is PendingEdits.Listed ->
+                    listed.pending.firstOrNull { it.id == id }?.athleteId ?: return PendingEditResult.NotPending
+            }
+        return session.writes.runOrBusy(athleteId, PendingEditResult.Busy) {
+            val pending =
+                try {
+                    recovery.pending(athleteId).firstOrNull { it.id == id }
+                } catch (e: AcceptRecoveryException) {
+                    return@runOrBusy PendingEditResult.Failure(e.message.orEmpty())
+                }
+            pending?.let { settleBatch(recovery, it, checked = true) } ?: PendingEditResult.NotPending
+        }
+    }
+
+    private suspend fun settleBatch(
+        recovery: AcceptBatchRecovery,
+        pending: PendingAcceptBatch,
+        checked: Boolean,
+    ): PendingEditResult =
+        recovery.withPending(pending) {
+            val states =
+                try {
+                    readBatchStates(pending, selection = null)
+                } catch (e: IntervalsApiException) {
+                    return@withPending PendingEditResult.Failure("Couldn't read intervals.icu: ${e.message}")
+                }
+            if (states == null) return@withPending PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
+            val allAfter = states.all { it == SENT }
+            if (allAfter) {
+                if (!recordBatchAccepted(pending)) {
+                    return@withPending PendingEditResult.Failure("The Accept landed, but its plan record could not be stored.")
+                }
+                return@withPending if (finishBatch(recovery, pending)) {
+                    PendingEditResult.Settled
+                } else {
+                    PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
+                }
+            }
+            if (pending.completedWrites == 0 && pending.inFlightWrite == null && states.all { it == AS_BEFORE }) {
+                return@withPending if (finishBatch(recovery, pending)) {
+                    PendingEditResult.Released
+                } else {
+                    PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
+                }
+            }
+            if (!checked) return@withPending PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
+            if (!recordBatchAccepted(pending, states)) {
+                return@withPending PendingEditResult.Failure("The Accept was not released: its plan record could not be stored.")
+            }
+            if (!finishBatch(recovery, pending)) return@withPending PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
+            val found =
+                pending.writes
+                    .mapIndexed { index, write ->
+                        "${write.target.name.lowercase()} ${write.id} ${states[index]}"
+                    }.joinToString()
+            PendingEditResult.Checked("Read back: $found. Fix any that disagree in intervals.icu. $CHECKED_CALENDAR_EDIT")
+        }
+
+    private suspend fun recordBatchAccepted(
+        pending: PendingAcceptBatch,
+        states: List<String>? = null,
+        workoutWriteIndices: Set<Int>? = null,
+    ): Boolean {
+        val folderId = pending.folderId ?: return true
+        val writtenWorkoutIds =
+            pending.writes
+                .withIndex()
+                .filter { (index, write) ->
+                    write.target == PendingAcceptTarget.WORKOUT &&
+                        (workoutWriteIndices?.contains(index) ?: (states == null || states[index] == SENT))
+                }.map { (_, write) -> write.id }
+                .distinct()
+        return try {
+            writtenWorkoutIds.forEach { id ->
+                val key = folderId.toString()
+                val resources = setOf(PreferenceResources.plan(key))
+                val stored =
+                    session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
+                val involves = { d: AcceptedDeviationRecord -> d.workoutId == id || id in d.targets }
+                if (stored.plans[key]
+                        ?.acceptedDeviations
+                        .orEmpty()
+                        .any(involves)
+                ) {
+                    retryingUpdate(true) {
+                        session.verificationPreferences.preferencesIo("write") { access ->
+                            access.updateScoped(resources) { prefs ->
+                                val record = prefs.plans[key] ?: return@updateScoped prefs
+                                prefs.copy(
+                                    plans =
+                                        prefs.plans +
+                                            (key to record.copy(acceptedDeviations = record.acceptedDeviations.filterNot(involves))),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            true
+        } catch (e: PreferencesException) {
+            session.acceptLog("Accept ${pending.id} not recorded: ${e.message}")
+            false
+        }
+    }
+
+    private suspend fun finishBatch(
+        recovery: AcceptBatchRecovery,
+        pending: PendingAcceptBatch,
+    ): Boolean =
+        try {
+            recovery
+                .pending(pending.athleteId)
+                .firstOrNull { it.id == pending.id }
+                ?.let { recovery.finish(it) } == true
+        } catch (e: AcceptRecoveryException) {
+            false
+        }
+
     private suspend fun settle(
         recovery: AcceptRecovery,
         pending: PendingAccept,
@@ -707,6 +879,684 @@ class AcceptService(
         return PendingEditResult.Checked("Read back: $found. Fix any that disagree in intervals.icu. $CHECKED_CALENDAR_EDIT")
     }
 
+    /** Browser Accept for a plan week. Its full multi-workout intent is durable before the first PUT. */
+    private suspend fun acceptRecoveredWeek(
+        recovery: AcceptBatchRecovery,
+        suggestion: Suggestion,
+        ctx: AcceptContext,
+        athleteId: String,
+    ): AcceptResult {
+        val selection = session.selectionEpoch
+        if (!selected(athleteId, selection)) return AcceptResult.Stale
+        val edits = suggestion.weekEdits.filter { it.writable }.sortedBy { it.date }
+        if (edits.isEmpty()) return AcceptResult.NotWritable("the suggestion has no workout edit")
+        val pending =
+            try {
+                recovery.begin(
+                    PendingAcceptBatch(
+                        id = "",
+                        athleteId = athleteId,
+                        ownerId = session.analysisOwnerId,
+                        folderId = ctx.folderId,
+                        planResourceFolderId = ctx.folderId,
+                        analysedToday = ctx.analysedToday,
+                        workoutIds = edits.map { it.workoutId },
+                        dates = edits.map { it.date },
+                    ),
+                ) ?: return AcceptResult.NotWritable(PENDING_CALENDAR_EDIT)
+            } catch (e: AcceptRecoveryException) {
+                return AcceptResult.NotWritable(e.message.orEmpty())
+            }
+        return recovery.withPending(pending) {
+            val prepared =
+                try {
+                    prepareWeek(edits, ctx, athleteId, selection)
+                } catch (e: IntervalsApiException) {
+                    return@withPending releaseUnsentBatch(
+                        recovery,
+                        pending,
+                        AcceptResult.Failure(
+                            "${e.method} ${e.path}",
+                            emptyList(),
+                            "${e.method} ${e.path} failed (${e.message}); nothing was written.",
+                        ),
+                    )
+                }
+            if (prepared.refusal != null) return@withPending releaseUnsentBatch(recovery, pending, prepared.refusal)
+            val editDates = edits.associate { it.workoutId to it.date }
+            val writes = prepared.edits.flatMap { edit -> batchWrites(edit, checkNotNull(editDates[edit.workout.id])) }
+            val expanded =
+                try {
+                    recovery.expand(pending, pending.copy(writes = writes, eventIds = writes.filterEvents().map { it.id }))
+                        ?: return@withPending releaseUnsentBatch(recovery, pending, AcceptResult.NotWritable(PENDING_CALENDAR_EDIT))
+                } catch (e: AcceptRecoveryException) {
+                    return@withPending releaseUnsentBatch(
+                        recovery,
+                        pending.copy(writes = writes, eventIds = writes.filterEvents().map { it.id }),
+                        AcceptResult.NotWritable("${e.message} Nothing was written."),
+                    )
+                }
+            val executed =
+                when (val result = executeBatch(recovery, expanded, selection)) {
+                    is BatchExecution.Failed -> return@withPending result.result
+                    is BatchExecution.Completed -> result.pending
+                }
+            val states =
+                try {
+                    readBatchStates(executed, selection)
+                } catch (e: IntervalsApiException) {
+                    val deviationsDropped = recordBatchAccepted(recovery, executed)
+                    return@withPending batchFailure(
+                        executed,
+                        "${e.method} ${e.path}",
+                        "The workouts were written, but ${e.method} ${e.path} failed (${e.message}), so they are unverified." +
+                            if (deviationsDropped) "" else " $DEVIATIONS_NOT_DROPPED",
+                    )
+                }
+                    ?: return@withPending batchFailure(
+                        executed,
+                        PREFERENCES_CALL,
+                        "The selected athlete changed before the workouts could be verified.",
+                    )
+            if (states.any { it != SENT }) {
+                return@withPending batchFailure(
+                    executed,
+                    "GET /athlete/${executed.ownerId}/workouts",
+                    "The week Accept did not read back as written.",
+                )
+            }
+            if (!selected(athleteId, selection)) {
+                return@withPending batchFailure(
+                    executed,
+                    PREFERENCES_CALL,
+                    "The selected athlete changed before the plan record was updated.",
+                )
+            }
+            if (!recordBatchAccepted(recovery, executed)) {
+                return@withPending batchFailure(
+                    executed,
+                    PREFERENCES_CALL,
+                    "The workouts were written, but their accepted deviations could not be stored.",
+                )
+            }
+            if (!selected(athleteId, selection)) {
+                return@withPending batchFailure(executed, PREFERENCES_CALL, "The selected athlete changed before verification.")
+            }
+            val report =
+                try {
+                    if (!selected(athleteId, selection)) {
+                        return@withPending batchFailure(executed, PREFERENCES_CALL, "The selected athlete changed before verification.")
+                    }
+                    val current =
+                        recovery.pending(athleteId).firstOrNull { it.id == executed.id }
+                            ?: return@withPending batchFailure(executed, PREFERENCES_CALL, PENDING_CALENDAR_EDIT)
+                    recovery.withPending(current) {
+                        verifier.run(
+                            ctx.folderId,
+                            ctx.expectedWorkoutCount,
+                            ctx.method,
+                            ctx.raceDate,
+                            VerificationScope.AfterAccept(
+                                executed.workoutIds.toSet(),
+                                ctx.preEditLongRunFlagged,
+                                ctx.preEditStartDate,
+                            ),
+                            athleteId,
+                        )
+                    }
+                } catch (e: IntervalsApiException) {
+                    val failed = "${e.method} ${e.path}"
+                    return@withPending batchFailure(executed, failed, "$failed failed after the workouts were written (${e.message}).")
+                } catch (e: PreferencesException) {
+                    return@withPending batchFailure(executed, PREFERENCES_CALL, "${e.message}; the workouts remain pending.")
+                }
+            if (!selected(athleteId, selection)) {
+                return@withPending batchFailure(executed, PREFERENCES_CALL, "The selected athlete changed before the Accept was recorded.")
+            }
+            if (!finishBatch(recovery, executed)) {
+                return@withPending batchFailure(executed, PREFERENCES_CALL, "The workouts were written and read back.")
+            }
+            val written = executed.writes.map(::writtenObject)
+            if (report.passed) AcceptResult.Success(written, report) else AcceptResult.VerificationFailed(written, report)
+        }
+    }
+
+    /** Browser Accept for one loose calendar workout. */
+    private suspend fun acceptRecoveredCalendar(
+        recovery: AcceptBatchRecovery,
+        suggestion: Suggestion,
+        check: CalendarCheck,
+        athleteId: String,
+    ): AcceptResult {
+        val before = suggestion.before ?: return AcceptResult.NotWritable("the suggestion has no workout edit")
+        val after = suggestion.after ?: return AcceptResult.NotWritable("the suggestion has no workout edit")
+        val eventId = suggestion.targetWorkoutId ?: return AcceptResult.NotWritable("the suggestion has no workout edit")
+        val date = suggestion.targetDate ?: return AcceptResult.NotWritable("the suggestion has no workout edit")
+        val edit = CalendarEventEdit(athleteId, eventId, date, before, after)
+        return acceptRecoveredCalendarBatch(recovery, listOf(edit), check, athleteId, "calendar workout")
+    }
+
+    /** Browser Accept for all loose calendar workouts on one week card. */
+    private suspend fun acceptRecoveredCalendarWeek(
+        recovery: AcceptBatchRecovery,
+        suggestion: Suggestion,
+        check: CalendarCheck,
+        athleteId: String,
+    ): AcceptResult {
+        val edits =
+            suggestion.weekEdits.filter { it.writable }.sortedBy { it.date }.map {
+                CalendarEventEdit(athleteId, it.workoutId, it.date, it.before, it.after)
+            }
+        if (edits.isEmpty()) return AcceptResult.NotWritable("the suggestion has no workout edit")
+        return acceptRecoveredCalendarBatch(recovery, edits, check, athleteId, "calendar workouts")
+    }
+
+    private suspend fun acceptRecoveredCalendarBatch(
+        recovery: AcceptBatchRecovery,
+        edits: List<CalendarEventEdit>,
+        check: CalendarCheck,
+        athleteId: String,
+        label: String,
+    ): AcceptResult {
+        val selection = session.selectionEpoch
+        if (!selected(athleteId, selection)) return AcceptResult.Stale
+        val pending =
+            try {
+                recovery.begin(
+                    PendingAcceptBatch(
+                        id = "",
+                        athleteId = athleteId,
+                        ownerId = session.analysisOwnerId,
+                        planResourceFolderId = check.appliedFolderId,
+                        analysedToday = check.analysedToday,
+                        eventIds = edits.map { it.eventId },
+                        dates = edits.map { it.date },
+                    ),
+                ) ?: return AcceptResult.NotWritable(PENDING_CALENDAR_EDIT)
+            } catch (e: AcceptRecoveryException) {
+                return AcceptResult.NotWritable(e.message.orEmpty())
+            }
+        return recovery.withPending(pending) {
+            val today =
+                try {
+                    if (!selected(athleteId, selection)) return@withPending releaseUnsentBatch(recovery, pending, AcceptResult.Stale)
+                    session.verificationToday(session.verificationTrainingPlan(athleteId))
+                } catch (e: IntervalsApiException) {
+                    val failed = "${e.method} ${e.path}"
+                    return@withPending releaseUnsentBatch(
+                        recovery,
+                        pending,
+                        AcceptResult.Failure(failed, emptyList(), "$failed failed (${e.message}); nothing was written."),
+                    )
+                }
+            if (!selected(athleteId, selection)) return@withPending releaseUnsentBatch(recovery, pending, AcceptResult.Stale)
+            if (edits.first().date < today) {
+                return@withPending releaseUnsentBatch(recovery, pending, AcceptResult.NotWritable(PAST_WORKOUT_REASON))
+            }
+            val resources =
+                buildSet {
+                    add(PreferenceResources.athlete(athleteId))
+                    check.appliedFolderId?.let { add(PreferenceResources.plan("$it")) }
+                }
+            val settings =
+                try {
+                    session.verificationPreferences
+                        .preferencesIo("read") { it.loadScoped(resources) }
+                        .settings(athleteId)
+                        .forAccept()
+                } catch (e: PreferencesException) {
+                    return@withPending releaseUnsentBatch(
+                        recovery,
+                        pending,
+                        AcceptResult.Failure(PREFERENCES_CALL, emptyList(), "${e.message}; nothing was written."),
+                    )
+                }
+            if (!selected(athleteId, selection)) return@withPending releaseUnsentBatch(recovery, pending, AcceptResult.Stale)
+            if (settings != check.analysedSettings) {
+                return@withPending releaseUnsentBatch(recovery, pending, AcceptResult.Stale)
+            }
+            val now =
+                try {
+                    session.client.getEvents(athleteId, edits.first().date, edits.last().date)
+                } catch (e: IntervalsApiException) {
+                    return@withPending releaseUnsentBatch(
+                        recovery,
+                        pending,
+                        AcceptResult.NotWritable(CALENDAR_UNREAD_REASON),
+                    )
+                }
+            if (!selected(athleteId, selection)) return@withPending releaseUnsentBatch(recovery, pending, AcceptResult.Stale)
+            if (edits.any { edit ->
+                    val event = now.eventOf(edit)
+                    event == null || event.name.orEmpty() != edit.before.name || event.description != edit.before.text
+                }
+            ) {
+                return@withPending releaseUnsentBatch(recovery, pending, AcceptResult.Stale)
+            }
+            val writes =
+                edits.map { edit ->
+                    val event = checkNotNull(now.eventOf(edit))
+                    PendingAcceptWrite(
+                        target = PendingAcceptTarget.EVENT,
+                        id = event.id,
+                        date = edit.date,
+                        eventAfter = edit.body(edit.after),
+                        eventBefore =
+                            EventUpdateDto(
+                                name = event.name,
+                                description = event.description,
+                                planFolderId = event.planFolderId,
+                                planWorkoutId = event.planWorkoutId,
+                            ),
+                    )
+                }
+            val expanded =
+                try {
+                    recovery.expand(pending, pending.copy(writes = writes))
+                        ?: return@withPending releaseUnsentBatch(recovery, pending, AcceptResult.NotWritable(PENDING_CALENDAR_EDIT))
+                } catch (e: AcceptRecoveryException) {
+                    return@withPending releaseUnsentBatch(
+                        recovery,
+                        pending.copy(writes = writes),
+                        AcceptResult.NotWritable("${e.message} Nothing was written."),
+                    )
+                }
+            val executed =
+                when (val result = executeBatch(recovery, expanded, selection)) {
+                    is BatchExecution.Failed -> return@withPending result.result
+                    is BatchExecution.Completed -> result.pending
+                }
+            val states =
+                try {
+                    readBatchStates(executed, selection)
+                } catch (e: IntervalsApiException) {
+                    val failed = "${e.method} ${e.path}"
+                    return@withPending batchFailure(
+                        executed,
+                        failed,
+                        "The $label were written, but $failed failed (${e.message}), so they are unverified.",
+                    )
+                }
+                    ?: return@withPending batchFailure(
+                        executed,
+                        PREFERENCES_CALL,
+                        "The selected athlete changed before the calendar could be verified.",
+                    )
+            if (states.any { it != SENT }) {
+                return@withPending batchFailure(executed, "GET /athlete/$athleteId/events", "The $label did not read back as written.")
+            }
+            if (!selected(athleteId, selection)) {
+                return@withPending batchFailure(executed, PREFERENCES_CALL, "The selected athlete changed before the Accept was recorded.")
+            }
+            if (!finishBatch(recovery, executed)) {
+                return@withPending batchFailure(executed, PREFERENCES_CALL, "The $label were written and read back.")
+            }
+            val report =
+                VerificationReport(
+                    listOf(
+                        if (edits.size == 1) CALENDAR_READ_BACK else CALENDAR_WEEK_READ_BACK,
+                    ),
+                )
+            AcceptResult.Success(edits.map { WrittenObject(WrittenObject.EVENT, "${it.eventId}") }, report)
+        }
+    }
+
+    private data class WeekPreparation(
+        val edits: List<InPlaceEdit> = emptyList(),
+        val refusal: AcceptResult? = null,
+    )
+
+    private sealed interface BatchExecution {
+        data class Completed(
+            val pending: PendingAcceptBatch,
+        ) : BatchExecution
+
+        data class Failed(
+            val result: AcceptResult,
+        ) : BatchExecution
+    }
+
+    private suspend fun prepareWeek(
+        edits: List<WeekEdit>,
+        ctx: AcceptContext,
+        athleteId: String,
+        selection: Long,
+    ): WeekPreparation {
+        if (!selected(athleteId, selection)) return WeekPreparation(refusal = AcceptResult.Stale)
+        val pre = session.verificationTrainingPlan(athleteId)
+        if (!selected(athleteId, selection)) return WeekPreparation(refusal = AcceptResult.Stale)
+        val today = session.verificationToday(pre)
+        if (edits.first().date < today) return WeekPreparation(refusal = AcceptResult.NotWritable(PAST_WORKOUT_REASON))
+        val read = session.analysedFolder(ctx, athleteId) ?: return WeekPreparation(refusal = AcceptResult.Stale)
+        if (!selected(athleteId, selection)) return WeekPreparation(refusal = AcceptResult.Stale)
+        val slots =
+            edits.map { edit ->
+                val current = read.workouts.firstOrNull { it.id == edit.workoutId } ?: return WeekPreparation(refusal = AcceptResult.Stale)
+                val before = RulesEngine.snapshot(current)
+                val unchanged =
+                    read.folder.startDate?.plus(current.day.toLong(), DateTimeUnit.DAY) == edit.date &&
+                        before.name == edit.before.name &&
+                        before.text == edit.before.text
+                if (!unchanged) return WeekPreparation(refusal = AcceptResult.Stale)
+                Triple(current, before, edit.after)
+            }
+        val planned =
+            if (pre.trainingPlanId == ctx.folderId) {
+                if (slots.any { (workout, before) -> !restorable(workout, before) }) {
+                    return WeekPreparation(refusal = AcceptResult.NotWritable(UNRESTORABLE_REASON))
+                }
+                val events =
+                    try {
+                        if (!selected(athleteId, selection)) return WeekPreparation(refusal = AcceptResult.Stale)
+                        session.client.getEvents(athleteId, today, today.plus(FUTURE_EVENT_YEARS, DateTimeUnit.YEAR))
+                    } catch (e: IntervalsApiException) {
+                        return WeekPreparation(refusal = AcceptResult.NotWritable(EVENTS_UNREAD_REASON))
+                    }
+                if (!selected(athleteId, selection)) return WeekPreparation(refusal = AcceptResult.Stale)
+                slots.map { (workout, before, after) ->
+                    val found =
+                        workoutEvents(read, workout.id, athleteId, events).singleOrNull()
+                            ?: return WeekPreparation(
+                                refusal =
+                                    AcceptResult.NotWritable(
+                                        eventCountReason(workoutEvents(read, workout.id, athleteId, events).size),
+                                    ),
+                            )
+                    if (!found.holds(before, workout)) return WeekPreparation(refusal = AcceptResult.NotWritable(EVENT_CHANGED_REASON))
+                    InPlaceEdit(athleteId, pre, workout, before, after, found)
+                }
+            } else {
+                slots.map { (workout, before, after) -> InPlaceEdit(athleteId, pre, workout, before, after, null) }
+            }
+        return WeekPreparation(edits = planned)
+    }
+
+    private fun batchWrites(
+        edit: InPlaceEdit,
+        date: LocalDate,
+    ): List<PendingAcceptWrite> =
+        listOf(
+            PendingAcceptWrite(
+                target = PendingAcceptTarget.WORKOUT,
+                id = edit.workout.id,
+                date,
+                workoutAfter = WorkoutUpdateDto(edit.after.name, edit.after.text),
+                workoutBefore = WorkoutUpdateDto(edit.before.name, edit.before.text),
+            ),
+        ) +
+            listOfNotNull(
+                edit.event?.let { event ->
+                    PendingAcceptWrite(
+                        target = PendingAcceptTarget.EVENT,
+                        id = event.id,
+                        date = DtoMapping.event(event).date,
+                        eventAfter =
+                            EventUpdateDto(
+                                name = edit.after.name,
+                                description = edit.after.text,
+                                planFolderId = event.planFolderId,
+                                planWorkoutId = event.planWorkoutId,
+                            ),
+                        eventBefore =
+                            EventUpdateDto(
+                                name = event.name,
+                                description = event.description,
+                                planFolderId = event.planFolderId,
+                                planWorkoutId = event.planWorkoutId,
+                            ),
+                    )
+                },
+            )
+
+    private suspend fun executeBatch(
+        recovery: AcceptBatchRecovery,
+        initial: PendingAcceptBatch,
+        selection: Long,
+    ): BatchExecution {
+        var pending = initial
+        while (pending.completedWrites < pending.writes.size) {
+            if (!selected(pending.athleteId, selection)) {
+                return BatchExecution.Failed(batchFailure(pending, PREFERENCES_CALL, "The selected athlete changed before the next write."))
+            }
+            val index = pending.completedWrites
+            val wasInFlight = pending.inFlightWrite == index
+            val write = pending.writes[index]
+            val before =
+                try {
+                    batchWriteState(pending, write, selection)
+                } catch (e: IntervalsApiException) {
+                    return BatchExecution.Failed(
+                        batchFailure(
+                            pending,
+                            "${e.method} ${e.path}",
+                            "Could not check the next change before writing it (${e.message}).",
+                        ),
+                    )
+                }
+                    ?: return BatchExecution.Failed(
+                        batchFailure(pending, PREFERENCES_CALL, "The selected athlete changed before the next write."),
+                    )
+            if (before == SENT) {
+                if (!selected(pending.athleteId, selection)) {
+                    return BatchExecution.Failed(
+                        batchFailure(pending, PREFERENCES_CALL, "The selected athlete changed before the write was recorded."),
+                    )
+                }
+                pending = recovery.advance(pending, pending.copy(completedWrites = index + 1, inFlightWrite = null))
+                    ?: return BatchExecution.Failed(
+                        batchFailure(pending, PREFERENCES_CALL, "The Accept's browser safety record could not be updated."),
+                    )
+                continue
+            }
+            if (wasInFlight) {
+                return BatchExecution.Failed(
+                    batchFailure(pending, "GET intervals.icu", "The earlier request remains unresolved; it will not be resent."),
+                )
+            }
+            if (before != AS_BEFORE) {
+                return if (pending.completedWrites == 0 && pending.inFlightWrite == null) {
+                    BatchExecution.Failed(releaseUnsentBatch(recovery, pending, AcceptResult.Stale))
+                } else {
+                    BatchExecution.Failed(batchFailure(pending, "GET intervals.icu", "A later target changed before it could be written."))
+                }
+            }
+            val call =
+                when (write.target) {
+                    PendingAcceptTarget.WORKOUT -> "PUT /athlete/${pending.ownerId}/workouts/${write.id}"
+                    PendingAcceptTarget.EVENT -> "PUT /athlete/${pending.athleteId}/events/${write.id}"
+                }
+            var requestFailure: IntervalsApiException? = null
+            try {
+                if (!selected(pending.athleteId, selection)) {
+                    return BatchExecution.Failed(batchFailure(pending, call, "The selected athlete changed before the next write."))
+                }
+                pending =
+                    recovery.advance(pending, pending.copy(inFlightWrite = index))
+                        ?: return BatchExecution.Failed(
+                            batchFailure(pending, PREFERENCES_CALL, "The Accept's browser safety record could not be updated."),
+                        )
+                when (write.target) {
+                    PendingAcceptTarget.WORKOUT ->
+                        session.client.updateWorkout(pending.ownerId, write.id, checkNotNull(write.workoutAfter))
+                    PendingAcceptTarget.EVENT ->
+                        session.client.updateEvent(pending.athleteId, write.id, checkNotNull(write.eventAfter))
+                }
+            } catch (e: IntervalsApiException) {
+                requestFailure = e
+            }
+            var readBackFailure: IntervalsApiException? = null
+            val after =
+                try {
+                    batchWriteState(pending, write, selection)
+                } catch (e: IntervalsApiException) {
+                    readBackFailure = e
+                    null
+                }
+            if (readBackFailure != null) {
+                val unverifiedWorkoutWrites =
+                    (0 until pending.completedWrites).toSet() +
+                        listOfNotNull(
+                            index.takeIf { write.target == PendingAcceptTarget.WORKOUT },
+                            pending.writes
+                                .indexOfFirst {
+                                    it.target == PendingAcceptTarget.WORKOUT &&
+                                        it.id == (write.eventBefore?.planWorkoutId ?: write.eventAfter?.planWorkoutId)
+                                }.takeIf { write.target == PendingAcceptTarget.EVENT && it >= 0 },
+                        )
+                val deviationsDropped =
+                    if (pending.folderId != null) {
+                        recordBatchAccepted(recovery, pending, unverifiedWorkoutWrites)
+                    } else {
+                        true
+                    }
+                val e = checkNotNull(readBackFailure)
+                val failed = "${e.method} ${e.path}"
+                return BatchExecution.Failed(
+                    batchFailure(
+                        pending,
+                        failed,
+                        "$failed failed after the writes; the batch is unverified." +
+                            if (deviationsDropped) "" else " $DEVIATIONS_NOT_DROPPED",
+                    ),
+                )
+            }
+            if (after != SENT || !selected(pending.athleteId, selection)) {
+                val failure = requestFailure
+                return BatchExecution.Failed(
+                    batchFailure(
+                        pending,
+                        call,
+                        failure?.let { "$call failed (${it.message}); the batch is still pending and no request will be resent." }
+                            ?: "The change did not read back as written; the batch remains pending.",
+                    ),
+                )
+            }
+            if (!selected(pending.athleteId, selection)) {
+                return BatchExecution.Failed(
+                    batchFailure(pending, call, "The selected athlete changed after the write; the batch remains pending."),
+                )
+            }
+            pending =
+                recovery.advance(pending, pending.copy(completedWrites = index + 1, inFlightWrite = null))
+                    ?: return BatchExecution.Failed(
+                        batchFailure(
+                            pending,
+                            PREFERENCES_CALL,
+                            "The write completed, but its browser safety record could not be updated.",
+                        ),
+                    )
+        }
+        return BatchExecution.Completed(pending)
+    }
+
+    private suspend fun readBatchStates(
+        pending: PendingAcceptBatch,
+        selection: Long?,
+    ): List<String>? {
+        val states = mutableListOf<String>()
+        for (write in pending.writes) {
+            if (selection != null && !selected(pending.athleteId, selection)) return null
+            states += batchWriteState(pending, write, selection) ?: return null
+        }
+        return states
+    }
+
+    private suspend fun batchWriteState(
+        pending: PendingAcceptBatch,
+        write: PendingAcceptWrite,
+        selection: Long?,
+    ): String? {
+        if (selection != null && !selected(pending.athleteId, selection)) return null
+        return when (write.target) {
+            PendingAcceptTarget.WORKOUT -> {
+                val folderId = checkNotNull(pending.folderId)
+                val workout =
+                    session.client
+                        .getWorkouts(pending.ownerId, folderId)
+                        .firstOrNull { it.id == write.id }
+                        ?.let(DtoMapping::workout)
+                if (selection != null && !selected(pending.athleteId, selection)) return null
+                when {
+                    workout == null -> OTHERWISE
+                    workout.name == checkNotNull(write.workoutAfter).name &&
+                        workout.description == write.workoutAfter.description -> SENT
+                    RulesEngine.snapshot(workout).let {
+                        it.name == checkNotNull(write.workoutBefore).name && it.text == write.workoutBefore.description
+                    } -> AS_BEFORE
+                    else -> OTHERWISE
+                }
+            }
+            PendingAcceptTarget.EVENT -> {
+                val event =
+                    session.client
+                        .getEvents(pending.athleteId, write.date, write.date)
+                        .firstOrNull { it.id == write.id }
+                if (selection != null && !selected(pending.athleteId, selection)) return null
+                if (event == null || event.category != "WORKOUT" || DtoMapping.event(event).date != write.date) {
+                    OTHERWISE
+                } else {
+                    val before = checkNotNull(write.eventBefore)
+                    val loose = before.planFolderId == null && before.planWorkoutId == null
+                    val validLink =
+                        if (loose) {
+                            event.planFolderId == null && event.planWorkoutId == null
+                        } else {
+                            event.planFolderId == before.planFolderId && event.planWorkoutId == before.planWorkoutId
+                        }
+                    if (!validLink) {
+                        OTHERWISE
+                    } else {
+                        eventState(
+                            PendingAcceptEvent(
+                                write.id,
+                                write.date,
+                                checkNotNull(write.eventAfter),
+                                checkNotNull(write.eventBefore),
+                            ),
+                            event,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun batchFailure(
+        pending: PendingAcceptBatch,
+        failedCall: String,
+        message: String,
+    ): AcceptResult.Failure {
+        val written = pending.writes.take(pending.completedWrites).map(::writtenObject)
+        val uncertain = pending.inFlightWrite?.let { pending.writes.getOrNull(it)?.let(::writtenObject) }
+        return AcceptResult.Failure(
+            failedCall,
+            written,
+            "$message $PENDING_CALENDAR_EDIT",
+            listOfNotNull(uncertain),
+            pending = true,
+        )
+    }
+
+    private fun writtenObject(write: PendingAcceptWrite): WrittenObject =
+        when (write.target) {
+            PendingAcceptTarget.WORKOUT -> WrittenObject(WrittenObject.WORKOUT, "${write.id}")
+            PendingAcceptTarget.EVENT -> WrittenObject(WrittenObject.EVENT, "${write.id}")
+        }
+
+    private suspend fun releaseUnsentBatch(
+        recovery: AcceptBatchRecovery,
+        pending: PendingAcceptBatch,
+        result: AcceptResult,
+    ): AcceptResult =
+        if (finishBatch(recovery, pending)) result else batchFailure(pending, PREFERENCES_CALL, "$UNRELEASED Nothing was written.")
+
+    private fun selected(
+        athleteId: String,
+        selection: Long,
+    ): Boolean = session.selectedAthleteId.value == athleteId && session.selectionEpoch == selection
+
+    private fun List<PendingAcceptWrite>.filterEvents(): List<PendingAcceptWrite> = filter { it.target == PendingAcceptTarget.EVENT }
+
     /**
      * Writes [suggestion]'s edit of a calendar workout that is not part of a plan (DOMAIN "Calendar workouts") for
      * [athleteId], the athlete [check] was analysed for, under the athlete's write lock: one PUT of that calendar event's
@@ -722,8 +1572,15 @@ class AcceptService(
         check: CalendarCheck,
         athleteId: String = session.selectedAthleteId.value,
     ): AcceptResult {
-        if (recovery != null) return AcceptResult.NotWritable("Calendar workout Accept is not yet available in the browser.")
-        if (suggestion.writable && suggestion.action == SuggestionAction.TrimWeek) return acceptCalendarWeek(suggestion, check, athleteId)
+        if (suggestion.writable && suggestion.action == SuggestionAction.TrimWeek) {
+            if (batchRecovery != null) {
+                return session.writes.runOrBusy(athleteId, AcceptResult.Busy) {
+                    acceptRecoveredCalendarWeek(batchRecovery, suggestion, check, athleteId)
+                }
+            }
+            if (recovery != null) return AcceptResult.NotWritable("Calendar workout Accept is not yet available in the browser.")
+            return acceptCalendarWeek(suggestion, check, athleteId)
+        }
         if (!suggestion.writable || suggestion.action != SuggestionAction.CalendarEdit) {
             return AcceptResult.NotWritable("the suggestion is advisory only")
         }
@@ -734,6 +1591,12 @@ class AcceptService(
         if (before == null || after == null || eventId == null || date == null) {
             return AcceptResult.NotWritable("the suggestion has no workout edit")
         }
+        if (batchRecovery != null) {
+            return session.writes.runOrBusy(athleteId, AcceptResult.Busy) {
+                acceptRecoveredCalendar(batchRecovery, suggestion, check, athleteId)
+            }
+        }
+        if (recovery != null) return AcceptResult.NotWritable("Calendar workout Accept is not yet available in the browser.")
         val edit = CalendarEventEdit(athleteId, eventId, date, before, after)
         return session.writes.runOrBusy(athleteId, AcceptResult.Busy) { acceptCalendarExclusive(edit, check) }
     }
@@ -1524,8 +2387,8 @@ class AcceptService(
         }
         val key = ctx.folderId.toString()
         session.verificationPreferences.preferencesIo("write") { store ->
-            store.update { p ->
-                val record = p.plans[key] ?: return@update p
+            store.updateScoped(setOf(PreferenceResources.plan(key))) { p ->
+                val record = p.plans[key] ?: return@updateScoped p
                 p.copy(plans = p.plans + (key to record.copy(acceptedDeviations = record.acceptedDeviations.filterNot(involves))))
             }
         }

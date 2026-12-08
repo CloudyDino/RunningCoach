@@ -38,4 +38,6 @@ data class CalendarCheck(
     val unreadable: List<CalendarEvent>,
     val withPlan: Boolean,
     val analysedSettings: AthleteSettings,
+    val appliedFolderId: Long? = null,
+    val analysedToday: LocalDate? = null,
 )
