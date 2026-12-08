@@ -75,7 +75,8 @@ class CalendarHolder(
     private val onSpansChanged: () -> Unit = {},
     private val looseEdits: CalendarWorkoutEditService = CalendarWorkoutEditService(session),
     private val onMoved: () -> Unit = {},
-) : CalendarEditActions {
+) : CalendarEditActions,
+    LooseCalendarActions {
     private val mutableState = MutableStateFlow(CalendarState())
     override val state: StateFlow<CalendarState> = mutableState.asStateFlow()
 
@@ -854,14 +855,14 @@ class CalendarHolder(
     ) = mutableState.update { s -> s.copy(loose = s.loose?.takeIf { it.eventId == eventId }?.let(transform) ?: s.loose) }
 
     /** Opens the loose workout's date picker when its actions are enabled. */
-    fun openLoosePicker() {
+    override fun openLoosePicker() {
         val loose = state.value.loose ?: return
         if (loose.status != MoveEntryStatus.Enabled || loose.open || loose.deleted) return
         updateLoose(loose.eventId) { it.copy(picking = true, notice = null, error = null, outcome = null, verified = false) }
     }
 
     /** Previews the loose workout's move to [date]: its own date closes the picker; any other is checked, offered or not. */
-    fun chooseLooseDate(date: LocalDate): Job? {
+    override fun chooseLooseDate(date: LocalDate): Job? {
         val loose = state.value.loose ?: return null
         if (loose.saving || loose.deleted) return null
         if (date == loose.date) {
@@ -872,7 +873,7 @@ class CalendarHolder(
     }
 
     /** Previews the loose workout's deletion when its actions are enabled. */
-    fun openLooseDelete(): Job? {
+    override fun openLooseDelete(): Job? {
         val loose = state.value.loose ?: return null
         if (loose.status != MoveEntryStatus.Enabled || loose.open || loose.deleted) return null
         return checkLoose(loose, null)
@@ -912,7 +913,7 @@ class CalendarHolder(
     }
 
     /** Closes the loose workout's picker or preview, sending nothing; not while it saves. */
-    fun cancelLoose() {
+    override fun cancelLoose() {
         val loose = state.value.loose ?: return
         if (loose.saving) return
         looseCheckJob?.cancel()
@@ -925,7 +926,7 @@ class CalendarHolder(
      * dropped. Saving ends on every outcome; an exception shows as the error, a cancellation goes on. [onMoved] or
      * [onDeleted] marks the analysis out of date after any result that may have written.
      */
-    fun saveLoose(): Job? {
+    override fun saveLoose(): Job? {
         val loose = state.value.loose ?: return null
         val preview = loose.preview
         if (preview == null || !loose.canSave) return null

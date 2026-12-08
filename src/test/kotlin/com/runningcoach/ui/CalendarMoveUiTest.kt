@@ -245,9 +245,21 @@ class CalendarMoveUiTest {
         try {
             val holder = CalendarHolder(session, scope)
             val actions =
-                object : WebCalendarActions, CalendarEditActions by holder {
+                object : WebCalendarActions, CalendarEditActions by holder, LooseCalendarActions by holder {
+                    override val state get() = holder.state
                     override val editStatus = MutableStateFlow(WebCalendarEditStatus())
                     override val changes = MutableStateFlow(0)
+
+                    override fun draggable(
+                        entry: DayEntry,
+                        calendar: CalendarState,
+                    ) = false
+
+                    override fun drop(
+                        entry: DayEntry,
+                        date: kotlinx.datetime.LocalDate?,
+                        calendar: CalendarState,
+                    ) = Unit
 
                     override fun select(
                         entry: DayEntry?,

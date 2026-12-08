@@ -132,6 +132,7 @@ internal fun ReadOnlyShell(
     val locked =
         editState.lockHint != null ||
             editState.retrying ||
+            editState.loose?.saving == true ||
             editStatus.loading ||
             planRecoveryState.busy ||
             acceptRecoveryState.busy ||
@@ -143,6 +144,8 @@ internal fun ReadOnlyShell(
     fun editLocked(): Boolean =
         actions.state.value.lockHint != null ||
             actions.state.value.retrying ||
+            actions.state.value.loose
+                ?.saving == true ||
             actions.editStatus.value.loading ||
             planRecovery.state.value.busy ||
             acceptRecovery.state.value.busy ||
@@ -771,7 +774,8 @@ internal fun ReadOnlyCalendar(
     val spans = timeOff.calendar
     val spanState by spans.state.collectAsState()
     val editing by spans.spans.state.collectAsState()
-    val gesturesOpen = !locked && editState.move?.open != true && editState.delete?.open != true
+    val gesturesOpen = !locked && editState.move?.open != true && editState.delete?.open != true && editState.loose?.open != true
+    val shownLooseChanges = shownLooseMove(editState.loose, state.weeks) { actions.draggable(it, state) }
     val width = LocalWindowWidth.current
     Page(
         month.format(Dates.monthYear),
@@ -813,13 +817,13 @@ internal fun ReadOnlyCalendar(
         val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
         Legend(width >= Breakpoints.Medium, strides)
         MonthGridView(
-            state.weeks,
+            previewWeeks(state.weeks, shownLooseChanges),
             selection,
             strips = width < Breakpoints.Expanded,
             Modifier.fillMaxWidth(),
             onSelection,
-            { false },
-            emptyList(),
+            { gesturesOpen && actions.draggable(it, state) },
+            shownLooseChanges,
             spanState.range?.days,
             DayGestures(
                 { if (gesturesOpen) spans.clickDay(it) },
@@ -827,7 +831,12 @@ internal fun ReadOnlyCalendar(
                 spans::rangeTo,
                 spans::endRange,
             ),
-        ) { _, _ -> }
+        ) { entry, date ->
+            if (gesturesOpen && date != null && date != entry.date) {
+                onSelection(CalendarSelection.Entry(entry))
+                actions.drop(entry, date, state)
+            }
+        }
         val editor = editing.editor
         if (editor != null) {
             SpanEditorSection(editor, spans.spans)
@@ -880,6 +889,7 @@ internal fun ReadOnlyCalendar(
 
                     if (editState.delete?.open != true) editState.move?.let { MoveSection(it, actions) }
                     if (editState.move?.open != true) editState.delete?.let { DeleteSection(it, actions) }
+                    editState.loose?.let { LooseWorkoutSection(it, state.weeks, actions) }
                 }
             is CalendarSelection.Span ->
                 SpanDetail(

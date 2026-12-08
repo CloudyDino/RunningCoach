@@ -8,6 +8,7 @@ interface CalendarEditSession :
     val ownerId: String
 
     val looseCalendarWorkoutEdits: Boolean get() = false
+    val looseCalendarWorkoutRecoveryRequired: Boolean get() = false
 
     fun calendarEditLog(message: String)
 }

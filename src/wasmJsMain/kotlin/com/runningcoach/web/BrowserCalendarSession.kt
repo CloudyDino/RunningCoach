@@ -31,6 +31,8 @@ internal class BrowserCalendarSession(
     PlanWriteSession,
     ThresholdSession {
     override val ownerId get() = reads.ownerId
+    override val looseCalendarWorkoutEdits = true
+    override val looseCalendarWorkoutRecoveryRequired = true
     override val analysisOwnerId get() = ownerId
     override val selectedAthleteId get() = reads.selectedAthleteId
     override val analysisSelectedAthleteId get() = selectedAthleteId

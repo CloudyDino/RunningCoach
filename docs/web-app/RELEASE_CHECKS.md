@@ -45,6 +45,7 @@ look for (the shortcut list) comes from the shared UI.
 | `service-worker` | Under a pass-through service worker the app does not install, `main()` stops before starting; a hostile worker could bypass this (Chromium and WebKit; Playwright cannot supply the worker in Firefox) |
 | `server` | The local server answers malformed escapes with 400 and unknown paths with a fixed plain-text 404 |
 | `generator-write` | Synthetic upstream: kilometre preview and write, confirmed replacement and exact deletions, stale review refusal, and recovery after a lost response and reload |
+| `loose-calendar` | Synthetic upstream: start browser history, drag and save a calendar workout move, preview and cancel a swap, then preview and delete it |
 | `keyboard` | Tab/Shift+Tab move a visible focus indicator; ⌘/ or Ctrl+/ opens the shortcut list and Esc closes it |
 | `accessibility` | axe-core on Compose's accessibility DOM, failing on any violation outside a list of known gaps; roles and names exist |
 

@@ -300,17 +300,17 @@ accessible alternatives rather than a different product experience.
 
 ### Calendar workouts
 
-Moving and deleting a calendar workout that is not part of a plan (DOMAIN
-"Moving and deleting calendar workouts", 7 December 2026) ships on desktop
-first. In the browser both drawer actions stay visible but disabled, saying
-"Coming soon in the browser", and the service refuses them, until browser
-recovery exists. `AppServices.calendarWorkoutEdits` defaults to false and only
-the desktop's `Main.kt` sets it to true, so the browser's services get false
-by leaving it out. A
-follow-up adds that recovery with the existing move and delete journal
-pattern: record each date PUT, swap and event removal durably before sending
-it, settle an uncertain one from reads alone after a reload or a crashed tab,
-and never resend it blindly. Until then this is an accepted parity gap.
+Calendar workouts not part of a plan can be moved, swapped or deleted on the
+web using the same preview and safety checks as desktop. Browser edits require
+durable history and a valid athlete time zone. If an applied plan's browser
+history is missing, unlinked events are refused rather than guessed to be
+loose; without an applied plan, the athlete confirms starting browser history.
+
+The browser reserves the events, affected dates and relevant history before
+sending and journals the intended writes. After a lost response or interruption,
+Check again only reads intervals.icu; it never resends or compensates. A
+partially completed swap remains pending until verified or explicitly released
+after the user checks the calendar. A released request could still arrive later.
 
 ## Portability inventory
 

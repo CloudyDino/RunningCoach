@@ -3,6 +3,7 @@ package com.runningcoach.app
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.EventUpdateDto
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CheckResult
 import com.runningcoach.domain.CheckStatus
@@ -32,7 +33,14 @@ import kotlinx.datetime.plus
 class CalendarWorkoutEditService(
     private val session: CalendarEditSession,
     private val analysis: AnalysisService = AnalysisService(session),
+    private val recovery: LooseEditRecovery? = null,
 ) {
+    init {
+        require(!session.looseCalendarWorkoutRecoveryRequired || recovery != null) {
+            "Calendar workout edits require durable recovery on this platform."
+        }
+    }
+
     /** Whether [athleteId]'s calendar workout [eventId] on [date] may be moved or deleted, and if not why. */
     suspend fun entryStatus(
         eventId: Long,
@@ -114,12 +122,199 @@ class CalendarWorkoutEditService(
             ?.let { return LooseSaveResult.NotWritable(it) }
         if (fresh.fingerprint != preview.snapshotFingerprint) return LooseSaveResult.Stale(preview(fresh, athleteId, preview.selection))
         val today = checkNotNull(fresh.today) { "An edit with no hard block has the athlete's today" }
+        recovery?.let { return saveRecovered(it, preview, fresh, athleteId, today) }
         return if (preview.destination == null) {
             remove(fresh.event, today, athleteId, preview.selection)
         } else {
             move(fresh, athleteId, preview.selection)
         }
     }
+
+    private suspend fun saveRecovered(
+        recovery: LooseEditRecovery,
+        preview: LoosePreview,
+        first: Read,
+        athleteId: String,
+        today: LocalDate,
+    ): LooseSaveResult {
+        val ids = if (preview.delete) listOf(first.event.id) else first.check.changes.map { it.workoutId }
+        val pending =
+            try {
+                recovery.begin(athleteId, session.ownerId, first.planId, first.event.id, preview.date, preview.destination, ids, today)
+                    ?: return LooseSaveResult.NotWritable(PENDING_CALENDAR_EDIT)
+            } catch (e: CalendarEditRecoveryException) {
+                return LooseSaveResult.NotWritable(e.message.orEmpty())
+            }
+        return recovery.withPending(pending) {
+            val fresh =
+                try {
+                    read(preview.eventId, preview.date, preview.destination, athleteId)
+                } catch (e: IntervalsApiException) {
+                    return@withPending releaseUnsent(recovery, pending, LooseSaveResult.Failure(e.path, "${e.message} $NOTHING_SENT"))
+                } catch (e: PreferencesException) {
+                    return@withPending releaseUnsent(
+                        recovery,
+                        pending,
+                        LooseSaveResult.Failure(PREFERENCES_CALL, "${e.message} $NOTHING_SENT"),
+                    )
+                } ?: return@withPending releaseUnsent(recovery, pending, LooseSaveResult.NotWritable(GONE))
+            if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != preview.selection) {
+                return@withPending releaseUnsent(recovery, pending, LooseSaveResult.NotWritable(OTHER_ATHLETE))
+            }
+            if (fresh.fingerprint != preview.snapshotFingerprint) {
+                return@withPending releaseUnsent(recovery, pending, LooseSaveResult.Stale(preview(fresh, athleteId, preview.selection)))
+            }
+            fresh.check.hardBlocks.firstOrNull()?.let {
+                return@withPending releaseUnsent(recovery, pending, LooseSaveResult.NotWritable(it))
+            }
+            val writes =
+                fresh.check.changes.map { change ->
+                    val event = if (change.workoutId == fresh.event.id) fresh.event else checkNotNull(fresh.partner)
+                    PendingLooseEvent(event, change.from, change.to)
+                }
+            val sending = pending.copy(writes = writes, sending = true)
+            val expanded =
+                try {
+                    recovery.expand(pending, sending)
+                } catch (e: CalendarEditRecoveryException) {
+                    return@withPending LooseSaveResult.Failure(PREFERENCES_CALL, "${e.message} $NOTHING_SENT $PENDING_CALENDAR_EDIT")
+                }
+            if (!expanded) return@withPending releaseUnsent(recovery, pending, LooseSaveResult.NotWritable(PENDING_CALENDAR_EDIT))
+            if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != preview.selection) {
+                return@withPending releaseUnsent(recovery, sending, LooseSaveResult.NotWritable(OTHER_ATHLETE))
+            }
+            recovery.withPending(sending) { sendRecovered(recovery, sending, preview.selection) }
+        }
+    }
+
+    private suspend fun releaseUnsent(
+        recovery: LooseEditRecovery,
+        pending: PendingLooseEdit,
+        result: LooseSaveResult,
+    ): LooseSaveResult =
+        try {
+            if (recovery.finish(pending)) result else LooseSaveResult.Failure(PREFERENCES_CALL, "$NOTHING_SENT $PENDING_CALENDAR_EDIT")
+        } catch (e: CalendarEditRecoveryException) {
+            LooseSaveResult.Failure(PREFERENCES_CALL, "${e.message} $NOTHING_SENT $PENDING_CALENDAR_EDIT")
+        }
+
+    private suspend fun sendRecovered(
+        recovery: LooseEditRecovery,
+        pending: PendingLooseEdit,
+        selection: Long,
+    ): LooseSaveResult {
+        try {
+            if (pending.destination == null) {
+                session.client.deleteEvent(pending.athleteId, pending.eventId)
+            } else {
+                for (event in pending.writes) {
+                    if (session.selectedAthleteId.value != pending.athleteId || session.selectionEpoch != selection) {
+                        return LooseSaveResult.Failure(PREFERENCES_CALL, "$SWITCHED $PENDING_CALENDAR_EDIT")
+                    }
+                    val write = DateWrite(pending.athleteId, event.event, event.from, event.to)
+                    session.client.updateEvent(pending.athleteId, write.eventId, write.body)
+                }
+            }
+        } catch (e: IntervalsApiException) {
+            return LooseSaveResult.Failure(e.path, "${e.message} $PENDING_CALENDAR_EDIT")
+        }
+        return when (val result = settle(recovery, pending, checked = false)) {
+            PendingEditResult.Settled ->
+                LooseSaveResult.Success(
+                    VerificationReport(
+                        listOf(
+                            CheckResult(
+                                if (pending.destination ==
+                                    null
+                                ) {
+                                    REMOVED_CHECK
+                                } else {
+                                    MOVED_CHECK
+                                },
+                                CheckStatus.PASS,
+                                "verified",
+                            ),
+                        ),
+                    ),
+                )
+            is PendingEditResult.Failure -> LooseSaveResult.Failure(PREFERENCES_CALL, result.message)
+            is PendingEditResult.Unresolved -> LooseSaveResult.Failure(PREFERENCES_CALL, result.message)
+            else -> LooseSaveResult.Failure(PREFERENCES_CALL, PENDING_CALENDAR_EDIT)
+        }
+    }
+
+    suspend fun pendingLooseEdits(): PendingEdits<PendingLooseEdit> =
+        try {
+            PendingEdits.Listed(recovery?.pending().orEmpty())
+        } catch (e: CalendarEditRecoveryException) {
+            PendingEdits.Failure(e.message.orEmpty())
+        }
+
+    suspend fun reconcileLooseEdits(): List<PendingEditResult> {
+        val recovery = recovery ?: return emptyList()
+        val pending =
+            when (val listed = pendingLooseEdits()) {
+                is PendingEdits.Failure -> return listOf(PendingEditResult.Failure(listed.message))
+                is PendingEdits.Listed -> listed.pending
+            }
+        return pending.groupBy { it.athleteId }.flatMap { (athleteId, _) ->
+            session.writes.runOrBusy(athleteId, listOf(PendingEditResult.Busy)) {
+                recovery.pending(athleteId).map { settle(recovery, it, checked = false) }
+            }
+        }
+    }
+
+    suspend fun confirmCheckedLooseEdit(id: String): PendingEditResult {
+        val recovery = recovery ?: return PendingEditResult.NotPending
+        val listed = pendingLooseEdits()
+        if (listed is PendingEdits.Failure) return PendingEditResult.Failure(listed.message)
+        val pending = (listed as PendingEdits.Listed).pending.firstOrNull { it.id == id } ?: return PendingEditResult.NotPending
+        return session.writes.runOrBusy(pending.athleteId, PendingEditResult.Busy) {
+            val current = recovery.pending(pending.athleteId).firstOrNull { it.id == id }
+            if (current == null) PendingEditResult.NotPending else settle(recovery, current, checked = true)
+        }
+    }
+
+    private suspend fun settle(
+        recovery: LooseEditRecovery,
+        pending: PendingLooseEdit,
+        checked: Boolean,
+    ): PendingEditResult =
+        recovery.withPending(pending) {
+            try {
+                if (!pending.sending) {
+                    return@withPending if (recovery.finish(
+                            pending,
+                        )
+                    ) {
+                        PendingEditResult.Released
+                    } else {
+                        PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
+                    }
+                }
+                val matched =
+                    if (pending.destination == null) {
+                        val from = minOf(pending.date, pending.today).minus(FUTURE_EVENT_YEARS, DateTimeUnit.YEAR)
+                        val to = maxOf(pending.date, pending.today).plus(FUTURE_EVENT_YEARS, DateTimeUnit.YEAR)
+                        session.client.getEvents(pending.athleteId, from, to).none { it.id == pending.eventId }
+                    } else {
+                        val from = pending.writes.minOf { minOf(it.from, it.to) }
+                        val to = pending.writes.maxOf { maxOf(it.from, it.to) }
+                        val events = session.client.getEvents(pending.athleteId, from, to)
+                        pending.writes.all { item ->
+                            val write = DateWrite(pending.athleteId, item.event, item.from, item.to)
+                            events.firstOrNull { it.id == write.eventId }?.let(write::readsBackAsWritten) == true
+                        }
+                    }
+                if (!matched && !checked) return@withPending PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
+                if (!recovery.finish(pending)) return@withPending PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
+                if (matched) PendingEditResult.Settled else PendingEditResult.Checked(CHECKED_CALENDAR_EDIT)
+            } catch (e: IntervalsApiException) {
+                PendingEditResult.Failure("${e.message} $PENDING_CALENDAR_EDIT")
+            } catch (e: CalendarEditRecoveryException) {
+                PendingEditResult.Failure(e.message.orEmpty())
+            }
+        }
 
     /**
      * Deletes [event] by id, unless another athlete was selected since the preview; then, answered or not, reads whether
@@ -337,6 +532,7 @@ class CalendarWorkoutEditService(
         val partner: EventDto?,
         val destination: LocalDate?,
         val today: LocalDate?,
+        val planId: Long?,
         val check: LooseEditCheck,
         val fingerprint: String,
     )
@@ -361,9 +557,21 @@ class CalendarWorkoutEditService(
         val events = raw.map(DtoMapping::event)
         val dto = raw.firstOrNull { it.id == eventId && DtoMapping.event(it).date == date } ?: return null
         val event = DtoMapping.event(dto)
-        val prefs = session.verificationPreferences.preferencesIo("read") { it.load() }
         val applied = planDto.trainingPlanId
+        val prefs =
+            session.verificationPreferences.preferencesIo("read") {
+                it.loadScoped(preferenceReadResources(athleteId, session.ownerId, applied))
+            }
         val record = applied?.let { prefs.plans[it.toString()] }
+        if (recovery != null &&
+            applied != null &&
+            (record == null || record.ownerId != session.ownerId || record.athleteId != athleteId)
+        ) {
+            throw PreferencesException(
+                "The applied plan's browser history is unavailable; this workout cannot be safely edited.",
+                IllegalStateException("Plan history unavailable"),
+            )
+        }
         val planned = MovedEvents.of(record, applied, session.ownerId, athleteId, events).keys
         val ranToday = today != null && today in dates && session.ranToday(today, athleteId)
         val check = LooseEdits.check(LooseEditInput(event, destination, events, planned, today, ranToday))
@@ -374,6 +582,7 @@ class CalendarWorkoutEditService(
             sha256Hex(
                 listOf(
                     athleteId,
+                    applied,
                     dto,
                     partner,
                     days,
@@ -385,7 +594,7 @@ class CalendarWorkoutEditService(
                     check,
                 ).joinToString("\n"),
             )
-        return Read(dto, partner, destination, today, check, fingerprint)
+        return Read(dto, partner, destination, today, applied, check, fingerprint)
     }
 
     /** [read] as a preview for [athleteId] at [selection], with the findings an analysis says the edit brings. */

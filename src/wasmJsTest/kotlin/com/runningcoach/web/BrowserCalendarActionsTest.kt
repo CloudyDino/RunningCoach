@@ -157,6 +157,7 @@ class BrowserCalendarActionsTest {
                             .flatMap { it.entries }
                             .first { it.event?.id == EDITED_EVENT }
                     actions.select(entry, calendar)
+                    assertTrue(eventually { !actions.editStatus.value.loading })
                     assertEquals(
                         "This workout isn't linked to this plan, or was changed outside RunningCoach on the web.",
                         actions.editStatus.value.error,

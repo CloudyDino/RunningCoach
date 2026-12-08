@@ -1186,7 +1186,7 @@ book source) for each decision below.
   on a 429, a 5xx or a transport failure aside; the app never issues it again once the client gives up; review LEC-4)
   carries its `start_date_local` (and an
   `end_date_local` it has) the same days later at the same time of day, and nothing else: no name, description,
-  category or plan link. A swap writes the moved event first, then its partner. A PUT that fails, or whose answer is
+  category or plan link. A swap writes the moved event first, then its partner. On desktop, a PUT that fails, or whose answer is
   lost, is read once: an event that holds the move is put back on its old date, one on its old date was not moved, one
   elsewhere changed since and is left, and one that cannot be read is reported as unknown and never sent again; a swap's
   first event is restored the same way once its second PUT fails. Once every PUT landed the events are read back: each
@@ -1199,13 +1199,16 @@ book source) for each decision below.
   request aside), and, answered or not, one read of the athlete's events ten years either side of today and its date:
   gone is deleted, still there (on any date) is not, and a read that fails says it couldn't tell. The app never issues
   it again once the client gives up.
-- **Browser**: the web app shows both actions disabled, "Coming soon in the browser…", until it can recover an
-  interrupted write (web SPEC "Calendar workouts"). `AppServices.calendarWorkoutEdits` is off unless a platform turns it
-  on, and only the desktop's `Main.kt` does (review LEC-3), so a new platform fails closed.
+- **Browser**: the web app enables these actions with durable, cross-tab reservations and a journal. With an applied
+  plan it refuses unlinked workouts if that plan's browser history is missing or belongs to another athlete; without
+  an applied plan the user confirms starting browser history. The browser records the intended event writes before
+  sending. After interruption or a lost response, Check again reads only; it never resends or restores a partially
+  completed swap. An unverified change remains reserved until read-back settles it or the user explicitly releases it
+  after checking intervals.icu, acknowledging that the earlier request could still arrive.
 
-Source: [CalendarWorkoutEdits.kt](/src/main/kotlin/com/runningcoach/domain/CalendarWorkoutEdits.kt),
-[CalendarWorkoutEditService.kt](/src/main/kotlin/com/runningcoach/app/CalendarWorkoutEditService.kt),
-[CalendarLoose.kt](/src/main/kotlin/com/runningcoach/ui/CalendarLoose.kt)
+Source: [CalendarWorkoutEdits.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarWorkoutEdits.kt),
+[CalendarWorkoutEditService.kt](/src/commonMain/kotlin/com/runningcoach/app/CalendarWorkoutEditService.kt),
+[CalendarLoose.kt](/src/commonMain/kotlin/com/runningcoach/ui/CalendarLoose.kt)
 Test: [CalendarWorkoutEditsTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarWorkoutEditsTest.kt),
 [CalendarWorkoutEditServiceTest.kt](/src/test/kotlin/com/runningcoach/app/CalendarWorkoutEditServiceTest.kt),
 [CalendarLooseHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarLooseHolderTest.kt)
