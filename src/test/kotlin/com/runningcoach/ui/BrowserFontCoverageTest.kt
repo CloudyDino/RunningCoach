@@ -7,6 +7,12 @@ import java.nio.ByteOrder
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+/**
+ * The bundled fonts, subset by `scripts/subset-fonts.py`, against the text the app draws: every non-ASCII character in the
+ * desktop's, the browser's, the shared and the preview's sources and text resources must be in each primary font or in
+ * the browser's symbol fallbacks, so new text can't silently lose a glyph to the subsetting. Test sources are left out:
+ * they hold deliberately odd strings (lone surrogates, emoji) the app never draws.
+ */
 class BrowserFontCoverageTest {
     @Test
     fun `bundled fonts cover non ASCII source and resource text`() {
@@ -18,7 +24,9 @@ class BrowserFontCoverageTest {
         val roots =
             listOf(
                 "src/commonMain/kotlin",
+                "src/main/kotlin",
                 "src/wasmJsMain/kotlin",
+                "src/wasmJsPreview/kotlin",
                 "src/commonMain/composeResources",
                 "src/wasmJsMain/composeResources",
                 "src/wasmJsMain/resources",
