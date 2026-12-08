@@ -245,6 +245,11 @@ intervals.icu; the panel warns that the request could still arrive. Suggestions 
 cards and unplanned calendar workouts. Batch targets are durably journaled before any PUT; unresolved or partial batches
 remain pending for read-only Check again or explicit release after the user checks intervals.icu. Browser Accept never
 sends compensating writes. Other writable suggestions remain desktop-only.
+The browser Suggestions page uses the desktop's layout and composables: the header's analysis time, plan picker and
+Analyse again; the write rule (its key hints only where shortcuts are handled); the method question as an attention
+notice, whose choice starts the browser's record with that method; the To review and For information filters; and the
+grouped rows, each opening to its card. A plan picked that isn't applied is analysed read-only in the browser: its
+cards can be rejected or dismissed, but Accept and goal edits for it stay in the desktop app.
 Reject and Dismiss are stored in the browser's athlete settings, not shared across devices. A pending write keeps
 Analyse again available and checking or releasing an Accept refreshes setup and analysis.
 The shared plan writer records browser plan writes step by step, finishes an

@@ -509,7 +509,30 @@ internal fun ReadOnlyShell(
                                             { if (!editLocked()) tab = AppTab.CALENDAR },
                                         )
                                     tab == AppTab.SUGGESTIONS ->
-                                        Page(tab.title, context = name) {
+                                        WebSuggestionsPage(
+                                            suggestions,
+                                            generatorSetupState,
+                                            athlete,
+                                            locked,
+                                            refresh,
+                                            { method ->
+                                                if (!editLocked()) {
+                                                    sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                        generatorSetup.confirm(athlete, method)
+                                                    }
+                                                }
+                                            },
+                                            {
+                                                if (!editLocked()) {
+                                                    sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                        generatorSetup.refresh(athlete)
+                                                        if (reads.selectedAthleteId.value == athlete) refresh++
+                                                    }
+                                                }
+                                            },
+                                            name,
+                                            { if (!editLocked()) tab = AppTab.CALENDAR },
+                                        ) {
                                             WebAcceptRecoveryPanel(
                                                 acceptRecoveryState,
                                                 locked,
@@ -579,28 +602,6 @@ internal fun ReadOnlyShell(
                                                     if (reads.selectedAthleteId.value == athlete) {
                                                         generatorSetup.refresh(athlete)
                                                         refresh++
-                                                    }
-                                                },
-                                            )
-                                            WebSuggestionsPage(
-                                                suggestions,
-                                                generatorSetupState,
-                                                athlete,
-                                                locked,
-                                                refresh,
-                                                { method ->
-                                                    if (!editLocked()) {
-                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                            generatorSetup.confirm(athlete, method)
-                                                        }
-                                                    }
-                                                },
-                                                {
-                                                    if (!editLocked()) {
-                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                            generatorSetup.refresh(athlete)
-                                                            if (reads.selectedAthleteId.value == athlete) refresh++
-                                                        }
                                                     }
                                                 },
                                             )

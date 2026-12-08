@@ -26,7 +26,9 @@ internal class BrowserSuggestionsSession(
     override val athleteId get() = session.selectedAthleteId.value
     override val selectionEpoch get() = session.selectionEpoch
 
-    override suspend fun analyse() = analysis.analyse(null, null)
+    override suspend fun analyse() = analyse(null)
+
+    override suspend fun analyse(folderId: Long?) = analysis.analyse(folderId, null)
 
     override suspend fun reject(
         athleteId: String,

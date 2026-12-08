@@ -2,10 +2,13 @@ package com.runningcoach.ui
 
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
@@ -29,9 +32,20 @@ import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class WebSuggestionsUiTest {
+    private fun ComposeUiTest.shown(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    /** Opens every collapsed row to its card, as Review does. */
+    private fun ComposeUiTest.openRows() {
+        while (shown("Review")) {
+            onAllNodesWithText("Review")[0].performScrollTo().performClick()
+            waitForIdle()
+        }
+    }
+
     @Test
     fun `unsupported and advisory cards explain their missing Accept action`() =
         runComposeUiTest {
@@ -61,7 +75,17 @@ class WebSuggestionsUiTest {
                     override val selectionEpoch = 0L
 
                     override suspend fun analyse() =
-                        AnalysisContext(emptyList(), 1, true, listOf(unsupported, away, advisory), null, false, null, today = date)
+                        AnalysisContext(
+                            emptyList(),
+                            1,
+                            true,
+                            listOf(unsupported, away, advisory),
+                            null,
+                            false,
+                            null,
+                            today = date,
+                            appliedFolderId = 1,
+                        )
 
                     override suspend fun reject(
                         athleteId: String,
@@ -94,21 +118,16 @@ class WebSuggestionsUiTest {
                     WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
                 }
             }
-            waitUntil(timeoutMillis = 5_000) {
-                onAllNodes(
-                    androidx.compose.ui.test
-                        .hasText("Accept this suggestion in the desktop app."),
-                ).fetchSemanticsNodes().isNotEmpty()
-            }
+            waitUntil(timeoutMillis = 5_000) { shown("Review") }
+            openRows()
+            assertEquals(2, onAllNodesWithText(ACCEPT_ON_DESKTOP).fetchSemanticsNodes().size)
+            assertTrue(listOf("Tuesday", "Easy 5 mi", "Easy 4 mi", "Wednesday", "Tempo", REMOVED_WORKOUT).all { shown(it) })
+            // For information shows only the advisory cards, as on the desktop.
+            onNodeWithText("Show").performScrollTo().performClick()
+            openRows()
             onNodeWithText("Accept").assertDoesNotExist()
-            onNodeWithText("Advisory only: This is an outside plan.").assertExists()
-            onNodeWithText("10 → 8").assertExists()
-            onNodeWithText("Tuesday").assertExists()
-            onNodeWithText("Easy 5 mi").assertExists()
-            onNodeWithText("Easy 4 mi").assertExists()
-            onNodeWithText("Wednesday").assertExists()
-            onNodeWithText("Tempo").assertExists()
-            onNodeWithText(REMOVED_WORKOUT).assertExists()
+            assertTrue(shown(INFORMATION_EXTERNAL))
+            assertTrue(shown("10 → 8"))
             onNodeWithText("Dismiss").assertExists()
         }
 
@@ -186,7 +205,18 @@ class WebSuggestionsUiTest {
                     ) = Unit
 
                     override suspend fun analyse() =
-                        AnalysisContext(emptyList(), 1, true, emptyList(), null, true, null, record = record, today = date)
+                        AnalysisContext(
+                            emptyList(),
+                            1,
+                            true,
+                            emptyList(),
+                            null,
+                            true,
+                            null,
+                            record = record,
+                            today = date,
+                            appliedFolderId = 1,
+                        )
 
                     override suspend fun accept(
                         suggestion: Suggestion,
@@ -227,7 +257,7 @@ class WebSuggestionsUiTest {
             onNodeWithText("50:00").performTextClearance()
             onNode(hasSetTextAction()).performTextInput("55:00")
             assertEquals(null, saved)
-            onNodeWithText("Save goal").performClick()
+            onNodeWithText("Save").performClick()
             waitUntil(timeoutMillis = 5_000) { saved != null }
             assertEquals(3300, saved)
         }
@@ -265,7 +295,7 @@ class WebSuggestionsUiTest {
                     ) = Unit
 
                     override suspend fun analyse() =
-                        AnalysisContext(emptyList(), 1, true, listOf(suggestion), context, true, null, today = date)
+                        AnalysisContext(emptyList(), 1, true, listOf(suggestion), context, true, null, today = date, appliedFolderId = 1)
 
                     override suspend fun accept(
                         suggestion: Suggestion,
@@ -296,16 +326,12 @@ class WebSuggestionsUiTest {
                     WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
                 }
             }
-            waitUntil(timeoutMillis = 5_000) {
-                onAllNodes(
-                    androidx.compose.ui.test
-                        .hasText("Accept"),
-                ).fetchSemanticsNodes().isNotEmpty()
-            }
-            onNodeWithText("Before workout").assertExists()
-            onNodeWithText("After workout").assertExists()
+            waitUntil(timeoutMillis = 5_000) { shown("Review") }
+            openRows()
+            assertTrue(shown("Before workout"))
+            assertTrue(shown("After workout"))
             assertEquals(0, writes)
-            onNodeWithText("Accept").performClick()
+            onNodeWithText("Accept").performScrollTo().performClick()
             waitUntil(timeoutMillis = 5_000) { writes == 1 }
         }
 
@@ -359,13 +385,9 @@ class WebSuggestionsUiTest {
                     WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
                 }
             }
-            waitUntil(timeoutMillis = 5_000) {
-                onAllNodes(
-                    androidx.compose.ui.test
-                        .hasText("Accept"),
-                ).fetchSemanticsNodes().isNotEmpty()
-            }
-            onNodeWithText("Accept").performClick()
+            waitUntil(timeoutMillis = 5_000) { shown("Review") }
+            openRows()
+            onNodeWithText("Accept").performScrollTo().performClick()
             onNodeWithText("Change the Run threshold pace?").assertExists()
             assertEquals(0, writes)
             onNodeWithText("Change threshold").performClick()

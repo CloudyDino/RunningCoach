@@ -1,35 +1,40 @@
 package com.runningcoach.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import com.runningcoach.app.valueChange
 import com.runningcoach.domain.MethodId
-import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
-import com.runningcoach.domain.formatDuration
-import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ErrorText
-import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
-import com.runningcoach.ui.components.Panel
-import com.runningcoach.ui.theme.Spacing
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Said in place of Accept on a card the web doesn't write. */
+internal const val ACCEPT_ON_DESKTOP = "Accept this suggestion in the desktop app."
+
+/** Said in place of Accept on a card of a plan picked that isn't applied to the athlete's calendar. */
+internal const val ACCEPT_APPLIED_ONLY = "Accept suggestions for a plan that isn't applied in the desktop app."
+
+/** Said once on the web's Suggestions page, as a write elsewhere between its check and its save may be overwritten. */
+internal const val ONE_PLACE_AT_A_TIME =
+    "Edit a plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten."
+
+/** Said until the browser keeps its own record of the applied plan's changes. */
+internal const val WEB_RECORD_NOTE =
+    "RunningCoach on the web keeps its own record in this browser; changes made elsewhere aren't known here."
+
+/**
+ * The web's Suggestions page, laid out as the desktop's ([SuggestionsScreen]): the header with when the analysis finished,
+ * the plan picker and Analyse again; the write rule; the method question; the race goal; and the triage list, each row
+ * opening to its card. [recovery] shows the unfinished writes to check first. Until the browser keeps a record of the
+ * applied plan ([setup]), the page asks to start one ([onConfirmHistory]), naming the method when none is known; Accept
+ * is offered only for what the web writes, and only on the applied plan.
+ */
 @Composable
 internal fun WebSuggestionsPage(
     holder: WebSuggestionsHolder,
@@ -39,9 +44,11 @@ internal fun WebSuggestionsPage(
     refresh: Int,
     onConfirmHistory: (MethodId?) -> Unit,
     onReload: () -> Unit,
+    athleteName: String? = null,
+    onViewCalendar: (() -> Unit)? = null,
+    recovery: @Composable ColumnScope.() -> Unit = {},
 ) {
     val state by holder.state.collectAsState()
-    var method by remember(athleteId, setup.folderId) { mutableStateOf<MethodId?>(null) }
     DisposableEffect(holder, athleteId) { onDispose { holder.cancelThreshold() } }
     LaunchedEffect(holder, athleteId, holder.selectionEpoch, setup.ready, setup.busy, refresh) {
         if (setup.athleteId == athleteId &&
@@ -52,120 +59,107 @@ internal fun WebSuggestionsPage(
             holder.load()
         }
     }
-    setup.error?.let {
-        ErrorText(
-            if (setup.pendingWrite) {
-                "A change is pending. Check unfinished writes above, or on the Calendar or Plan tab, before analysing."
+    val ready = setup.athleteId == athleteId && setup.ready
+    val context = state.context.takeIf { ready && state.athleteId == athleteId }
+    val planName = analysedPlanName(context, state.selectedFolderId)
+    Page(
+        AppTab.SUGGESTIONS.title,
+        context = athleteName,
+        contextDetail = planName.takeUnless { planPickerShown(context) },
+        loading = state.loading || state.writing || setup.busy,
+        actions = {
+            SuggestionsHeaderActions(
+                state.analysedAt.takeIf { context != null },
+                context,
+                state.selectedFolderId,
+                { if (!locked) holder.selectFolder(it) },
+                { if (ready) holder.load() else onReload() },
+                !locked && !state.loading && !state.writing && !setup.busy,
+                pickerEnabled = !locked && !state.loading && !state.writing,
+            )
+        },
+    ) {
+        recovery()
+        setup.error?.let {
+            ErrorText(
+                if (setup.pendingWrite) {
+                    "A change is pending. Check unfinished writes above, or on the Calendar or Plan tab, before analysing."
+                } else {
+                    it
+                },
+            )
+        }
+        if (setup.athleteId == athleteId && setup.needsHistory) {
+            if (setup.needsMethod) {
+                // Choosing the method starts the browser's record with it, as choosing one records it on the desktop.
+                MethodQuestion(null, { if (!locked) onConfirmHistory(it) }, enabled = !locked && !setup.busy)
+                Muted(WEB_RECORD_NOTE)
             } else {
-                it
-            },
-        )
-    }
-    if (setup.athleteId == athleteId && setup.needsHistory) {
-        Muted("RunningCoach on the web keeps its own record in this browser; changes made elsewhere aren't known here.")
-        if (setup.needsMethod) {
-            Muted(methodQuestion(null))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                MethodId.entries.forEach { choice ->
-                    AppButton(choice.displayName, { method = choice }, enabled = !locked)
+                Notice(WEB_RECORD_NOTE) {
+                    AppButton("Continue", { if (!locked) onConfirmHistory(null) }, enabled = !locked && !setup.busy)
                 }
             }
-            method?.let { Muted("Selected: ${it.displayName}") }
         }
-        AppButton("Continue", { onConfirmHistory(method) }, enabled = !locked && (!setup.needsMethod || method != null))
-    }
-    if (setup.athleteId != athleteId || !setup.ready) {
-        if (setup.athleteId == athleteId && setup.pendingWrite) {
-            AppButton("Analyse again", onReload, enabled = !locked && !setup.busy)
+        if (!ready) return@Page
+        state.error?.let { ErrorText(it) }
+        state.notice?.let { Muted(it) }
+        if (context != null) {
+            WriteRule(athleteName)
+            // What the web can't know, said once under the write rule.
+            Muted("$DESKTOP_SETTINGS_UNKNOWN $WEB_TIME_OFF_NOTE $ONE_PLACE_AT_A_TIME")
+            context.calendar?.let { CalendarNotice(it) }
+            context.record?.let { record ->
+                GoalRow(record, { if (!locked) holder.setGoal(it) }, enabled = !locked && !state.writing && context.showsAppliedPlan)
+            }
         }
-        return
-    }
-    Muted(DESKTOP_SETTINGS_UNKNOWN)
-    Muted(WEB_TIME_OFF_NOTE)
-    Muted("Edit a plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.")
-    AppButton("Analyse again", onReload, enabled = !locked && !state.loading && !state.writing)
-    state.error?.let { ErrorText(it) }
-    state.notice?.let { Muted(it) }
-    state.result?.let { AcceptResultView(it) }
-    if (state.athleteId != athleteId) return
-    if (state.loading) Muted("Analysing…")
-    val context = state.context ?: return
-    context.record?.takeIf { record -> PlanType.entries.firstOrNull { it.name == record.planType }?.hasRace == true }?.let { record ->
-        var editing by remember(athleteId, record.folderId) { mutableStateOf(false) }
-        var text by remember(athleteId, record.folderId, record.goalTimeSec) {
-            mutableStateOf(record.goalTimeSec?.let { formatDuration(it.toLong()) }.orEmpty())
-        }
-        Panel(Modifier.fillMaxWidth()) {
-            Text("Race goal", style = MaterialTheme.typography.titleSmall)
-            if (editing) {
-                Field("Goal time", text, { text = it }, placeholder = RACE_TIME_PLACEHOLDER, error = goalTimeError(text))
-                val seconds = parseGoalTime(text)
-                AppButton(
-                    "Save goal",
-                    {
-                        seconds?.let(holder::setGoal)
-                        editing = false
+        state.result?.let { AcceptResultView(it, athleteName, onViewCalendar) }
+        if (context != null && !state.loading) {
+            TriageList(
+                context.suggestions,
+                context.fullyLabelled,
+                SuggestionActions(
+                    { if (!locked) holder.accept(it) },
+                    { if (!locked) holder.reject(it) },
+                    acceptEnabled = !locked && !state.writing,
+                    rejectEnabled = !locked && !state.writing,
+                    acceptUnavailable = { suggestion ->
+                        when {
+                            !context.showsAppliedPlan -> ACCEPT_APPLIED_ONLY
+                            !webAccepts(suggestion) -> ACCEPT_ON_DESKTOP
+                            else -> null
+                        }
                     },
-                    enabled = seconds != null && !locked && !state.writing,
-                )
-                AppButton("Cancel", { editing = false })
-            } else {
-                Muted(record.goalTimeSec?.let { formatDuration(it.toLong()) } ?: "No race goal is set for this plan.")
-                AppButton(if (record.goalTimeSec == null) "Set goal" else "Edit goal", { editing = true }, enabled = !locked)
-            }
-        }
-    }
-    if (context.suggestions.isEmpty()) Muted(noSuggestionsText(context.folderId != null, context.calendar))
-    context.suggestions.forEach { suggestion ->
-        Panel(Modifier.fillMaxWidth()) {
-            val title = cardTitle(suggestion, LocalUnits.current)
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Muted(suggestionMeta(suggestion, onCard = true))
-            Text(suggestion.reason)
-            if (suggestion.before != null && suggestion.after != null) DiffView(suggestion)
-            if (suggestion.planDiff.isNotEmpty()) PlanDiffChips(suggestion.planDiff, "Date")
-            suggestion.threshold?.let { ThresholdBasisView(it) }
-            if (suggestion.before == null &&
-                suggestion.after == null &&
-                suggestion.threshold == null &&
-                (suggestion.currentValue != null || suggestion.proposedValue != null) &&
-                title != valueChange(suggestion)
-            ) {
-                Text(valueChange(suggestion))
-            }
-            suggestion.notes.forEach { Muted(it) }
-            if (suggestion.calendarWorkout) {
-                Muted(if (suggestion.weekEdits.isEmpty()) CALENDAR_CARD_NOTE else CALENDAR_WEEK_CARD_NOTE)
-            }
-            Muted(suggestion.citation)
-            if (!suggestion.writable) Notice(advisoryNotice(suggestion), transparent = true)
-            val supported =
-                suggestion.writable &&
-                    (
-                        !suggestion.calendarWorkout &&
-                            suggestion.action == SuggestionAction.WorkoutEdit ||
-                            suggestion.action == null &&
-                            !suggestion.calendarWorkout &&
-                            suggestion.targetWorkoutId != null &&
-                            suggestion.after != null ||
-                            suggestion.calendarWorkout &&
-                            suggestion.action == SuggestionAction.CalendarEdit &&
-                            suggestion.targetWorkoutId != null &&
-                            suggestion.after != null ||
-                            suggestion.action == SuggestionAction.TrimWeek &&
-                            suggestion.weekEdits.any { it.writable } ||
-                            suggestion.action is SuggestionAction.WriteThreshold ||
-                            suggestion.action is SuggestionAction.StoreGoal
-                    )
-            if (supported) {
-                AppButton("Accept", { holder.accept(suggestion) }, enabled = !locked && !state.writing)
-            } else if (suggestion.writable) {
-                Muted("Accept this suggestion in the desktop app.")
-            }
-            AppButton(if (suggestion.writable) "Reject" else "Dismiss", { holder.reject(suggestion) }, enabled = !locked && !state.writing)
+                ),
+                null,
+                context.folderId != null,
+                null,
+                athleteName,
+                context.calendar,
+                null,
+            )
         }
     }
     state.confirming?.let {
         ThresholdConfirm(it, { if (!locked) holder.confirmThreshold() }, holder::cancelThreshold)
     }
 }
+
+/** Whether the web writes [suggestion]'s Accept: a workout or calendar edit, a week's trims, the threshold or the goal. */
+internal fun webAccepts(suggestion: Suggestion): Boolean =
+    suggestion.writable &&
+        (
+            !suggestion.calendarWorkout &&
+                suggestion.action == SuggestionAction.WorkoutEdit ||
+                suggestion.action == null &&
+                !suggestion.calendarWorkout &&
+                suggestion.targetWorkoutId != null &&
+                suggestion.after != null ||
+                suggestion.calendarWorkout &&
+                suggestion.action == SuggestionAction.CalendarEdit &&
+                suggestion.targetWorkoutId != null &&
+                suggestion.after != null ||
+                suggestion.action == SuggestionAction.TrimWeek &&
+                suggestion.weekEdits.any { it.writable } ||
+                suggestion.action is SuggestionAction.WriteThreshold ||
+                suggestion.action is SuggestionAction.StoreGoal
+        )

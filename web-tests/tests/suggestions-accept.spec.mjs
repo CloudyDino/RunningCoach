@@ -112,9 +112,12 @@ test("a loose calendar workout suggestion can be accepted and verified", async (
     await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
     const continueButton = page.getByRole("button", { name: "Continue", exact: true });
     if (await continueButton.isVisible().catch(() => false)) await continueButton.click({ force: true });
-    await expect(page.getByText(/asks for .* faster than your current easy pace/i)).toBeVisible({ timeout: 30_000 });
+    // As on the desktop, each suggestion is a row that opens to its card.
+    await page.getByRole("button", { name: "Review", exact: true }).first().click({ force: true, timeout: 30_000 });
+    await expect(page.getByText(/asks for .* faster than your current easy pace/i).first()).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Accept", exact: true }).click({ force: true });
-    await expect(page.getByText("Applied to the athlete's calendar.")).toBeVisible({ timeout: 30_000 });
+    // The receipt names the athlete, as on the desktop, once their name is read.
+    await expect(page.getByText(/^Applied to (Synthetic Runner's|the athlete's) calendar\.$/)).toBeVisible({ timeout: 30_000 });
     expect(writes).toHaveLength(1);
     expect(writes[0].method).toBe("PUT");
     expect(writes[0].path).toBe("/events/8801");
