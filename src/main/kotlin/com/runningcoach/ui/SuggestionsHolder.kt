@@ -17,7 +17,6 @@ import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
-import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
@@ -295,18 +294,6 @@ class SuggestionsHolder(
         if (athleteId != session.selectedAthleteId.value) return
         mutableState.update { it.withoutActions().copy(error = "Accepting stopped: ${failure.message}. $check") }
     }
-
-    /** Stores an injury report for the selected athlete starting [startDate]; while active only rule 8 applies (AC 31). */
-    fun reportInjury(
-        startDate: LocalDate,
-        note: String,
-    ): Job = updateThenAnalyse { it.copy(injuryReports = it.injuryReports + InjuryReportRecord(startDate.toString(), note)) }
-
-    /** Marks every active injury report of the selected athlete resolved [on], so the other rules apply again (AC 68). */
-    fun resolveInjury(on: LocalDate): Job =
-        updateThenAnalyse { s ->
-            s.copy(injuryReports = s.injuryReports.map { if (it.resolvedOn == null) it.copy(resolvedOn = on.toString()) else it })
-        }
 
     /**
      * Whether the injury date picker offers [date]: not after today (SPEC AC 97) and, when the analysis has an active

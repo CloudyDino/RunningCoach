@@ -258,7 +258,7 @@ internal object QualityRules {
         val settingsId = input.thresholdSettingsId
         val write =
             if (anchor != null && anchor.source in WRITABLE_ANCHOR_SOURCES && settingsId != null) {
-                SuggestionAction.WriteThreshold(settingsId, t, anchor, setting)
+                SuggestionAction.WriteThreshold(settingsId, t, anchor, setting, input.thresholdAnchorFolderId)
             } else {
                 null
             }

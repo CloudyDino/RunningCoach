@@ -15,9 +15,11 @@ import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.PreferenceResources
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.testing.WriteHarness
 import com.runningcoach.testing.runHarnessTest
@@ -41,8 +43,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -90,6 +94,39 @@ class BrowserTimeOffTest {
             spans.spans.checkAgain()!!.join()
             assertNull(spans.spans.state.value.editor)
             assertEquals(listOf("POST"), upstream.writes().map { it.method })
+        }
+
+    @Test
+    fun suggestionsInjuryReportUsesJournaledSpanCreateAndRecoversWithoutResending() =
+        timeOffTest {
+            val first = tab()
+            val holder = first.holder()
+            holder.load().join()
+            val today = first.session.today()
+            upstream.script(method = "POST", behavior = Faults.landThenDisconnect())
+
+            holder.reportInjury(today.minus(1, DateTimeUnit.DAY), "Synthetic calf", today, SpanKind.INJURED).join()
+
+            val editor = assertNotNull(holder.spans.state.value.editor)
+            assertNotNull(editor.unconfirmed)
+            assertTrue(editor.error.orEmpty().contains("may still arrive"), editor.error)
+            assertTrue(stored().injuryReports.isEmpty())
+            assertEquals(1, upstream.landedWrites().size)
+
+            val second = tab()
+            val reloaded = second.holder()
+            second.recovery.refresh()
+            assertTrue(
+                second.recovery.state.value.pending
+                    .isEmpty(),
+            )
+            assertEquals(1, upstream.landedWrites().size, "Recovery checks the existing event; it does not POST again.")
+            reloaded.load().join()
+            assertTrue(
+                reloaded.state.value.events
+                    .any { it.kind == SpanKind.INJURED && it.note == "Synthetic calf" },
+            )
+            assertTrue(stored().injuryReports.isEmpty())
         }
 
     @Test
@@ -560,7 +597,11 @@ class BrowserTimeOffTest {
 
         fun tab() = TimeOffTab(harness, scope).also { opened += it }
 
-        suspend fun stored(): AthleteSettings = assertNotNull(harness.storedPreferences()).settings(RUNNER)
+        suspend fun stored(): AthleteSettings =
+            assertNotNull(
+                BrowserPreferencesStore(harness.databaseName)
+                    .load(COACH, setOf(PreferenceResources.athlete(RUNNER))),
+            ).preferences.settings(RUNNER)
 
         suspend fun <T> withQuotaExceeded(block: suspend () -> T) = harness.withQuotaExceeded(block)
 

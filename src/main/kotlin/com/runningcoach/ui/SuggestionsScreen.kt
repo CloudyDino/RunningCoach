@@ -12,10 +12,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.InjuryReport
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.ui.components.AppButton
@@ -29,8 +31,8 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Tone
-import com.runningcoach.ui.components.withCurrentDate
 import com.runningcoach.ui.theme.Spacing
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 
 /**
@@ -46,6 +48,7 @@ fun SuggestionsScreen(
     realign: RealignHolder,
     athleteName: String? = null,
     onViewCalendar: (() -> Unit)? = null,
+    timeOff: TimeOffHolder? = null,
 ) {
     val state by holder.state.collectAsState()
     val realigning by realign.state.collectAsState()
@@ -90,7 +93,7 @@ fun SuggestionsScreen(
             if (context.folderId != null && !context.methodKnown) MethodQuestion(planName, { holder.chooseMethod(it) })
             context.calendar?.let { CalendarNotice(it) }
         }
-        InjuryRow(context?.activeInjury, reporting, { reporting = it }, holder)
+        InjuryRow(context?.activeInjury, reporting, { reporting = it }, holder, timeOff)
         context?.record?.let { GoalRow(it, holder) }
         state.result?.let { AcceptResultView(it, athleteName, onViewCalendar) }
         state.revision?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar = onViewCalendar) }
@@ -131,9 +134,25 @@ private fun InjuryRow(
     reporting: Boolean,
     setReporting: (Boolean) -> Unit,
     holder: SuggestionsHolder,
+    timeOff: TimeOffHolder?,
 ) {
     val date = remember { mutableStateOf<LocalDate?>(null) }
     var note by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf(SpanKind.INJURED) }
+    var saving by remember(active, reporting) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val spanState =
+        timeOff
+            ?.spans
+            ?.state
+            ?.collectAsState()
+            ?.value
+    val writeError =
+        timeOff
+            ?.state
+            ?.collectAsState()
+            ?.value
+            ?.error ?: spanState?.editor?.error
     if (!reporting) {
         if (active != null) {
             Notice(
@@ -141,9 +160,10 @@ private fun InjuryRow(
                 tone = Tone.ATTENTION,
                 icon = AppIcons.Heart,
             ) {
-                AppButton("Mark resolved", { setReporting(true) })
+                AppButton("Mark resolved", { setReporting(true) }, enabled = timeOff != null)
             }
         }
+        writeError?.let { ErrorText(it) }
         return
     }
     Panel(Modifier.fillMaxWidth()) {
@@ -159,21 +179,71 @@ private fun InjuryRow(
             )
             if (active == null) Field("Note", note, { note = it }, Modifier.weight(2f), placeholder = "For example: sore left calf")
         }
+        if (active == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                AppButton(
+                    "Injury",
+                    { kind = SpanKind.INJURED },
+                    kind =
+                        if (kind ==
+                            SpanKind.INJURED
+                        ) {
+                            ButtonKind.PRIMARY
+                        } else {
+                            ButtonKind.GHOST
+                        },
+                )
+                AppButton("Illness", { kind = SpanKind.SICK }, kind = if (kind == SpanKind.SICK) ButtonKind.PRIMARY else ButtonKind.GHOST)
+            }
+        }
+        writeError?.let { ErrorText(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton(
                 if (active == null) "Report" else "Resolve",
                 {
-                    withCurrentDate(date) { day ->
-                        if (active == null) holder.reportInjury(day, note.trim()) else holder.resolveInjury(day)
+                    val day = date.value
+                    if (day != null && timeOff != null && !saving) {
+                        saving = true
+                        scope.launch {
+                            try {
+                                if (active ==
+                                    null
+                                ) {
+                                    timeOff
+                                        .reportInjury(
+                                            day,
+                                            note.trim(),
+                                            holder.state.value.context
+                                                ?.today ?: day,
+                                            kind,
+                                        ).join()
+                                } else {
+                                    timeOff
+                                        .resolveInjury(
+                                            active,
+                                            day,
+                                            holder.state.value.context
+                                                ?.today ?: day,
+                                        ).join()
+                                }
+                                val after = timeOff.spans.state.value.editor
+                                val failed = timeOff.state.value.error != null || after?.error != null
+                                if (!failed) {
+                                    date.value = null
+                                    note = ""
+                                    setReporting(false)
+                                }
+                            } finally {
+                                saving = false
+                            }
+                        }
                     }
-                    date.value = null
-                    note = ""
-                    setReporting(false)
                 },
                 kind = ButtonKind.PRIMARY,
-                enabled = date.value != null,
+                enabled = date.value != null && timeOff != null && !saving,
+                busy = saving,
             )
-            AppButton("Cancel", { setReporting(false) }, kind = ButtonKind.GHOST)
+            AppButton("Cancel", { setReporting(false) }, kind = ButtonKind.GHOST, enabled = !saving)
         }
     }
 }

@@ -55,22 +55,25 @@ class SpanEditorHolder(
         first: LocalDate,
         last: LocalDate,
         today: LocalDate,
-    ) {
-        if (busy) return
+        kind: SpanKind? = null,
+    ): Boolean {
+        if (busy) return false
         val start = minOf(first, last)
-        val kind = if (start > today) SpanKind.HOLIDAY else SpanKind.SICK
+        val initialKind = kind ?: if (start > today) SpanKind.HOLIDAY else SpanKind.SICK
+        require(initialKind in SPAN_KINDS)
         open(
             SpanEditor(
                 session.selectedAthleteId.value,
                 session.selectionEpoch,
                 null,
-                kind,
+                initialKind,
                 start,
                 maxOf(first, last),
                 Availability.UNAVAILABLE,
                 intentId = session.newCreateIntent(),
             ),
         )
+        return true
     }
 
     /** Opens the editor on the span event [span] as the app reads it (AC 33). */

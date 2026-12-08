@@ -23,6 +23,7 @@ sealed interface SuggestionAction {
         val tPaceSecPerMi: Double,
         val anchor: AnchorCandidate,
         val settingSecPerMi: Double?,
+        val anchorFolderId: Long? = null,
     ) : SuggestionAction
 
     /**

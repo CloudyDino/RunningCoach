@@ -37,6 +37,7 @@ import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.PlanDiffLine
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutSnapshot
@@ -79,7 +80,7 @@ class WebSuggestionsUiTest {
     fun `Suggestions injury action opens the report form and submits the entered date and note`() =
         runComposeUiTest {
             val today = LocalDate(2026, 12, 8)
-            var submitted: Pair<LocalDate, String>? = null
+            var submitted: Triple<LocalDate, String, SpanKind>? = null
             var closed = false
             setContent {
                 var reporting by remember { mutableStateOf(false) }
@@ -92,8 +93,8 @@ class WebSuggestionsUiTest {
                             null,
                             false,
                             { true },
-                            { date, note ->
-                                submitted = date to note
+                            { date, note, kind ->
+                                submitted = Triple(date, note, kind)
                                 true
                             },
                             {
@@ -110,7 +111,7 @@ class WebSuggestionsUiTest {
             onNodeWithText("For example: sore left calf").performTextInput("sore calf")
             onNodeWithText("Report").performClick()
             waitUntil(timeoutMillis = 5_000) { submitted != null && closed }
-            assertEquals(today.minusDays(2) to "sore calf", submitted)
+            assertEquals(Triple(today.minusDays(2), "sore calf", SpanKind.INJURED), submitted)
             assertTrue(closed)
         }
 
@@ -298,7 +299,7 @@ class WebSuggestionsUiTest {
                         null,
                         false,
                         { current },
-                        { _, _ ->
+                        { _, _, _ ->
                             submitted = true
                             true
                         },

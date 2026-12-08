@@ -52,6 +52,11 @@ internal class BrowserCalendarSession(
 
     override suspend fun currentThresholdAnchor(athleteId: String) = analysisCurrentThresholdAnchor(athleteId)
 
+    override suspend fun currentThresholdAnchor(
+        athleteId: String,
+        planFolderId: Long?,
+    ) = analysisCurrentThresholdAnchor(athleteId, planFolderId)
+
     override suspend fun verificationTrainingPlan(athleteId: String) = reads.trainingPlan(athleteId)
 
     override fun analysisAthleteToday(plan: TrainingPlanDto) = athleteDateAt(plan.timezone, now())

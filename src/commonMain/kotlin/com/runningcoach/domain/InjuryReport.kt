@@ -16,6 +16,8 @@ data class InjuryReport(
     val note: String,
     val resolvedOn: LocalDate?,
     val fromCalendar: Boolean = false,
+    /** The source calendar event when this report was derived from a span. */
+    val calendarEventId: Long? = null,
 ) {
     val active: Boolean get() = resolvedOn == null
 }

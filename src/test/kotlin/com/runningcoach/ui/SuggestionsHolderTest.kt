@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import androidx.compose.runtime.mutableStateOf
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisContext
@@ -67,8 +66,6 @@ import com.runningcoach.testing.testClient
 import com.runningcoach.testing.weekCards
 import com.runningcoach.testing.weekEditIds
 import com.runningcoach.testing.weekEdits
-import com.runningcoach.ui.components.DateInputState
-import com.runningcoach.ui.components.withCurrentDate
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -299,7 +296,15 @@ class SuggestionsHolderTest {
             assertFalse(holder.injuryDateSelectable(today.plusDays(1).toKotlinLocalDate()))
 
             val began = today.minusDays(5)
-            holder.reportInjury(began.toKotlinLocalDate(), "sore calf").join()
+            PreferencesStore(prefsFile).update {
+                it.copy(
+                    athletes =
+                        mapOf(
+                            ATHLETE to AthleteSettings(injuryReports = listOf(InjuryReportRecord(began.toString(), "sore calf"))),
+                        ),
+                )
+            }
+            holder.analyse().join()
             assertEquals(
                 began,
                 holder.state.value.context
@@ -312,38 +317,6 @@ class SuggestionsHolderTest {
             assertTrue(holder.injuryDateSelectable(today.toKotlinLocalDate()))
             assertFalse(holder.injuryDateSelectable(began.minusDays(1).toKotlinLocalDate()))
             assertFalse(holder.injuryDateSelectable(today.plusDays(1).toKotlinLocalDate()))
-        }
-
-    @Test
-    fun `injury Report callback uses the latest committed date`() =
-        runTest {
-            val holder = holder()
-            holder.analyse().join()
-            val selectedDate = mutableStateOf<kotlinx.datetime.LocalDate?>(today.minusDays(3).toKotlinLocalDate())
-            val onReport = { withCurrentDate(selectedDate) { holder.reportInjury(it, "sore calf") } }
-            val input = DateInputState(selectedDate.value)
-            val committed =
-                assertNotNull(
-                    input.type(
-                        today.minusDays(1).toString(),
-                        holder::injuryDateSelectable,
-                    ),
-                )
-            selectedDate.value = committed
-
-            val reportJob = assertNotNull(onReport())
-            reportJob.join()
-
-            val storedSettings = PreferencesStore(prefsFile).load().athletes.getValue(ATHLETE)
-            val report = storedSettings.injuryReports.single()
-            val activeInjury =
-                holder
-                    .state
-                    .value
-                    .context
-                    ?.activeInjury
-            assertEquals(committed.toString(), report.startDate)
-            assertEquals(committed, activeInjury?.startDate)
         }
 
     @Test

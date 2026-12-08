@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import com.runningcoach.app.AnalysisContext
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.formatDisplayDate
@@ -299,10 +300,13 @@ private fun InjuryReportForm(
             state.error,
             locked,
             isCurrent,
-            { start, note ->
-                holder.reportInjury(start, note, today).join()
+            { start, note, kind ->
+                holder.reportInjury(start, note, today, kind).join()
                 val after = holder.state.value
-                after.error == null && after.fieldErrors[TimeOffHolder.FIELD_START] == null
+                after.error == null &&
+                    after.fieldErrors[TimeOffHolder.FIELD_START] == null &&
+                    holder.spans.state.value.editor
+                        ?.error == null
             },
             onClose,
         )
@@ -315,9 +319,12 @@ private fun InjuryReportForm(
             locked,
             isCurrent,
             { date ->
-                holder.resolveInjury(activeInjury.startDate, date, today).join()
+                holder.resolveInjury(activeInjury, date, today).join()
                 val after = holder.state.value
-                after.error == null && after.fieldErrors[TimeOffHolder.FIELD_RESOLVED] == null
+                after.error == null &&
+                    after.fieldErrors[TimeOffHolder.FIELD_RESOLVED] == null &&
+                    holder.spans.state.value.editor
+                        ?.error == null
             },
             onClose,
         )
@@ -381,12 +388,13 @@ internal fun WebSuggestionsReportForm(
     error: String?,
     locked: Boolean,
     isCurrent: () -> Boolean,
-    onReport: suspend (LocalDate, String) -> Boolean,
+    onReport: suspend (LocalDate, String, SpanKind) -> Boolean,
     onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var date by remember(today) { mutableStateOf<LocalDate?>(null) }
     var note by remember(today) { mutableStateOf("") }
+    var kind by remember(today) { mutableStateOf(SpanKind.INJURED) }
     var saving by remember(today) { mutableStateOf(false) }
     Panel(Modifier.fillMaxWidth()) {
         Text(REPORT_INJURY, style = MaterialTheme.typography.titleSmall)
@@ -402,6 +410,10 @@ internal fun WebSuggestionsReportForm(
             )
             Field("Note", note, { note = it }, Modifier.weight(2f), placeholder = "For example: sore left calf")
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            AppButton("Injury", { kind = SpanKind.INJURED }, kind = if (kind == SpanKind.INJURED) ButtonKind.PRIMARY else ButtonKind.GHOST)
+            AppButton("Illness", { kind = SpanKind.SICK }, kind = if (kind == SpanKind.SICK) ButtonKind.PRIMARY else ButtonKind.GHOST)
+        }
         error?.let { ErrorText(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton(
@@ -412,7 +424,7 @@ internal fun WebSuggestionsReportForm(
                         saving = true
                         scope.launch {
                             try {
-                                if (isCurrent() && onReport(start, note.trim()) && isCurrent()) onClose()
+                                if (isCurrent() && onReport(start, note.trim(), kind) && isCurrent()) onClose()
                             } finally {
                                 saving = false
                             }

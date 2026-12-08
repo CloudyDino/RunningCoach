@@ -6,6 +6,8 @@ import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.InjuryReport
+import com.runningcoach.domain.SpanKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,7 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /**
  * Settings → Time off and injuries (availability SPEC AC 59–77): one list of the athlete's sick, injured and holiday
@@ -188,43 +192,112 @@ class TimeOffHolder(
 
     fun setReportResolved(date: LocalDate?) = editReport { it.copy(resolvedOn = date) }
 
-    /** Stores a new injury report for the selected athlete, refusing a start date after the analysis's today. */
+    /** Creates a shared SICK or INJURED calendar event for the selected athlete. */
     fun reportInjury(
         startDate: LocalDate,
         note: String,
         today: LocalDate,
+        kind: SpanKind = SpanKind.INJURED,
     ): Job {
-        if (write?.isActive == true) {
+        if (write?.isActive == true ||
+            spans.state.value.editor
+                ?.saving == true ||
+            spans.state.value.removal
+                ?.removing == true
+        ) {
             mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
             return completedJob()
         }
         val errors = if (startDate > today) mapOf(FIELD_START to START_AFTER_TODAY) else emptyMap()
         mutableState.update { it.copy(fieldErrors = errors, error = null, notice = null) }
         if (errors.isNotEmpty()) return completedJob()
-        return storeReports { reports -> reports + InjuryReportRecord(startDate.toString(), note.trim()) }
+        if (kind !in setOf(SpanKind.INJURED, SpanKind.SICK)) {
+            mutableState.update { it.copy(error = "Choose injury or illness.") }
+            return completedJob()
+        }
+        if (!spans.openNew(startDate, today, today, kind)) {
+            mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
+            return completedJob()
+        }
+        spans.setNote(note.trim())
+        mutableState.update { it.copy(error = null, fieldErrors = emptyMap()) }
+        return spans.save() ?: completedJob()
     }
 
-    /** Marks active injury reports resolved, refusing a date before the active injury or after the analysis's today. */
+    /** Ends a calendar injury/illness event on [resolvedOn], or resolves a legacy local report. */
     fun resolveInjury(
-        injuryStart: LocalDate,
+        injury: InjuryReport,
         resolvedOn: LocalDate,
         today: LocalDate,
     ): Job {
-        if (write?.isActive == true) {
+        if (write?.isActive == true ||
+            spans.state.value.editor
+                ?.saving == true ||
+            spans.state.value.removal
+                ?.removing == true
+        ) {
             mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
             return completedJob()
         }
         val errors =
             buildMap {
                 if (resolvedOn > today) put(FIELD_RESOLVED, RESOLVED_AFTER_TODAY)
-                if (resolvedOn < injuryStart) put(FIELD_RESOLVED, RESOLVED_BEFORE_START)
+                if (resolvedOn < injury.startDate) put(FIELD_RESOLVED, RESOLVED_BEFORE_START)
             }
         mutableState.update { it.copy(fieldErrors = errors, error = null, notice = null) }
         if (errors.isNotEmpty()) return completedJob()
-        return storeReports { reports ->
-            reports.map { report -> if (report.resolvedOn == null) report.copy(resolvedOn = resolvedOn.toString()) else report }
+        val eventId = injury.calendarEventId
+        if (eventId == null) return resolveLegacyInjury(resolvedOn)
+        val athleteId = session.selectedAthleteId.value
+        val selectionEpoch = session.selectionEpoch
+        return scope.launch {
+            val span =
+                state.value.events.singleOrNull { it.eventId == eventId }
+                    ?: try {
+                        EventSpans
+                            .spans(
+                                session.eventsOverlapping(
+                                    injury.startDate.minus(365, DateTimeUnit.DAY),
+                                    today,
+                                    athleteId,
+                                ),
+                            ).singleOrNull { it.eventId == eventId }
+                    } catch (e: IntervalsApiException) {
+                        if (athleteId == session.selectedAthleteId.value && selectionEpoch == session.selectionEpoch) {
+                            mutableState.update { it.copy(error = session.loadErrorText(e)) }
+                        }
+                        null
+                    }
+            if (athleteId != session.selectedAthleteId.value || selectionEpoch != session.selectionEpoch) return@launch
+            if (span == null) {
+                mutableState.update { it.copy(error = "This calendar entry could not be found. Analyse again before resolving it.") }
+                return@launch
+            }
+            spans.openEdit(span)
+            if (spans.state.value.editor
+                    ?.shown
+                    ?.eventId != eventId
+            ) {
+                mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
+                return@launch
+            }
+            spans.setLast(resolvedOn)
+            spans.save()?.join()
         }
     }
+
+    /** Resolves a legacy local injury report identified by its start date. */
+    fun resolveInjury(
+        injuryStart: LocalDate,
+        resolvedOn: LocalDate,
+        today: LocalDate,
+    ): Job = resolveInjury(InjuryReport(injuryStart, "", null), resolvedOn, today)
+
+    /** Resolves active pre-migration reports; new reports are always calendar events. */
+    private fun resolveLegacyInjury(resolvedOn: LocalDate): Job =
+        storeReports { reports ->
+            reports.map { report -> if (report.resolvedOn == null) report.copy(resolvedOn = resolvedOn.toString()) else report }
+        }
 
     private fun editReport(transform: (InjuryReportDraft) -> InjuryReportDraft) =
         mutableState.update { s -> s.copy(report = s.report?.let(transform)) }

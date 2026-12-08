@@ -11,6 +11,7 @@ import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -24,6 +25,10 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -74,10 +79,23 @@ class TimeOffHolderTest {
         server.on(HttpMethod.Get, "/athlete/$OWNER/events") {
             if (failReads) respondJson("{}", HttpStatusCode.Forbidden) else respondJson(events.joinToString(",", "[", "]"))
         }
-        server.on(HttpMethod.Put, "/athlete/$OWNER/events/\\d+") { request ->
+        server.on(HttpMethod.Post, "/athlete/$OWNER/events") { request ->
             val body = request.bodyText()
-            events[0] = events[0].replace("\"Fever\"", "\"Better\"")
-            respondJson(body.replaceFirst("{", """{"id":11,"""))
+            val event = body.replaceFirst("{", """{"id":16,""")
+            events += event
+            respondJson(event)
+        }
+        server.on(HttpMethod.Put, "/athlete/$OWNER/events/\\d+") { request ->
+            val id =
+                request.url.encodedPath
+                    .substringAfterLast('/')
+                    .toLong()
+            val index = events.indexOfFirst { Regex(""""id":$id[,}]""").containsMatchIn(it) }
+            val before = Json.parseToJsonElement(events[index]).jsonObject
+            val update = Json.parseToJsonElement(request.bodyText()).jsonObject
+            val next = JsonObject(before + update + ("id" to JsonPrimitive(id)))
+            events[index] = Json.encodeToString(JsonObject.serializer(), next)
+            respondJson(events[index])
         }
         server.on(HttpMethod.Delete, "/athlete/$OWNER/events/\\d+") {
             events.removeAt(0)
@@ -274,7 +292,7 @@ class TimeOffHolderTest {
         }
 
     @Test
-    fun `Suggestions reports an injury through the browser-compatible local settings path and rejects future dates`() =
+    fun `Suggestions reports an injury as a shared calendar event and rejects future dates`() =
         runTest {
             val (session, holder) = holder(reports = emptyList())
             val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
@@ -284,10 +302,36 @@ class TimeOffHolderTest {
             assertTrue(stored().injuryReports.isEmpty())
             assertEquals(0, changes)
 
-            holder.reportInjury(today.minusDays(2), " sore calf ", today).join()
-            assertEquals(listOf(InjuryReportRecord("2026-12-06", "sore calf")), stored().injuryReports)
+            holder.reportInjury(today.minusDays(2), " sore calf ", today, SpanKind.SICK).join()
+            assertTrue(stored().injuryReports.isEmpty())
+            val created = Json.parseToJsonElement(server.writes().single().body).jsonObject
+            assertEquals("SICK", created.getValue("category").let { (it as JsonPrimitive).content })
+            assertEquals("2026-12-06T00:00:00", created.getValue("start_date_local").let { (it as JsonPrimitive).content })
+            assertEquals("2026-12-09T00:00:00", created.getValue("end_date_local").let { (it as JsonPrimitive).content })
+            assertEquals("sore calf", created.getValue("description").let { (it as JsonPrimitive).content })
             assertEquals(1, changes)
-            assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `Mark resolved ends the active calendar injury on the selected day`() =
+        runTest {
+            val (session, holder) = holder(reports = emptyList())
+            val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
+            val active = InjuryReport(today.minusDays(1), "Injured", null, fromCalendar = true, calendarEventId = 11)
+
+            holder.resolveInjury(active, today, today).join()
+            holder.state.first { state -> state.events.any { it.eventId == 11L && it.last == today } }
+
+            assertTrue(stored().injuryReports.isEmpty())
+            assertEquals(
+                today,
+                holder.state.value.events
+                    .single { it.eventId == 11L }
+                    .last,
+            )
+            assertEquals("PUT", server.writes().single().method)
+            assertEquals(1, changes)
             session.close()
         }
 

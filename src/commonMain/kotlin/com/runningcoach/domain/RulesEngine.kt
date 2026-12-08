@@ -95,7 +95,7 @@ object RulesEngine {
      * time away, limited days, rule 1's weekly volume and per-run length, rule 2's long-run share, hard days and paces.
      */
     private fun calendarDrafts(input: AnalysisInput): List<RuleDraft> {
-        val report = (input.injuryReports + calendarReports(input)).filter { it.active }.maxByOrNull { it.startDate }
+        val report = activeInjury(input)
         if (report != null) return InjuryRules.rule8(input, report)
         return listOf(
             LayoffRule::rule0,
@@ -261,7 +261,7 @@ object RulesEngine {
 
     private fun drafts(input: AnalysisInput): List<RuleDraft> {
         // An active report overrides every other rule (AC 31); the latest one sets the window.
-        val report = (input.injuryReports + calendarReports(input)).filter { it.active }.maxByOrNull { it.startDate }
+        val report = activeInjury(input)
         if (report != null) return InjuryRules.rule8(input, report)
         // A finding the athlete accepted as a move's deviation is not raised again while it applies (move SPEC AC 120-126).
         val live = input.plan?.let { PlanDeviations.live(input.acceptedDeviations, it) }.orEmpty()
@@ -295,13 +295,16 @@ object RulesEngine {
      * that report (AC 35); a resolved one does not, so the span still covers today. Holidays and away periods never
      * count (AC 38).
      */
+    fun activeInjury(input: AnalysisInput): InjuryReport? =
+        (input.injuryReports + calendarReports(input)).filter { it.active }.maxByOrNull { it.startDate }
+
     private fun calendarReports(input: AnalysisInput): List<InjuryReport> =
         input.calendarSpans
             .filter { span ->
                 span.stopsTraining &&
                     span.covers(input.today) &&
                     input.injuryReports.none { it.active && span.covers(it.startDate) }
-            }.map { InjuryReport(it.first, it.name, resolvedOn = null, fromCalendar = true) }
+            }.map { InjuryReport(it.first, it.name, resolvedOn = null, fromCalendar = true, calendarEventId = it.eventId) }
 
     /** A draft's edit of [target] to [afterSteps], in the analysed [plan]. */
     private class Targeted(
