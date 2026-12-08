@@ -665,10 +665,17 @@ internal fun plannedAgainstDone(
     val activity = entry.activity
     val doneTime = run?.time?.let { if (activity?.elapsedTimeSec != null) "$it $ELAPSED" else it } ?: MISSING
     return listOfNotNull(
-        listOf("Distance", entry.plannedDistanceM?.let(units::distanceWithUnit) ?: MISSING, run?.distance ?: MISSING)
-            .takeIf { entry.plannedDistanceM != null || activity?.distanceM != null },
-        listOf("Time", entry.plannedTimeSec?.let { formatDuration(it.roundToLong()) } ?: MISSING, doneTime)
-            .takeIf { entry.plannedTimeSec != null || (activity?.elapsedTimeSec ?: activity?.movingTimeSec) != null },
+        if (entry.isNonRunWorkout) {
+            null
+        } else {
+            listOf("Distance", entry.plannedDistanceM?.let(units::distanceWithUnit) ?: MISSING, run?.distance ?: MISSING)
+                .takeIf { entry.plannedDistanceM != null || activity?.distanceM != null }
+        },
+        listOf(
+            if (entry.isNonRunWorkout) "Duration" else "Time",
+            entry.plannedTimeSec?.let { formatDuration(it.roundToLong()) } ?: MISSING,
+            doneTime,
+        ).takeIf { entry.plannedTimeSec != null || (activity?.elapsedTimeSec ?: activity?.movingTimeSec) != null },
         activity?.paceSecPerMi?.let { listOf("Pace", "", units.pace(it)) },
         run?.takeIf { it.heartRate != MISSING }?.let { listOf("Avg HR", "", it.heartRate) },
     )

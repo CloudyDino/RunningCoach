@@ -42,6 +42,7 @@ class EntriesTest {
         activity: RunActivity? = null,
         zone: Zone? = null,
         workout: PlanWorkout? = null,
+        eventType: String? = null,
     ) = DayEntry(
         date,
         "Easy",
@@ -50,7 +51,7 @@ class EntriesTest {
         false,
         distanceM,
         timeSec,
-        CalendarEvent(501, CalendarEvent.WORKOUT, date, "", null, null),
+        CalendarEvent(501, CalendarEvent.WORKOUT, date, "", null, null, type = eventType),
         workout,
         activity,
     )
@@ -121,6 +122,22 @@ class EntriesTest {
     }
 
     @Test
+    fun `a planned strength chip shows its duration instead of distance while runs keep their distance`() {
+        val strength = entry(EntryState.PLANNED, distanceM = 0.0, timeSec = 2100.0, eventType = "WeightTraining")
+        val runWithZeroDistance = entry(EntryState.PLANNED, distanceM = 0.0, timeSec = 2100.0, eventType = "Run")
+        val strengthWithoutDuration = entry(EntryState.PLANNED, distanceM = 0.0, eventType = "WeightTraining")
+
+        assertEquals("35 min", strength.chipMeta(Units.MILES))
+        assertNull(strengthWithoutDuration.chipMeta(Units.MILES))
+        assertEquals("0.0 mi", runWithZeroDistance.chipMeta(Units.MILES))
+        assertNull(entry(EntryState.PLANNED, eventType = "Run").chipMeta(Units.MILES))
+        assertEquals(
+            "30 min",
+            entry(EntryState.PLANNED, timeSec = 1799.0, eventType = "Run").chipMeta(Units.MILES),
+        )
+    }
+
+    @Test
     fun `chip looks and kind labels follow the entry state`() {
         assertEquals(ChipLook.DONE, entry(EntryState.UNPLANNED).look)
         assertEquals(ChipLook.MISSED, entry(EntryState.MISSED).look)
@@ -146,7 +163,8 @@ class EntriesTest {
 
     @Test
     fun `the detail table lists planned against done only for figures either side has`() {
-        val rows = plannedAgainstDone(entry(EntryState.COMPLETED, distanceM = 8000.0, activity = run), Units.MILES)
+        val rows =
+            plannedAgainstDone(entry(EntryState.COMPLETED, distanceM = 8000.0, activity = run, eventType = "Run"), Units.MILES)
 
         assertEquals(
             listOf(
@@ -161,6 +179,22 @@ class EntriesTest {
         val moving = plannedAgainstDone(entry(EntryState.COMPLETED, activity = run.copy(elapsedTimeSec = null)), Units.MILES)
         assertEquals(listOf("Time", "–", "45:00"), moving.single { it.first() == "Time" }, "no elapsed time: the moving time, unlabelled")
         assertEquals(emptyList(), plannedAgainstDone(entry(EntryState.NOTE), Units.MILES))
+    }
+
+    @Test
+    fun `a planned strength detail shows duration but not distance while a run retains both rows`() {
+        val strength = entry(EntryState.PLANNED, distanceM = 0.0, timeSec = 2100.0, eventType = "WeightTraining")
+        val run = entry(EntryState.PLANNED, distanceM = 0.0, timeSec = 2100.0, eventType = "Run")
+
+        assertEquals(listOf(listOf("Duration", "35:00", "–")), plannedAgainstDone(strength, Units.MILES))
+        assertEquals(emptyList(), plannedAgainstDone(entry(EntryState.PLANNED, eventType = "WeightTraining"), Units.MILES))
+        assertEquals(
+            listOf(
+                listOf("Distance", "0.0 mi", "–"),
+                listOf("Time", "35:00", "–"),
+            ),
+            plannedAgainstDone(run, Units.MILES),
+        )
     }
 
     @Test
