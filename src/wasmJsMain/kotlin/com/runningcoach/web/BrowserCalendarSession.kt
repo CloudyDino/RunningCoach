@@ -21,12 +21,16 @@ import kotlinx.datetime.plus
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-/** Calendar editing uses the same account selection, guarded writes and durable preferences as the browser session. */
+/**
+ * Calendar editing uses the same account selection, guarded writes and durable preferences as the browser session;
+ * the app passes the session's own write gate as [writes].
+ */
 internal class BrowserCalendarSession(
     override val client: IntervalsClient,
     private val reads: AthleteReads,
     store: BrowserPreferencesStore,
     private val now: () -> Instant = { Clock.System.now() },
+    override val writes: BrowserWriteCoordinator = BrowserWriteCoordinator(reads.ownerId),
 ) : CalendarEditSession,
     PlanWriteSession,
     ThresholdSession {
@@ -38,7 +42,6 @@ internal class BrowserCalendarSession(
     override val analysisSelectedAthleteId get() = selectedAthleteId
     override val analysisAthleteIds get() = reads.athleteIds
     override val selectionEpoch get() = reads.selectionEpoch
-    override val writes = BrowserWriteCoordinator(ownerId)
     override val planOwnerFolderNames = Mutex()
     override val verificationPreferences =
         object : PreferencesServices {

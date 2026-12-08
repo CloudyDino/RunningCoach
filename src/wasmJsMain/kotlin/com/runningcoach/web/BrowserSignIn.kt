@@ -56,6 +56,7 @@ internal class BrowserConnectPlatform<S : ConnectedSession>(
     override val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
     private val clearHistory: suspend (String) -> Unit = ::clearBrowserHistory,
+    private val display: BrowserDisplay = BrowserDisplay(WebStorage("localStorage")),
 ) : ConnectPlatform<S> {
     override val secretStore: SecretStore get() = credentials
     override val credentialChoice: CredentialChoice get() = credentials
@@ -77,7 +78,11 @@ internal class BrowserConnectPlatform<S : ConnectedSession>(
 
     override suspend fun updateAccount(transform: (AppPreferences) -> AppPreferences): AppPreferences = credentials.updateAccount(transform)
 
-    override suspend fun clearAdditionalLocalData(ownerId: String) = clearHistory(ownerId)
+    /** Everything this browser keeps: the display choices, then the plan history and write recovery records. */
+    override suspend fun clearAdditionalLocalData(ownerId: String) {
+        display.clear()
+        clearHistory(ownerId)
+    }
 }
 
 private suspend fun clearBrowserHistory(ownerId: String) {

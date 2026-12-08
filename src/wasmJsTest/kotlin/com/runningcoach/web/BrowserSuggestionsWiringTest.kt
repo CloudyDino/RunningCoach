@@ -31,14 +31,17 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUN_SETTINGS
 import com.runningcoach.testing.withWriteHarness
+import com.runningcoach.ui.PendingWritesState
 import com.runningcoach.ui.WebSuggestionsHolder
 import com.runningcoach.ui.WebSuggestionsSession
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
@@ -56,7 +59,7 @@ class BrowserSuggestionsWiringTest {
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val calendar = BrowserCalendarSession(client, reads, store) { Instant.parse("2026-12-07T18:00:00Z") }
+                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
                     val journal = BrowserWriteJournal(databaseName, COACH)
                     val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
                     val recovery = BrowserAcceptRecoveryController(COACH, store, service)
@@ -120,7 +123,7 @@ class BrowserSuggestionsWiringTest {
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val calendar = BrowserCalendarSession(client, reads, store) { Instant.parse("2026-12-07T18:00:00Z") }
+                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
                     val journal = BrowserWriteJournal(databaseName, COACH)
                     val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
                     val recovery = BrowserAcceptRecoveryController(COACH, store, service)
@@ -167,6 +170,25 @@ class BrowserSuggestionsWiringTest {
                     assertIs<com.runningcoach.app.AnalysisContext>(holder.state.value.context, holder.state.value.error)
                     real.reject(RUNNER, "test-rejected")
                     assertTrue(checkNotNull(storedPreferences()).settings(RUNNER).rejectedFingerprints.contains("test-rejected"))
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun freshBrowserChecksPlanDetailsWithoutAnError() =
+        runHarnessTest {
+            withWriteHarness {
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), BrowserPreferencesAccess(store, COACH))
+                    val writer = PlanDetailsWriter(session, BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)))
+                    val recovery = BrowserDetailsRecovery(writer) { RUNNER }
+                    recovery.refresh()
+                    assertEquals(PendingWritesState(), recovery.state.value)
+                    assertNull(storedPreferences())
                 } finally {
                     client.close()
                 }
@@ -228,7 +250,7 @@ class BrowserSuggestionsWiringTest {
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val calendar = BrowserCalendarSession(client, reads, store) { Instant.parse("2026-12-07T18:00:00Z") }
+                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
                     val journal = BrowserWriteJournal(databaseName, COACH)
                     val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
                     val recovery = BrowserAcceptRecoveryController(COACH, store, service)
