@@ -70,6 +70,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.format
@@ -106,8 +107,11 @@ internal fun ReadOnlyShell(
     detailsRecovery: PendingWrites,
     initialTheme: ThemeMode = ThemeMode.SYSTEM,
     saveTheme: (ThemeMode) -> Unit = {},
+    initialTab: AppTab = AppTab.DASHBOARD,
+    onTab: (AppTab) -> Unit = {},
 ) {
-    var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
+    var tab by remember { mutableStateOf(initialTab) }
+    LaunchedEffect(tab) { onTab(tab) }
     var units by remember { mutableStateOf(initialUnits ?: Units.MILES) }
     var unitsChosen by remember { mutableStateOf(initialUnits != null) }
     var unitsError by remember { mutableStateOf(initialUnitsError) }
@@ -130,6 +134,10 @@ internal fun ReadOnlyShell(
     val suggestionsState by suggestions.state.collectAsState()
     val suggestionsChanges by suggestions.changes.collectAsState()
     val detailsRecoveryState by detailsRecovery.state.collectAsState()
+    // The session's write gate: Replace key, log out and removing an athlete wait for its writes, as on the desktop.
+    val sessionWrites =
+        remember(signInState.session) { signInState.session?.writes?.inFlight ?: MutableStateFlow(emptySet<String>()) }
+    val writing by sessionWrites.collectAsState()
     val locked =
         editState.lockHint != null ||
             editState.retrying ||
@@ -354,6 +362,7 @@ internal fun ReadOnlyShell(
                                             theme,
                                             themeError,
                                             locked,
+                                            writing,
                                             {
                                                 spanPending()
                                                 Muted(WEB_TIME_OFF_NOTE)
@@ -673,6 +682,7 @@ private fun ReadOnlySettings(
     theme: ThemeMode,
     themeError: String?,
     locked: Boolean,
+    writing: Set<String>,
     timeOff: @Composable () -> Unit,
     onUnits: (Units) -> Unit,
     onTheme: (ThemeMode) -> Unit,
@@ -681,7 +691,7 @@ private fun ReadOnlySettings(
     val stacked = LocalWindowWidth.current < Breakpoints.Expanded
     Page("Settings") {
         Section("Account", "Your connected intervals.icu account.", stacked) {
-            AccountSection(signIn, state, reads.ownerId, writing = locked, removeDetail = WEB_REMOVE_DETAIL)
+            AccountSection(signIn, state, reads.ownerId, writing = locked || writing.isNotEmpty(), removeDetail = WEB_REMOVE_DETAIL)
             if (signIn.offersRemember) {
                 RememberChoice(state.rememberCredentials, enabled = !state.loggingOut, onChange = signIn::setRememberCredentials)
             }
@@ -692,7 +702,7 @@ private fun ReadOnlySettings(
             "Athletes you coach. Your connection must be able to read each one; RunningCoach checks when you add them.",
             stacked,
         ) {
-            AthleteRows(signIn, state, reads.ownerId, athletes) { !locked }
+            AthleteRows(signIn, state, reads.ownerId, athletes) { !locked && it !in writing }
         }
         Hairline()
         Section("Time off and injuries", "Time off from intervals.icu and this app.", stacked) { timeOff() }
@@ -808,7 +818,17 @@ internal fun ReadOnlyCalendar(
             titleActions = {
                 IconAction(AppIcons.ChevronLeft, "Previous month", { onMonth(month.minusMonth()) }, enabled = !locked)
                 IconAction(AppIcons.ChevronRight, "Next month", { onMonth(month.plusMonth()) }, enabled = !locked)
-                AppButton("Today", { state.today?.let { onMonth(YearMonth(it.year, it.month)) } }, enabled = !locked)
+                // Today on the month already shown reads nothing again.
+                AppButton(
+                    "Today",
+                    {
+                        state.today
+                            ?.let { YearMonth(it.year, it.month) }
+                            ?.takeIf { it != month }
+                            ?.let(onMonth)
+                    },
+                    enabled = !locked,
+                )
             },
             actions = {
                 IconAction(AppIcons.Refresh, "Refresh", onRefresh, enabled = !locked && !loading)

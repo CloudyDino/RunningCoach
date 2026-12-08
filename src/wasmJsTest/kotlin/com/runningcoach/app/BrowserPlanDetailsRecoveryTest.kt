@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPreferenceResources
+import com.runningcoach.data.BrowserRecordStore
 import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.testing.runHarnessTest
@@ -66,6 +67,38 @@ class BrowserPlanDetailsRecoveryTest {
             withWriteHarness {
                 val recovery = BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH))
                 assertFailsWith<PlanDetailsRecoveryException> { recovery.begin(RUNNER, COACH, PLAN_FOLDER) }
+            }
+        }
+
+    @Test
+    fun aCorruptRecordIsNotReadAsNothingPending() =
+        runHarnessTest {
+            withWriteHarness {
+                corruptStoredRecord()
+                val recovery = BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH))
+                assertFailsWith<PlanDetailsRecoveryException> { recovery.pending() }
+            }
+        }
+
+    @Test
+    fun anotherOwnersRecordIsNotReadAsNothingPending() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(AppPreferences(ownerAthleteId = RUNNER))
+                val recovery = BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH))
+                assertFailsWith<PlanDetailsRecoveryException> { recovery.pending() }
+            }
+        }
+
+    @Test
+    fun aLegacyPendingWriteIsNotReadAsNothingPending() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                val records = BrowserRecordStore(databaseName)
+                assertTrue(records.beginPending(assertNotNull(records.load()).revision, "legacy"))
+                val recovery = BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH))
+                assertFailsWith<PlanDetailsRecoveryException> { recovery.pending() }
             }
         }
 

@@ -101,6 +101,26 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
         await page.getByRole("tab", { name: "Settings" }).click({ force: true });
         await expect(page.getByRole("tab", { name: "Miles", selected: true })).toBeVisible();
         await expect(page.getByRole("tab", { name: "Dark", selected: true })).toBeVisible();
+        // A key replace starts every screen afresh on the new session and stays on Settings.
+        await page.getByRole("button", { name: "Replace key" }).click({ force: true });
+        await expect(page.getByText("New API key")).toBeVisible();
+        await page.waitForTimeout(500);
+        const keyField = await page.getByRole("textbox").first().boundingBox();
+        await page.mouse.click(keyField.x + 40, keyField.y + keyField.height / 2);
+        await page.waitForTimeout(300);
+        await page.keyboard.type("synthetic-new-key-not-real", { delay: 20 });
+        await page.getByRole("button", { name: "Save key" }).click({ force: true });
+        await expect(page.getByText("Key replaced. RunningCoach now uses the new key.")).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Settings", selected: true })).toBeVisible();
+        // The new session's calendar takes day clicks: one opens the editor to add time off.
+        await page.getByRole("tab", { name: "Calendar" }).click({ force: true });
+        await expect(page.getByText("Synthetic workout").first()).toBeVisible();
+        const free = new Date().getUTCDate() === 15 ? "16" : "15";
+        const day = await page.getByText(free, { exact: true }).first().boundingBox();
+        await page.mouse.click(day.x + 30, day.y + 35);
+        await expect(page.getByText("ADD TO CALENDAR")).toBeVisible();
+        await page.getByRole("button", { name: "Cancel", exact: true }).click({ force: true });
+        await page.getByRole("tab", { name: "Settings" }).click({ force: true });
         await page.evaluate(async () => {
             await new Promise((resolve, reject) => {
                 const request = indexedDB.open("runningcoach.preferences.i900002", 1);
@@ -155,6 +175,8 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
         await expect(page.getByRole("tab", { name: "Kilometres", selected: true })).toBeVisible();
         await expect(page.getByRole("tab", { name: "Match system", selected: true })).toBeVisible();
         await page.getByRole("button", { name: "Log out" }).click({ force: true });
+        await expect(page.getByText(/Keep athletes, plans/)).toBeVisible();
+        await page.waitForTimeout(300);
         await page.getByRole("button", { name: "Log out" }).last().click({ force: true });
         await expect(page.getByText("Connect intervals.icu")).toBeVisible();
     }

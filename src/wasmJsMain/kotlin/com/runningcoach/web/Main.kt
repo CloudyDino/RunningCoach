@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,6 +36,7 @@ import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
+import com.runningcoach.ui.AppTab
 import com.runningcoach.ui.Brand
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.ConnectScreen
@@ -120,9 +122,10 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
     // Read again as the session changes, so removing local data at sign-out shows the defaults.
     val savedTheme = remember(session) { display.theme() }
     if (session != null) {
+        var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
         val scope = remember(session) { signIn.sessionScope(session) }
         val store = remember(session) { BrowserPreferencesStore("runningcoach.preferences.${session.ownerId}") }
-        val editSession = remember(session, store) { BrowserCalendarSession(session.client, session.reads, store) }
+        val editSession = remember(session, store) { BrowserCalendarSession(session.client, session.reads, store, writes = session.writes) }
         val edits =
             remember(session, store) {
                 val journal = BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)
@@ -233,26 +236,32 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 val loader = BrowserViewPreferences(store, session.ownerId) { athleteId, folderId -> history.start(athleteId, folderId) }
                 loader::load
             }
-        ReadOnlyShell(
-            session.reads,
-            preferences,
-            scope,
-            signIn,
-            savedUnits.first,
-            savedUnits.second,
-            display::saveUnits,
-            recovery,
-            actions,
-            planRecovery,
-            generator,
-            generatorSetup,
-            timeOff,
-            acceptRecovery,
-            suggestions,
-            detailsRecovery,
-            savedTheme,
-            display::saveTheme,
-        )
+        // Keyed to the session, as on the desktop: a key replace starts every screen afresh on the new session (its
+        // reads, the calendar's day gestures, the account row's "Key replaced"), while the page shown stays.
+        key(session) {
+            ReadOnlyShell(
+                session.reads,
+                preferences,
+                scope,
+                signIn,
+                savedUnits.first,
+                savedUnits.second,
+                display::saveUnits,
+                recovery,
+                actions,
+                planRecovery,
+                generator,
+                generatorSetup,
+                timeOff,
+                acceptRecovery,
+                suggestions,
+                detailsRecovery,
+                savedTheme,
+                display::saveTheme,
+                tab,
+                { tab = it },
+            )
+        }
         return
     }
     val uri = LocalUriHandler.current

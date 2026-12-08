@@ -59,7 +59,7 @@ class BrowserSuggestionsWiringTest {
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val calendar = BrowserCalendarSession(client, reads, store) { Instant.parse("2026-12-07T18:00:00Z") }
+                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
                     val journal = BrowserWriteJournal(databaseName, COACH)
                     val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
                     val recovery = BrowserAcceptRecoveryController(COACH, store, service)
@@ -123,7 +123,7 @@ class BrowserSuggestionsWiringTest {
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val calendar = BrowserCalendarSession(client, reads, store) { Instant.parse("2026-12-07T18:00:00Z") }
+                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
                     val journal = BrowserWriteJournal(databaseName, COACH)
                     val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
                     val recovery = BrowserAcceptRecoveryController(COACH, store, service)
@@ -250,7 +250,7 @@ class BrowserSuggestionsWiringTest {
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val calendar = BrowserCalendarSession(client, reads, store) { Instant.parse("2026-12-07T18:00:00Z") }
+                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
                     val journal = BrowserWriteJournal(databaseName, COACH)
                     val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
                     val recovery = BrowserAcceptRecoveryController(COACH, store, service)

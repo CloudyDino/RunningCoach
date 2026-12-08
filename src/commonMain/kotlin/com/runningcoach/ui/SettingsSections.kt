@@ -80,7 +80,7 @@ internal fun AccountSection(
     val logoutBlocked = state.logoutBlockedReason(writing)
     val buttons: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            if (!state.oauth) AppButton("Replace key", { open = AccountPanel.REPLACE_KEY }, enabled = !state.loggingOut)
+            if (!state.oauth) AppButton("Replace key", { open = AccountPanel.REPLACE_KEY }, enabled = !state.loggingOut && !writing)
             AppButton(
                 if (state.oauth) "Disconnect" else "Log out",
                 { open = AccountPanel.LOG_OUT },

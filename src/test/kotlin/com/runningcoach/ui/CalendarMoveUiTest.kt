@@ -435,6 +435,7 @@ class CalendarMoveUiTest {
                 onNodeWithText("- 3mi easy").assertDoesNotExist()
             }
             // Docked with nothing chosen, today's workout shows until the drawer is closed, as on the desktop (CA-12).
+            val months = mutableListOf<YearMonth>()
             runComposeUiTest {
                 setContent {
                     CompositionLocalProvider(LocalWindowWidth provides DOCKED) {
@@ -447,7 +448,7 @@ class CalendarMoveUiTest {
                                 "Runner",
                                 null,
                                 {},
-                                {},
+                                { months += it },
                                 {},
                                 CalendarRecoveryState(),
                                 {},
@@ -468,6 +469,9 @@ class CalendarMoveUiTest {
                 onNodeWithContentDescription("Close").performClick()
                 onNodeWithText("Select a workout to see its steps and how it went.").assertExists()
                 onNodeWithText("2 mi warm up").assertDoesNotExist()
+                // Today on the month already shown reads nothing again.
+                onNodeWithText("Today").performClick()
+                runOnIdle { assertTrue(months.isEmpty()) }
             }
         } finally {
             scope.cancel()
