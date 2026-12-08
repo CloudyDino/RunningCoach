@@ -334,6 +334,16 @@ class BrowserCalendarActionsTest {
                         actions.state.value.move
                             ?.preview,
                     )
+                    assertEquals(
+                        null,
+                        actions.state.value.move
+                            ?.to,
+                    )
+                    assertEquals(
+                        false,
+                        actions.state.value.move
+                            ?.checking,
+                    )
                 } finally {
                     client.close()
                 }

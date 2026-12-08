@@ -1,6 +1,8 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -16,10 +18,14 @@ import androidx.compose.ui.test.runComposeUiTest
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.app.AppServices
+import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.REMOVED_WORKOUT
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DanielsMethod
@@ -29,22 +35,36 @@ import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutSnapshot
+import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.testClient
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class WebSuggestionsUiTest {
+    @TempDir
+    lateinit var dir: Path
+
     @Test
     fun `Suggestions injury action opens the report form and submits the entered date and note`() =
         runComposeUiTest {
             val today = LocalDate(2026, 12, 8)
             var submitted: Pair<LocalDate, String>? = null
-            var reanalyses = 0
             var closed = false
             setContent {
                 var reporting by remember { mutableStateOf(false) }
@@ -59,7 +79,6 @@ class WebSuggestionsUiTest {
                             { true },
                             { date, note ->
                                 submitted = date to note
-                                reanalyses++
                                 true
                             },
                             {
@@ -77,8 +96,94 @@ class WebSuggestionsUiTest {
             onNodeWithText("Report").performClick()
             waitUntil(timeoutMillis = 5_000) { submitted != null && closed }
             assertEquals(today.minusDays(2) to "sore calf", submitted)
-            assertEquals(1, reanalyses)
             assertTrue(closed)
+        }
+
+    @Test
+    fun `reporting an injury through Suggestions reanalyses through the time-off change flow`() =
+        runComposeUiTest {
+            val changes = MutableStateFlow(0)
+            val session = MutableInjuryAnalysisSession()
+            lateinit var fixture: TimeOffFixture
+            lateinit var suggestions: WebSuggestionsHolder
+            setContent {
+                val scope = rememberCoroutineScope()
+                fixture = remember { timeOffFixture(dir, scope) { changes.update { it + 1 } } }
+                suggestions = remember { WebSuggestionsHolder(session, scope) {} }
+                var reporting by remember { mutableStateOf(true) }
+                var refresh by remember { mutableIntStateOf(0) }
+                val timeOffChanges by changes.collectAsState()
+                WebTimeOffChangeEffect(timeOffChanges) { refresh++ }
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsPage(
+                        holder = suggestions,
+                        setup = WebGeneratorSetupState("runner", ready = true),
+                        athleteId = "runner",
+                        locked = false,
+                        timeOff = fixture.holder,
+                        reporting = reporting,
+                        isReportCurrent = { true },
+                        onCloseReport = { reporting = false },
+                        refresh = refresh,
+                        onConfirmHistory = {},
+                        onReload = {},
+                    )
+                }
+            }
+
+            waitUntil(timeoutMillis = 5_000) { session.analyses == 1 && suggestions.state.value.context != null }
+            onNodeWithText("Start date").assertExists()
+            onNodeWithText("Choose a date").performTextInput("2026-12-06")
+            onNodeWithText("For example: sore left calf").performTextInput("sore calf")
+            onNodeWithText("Report").performClick()
+            waitUntil(timeoutMillis = 5_000) { changes.value == 1 && session.analyses == 2 }
+
+            assertEquals(1, changes.value)
+            fixture.session.close()
+        }
+
+    @Test
+    fun `Suggestions closes its open injury report when new analysis publishes an active injury`() =
+        runComposeUiTest {
+            val session = MutableInjuryAnalysisSession()
+            lateinit var fixture: TimeOffFixture
+            lateinit var suggestions: WebSuggestionsHolder
+            setContent {
+                val scope = rememberCoroutineScope()
+                fixture = remember { timeOffFixture(dir, scope) {} }
+                suggestions = remember { WebSuggestionsHolder(session, scope) {} }
+                var reporting by remember { mutableStateOf(true) }
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsPage(
+                        holder = suggestions,
+                        setup = WebGeneratorSetupState("runner", ready = true),
+                        athleteId = "runner",
+                        locked = false,
+                        timeOff = fixture.holder,
+                        reporting = reporting,
+                        isReportCurrent = { true },
+                        onCloseReport = { reporting = false },
+                        refresh = 0,
+                        onConfirmHistory = {},
+                        onReload = {},
+                    )
+                }
+            }
+
+            waitUntil(timeoutMillis = 5_000) { session.analyses == 1 && suggestions.state.value.context != null }
+            onNodeWithText("Start date").assertExists()
+            session.activeInjury = InjuryReport(LocalDate(2026, 12, 7), "sore calf", null)
+            suggestions.load()
+            waitUntil(timeoutMillis = 5_000) {
+                suggestions.state.value.context
+                    ?.activeInjury != null
+            }
+            waitForIdle()
+
+            onNodeWithText("Injury or illness since Mon 7 Dec 2026: sore calf").assertExists()
+            onNodeWithText("Start date").assertDoesNotExist()
+            onNodeWithText("Resolved on").assertDoesNotExist()
+            fixture.session.close()
         }
 
     @Test
@@ -493,4 +598,60 @@ class WebSuggestionsUiTest {
             onNodeWithText("Change threshold").performClick()
             waitUntil(timeoutMillis = 5_000) { writes == 1 }
         }
+}
+
+private data class TimeOffFixture(
+    val session: AthleteSession,
+    val holder: TimeOffHolder,
+)
+
+private fun timeOffFixture(
+    dir: Path,
+    scope: CoroutineScope,
+    onChanged: () -> Unit,
+): TimeOffFixture {
+    val server = FakeIntervalsServer()
+    server.onJson(HttpMethod.Get, "/athlete/runner/training-plan", body = """{"timezone":"UTC"}""")
+    server.onJson(HttpMethod.Get, "/athlete/runner/events", body = "[]")
+    val preferences = PreferencesStore(dir.resolve("preferences.json")).also { it.save(AppPreferences()) }
+    val clock = Clock.fixed(Instant.parse("2026-12-08T08:00:00Z"), ZoneOffset.UTC)
+    val services = AppServices({ server.engine }, InMemorySecretStore(), preferences, clock, {}, {})
+    val session = AthleteSession(testClient(server), "runner", listOf("runner"), services)
+    return TimeOffFixture(session, TimeOffHolder(session, scope, onChanged))
+}
+
+private class MutableInjuryAnalysisSession : WebSuggestionsSession {
+    override val athleteId = "runner"
+    override val selectionEpoch = 0L
+    var analyses = 0
+    var activeInjury: InjuryReport? = null
+
+    override suspend fun analyse(): AnalysisContext {
+        analyses++
+        return AnalysisContext(emptyList(), 1, true, emptyList(), null, false, activeInjury, today = LocalDate(2026, 12, 8))
+    }
+
+    override suspend fun reject(
+        athleteId: String,
+        fingerprint: String,
+    ) = Unit
+
+    override suspend fun accept(
+        suggestion: Suggestion,
+        context: AcceptContext,
+        athleteId: String,
+    ): AcceptResult = error("Unexpected write")
+
+    override suspend fun threshold(
+        athleteId: String,
+        action: SuggestionAction.WriteThreshold,
+    ): AcceptResult = error("Unexpected write")
+
+    override suspend fun editGoal(
+        record: PlanRecord,
+        seconds: Int,
+        beforeLayoff: GoalBeforeLayoffRecord?,
+    ): PlanDetailsWriteResult = error("Unexpected write")
+
+    override fun errorText(error: Exception) = error.message.orEmpty()
 }

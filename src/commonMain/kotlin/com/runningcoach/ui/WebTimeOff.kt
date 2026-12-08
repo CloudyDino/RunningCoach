@@ -1,5 +1,7 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.SpanWriteResult
@@ -12,6 +14,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.datetime.LocalDate
+
+@Composable
+internal fun WebTimeOffChangeEffect(
+    changes: Int,
+    onChanged: () -> Unit,
+) {
+    LaunchedEffect(changes) {
+        if (changes > 0) onChanged()
+    }
+}
 
 /**
  * A browser write whose outcome is not known yet, for [athleteId]: a sick, injured or holiday entry being added

@@ -261,11 +261,9 @@ internal fun ReadOnlyShell(
         }
     }
 
-    LaunchedEffect(timeOffChanges) {
-        if (timeOffChanges > 0) {
-            refresh++
-            analysisStale++
-        }
+    WebTimeOffChangeEffect(timeOffChanges) {
+        refresh++
+        analysisStale++
     }
 
     // As the desktop analyses each athlete as they are selected and again after a change made here, for the Dashboard's

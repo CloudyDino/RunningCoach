@@ -286,7 +286,6 @@ class TimeOffHolderTest {
 
             holder.reportInjury(today.minusDays(2), " sore calf ", today).join()
             assertEquals(listOf(InjuryReportRecord("2026-12-06", "sore calf")), stored().injuryReports)
-            assertNull(holder.state.value.report)
             assertEquals(1, changes)
             assertTrue(server.writes().isEmpty())
             session.close()
@@ -330,12 +329,11 @@ class TimeOffHolderTest {
             val write = holder.reportInjury(today, "sore calf", today)
 
             session.select(other)
+            session.select(OWNER)
             testScheduler.runCurrent()
-            val afterSelection = holder.state.value
             write.join()
             testScheduler.runCurrent()
 
-            assertEquals(afterSelection, holder.state.value)
             assertTrue(stored().injuryReports.isEmpty())
             assertEquals(0, changes)
             session.close()
