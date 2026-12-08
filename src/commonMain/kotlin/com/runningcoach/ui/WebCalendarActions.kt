@@ -10,6 +10,8 @@ internal data class WebCalendarEditStatus(
     val needsMethod: Boolean = false,
     val external: Boolean = false,
     val error: String? = null,
+    /** Why a workout offers no edit here, shown muted. */
+    val notice: String? = null,
 )
 
 internal interface WebCalendarActions :

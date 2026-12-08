@@ -36,6 +36,8 @@ import com.runningcoach.testing.withWriteHarness
 import com.runningcoach.ui.PendingWritesState
 import com.runningcoach.ui.WebSuggestionsHolder
 import com.runningcoach.ui.WebSuggestionsSession
+import com.runningcoach.ui.WebSuggestionsSummary
+import com.runningcoach.ui.actionableCount
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.TimeZone
@@ -173,6 +175,40 @@ class BrowserSuggestionsWiringTest {
                     assertIs<com.runningcoach.app.AnalysisContext>(holder.state.value.context, holder.state.value.error)
                     real.reject(RUNNER, "test-rejected")
                     assertTrue(checkNotNull(storedPreferences()).settings(RUNNER).rejectedFingerprints.contains("test-rejected"))
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun theSummaryAnalysesAFreshBrowserReadOnlyAsTheDesktopDoes() =
+        runHarnessTest {
+            initializeTimeZones()
+            val scope = this
+            withWriteHarness(acceptUpstream()) {
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val reads =
+                        AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
+                    val analysis = AnalysisService(BrowserSummaryAnalysis(calendar, BrowserRecordPresence(databaseName, COACH)))
+                    // As the page's own analysis does, a browser with no record cannot analyse; the summary can.
+                    assertFailsWith<Exception> { AnalysisService(calendar).analyse(null, null) }
+                    val summary = WebSuggestionsSummary(scope, { analysis.analyse(null, null) }, { "Analysis failed" })
+                    summary.load(RUNNER).join()
+                    val state = summary.state.value
+                    assertEquals(RUNNER, state.athleteId)
+                    assertNull(state.suggestions.error, state.suggestions.error)
+                    val context = assertNotNull(state.suggestions.context)
+                    // With no plan record the plan's suggestions use Daniels and none is writable (AC 63).
+                    assertTrue(!context.methodKnown)
+                    assertTrue(context.suggestions.filter { it.action !is SuggestionAction.WriteThreshold }.none { it.writable })
+                    assertEquals(actionableCount(context.suggestions), summary.pendingWritable.value[RUNNER])
+                    assertNull(storedPreferences())
+                    assertTrue(upstream.writes().isEmpty())
                 } finally {
                     client.close()
                 }

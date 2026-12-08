@@ -37,6 +37,7 @@ import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
 import com.runningcoach.ui.AppTab
+import com.runningcoach.ui.AthleteSummaries
 import com.runningcoach.ui.Brand
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.ConnectScreen
@@ -47,6 +48,7 @@ import com.runningcoach.ui.SignInHolder
 import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.Units
 import com.runningcoach.ui.WebSuggestionsHolder
+import com.runningcoach.ui.WebSuggestionsSummary
 import com.runningcoach.ui.WebTimeOff
 import com.runningcoach.ui.browserReadErrorText
 import com.runningcoach.ui.components.AppButton
@@ -57,6 +59,7 @@ import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.preloadBundledFonts
 import com.runningcoach.ui.theme.preloadSymbolFallbacks
+import com.runningcoach.ui.weekProgress
 import io.ktor.client.engine.js.Js
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +67,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.plus
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
@@ -196,18 +200,43 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     changes,
                 )
             }
+        val suggestionsSession =
+            remember(session, store) {
+                BrowserSuggestionsSession(
+                    editSession,
+                    AnalysisService(editSession),
+                    accepting,
+                    timeOff.threshold,
+                    detailsWriter,
+                    planWriting.revisions,
+                    generatorLoadError,
+                )
+            }
+        val summary =
+            remember(session, store) {
+                val database = "runningcoach.preferences.${session.ownerId}"
+                val analysis = AnalysisService(BrowserSummaryAnalysis(editSession, BrowserRecordPresence(database, session.ownerId)))
+                WebSuggestionsSummary(
+                    scope,
+                    { athlete ->
+                        val epoch = session.reads.selectionEpoch
+                        if (session.reads.selectedAthleteId.value != athlete) throw CancellationException("Another athlete is selected")
+                        val context = analysis.analyse(null, null)
+                        if (session.reads.selectionEpoch != epoch) throw CancellationException("Another athlete was selected")
+                        context
+                    },
+                    suggestionsSession::errorText,
+                )
+            }
+        val athleteSummaries =
+            remember(session, store) {
+                val reads = session.reads
+                AthleteSummaries(scope, { reads.athleteIds }, reads.athletes, summary.pendingWritable, reads::weekProgress, ::println)
+            }
         val suggestions =
             remember(session, store) {
                 WebSuggestionsHolder(
-                    BrowserSuggestionsSession(
-                        editSession,
-                        AnalysisService(editSession),
-                        accepting,
-                        timeOff.threshold,
-                        detailsWriter,
-                        planWriting.revisions,
-                        generatorLoadError,
-                    ),
+                    suggestionsSession,
                     scope,
                 ) {
                     acceptRecovery.refresh()
@@ -286,6 +315,8 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 display::saveTheme,
                 tab,
                 { tab = it },
+                summary,
+                athleteSummaries,
             )
         }
         return

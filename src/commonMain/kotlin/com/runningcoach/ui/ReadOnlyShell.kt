@@ -43,6 +43,8 @@ import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.PENDING_CALENDAR_EDIT
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.domain.FolderCalendar
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.AppButton
@@ -51,6 +53,7 @@ import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
+import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.ExpandChevron
 import com.runningcoach.ui.components.Hairline
@@ -66,6 +69,7 @@ import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
 import com.runningcoach.ui.theme.caption
+import com.runningcoach.ui.theme.ext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -110,6 +114,8 @@ internal fun ReadOnlyShell(
     saveTheme: (ThemeMode) -> Unit = {},
     initialTab: AppTab = AppTab.DASHBOARD,
     onTab: (AppTab) -> Unit = {},
+    summary: WebSuggestionsSummary? = null,
+    athleteSummaries: AthleteSummaries? = null,
 ) {
     var tab by remember { mutableStateOf(initialTab) }
     LaunchedEffect(tab) { onTab(tab) }
@@ -164,11 +170,17 @@ internal fun ReadOnlyShell(
             generatorSetup.state.value.busy ||
             generator.writeLaunches.value > 0
     var month by remember(athlete) { mutableStateOf<YearMonth?>(null) }
-    var selection by remember(athlete, month) { mutableStateOf<CalendarSelection?>(null) }
+    // The plan the calendar shows, null for the applied one, as the desktop's plan picker chooses it.
+    var folder by remember(athlete) { mutableStateOf<Long?>(null) }
+    var selection by remember(athlete, month, folder) { mutableStateOf<CalendarSelection?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var analysisStale by remember { mutableIntStateOf(0) }
+    val summaryState by (summary?.state ?: remember { MutableStateFlow(WebSuggestionsSummaryState()) }).collectAsState()
+    val shownSuggestions = summaryState.suggestions.takeIf { summaryState.athleteId == athlete } ?: SuggestionsState()
+    val suggestionCount = actionableCount(shownSuggestions.context?.suggestions.orEmpty())
     var name by remember(athlete) { mutableStateOf<String?>(null) }
     var dashboard by remember(athlete, refresh) { mutableStateOf<ReadOnlyDashboard?>(null) }
-    var calendar by remember(athlete, month, refresh) { mutableStateOf<CalendarState?>(null) }
+    var calendar by remember(athlete, month, folder, refresh) { mutableStateOf<CalendarState?>(null) }
     // While another month or a refresh loads, the last grid stays under the page's loading line, as on the desktop.
     var lastCalendar by remember(athlete) { mutableStateOf<CalendarState?>(null) }
     val shownCalendar = calendar ?: lastCalendar?.copy(month = month ?: lastCalendar?.month)
@@ -235,20 +247,65 @@ internal fun ReadOnlyShell(
     }
 
     LaunchedEffect(changes) {
-        if (changes > 0) refresh++
+        if (changes > 0) {
+            refresh++
+            analysisStale++
+        }
     }
 
     LaunchedEffect(generatorChanges) {
-        if (generatorChanges > 0) refresh++
+        if (generatorChanges > 0) {
+            refresh++
+            analysisStale++
+        }
     }
 
     LaunchedEffect(suggestionsChanges) {
-        if (suggestionsChanges > 0) refresh++
+        if (suggestionsChanges > 0) {
+            refresh++
+            analysisStale++
+        }
     }
 
     LaunchedEffect(timeOffChanges) {
-        if (timeOffChanges > 0) refresh++
+        if (timeOffChanges > 0) {
+            refresh++
+            analysisStale++
+        }
     }
+
+    // As the desktop analyses each athlete as they are selected and again after a change made here, for the Dashboard's
+    // suggestions card, the sidebar count and the switcher's flags. On the Suggestions page, the page's own analysis is
+    // that analysis, so each selection or change costs one, as on the desktop; until the page's setup settles it's unknown
+    // whether the page will analyse, so neither starts yet.
+    var summaryAnalysed by remember(summary, athlete) { mutableStateOf<Int?>(null) }
+    val pageAnalyses =
+        when {
+            tab != AppTab.SUGGESTIONS -> false
+            generatorSetupState.athleteId != athlete || generatorSetupState.busy -> null
+            else -> generatorSetupState.ready
+        }
+    LaunchedEffect(summary, athlete, analysisStale, pageAnalyses) {
+        if (summary != null && summaryAnalysed != analysisStale && pageAnalyses == false) {
+            summaryAnalysed = analysisStale
+            summary.load(athlete)
+        }
+    }
+
+    LaunchedEffect(summary, suggestionsState.context, suggestionsState.loading) {
+        val context = suggestionsState.context
+        if (summary != null &&
+            context != null &&
+            !suggestionsState.loading &&
+            suggestionsState.athleteId == athlete &&
+            suggestionsState.selectionEpoch == reads.selectionEpoch
+        ) {
+            summaryAnalysed = analysisStale
+            summary.show(athlete, context)
+        }
+    }
+
+    LaunchedEffect(summary, athletes) { summary?.keep(athletes) }
 
     LaunchedEffect(timeOff, tab, athlete, refresh) {
         when (tab) {
@@ -266,7 +323,10 @@ internal fun ReadOnlyShell(
     }
 
     LaunchedEffect(planRecoveryState.result) {
-        if (planRecoveryState.result != null) refresh++
+        if (planRecoveryState.result != null) {
+            refresh++
+            analysisStale++
+        }
     }
 
     LaunchedEffect(athlete) {
@@ -289,7 +349,7 @@ internal fun ReadOnlyShell(
         }
     }
 
-    LaunchedEffect(reads, athlete, tab, month, refresh) {
+    LaunchedEffect(reads, athlete, tab, month, folder, refresh) {
         error = null
         if (tab !in listOf(AppTab.DASHBOARD, AppTab.CALENDAR)) return@LaunchedEffect
         if (tab == AppTab.DASHBOARD && dashboard != null || tab == AppTab.CALENDAR && calendar != null) return@LaunchedEffect
@@ -302,7 +362,7 @@ internal fun ReadOnlyShell(
                         dashboard = it
                     }
                 AppTab.CALENDAR ->
-                    inSession(sessionScope) { views.calendar(athlete, month) }.let { (n, state) ->
+                    inSession(sessionScope) { views.calendar(athlete, month, folder) }.let { (n, state) ->
                         name = n
                         calendar = state
                     }
@@ -339,8 +399,17 @@ internal fun ReadOnlyShell(
                 CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalUnits provides units) {
                     val rail = maxWidth < Breakpoints.Expanded
                     Row(Modifier.fillMaxSize()) {
-                        AppSidebar(tab, { if (!editLocked()) tab = it }, rail, 0, status) {
-                            ReadOnlyAthleteSwitcher(reads, athletes, athlete, signInState::nameOf, rail, !locked, ::editLocked) {
+                        AppSidebar(tab, { if (!editLocked()) tab = it }, rail, suggestionCount, status) {
+                            ReadOnlyAthleteSwitcher(
+                                reads,
+                                athletes,
+                                athlete,
+                                signInState::nameOf,
+                                rail,
+                                !locked,
+                                ::editLocked,
+                                athleteSummaries,
+                            ) {
                                 tab = AppTab.SETTINGS
                             }
                         }
@@ -586,12 +655,11 @@ internal fun ReadOnlyShell(
                                     tab == AppTab.DASHBOARD && dashboard != null ->
                                         DashboardContent(
                                             dashboard!!.state,
-                                            SuggestionsState(),
+                                            shownSuggestions,
                                             name,
                                             { Clock.System.now() },
                                             { if (!editLocked()) refresh++ },
-                                            {},
-                                            showSuggestions = false,
+                                            { if (!editLocked()) tab = it },
                                         )
                                     tab == AppTab.CALENDAR && shownCalendar != null ->
                                         ReadOnlyCalendar(
@@ -628,6 +696,15 @@ internal fun ReadOnlyShell(
                                             spanPending,
                                             { if (!editLocked()) tab = AppTab.SETTINGS },
                                             loading = calendar == null,
+                                            onFolder = { id ->
+                                                calendar?.let { loaded ->
+                                                    if (!editLocked()) {
+                                                        timeOff.calendar.selectionChanged()
+                                                        actions.select(null, loaded)
+                                                        folder = id.takeIf { it != loaded.appliedPlanId }
+                                                    }
+                                                }
+                                            },
                                         )
                                     else -> Page("Loading", loading = true) {}
                                 }
@@ -657,11 +734,20 @@ private fun ReadOnlyAthleteSwitcher(
     rail: Boolean,
     enabled: Boolean,
     editLocked: () -> Boolean,
+    athleteSummaries: AthleteSummaries?,
     onManage: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    // As on the desktop: opening the menu reads every athlete's week again, and the others' flags show on the avatar.
+    val summaries by (athleteSummaries?.summaries ?: remember { MutableStateFlow(emptyMap<String, AthleteSummary>()) }).collectAsState()
+    val open = {
+        expanded = true
+        athleteSummaries?.load()
+        Unit
+    }
     val colors = MaterialTheme.colorScheme
     val index = athletes.indexOf(athlete).coerceAtLeast(0)
+    val flagged = othersFlagged(summaries, athlete)
     Box {
         if (rail) {
             Column(
@@ -670,11 +756,11 @@ private fun ReadOnlyAthleteSwitcher(
                     .clip(MaterialTheme.shapes.medium)
                     .background(colors.surface)
                     .border(AthleteBorderWidth, if (expanded) colors.primary else colors.outline, MaterialTheme.shapes.medium)
-                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Switch athlete") { expanded = true }
+                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Switch athlete") { open() }
                     .padding(horizontal = Spacing.xs, vertical = Spacing.s),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Avatar(nameOf(athlete), athleteColor(index))
+                Avatar(nameOf(athlete), athleteColor(index), flag = flagged)
                 Text(
                     firstName(nameOf(athlete)),
                     Modifier.padding(top = Spacing.xxs),
@@ -688,11 +774,11 @@ private fun ReadOnlyAthleteSwitcher(
         } else {
             SelectButton(
                 nameOf(athlete),
-                { expanded = true },
+                { open() },
                 expanded = expanded,
                 enabled = enabled,
                 fillWidth = true,
-                leading = { Avatar(nameOf(athlete), athleteColor(index)) },
+                leading = { Avatar(nameOf(athlete), athleteColor(index), flag = flagged) },
                 subtitle = athleteSubtitle(athlete == reads.ownerId, athletes.size),
                 shape = MaterialTheme.shapes.medium,
                 contentPadding = PaddingValues(horizontal = Spacing.ml, vertical = Spacing.ml),
@@ -700,12 +786,14 @@ private fun ReadOnlyAthleteSwitcher(
         }
         AppMenu(expanded, { expanded = false }, offset = DpOffset(MenuOffsetX, Spacing.s), header = "Athletes") {
             athletes.forEachIndexed { i, id ->
+                val summary = summaries[id]
                 MenuRow(
                     nameOf(id),
                     { if (!editLocked()) reads.select(id) },
                     selected = id == athlete,
-                    subtitle = switcherLine(id == reads.ownerId, null),
-                    leading = { Avatar(nameOf(id), athleteColor(i), size = AthleteMenuAvatarSize) },
+                    subtitle = switcherLine(id == reads.ownerId, summary),
+                    subtitleColor = if (summary?.missedRuns == true) ext.attentionText else MaterialTheme.colorScheme.onSurfaceVariant,
+                    leading = { Avatar(nameOf(id), athleteColor(i), size = AthleteMenuAvatarSize, flag = summary?.flagged == true) },
                 )
             }
             MenuDivider()
@@ -791,6 +879,7 @@ internal fun ReadOnlyCalendar(
     spanPending: @Composable () -> Unit,
     onManageAway: () -> Unit,
     loading: Boolean = false,
+    onFolder: (Long) -> Unit = {},
 ) {
     val month = state.month ?: return
     val spans = timeOff.calendar
@@ -875,6 +964,21 @@ internal fun ReadOnlyCalendar(
             },
             actions = {
                 IconAction(AppIcons.Refresh, "Refresh", onRefresh, enabled = !locked && !loading)
+                if (state.folders.isNotEmpty()) {
+                    val shownFolder = state.folders.firstOrNull { it.id == state.selectedFolderId }
+                    // No other plan while a move saves or a deletion is sent, so its outcome stays in view (COR-4).
+                    editState.lockHint?.let { Muted(it, Modifier.align(Alignment.CenterVertically)) }
+                    Dropdown<FolderSnapshot?>(
+                        state.folders,
+                        shownFolder,
+                        { f -> f?.let { pickerLabel(it, state.methods[it.id]) } ?: "No plan" },
+                        { f -> f?.let { onFolder(it.id) } },
+                        Modifier.widthIn(max = PlanPickerWidth),
+                        prefix = "Plan",
+                        enabled = !locked,
+                        subtitleOf = { f -> "Applied".takeIf { f != null && f.id == state.appliedPlanId } },
+                    )
+                }
             },
         ) {
             val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
@@ -906,6 +1010,7 @@ internal fun ReadOnlyCalendar(
             spanPending()
             spanState.notice?.let { Notice(it, tone = Tone.ATTENTION) }
             if (state.awayUnreadable) Muted(PLAN_SETTINGS_UNKNOWN)
+            (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             state.error?.let { ErrorText(it) }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 MonthGridView(
@@ -978,6 +1083,7 @@ private fun WebWorkoutDetail(
 ) {
     WorkoutDetail(entry, onClose, state.deviations[entry.workout?.id].orEmpty()) {
         if (editStatus.loading) Muted("Checking this workout…")
+        editStatus.notice?.let { Muted(it) }
         editStatus.error?.let { ErrorText(it) }
         if (editStatus.external) {
             Muted(
@@ -1016,6 +1122,9 @@ private fun WebWorkoutDetail(
         editState.loose?.let { LooseWorkoutSection(it, state.weeks, actions) }
     }
 }
+
+/** The widest the calendar's plan picker grows, as on the desktop. */
+private val PlanPickerWidth = 340.dp
 
 /**
  * Shown on the Dashboard and Calendar when this browser has no record of the applied plan: its planned distances, paces,
