@@ -114,14 +114,25 @@ internal class PlanWriteScenarios<R>(
                         val journal = BrowserWriteJournal(databaseName, COACH)
                         val pending = storedPlanWrites(this@scenario).single()
                         val announced = token(reviewed).eventIds.sorted()
+                        val affectedDate = token(reviewed).eventDates.values.firstOrNull()
                         val created = pending.folderId
                         assertEquals(pause == 0, created == null, "request ${pause + 1}: the folder is recorded too early or late")
+                        val revisionResources =
+                            if (pending.revises != null) {
+                                listOfNotNull(
+                                    affectedDate?.let { WriteReservations.availabilitySpan(RUNNER, it, it) },
+                                    BrowserPreferenceResources.athlete(RUNNER),
+                                    BrowserPreferenceResources.plan(PLAN_FOLDER.toString()),
+                                )
+                            } else {
+                                emptyList()
+                            }
                         val conflicting =
                             listOf(
                                 WriteReservations.linkedCalendarEvent(RUNNER, announced[0], COACH, PLAN_FOLDER, OLD_WORKOUT_OF_FIRST),
                                 WriteReservations.calendarEvent(RUNNER, announced[1]),
                                 WriteReservations.libraryWorkout(COACH, PLAN_FOLDER, OLD_WORKOUT_OF_FIRST - 3),
-                            ) +
+                            ) + revisionResources +
                                 listOfNotNull(created).flatMap {
                                     listOf(WriteReservations.libraryFolder(COACH, it), BrowserPreferenceResources.plan(it.toString()))
                                 }

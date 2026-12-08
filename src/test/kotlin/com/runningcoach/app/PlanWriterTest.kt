@@ -64,6 +64,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlanWriterTest {
@@ -105,6 +106,7 @@ class PlanWriterTest {
         var plansAtFirstVerification: Map<String, PlanRecord>? = null
         var onFolderList: () -> Unit = {}
         var onWorkoutPost: () -> Unit = {}
+        var onPlanApply: () -> Unit = {}
         val deleted = mutableListOf<Long>()
         var failActivities = false
         private var nextWorkoutId = WORKOUT_ID_BASE
@@ -146,6 +148,7 @@ class PlanWriterTest {
                 val body = Json.parseToJsonElement(text).jsonObject
                 appliedPlanId = body["training_plan_id"]!!.jsonPrimitive.long
                 appliedStart = body["training_plan_start_date"]!!.jsonPrimitive.content
+                onPlanApply()
                 respondJson(text)
             }
             server.on(HttpMethod.Get, "/athlete/$COACHED/activities") {
@@ -1285,6 +1288,34 @@ class PlanWriterTest {
             val alignment = result.report.checks.single { it.name == CheckNames.START_ALIGNMENT }
             assertEquals(CheckStatus.PASS, alignment.status, "$alignment")
             assertTrue(ownerCalendarReads().isEmpty())
+        }
+
+    @Test
+    fun `revision finishes deleting replaced events for the captured athlete after selection changes`() =
+        runTest {
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = "[${event(1, today.plusDays(2), APPLIED_ID)}]")
+            val writer = writer()
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+            val epoch = session.selectionEpoch
+            intervals.onPlanApply = { session.select(OWNER) }
+
+            val result =
+                assertIs<CreateResult.Success>(
+                    writer.write(
+                        FolderToWrite.of(plan) { DtoMapping.planRecord(plan, it, OWNER, COACHED) },
+                        CreateMode.CREATE_AND_APPLY,
+                        athleteId = COACHED,
+                        token = prompt.token,
+                        selectionEpoch = epoch,
+                    ),
+                )
+
+            assertNull(result.deleteFailure)
+            assertEquals(listOf(1L), intervals.deleted)
+            assertEquals(
+                listOf("/athlete/$COACHED/events/1"),
+                server.writes().filter { it.method == "DELETE" }.map { it.path },
+            )
         }
 
     /** Reads of the owner's own applied plan or calendar, which a write for [COACHED] must never make. */

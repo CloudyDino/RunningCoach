@@ -8,13 +8,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.runningcoach.domain.LOOKBACK_WEEKS
-import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Split
-import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.theme.Spacing
 
 /**
@@ -64,14 +62,4 @@ fun GeneratorScreen(
         val review = newPlanReview(state.preview, athlete?.let(names::nameOf))
         ReplacePlanDialog(info, NEW_PLAN_REPLACES, { holder.confirmReplace() }, holder::declineReplace, review)
     }
-}
-
-/** The Realign action, disabled with its tooltip while the applied plan cannot be realigned (SPEC AC 226, 227). */
-@Composable
-internal fun RealignAction(
-    realign: RealignHolder,
-    state: RealignState,
-) {
-    val button = @Composable { AppButton("Realign", { realign.open() }, enabled = state.enabled && !state.loading) }
-    if (state.enabled) button() else WithTooltip(RealignHolder.DISABLED_TOOLTIP, button)
 }

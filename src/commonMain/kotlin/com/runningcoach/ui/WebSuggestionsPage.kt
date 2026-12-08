@@ -6,6 +6,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
@@ -45,10 +47,12 @@ internal fun WebSuggestionsPage(
     onConfirmHistory: (MethodId?) -> Unit,
     onReload: () -> Unit,
     athleteName: String? = null,
+    realign: RealignHolder? = null,
     onViewCalendar: (() -> Unit)? = null,
     recovery: @Composable ColumnScope.() -> Unit = {},
 ) {
     val state by holder.state.collectAsState()
+    val realigning by realign?.state?.collectAsState() ?: remember { mutableStateOf(RealignState()) }
     DisposableEffect(holder, athleteId) { onDispose { holder.cancelThreshold() } }
     LaunchedEffect(holder, athleteId, holder.selectionEpoch, setup.ready, setup.busy, refresh) {
         if (setup.athleteId == athleteId &&
@@ -114,7 +118,17 @@ internal fun WebSuggestionsPage(
             }
         }
         state.result?.let { AcceptResultView(it, athleteName, onViewCalendar) }
+        state.revision?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar = onViewCalendar) }
+        // The Realign card stands in for its suggestion, as on the desktop; only the applied plan is realigned here.
+        val realignHere = realign.takeIf { context == null || context.showsAppliedPlan }
+        val realignShown = realignHere != null && (realigning.open || realigning.result != null)
+        val epoch = state.selectionEpoch
         if (context != null && !state.loading) {
+            if (realignHere != null && epoch != null) {
+                context.suggestions.filter { it.action is SuggestionAction.Realign }.forEach { suggestion ->
+                    LaunchedEffect(suggestion.fingerprint, epoch) { realignHere.show(context, suggestion, epoch) }
+                }
+            }
             TriageList(
                 context.suggestions,
                 context.fullyLabelled,
@@ -131,13 +145,17 @@ internal fun WebSuggestionsPage(
                         }
                     },
                 ),
-                null,
+                realignHere?.let { holder -> { epoch?.let { holder.show(context, null, it) } } },
                 context.folderId != null,
-                null,
+                state.replace,
                 athleteName,
                 context.calendar,
-                null,
+                realignHere?.let { holder ->
+                    { shown -> if (shown && realignShown) RealignCard(holder, athleteName, onViewCalendar) }
+                },
             )
+        } else if (realignShown) {
+            RealignCard(realignHere, athleteName, onViewCalendar)
         }
     }
     state.confirming?.let {
@@ -145,7 +163,10 @@ internal fun WebSuggestionsPage(
     }
 }
 
-/** Whether the web writes [suggestion]'s Accept: a workout or calendar edit, a week's trims, the threshold or the goal. */
+/**
+ * Whether the web writes [suggestion]'s Accept: a workout or calendar edit, a week's trims, the threshold, the goal or an
+ * Away revision. A Realign suggestion is written from its Realign card.
+ */
 internal fun webAccepts(suggestion: Suggestion): Boolean =
     suggestion.writable &&
         (
@@ -162,5 +183,6 @@ internal fun webAccepts(suggestion: Suggestion): Boolean =
                 suggestion.action == SuggestionAction.TrimWeek &&
                 suggestion.weekEdits.any { it.writable } ||
                 suggestion.action is SuggestionAction.WriteThreshold ||
-                suggestion.action is SuggestionAction.StoreGoal
+                suggestion.action is SuggestionAction.StoreGoal ||
+                suggestion.action is SuggestionAction.ReviseForAway
         )

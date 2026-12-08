@@ -53,6 +53,8 @@ class RevisionService(
         athleteId: String,
         token: ReplaceToken? = null,
     ): CreateResult {
+        val selectionEpoch = session.selectionEpoch
+        if (!selected(athleteId, selectionEpoch)) return failure(OTHER_SELECTED_ATHLETE)
         if (!suggestion.writable) return failure(ADVISORY)
         val action = requireNotNull(suggestion.action as? SuggestionAction.ReviseForAway) { "not an Away card: ${suggestion.ruleId}" }
         val replaced = checkNotNull(ctx.analysedRecord) { "a writable Away card's plan has a record" }
@@ -60,7 +62,7 @@ class RevisionService(
         // deleted workout still in the folder is not revised back onto the calendar (availability SPEC AC 117).
         val workouts = ctx.analysedWorkouts.filterNot { it.id in replaced.recordedDeletions }
         val ownerId = session.analysisOwnerId
-        return replace(ctx, athleteId, REVISED, token) { folder, first, today ->
+        return replace(ctx, athleteId, REVISED, token, selectionEpoch) { folder, first, today ->
             val dated =
                 when (
                     val calendar =
@@ -140,12 +142,14 @@ class RevisionService(
         athleteId: String,
         token: ReplaceToken? = null,
     ): CreateResult {
+        val selectionEpoch = session.selectionEpoch
+        if (!selected(athleteId, selectionEpoch)) return failure(OTHER_SELECTED_ATHLETE)
         val realigned =
             proposal.realigned?.takeIf { proposal.acceptable }
                 ?: return failure(if (proposal.encodable) FAILS_CHECKS else ADVISORY)
         val replaced = checkNotNull(ctx.analysedRecord) { "a realigned plan's record is the one it replaces" }
         val ownerId = session.analysisOwnerId
-        return replace(ctx, athleteId, REALIGNED, token) { folder, _, _ ->
+        return replace(ctx, athleteId, REALIGNED, token, selectionEpoch) { folder, _, _ ->
             val written =
                 when (realigned) {
                     is RealignedPlan.Rebuilt ->
@@ -209,12 +213,15 @@ class RevisionService(
         athleteId: String,
         verb: String,
         token: ReplaceToken?,
+        selectionEpoch: Long,
         build: (folder: FolderSnapshot, first: LocalDate, today: LocalDate) -> FolderToWrite,
     ): CreateResult {
+        if (!selected(athleteId, selectionEpoch)) return failure(OTHER_SELECTED_ATHLETE)
         val folders = session.ownerFolders()
         val folder = folders.firstOrNull { it.id == ctx.folderId } ?: return failure(CHANGED)
         val today = session.verificationToday(session.verificationTrainingPlan(athleteId))
         val first = session.planFirstChangeableDay(today, athleteId)
+        if (!selected(athleteId, selectionEpoch)) return failure(OTHER_SELECTED_ATHLETE)
         val written = build(folder, first, today)
         if (written.startDate < first || written.workouts.any { it.date < first }) {
             return PlanWriter.newDayFailure(PlanWriter.PREFLIGHT_CALL)
@@ -223,10 +230,17 @@ class RevisionService(
             written.copy(
                 name = RevisionNames.name(folder.name, verb, today, folders.map { it.name }.toSet()),
                 revises = ctx.folderId,
-                preflight = { unchanged(ctx, athleteId) },
+                preflight = {
+                    if (!selected(athleteId, selectionEpoch)) OTHER_SELECTED_ATHLETE else unchanged(ctx, athleteId)
+                },
             )
-        return writer.write(revision, CreateMode.CREATE_AND_APPLY, athleteId, token)
+        return writer.write(revision, CreateMode.CREATE_AND_APPLY, athleteId, token, selectionEpoch)
     }
+
+    private fun selected(
+        athleteId: String,
+        selectionEpoch: Long,
+    ): Boolean = session.selectedAthleteId.value == athleteId && session.selectionEpoch == selectionEpoch
 
     /** Why [ctx]'s folder may not be revised for [athleteId] now: changed since the analysis, or another athlete's plan. */
     private suspend fun unchanged(

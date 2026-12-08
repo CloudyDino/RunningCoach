@@ -82,15 +82,36 @@ class PlanWriter internal constructor(
         mode: CreateMode,
         athleteId: String = session.selectedAthleteId.value,
         token: ReplaceToken? = null,
-    ): CreateResult =
-        session.writes.runOrBusy(athleteId, CreateResult.Busy) {
+        selectionEpoch: Long? = null,
+    ): CreateResult = writeAtSelection(folder, mode, athleteId, token, selectionEpoch)
+
+    private suspend fun writeAtSelection(
+        folder: FolderToWrite,
+        mode: CreateMode,
+        athleteId: String,
+        token: ReplaceToken?,
+        selectionEpoch: Long?,
+    ): CreateResult {
+        if (!selectionHolds(athleteId, selectionEpoch)) return CreateResult.Failure(PREFLIGHT_CALL, OTHER_SELECTED_ATHLETE)
+        return session.writes.runOrBusy(athleteId, CreateResult.Busy) {
+            if (!selectionHolds(athleteId, selectionEpoch)) {
+                return@runOrBusy CreateResult.Failure(PREFLIGHT_CALL, OTHER_SELECTED_ATHLETE)
+            }
             val recovery = recovery
             if (recovery == null) {
-                createExclusive(folder, mode, token, athleteId) { ready, release -> send(folder, ready, token, athleteId, release) }
+                createExclusive(folder, mode, token, athleteId, selectionEpoch) { ready, release ->
+                    send(folder, ready, token, athleteId, release)
+                }
             } else {
-                writeRecoverable(recovery, folder, mode, token, athleteId)
+                writeRecoverable(recovery, folder, mode, token, athleteId, selectionEpoch)
             }
         }
+    }
+
+    private fun selectionHolds(
+        athleteId: String,
+        selectionEpoch: Long?,
+    ): Boolean = selectionEpoch == null || (session.selectedAthleteId.value == athleteId && session.selectionEpoch == selectionEpoch)
 
     /**
      * The plan writes left unfinished in this browser, optionally filtered by [athleteId] (empty on desktop).
@@ -171,8 +192,10 @@ class PlanWriter internal constructor(
         mode: CreateMode,
         confirmed: ReplaceToken?,
         athleteId: String,
+        selectionEpoch: Long?,
         write: suspend (Ready, releaseNameLock: () -> Unit) -> CreateResult,
     ): CreateResult {
+        if (!selectionHolds(athleteId, selectionEpoch)) return CreateResult.Failure(PREFLIGHT_CALL, OTHER_SELECTED_ATHLETE)
         folder.preflight?.invoke()?.let { return CreateResult.Failure(PREFLIGHT_CALL, it) }
         val description =
             try {
@@ -197,7 +220,12 @@ class PlanWriter internal constructor(
                 }
             }
             return when (val checked = checkBeforeWrites(folder, mode, confirmed, athleteId)) {
-                is Ready -> write(checked.copy(description = description), release)
+                is Ready ->
+                    if (selectionHolds(athleteId, selectionEpoch)) {
+                        write(checked.copy(description = description), release)
+                    } else {
+                        CreateResult.Failure(PREFLIGHT_CALL, OTHER_SELECTED_ATHLETE)
+                    }
                 is Refused -> checked.result
             }
         } finally {
@@ -356,7 +384,12 @@ class PlanWriter internal constructor(
             val appliedNotice = if (applying) "; the plan was applied, and the replaced plan's workouts were not deleted" else ""
             return failure(PREFERENCES_CALL, folderId, workoutIds, "failed (${e.message})$appliedNotice")
         }
-        val deleteFailure = if (applying && applied != null) deleteConfirmed(athleteId, applied, planDto, confirmed) else null
+        val deleteFailure =
+            if (applying && applied != null) {
+                deleteConfirmed(athleteId, applied, planDto, confirmed)
+            } else {
+                null
+            }
         val report =
             try {
                 verifier.run(
@@ -414,7 +447,7 @@ class PlanWriter internal constructor(
         val name = planDto.trainingPlan?.name ?: "plan $applied"
         return CreateResult.NeedsReplaceConfirmation(
             ReplaceInfo(name, events.size, replaced?.from),
-            ReplaceToken(applied, events.map { it.id }),
+            ReplaceToken(applied, events.map { it.id }, events.associate { it.id to it.date }),
         )
     }
 
@@ -535,7 +568,8 @@ class PlanWriter internal constructor(
             } catch (e: PreferencesException) {
                 return "${notDeleted(announced.size, announced.size)} Safety history could not be read: ${e.message}"
             }
-        return deleteReplaced(athleteId, doomed)?.let { notDeleted(doomed.size - it, doomed.size) }
+        val failed = deleteReplaced(athleteId, doomed)
+        return failed?.let { notDeleted(doomed.size - it, doomed.size) }
     }
 
     /**
@@ -570,6 +604,7 @@ class PlanWriter internal constructor(
         mode: CreateMode,
         confirmed: ReplaceToken?,
         athleteId: String,
+        selectionEpoch: Long?,
     ): CreateResult {
         val begun =
             try {
@@ -586,10 +621,10 @@ class PlanWriter internal constructor(
         var started = false
         try {
             return recovery.withPending(begun) {
-                createExclusive(folder, mode, confirmed, athleteId) { ready, release ->
+                createExclusive(folder, mode, confirmed, athleteId, selectionEpoch) { ready, release ->
                     started = true
                     val first = begun.copy(replacesApplied = ready.applying && ready.applied != null)
-                    Progress(recovery, begun).start(first, release)
+                    Progress(recovery, begun, selectionEpoch).start(first, release)
                 }
             }
         } finally {
@@ -634,6 +669,7 @@ class PlanWriter internal constructor(
                 revises = folder.revises,
                 confirmedPlan = confirmed?.planId?.takeIf { applying },
                 confirmedEvents = if (applying) confirmed?.eventIds.orEmpty().sorted() else emptyList(),
+                confirmedEventDates = if (applying) confirmed?.eventDates.orEmpty() else emptyMap(),
                 workouts = order.map { folder.workouts[it].let { w -> PendingPlanWorkout(w.day, w.name, w.description) } },
                 record = template.copy(acceptedDeviations = emptyList()),
                 deviations = deviations,
@@ -710,6 +746,7 @@ class PlanWriter internal constructor(
     private inner class Progress(
         private val recovery: PlanWriteRecovery,
         private var stored: PendingPlanWrite,
+        private val selectionEpoch: Long? = null,
     ) {
         private val athleteId get() = stored.athleteId
 
@@ -739,7 +776,7 @@ class PlanWriter internal constructor(
                 }
             }
             val pending = if (stored.sent) reconcile(stored, retry).let { it as? Found ?: return (it as Stop).result }.pending else stored
-            return advance(pending) {}
+            return advance(pending, {})
         }
 
         private suspend fun advance(
@@ -752,10 +789,18 @@ class PlanWriter internal constructor(
                 if (mismatch != null) return unresolved(p, READ_BACK_CALL, mismatch)
             }
             while (true) {
+                if (selectionEpoch != null && !selectionHolds(athleteId, selectionEpoch)) {
+                    return unresolved(p, PREFLIGHT_CALL, "$OTHER_SELECTED_ATHLETE No further requests were sent")
+                }
                 when (p.step) {
                     PlanWriteStep.FOLDER -> {
                         val call = "POST /athlete/$ownerId/folders"
                         p = markSent(p) ?: return notRecorded(p)
+                        if (selectionEpoch != null && !selectionHolds(athleteId, selectionEpoch)) {
+                            p = p.copy(sent = false)
+                            if (!save(p)) return notRecorded(p)
+                            return unresolved(p, call, "$OTHER_SELECTED_ATHLETE No request was sent")
+                        }
                         val body =
                             FolderCreateDto(
                                 name = p.folderName,
@@ -778,6 +823,11 @@ class PlanWriter internal constructor(
                         val workout = p.workouts[p.workoutIds.size]
                         val call = "POST /athlete/$ownerId/workouts (day ${workout.day})"
                         p = markSent(p) ?: return notRecorded(p)
+                        if (selectionEpoch != null && !selectionHolds(athleteId, selectionEpoch)) {
+                            p = p.copy(sent = false)
+                            if (!save(p)) return notRecorded(p)
+                            return unresolved(p, call, "$OTHER_SELECTED_ATHLETE No request was sent")
+                        }
                         val body =
                             WorkoutCreateDto(
                                 folderId = checkNotNull(p.folderId),
@@ -802,13 +852,28 @@ class PlanWriter internal constructor(
                         }
                         val id = checkNotNull(p.toRemove).first { it !in p.removed }
                         var current = p
+                        var selectionStop: String? = null
                         val failed =
                             deleteReplaced(athleteId, listOf(id)) {
-                                markSent(current)?.also { current = it } != null
+                                val marked = markSent(current) ?: return@deleteReplaced false
+                                current = marked
+                                if (selectionEpoch != null && !selectionHolds(athleteId, selectionEpoch)) {
+                                    val notSent = marked.copy(sent = false)
+                                    if (save(notSent)) {
+                                        current = notSent
+                                        selectionStop = "$OTHER_SELECTED_ATHLETE No request was sent"
+                                    } else {
+                                        selectionStop = "$OTHER_SELECTED_ATHLETE No request was sent; safety history could not be updated"
+                                    }
+                                    false
+                                } else {
+                                    true
+                                }
                             }
                         p = current
                         when {
                             failed == null -> p = p.copy(removed = p.removed + id, sent = false)
+                            selectionStop != null -> return unresolved(p, "remove event $id", selectionStop)
                             !p.sent -> return notRecorded(p)
                             else -> return unresolved(p, "remove event $id", "may have taken effect")
                         }
@@ -850,7 +915,15 @@ class PlanWriter internal constructor(
                 }
                 if (refusal != null) return Stop(closed(p, unapplied(call, folderId, p.workoutIds, refusal)))
             }
+            if (selectionEpoch != null && !selectionHolds(athleteId, selectionEpoch)) {
+                return Stop(unresolved(p, call, "$OTHER_SELECTED_ATHLETE No request was sent"))
+            }
             val sent = markSent(p) ?: return Stop(notRecorded(p))
+            if (selectionEpoch != null && !selectionHolds(athleteId, selectionEpoch)) {
+                val notSent = sent.copy(sent = false)
+                if (!save(notSent)) return Stop(notRecorded(notSent))
+                return Stop(unresolved(notSent, call, "$OTHER_SELECTED_ATHLETE No request was sent"))
+            }
             try {
                 session.client.applyTrainingPlan(athleteId, folderId, p.folderStart)
             } catch (e: IntervalsApiException) {

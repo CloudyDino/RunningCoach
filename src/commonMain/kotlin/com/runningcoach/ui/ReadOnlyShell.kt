@@ -109,6 +109,7 @@ internal fun ReadOnlyShell(
     acceptRecovery: WebAcceptRecovery,
     suggestions: WebSuggestionsHolder,
     detailsRecovery: PendingWrites,
+    realign: RealignHolder,
     initialTheme: ThemeMode = ThemeMode.SYSTEM,
     saveTheme: (ThemeMode) -> Unit = {},
     initialTab: AppTab = AppTab.DASHBOARD,
@@ -219,7 +220,13 @@ internal fun ReadOnlyShell(
     }
 
     LaunchedEffect(planRecovery, tab, athlete) {
-        if (tab == AppTab.GENERATE) inSession(sessionScope) { planRecovery.refresh(athlete) }
+        if (tab == AppTab.GENERATE || tab == AppTab.SUGGESTIONS) inSession(sessionScope) { planRecovery.refresh(athlete) }
+    }
+
+    LaunchedEffect(realign, tab, athlete, refresh, generatorSetupState.ready) {
+        if (tab == AppTab.GENERATE && generatorSetupState.athleteId == athlete && generatorSetupState.ready) {
+            inSession(sessionScope) { realign.refresh() }
+        }
     }
 
     LaunchedEffect(acceptRecovery, tab, athlete) {
@@ -509,6 +516,10 @@ internal fun ReadOnlyShell(
                                                 }
                                             },
                                             { if (!editLocked()) tab = AppTab.CALENDAR },
+                                            realign,
+                                            generatorSetupState.athleteId == athlete &&
+                                                generatorSetupState.ready &&
+                                                !generatorSetupState.busy,
                                         )
                                     tab == AppTab.SUGGESTIONS ->
                                         WebSuggestionsPage(
@@ -532,7 +543,8 @@ internal fun ReadOnlyShell(
                                                     }
                                                 }
                                             },
-                                            name,
+                                            name ?: signInState.nameOf(athlete),
+                                            realign,
                                             { if (!editLocked()) tab = AppTab.CALENDAR },
                                         ) {
                                             WebAcceptRecoveryPanel(
@@ -554,6 +566,35 @@ internal fun ReadOnlyShell(
                                                             acceptRecovery.confirmChecked(id)
                                                             if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
                                                             refresh++
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                            WebPlanRecoveryPanel(
+                                                planRecoveryState.copy(busy = planRecoveryState.busy || locked),
+                                                athlete,
+                                                signInState::nameOf,
+                                                { id, pendingAthlete, retry ->
+                                                    if (!editLocked()) {
+                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                            planRecovery.check(id, pendingAthlete, retry)
+                                                            if (reads.selectedAthleteId.value == athlete) {
+                                                                planRecovery.refresh(athlete, preserveFeedback = true)
+                                                                generatorSetup.refresh(athlete)
+                                                                refresh++
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                { id, pendingAthlete ->
+                                                    if (!editLocked()) {
+                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                            planRecovery.abandon(id, pendingAthlete)
+                                                            if (reads.selectedAthleteId.value == athlete) {
+                                                                planRecovery.refresh(athlete, preserveFeedback = true)
+                                                                generatorSetup.refresh(athlete)
+                                                                refresh++
+                                                            }
                                                         }
                                                     }
                                                 },

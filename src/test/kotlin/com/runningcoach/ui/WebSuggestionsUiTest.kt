@@ -120,7 +120,9 @@ class WebSuggestionsUiTest {
             }
             waitUntil(timeoutMillis = 5_000) { shown("Review") }
             openRows()
-            assertEquals(2, onAllNodesWithText(ACCEPT_ON_DESKTOP).fetchSemanticsNodes().size)
+            // The week card is accepted in the desktop app; the Away card applies its revision here, once it is read.
+            assertEquals(1, onAllNodesWithText(ACCEPT_ON_DESKTOP).fetchSemanticsNodes().size)
+            assertTrue(shown("Apply"))
             assertTrue(listOf("Tuesday", "Easy 5 mi", "Easy 4 mi", "Wednesday", "Tempo", REMOVED_WORKOUT).all { shown(it) })
             // For information shows only the advisory cards, as on the desktop.
             onNodeWithText("Show").performScrollTo().performClick()

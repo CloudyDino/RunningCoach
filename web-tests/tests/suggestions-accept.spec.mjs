@@ -116,8 +116,8 @@ test("a loose calendar workout suggestion can be accepted and verified", async (
     await page.getByRole("button", { name: "Review", exact: true }).first().click({ force: true, timeout: 30_000 });
     await expect(page.getByText(/asks for .* faster than your current easy pace/i).first()).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Accept", exact: true }).click({ force: true });
-    // The receipt names the athlete, as on the desktop, once their name is read.
-    await expect(page.getByText(/^Applied to (Synthetic Runner's|the athlete's) calendar\.$/)).toBeVisible({ timeout: 30_000 });
+    // The receipt names the athlete as the desktop does: by name once it is read, else by id.
+    await expect(page.getByText(/^Applied to (Synthetic Runner|i900001|the athlete)'s calendar\.$/)).toBeVisible({ timeout: 30_000 });
     expect(writes).toHaveLength(1);
     expect(writes[0].method).toBe("PUT");
     expect(writes[0].path).toBe("/events/8801");
