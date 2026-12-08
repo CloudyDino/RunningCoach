@@ -68,4 +68,15 @@ class BrowserPlanDetailsRecoveryTest {
                 assertFailsWith<PlanDetailsRecoveryException> { recovery.begin(RUNNER, COACH, PLAN_FOLDER) }
             }
         }
+
+    @Test
+    fun missingHistoryHasNothingPending() =
+        runHarnessTest {
+            withWriteHarness {
+                val journal = BrowserWriteJournal(databaseName, COACH)
+                assertEquals(emptyList(), BrowserPlanDetailsRecovery(journal).pending())
+                assertFailsWith<com.runningcoach.data.BrowserPendingWriteException> { journal.pending() }
+                assertEquals(null, storedPreferences())
+            }
+        }
 }

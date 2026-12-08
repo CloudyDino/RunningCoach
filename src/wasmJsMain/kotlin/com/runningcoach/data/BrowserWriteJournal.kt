@@ -16,8 +16,19 @@ internal class BrowserWriteJournal(
         require(ownerId.isNotBlank())
     }
 
-    suspend fun pending(): List<BrowserScopedWriteIntent> {
-        val snapshot = checkedSnapshot()
+    suspend fun pending(): List<BrowserScopedWriteIntent> = intents(checkedSnapshot())
+
+    /**
+     * As [pending], but a browser with no record lists nothing: every begin needs the record, so a browser that has
+     * never saved anything has reserved nothing. Read in one transaction, so a record made meanwhile is not misread.
+     */
+    suspend fun pendingIfRecorded(): List<BrowserScopedWriteIntent> {
+        val snapshot = records.load() ?: return emptyList()
+        BrowserPreferencesCodec.decode(snapshot.payload, ownerId)
+        return intents(snapshot)
+    }
+
+    private fun intents(snapshot: BrowserRecordStore.Snapshot): List<BrowserScopedWriteIntent> {
         if (snapshot.pending != null) throw BrowserPendingWriteException()
         return snapshot.scoped.map {
             val intent = Json.decodeFromString(BrowserScopedWriteIntent.serializer(), it)
