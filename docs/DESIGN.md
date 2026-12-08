@@ -106,7 +106,9 @@ The plan is built and written in the display units (QA-6): with Kilometres its t
 in the drawer and in the Dashboard's Next 7 days read `Easy 7.2 km`, `Long Run 16 km` or `Easy 5.8 km + 6 Strides` over
 steps of `7.2 km easy`, never a mile title over a kilometre figure, and the Checks card states volumes in km. Its runs
 are sized in tenths of a kilometre, so step lists read whole or 0.1 km; a title states a distance to 0.1 km, a whole
-kilometre without its decimal. A plan created in miles keeps its mile titles, which are what intervals.icu holds.
+kilometre without its decimal. A metric distance reads in metres only below 1 km: `8 x 400 m @ Repetition`,
+`2 x 1 km @ Threshold`, never `1000 m`; a step written in km shows in km even in miles (`2 × 1 km T`).
+A plan created in miles keeps its mile titles, which are what intervals.icu holds.
 
 ## Keyboard shortcuts
 

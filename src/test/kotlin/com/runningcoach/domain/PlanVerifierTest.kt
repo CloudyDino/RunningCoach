@@ -227,6 +227,19 @@ class PlanVerifierTest {
     }
 
     @Test
+    fun `title passes a rep session still named in metres as it was before kilometre reps, and states the new title on a mismatch`() {
+        val reps = RepeatBlock(5, listOf(LeafStep(StepLabels.I, 240, 1000.0, DistanceUnit.KM, bands.i, StepIntensity.INTERVAL)))
+
+        fun named(name: String) = plan.map { if (it.id == 2L) it.copy(name = name, doc = WorkoutDoc(listOf(reps))) else it }
+
+        assertEquals(CheckStatus.PASS, check(input(named("5 x 1000 m @ Interval")), CheckNames.TITLE).status)
+        assertEquals(CheckStatus.PASS, check(input(named("5 x 1 km @ Interval")), CheckNames.TITLE).status)
+        val wrong = check(input(named("5 x 800 m @ Interval")), CheckNames.TITLE)
+        assertEquals(CheckStatus.FAIL, wrong.status)
+        assertTrue("derives '5 x 1 km @ Interval'" in wrong.detail, wrong.detail)
+    }
+
+    @Test
     fun `duration fails on a step with neither duration nor distance and on a workout with no doc (AC 19)`() {
         val noAmount = plan.map { if (it.id == 2L) it.copy(doc = WorkoutDoc(listOf(easy(4.0).copy(distanceM = null)))) else it }
         val noDoc = plan.map { if (it.id == 2L) it.copy(doc = null) else it }

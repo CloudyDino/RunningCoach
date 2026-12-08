@@ -150,7 +150,7 @@ class KilometrePlanTest {
         assertEquals("Easy 7.2 km", title(easy, null))
         assertEquals("Long Run 16 km", title(long, null))
         assertEquals("Easy 5.8 km + 6 Strides", title(strides, null))
-        assertEquals("4 x 1600 m @ Threshold", title(WorkoutDoc(session), null))
+        assertEquals("4 x 1.6 km @ Threshold", title(WorkoutDoc(session), null))
         listOf(easy, long, strides).forEach { assertEquals(title(it, null), title(it, title(it, null))) }
         // A name given in miles keeps its base and states its distance in km.
         assertEquals("Recovery 7.2 km", title(easy, "Recovery 4.5 mi"))

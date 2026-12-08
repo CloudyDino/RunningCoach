@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.StepAmount
@@ -7,6 +8,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.metricDistanceText
 import com.runningcoach.domain.statedAmount
 import com.runningcoach.domain.stepDurationText
 import com.runningcoach.domain.work
@@ -43,14 +45,23 @@ fun stepRows(
         }
     }
 
-/** [step]'s amount then its label (`2 mi warm up`, `20 s strides`); its intensity when it has neither. */
+/**
+ * [step]'s amount then its label (`2 mi warm up`, `1 km T`, `20 s strides`); its intensity when it has neither. A
+ * distance is in [units], but one written in kilometres stays metric as written; a metric distance is shown as
+ * [metricDistanceText] shows it, so in metres only below 1 km.
+ */
 private fun stepText(
     step: LeafStep,
     units: Units,
 ): String {
     val amount =
         when (val stated = step.statedAmount) {
-            is StepAmount.Distance -> "${formatDecimal(units.of(stated.meters))} ${units.distanceLabel}"
+            is StepAmount.Distance ->
+                if (stated.unit == DistanceUnit.KM || units.distanceUnit == DistanceUnit.KM) {
+                    metricDistanceText(stated.meters)
+                } else {
+                    "${formatDecimal(units.of(stated.meters))} ${units.distanceLabel}"
+                }
             is StepAmount.Time -> stepDurationText(stated.seconds)
             null -> null
         }
