@@ -4,7 +4,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatMinutes
 import com.runningcoach.ui.components.ChipLook
@@ -23,9 +25,9 @@ val DayEntry.look: ChipLook
         }
 
 /**
- * The figure on [this] chip in [units]: the run's distance once done, else the planned distance or time; a missed
- * workout says `missed` instead under its title, but keeps its figure on a [singleLine] chip; a workout of a plan that is
- * not applied says so after it (move SPEC AC 11). Null when there is none.
+ * The figure on [this] chip in [units]: the run's distance once done, else the planned distance or time; a non-run
+ * workout uses its planned duration. A missed workout says `missed` instead under its title, but keeps its figure on a
+ * [singleLine] chip; a workout of a plan that is not applied says so after it (move SPEC AC 11). Null when there is none.
  */
 fun DayEntry.chipMeta(
     units: Units,
@@ -35,6 +37,7 @@ fun DayEntry.chipMeta(
         when {
             state == EntryState.MISSED && !singleLine -> "missed"
             state == EntryState.EXCUSED && !singleLine -> EXCUSED
+            isNonRunWorkout -> plannedTimeSec?.let(::formatMinutes)
             look == ChipLook.DONE && activity?.distanceM != null -> units.distanceWithUnit(activity.distanceM)
             plannedDistanceM != null -> units.distanceWithUnit(plannedDistanceM)
             plannedTimeSec != null -> formatMinutes(plannedTimeSec)
@@ -42,6 +45,13 @@ fun DayEntry.chipMeta(
         }
     return if (notApplied) listOfNotNull(figure, NOT_APPLIED).joinToString(" · ") else figure
 }
+
+/** An explicitly non-running WORKOUT event; an unknown event type keeps the existing display behaviour. */
+internal val CalendarEvent.isNonRunWorkout: Boolean
+    get() = category == CalendarEvent.WORKOUT && type != null && type !in RUN_TYPES
+
+/** Whether [this] entry is a WORKOUT event with an explicit non-running type. */
+internal val DayEntry.isNonRunWorkout: Boolean get() = event?.isNonRunWorkout == true
 
 /** How a chip marks a replaced plan's workout not run while ill ([EntryState.EXCUSED], QA-19). */
 const val EXCUSED = "excused"
