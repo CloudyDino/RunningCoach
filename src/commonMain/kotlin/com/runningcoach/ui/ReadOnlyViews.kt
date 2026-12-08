@@ -1,12 +1,16 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsRead
+import com.runningcoach.app.planCeiling
+import com.runningcoach.app.trainingMethod
 import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.DeletionState
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
@@ -17,10 +21,12 @@ import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderCalendar
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wellnessSeries
@@ -88,6 +94,31 @@ internal class ReadOnlyViews(
                 emptyList()
             }
         val moved = MovedEvents.of(record, planId, reads.ownerId, athleteId, events)
+        // With the plan's details known, the season strip, the chart's easy and harder split and its ceiling are what
+        // the desktop dashboard shows; without them the browser claims none of them.
+        val analysed =
+            details?.let { known ->
+                trainingPlan.trainingPlanStartDate?.let { start ->
+                    AnalysisService.classify(
+                        FolderSnapshot(planId ?: 0L, trainingPlan.trainingPlan?.name.orEmpty(), LocalDate.parse(start)),
+                        workouts,
+                        known,
+                    )
+                }
+            }
+        val workoutByEvent =
+            analysed
+                ?.workouts
+                ?.associateBy { it.workout.id }
+                ?.let { byId -> events.mapNotNull { e -> (e.planWorkoutId ?: moved[e.id])?.let(byId::get)?.let { e.id to it } }.toMap() }
+                .orEmpty()
+        val method = details.trainingMethod
+        val ceiling =
+            if (details != null && planFailure == null && method.volumeUnit == VolumeUnit.DISTANCE_M) {
+                planCeiling(prefs?.settings(athleteId) ?: AthleteSettings(), method.volumeUnit, analysed, applied = true, details)
+            } else {
+                null
+            }
         val entries =
             MonthGrid
                 .entries(
@@ -133,6 +164,9 @@ internal class ReadOnlyViews(
                             }
                         },
                     pacesEstimated = details?.pacesEstimated == true,
+                    season = analysed?.let { seasonOf(it, trainingPlan.trainingPlan?.name, details, today) },
+                    weekSplits =
+                        if (analysed == null) emptyMap() else weekSplits(activities) { a -> a.pairedEventId?.let(workoutByEvent::get) },
                 )
             }
         return ReadOnlyDashboard(
@@ -149,6 +183,7 @@ internal class ReadOnlyViews(
                     planUnavailable = planFailure != null,
                     error = planFailure,
                     noPlanApplied = planId == null,
+                    ceilingM = ceiling,
                     loadedAt = now(),
                 ),
         )

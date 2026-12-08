@@ -91,13 +91,16 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     if (viewport.width === 1280) {
         await expect(page.getByText("Add from the Calendar: click a day or drag across days.")).toBeVisible();
         await expect(page.getByText(/kept only in the desktop app aren't known here/)).toBeVisible();
-        await expect(page.getByRole("tab", { name: "km", selected: true })).toBeVisible();
-        await page.getByRole("tab", { name: "mi" }).click({ force: true });
+        await expect(page.getByRole("tab", { name: "Kilometres", selected: true })).toBeVisible();
+        await page.getByRole("tab", { name: "Miles" }).click({ force: true });
         expect(await page.evaluate(() => localStorage.getItem("runningcoach.display.units"))).toBe("MILES");
+        await page.getByRole("tab", { name: "Dark" }).click({ force: true });
+        expect(await page.evaluate(() => localStorage.getItem("runningcoach.display.theme"))).toBe("DARK");
         await page.reload();
         await expect(page.getByRole("tab", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
         await page.getByRole("tab", { name: "Settings" }).click({ force: true });
-        await expect(page.getByRole("tab", { name: "mi", selected: true })).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Miles", selected: true })).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Dark", selected: true })).toBeVisible();
         await page.evaluate(async () => {
             await new Promise((resolve, reject) => {
                 const request = indexedDB.open("runningcoach.preferences.i900002", 1);
@@ -113,7 +116,13 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
             });
         });
     }
-    await page.getByRole("button", { name: "Disconnect" }).click({ force: true });
+    await page.getByRole("button", { name: "Log out" }).click({ force: true });
+    await expect(page.getByText(/Keep athletes, plans/)).toBeVisible();
+    // On a narrow screen the panel's own button is below the fold of Compose's canvas.
+    await page.mouse.move(viewport.width / 2, viewport.height / 2);
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(500);
+    await page.getByRole("button", { name: "Log out" }).last().click({ force: true });
     await expect(page.getByText("Connect intervals.icu")).toBeVisible();
     if (viewport.width === 1280) {
         expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).toContain("runningcoach.preferences.i900002");
@@ -124,9 +133,10 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
         await expect(page.getByText("Synthetic run").first()).toBeVisible();
         await expect(page.getByText("Some plan details are only available in the desktop app.")).toBeVisible();
         await page.getByRole("tab", { name: "Settings" }).click({ force: true });
-        await page.getByRole("button", { name: "Remove all local data" }).click({ force: true });
-        await expect(page.getByText("This removes athletes, plan history and unfinished-write recovery records from this browser.")).toBeVisible();
-        await page.getByRole("button", { name: "Remove data and disconnect" }).click({ force: true });
+        await page.getByRole("button", { name: "Log out" }).click({ force: true });
+        await page.getByText("Remove all local data").click({ force: true });
+        await expect(page.getByText("Athletes, injury reports, rejected suggestions and plan records; display settings stay")).toBeVisible();
+        await page.getByRole("button", { name: "Log out" }).last().click({ force: true });
         await expect(page.getByText("Connect intervals.icu")).toBeVisible();
         expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).not.toContain("runningcoach.preferences.i900002");
     }

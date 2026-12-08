@@ -138,6 +138,9 @@ open class SignInHolder<S : ConnectedSession>(
     /** Where the API key is kept, as Settings names it. */
     val keyLocation: String get() = platform.secretStore.locationLabel
 
+    /** Where local data is kept, as a person names it: "this computer" or "this browser". */
+    val deviceName: String get() = platform.deviceName
+
     /** Whether the user may choose to keep credentials beyond this session, with [setRememberCredentials]. */
     val offersRemember: Boolean get() = platform.credentialChoice != null
 

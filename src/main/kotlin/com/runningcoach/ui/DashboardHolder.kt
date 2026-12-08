@@ -12,7 +12,6 @@ import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
-import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.EventSpans
@@ -22,7 +21,6 @@ import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
-import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wellnessSeries
 import kotlinx.coroutines.CoroutineScope
@@ -211,37 +209,6 @@ class DashboardHolder(
             season = analysed?.let { seasonOf(it, trainingPlan.trainingPlan?.name, record, today) },
             weekSplits = weekSplits(activities) { a -> a.pairedEventId?.let(workoutByEvent::get) },
             pacesEstimated = record?.pacesEstimated == true,
-        )
-    }
-
-    /**
-     * The season strip of [plan], named [name]: its race is [record]'s goal race, else the plan's race workout, with
-     * the record's distance and goal; down weeks are the record's.
-     */
-    private fun seasonOf(
-        plan: AnalysedPlan,
-        name: String?,
-        record: PlanRecord?,
-        today: LocalDate,
-    ): Season? {
-        val start = plan.folder.startDate ?: return null
-        val raceDate =
-            record?.goalRaceDate?.let(LocalDate::parse)
-                ?: plan.workouts
-                    .filter { it.kind == WorkoutKind.RACE }
-                    .minOfOrNull { it.date }
-        val race =
-            raceDate?.let { date ->
-                SeasonRace(date, record?.raceDistanceMeters?.takeIf { record.goalRaceDate != null }, record?.goalTimeSec)
-            }
-        return season(
-            name ?: "Plan",
-            start,
-            (0 until plan.weekCount).map(plan::weekVolume),
-            today,
-            race,
-            plan.leadInWeeks,
-            record?.downWeekIndexes.orEmpty().toSet(),
         )
     }
 

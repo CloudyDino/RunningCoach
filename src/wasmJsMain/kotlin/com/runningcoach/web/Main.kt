@@ -35,6 +35,7 @@ import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
+import com.runningcoach.ui.Brand
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.ConnectScreen
 import com.runningcoach.ui.ReadOnlyShell
@@ -116,6 +117,15 @@ fun main() {
 private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
     val state by signIn.state.collectAsState()
     val session = state.session
+    val displayStorage = remember { WebStorage("localStorage") }
+    val savedTheme =
+        remember(session) {
+            try {
+                ThemeMode.entries.firstOrNull { it.name == displayStorage.get(THEME_KEY) }
+            } catch (e: Exception) {
+                null
+            } ?: ThemeMode.SYSTEM
+        }
     if (session != null) {
         val scope = remember(session) { signIn.sessionScope(session) }
         val store = remember(session) { BrowserPreferencesStore("runningcoach.preferences.${session.ownerId}") }
@@ -249,11 +259,13 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             acceptRecovery,
             suggestions,
             detailsRecovery,
+            savedTheme,
+            { displayStorage.set(THEME_KEY, it.name) },
         )
         return
     }
     val uri = LocalUriHandler.current
-    RunningCoachTheme(ThemeMode.SYSTEM) {
+    RunningCoachTheme(savedTheme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
@@ -262,7 +274,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                     } else {
                         ConnectScreen(
                             signIn,
-                            brand = { Text("RunningCoach", style = MaterialTheme.typography.titleLarge) },
+                            brand = { Brand() },
                             keyHelp = "Your key is kept in this tab unless you choose to remember it.",
                             connectingHelp = "Complete sign-in on intervals.icu.",
                         )
@@ -287,6 +299,9 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
         }
     }
 }
+
+/** The display theme chosen in Settings, kept in this browser alongside the distance units. */
+private const val THEME_KEY = "runningcoach.display.theme"
 
 private fun showStartupError(): Unit =
     js("document.getElementById('app').textContent = 'Could not load the app fonts. Check your connection and reload.'")

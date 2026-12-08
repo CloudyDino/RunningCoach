@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -408,6 +409,41 @@ class CalendarMoveUiTest {
                 runOnIdle { selected = loose }
                 onNodeWithText("3 mi loose easy").assertExists()
                 onNodeWithText("- 3mi easy").assertDoesNotExist()
+            }
+            // Docked with nothing chosen, today's workout shows until the drawer is closed, as on the desktop (CA-12).
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalWindowWidth provides DOCKED) {
+                        RunningCoachTheme(ThemeMode.DARK) {
+                            ReadOnlyCalendar(
+                                state.copy(
+                                    today = mar(5),
+                                    weeks = state.weeks.map { w -> w.copy(days = w.days.map { it.copy(isToday = it.date == mar(5)) }) },
+                                ),
+                                "Runner",
+                                null,
+                                {},
+                                {},
+                                {},
+                                CalendarRecoveryState(),
+                                {},
+                                {},
+                                actions,
+                                state,
+                                WebCalendarEditStatus(),
+                                false,
+                                { it },
+                                webTimeOff(session, scope),
+                                {},
+                                {},
+                            )
+                        }
+                    }
+                }
+                onNodeWithText("2 mi warm up").assertExists()
+                onNodeWithContentDescription("Close").performClick()
+                onNodeWithText("Select a workout to see its steps and how it went.").assertExists()
+                onNodeWithText("2 mi warm up").assertDoesNotExist()
             }
         } finally {
             scope.cancel()
