@@ -74,13 +74,24 @@ internal fun ThresholdRecoveryPanel(
     threshold: WebThreshold,
     scope: CoroutineScope,
     selected: String,
+    afterCheck: suspend () -> Unit,
 ) = PendingWritesPanel(
     PENDING_THRESHOLD_WRITES,
     state,
     locked,
     athleteName,
-    { scope.launch { threshold.check(it) } },
-    { scope.launch { threshold.release(it) } },
+    {
+        scope.launch {
+            threshold.check(it)
+            afterCheck()
+        }
+    },
+    {
+        scope.launch {
+            threshold.release(it)
+            afterCheck()
+        }
+    },
     selected,
     selectedOnly = true,
 )

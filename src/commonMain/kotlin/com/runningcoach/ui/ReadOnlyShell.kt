@@ -450,14 +450,23 @@ internal fun ReadOnlyShell(
                                                     if (!editLocked()) {
                                                         sessionScope.launch(
                                                             start = CoroutineStart.UNDISPATCHED,
-                                                        ) { detailsRecovery.check(write) }
+                                                        ) {
+                                                            detailsRecovery.check(write)
+                                                            if (reads.selectedAthleteId.value == athlete) {
+                                                                generatorSetup.refresh(athlete)
+                                                                refresh++
+                                                            }
+                                                        }
                                                     }
                                                 },
                                                 { write ->
                                                     if (!editLocked()) {
                                                         sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
                                                             detailsRecovery.release(write)
-                                                            refresh++
+                                                            if (reads.selectedAthleteId.value == athlete) {
+                                                                generatorSetup.refresh(athlete)
+                                                                refresh++
+                                                            }
                                                         }
                                                     }
                                                 },
@@ -471,6 +480,12 @@ internal fun ReadOnlyShell(
                                                 timeOff.threshold,
                                                 sessionScope,
                                                 athlete,
+                                                {
+                                                    if (reads.selectedAthleteId.value == athlete) {
+                                                        generatorSetup.refresh(athlete)
+                                                        refresh++
+                                                    }
+                                                },
                                             )
                                             WebSuggestionsPage(
                                                 suggestions,

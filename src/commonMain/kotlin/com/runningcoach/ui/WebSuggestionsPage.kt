@@ -53,7 +53,13 @@ internal fun WebSuggestionsPage(
         }
     }
     setup.error?.let {
-        ErrorText(if (setup.pendingWrite) "A change is pending. Check the unfinished writes above before analysing." else it)
+        ErrorText(
+            if (setup.pendingWrite) {
+                "A change is pending. Check unfinished writes above, or on the Calendar or Plan tab, before analysing."
+            } else {
+                it
+            },
+        )
     }
     if (setup.athleteId == athleteId && setup.needsHistory) {
         Muted("RunningCoach on the web keeps its own record in this browser; changes made elsewhere aren't known here.")
@@ -117,6 +123,7 @@ internal fun WebSuggestionsPage(
             Muted(suggestionMeta(suggestion, onCard = true))
             Text(suggestion.reason)
             if (suggestion.before != null && suggestion.after != null) DiffView(suggestion)
+            if (suggestion.planDiff.isNotEmpty()) PlanDiffChips(suggestion.planDiff, "Date")
             suggestion.threshold?.let { ThresholdBasisView(it) }
             if (suggestion.before == null &&
                 suggestion.after == null &&

@@ -13,11 +13,14 @@ import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.app.REMOVED_WORKOUT
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutSnapshot
@@ -35,6 +38,13 @@ class WebSuggestionsUiTest {
             val date = LocalDate(2026, 12, 7)
             val unsupported =
                 Suggestion("1", "Week", "Source", null, null, null, true, null, null, null, null, "week", SuggestionAction.TrimWeek)
+                    .copy(planDiff = listOf(PlanDiffLine("Tuesday", "Easy 5 mi", "Easy 4 mi")))
+            val away =
+                unsupported.copy(
+                    fingerprint = "away",
+                    action = SuggestionAction.ReviseForAway(DateStretch(date, date), emptyList(), null),
+                    planDiff = listOf(PlanDiffLine("Wednesday", "Tempo", null)),
+                )
             val advisory =
                 unsupported.copy(
                     fingerprint = "advisory",
@@ -43,6 +53,7 @@ class WebSuggestionsUiTest {
                     currentValue = "10",
                     proposedValue = "8",
                     action = null,
+                    planDiff = emptyList(),
                 )
             val session =
                 object : WebSuggestionsSession {
@@ -50,7 +61,7 @@ class WebSuggestionsUiTest {
                     override val selectionEpoch = 0L
 
                     override suspend fun analyse() =
-                        AnalysisContext(emptyList(), 1, true, listOf(unsupported, advisory), null, false, null, today = date)
+                        AnalysisContext(emptyList(), 1, true, listOf(unsupported, away, advisory), null, false, null, today = date)
 
                     override suspend fun reject(
                         athleteId: String,
@@ -92,7 +103,12 @@ class WebSuggestionsUiTest {
             onNodeWithText("Accept").assertDoesNotExist()
             onNodeWithText("Advisory only: This is an outside plan.").assertExists()
             onNodeWithText("10 → 8").assertExists()
-            onNodeWithText("Reject").assertExists()
+            onNodeWithText("Tuesday").assertExists()
+            onNodeWithText("Easy 5 mi").assertExists()
+            onNodeWithText("Easy 4 mi").assertExists()
+            onNodeWithText("Wednesday").assertExists()
+            onNodeWithText("Tempo").assertExists()
+            onNodeWithText(REMOVED_WORKOUT).assertExists()
             onNodeWithText("Dismiss").assertExists()
         }
 
@@ -147,7 +163,8 @@ class WebSuggestionsUiTest {
                     )
                 }
             }
-            onNodeWithText("A change is pending. Check the unfinished writes above before analysing.").assertExists()
+            onNodeWithText("A change is pending. Check unfinished writes above, or on the Calendar or Plan tab, before analysing.")
+                .assertExists()
             onNodeWithText("Analyse again").performClick()
             assertEquals(1, retries)
         }

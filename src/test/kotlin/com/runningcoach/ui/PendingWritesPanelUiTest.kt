@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
@@ -11,8 +12,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import com.runningcoach.app.AcceptResult
+import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
@@ -24,6 +28,45 @@ import kotlin.test.assertEquals
 class PendingWritesPanelUiTest {
     private val create = PendingWrite("c1", "i1", "Adding Holiday, Fri 15 Jan 2027", create = true)
     private val change = PendingWrite("c2", "i2", "Deleting Sick, Mon 7 Dec 2026")
+
+    @Test
+    fun `threshold check and release both refresh the page afterwards`() =
+        runComposeUiTest {
+            val pending = PendingWrite("t1", "i1", "Run threshold pace")
+            val calls = mutableListOf<String>()
+            val threshold =
+                object : WebThreshold {
+                    override val state = MutableStateFlow(PendingWritesState(listOf(pending)))
+
+                    override suspend fun refresh() = Unit
+
+                    override suspend fun check(write: PendingWrite) {
+                        calls += "check"
+                    }
+
+                    override suspend fun release(write: PendingWrite) {
+                        calls += "release"
+                    }
+
+                    override suspend fun write(
+                        athleteId: String,
+                        action: SuggestionAction.WriteThreshold,
+                    ): AcceptResult = error("Unexpected write")
+                }
+            setContent {
+                val scope = rememberCoroutineScope()
+                RunningCoachTheme(ThemeMode.LIGHT) {
+                    ThresholdRecoveryPanel(threshold.state.value, false, { "Runner" }, threshold, scope, "i1") {
+                        calls += "refresh"
+                    }
+                }
+            }
+            onNodeWithText("Check again").performClick()
+            waitUntil(timeoutMillis = 5_000) { calls.size == 2 }
+            onNodeWithText("I've checked intervals.icu — release").performClick()
+            waitUntil(timeoutMillis = 5_000) { calls.size == 4 }
+            assertEquals(listOf("check", "refresh", "release", "refresh"), calls)
+        }
 
     @Test
     fun `lists each athlete's writes with the warning and acts only on the selected athlete's`() =
