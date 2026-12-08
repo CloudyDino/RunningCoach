@@ -1374,6 +1374,26 @@ class SuggestionsHolderTest {
         }
 
     @Test
+    fun `analysis cost - a superseded analysis is cancelled, and a stale one runs once however often its screen is shown`() =
+        runTest {
+            val holder = holder()
+            // Each analysis reads the athlete's wellness once.
+            val analyses = { server.requests.count { it.path == "/athlete/$ATHLETE/wellness" } }
+
+            holder.analyse()
+            holder.analyse().join()
+            assertEquals(1, analyses(), "the first analysis is cancelled before it reads")
+
+            holder.analyseIfStale().join()
+            assertEquals(1, analyses(), "nothing changed, so showing the screen reads nothing")
+            holder.markStale()
+            holder.markStale()
+            holder.analyseIfStale().join()
+            holder.analyseIfStale().join()
+            assertEquals(2, analyses(), "two changes before the screen is shown cost one analysis")
+        }
+
+    @Test
     fun `an accept that wrote the workout before failing analyses again so no stale edit stays listed`() =
         runTest {
             val record = PlanRecord(folderId = FOLDER_ID, ownerId = ATHLETE, athleteId = ATHLETE, method = MethodId.DANIELS.name)

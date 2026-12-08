@@ -22,7 +22,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     private const val STRIDE_REPS = 6
     private const val STRIDE_SEC = 20
     private const val WALK_BACK_SEC = 60
-    private const val HILL_SPRINT_SEC = 8
+    private const val HILL_SPRINT_SEC = 10
     private const val HILL_WALK_BACK_SEC = 90
 
     // A Base plan's strides start in full week 2 (SPEC AC 114).
@@ -177,7 +177,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     ) = LeafStep(StepLabels.JOG, seconds, null, null, bands.rest, StepIntensity.REST)
 
     /**
-     * 8 s hill sprints at the R band, each with a 90 s walk back down (SPEC AC 115), from full week [FIRST_HILL_WEEK] on a
+     * 10 s hill sprints at the R band, each with a 90 s walk back down (SPEC AC 115), from full week [FIRST_HILL_WEEK] on a
      * week of at least [MIN_HILL_EASY_RUNS] easy runs besides the long run: [FIRST_HILL_REPS] reps the first hill week
      * and one more each later one, at most [MAX_HILL_REPS].
      */

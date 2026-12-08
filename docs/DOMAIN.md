@@ -670,8 +670,9 @@ Method. Every item names its book source (author, book and chapter) or is marked
   threshold work into the second half). Singles plans have no strides or hill sprints (Copeland NSM ch. 4) and take
   their one sub-threshold session on the same weeks, an app mapping. Every week is shown as Base.
 - **Base hill sprints**: Daniels Base plans only, from week 3 on a week with at least two easy runs besides the long
-  run: 2 × 8 s at the R band, one more each later week up to 6, each with a 90 s walk back down (Hudson RF ch. 4's
-  ramp; the cap of 6 is the project's rule 7). The week-3 start and the 90 s walk back are app defaults.
+  run: 2 × 10 s at the R band, one more each later week up to 6, each with a 90 s walk back down (Hudson RF ch. 4's
+  ramp; the cap of 6 is the project's rule 7). The week-3 start, the 10 s length (user decision 2026-12-08, within
+  the 8–15 s range of short hill sprints) and the 90 s walk back are app defaults.
 - **Maintenance**: 16 full weeks as four 4-week blocks (Daniels DRF ch. 8), held flat at the smaller of the ceiling and
   current volume, starting where the athlete is (Copeland NSM ch. 4), with no down weeks. Daniels plans hold one
   quality day a week, threshold in weeks 1 and 3 of a block and repetitions in weeks 2 and 4, plus strides, an app
@@ -820,7 +821,7 @@ Method. Every item names its book source (author, book and chapter) or is marked
   applied, the replaced plan's planned workouts from the new plan's first day on are deleted from the calendar (see the
   trap on replacing a plan), which the card says, with their count. Each written plan gets a fresh record whose stored
   levels let rule 1 judge it. app default (no book source)
-- **Recovery labels**: a recovery after 20 s strides or 8 s hill sprints is labelled `walk back`, and every other
+- **Recovery labels**: a recovery after 20 s strides or 10 s hill sprints is labelled `walk back`, and every other
   walked recovery, such as between Singles sub-threshold reps, is labelled `walk`. app default (no book source)
 
 Source: [Availabilities.kt](/src/commonMain/kotlin/com/runningcoach/domain/Availabilities.kt),
