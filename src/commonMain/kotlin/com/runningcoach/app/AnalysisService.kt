@@ -26,6 +26,7 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.methodFor
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -90,7 +91,7 @@ class AnalysisService(
         val localRecord =
             folder?.let { f ->
                 storedRecord?.takeIf { it.folderId == f.id && it.ownerId == session.analysisOwnerId && it.athleteId == athleteId }
-                    ?: methodOverride?.let { storeMethod(f.id, athleteId, it) }
+                    ?: methodOverride?.takeIf { foreignRecord == null }?.let { storeMethod(f.id, athleteId, it) }
             }
         val record =
             folder?.let { f ->
@@ -99,8 +100,9 @@ class AnalysisService(
         if (localRecord != null && record != null) {
             persistSharedDetailsBaseline(session.verificationPreferences, localRecord, record)
         }
-        val methodId = record?.methodId
-        val method = record.trainingMethod
+        val classificationRecord = record ?: foreignRecord
+        val methodId = classificationRecord?.methodId ?: methodOverride
+        val method = classificationRecord?.trainingMethod ?: methodOverride?.let(::methodFor) ?: record.trainingMethod
 
         val window = session.analysisWindowActivities(athleteId, today, settings.hardEffortActivityIds)
         val from = window.from
@@ -338,7 +340,7 @@ class AnalysisService(
         folderId: Long,
         athleteId: String,
         method: MethodId,
-    ): PlanRecord {
+    ): PlanRecord? {
         val record =
             PlanRecord(
                 folderId = folderId,
@@ -347,12 +349,22 @@ class AnalysisService(
                 method = method.name,
                 origin = PlanOrigin.EXTERNAL,
             )
+        var stored: PlanRecord? = null
         session.verificationPreferences.preferencesIo("use") {
             it.updateScoped(preferenceReadResources(athleteId, session.analysisOwnerId, folderId)) { p ->
-                p.copy(plans = p.plans + (folderId.toString() to record))
+                val key = folderId.toString()
+                val current = p.plans[key]
+                if (current != null &&
+                    (current.folderId != folderId || !current.builtFor(athleteId, session.analysisOwnerId))
+                ) {
+                    p
+                } else {
+                    stored = record
+                    p.copy(plans = p.plans + (key to record))
+                }
             }
         }
-        return record
+        return stored
     }
 
     companion object {

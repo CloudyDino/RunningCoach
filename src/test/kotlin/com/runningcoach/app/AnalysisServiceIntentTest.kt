@@ -1,11 +1,14 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
+import com.runningcoach.data.DeletedWorkoutRecord
+import com.runningcoach.data.DeletionState
 import com.runningcoach.data.FitnessAnchorRecord
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.data.SharedPlanDetailsBaseline
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
@@ -43,6 +46,7 @@ import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -282,6 +286,90 @@ class AnalysisServiceIntentTest {
                 assertNull(context.folderId)
                 assertNull(context.record)
                 assertNull(AnalysisService(session).effectiveCeiling(OWNER, APPLIED_ID, emptyList(), store.load()))
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `method selection does not replace another athlete's plan record`() =
+        runTest {
+            appliedFolderOverItsCeiling()
+            val foreign =
+                PlanRecord(
+                    APPLIED_ID,
+                    OWNER,
+                    "i900099",
+                    MethodId.SINGLES.name,
+                    movedEvents = mapOf(9001L to MovedEventRecord(1L, "i900099")),
+                    acceptedDeviations =
+                        listOf(AcceptedDeviationRecord(1L, today.toString(), "Rule 1", reason = "Keep this")),
+                    deletedWorkouts =
+                        mapOf(
+                            2L to
+                                DeletedWorkoutRecord(
+                                    today.toString(),
+                                    "i900099",
+                                    9002L,
+                                    DeletionState.COMPLETE,
+                                ),
+                        ),
+                )
+            store.update { it.copy(plans = mapOf("$APPLIED_ID" to foreign)) }
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+            try {
+                val context = AnalysisService(session).analyse(null, MethodId.DANIELS)
+
+                assertTrue(context.methodKnown)
+                assertEquals(MethodId.SINGLES, context.accept?.method?.id)
+                assertNull(context.record)
+                assertEquals(foreign, store.load().plans.getValue("$APPLIED_ID"))
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `remote goal baseline advances beside a pending ceiling and keeps Accept current`() =
+        runTest {
+            val previous =
+                PlanRecord(
+                    APPLIED_ID,
+                    OWNER,
+                    OWNER,
+                    MethodId.DANIELS.name,
+                    requestedStartDate = today.minusWeeks(4).toString(),
+                    goalTimeSec = 3600,
+                    volumeCeilingMeters = 20000.0,
+                    volumeCeilingMetersConfigured = true,
+                    origin = PlanOrigin.EXTERNAL,
+                )
+            val baseline = SharedPlanDetailsBaseline.from(previous)
+            val local =
+                previous.copy(
+                    volumeCeilingMeters = 24000.0,
+                    sharedDetailsBaseline = baseline,
+                    sharedDetailsPending = setOf(PlanDetailsBlock.VOLUME_CEILING_METERS),
+                )
+            val shared = previous.copy(goalTimeSec = 3500)
+            appliedFolderOverItsCeiling(folderDescription = PlanDetailsBlock.descriptionFor(shared, null))
+            store.update { it.copy(plans = mapOf("$APPLIED_ID" to local)) }
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+            try {
+                val context = AnalysisService(session).analyse(null, null)
+                val saved = store.load().plans.getValue("$APPLIED_ID")
+                val accept = assertNotNull(context.accept)
+
+                assertEquals(3500, saved.goalTimeSec)
+                assertEquals(3500, saved.sharedDetailsBaseline?.goalTimeSec)
+                assertEquals(20000.0, saved.sharedDetailsBaseline?.volumeCeilingMeters)
+                assertEquals(24000.0, saved.volumeCeilingMeters)
+                assertEquals(setOf(PlanDetailsBlock.VOLUME_CEILING_METERS), saved.sharedDetailsPending)
+                assertNotNull(session.analysedFolder(accept, OWNER))
             } finally {
                 session.close()
             }
