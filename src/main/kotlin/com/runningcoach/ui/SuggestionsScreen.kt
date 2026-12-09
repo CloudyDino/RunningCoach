@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.InjuryReport
@@ -92,6 +93,7 @@ fun SuggestionsScreen(
         if (context != null) {
             WriteRule(athleteName)
             if (context.folderId != null && !context.methodKnown) MethodQuestion(planName, { holder.chooseMethod(it) })
+            if (context.record?.sharedDetailsNotice == true) Muted(PlanDetailsBlock.SHARED_DETAILS_NOTICE)
             context.calendar?.let { CalendarNotice(it) }
         }
         InjuryRow(context?.activeInjury, reporting, { reporting = it }, holder, timeOff)
@@ -242,7 +244,7 @@ private fun InjuryRow(
                                             day,
                                             holder.state.value.context
                                                 ?.today ?: day,
-                                        ).join()
+                                        )
                                 }
                                 val after = timeOff.spans.state.value.editor
                                 val failed =

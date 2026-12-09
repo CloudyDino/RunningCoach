@@ -157,10 +157,10 @@ internal fun planCeiling(
 ): Double? =
     record?.takeIf { asBuilt && !it.external }?.peakCeiling
         ?: run {
-            val shared = record?.takeIf { applied && it.hasCeilingSetting(unit) }
-            val override = shared?.ceiling(unit)
-            override ?: Analytics.effectiveCeiling(
-                settings.ceiling(unit).takeUnless { shared != null },
+            val generatedApplied = record?.takeIf { applied && !it.external }
+            val shared = generatedApplied?.takeIf { it.hasCeilingSetting(unit) }
+            shared?.ceiling(unit) ?: Analytics.effectiveCeiling(
+                settings.ceiling(unit).takeUnless { generatedApplied != null },
                 plan?.takeIf { applied },
                 record?.peakCeiling,
             )

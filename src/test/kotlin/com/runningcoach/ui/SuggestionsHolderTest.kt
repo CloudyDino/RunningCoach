@@ -35,7 +35,9 @@ import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.GoalUpdate
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
@@ -268,7 +270,7 @@ class SuggestionsHolderTest {
         }
 
     @Test
-    fun `AC 148 analysis reads events through the shared injury history window and a year ahead`() =
+    fun `AC 148 analysis keeps ordinary calendar reads narrow and fetches old injury markers by category`() =
         runTest {
             val holder = holder()
 
@@ -277,9 +279,15 @@ class SuggestionsHolderTest {
             assertNotNull(holder.state.value.context, "${holder.state.value}")
             val reads = server.requests.filter { it.path == "/athlete/$ATHLETE/events" }
             assertEquals(
-                listOf(today.minusDays(3650 + 365).toString() to today.plusDays(366).toString()),
-                reads.map { it.query["oldest"] to it.query["newest"] },
+                2,
+                reads.size,
             )
+            val ordinary = reads.single { it.query["category"] == null }
+            assertEquals(today.minusDays(28 + EventSpans.READ_LOOKBACK_DAYS).toString(), ordinary.query["oldest"])
+            assertEquals(today.plusDays(366).toString(), ordinary.query["newest"])
+            val reports = reads.single { it.query["category"] == "INJURED,SICK" }
+            assertEquals(today.minusDays(InjuryCalendarReport.MAX_REPORT_AGE_DAYS).toString(), reports.query["oldest"])
+            assertEquals(today.toString(), reports.query["newest"])
         }
 
     @Test
@@ -414,8 +422,8 @@ class SuggestionsHolderTest {
 
     /**
      * A holder that analysed one week with an easy run and a long run paced at [pacedBy]'s E band, over the ceiling, with a Daniels record asking for an earlier start, and [races] stored as the athlete's
-     * results. [quality] adds a run of one step with that label and pace. The ceiling is the stored [override], and
-     * the record carries [peakCeiling].
+     * results. [quality] adds a run of one step with that label and pace. The shared block carries [override], and the
+     * record carries [peakCeiling].
      */
     private suspend fun TestScope.overCeilingHolder(
         races: List<ManualRaceRecord> = emptyList(),
@@ -449,14 +457,21 @@ class SuggestionsHolderTest {
                 requestedStartDate = folderStart.minusWeeks(1).toString(),
                 peakCeiling = peakCeiling,
             )
+        val sharedRecord =
+            record.copy(
+                volumeCeilingMeters = override,
+                volumeCeilingMetersConfigured = override != null,
+            )
+        val encodedDescription = JsonPrimitive(PlanDetailsBlock.descriptionFor(sharedRecord, null)).toString()
+        folderJson =
+            """{"id":$FOLDER_ID,"athlete_id":"$ATHLETE","name":"Spring block","start_date_local":"${folderStart}T00:00:00","description":$encodedDescription}"""
         PreferencesStore(prefsFile).update {
             it.copy(
-                plans = mapOf(FOLDER_ID.toString() to record),
+                plans = mapOf(FOLDER_ID.toString() to sharedRecord),
                 athletes =
                     mapOf(
                         ATHLETE to
                             AthleteSettings(
-                                volumeCeilingMeters = override,
                                 manualRaceResults = races,
                             ),
                     ),

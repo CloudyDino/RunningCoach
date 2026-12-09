@@ -4,6 +4,7 @@ import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
+import com.runningcoach.data.SharedPlanDetailsBaseline
 import com.runningcoach.data.updateScoped
 import com.runningcoach.domain.MAX_GOAL_TIME_SEC
 import com.runningcoach.domain.VolumeUnit
@@ -114,7 +115,7 @@ class PlanDetailsWriter(
                                         expected.folderId,
                                     )
                                 if (base == null ||
-                                    base != expected ||
+                                    !samePlanState(base, expected) ||
                                     session.selectedAthleteId.value != expected.athleteId ||
                                     session.selectionEpoch != epoch
                                 ) {
@@ -219,7 +220,7 @@ class PlanDetailsWriter(
                                     expected.folderId,
                                 )
                             if (base == null ||
-                                base != expected ||
+                                !samePlanState(base, expected) ||
                                 session.selectedAthleteId.value != expected.athleteId ||
                                 session.selectionEpoch != epoch
                             ) {
@@ -492,10 +493,43 @@ class PlanDetailsWriter(
                         if (!sameValues) {
                             preferences
                         } else {
+                            val baseline =
+                                (current.sharedDetailsBaseline ?: SharedPlanDetailsBaseline.from(current)).let { old ->
+                                    var next = old
+                                    if (PlanDetailsBlock.GOAL in fields) {
+                                        next =
+                                            next.copy(
+                                                goalTimeSec = record.goalTimeSec,
+                                                goalBeforeLayoff = record.goalBeforeLayoff,
+                                            )
+                                    }
+                                    if (PlanDetailsBlock.VOLUME_CEILING_METERS in fields) {
+                                        next =
+                                            next.copy(
+                                                volumeCeilingMeters = record.volumeCeilingMeters,
+                                                volumeCeilingMetersConfigured = record.volumeCeilingMetersConfigured,
+                                            )
+                                    }
+                                    if (PlanDetailsBlock.VOLUME_CEILING_SECONDS in fields) {
+                                        next =
+                                            next.copy(
+                                                volumeCeilingSeconds = record.volumeCeilingSeconds,
+                                                volumeCeilingSecondsConfigured = record.volumeCeilingSecondsConfigured,
+                                            )
+                                    }
+                                    next
+                                }
                             preferences.copy(
                                 plans =
                                     preferences.plans +
-                                        (key to current.copy(sharedDetailsPending = current.sharedDetailsPending - fields)),
+                                        (
+                                            key to
+                                                current.copy(
+                                                    sharedDetailsPending = current.sharedDetailsPending - fields,
+                                                    sharedDetailsBaseline = baseline,
+                                                    sharedDetailsNotice = false,
+                                                )
+                                        ),
                             )
                         }
                     }
@@ -505,6 +539,13 @@ class PlanDetailsWriter(
         } catch (e: PreferencesException) {
             PlanDetailsWriteResult.Uncertain("${e.message}; the folder was verified, but local sync status could not be cleared.")
         }
+
+    private fun samePlanState(
+        first: PlanRecord,
+        second: PlanRecord,
+    ): Boolean =
+        first.copy(sharedDetailsPending = emptySet(), sharedDetailsBaseline = null, sharedDetailsNotice = false) ==
+            second.copy(sharedDetailsPending = emptySet(), sharedDetailsBaseline = null, sharedDetailsNotice = false)
 
     companion object {
         const val PENDING = "An earlier plan-details change may still arrive. Check intervals.icu before trying again."

@@ -106,6 +106,8 @@ class MoveServiceTest {
         var description: String?,
         var folderId: Long?,
         var workoutId: Long?,
+        var trainingAvailability: String? = null,
+        var externalId: String? = null,
     )
 
     /**
@@ -198,7 +200,15 @@ class MoveServiceTest {
                 }
                 // Listed from `oldest` on, as intervals.icu lists them, so a read's window decides what it sees.
                 val oldest = request.url.parameters["oldest"]
-                val listed = events.filter { oldest == null || it.start.substringBefore('T') >= oldest }
+                val categories =
+                    request.url.parameters["category"]
+                        ?.split(",")
+                        ?.toSet()
+                val listed =
+                    events.filter {
+                        (oldest == null || it.start.substringBefore('T') >= oldest) &&
+                            (categories == null || it.category in categories)
+                    }
                 respondJson(listed.joinToString(",", "[", "]") { eventJson(it) })
             }
             server.on(HttpMethod.Get, "/athlete/$COACHED/activities") {
@@ -244,6 +254,7 @@ class MoveServiceTest {
         private fun eventJson(it: Event) =
             """{"id":${it.id},"category":"${it.category}","start_date_local":"${it.start}","end_date_local":${JsonPrimitive(it.end)},""" +
                 """"name":${JsonPrimitive(it.name)},"description":${JsonPrimitive(it.description)},""" +
+                """"training_availability":${JsonPrimitive(it.trainingAvailability)},"external_id":${JsonPrimitive(it.externalId)},""" +
                 """"plan_folder_id":${it.folderId},"plan_workout_id":${it.workoutId}}"""
 
         /** A PUT to [path] as queued: when it is OK, [apply] then answer [answer]'s body, as the updated object. */
@@ -831,7 +842,7 @@ class MoveServiceTest {
             // The athlete has run 17 mi a week; Tue 15 Dec's 4 mi lifts the 17 mi week of Mon 7 Dec to 21 mi.
             val intervals = Intervals().apply { steps = true }
             intervals.appliedId = null
-            intervals.history = history(8, 4.0, 5.0, 8.0)
+            intervals.history = history(8, 4.0, 5.0, 8.0).filterNot { """"id":"h1""" in it }
             val service = service(record().copy(origin = PlanOrigin.EXTERNAL, requestedStartDate = null))
 
             assertEquals(listOf(dec(7)), service.ready(3004, dec(10)).ceilingWeeks())
@@ -841,23 +852,38 @@ class MoveServiceTest {
         }
 
     @Test
-    fun `AC 64 an external plan's basis sees a restricted span that began as long before as the analysis reads`() =
+    fun `an external move reads old NORMAL injury markers outside the ordinary event window`() =
         runTest {
-            // An injury from 380 days before Mon 7 Dec 2026 to its eve leaves every recent week out of the current volume.
+            // This marked report starts outside the ordinary read but covers today's zero weeks through its report date.
             val intervals = Intervals().apply { steps = true }
             intervals.appliedId = null
             intervals.history = history(8, 4.0, 5.0, 8.0)
             val service = service(record().copy(origin = PlanOrigin.EXTERNAL, requestedStartDate = null))
             val unhurt = service.ready(3004, dec(10)).ceilingWeeks()
             intervals.events +=
-                Event(8000, "INJURED", "${start.minusDays(380)}T00:00:00", "${start}T00:00:00", "Knee", null, null, null)
+                Event(
+                    8000,
+                    "INJURED",
+                    "${start.minusDays(400)}T00:00:00",
+                    "${start.plusDays(1)}T00:00:00",
+                    "Old injury",
+                    null,
+                    null,
+                    null,
+                    "NORMAL",
+                    "runningcoach:injury:v1:active:old-report",
+                )
 
             val hurt = service.ready(3004, dec(10)).ceilingWeeks()
 
             assertEquals(listOf(dec(7)), unhurt)
-            assertEquals(emptyList(), hurt)
-            val read = server.requests.last { it.path == "/athlete/$COACHED/events" }
-            assertEquals(start.minusDays(28 + 365).toString(), read.query["oldest"])
+            assertEquals(unhurt, hurt)
+            val reads = server.requests.filter { it.path == "/athlete/$COACHED/events" }
+            val ordinary = reads.last { it.query["category"] == null }
+            assertEquals(start.minusDays(28 + 365).toString(), ordinary.query["oldest"])
+            val reports = reads.last { it.query["category"] == "INJURED,SICK" }
+            assertEquals(start.minusDays(3650).toString(), reports.query["oldest"])
+            assertEquals(start.toString(), reports.query["newest"])
         }
 
     @Test

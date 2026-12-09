@@ -940,11 +940,14 @@ class RevisionServiceTest {
     fun `AC 220 under a lower ceiling the revised plan's unchanged weeks get exactly the replaced plan's rule 1 cuts`() =
         runTest {
             shortTrip(WEDNESDAY_OF_WEEK_6)
-            Library()
+            val library = Library()
             storePrefs()
             // Under four fifths of the peak, after the card's stretch and window, and under the weeks before them.
             val ceiling = plan.weeks[PEAK_WEEK].volume * 0.8 - 2 * METERS_PER_MILE
-            store.update { p -> p.withAthlete(OWNER) { it.copy(volumeCeilingMeters = ceiling) } }
+            storeSharedRecord(
+                library,
+                replacedRecord.copy(volumeCeilingMeters = ceiling, volumeCeilingMetersConfigured = true),
+            )
             val (before, _, result) = accepted(revisions())
             assertIs<CreateResult.Success>(result)
             val changedWeeks =
@@ -1161,10 +1164,16 @@ class RevisionServiceTest {
     @Test
     fun `an edit accepted while the revision reads its inputs makes it stale, since it checks them under the write lock`() =
         runTest {
-            Library()
+            val library = Library()
             storePrefs()
             // A ceiling under the plan's later weeks, so the analysis has writable rule 1 cuts beside the Away card.
-            store.update { p -> p.withAthlete(OWNER) { it.copy(volumeCeilingMeters = plan.weeks[FIRST_TAPER_WEEK].volume) } }
+            storeSharedRecord(
+                library,
+                replacedRecord.copy(
+                    volumeCeilingMeters = plan.weeks[FIRST_TAPER_WEEK].volume,
+                    volumeCeilingMetersConfigured = true,
+                ),
+            )
             val revisions = revisions()
             val context = analyse()
             val ctx = checkNotNull(context.accept)

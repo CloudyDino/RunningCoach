@@ -159,7 +159,13 @@ class IntervalsClient(
         athleteId: String,
         oldest: LocalDate,
         newest: LocalDate,
-    ): List<EventDto> = get("/athlete/${segment(athleteId)}/events", mapOf("oldest" to oldest.toString(), "newest" to newest.toString()))
+        categories: Set<String> = emptySet(),
+    ): List<EventDto> {
+        val query = mutableMapOf("oldest" to oldest.toString(), "newest" to newest.toString())
+        if (categories.isNotEmpty()) query["category"] = categories.sorted().joinToString(",")
+        return get<List<EventDto>>("/athlete/${segment(athleteId)}/events", query)
+            .filter { categories.isEmpty() || it.category in categories }
+    }
 
     /** Fetches the applied plan, using the profile zone when the plan response omits it. */
     suspend fun getTrainingPlan(athleteId: String): TrainingPlanDto {

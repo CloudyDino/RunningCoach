@@ -97,6 +97,7 @@ internal class GeneratorTestbed(
         profile: String? = null,
         appliedPlanId: Long? = null,
         race: Boolean = true,
+        skipEvents: Boolean = false,
     ) {
         val monday = mondayOnOrBefore(today)
 
@@ -130,10 +131,12 @@ internal class GeneratorTestbed(
             respondJson((runs + races).filter { it.first in range }.joinToString(",", "[", "]") { it.second })
         }
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities/.+", body = """[{"id":"race","icu_intervals":[]}]""")
-        if (events == null) {
-            server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", status = HttpStatusCode.BadRequest, body = "{}")
-        } else {
-            server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", body = events)
+        if (!skipEvents) {
+            if (events == null) {
+                server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", status = HttpStatusCode.BadRequest, body = "{}")
+            } else {
+                server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", body = events)
+            }
         }
         if (profile != null) server.onJson(HttpMethod.Get, "/athlete/$athleteId", body = profile)
     }

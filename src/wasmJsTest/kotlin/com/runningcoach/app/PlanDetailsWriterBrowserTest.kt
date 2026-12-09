@@ -5,6 +5,7 @@ import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.SharedPlanDetailsBaseline
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.testing.calendarEditPreferences
 import com.runningcoach.testing.calendarEditSession
@@ -134,7 +135,14 @@ class PlanDetailsWriterBrowserTest {
         runHarnessTest {
             withWriteHarness {
                 val preferences = calendarEditPreferences()
-                val local = preferences.plans.getValue("$PLAN_FOLDER").copy(goalTimeSec = 3400)
+                val local =
+                    preferences.plans.getValue("$PLAN_FOLDER").copy(
+                        goalTimeSec = 3400,
+                        sharedDetailsBaseline =
+                            SharedPlanDetailsBaseline.from(
+                                preferences.plans.getValue("$PLAN_FOLDER").copy(goalTimeSec = 3600),
+                            ),
+                    )
                 seedPreferences(preferences.copy(plans = mapOf("$PLAN_FOLDER" to local)))
                 val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 try {

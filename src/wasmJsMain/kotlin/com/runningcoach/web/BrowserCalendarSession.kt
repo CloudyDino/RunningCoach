@@ -101,4 +101,9 @@ internal class BrowserCalendarSession(
         oldest: LocalDate,
         newest: LocalDate,
     ) = reads.eventsWithLookback(oldest, newest)
+
+    override suspend fun analysisInjuryEvents(
+        oldest: LocalDate,
+        newest: LocalDate,
+    ) = reads.injuryEvents(oldest, newest)
 }

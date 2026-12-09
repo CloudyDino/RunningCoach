@@ -37,6 +37,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -360,11 +361,11 @@ class TimeOffHolderTest {
             val active = InjuryReport(today.minusDays(1), "Calf", null, fromCalendar = true, calendarEventId = 11)
             failNextUpdate = true
 
-            holder.resolveInjury(active, today, today).join()
+            assertFalse(holder.resolveInjury(active, today, today))
 
             assertNull(holder.spans.state.value.editor)
             assertTrue(holder.state.value.error != null)
-            holder.resolveInjury(active, today, today).join()
+            assertTrue(holder.resolveInjury(active, today, today))
 
             assertEquals(listOf("PUT", "PUT"), server.writes().map { it.method })
             assertNull(holder.state.value.error)
@@ -396,7 +397,7 @@ class TimeOffHolderTest {
                     .any { it.eventId == 11L },
                 "events=${holder.state.value.events}; error=${holder.state.value.eventsError}",
             )
-            holder.resolveInjury(active, today, today).join()
+            assertTrue(holder.resolveInjury(active, today, today))
             assertEquals(
                 1,
                 server.writes().size,
@@ -446,7 +447,7 @@ class TimeOffHolderTest {
                     .filter { it.path == "/athlete/$OWNER/events" }
                     .any { LocalDate.parse(it.query.getValue("oldest")).isBefore(start) },
             )
-            holder.resolveInjury(active, today, today).join()
+            assertTrue(holder.resolveInjury(active, today, today))
             holder.load().join()
 
             val updated =
@@ -472,7 +473,7 @@ class TimeOffHolderTest {
             val (session, holder) = holder(reports = emptyList())
             val active = InjuryReport(today, "Injured", null, fromCalendar = true, calendarEventId = 11)
 
-            holder.resolveInjury(active, today, today).join()
+            assertTrue(holder.resolveInjury(active, today, today))
 
             assertEquals("DELETE", server.writes().single().method)
             assertNull(holder.state.value.error)
@@ -490,7 +491,7 @@ class TimeOffHolderTest {
             val (session, holder) = holder(reports = emptyList())
             val active = InjuryReport(today.minusDays(2), "Flu", null, fromCalendar = true, calendarEventId = 11)
 
-            holder.resolveInjury(active, today, today).join()
+            assertTrue(holder.resolveInjury(active, today, today))
             holder.load().join()
 
             assertEquals("PUT", server.writes().single().method)
@@ -538,14 +539,14 @@ class TimeOffHolderTest {
             val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
             val started = LocalDate.of(2026, 12, 7).toKotlinLocalDate()
 
-            holder.resolveInjury(started, started.minusDays(1), today).join()
+            assertFalse(holder.resolveInjury(started, started.minusDays(1), today))
             assertEquals(TimeOffHolder.RESOLVED_BEFORE_START, holder.state.value.fieldErrors[TimeOffHolder.FIELD_RESOLVED])
-            holder.resolveInjury(started, today.plusDays(1), today).join()
+            assertFalse(holder.resolveInjury(started, today.plusDays(1), today))
             assertEquals(TimeOffHolder.RESOLVED_AFTER_TODAY, holder.state.value.fieldErrors[TimeOffHolder.FIELD_RESOLVED])
             assertEquals(listOf(calf, olderActive, knee), stored().injuryReports)
             assertEquals(0, changes)
 
-            holder.resolveInjury(started, today, today).join()
+            assertTrue(holder.resolveInjury(started, today, today))
 
             assertEquals(
                 listOf(

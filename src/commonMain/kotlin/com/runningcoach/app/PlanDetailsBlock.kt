@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.SharedPlanDetailsBaseline
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
@@ -48,8 +49,17 @@ object PlanDetailsBlock {
     private const val MAX_BLOCK = 262_144
     private const val FIRST_LINE = "Created by RunningCoach."
     private val json = Json { encodeDefaults = true }
-    private val localOnly = setOf("movedEvents", "movedWorkouts", "acceptedDeviations", "deletedWorkouts", "sharedDetailsPending")
-    private val optionalLocal = setOf("browserHistoryStartedOn", "sharedDetailsPending")
+    private val localOnly =
+        setOf(
+            "movedEvents",
+            "movedWorkouts",
+            "acceptedDeviations",
+            "deletedWorkouts",
+            "sharedDetailsPending",
+            "sharedDetailsBaseline",
+            "sharedDetailsNotice",
+        )
+    private val optionalLocal = setOf("browserHistoryStartedOn", "sharedDetailsPending", "sharedDetailsBaseline", "sharedDetailsNotice")
     private val details =
         setOf(
             "ownerId",
@@ -205,10 +215,7 @@ object PlanDetailsBlock {
         return null
     }
 
-    /**
-     * The shared fields from the latest folder description, with only device-local history from [local] retained.
-     * A differing local goal without a pending marker is treated as an unsynced edit from an older app version.
-     */
+    /** The shared fields from the latest folder description, merged against the last-seen local baseline. */
     fun withSharedDetails(
         local: PlanRecord?,
         description: String?,
@@ -220,27 +227,65 @@ object PlanDetailsBlock {
             local?.takeIf { it.folderId == folderId && it.ownerId == ownerId && it.athleteId == athleteId }
         val shared = (read(description, ownerId, athleteId, folderId) as? PlanDetailsRead.Found)?.record
         if (shared == null) return local
-        val localGoalDiffers =
+        val baseline = matchingLocal?.sharedDetailsBaseline
+        val localPending = matchingLocal?.sharedDetailsPending.orEmpty()
+
+        fun localChanged(
+            field: String,
+            changedFromBaseline: Boolean,
+        ): Boolean = field in localPending || baseline != null && changedFromBaseline
+
+        val localGoal =
             matchingLocal != null &&
-                (matchingLocal.goalTimeSec != shared.goalTimeSec || matchingLocal.goalBeforeLayoff != shared.goalBeforeLayoff)
+                localChanged(
+                    GOAL,
+                    matchingLocal.goalTimeSec != baseline?.goalTimeSec ||
+                        matchingLocal.goalBeforeLayoff != baseline?.goalBeforeLayoff,
+                )
+        val localMeters =
+            matchingLocal != null &&
+                localChanged(
+                    VOLUME_CEILING_METERS,
+                    matchingLocal.volumeCeilingMeters != baseline?.volumeCeilingMeters ||
+                        matchingLocal.volumeCeilingMetersConfigured != baseline?.volumeCeilingMetersConfigured,
+                )
+        val localSeconds =
+            matchingLocal != null &&
+                localChanged(
+                    VOLUME_CEILING_SECONDS,
+                    matchingLocal.volumeCeilingSeconds != baseline?.volumeCeilingSeconds ||
+                        matchingLocal.volumeCeilingSecondsConfigured != baseline?.volumeCeilingSecondsConfigured,
+                )
         val pending =
-            matchingLocal?.sharedDetailsPending.orEmpty() +
-                if (localGoalDiffers) setOf(GOAL) else emptySet()
+            buildSet {
+                if (localGoal) add(GOAL)
+                if (localMeters) add(VOLUME_CEILING_METERS)
+                if (localSeconds) add(VOLUME_CEILING_SECONDS)
+            }
+        val legacyDiffers =
+            matchingLocal != null &&
+                baseline == null &&
+                (
+                    matchingLocal.goalTimeSec != shared.goalTimeSec ||
+                        matchingLocal.goalBeforeLayoff != shared.goalBeforeLayoff ||
+                        matchingLocal.volumeCeilingMeters != shared.volumeCeilingMeters ||
+                        matchingLocal.volumeCeilingMetersConfigured != shared.volumeCeilingMetersConfigured ||
+                        matchingLocal.volumeCeilingSeconds != shared.volumeCeilingSeconds ||
+                        matchingLocal.volumeCeilingSecondsConfigured != shared.volumeCeilingSecondsConfigured
+                )
         return shared.copy(
-            goalTimeSec = if (GOAL in pending) matchingLocal?.goalTimeSec else shared.goalTimeSec,
-            goalBeforeLayoff = if (GOAL in pending) matchingLocal?.goalBeforeLayoff else shared.goalBeforeLayoff,
-            volumeCeilingMeters =
-                if (VOLUME_CEILING_METERS in pending) matchingLocal?.volumeCeilingMeters else shared.volumeCeilingMeters,
+            goalTimeSec = if (localGoal) matchingLocal?.goalTimeSec else shared.goalTimeSec,
+            goalBeforeLayoff = if (localGoal) matchingLocal?.goalBeforeLayoff else shared.goalBeforeLayoff,
+            volumeCeilingMeters = if (localMeters) matchingLocal?.volumeCeilingMeters else shared.volumeCeilingMeters,
             volumeCeilingMetersConfigured =
-                if (VOLUME_CEILING_METERS in pending) {
+                if (localMeters) {
                     matchingLocal?.volumeCeilingMetersConfigured == true
                 } else {
                     shared.volumeCeilingMetersConfigured
                 },
-            volumeCeilingSeconds =
-                if (VOLUME_CEILING_SECONDS in pending) matchingLocal?.volumeCeilingSeconds else shared.volumeCeilingSeconds,
+            volumeCeilingSeconds = if (localSeconds) matchingLocal?.volumeCeilingSeconds else shared.volumeCeilingSeconds,
             volumeCeilingSecondsConfigured =
-                if (VOLUME_CEILING_SECONDS in pending) {
+                if (localSeconds) {
                     matchingLocal?.volumeCeilingSecondsConfigured == true
                 } else {
                     shared.volumeCeilingSecondsConfigured
@@ -251,6 +296,8 @@ object PlanDetailsBlock {
             deletedWorkouts = matchingLocal?.deletedWorkouts.orEmpty(),
             browserHistoryStartedOn = matchingLocal?.browserHistoryStartedOn,
             sharedDetailsPending = pending,
+            sharedDetailsBaseline = SharedPlanDetailsBaseline.from(shared),
+            sharedDetailsNotice = legacyDiffers && localPending.isEmpty(),
         )
     }
 
@@ -283,6 +330,8 @@ object PlanDetailsBlock {
     const val GOAL = "goal"
     const val VOLUME_CEILING_METERS = "volumeCeilingMeters"
     const val VOLUME_CEILING_SECONDS = "volumeCeilingSeconds"
+    const val SHARED_DETAILS_NOTICE =
+        "Shared plan details differed from this device's older record. The shared values were used; review the plan if needed."
 
     private fun bounds(text: String): Pair<Int, Int>? {
         val start = text.indexOf(PREFIX)

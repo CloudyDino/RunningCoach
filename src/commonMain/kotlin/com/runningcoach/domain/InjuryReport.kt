@@ -22,6 +22,24 @@ data class InjuryReport(
     val active: Boolean get() = resolvedOn == null
 }
 
+/** Merges tagged calendar reports over local reports with the same start date. */
+internal fun mergeInjuryReports(
+    local: List<InjuryReport>,
+    calendar: List<InjuryReport>,
+): List<InjuryReport> = local.filterNot { report -> calendar.any { it.startDate == report.startDate } } + calendar
+
+/** Tagged injury events are shared reports; their marker, not availability or event end, determines resolution. */
+internal fun calendarInjuryReports(spans: List<CalendarSpan>): List<InjuryReport> =
+    spans.filter { it.injuryReportEvent }.map {
+        InjuryReport(
+            it.first,
+            it.name,
+            it.injuryResolvedOn,
+            fromCalendar = true,
+            calendarEventId = it.eventId,
+        )
+    }
+
 /** A plan workout the athlete has completed on [date]. */
 data class CompletedWorkout(
     val workoutId: Long,

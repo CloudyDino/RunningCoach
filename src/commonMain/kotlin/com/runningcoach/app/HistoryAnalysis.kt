@@ -8,10 +8,13 @@ import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.calendarInjuryReports
+import com.runningcoach.domain.mergeInjuryReports
 import kotlinx.datetime.LocalDate
 
 /** The default anchor as of [today] among runs and the athlete's marked efforts and manual results. */
@@ -62,11 +65,23 @@ internal fun historyBasis(
     unit: VolumeUnit,
     settings: AthleteSettings,
     events: List<CalendarEvent>,
+    injuryReports: List<InjuryReport> = sharedInjuryReports(settings, events),
 ): ProgressionBasis =
-    Analytics.volumeBasis(
-        activities.filter { it.type in RUN_TYPES },
-        today,
-        unit,
-        settings.injuryReports.map(DtoMapping::injuryReport),
-        EventSpans.spans(events) + DtoMapping.awaySpans(settings.awayPeriods),
-    )
+    EventSpans
+        .spans(events)
+        .let { spans ->
+            Analytics.volumeBasis(
+                activities.filter { it.type in RUN_TYPES },
+                today,
+                unit,
+                injuryReports,
+                spans + DtoMapping.awaySpans(settings.awayPeriods),
+            )
+        }
+
+/** One report list for analysis, progression history, and plan-change checks. */
+internal fun sharedInjuryReports(
+    settings: AthleteSettings,
+    events: List<CalendarEvent>,
+): List<InjuryReport> =
+    mergeInjuryReports(settings.injuryReports.map(DtoMapping::injuryReport), calendarInjuryReports(EventSpans.spans(events)))

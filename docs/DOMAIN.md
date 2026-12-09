@@ -30,8 +30,10 @@ only over that reported span. The active marker, not the event's end date or ava
 every device; the app does not extend the event or write in the background. Resolving on date D sets its inclusive last
 day to max(start date, D minus one day) and records D in the resolved marker. Deleting the event in intervals.icu
 deletes the shared report. Marked reports are read back ten years so older unresolved reports can still be resolved;
-reports older than ten years are outside the shared history window. Hard-effort ticks and manual results remain local
-to the plan builder. A generated plan's shared anchor supplies its plan-pace bands, not the current threshold/realign
+reports older than ten years are outside the shared history window. Routine analysis, generator and time-off calendar
+reads keep their normal date range; a separate SICK/INJURED-category read finds older marked reports without fetching
+the full calendar history. Hard-effort ticks and manual results remain local to the plan builder. A generated plan's
+shared anchor supplies its plan-pace bands, not the current threshold/realign
 fitness; older and external plans retain their local-anchor fallback. Generated-plan ceiling overrides are shared.
 Without an applied generated plan, ceiling edits remain a local fallback; legacy local ceilings are not migrated
 automatically.

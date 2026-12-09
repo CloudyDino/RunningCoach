@@ -39,6 +39,13 @@ interface TimeOffSession {
         athleteId: String,
     ): List<CalendarEvent>
 
+    /** Marked report candidates only, bounded by date and filtered to injury/illness categories by the API. */
+    suspend fun injuryEvents(
+        from: LocalDate,
+        to: LocalDate,
+        athleteId: String,
+    ): List<CalendarEvent> = eventsOverlapping(from, to, athleteId).filter { it.category == "INJURED" || it.category == "SICK" }
+
     /** [athleteId]'s app-kept settings; a failure throws [com.runningcoach.app.PreferencesException]. */
     suspend fun athleteSettings(athleteId: String): AthleteSettings
 

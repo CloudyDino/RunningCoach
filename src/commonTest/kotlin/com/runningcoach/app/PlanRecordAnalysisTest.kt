@@ -61,9 +61,9 @@ class PlanRecordAnalysisTest {
             planCeiling(settings, VolumeUnit.DISTANCE_M, appliedPlan, true, shared.copy(volumeCeilingMeters = null)),
         )
         assertEquals(
-            20000.0,
+            30000.0,
             planCeiling(settings, VolumeUnit.DISTANCE_M, appliedPlan, true, plan.copy(peakCeiling = 30000.0)),
-            "older plans keep their previous local override until a shared setting is written",
+            "an older generated plan uses its stored peak, not the device-only fallback",
         )
     }
 

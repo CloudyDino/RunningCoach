@@ -13,6 +13,7 @@ import com.runningcoach.app.analysisWindowActivities
 import com.runningcoach.app.anchorCandidates
 import com.runningcoach.app.ceiling
 import com.runningcoach.app.hasCeilingSetting
+import com.runningcoach.app.persistSharedDetailsBaseline
 import com.runningcoach.app.preferenceReadResources
 import com.runningcoach.app.preferencesIo
 import com.runningcoach.app.withCeiling
@@ -306,6 +307,9 @@ open class SharedGeneratorHolder(
                             )
                     }
                 }
+            if (appliedLocal != null && applied != null) {
+                persistSharedDetailsBaseline(session.verificationPreferences, appliedLocal, applied)
+            }
             val window = session.analysisWindowActivities(athleteId, day, stored.hardEffortActivityIds)
             val history = window.listed + session.analysisActivitiesBefore(window.from, day)
             // Through the plan's last day as the form stands, when that is past the longest plan from the default start.
@@ -314,7 +318,9 @@ open class SharedGeneratorHolder(
                 try {
                     val eventsFrom = GeneratorDefaults.eventsFrom(day)
                     val reportHistoryFrom = day.minus(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, DateTimeUnit.DAY)
-                    val read = session.analysisEventsWithLookback(minOf(eventsFrom, reportHistoryFrom), through)
+                    val ordinaryRead = session.analysisEventsWithLookback(eventsFrom, through)
+                    val reportRead = session.analysisInjuryEvents(reportHistoryFrom, day)
+                    val read = (ordinaryRead + reportRead).distinctBy { it.id }
                     (
                         CalendarEventRanges.overlapping(read, eventsFrom, through) +
                             read.filter { InjuryCalendarReport.isReport(it.externalId) }
@@ -569,22 +575,31 @@ open class SharedGeneratorHolder(
                         when (val result = details.editVolumeCeiling(applied, unit, value)) {
                             PlanDetailsWriteResult.Verified -> {
                                 if (session.selectedAthleteId.value == athleteId) {
-                                    loaded =
-                                        loaded.copy(
-                                            appliedRecord =
-                                                when (unit) {
-                                                    VolumeUnit.DISTANCE_M ->
-                                                        applied.copy(
-                                                            volumeCeilingMeters = value,
-                                                            volumeCeilingMetersConfigured = true,
-                                                        )
-                                                    VolumeUnit.TIME_SEC ->
-                                                        applied.copy(
-                                                            volumeCeilingSeconds = value,
-                                                            volumeCeilingSecondsConfigured = true,
-                                                        )
-                                                },
-                                        )
+                                    val key = applied.folderId.toString()
+                                    val saved =
+                                        try {
+                                            session.verificationPreferences.preferencesIo("read") {
+                                                val resources = setOf(PreferenceResources.plan(key))
+                                                val preferences = it.loadScoped(resources)
+                                                preferences.plans[key]
+                                            }
+                                        } catch (e: PreferencesException) {
+                                            mutableState.update {
+                                                it.copy(
+                                                    error =
+                                                        "The ceiling was saved, but its local plan record could not be " +
+                                                            "reloaded: ${e.message}",
+                                                )
+                                            }
+                                            null
+                                        }
+                                    if (saved != null) {
+                                        loaded = loaded.copy(appliedRecord = saved)
+                                    } else if (mutableState.value.error == null) {
+                                        mutableState.update {
+                                            it.copy(error = "The ceiling was saved, but its local plan record could not be reloaded.")
+                                        }
+                                    }
                                 }
                                 noteWritten()
                             }

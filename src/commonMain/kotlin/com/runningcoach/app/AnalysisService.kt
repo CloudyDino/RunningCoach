@@ -97,6 +97,9 @@ class AnalysisService(
             folder?.let { f ->
                 PlanDetailsBlock.withSharedDetails(localRecord, f.description, session.analysisOwnerId, athleteId, f.id)
             }
+        if (localRecord != null && record != null) {
+            persistSharedDetailsBaseline(session.verificationPreferences, localRecord, record)
+        }
         val methodId = record?.methodId
         val method = record.trainingMethod
 
@@ -109,7 +112,9 @@ class AnalysisService(
         val eventsFrom = today.minus(ANALYSIS_EVENTS_BACK_DAYS, DateTimeUnit.DAY)
         val eventsTo = today.plus(ANALYSIS_EVENTS_AHEAD_DAYS, DateTimeUnit.DAY)
         val reportHistoryFrom = today.minus(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, DateTimeUnit.DAY)
-        val read = session.analysisEventsWithLookback(minOf(from, reportHistoryFrom), eventsTo)
+        val ordinaryRead = session.analysisEventsWithLookback(eventsFrom, eventsTo)
+        val reportRead = session.analysisInjuryEvents(reportHistoryFrom, today)
+        val read = (ordinaryRead + reportRead).distinctBy { it.id }
         val events = CalendarEventRanges.overlapping(read, eventsFrom, eventsTo)
         val awaySpans = DtoMapping.awaySpans(settings.awayPeriods)
         // Rule 0 counts SICK and INJURED days back to the activity window's start, so its spans reach that far.
@@ -155,10 +160,18 @@ class AnalysisService(
                 a.pairedEventId?.let(workoutIdByEvent::get)?.let { CompletedWorkout(it, a.startDateLocal.date) }
             }
 
-        val injuryReports = settings.injuryReports.map(DtoMapping::injuryReport)
+        val injuryReports = sharedInjuryReports(settings, read)
         // Spans of the whole read, so those before the analysis window still cover the weeks current volume counts.
         // Established volume looks back further than the lookback.
-        val athleteBasis = historyBasis(listed + session.analysisActivitiesBefore(from, today), today, unit, settings, read)
+        val athleteBasis =
+            historyBasis(
+                listed + session.analysisActivitiesBefore(from, today),
+                today,
+                unit,
+                settings,
+                read,
+                injuryReports,
+            )
         // A generated plan is judged by the basis it was built from and the intent it was built with, not by history read since.
         val generated = record?.takeUnless { it.external }
         val revisionRecord = generated ?: foreignRecord?.takeUnless { it.external }
@@ -307,20 +320,19 @@ class AnalysisService(
         workouts: List<PlanWorkout>,
         prefs: AppPreferences,
     ): Double? {
+        if (folderId == null) return null
         val local = folderId?.let { prefs.plans[it.toString()] }
         val folder =
             folderId
                 ?.let { id -> session.ownerFolders().filter { it.id == id }.singleOrNull() }
                 ?.takeIf { it.athleteId == session.analysisOwnerId }
+                ?: return null
         val ownedLocal =
             local?.takeIf { it.folderId == folderId && it.ownerId == session.analysisOwnerId && it.athleteId == athleteId }
-        val record =
-            folder?.let {
-                PlanDetailsBlock.withSharedDetails(ownedLocal, it.description, session.analysisOwnerId, athleteId, it.id)
-            } ?: ownedLocal
+        val record = PlanDetailsBlock.withSharedDetails(ownedLocal, folder.description, session.analysisOwnerId, athleteId, folder.id)
         val method = record.trainingMethod
         if (method.volumeUnit != VolumeUnit.DISTANCE_M) return null
-        val plan = folder?.let { classify(it, workouts, record, method) }
+        val plan = classify(folder, workouts, record, method)
         return planCeiling(prefs.settings(athleteId), method.volumeUnit, plan, applied = true, record)
     }
 

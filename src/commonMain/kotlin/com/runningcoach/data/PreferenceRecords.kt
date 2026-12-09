@@ -242,6 +242,12 @@ data class PlanRecord(
     /** Shared-field edits not yet confirmed in the folder; device-local and never copied into the shared block. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val sharedDetailsPending: Set<String> = emptySet(),
+    /** Last shared goal and ceiling values seen on this device, for detecting remote and local edits. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val sharedDetailsBaseline: SharedPlanDetailsBaseline? = null,
+    /** Set for one analysis when a legacy local record conflicts with shared details but has no comparison baseline. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val sharedDetailsNotice: Boolean = false,
     /** The first date this browser tracked this plan; earlier local change history is not known. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val browserHistoryStartedOn: String? = null,
@@ -378,6 +384,29 @@ data class GoalBeforeLayoffRecord(
     val goalTimeSec: Int,
     val layoffLast: String? = null,
 )
+
+/** Last shared goal and ceiling values seen by this device; never copied to the plan folder. */
+@Serializable
+data class SharedPlanDetailsBaseline(
+    val goalTimeSec: Int? = null,
+    val goalBeforeLayoff: GoalBeforeLayoffRecord? = null,
+    val volumeCeilingMeters: Double? = null,
+    val volumeCeilingMetersConfigured: Boolean = false,
+    val volumeCeilingSeconds: Double? = null,
+    val volumeCeilingSecondsConfigured: Boolean = false,
+) {
+    companion object {
+        fun from(record: PlanRecord) =
+            SharedPlanDetailsBaseline(
+                record.goalTimeSec,
+                record.goalBeforeLayoff,
+                record.volumeCeilingMeters,
+                record.volumeCeilingMetersConfigured,
+                record.volumeCeilingSeconds,
+                record.volumeCeilingSecondsConfigured,
+            )
+    }
+}
 
 /**
  * The athlete volumes a generated plan was built from, in its method's unit, so rule 1 judges the plan by them rather

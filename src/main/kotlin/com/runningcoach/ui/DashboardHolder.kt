@@ -6,7 +6,6 @@ import com.runningcoach.app.DASHBOARD_WEEKS
 import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.prefsIo
-import com.runningcoach.app.trainingMethod
 import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
@@ -19,7 +18,6 @@ import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
-import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wellnessSeries
@@ -91,9 +89,11 @@ class DashboardHolder(
             }
             val prefs = preferences()
             val planId = trainingPlan.trainingPlanId
+            var workoutsForCeiling: List<PlanWorkout>? = null
             val read =
                 try {
                     val workouts = planId?.let { session.folderWorkouts(it) }.orEmpty()
+                    workoutsForCeiling = workouts
                     workouts to
                         planContext(trainingPlan, planId?.let { prefs.plans[it.toString()] }, workouts, today, activities, athleteId)
                 } catch (e: IntervalsApiException) {
@@ -101,21 +101,17 @@ class DashboardHolder(
                     null
                 }
             mutableState.update { it.copy(plan = read?.second, planUnavailable = read == null, noPlanApplied = planId == null) }
-            val method = planId?.let { prefs.plans[it.toString()] }.trainingMethod
-            val overrideCeiling =
-                if (method.volumeUnit == VolumeUnit.DISTANCE_M) {
-                    Analytics.effectiveCeiling(prefs.athletes[athleteId]?.volumeCeilingMeters, null, null)
-                } else {
-                    null
-                }
+            val ceilingWorkouts = workoutsForCeiling
             val ceiling =
-                overrideCeiling ?: read?.let { (workouts, _) ->
+                if (planId != null && ceilingWorkouts != null) {
                     try {
-                        analysis.effectiveCeiling(athleteId, planId, workouts, prefs)
+                        analysis.effectiveCeiling(athleteId, planId, ceilingWorkouts, prefs)
                     } catch (e: IntervalsApiException) {
                         session.services.logger("Dashboard ceiling unavailable: ${e.message}")
                         null
                     }
+                } else {
+                    null
                 }
             mutableState.update {
                 it.copy(

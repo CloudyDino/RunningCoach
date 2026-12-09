@@ -88,6 +88,12 @@ internal class BrowserTimeOffSession(
         athleteId: String,
     ) = reads.eventsOverlapping(from, to, athleteId)
 
+    override suspend fun injuryEvents(
+        from: LocalDate,
+        to: LocalDate,
+        athleteId: String,
+    ) = reads.injuryEvents(from, to, athleteId)
+
     override suspend fun athleteSettings(athleteId: String): AthleteSettings =
         stored("read") {
             store.load(session.ownerId, setOf(PreferenceResources.athlete(athleteId)))?.preferences?.settings(athleteId)

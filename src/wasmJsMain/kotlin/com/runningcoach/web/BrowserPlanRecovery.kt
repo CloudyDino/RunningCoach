@@ -42,7 +42,9 @@ internal class BrowserPlanRecovery(
         retry: Boolean,
     ) = mutex.withLock {
         runOperation(mutable.value.athleteId ?: athleteId) {
-            if (writing.pending(athleteId).none { it.id == id }) {
+            if (mutable.value.athleteId != athleteId) {
+                mutable.update { it.copy(message = "Select this athlete before checking or retrying the unfinished plan write.") }
+            } else if (writing.pending(athleteId).none { it.id == id }) {
                 mutable.update { it.copy(message = "This plan write is no longer pending.") }
             } else {
                 val result = writing.writer.resume(id, retry)

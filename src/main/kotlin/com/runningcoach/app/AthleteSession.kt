@@ -223,6 +223,14 @@ class AthleteSession(
         newest: kotlinx.datetime.LocalDate,
     ): List<CalendarEvent> = eventsWithLookback(oldest.toJavaLocalDate(), newest.toJavaLocalDate())
 
+    override suspend fun analysisInjuryEvents(
+        oldest: kotlinx.datetime.LocalDate,
+        newest: kotlinx.datetime.LocalDate,
+    ): List<CalendarEvent> =
+        client
+            .getEvents(analysisSelectedAthleteId.value, oldest, newest, setOf("INJURED", "SICK"))
+            .map(DtoMapping::event)
+
     /**
      * [athleteId]'s events, by default the selected athlete's, whose covered range overlaps [from] through [to], however
      * long before it they began (AC 148), in one read.

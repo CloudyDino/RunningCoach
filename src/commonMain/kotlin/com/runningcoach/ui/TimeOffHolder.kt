@@ -116,11 +116,11 @@ class TimeOffHolder(
                     val today = session.today()
                     // Kept even when the events can't be read, so the list groups by the athlete's today, not the computer's.
                     if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(today = today) }
-                    session.eventsOverlapping(
-                        today.minusDays(InjuryCalendarReport.MAX_REPORT_AGE_DAYS),
-                        today.plusDays(DAYS_AHEAD),
-                        athleteId,
-                    )
+                    val ordinary = session.eventsOverlapping(today.minusDays(RECENT_DAYS), today.plusDays(DAYS_AHEAD), athleteId)
+                    val historicalIllnessEvents =
+                        session
+                            .injuryEvents(today.minusDays(InjuryCalendarReport.MAX_REPORT_AGE_DAYS), today, athleteId)
+                    (ordinary + historicalIllnessEvents).distinctBy { it.id }
                 } catch (e: IntervalsApiException) {
                     if (athleteId == session.selectedAthleteId.value) {
                         val detail = session.loadErrorText(e)
@@ -228,17 +228,17 @@ class TimeOffHolder(
     }
 
     /** Ends a calendar injury/illness event on [resolvedOn], or resolves a legacy local report. */
-    fun resolveInjury(
+    suspend fun resolveInjury(
         injury: InjuryReport,
         resolvedOn: LocalDate,
         today: LocalDate,
-    ): Job {
+    ): Boolean {
         if (write?.isActive == true ||
             spans.state.value.editor != null ||
             spans.state.value.removal != null
         ) {
             mutableState.update { it.copy(error = "Close the open time-off editor before resolving an injury.") }
-            return completedJob()
+            return false
         }
         val errors =
             buildMap {
@@ -246,51 +246,54 @@ class TimeOffHolder(
                 if (resolvedOn < injury.startDate) put(FIELD_RESOLVED, RESOLVED_BEFORE_START)
             }
         mutableState.update { it.copy(fieldErrors = errors, error = null, notice = null) }
-        if (errors.isNotEmpty()) return completedJob()
+        if (errors.isNotEmpty()) return false
         val eventId = injury.calendarEventId
-        if (eventId == null) return resolveLegacyInjury(resolvedOn)
+        if (eventId == null) {
+            resolveLegacyInjury(resolvedOn).join()
+            return resolveInjurySucceeded()
+        }
         val athleteId = session.selectedAthleteId.value
         val selectionEpoch = session.selectionEpoch
-        return scope.launch {
-            val span =
-                state.value.events.singleOrNull { it.eventId == eventId }
-                    ?: try {
-                        EventSpans
-                            .spans(
-                                session.eventsOverlapping(
-                                    injury.startDate,
-                                    today,
-                                    athleteId,
-                                ),
-                            ).singleOrNull { it.eventId == eventId }
-                    } catch (e: IntervalsApiException) {
-                        if (athleteId == session.selectedAthleteId.value && selectionEpoch == session.selectionEpoch) {
-                            mutableState.update { it.copy(error = session.loadErrorText(e)) }
-                        }
-                        null
+        val span =
+            state.value.events.singleOrNull { it.eventId == eventId }
+                ?: try {
+                    EventSpans
+                        .spans(
+                            session.eventsOverlapping(
+                                injury.startDate,
+                                today,
+                                athleteId,
+                            ),
+                        ).singleOrNull { it.eventId == eventId }
+                } catch (e: IntervalsApiException) {
+                    if (athleteId == session.selectedAthleteId.value && selectionEpoch == session.selectionEpoch) {
+                        mutableState.update { it.copy(error = session.loadErrorText(e)) }
                     }
-            if (athleteId != session.selectedAthleteId.value || selectionEpoch != session.selectionEpoch) return@launch
-            if (span == null) {
-                mutableState.update { it.copy(error = "This calendar entry could not be found. Analyse again before resolving it.") }
-                return@launch
-            }
-            if (!span.injuryReportEvent && span.first == resolvedOn) {
-                removeSameDayInjury(span)
-                return@launch
-            }
-            spans.openEdit(span, allowLongInjuryReportSpan = span.injuryReportEvent)
-            if (spans.state.value.editor
-                    ?.shown
-                    ?.eventId != eventId
-            ) {
-                mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
-                return@launch
-            }
-            val last = resolvedOn.minus(1, DateTimeUnit.DAY)
-            spans.setLast(if (span.injuryReportEvent) maxOf(span.first, last) else last)
-            if (span.injuryReportEvent) spans.markInjuryReportResolved(resolvedOn)
-            saveInjurySpan()?.join()
+                    null
+                }
+        if (athleteId != session.selectedAthleteId.value || selectionEpoch != session.selectionEpoch) return false
+        if (span == null) {
+            mutableState.update { it.copy(error = "This calendar entry could not be found. Analyse again before resolving it.") }
+            return false
         }
+        if (!span.injuryReportEvent && span.first == resolvedOn) {
+            removeSameDayInjury(span)
+            return resolveInjurySucceeded()
+        }
+        spans.openEdit(span, allowLongInjuryReportSpan = span.injuryReportEvent)
+        if (spans.state.value.editor
+                ?.shown
+                ?.eventId != eventId
+        ) {
+            mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
+            return false
+        }
+        val last = resolvedOn.minus(1, DateTimeUnit.DAY)
+        spans.setLast(if (span.injuryReportEvent) maxOf(span.first, last) else last)
+        if (span.injuryReportEvent) spans.markInjuryReportResolved(resolvedOn)
+        val save = saveInjurySpan() ?: return false
+        save.join()
+        return resolveInjurySucceeded()
     }
 
     /** Checks an uncertain injury-event write without resending it. */
@@ -346,11 +349,17 @@ class TimeOffHolder(
     }
 
     /** Resolves a legacy local injury report identified by its start date. */
-    fun resolveInjury(
+    suspend fun resolveInjury(
         injuryStart: LocalDate,
         resolvedOn: LocalDate,
         today: LocalDate,
-    ): Job = resolveInjury(InjuryReport(injuryStart, "", null), resolvedOn, today)
+    ): Boolean = resolveInjury(InjuryReport(injuryStart, "", null), resolvedOn, today)
+
+    private fun resolveInjurySucceeded(): Boolean =
+        state.value.error == null &&
+            state.value.fieldErrors.isEmpty() &&
+            spans.state.value.editor == null &&
+            spans.state.value.removal == null
 
     /** Resolves active pre-migration reports; new reports are always calendar events. */
     private fun resolveLegacyInjury(resolvedOn: LocalDate): Job =

@@ -298,7 +298,7 @@ object RulesEngine {
 
     private fun injuryReports(input: AnalysisInput): List<InjuryReport> {
         val calendar = calendarReports(input)
-        return input.injuryReports.filterNot { local -> calendar.any { it.startDate == local.startDate } } + calendar
+        return mergeInjuryReports(input.injuryReports, calendar)
     }
 
     private fun calendarReports(input: AnalysisInput): List<InjuryReport> =

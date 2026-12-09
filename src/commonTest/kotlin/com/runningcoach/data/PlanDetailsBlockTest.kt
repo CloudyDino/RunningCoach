@@ -186,12 +186,13 @@ class PlanDetailsBlockTest {
         assertTrue(selected.shared)
         assertEquals(
             shared.copy(
-                goalTimeSec = local.goalTimeSec,
                 movedEvents = local.movedEvents,
                 movedWorkouts = local.movedWorkouts,
                 acceptedDeviations = local.acceptedDeviations,
                 deletedWorkouts = local.deletedWorkouts,
-                sharedDetailsPending = setOf(PlanDetailsBlock.GOAL),
+                sharedDetailsPending = emptySet(),
+                sharedDetailsBaseline = SharedPlanDetailsBaseline.from(shared),
+                sharedDetailsNotice = true,
                 browserHistoryStartedOn = local.browserHistoryStartedOn,
             ),
             selected.record,
@@ -204,6 +205,7 @@ class PlanDetailsBlockTest {
                 movedWorkouts = emptyMap(),
                 acceptedDeviations = emptyList(),
                 deletedWorkouts = emptyMap(),
+                sharedDetailsBaseline = SharedPlanDetailsBaseline.from(shared),
                 browserHistoryStartedOn = null,
             ),
             noLocal.record,
@@ -244,7 +246,9 @@ class PlanDetailsBlockTest {
             PlanDetailsBlock.descriptionFor(PlanRecord(42, "i1", "i2", "DANIELS"), null)
         val start = newlyWritten.indexOf("<!-- runningcoach:v1\n") + "<!-- runningcoach:v1\n".length
         val end = newlyWritten.indexOf("\n/runningcoach -->", start)
-        val current = IntervalsJson.parseToJsonElement(newlyWritten.substring(start, end)).jsonObject
+        val payload = newlyWritten.substring(start, end)
+        val current = IntervalsJson.parseToJsonElement(payload).jsonObject
+        assertEquals(baselineV1Payload, payload)
         assertEquals(baselineKeys, current.keys, "v1 writers retain every baseline key, including null-valued keys")
         assertTrue(PlanDetailsBlock.describes(legacy.copy(folderId = 42), baselineDescription))
     }
@@ -262,12 +266,45 @@ class PlanDetailsBlockTest {
     }
 
     @Test
-    fun `an unmarked local goal is retained when it differs from shared details`() {
+    fun `legacy local differences use shared details and show a one time notice`() {
         val shared = record.copy(folderId = 42, goalTimeSec = 3500)
-        val local = record.copy(folderId = 42, goalTimeSec = 3300, sharedDetailsPending = emptySet())
+        val local = record.copy(folderId = 42, goalTimeSec = 3300)
         val merged = PlanDetailsBlock.withSharedDetails(local, PlanDetailsBlock.descriptionFor(shared, null), "i1", "i2", 42)
 
-        assertEquals(3300, merged?.goalTimeSec)
-        assertTrue(PlanDetailsBlock.GOAL in merged?.sharedDetailsPending.orEmpty())
+        assertEquals(3500, merged?.goalTimeSec)
+        assertTrue(merged?.sharedDetailsNotice == true)
+        assertEquals(SharedPlanDetailsBaseline.from(shared), merged?.sharedDetailsBaseline)
+    }
+
+    @Test
+    fun `last seen shared details merge remote changes while preserving local edits`() {
+        val previous = record.copy(folderId = 42, goalTimeSec = 3600, volumeCeilingMeters = 20000.0)
+        val baseline = SharedPlanDetailsBaseline.from(previous)
+        val remote = previous.copy(goalTimeSec = 3500, volumeCeilingMeters = 25000.0, volumeCeilingMetersConfigured = true)
+
+        val unchangedLocal = previous.copy(sharedDetailsBaseline = baseline)
+        val remoteUpdate =
+            PlanDetailsBlock.withSharedDetails(
+                unchangedLocal,
+                PlanDetailsBlock.descriptionFor(remote, null),
+                "i1",
+                "i2",
+                42,
+            )
+        assertEquals(3500, remoteUpdate?.goalTimeSec)
+        assertEquals(25000.0, remoteUpdate?.volumeCeilingMeters)
+
+        val locallyEdited = previous.copy(goalTimeSec = 3300, sharedDetailsBaseline = baseline)
+        val localWins =
+            PlanDetailsBlock.withSharedDetails(
+                locallyEdited,
+                PlanDetailsBlock.descriptionFor(remote, null),
+                "i1",
+                "i2",
+                42,
+            )
+        assertEquals(3300, localWins?.goalTimeSec)
+        assertEquals(25000.0, localWins?.volumeCeilingMeters)
+        assertEquals(setOf(PlanDetailsBlock.GOAL), localWins?.sharedDetailsPending)
     }
 }

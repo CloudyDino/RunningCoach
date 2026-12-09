@@ -48,6 +48,11 @@ interface AnalysisSession : VerificationSession {
         oldest: LocalDate,
         newest: LocalDate,
     ): List<CalendarEvent>
+
+    suspend fun analysisInjuryEvents(
+        oldest: LocalDate,
+        newest: LocalDate,
+    ): List<CalendarEvent> = analysisEventsWithLookback(oldest, newest).filter { it.category == "INJURED" || it.category == "SICK" }
 }
 
 internal class AnalysisWindowActivities(

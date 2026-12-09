@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
@@ -144,6 +145,7 @@ internal fun WebSuggestionsPage(
         state.error?.let { ErrorText(it) }
         state.notice?.let { Muted(it) }
         if (context != null) {
+            if (context.record?.sharedDetailsNotice == true) Muted(PlanDetailsBlock.SHARED_DETAILS_NOTICE)
             WriteRule(athleteName)
             // What the web can't know, said once under the write rule.
             Muted("$DESKTOP_SETTINGS_UNKNOWN $WEB_TIME_OFF_NOTE $ONE_PLACE_AT_A_TIME")
@@ -320,13 +322,7 @@ private fun InjuryReportForm(
             state.error,
             locked,
             isCurrent,
-            { date ->
-                holder.resolveInjury(activeInjury, date, today).join()
-                val after = holder.state.value
-                after.error == null &&
-                    after.fieldErrors.isEmpty() &&
-                    holder.spans.state.value.editor == null
-            },
+            { date -> holder.resolveInjury(activeInjury, date, today) },
             onClose,
         )
     }

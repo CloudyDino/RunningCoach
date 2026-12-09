@@ -31,6 +31,12 @@ internal class DesktopTimeOffSession(
         athleteId: String,
     ): List<CalendarEvent> = session.eventsOverlapping(from.toJavaLocalDate(), to.toJavaLocalDate(), athleteId)
 
+    override suspend fun injuryEvents(
+        from: LocalDate,
+        to: LocalDate,
+        athleteId: String,
+    ): List<CalendarEvent> = session.analysisInjuryEvents(from, to)
+
     override suspend fun athleteSettings(athleteId: String): AthleteSettings =
         session.services.prefsIo("read") { it.load().settings(athleteId) }
 

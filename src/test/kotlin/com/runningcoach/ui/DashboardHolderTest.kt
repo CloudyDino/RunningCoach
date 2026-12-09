@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
@@ -19,6 +20,7 @@ import com.runningcoach.domain.PlanPhaseName.TAPER
 import com.runningcoach.domain.Zone
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -559,6 +561,11 @@ class DashboardHolderTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":7,"athlete_id":"$OWNER","name":"External plan","type":"PLAN"}]""",
+            )
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", HttpStatusCode.Forbidden, "{}")
             val prefs = PreferencesStore(dir.resolve("preferences.json"))
             prefs.save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(volumeCeilingMeters = 40000.0))))
@@ -661,19 +668,19 @@ class DashboardHolderTest {
         }
 
     @Test
-    fun `the chart's ceiling is the override, else the plan's stored peak, else its highest week, none in time (SPEC AC 105)`() =
+    fun `the chart's ceiling is the shared setting, else the plan's stored peak, else its highest week, none in time (SPEC AC 105)`() =
         runTest {
+            var folderDescription: String? = null
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
-            server.onJson(
-                HttpMethod.Get,
-                "/athlete/$OWNER/folders",
-                body =
-                    """[{"id":7,"athlete_id":"$OWNER","name":"Synthetic plan",""" +
-                        """"type":"PLAN","start_date_local":"2027-03-01T00:00:00"}]""",
-            )
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                val description = folderDescription?.let { kotlinx.serialization.json.JsonPrimitive(it) }?.toString() ?: "null"
+                respondJson(
+                    """[{"id":7,"athlete_id":"$OWNER","name":"Synthetic plan","type":"PLAN","start_date_local":"2027-03-01T00:00:00","description":$description}]""",
+                )
+            }
             server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/workouts",
@@ -696,10 +703,17 @@ class DashboardHolderTest {
                 AppPreferences(athletes = mapOf(OWNER to AthleteSettings(volumeCeilingMeters = 40000.0)), plans = mapOf("7" to record)),
             )
             holder.refresh().join()
+            assertEquals(30000.0, holder.state.value.ceilingM!!, 1e-6)
+
+            val shared = record.copy(volumeCeilingMeters = 40000.0, volumeCeilingMetersConfigured = true)
+            folderDescription = PlanDetailsBlock.descriptionFor(shared, null)
+            holder.refresh().join()
             assertEquals(40000.0, holder.state.value.ceilingM!!, 1e-6)
 
             // A time-based plan's ceiling is in seconds, which the distance chart cannot draw.
-            prefs.save(AppPreferences(plans = mapOf("7" to record.copy(method = MethodId.SINGLES.name))))
+            val timePlan = record.copy(method = MethodId.SINGLES.name)
+            prefs.save(AppPreferences(plans = mapOf("7" to timePlan)))
+            folderDescription = PlanDetailsBlock.descriptionFor(timePlan, null)
             holder.refresh().join()
             assertNull(holder.state.value.ceilingM)
             assertNull(
