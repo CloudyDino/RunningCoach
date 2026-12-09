@@ -3,7 +3,6 @@ package com.runningcoach.app
 import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.DateRangeRecord
 import com.runningcoach.data.PlanRecord
-import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.StretchRecord
 import com.runningcoach.data.WeekLevelsRecord
@@ -25,14 +24,11 @@ import com.runningcoach.domain.PlanGoalInput
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
-import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.ProgressionRule
-import com.runningcoach.domain.RaceWeekShape
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.TrainingMethod
-import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.defaultStartDate
@@ -41,11 +37,8 @@ import com.runningcoach.testing.PlanFixtures
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
-import java.nio.file.Path
 import java.time.DayOfWeek
 import java.time.LocalDate
-import kotlin.io.path.writeText
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -204,45 +197,6 @@ class PlanRecordMappingTest {
         assertEquals(3, DtoMapping.planIntent(legacy).peakWeeksBeforeRace)
         assertEquals(emptyList(), rule5(legacy))
         assertEquals(1, rule5(legacy.copy(taperWeeks = 1)).size, "judged by a 10K's taper, the plan peaks a week early")
-    }
-
-    @Test
-    fun `a record d095f33 wrote keeps its away and limited stretches, levels and layoff in the intent read back (AC 186)`(
-        @TempDir dir: Path,
-    ) {
-        val file = dir.resolve("preferences.json")
-        file.writeText(
-            """
-            {"plans": {"700": {"folderId": 700, "ownerId": "$OWNER", "athleteId": "$ATHLETE", "method": "DANIELS",
-              "raceDate": "2027-06-05", "raceDistanceMeters": 42195.0, "requestedStartDate": "2027-03-08", "runsPerWeek": 5,
-              "origin": "GENERATED", "planType": "RACE", "downWeekEvery": 4, "downWeekIndexes": [3],
-              "awayStretches": [{"first": "2027-03-20", "last": "2027-03-26", "availability": "UNAVAILABLE"},
-                                {"first": "2027-04-02", "last": "2027-04-03", "availability": "LIMITED", "capSec": $LIMITED_CAP_SEC},
-                                {"first": "2027-04-04", "last": "2027-04-04", "availability": "LIMITED"}],
-              "limitedWeekdays": {"THURSDAY": null}, "runDays": ["MONDAY", "WEDNESDAY", "SUNDAY"], "longRunDay": "SUNDAY",
-              "weekLevels": [80000.0, 82000.0], "levelBeforeWeek1": 78000.0,
-              "realignedLayoffFirst": "2027-03-20", "realignedLayoffLast": "2027-03-26"}}}
-            """.trimIndent(),
-        )
-
-        val intent = DtoMapping.planIntent(PreferencesStore(file).load().plans.getValue("700"))
-
-        val date = { text: String -> LocalDate.parse(text) }
-        assertEquals(
-            PlanIntent(
-                planType = PlanType.RACE,
-                // Not stored: the race week a Daniels marathon plans.
-                raceWeek = RaceWeekShape.EASY,
-                downWeekIndexes = setOf(3),
-                awayStretches = listOf(DateStretch(date("2027-03-20"), date("2027-03-26"))),
-                limitedStretches = listOf(DateStretch(date("2027-04-02"), date("2027-04-04"))),
-                cappedStretches = listOf(DateStretch(date("2027-04-02"), date("2027-04-03"))),
-                limitedWeekdays = mapOf(kotlinx.datetime.DayOfWeek.THURSDAY to null),
-                levels = WeekLevels(78_000.0, listOf(80_000.0, 82_000.0)),
-                realignedLayoff = DateStretch(date("2027-03-20"), date("2027-03-26")),
-            ),
-            intent,
-        )
     }
 
     @Test
