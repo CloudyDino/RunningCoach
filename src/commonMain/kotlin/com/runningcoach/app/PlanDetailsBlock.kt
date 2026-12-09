@@ -235,22 +235,43 @@ object PlanDetailsBlock {
             changedFromBaseline: Boolean,
         ): Boolean = field in localPending || baseline != null && changedFromBaseline
 
+        val localGoalDiffers =
+            matchingLocal != null &&
+                (
+                    matchingLocal.goalTimeSec != shared.goalTimeSec ||
+                        matchingLocal.goalBeforeLayoff != shared.goalBeforeLayoff
+                )
         val localGoal =
             matchingLocal != null &&
+                localGoalDiffers &&
                 localChanged(
                     GOAL,
                     matchingLocal.goalTimeSec != baseline?.goalTimeSec ||
                         matchingLocal.goalBeforeLayoff != baseline?.goalBeforeLayoff,
                 )
+        val localMetersDiffer =
+            matchingLocal != null &&
+                (
+                    matchingLocal.volumeCeilingMeters != shared.volumeCeilingMeters ||
+                        matchingLocal.volumeCeilingMetersConfigured != shared.volumeCeilingMetersConfigured
+                )
         val localMeters =
             matchingLocal != null &&
+                localMetersDiffer &&
                 localChanged(
                     VOLUME_CEILING_METERS,
                     matchingLocal.volumeCeilingMeters != baseline?.volumeCeilingMeters ||
                         matchingLocal.volumeCeilingMetersConfigured != baseline?.volumeCeilingMetersConfigured,
                 )
+        val localSecondsDiffer =
+            matchingLocal != null &&
+                (
+                    matchingLocal.volumeCeilingSeconds != shared.volumeCeilingSeconds ||
+                        matchingLocal.volumeCeilingSecondsConfigured != shared.volumeCeilingSecondsConfigured
+                )
         val localSeconds =
             matchingLocal != null &&
+                localSecondsDiffer &&
                 localChanged(
                     VOLUME_CEILING_SECONDS,
                     matchingLocal.volumeCeilingSeconds != baseline?.volumeCeilingSeconds ||
@@ -295,31 +316,21 @@ object PlanDetailsBlock {
                 if (localMeters) add(VOLUME_CEILING_METERS)
                 if (localSeconds) add(VOLUME_CEILING_SECONDS)
             }
-        val legacyDiffers =
-            matchingLocal != null &&
-                baseline == null &&
-                (
-                    matchingLocal.goalTimeSec != shared.goalTimeSec ||
-                        matchingLocal.goalBeforeLayoff != shared.goalBeforeLayoff ||
-                        matchingLocal.volumeCeilingMeters != shared.volumeCeilingMeters ||
-                        matchingLocal.volumeCeilingMetersConfigured != shared.volumeCeilingMetersConfigured ||
-                        matchingLocal.volumeCeilingSeconds != shared.volumeCeilingSeconds ||
-                        matchingLocal.volumeCeilingSecondsConfigured != shared.volumeCeilingSecondsConfigured
-                )
+        val sharedBaseline = SharedPlanDetailsBaseline.from(shared)
         return shared.copy(
-            goalTimeSec = if (localGoal) matchingLocal?.goalTimeSec else shared.goalTimeSec,
-            goalBeforeLayoff = if (localGoal) matchingLocal?.goalBeforeLayoff else shared.goalBeforeLayoff,
-            volumeCeilingMeters = if (localMeters) matchingLocal?.volumeCeilingMeters else shared.volumeCeilingMeters,
+            goalTimeSec = if (localGoal) matchingLocal.goalTimeSec else shared.goalTimeSec,
+            goalBeforeLayoff = if (localGoal) matchingLocal.goalBeforeLayoff else shared.goalBeforeLayoff,
+            volumeCeilingMeters = if (localMeters) matchingLocal.volumeCeilingMeters else shared.volumeCeilingMeters,
             volumeCeilingMetersConfigured =
                 if (localMeters) {
-                    matchingLocal?.volumeCeilingMetersConfigured == true
+                    matchingLocal.volumeCeilingMetersConfigured
                 } else {
                     shared.volumeCeilingMetersConfigured
                 },
-            volumeCeilingSeconds = if (localSeconds) matchingLocal?.volumeCeilingSeconds else shared.volumeCeilingSeconds,
+            volumeCeilingSeconds = if (localSeconds) matchingLocal.volumeCeilingSeconds else shared.volumeCeilingSeconds,
             volumeCeilingSecondsConfigured =
                 if (localSeconds) {
-                    matchingLocal?.volumeCeilingSecondsConfigured == true
+                    matchingLocal.volumeCeilingSecondsConfigured
                 } else {
                     shared.volumeCeilingSecondsConfigured
                 },
@@ -330,14 +341,25 @@ object PlanDetailsBlock {
             browserHistoryStartedOn = matchingLocal?.browserHistoryStartedOn,
             sharedDetailsPending = pending,
             sharedDetailsBaseline =
-                if (pending.isEmpty()) SharedPlanDetailsBaseline.from(shared) else baseline,
-            sharedDetailsNotice =
-                matchingLocal?.sharedDetailsNotice == true ||
-                    legacyDiffers &&
-                    localPending.isEmpty() ||
-                    goalConflict ||
-                    metersConflict ||
-                    secondsConflict,
+                sharedBaseline.copy(
+                    goalTimeSec = if (localGoal) baseline?.goalTimeSec else sharedBaseline.goalTimeSec,
+                    goalBeforeLayoff = if (localGoal) baseline?.goalBeforeLayoff else sharedBaseline.goalBeforeLayoff,
+                    volumeCeilingMeters = if (localMeters) baseline?.volumeCeilingMeters else sharedBaseline.volumeCeilingMeters,
+                    volumeCeilingMetersConfigured =
+                        if (localMeters) {
+                            baseline?.volumeCeilingMetersConfigured == true
+                        } else {
+                            sharedBaseline.volumeCeilingMetersConfigured
+                        },
+                    volumeCeilingSeconds = if (localSeconds) baseline?.volumeCeilingSeconds else sharedBaseline.volumeCeilingSeconds,
+                    volumeCeilingSecondsConfigured =
+                        if (localSeconds) {
+                            baseline?.volumeCeilingSecondsConfigured == true
+                        } else {
+                            sharedBaseline.volumeCeilingSecondsConfigured
+                        },
+                ),
+            sharedDetailsNotice = goalConflict || metersConflict || secondsConflict,
         )
     }
 

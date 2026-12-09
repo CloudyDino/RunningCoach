@@ -49,4 +49,73 @@ class SharedDetailsBaselineTest {
             assertEquals(3500, merged.goalTimeSec)
             assertEquals(null, local.sharedDetailsBaseline)
         }
+
+    @Test
+    fun `a pending ceiling does not block saving a remote goal baseline`() =
+        kotlinx.coroutines.test.runTest {
+            val previous =
+                PlanRecord(
+                    42,
+                    "owner",
+                    "athlete",
+                    "DANIELS",
+                    goalTimeSec = 3600,
+                    volumeCeilingMeters = 20000.0,
+                    volumeCeilingMetersConfigured = true,
+                )
+            val baseline = SharedPlanDetailsBaseline.from(previous)
+            val local =
+                previous.copy(
+                    volumeCeilingMeters = 24000.0,
+                    sharedDetailsBaseline = baseline,
+                    sharedDetailsPending = setOf(PlanDetailsBlock.VOLUME_CEILING_METERS),
+                )
+            val shared = previous.copy(goalTimeSec = 3500)
+            val merged =
+                requireNotNull(
+                    PlanDetailsBlock.withSharedDetails(
+                        local,
+                        PlanDetailsBlock.descriptionFor(shared, null),
+                        "owner",
+                        "athlete",
+                        42,
+                    ),
+                )
+            var stored = AppPreferences(ownerAthleteId = "owner", plans = mapOf("42" to local))
+            val access =
+                object : ScopedPreferencesAccess {
+                    override suspend fun load() = stored
+
+                    override suspend fun loadScoped(resources: Set<String>) = load()
+
+                    override suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences {
+                        stored = transform(stored)
+                        return stored
+                    }
+
+                    override suspend fun updateScoped(
+                        resources: Set<String>,
+                        transform: (AppPreferences) -> AppPreferences,
+                    ): AppPreferences {
+                        assertEquals(setOf(PreferenceResources.plan("42")), resources)
+                        stored = transform(stored)
+                        return stored
+                    }
+                }
+
+            persistSharedDetailsBaseline(
+                object : PreferencesServices {
+                    override val preferences = access
+                },
+                local,
+                merged,
+            )
+
+            val saved = stored.plans.getValue("42")
+            assertEquals(3500, saved.goalTimeSec)
+            assertEquals(3500, saved.sharedDetailsBaseline?.goalTimeSec)
+            assertEquals(20000.0, saved.sharedDetailsBaseline?.volumeCeilingMeters)
+            assertEquals(24000.0, saved.volumeCeilingMeters)
+            assertEquals(setOf(PlanDetailsBlock.VOLUME_CEILING_METERS), saved.sharedDetailsPending)
+        }
 }

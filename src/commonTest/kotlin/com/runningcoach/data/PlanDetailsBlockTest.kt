@@ -192,7 +192,7 @@ class PlanDetailsBlockTest {
                 deletedWorkouts = local.deletedWorkouts,
                 sharedDetailsPending = emptySet(),
                 sharedDetailsBaseline = SharedPlanDetailsBaseline.from(shared),
-                sharedDetailsNotice = true,
+                sharedDetailsNotice = false,
                 browserHistoryStartedOn = local.browserHistoryStartedOn,
             ),
             selected.record,
@@ -206,6 +206,7 @@ class PlanDetailsBlockTest {
                 acceptedDeviations = emptyList(),
                 deletedWorkouts = emptyMap(),
                 sharedDetailsBaseline = SharedPlanDetailsBaseline.from(shared),
+                sharedDetailsNotice = false,
                 browserHistoryStartedOn = null,
             ),
             noLocal.record,
@@ -266,14 +267,56 @@ class PlanDetailsBlockTest {
     }
 
     @Test
-    fun `legacy local differences use shared details and show a one time notice`() {
+    fun `legacy local differences use shared details without a stale conflict notice`() {
         val shared = record.copy(folderId = 42, goalTimeSec = 3500)
         val local = record.copy(folderId = 42, goalTimeSec = 3300)
-        val merged = PlanDetailsBlock.withSharedDetails(local, PlanDetailsBlock.descriptionFor(shared, null), "i1", "i2", 42)
+        val merged =
+            PlanDetailsBlock.withSharedDetails(
+                local.copy(sharedDetailsNotice = true),
+                PlanDetailsBlock.descriptionFor(shared, null),
+                "i1",
+                "i2",
+                42,
+            )
 
         assertEquals(3500, merged?.goalTimeSec)
-        assertTrue(merged?.sharedDetailsNotice == true)
+        assertFalse(merged?.sharedDetailsNotice == true)
         assertEquals(SharedPlanDetailsBaseline.from(shared), merged?.sharedDetailsBaseline)
+    }
+
+    @Test
+    fun `remote goal advances its baseline while a local ceiling remains pending`() {
+        val previous =
+            record.copy(
+                folderId = 42,
+                goalTimeSec = 3600,
+                volumeCeilingMeters = 20000.0,
+                volumeCeilingMetersConfigured = true,
+            )
+        val baseline = SharedPlanDetailsBaseline.from(previous)
+        val local =
+            previous.copy(
+                volumeCeilingMeters = 24000.0,
+                sharedDetailsBaseline = baseline,
+                sharedDetailsPending = setOf(PlanDetailsBlock.VOLUME_CEILING_METERS),
+            )
+        val shared = previous.copy(goalTimeSec = 3500)
+
+        val merged =
+            PlanDetailsBlock.withSharedDetails(
+                local,
+                PlanDetailsBlock.descriptionFor(shared, null),
+                "i1",
+                "i2",
+                42,
+            )
+
+        assertEquals(3500, merged?.goalTimeSec)
+        assertEquals(24000.0, merged?.volumeCeilingMeters)
+        assertEquals(setOf(PlanDetailsBlock.VOLUME_CEILING_METERS), merged?.sharedDetailsPending)
+        assertEquals(3500, merged?.sharedDetailsBaseline?.goalTimeSec)
+        assertEquals(20000.0, merged?.sharedDetailsBaseline?.volumeCeilingMeters)
+        assertFalse(merged?.sharedDetailsNotice == true)
     }
 
     @Test
@@ -306,7 +349,10 @@ class PlanDetailsBlockTest {
         assertEquals(3300, localWins?.goalTimeSec)
         assertEquals(25000.0, localWins?.volumeCeilingMeters)
         assertEquals(setOf(PlanDetailsBlock.GOAL), localWins?.sharedDetailsPending)
-        assertEquals(baseline, localWins?.sharedDetailsBaseline)
+        assertEquals(
+            baseline.copy(volumeCeilingMeters = 25000.0, volumeCeilingMetersConfigured = true),
+            localWins?.sharedDetailsBaseline,
+        )
     }
 
     @Test
@@ -377,5 +423,17 @@ class PlanDetailsBlockTest {
         assertEquals(baseline, afterGeneratorLoad?.sharedDetailsBaseline)
         assertEquals(setOf(PlanDetailsBlock.GOAL), afterGeneratorLoad?.sharedDetailsPending)
         assertTrue(afterGeneratorLoad?.sharedDetailsNotice == true)
+
+        val converged =
+            PlanDetailsBlock.withSharedDetails(
+                bothChanged.copy(goalTimeSec = remote.goalTimeSec),
+                PlanDetailsBlock.descriptionFor(remote, null),
+                "i1",
+                "i2",
+                42,
+            )
+        assertEquals(emptySet(), converged?.sharedDetailsPending)
+        assertEquals(SharedPlanDetailsBaseline.from(remote), converged?.sharedDetailsBaseline)
+        assertFalse(converged?.sharedDetailsNotice == true)
     }
 }
