@@ -178,8 +178,8 @@ class PlanRecordMappingTest {
     }
 
     @Test
-    fun `a race record from before taper weeks were stored judges its plan by the peak 3 weeks out every plan then had`() {
-        // A Daniels marathon still tapers as every race plan did then: the peak 3 weeks before race week.
+    fun `a race record that states no taper judges its plan by the peak 3 weeks out, as an external plan is`() {
+        // A Daniels marathon's taper puts its peak 3 weeks before race week, where an unstated taper puts it too.
         val method = DanielsMethod()
         val request =
             PlanFixtures.request(
@@ -190,13 +190,13 @@ class PlanRecordMappingTest {
                 recentLongestRun = PlanFixtures.athleteLongestRun(method),
             )
         val plan = PlanFixtures.generate(request)
-        val legacy = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE).copy(taperWeeks = null)
+        val unstated = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE).copy(taperWeeks = null)
         val rule5 = { record: PlanRecord -> PlanFixtures.analyse(plan, DtoMapping.planIntent(record)).filter { it.ruleId == Rule.R5.id } }
 
         assertEquals(2, plan.intent.taperWeeks)
-        assertEquals(3, DtoMapping.planIntent(legacy).peakWeeksBeforeRace)
-        assertEquals(emptyList(), rule5(legacy))
-        assertEquals(1, rule5(legacy.copy(taperWeeks = 1)).size, "judged by a 10K's taper, the plan peaks a week early")
+        assertEquals(3, DtoMapping.planIntent(unstated).peakWeeksBeforeRace)
+        assertEquals(emptyList(), rule5(unstated))
+        assertEquals(1, rule5(unstated.copy(taperWeeks = 1)).size, "judged by a 10K's taper, the plan peaks a week early")
     }
 
     @Test

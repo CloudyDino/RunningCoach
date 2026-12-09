@@ -35,10 +35,10 @@ data class TaperShape(
         private const val WINDOWS_ONLY_SHARE = 1.0
 
         /**
-         * The taper weeks before race week of every race plan written before tapers followed the race distance, which a
-         * plan record without its own reads as, so its peak stays 3 weeks out.
+         * The taper weeks before race week a plan that states none is read as, an external plan's or one with no
+         * record, so its peak is 3 weeks out.
          */
-        const val LEGACY_WEEKS = 2
+        const val UNSTATED_WEEKS = 2
     }
 }
 
