@@ -5,7 +5,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 
 /**
- * Browser preferences are deliberately stricter than desktop's legacy reader: any change or loss during decoding
+ * Browser preferences are deliberately stricter than desktop's lenient reader: any change or loss during decoding
  * rejects the record. A missing record is returned as null, never silently replaced with empty safety history. This
  * cannot prove that a well-formed record contains the complete history; callers must establish that separately.
  */
@@ -146,8 +146,8 @@ internal object BrowserPreferenceResources {
 internal class BrowserPendingWriteException : Exception("An earlier browser write must be reconciled before continuing")
 
 /**
- * Version 1 stores only this encoder's exact output. Re-encoding before use catches unknown or missing fields, legacy
- * transformations that discard history, duplicate keys and non-canonical input. Future formats need explicit migrations.
+ * Version 1 stores only this encoder's exact output. Re-encoding before use catches unknown or missing fields, dropped
+ * malformed entries, duplicate keys and non-canonical input. A record in any other format is rejected, never migrated.
  */
 internal object BrowserPreferencesCodec {
     private val json = Json { encodeDefaults = true }

@@ -213,7 +213,6 @@ private fun transact(
                                 const basic = current !== null && typeof current === "object" &&
                                     typeof current.revision === "string" && current.revision &&
                                     typeof current.payload === "string";
-                                const legacy = basic && current.version === 1 && Object.keys(current).length === 3;
                                 const modern = basic && current.version === 2 && Object.keys(current).length === 4 &&
                                     (current.pending === null ||
                                      (typeof current.pending === "string" && current.pending.trim().length > 0));
@@ -221,7 +220,7 @@ private fun transact(
                                     (current.pending === null ||
                                      (typeof current.pending === "string" && current.pending.trim().length > 0)) &&
                                     Array.isArray(current.scoped);
-                                if (!legacy && !modern && !scoped) throw new Error("Browser safety record is corrupt");
+                                if (!modern && !scoped) throw new Error("Browser safety record is corrupt");
                                 if (scoped) {
                                     const intents = current.scoped.map(validateIntent);
                                     if (current.pending !== null && intents.length) throw new Error("Conflicting safety records");
@@ -235,7 +234,7 @@ private fun transact(
                                     }
                                 }
                             }
-                            const pending = current === undefined || current.version === 1 ? null : current.pending;
+                            const pending = current === undefined ? null : current.pending;
                             const scoped = current === undefined || current.version !== 3 ? [] : current.scoped;
                             if (operation === "read") {
                                 result = JSON.stringify(current === undefined ? null : {
