@@ -265,8 +265,9 @@ Framework (Compose web), not fixable in RunningCoach:
 RunningCoach UI and page (fixable here):
 
 - The selected `Segmented` option is exposed as `aria-disabled`.
-- Charts, sparklines and the data table are exposed as loose text, not as a
-  described image or a table.
+- The Fitness chart is a described image with each day's values as text over
+  it; the other charts, sparklines and the data table are still exposed as
+  loose text, not as a described image or a table.
 - The visible focus indicator is a subtle background change.
 - The page has no `<main>` landmark. The app's `index.html` should place the
   Compose container in one.
