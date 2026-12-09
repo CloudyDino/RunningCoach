@@ -204,6 +204,15 @@ open class SharedGeneratorHolder(
         onWritten()
     }
 
+    private fun updateCeilingError(
+        athleteId: String,
+        error: String,
+    ) {
+        mutableState.update { current ->
+            if (session.selectedAthleteId.value == athleteId) current.copy(error = error) else current
+        }
+    }
+
     /** Outcomes of athletes not selected now, shown when each is selected again. */
     private val unseenWrites = mutableMapOf<String, WriteOutcome>()
 
@@ -567,7 +576,7 @@ open class SharedGeneratorHolder(
                 } else {
                     val details = planDetailsWriter
                     if (details == null) {
-                        mutableState.update { it.copy(error = "Shared plan details are unavailable; the ceiling was not saved.") }
+                        updateCeilingError(athleteId, "Shared plan details are unavailable; the ceiling was not saved.")
                     } else {
                         when (val result = details.editVolumeCeiling(applied, unit, value)) {
                             PlanDetailsWriteResult.Verified -> {
@@ -581,29 +590,27 @@ open class SharedGeneratorHolder(
                                                 preferences.plans[key]
                                             }
                                         } catch (e: PreferencesException) {
-                                            mutableState.update {
-                                                it.copy(
-                                                    error =
-                                                        "The ceiling was saved, but its local plan record could not be " +
-                                                            "reloaded: ${e.message}",
-                                                )
-                                            }
+                                            updateCeilingError(
+                                                athleteId,
+                                                "The ceiling was saved, but its local plan record could not be reloaded: ${e.message}",
+                                            )
                                             null
                                         }
                                     if (saved != null) {
                                         loaded = loaded.copy(appliedRecord = saved)
                                     } else if (mutableState.value.error == null) {
-                                        mutableState.update {
-                                            it.copy(error = "The ceiling was saved, but its local plan record could not be reloaded.")
-                                        }
+                                        updateCeilingError(
+                                            athleteId,
+                                            "The ceiling was saved, but its local plan record could not be reloaded.",
+                                        )
                                     }
                                 }
                                 noteWritten()
                             }
                             PlanDetailsWriteResult.Busy ->
-                                mutableState.update { it.copy(error = "Another calendar write is in progress; the ceiling was not saved.") }
-                            is PlanDetailsWriteResult.Refused -> mutableState.update { it.copy(error = result.message) }
-                            is PlanDetailsWriteResult.Uncertain -> mutableState.update { it.copy(error = result.message) }
+                                updateCeilingError(athleteId, "Another calendar write is in progress; the ceiling was not saved.")
+                            is PlanDetailsWriteResult.Refused -> updateCeilingError(athleteId, result.message)
+                            is PlanDetailsWriteResult.Uncertain -> updateCeilingError(athleteId, result.message)
                         }
                     }
                 }

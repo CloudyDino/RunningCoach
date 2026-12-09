@@ -2086,6 +2086,51 @@ class GeneratorHolderTest {
         }
 
     @Test
+    fun `a ceiling save busy result is not shown after switching athletes during the debounce`() =
+        runTest {
+            ownerActivities(appliedPlanId = APPLIED_ID)
+            coachedActivities()
+            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY.toJavaDayOfWeek()))
+            bed.server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":$APPLIED_ID,"name":"Spring block","athlete_id":"$OWNER","start_date_local":"${monday}T00:00:00"}]""",
+            )
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")
+            bed.store.update {
+                it.copy(plans = mapOf("$APPLIED_ID" to PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name)))
+            }
+            val (session, holder) = holder()
+            holder.load().join()
+
+            val locked = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val blocker =
+                launch {
+                    session.writes.runOrBusy(OWNER, Unit) {
+                        locked.complete(Unit)
+                        release.await()
+                    }
+                }
+            locked.await()
+
+            val save = holder.setCeilingIn("10000", 1.0)
+            testScheduler.runCurrent()
+            session.select(COACHED)
+            testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(GeneratorHolder.CEILING_SAVE_DELAY_MS + 1)
+            testScheduler.runCurrent()
+            save.join()
+
+            assertNull(holder.state.value.error)
+            release.complete(Unit)
+            blocker.join()
+            session.close()
+        }
+
+    @Test
     fun `AC 40 a completed week with no runs leaves the prefilled current volume when a holiday covers it`() =
         runTest {
             val holiday =
