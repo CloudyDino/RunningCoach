@@ -125,7 +125,13 @@ internal class BrowserCalendarActions(
             status.value = WebCalendarEditStatus(loading = true)
             selectionJob =
                 scope.launch {
-                    safely { prepare(entry, folderId, athlete, current) }
+                    safely {
+                        if (store.load(session.ownerId, setOf(PreferenceResources.plan("$folderId"))) == null) {
+                            refuseWithoutRecord(entry, folderId, athlete, current)
+                        } else {
+                            prepare(entry, folderId, athlete, current)
+                        }
+                    }
                 }
             return
         }
@@ -390,6 +396,25 @@ internal class BrowserCalendarActions(
         val destination = dropDestination
         dropDestination = null
         if (destination != null && checked == MoveEntryStatus.Enabled) chooseLooseDate(destination)
+    }
+
+    /**
+     * A picked plan in a browser with no record at all. Desktop reads absent preferences as no plan record and refuses
+     * the move ([MoveService.NO_RECORD]); the browser's safety history refuses any read without a record, so the plan
+     * is not read through it.
+     */
+    private fun refuseWithoutRecord(
+        entry: DayEntry,
+        folderId: Long,
+        athlete: String,
+        current: Int,
+    ) {
+        val workout = entry.workout ?: return
+        if (current != generation || athlete != session.selectedAthleteId.value) return
+        dropDestination = null
+        val move = MoveState(folderId, workout.id, entry.date, entry.date, entry.date, MoveEntryStatus.Disabled(MoveService.NO_RECORD))
+        mutable.update { it.copy(move = move, delete = null) }
+        status.value = WebCalendarEditStatus()
     }
 
     private suspend fun prepare(
