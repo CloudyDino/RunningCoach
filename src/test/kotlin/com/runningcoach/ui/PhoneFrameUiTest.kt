@@ -1,7 +1,10 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,6 +32,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -167,6 +171,30 @@ class PhoneFrameUiTest {
         }
 
     @Test
+    fun `the bottom bar gives way while a field has focus and is back once focus moves on`() =
+        runDesktopComposeUiTest(WIDTH, HEIGHT) {
+            val shellFocus = TextFocus()
+            phoneShell(
+                shell = { frame -> CompositionLocalProvider(LocalTextFocus provides shellFocus) { frame() } },
+                body = {
+                    var text by remember { mutableStateOf("") }
+                    Column {
+                        Input(text, { text = it }, Modifier.testTag(FIELD))
+                        Box(Modifier.size(BOX.dp).testTag(OTHER).focusable())
+                    }
+                },
+            )
+
+            onNodeWithTag(FIELD).performClick()
+            waitForIdle()
+            assertTrue(onAllNodes(tab).fetchSemanticsNodes().isEmpty(), "no bar while typing")
+            onNodeWithTag(OTHER).requestFocus()
+            waitForIdle()
+            assertEquals(PhoneTabs.size, onAllNodes(tab).fetchSemanticsNodes().size, "the bar is back")
+            assertFalse(shellFocus.focused, "the shell hears the field let go")
+        }
+
+    @Test
     fun `the keyboard shortening a window never makes it short, while a phone held sideways is`() {
         val upright = DpSize(WIDTH.dp, KEYBOARD_UP.dp)
         assertFalse(WindowClass.of(upright).short, "taller than wide")
@@ -179,6 +207,8 @@ class PhoneFrameUiTest {
 
     private companion object {
         const val FIELD = "field"
+        const val OTHER = "other"
+        const val BOX = 40
         const val UNFOLDED = 540
         const val KEYBOARD_DOWN = 740
         const val KEYBOARD_UP = 380

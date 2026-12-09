@@ -126,8 +126,10 @@ fun Input(
     val focused by interaction.collectIsFocusedAsState()
     val textFocus = LocalTextFocus.current
     DisposableEffect(focused, textFocus) {
-        if (focused) textFocus.enter()
-        onDispose { if (focused) textFocus.leave() }
+        // Taken now: `focused` read when the effect is disposed is already the new value.
+        val entered = focused
+        if (entered) textFocus.enter()
+        onDispose { if (entered) textFocus.leave() }
     }
     val blur by rememberUpdatedState(onBlur)
     LaunchedEffect(interaction) {
