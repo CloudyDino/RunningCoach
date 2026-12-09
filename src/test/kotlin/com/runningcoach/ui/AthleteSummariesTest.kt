@@ -24,7 +24,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class AthleteSummariesHolderTest {
+class AthleteSummariesTest {
     @TempDir
     lateinit var dir: Path
 
@@ -72,7 +72,7 @@ class AthleteSummariesHolderTest {
         runTest {
             weeks()
             val session = session(COACHED, OTHER, FAILING)
-            val holder = AthleteSummariesHolder(session, backgroundScope, MutableStateFlow(mapOf(COACHED to 1)))
+            val holder = athleteSummaries(session, backgroundScope, MutableStateFlow(mapOf(COACHED to 1)), {})
 
             holder.load().join()
             val summaries = holder.summaries.first { it.size == 3 }
@@ -112,7 +112,7 @@ class AthleteSummariesHolderTest {
                 respondJson(events.filter { it.first in range }.joinToString(",", "[", "]") { it.second })
             }
             val session = session()
-            val holder = AthleteSummariesHolder(session, backgroundScope)
+            val holder = athleteSummaries(session, backgroundScope, MutableStateFlow(emptyMap()), {})
 
             holder.load().join()
 
@@ -126,7 +126,7 @@ class AthleteSummariesHolderTest {
         runTest {
             weeks()
             val session = session(COACHED, OTHER)
-            val holder = AthleteSummariesHolder(session, backgroundScope, MutableStateFlow(mapOf(COACHED to 1)))
+            val holder = athleteSummaries(session, backgroundScope, MutableStateFlow(mapOf(COACHED to 1)), {})
             holder.load().join()
             holder.summaries.first { it.size == 3 }
             // The selected owner sees the coached athlete's pending suggestion flag the trigger.

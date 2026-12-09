@@ -61,10 +61,13 @@ data class AppPreferences(
     ): AppPreferences = copy(athletes = athletes + (athleteId to transform(settings(athleteId))))
 }
 
-/** How the app shows itself; [units] is `MILES` or `KILOMETRES`, [theme] is `SYSTEM`, `LIGHT` or `DARK`. */
+/**
+ * How the app shows itself; [units] is `MILES` or `KILOMETRES`, null until chosen, when the owner's intervals.icu
+ * preference applies; [theme] is `SYSTEM`, `LIGHT` or `DARK`.
+ */
 @Serializable
 data class DisplayPrefs(
-    val units: String = "MILES",
+    val units: String? = null,
     val theme: String = "SYSTEM",
 )
 

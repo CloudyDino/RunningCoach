@@ -1,27 +1,17 @@
 package com.runningcoach.web
 
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.window.ComposeViewport
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppEvent
@@ -31,35 +21,29 @@ import com.runningcoach.app.SessionGraph
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
-import com.runningcoach.ui.AppTab
+import com.runningcoach.ui.AppPlatform
 import com.runningcoach.ui.AthleteSummaries
-import com.runningcoach.ui.Brand
 import com.runningcoach.ui.CalendarSpans
-import com.runningcoach.ui.ConnectScreen
 import com.runningcoach.ui.DESKTOP_DOWNLOAD
-import com.runningcoach.ui.DOWNLOAD_LABEL
+import com.runningcoach.ui.DESKTOP_RECOMMENDED
 import com.runningcoach.ui.LocalScreenInsets
-import com.runningcoach.ui.LocalWindowSize
 import com.runningcoach.ui.LockSource
 import com.runningcoach.ui.LockState
-import com.runningcoach.ui.PRIVACY_LABEL
 import com.runningcoach.ui.PRIVACY_PAGE
+import com.runningcoach.ui.PlatformChrome
 import com.runningcoach.ui.ReadOnlyShell
 import com.runningcoach.ui.RealignHolder
+import com.runningcoach.ui.RunningCoachApp
+import com.runningcoach.ui.SAVING
 import com.runningcoach.ui.SharedGeneratorHolder
-import com.runningcoach.ui.SignInFrame
 import com.runningcoach.ui.SignInHolder
-import com.runningcoach.ui.SignInLink
-import com.runningcoach.ui.SignInState
 import com.runningcoach.ui.TimeOffHolder
-import com.runningcoach.ui.Units
+import com.runningcoach.ui.WEB_REMOVE_DETAIL
 import com.runningcoach.ui.WebSuggestionsHolder
 import com.runningcoach.ui.WebSuggestionsSummary
 import com.runningcoach.ui.WebTimeOff
 import com.runningcoach.ui.browserReadErrorText
 import com.runningcoach.ui.readLoadErrorText
-import com.runningcoach.ui.theme.RunningCoachTheme
-import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.preloadBundledFonts
 import com.runningcoach.ui.theme.preloadSymbolFallbacks
 import com.runningcoach.ui.weekProgress
@@ -124,16 +108,10 @@ fun main() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
-    val state by signIn.state.collectAsState()
-    val session = state.session
-    val display = remember { BrowserDisplay(WebStorage("localStorage")) }
-    // Read again as the session changes, so removing local data at sign-out shows the defaults.
-    val savedTheme = remember(session) { display.theme() }
-    if (session != null) {
-        var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
+    val platform =
+        remember { AppPlatform(webChrome(signIn.deviceName), BrowserDisplayStore(BrowserDisplay(WebStorage("localStorage"))), ::println) }
+    RunningCoachApp(platform, signIn) { session, display, tab, onTab ->
         val scope = remember(session) { signIn.sessionScope(session) }
-        // As the desktop app does: each athlete's name is read again, so a record saved without one shows the name, not the id.
-        LaunchedEffect(session) { signIn.refreshNames() }
         val store = session.store
         val editSession = session
         // Every write service of the session, each with this browser's durable recovery.
@@ -261,14 +239,6 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     loadError = generatorLoadError,
                 )
             }
-        val savedUnits =
-            remember(session) {
-                try {
-                    display.units() to null
-                } catch (e: Exception) {
-                    Units.MILES to "Could not read distance units from this browser."
-                }
-            }
         val generator =
             remember(session, store) {
                 val generatorSession =
@@ -283,7 +253,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         scope.launch { planRecovery.refresh(session.reads.selectedAthleteId.value) }
                     },
                     planDetailsWriter = detailsWriter,
-                ).also { it.setUnits(savedUnits.first ?: Units.MILES) }
+                ).also { it.setUnits(display.state.value.units) }
             }
         val actions =
             remember(session, store) {
@@ -297,7 +267,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
             remember(session, store) {
                 LockState(
                     listOf(
-                        LockSource(actions.state, { it.lockHint != null || it.retrying || it.loose?.saving == true }),
+                        LockSource(actions.state, { it.lockHint != null || it.retrying || it.loose?.saving == true }, { it.lockHint }),
                         LockSource(actions.editStatus, { it.loading }),
                         LockSource(planRecovery.state, { it.busy }),
                         LockSource(acceptRecovery.state, { it.busy }),
@@ -305,6 +275,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         LockSource(suggestions.state, { it.writing }),
                         LockSource(generatorSetup.state, { it.busy }),
                         LockSource(generator.writeLaunches, { it > 0 }),
+                        LockSource(session.writes.inFlight, { it.isNotEmpty() }, { SAVING }),
                     ),
                 )
             }
@@ -313,74 +284,44 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                 val loader = BrowserViewPreferences(store, session.ownerId) { athleteId, folderId -> history.start(athleteId, folderId) }
                 loader::load
             }
-        // Keyed to the session, as on the desktop: a key replace starts every screen afresh on the new session (its
-        // reads, the calendar's day gestures, the account row's "Key replaced"), while the page shown stays.
-        key(session) {
-            ReadOnlyShell(
-                session.reads,
-                preferences,
-                scope,
-                signIn,
-                savedUnits.first,
-                savedUnits.second,
-                display::saveUnits,
-                recovery,
-                actions,
-                planRecovery,
-                generator,
-                generatorSetup,
-                timeOff,
-                acceptRecovery,
-                suggestions,
-                detailsRecovery,
-                realign,
-                savedTheme,
-                display::saveTheme,
-                tab,
-                { tab = it },
-                summary,
-                athleteSummaries,
-                events = events,
-                lock = lock,
-            )
-        }
-        return
-    }
-    val uri = LocalUriHandler.current
-    RunningCoachTheme(savedTheme) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            // Sign-in sizes its controls for touch in a phone's window too.
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalWindowSize provides DpSize(maxWidth, maxHeight)) { SignInPage(state, signIn, uri) }
-            }
-        }
+        ReadOnlyShell(
+            session,
+            preferences,
+            scope,
+            signIn,
+            display,
+            platform.chrome,
+            recovery,
+            actions,
+            planRecovery,
+            generator,
+            generatorSetup,
+            timeOff,
+            acceptRecovery,
+            suggestions,
+            detailsRecovery,
+            realign,
+            tab,
+            onTab,
+            summary,
+            athleteSummaries,
+            events = events,
+            lock = lock,
+        )
     }
 }
 
-/** The browser's sign-in page: the shared [SignInFrame] with the desktop app's link and Privacy. */
-@Composable
-private fun SignInPage(
-    state: SignInState<BrowserSession>,
-    signIn: SignInHolder<BrowserSession>,
-    uri: UriHandler,
-) {
-    SignInFrame(
-        "For everyday use, the desktop app is recommended.",
-        listOf(SignInLink(DOWNLOAD_LABEL) { uri.openUri(DESKTOP_DOWNLOAD) }, SignInLink(PRIVACY_LABEL) { uri.openUri(PRIVACY_PAGE) }),
-    ) { footer ->
-        if (state.starting) {
-            Text("Connecting…", Modifier.padding(Spacing.xxl))
-        } else {
-            ConnectScreen(
-                signIn,
-                brand = { Brand() },
-                keyHelp = "Your key is kept in this tab unless you choose to remember it.",
-                connectingHelp = "Complete sign-in on intervals.icu.",
-                footer = footer,
-            )
-        }
-    }
-}
+/** How the browser says itself in the shared app: credentials kept in [deviceName] unless remembered, data there too. */
+private fun webChrome(deviceName: String) =
+    PlatformChrome(
+        keyHelp = "Your key is kept in this tab unless you choose to remember it.",
+        connectingHelp = "Complete sign-in on intervals.icu.",
+        aboutLocation = deviceName,
+        removeDetail = WEB_REMOVE_DETAIL,
+        note = DESKTOP_RECOMMENDED,
+        downloadUrl = DESKTOP_DOWNLOAD,
+        privacyUrl = PRIVACY_PAGE,
+    )
 
 private fun showStartupError(): Unit =
     js("document.getElementById('app').textContent = 'Could not load the app fonts. Check your connection and reload.'")

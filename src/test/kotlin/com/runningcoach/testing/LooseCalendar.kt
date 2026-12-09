@@ -42,6 +42,8 @@ class LooseCalendar(
     private val plan: Plan? = null,
     ranToday: Boolean = false,
     timezone: String = "UTC",
+    /** The athlete's intervals.icu `measurement_preference`, none when null. */
+    measurementPreference: String? = null,
 ) {
     /**
      * A plan: folder [folderId] from the Monday [start], its [workouts] by day offset, name and description; applied, with
@@ -155,7 +157,8 @@ class LooseCalendar(
             body =
                 applied ?: """{"training_plan_id":null,"timezone":"$timezone"}""",
         )
-        server.onJson(HttpMethod.Get, "/athlete/$athleteId", body = """{"id":"$athleteId"}""")
+        val preference = measurementPreference?.let { ""","measurement_preference":"$it"""" }.orEmpty()
+        server.onJson(HttpMethod.Get, "/athlete/$athleteId", body = """{"id":"$athleteId"$preference}""")
         val folders =
             plan
                 ?.let { p -> listOfNotNull(p.folderId, p.otherFolder) }

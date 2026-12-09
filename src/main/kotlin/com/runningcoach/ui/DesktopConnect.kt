@@ -1,7 +1,5 @@
 package com.runningcoach.ui
 
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.runtime.Composable
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.prefsIo
@@ -11,8 +9,10 @@ import com.runningcoach.data.OAUTH_CLIENT_ID
 import com.runningcoach.data.OAuthAuthorization
 import com.runningcoach.data.SecretStore
 import com.runningcoach.data.authorizeDesktopOAuth
+import com.runningcoach.data.defaultAppDataDir
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import java.nio.file.Path
 
 /** The desktop connect form's state: the shared [SignInState] holding an [AthleteSession]. */
 typealias ConnectState = SignInState<AthleteSession>
@@ -51,7 +51,7 @@ private class DesktopConnectPlatform(
         ownerId: String,
         athleteIds: List<String>,
         athleteName: (String) -> String,
-    ): AthleteSession = AthleteSession(client, ownerId, athleteIds, services, athleteName = athleteName)
+    ): AthleteSession = AthleteSession(client, ownerId, athleteIds, services, athleteName = athleteName, displayUnit = null)
 
     override suspend fun loadAccount(): AppPreferences = services.prefsIo("read") { it.load() }
 
@@ -59,15 +59,21 @@ private class DesktopConnectPlatform(
         services.prefsIo("save") { it.update(transform) }
 }
 
-/** The desktop connect form, headed by the brand mark; keys and tokens live in the OS keychain. */
-@Composable
-fun ConnectScreen(
-    holder: ConnectHolder,
-    footer: (@Composable ColumnScope.() -> Unit)? = null,
-) = ConnectScreen(
-    holder,
-    brand = { Brand() },
-    keyHelp = "intervals.icu → Settings → Developer settings. Stored in your OS keychain, never in a file.",
-    connectingHelp = "Complete sign-in in your browser.",
-    footer = footer,
-)
+/** How the desktop says itself in the shared app: keys and tokens in the OS keychain, data in the preferences file. */
+internal val DesktopChrome =
+    PlatformChrome(
+        keyHelp = "intervals.icu → Settings → Developer settings. Stored in your OS keychain, never in a file.",
+        connectingHelp = "Complete sign-in in your browser.",
+        aboutLocation = homeRelative(defaultAppDataDir()),
+        removeDetail = DESKTOP_REMOVE_DETAIL,
+    )
+
+/** The desktop's [AppPlatform] on [services]: display choices in its preferences file, its log. */
+internal fun desktopPlatform(services: AppServices): AppPlatform =
+    AppPlatform(DesktopChrome, PreferencesDisplayStore(services), services.logger)
+
+/** [path] with the user's home directory shown as `~`, so the About line names no user. */
+private fun homeRelative(path: Path): String {
+    val home = Path.of(System.getProperty("user.home"))
+    return if (path.startsWith(home)) Path.of("~").resolve(home.relativize(path)).toString() else path.toString()
+}

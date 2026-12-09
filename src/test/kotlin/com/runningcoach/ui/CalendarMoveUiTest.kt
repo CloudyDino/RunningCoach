@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -642,7 +641,8 @@ class CalendarMoveUiTest {
         try {
             val holder = testCalendarHolder(session, scope)
             val connect = ConnectHolder(session.services, scope)
-            val summaries = AthleteSummariesHolder(session, scope, MutableStateFlow(emptyMap()))
+            val summaries = athleteSummaries(session, scope, MutableStateFlow(emptyMap()), {})
+            val lock = LockState(listOf(LockSource(holder.state, { it.lockHint != null }, { it.lockHint })))
             runBlocking {
                 holder.state.first { s -> !s.loading && s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } } }
                 holder.select(
@@ -660,13 +660,9 @@ class CalendarMoveUiTest {
                     CompositionLocalProvider(LocalWindowWidth provides OVERLAID) {
                         RunningCoachTheme(ThemeMode.DARK) {
                             Row {
-                                val saving =
-                                    holder.state
-                                        .collectAsState()
-                                        .value.savingMove
                                 Box(
                                     Modifier.width(280.dp),
-                                ) { AthleteSwitcher(session, connect, summaries, {}, rail = false, locked = saving) }
+                                ) { AthleteSwitcher(session, { connect.state.value.nameOf(it) }, summaries, rail = false, lock) {} }
                                 CalendarScreen(holder)
                             }
                         }
@@ -703,7 +699,8 @@ class CalendarMoveUiTest {
         try {
             val holder = testCalendarHolder(session, scope)
             val connect = ConnectHolder(session.services, scope)
-            val summaries = AthleteSummariesHolder(session, scope, MutableStateFlow(emptyMap()))
+            val summaries = athleteSummaries(session, scope, MutableStateFlow(emptyMap()), {})
+            val lock = LockState(listOf(LockSource(holder.state, { it.lockHint != null }, { it.lockHint })))
             runBlocking {
                 holder.state.first { s -> !s.loading && s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } } }
                 holder.select(
@@ -721,20 +718,8 @@ class CalendarMoveUiTest {
                     CompositionLocalProvider(LocalWindowWidth provides OVERLAID) {
                         RunningCoachTheme(ThemeMode.DARK) {
                             Row {
-                                val hint =
-                                    holder.state
-                                        .collectAsState()
-                                        .value.lockHint
                                 Box(Modifier.width(280.dp)) {
-                                    AthleteSwitcher(
-                                        session,
-                                        connect,
-                                        summaries,
-                                        {},
-                                        rail = false,
-                                        locked = hint != null,
-                                        lockedHint = hint ?: CalendarHolder.SAVING_MOVE,
-                                    )
+                                    AthleteSwitcher(session, { connect.state.value.nameOf(it) }, summaries, rail = false, lock) {}
                                 }
                                 CalendarScreen(holder)
                             }

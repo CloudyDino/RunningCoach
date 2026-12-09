@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AppServices
+import com.runningcoach.app.AthleteSession
 import com.runningcoach.data.API_KEY_ACCOUNT
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
@@ -10,6 +11,7 @@ import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -301,6 +303,77 @@ class AccountTest {
             holder.state.value.session
                 ?.close()
         }
+
+    @Test
+    fun `P3-2 the owner's units read clears a failure to read them`() =
+        runTest {
+            val display = DisplayHolder(AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}), backgroundScope)
+
+            display.ownerUnitsUnread()
+            assertNotNull(display.errors.value.units)
+            display.followOwnerUnits("meters")
+
+            assertNull(display.errors.value.units)
+            assertEquals(Units.KILOMETRES, display.state.value.units)
+        }
+
+    @Test
+    fun `P3-2 a new session whose owner's units can't be read shows the default, not the last account's`() =
+        runTest {
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
+            val display = DisplayHolder(services, backgroundScope)
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER","measurement_preference":"meters"}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", HttpStatusCode.Forbidden, "{}")
+            followOwnerUnits(session(services), display) {}
+            assertEquals(Units.KILOMETRES, display.state.value.units)
+
+            followOwnerUnits(session(services), display) {}
+
+            assertEquals(Units.MILES, display.state.value.units)
+            assertNotNull(display.errors.value.units)
+        }
+
+    @Test
+    fun `P3-2 an owner's units read once more clears the last failure to, and a new session forgets another's`() =
+        runTest {
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
+            val display = DisplayHolder(services, backgroundScope)
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", HttpStatusCode.Forbidden, "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER","measurement_preference":"meters"}""")
+
+            followOwnerUnits(session(services), display) {}
+            assertNotNull(display.errors.value.units)
+
+            followOwnerUnits(session(services), display) {}
+            assertNull(display.errors.value.units)
+            assertEquals(Units.KILOMETRES, display.state.value.units)
+        }
+
+    @Test
+    fun `P3-2 an owner's units read cut off by a log out says nothing, and the last session's failure is gone`() =
+        runTest {
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
+            val display = DisplayHolder(services, backgroundScope)
+            val answered = CompletableDeferred<Unit>()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", HttpStatusCode.Forbidden, "{}")
+            server.on(HttpMethod.Get, "/athlete/$OWNER") {
+                answered.await()
+                respondJson("{}", HttpStatusCode.Forbidden)
+            }
+            followOwnerUnits(session(services), display) {}
+            assertNotNull(display.errors.value.units)
+
+            val loggedOut = session(services)
+            val read = launch { followOwnerUnits(loggedOut, display) {} }
+            while (server.inFlight == 0) withContext(Dispatchers.Default) { Thread.sleep(5) }
+            loggedOut.close()
+            answered.complete(Unit)
+            read.join()
+
+            assertNull(display.errors.value.units)
+        }
+
+    private fun session(services: AppServices) = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
 
     @Test
     fun `display choices are saved in the preferences and read back`() =
