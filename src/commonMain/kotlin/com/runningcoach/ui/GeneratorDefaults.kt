@@ -109,7 +109,21 @@ data class LoadedInputs(
         ): LoadedInputs {
             val spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(settings.awayPeriods)
             val runs = history.filter { it.type in RUN_TYPES }
-            val reports = settings.injuryReports.map(DtoMapping::injuryReport)
+            val calendarReports =
+                spans.filter { it.injuryReportEvent && it.first <= today }
+                    .map {
+                        InjuryReport(
+                            it.first,
+                            it.name,
+                            it.injuryResolvedOn,
+                            fromCalendar = true,
+                            calendarEventId = it.eventId,
+                        )
+                    }
+            val reports =
+                settings.injuryReports.map(DtoMapping::injuryReport)
+                    .filterNot { local -> calendarReports.any { it.startDate == local.startDate } } +
+                    calendarReports
             val bases = VolumeUnit.entries.associateWith { Analytics.volumeBasis(runs, today, it, reports, spans) }
             val pattern = Analytics.recentRunPattern(runs, today, spans)
             val readiness =

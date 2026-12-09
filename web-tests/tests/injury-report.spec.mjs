@@ -91,7 +91,9 @@ test("Suggestions reports an injury as a shared INJURED calendar event", async (
     expect(writes[0].path).toBe("/events");
     expect(writes[0].body.category).toBe("INJURED");
     expect(writes[0].body.start_date_local).toBe("2026-12-06T00:00:00");
-    expect(writes[0].body.end_date_local).toBe("2099-12-31T00:00:00");
+    expect(writes[0].body.end_date_local).toBe("2026-12-08T00:00:00");
+    expect(writes[0].body.training_availability).toBe("NORMAL");
+    expect(writes[0].body.external_id).toMatch(/^runningcoach:injury:v1:active:/);
     expect(writes[0].body.description).toBe("sore calf");
     await expect(page.getByText(/Injury or illness since/)).toBeVisible();
 });

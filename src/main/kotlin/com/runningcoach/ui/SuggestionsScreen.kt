@@ -211,6 +211,9 @@ private fun InjuryRow(
             }
         }
         writeError?.let { ErrorText(it) }
+        if (spanState?.editor?.unconfirmed != null && timeOff != null) {
+            AppButton("Check again", { scope.launch { timeOff.checkInjuryAgain()?.join() } }, enabled = !saving)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton(
                 if (active == null) "Report" else "Resolve",
@@ -258,7 +261,7 @@ private fun InjuryRow(
                     }
                 },
                 kind = ButtonKind.PRIMARY,
-                enabled = date.value != null && timeOff != null && !saving,
+                enabled = date.value != null && timeOff != null && !saving && spanState?.editor?.unconfirmed == null,
                 busy = saving,
             )
             AppButton("Cancel", { setReporting(false) }, kind = ButtonKind.GHOST, enabled = !saving)

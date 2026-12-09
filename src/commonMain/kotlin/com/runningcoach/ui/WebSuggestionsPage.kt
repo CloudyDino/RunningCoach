@@ -294,6 +294,8 @@ private fun InjuryReportForm(
     onClose: () -> Unit,
 ) {
     val state by holder.state.collectAsState()
+    val spanState by holder.spans.state.collectAsState()
+    val scope = rememberCoroutineScope()
     if (activeInjury == null) {
         WebSuggestionsReportForm(
             today,
@@ -305,9 +307,8 @@ private fun InjuryReportForm(
                 holder.reportInjury(start, note, today, kind, availability).join()
                 val after = holder.state.value
                 after.error == null &&
-                    after.fieldErrors[TimeOffHolder.FIELD_START] == null &&
-                    holder.spans.state.value.editor
-                        ?.let { it.error == null && it.fieldErrors.isEmpty() } != false
+                    after.fieldErrors.isEmpty() &&
+                    holder.spans.state.value.editor == null
             },
             onClose,
         )
@@ -323,11 +324,17 @@ private fun InjuryReportForm(
                 holder.resolveInjury(activeInjury, date, today).join()
                 val after = holder.state.value
                 after.error == null &&
-                    after.fieldErrors[TimeOffHolder.FIELD_RESOLVED] == null &&
-                    holder.spans.state.value.editor
-                        ?.error == null
+                    after.fieldErrors.isEmpty() &&
+                    holder.spans.state.value.editor == null
             },
             onClose,
+        )
+    }
+    if (spanState.editor?.unconfirmed != null) {
+        AppButton(
+            "Check again",
+            { scope.launch { holder.checkInjuryAgain()?.join() } },
+            enabled = !locked,
         )
     }
 }

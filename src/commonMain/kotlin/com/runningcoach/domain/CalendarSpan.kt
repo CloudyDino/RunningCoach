@@ -46,6 +46,9 @@ data class CalendarSpan(
     /** Whether this is an unresolved report created by RunningCoach. */
     val activeInjuryReport: Boolean get() = InjuryCalendarReport.isActive(externalId)
     val injuryReportEvent: Boolean get() = InjuryCalendarReport.isReport(externalId)
+    /** The shared resolution date; old resolved markers used the event's last day as an approximation. */
+    val injuryResolvedOn: LocalDate?
+        get() = InjuryCalendarReport.resolvedOn(externalId) ?: last.takeIf { injuryReportEvent && !activeInjuryReport }
 
     /** Whether [date] is one of the covered days. */
     fun covers(date: LocalDate): Boolean = date in first..last
@@ -108,14 +111,26 @@ object InjuryCalendarReport {
     private const val PREFIX = "runningcoach:injury:v1:"
     private const val ACTIVE = "${PREFIX}active:"
     private const val RESOLVED = "${PREFIX}resolved:"
-
-    const val OPEN_END = "2099-12-30"
+    /** Reports older than ten years are outside the shared report-history window. */
+    const val MAX_REPORT_AGE_DAYS = 3650L
 
     fun activeId(id: String): String = ACTIVE + id
 
-    fun resolvedId(id: String?): String? = id?.takeIf { it.startsWith(ACTIVE) }?.let { RESOLVED + it.removePrefix(ACTIVE) }
+    fun resolvedId(
+        id: String?,
+        resolvedOn: LocalDate,
+    ): String? =
+        id
+            ?.takeIf { it.startsWith(ACTIVE) }
+            ?.let { RESOLVED + resolvedOn + ":" + it.removePrefix(ACTIVE) }
 
     fun isActive(id: String?): Boolean = id?.startsWith(ACTIVE) == true
 
     fun isReport(id: String?): Boolean = id?.startsWith(PREFIX) == true
+
+    fun resolvedOn(id: String?): LocalDate? {
+        val value = id?.takeIf { it.startsWith(RESOLVED) }?.removePrefix(RESOLVED) ?: return null
+        val date = value.substringBefore(':')
+        return runCatching { LocalDate.parse(date) }.getOrNull()
+    }
 }

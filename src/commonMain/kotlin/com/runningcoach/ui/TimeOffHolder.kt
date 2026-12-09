@@ -6,6 +6,7 @@ import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Availability
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.InjuryReport
@@ -23,7 +24,7 @@ import kotlinx.datetime.minus
 
 /**
  * Settings → Time off and injuries (availability SPEC AC 59–77): one list of the athlete's sick, injured and holiday
- * events, read from intervals.icu from [DAYS_BACK] days before today to [DAYS_AHEAD] after it, and the app's away periods
+ * events, read from intervals.icu from the report-history limit before today to [DAYS_AHEAD] after it, and the app's away periods
  * and injury reports, each with Edit and Delete; adding is the calendar's. Events change through [spans], away periods
  * through [away], and injury reports here. [onChanged] runs after every change for the athlete still selected, so the
  * analysis, the plan builder and the calendar follow it (AC 75).
@@ -116,7 +117,7 @@ class TimeOffHolder(
                     // Kept even when the events can't be read, so the list groups by the athlete's today, not the computer's.
                     if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(today = today) }
                     session.eventsOverlapping(
-                        today.minusDays(DAYS_BACK),
+                        today.minusDays(InjuryCalendarReport.MAX_REPORT_AGE_DAYS),
                         today.plusDays(DAYS_AHEAD),
                         athleteId,
                     )
@@ -216,14 +217,14 @@ class TimeOffHolder(
             mutableState.update { it.copy(error = "Choose injury or illness.") }
             return completedJob()
         }
-        if (!spans.openNew(startDate, LocalDate.parse(InjuryCalendarReport.OPEN_END), today, kind, activeInjuryReport = true)) {
+        if (!spans.openNew(startDate, today, today, kind, activeInjuryReport = true)) {
             mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
             return completedJob()
         }
         spans.setAvailability(availability)
         spans.setNote(note.trim())
         mutableState.update { it.copy(error = null, fieldErrors = emptyMap()) }
-        return spans.save() ?: completedJob()
+        return saveInjurySpan() ?: completedJob()
     }
 
     /** Ends a calendar injury/illness event on [resolvedOn], or resolves a legacy local report. */
@@ -257,7 +258,7 @@ class TimeOffHolder(
                         EventSpans
                             .spans(
                                 session.eventsOverlapping(
-                                    injury.startDate.minus(365, DateTimeUnit.DAY),
+                                    injury.startDate,
                                     today,
                                     athleteId,
                                 ),
@@ -273,7 +274,11 @@ class TimeOffHolder(
                 mutableState.update { it.copy(error = "This calendar entry could not be found. Analyse again before resolving it.") }
                 return@launch
             }
-            spans.openEdit(span)
+            if (!span.injuryReportEvent && span.first == resolvedOn) {
+                removeSameDayInjury(span)
+                return@launch
+            }
+            spans.openEdit(span, allowLongInjuryReportSpan = span.injuryReportEvent)
             if (spans.state.value.editor
                     ?.shown
                     ?.eventId != eventId
@@ -281,10 +286,63 @@ class TimeOffHolder(
                 mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
                 return@launch
             }
-            spans.setLast(resolvedOn)
-            spans.markInjuryReportResolved()
-            spans.save()?.join()
+            val last = resolvedOn.minus(1, DateTimeUnit.DAY)
+            spans.setLast(if (span.injuryReportEvent) maxOf(span.first, last) else last)
+            if (span.injuryReportEvent) spans.markInjuryReportResolved(resolvedOn)
+            saveInjurySpan()?.join()
         }
+    }
+
+    /** Checks an uncertain injury-event write without resending it. */
+    fun checkInjuryAgain(): Job? {
+        val check = spans.checkAgain() ?: return null
+        return scope.launch {
+            check.join()
+            settleInjurySpan()
+        }
+    }
+
+    private suspend fun removeSameDayInjury(span: CalendarSpan) {
+        spans.openRemoval(span)
+        spans.confirmRemoval()?.join()
+        val removal = spans.state.value.removal
+        val message = removal?.error ?: removal?.notice ?: state.value.notice
+        if (removal != null) spans.cancel()
+        if (message != null || removal != null) {
+            mutableState.update { it.copy(error = message ?: "The calendar entry was not removed. Check it before retrying.") }
+        }
+    }
+
+    /** The hidden span editor is closed after terminal outcomes; an uncertain create stays open for Check again. */
+    private fun saveInjurySpan(): Job? {
+        val save = spans.save()
+        if (save == null) {
+            val editor = spans.state.value.editor
+            if (editor?.fieldErrors?.isNotEmpty() == true) {
+                mutableState.update { it.copy(error = editor.fieldErrors.values.joinToString()) }
+                spans.cancel()
+            }
+            return null
+        }
+        return scope.launch {
+            save.join()
+            settleInjurySpan()
+        }
+    }
+
+    private fun settleInjurySpan() {
+        val editor = spans.state.value.editor
+        if (editor == null) {
+            mutableState.update { it.copy(error = null, fieldErrors = emptyMap()) }
+            return
+        }
+        val message = editor.error ?: editor.notice ?: editor.fieldErrors.values.firstOrNull()
+        if (editor.unconfirmed != null) {
+            mutableState.update { it.copy(error = message ?: "The calendar change could not be confirmed. Check again before retrying.") }
+            return
+        }
+        spans.cancel()
+        mutableState.update { it.copy(error = message ?: "The calendar change was not saved. Check it before retrying.") }
     }
 
     /** Resolves a legacy local injury report identified by its start date. */
@@ -382,8 +440,7 @@ class TimeOffHolder(
     }
 
     companion object {
-        /** How far before and after today the list reads span events (availability SPEC D25). */
-        const val DAYS_BACK = 365L
+        /** How far ahead of today the list reads span events (availability SPEC D25). */
         const val DAYS_AHEAD = 730L
 
         /** How many days an entry that has ended stays listed before it goes behind "Show older". */

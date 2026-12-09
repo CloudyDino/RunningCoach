@@ -38,6 +38,8 @@ internal fun recentInjury(
     val from = today.minus(weeks, DateTimeUnit.WEEK)
     val injuries =
         reports.map { it.startDate to (it.resolvedOn ?: today) } +
-            spans.filter { it.kind == SpanKind.INJURED && it.restricts }.map { it.first to it.last }
+            spans
+                .filter { it.injuryReportEvent || it.kind == SpanKind.INJURED && it.restricts }
+                .map { it.first to (it.injuryResolvedOn ?: today).coerceAtMost(today) }
     return injuries.any { (first, last) -> first <= today && last >= from }
 }

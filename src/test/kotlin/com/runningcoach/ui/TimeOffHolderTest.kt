@@ -11,6 +11,7 @@ import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.testing.FakeIntervalsServer
@@ -70,6 +71,8 @@ class TimeOffHolderTest {
             """{"id":15,"category":"HOLIDAY","start_date_local":"2029-06-01T00:00:00","name":"Far"}""",
         )
     private var failReads = false
+    private var failNextCreate = false
+    private var failNextUpdate = false
 
     // The owner's timezone in intervals.icu.
     private var timezone = "UTC"
@@ -80,6 +83,10 @@ class TimeOffHolderTest {
             if (failReads) respondJson("{}", HttpStatusCode.Forbidden) else respondJson(events.joinToString(",", "[", "]"))
         }
         server.on(HttpMethod.Post, "/athlete/$OWNER/events") { request ->
+            if (failNextCreate) {
+                failNextCreate = false
+                return@on respondJson("{}", HttpStatusCode.Forbidden)
+            }
             val body = request.bodyText()
             val event = body.replaceFirst("{", """{"id":16,""")
             events += event
@@ -90,6 +97,10 @@ class TimeOffHolderTest {
                 request.url.encodedPath
                     .substringAfterLast('/')
                     .toLong()
+            if (failNextUpdate) {
+                    failNextUpdate = false
+                    return@on respondJson("{}", HttpStatusCode.Forbidden)
+            }
             val index = events.indexOfFirst { Regex(""""id":$id[,}]""").containsMatchIn(it) }
             val before = Json.parseToJsonElement(events[index]).jsonObject
             val update = Json.parseToJsonElement(request.bodyText()).jsonObject
@@ -307,7 +318,7 @@ class TimeOffHolderTest {
             val created = Json.parseToJsonElement(server.writes().single().body).jsonObject
             assertEquals("SICK", created.getValue("category").let { (it as JsonPrimitive).content })
             assertEquals("2026-12-06T00:00:00", created.getValue("start_date_local").let { (it as JsonPrimitive).content })
-            assertEquals("2099-12-31T00:00:00", created.getValue("end_date_local").let { (it as JsonPrimitive).content })
+            assertEquals("2026-12-09T00:00:00", created.getValue("end_date_local").let { (it as JsonPrimitive).content })
             assertEquals("sore calf", created.getValue("description").let { (it as JsonPrimitive).content })
             assertEquals("NORMAL", created.getValue("training_availability").let { (it as JsonPrimitive).content })
             assertTrue(created.getValue("external_id").let { (it as JsonPrimitive).content }.startsWith("runningcoach:injury:v1:active:"))
@@ -316,10 +327,55 @@ class TimeOffHolderTest {
         }
 
     @Test
-    fun `Mark resolved ends the active calendar injury on the selected day`() =
+    fun `a failed injury report closes the hidden editor and permits retry`() =
+        runTest {
+            val (session, holder) = holder(reports = emptyList())
+            val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
+            failNextCreate = true
+
+            holder.reportInjury(today.minusDays(1), "sore calf", today).join()
+
+            assertNull(holder.spans.state.value.editor)
+            assertTrue(holder.state.value.error != null)
+            holder.reportInjury(today.minusDays(1), "sore calf", today).join()
+            holder.load().join()
+
+            assertEquals(2, server.writes().size)
+            assertNull(holder.state.value.error)
+            assertNull(holder.spans.state.value.editor)
+            assertEquals(1, holder.state.value.events.count { it.activeInjuryReport })
+            session.close()
+        }
+
+    @Test
+    fun `a failed injury resolution closes the hidden editor and permits retry`() =
         runTest {
             events[0] =
-                """{"id":11,"category":"SICK","start_date_local":"2026-12-07T00:00:00","end_date_local":"2099-12-31T00:00:00","name":"Injured","description":"sore calf","training_availability":"NORMAL","external_id":"runningcoach:injury:v1:active:report-11"}"""
+                """{"id":11,"category":"INJURED","start_date_local":"2026-12-07T00:00:00","end_date_local":"2026-12-09T00:00:00","name":"Calf","training_availability":"NORMAL","external_id":"runningcoach:injury:v1:active:report-11"}"""
+            val (session, holder) = holder(reports = emptyList())
+            val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
+            val active = InjuryReport(today.minusDays(1), "Calf", null, fromCalendar = true, calendarEventId = 11)
+            failNextUpdate = true
+
+            holder.resolveInjury(active, today, today).join()
+
+            assertNull(holder.spans.state.value.editor)
+            assertTrue(holder.state.value.error != null)
+            holder.resolveInjury(active, today, today).join()
+
+            assertEquals(listOf("PUT", "PUT"), server.writes().map { it.method })
+            assertNull(holder.state.value.error)
+            assertNull(holder.spans.state.value.editor)
+            assertTrue(holder.state.value.events.single { it.eventId == 11L }.injuryReportEvent)
+            assertEquals(1, holder.state.value.events.count { it.activeInjuryReport })
+            session.close()
+        }
+
+    @Test
+    fun `Mark resolved ends the active calendar injury before the resolution day`() =
+        runTest {
+            events[0] =
+                """{"id":11,"category":"SICK","start_date_local":"2026-12-07T00:00:00","end_date_local":"2026-12-09T00:00:00","name":"Injured","description":"sore calf","training_availability":"NORMAL","external_id":"runningcoach:injury:v1:active:report-11"}"""
             val (session, holder) = holder(reports = emptyList())
             val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
             val active = InjuryReport(today.minusDays(1), "Injured", null, fromCalendar = true, calendarEventId = 11)
@@ -340,7 +396,7 @@ class TimeOffHolderTest {
 
             assertTrue(stored().injuryReports.isEmpty())
             assertEquals(
-                today,
+                LocalDate.of(2026, 12, 7).toKotlinLocalDate(),
                 holder.state.value.events
                     .single { it.eventId == 11L }
                     .last,
@@ -351,9 +407,75 @@ class TimeOffHolderTest {
                     .writes()
                     .single()
                     .body
-                    .contains("runningcoach:injury:v1:resolved:report-11"),
+                    .contains("runningcoach:injury:v1:resolved:2026-12-08:report-11"),
             )
             assertEquals(1, changes)
+            session.close()
+        }
+
+    @Test
+    fun `an active marked event older than a year is listed and can be resolved`() =
+        runTest {
+            val start = LocalDate.of(2025, 10, 1)
+            events[0] =
+                """{"id":11,"category":"INJURED","start_date_local":"${start}T00:00:00","end_date_local":"${start.plusDays(1)}T00:00:00","name":"Old injury","description":"calf","training_availability":"NORMAL","external_id":"runningcoach:injury:v1:active:old-report"}"""
+            val (session, holder) = holder(reports = emptyList())
+            val injuryStart = start.toKotlinLocalDate()
+            val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
+            val active = InjuryReport(injuryStart, "Old injury", null, fromCalendar = true, calendarEventId = 11)
+
+            assertTrue(holder.state.value.events.any { it.eventId == 11L })
+            assertTrue(
+                server.requests
+                    .filter { it.path == "/athlete/$OWNER/events" }
+                    .any { LocalDate.parse(it.query.getValue("oldest")).isBefore(start) },
+            )
+            holder.resolveInjury(active, today, today).join()
+            holder.load().join()
+
+            val updated = holder.state.value.events.single { it.eventId == 11L }
+            assertEquals(LocalDate.of(2026, 12, 7).toKotlinLocalDate(), updated.last)
+            assertTrue(server.writes().single().body.contains("runningcoach:injury:v1:resolved:2026-12-08:old-report"))
+            session.close()
+        }
+
+    @Test
+    fun `resolving an unmarked unavailable span on its start day deletes it`() =
+        runTest {
+            val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
+            events[0] =
+                """{"id":11,"category":"INJURED","start_date_local":"2026-12-08T00:00:00","end_date_local":"2026-12-09T00:00:00","name":"Injured","training_availability":"UNAVAILABLE"}"""
+            val (session, holder) = holder(reports = emptyList())
+            val active = InjuryReport(today, "Injured", null, fromCalendar = true, calendarEventId = 11)
+
+            holder.resolveInjury(active, today, today).join()
+
+            assertEquals("DELETE", server.writes().single().method)
+            assertNull(holder.state.value.error)
+            assertNull(holder.spans.state.value.editor)
+            assertNull(holder.spans.state.value.removal)
+            session.close()
+        }
+
+    @Test
+    fun `resolving an unmarked unavailable span today ends it yesterday`() =
+        runTest {
+            val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
+            events[0] =
+                """{"id":11,"category":"SICK","start_date_local":"2026-12-06T00:00:00","end_date_local":"2026-12-10T00:00:00","name":"Flu","training_availability":"UNAVAILABLE"}"""
+            val (session, holder) = holder(reports = emptyList())
+            val active = InjuryReport(today.minusDays(2), "Flu", null, fromCalendar = true, calendarEventId = 11)
+
+            holder.resolveInjury(active, today, today).join()
+            holder.load().join()
+
+            assertEquals("PUT", server.writes().single().method)
+            assertEquals(
+                LocalDate.of(2026, 12, 7).toKotlinLocalDate(),
+                holder.state.value.events.single { it.eventId == 11L }.last,
+            )
+            assertTrue(holder.state.value.events.single { it.eventId == 11L }.externalId == null)
+            assertNull(holder.state.value.error)
             session.close()
         }
 

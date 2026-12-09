@@ -80,7 +80,10 @@ class SpanEditorHolder(
     }
 
     /** Opens the editor on the span event [span] as the app reads it (AC 33). */
-    fun openEdit(span: CalendarSpan) {
+    fun openEdit(
+        span: CalendarSpan,
+        allowLongInjuryReportSpan: Boolean = false,
+    ) {
         if (busy) return
         open(
             SpanEditor(
@@ -93,6 +96,7 @@ class SpanEditorHolder(
                 span.availability,
                 externalId = span.externalId,
                 activeInjuryReport = span.activeInjuryReport,
+                allowLongInjuryReportSpan = allowLongInjuryReportSpan && span.injuryReportEvent,
             ).loaded(span),
         )
     }
@@ -151,7 +155,8 @@ class SpanEditorHolder(
 
     fun setAvailability(availability: Availability) = edit { it.copy(availability = availability) }
 
-    fun markInjuryReportResolved() = edit { it.copy(externalId = InjuryCalendarReport.resolvedId(it.externalId)) }
+    fun markInjuryReportResolved(resolvedOn: LocalDate) =
+        edit { it.copy(externalId = InjuryCalendarReport.resolvedId(it.externalId, resolvedOn)) }
 
     fun setMinutes(text: String) = edit { it.copy(minutes = text, minutesTouched = true) }
 
@@ -206,8 +211,8 @@ class SpanEditorHolder(
             buildMap {
                 when {
                     editor.last < editor.first -> put(AwayPeriodsHolder.FIELD_DATES, AwayPeriodsHolder.DATES_ORDER_MESSAGE)
-                    !(editor.activeInjuryReport && editor.last.toString() == InjuryCalendarReport.OPEN_END) &&
-                        editor.first.daysTo(editor.last) >= MAX_SPAN_DAYS -> put(AwayPeriodsHolder.FIELD_DATES, TOO_MANY_DAYS)
+                    editor.first.daysTo(editor.last) >= MAX_SPAN_DAYS && !editor.allowLongInjuryReportSpan ->
+                        put(AwayPeriodsHolder.FIELD_DATES, TOO_MANY_DAYS)
                 }
                 if (minutes != null && minutes.toIntOrNull() !in AwayPeriodsHolder.MAX_MINUTES) {
                     put(AwayPeriodsHolder.FIELD_MAX_MINUTES, AwayPeriodsHolder.MAX_MINUTES_MESSAGE)

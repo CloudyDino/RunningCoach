@@ -9,6 +9,7 @@ import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.HALF_MARATHON_M
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
@@ -99,6 +100,39 @@ class GeneratorDefaultsTest {
     ) = CalendarEvent(id, "RACE_A", date.toKotlinLocalDate(), name, null, null, type = "Run", distanceM = distanceM)
 
     private fun GeneratorState.pattern() = listOf(runsPerWeek, unavailableDays, limitedWeekdays, longRunDay)
+
+    @Test
+    fun `a normal resolved calendar report enters generator history and disables regain`() {
+        val reportStart = today.minusDays(20).toKotlinLocalDate()
+        val resolvedOn = today.minusDays(2).toKotlinLocalDate()
+        val event =
+            CalendarEvent(
+                72,
+                "INJURED",
+                reportStart,
+                "Calf",
+                null,
+                null,
+                lastDate = resolvedOn.minusDays(1),
+                trainingAvailability = "NORMAL",
+                externalId = InjuryCalendarReport.resolvedId(InjuryCalendarReport.activeId("report-72"), resolvedOn),
+            )
+
+        val inputs =
+            LoadedInputs.of(
+                today.toKotlinLocalDate(),
+                AthleteSettings(),
+                emptyList(),
+                listOf(event),
+                today.toKotlinLocalDate(),
+                null,
+                null,
+            )
+
+        assertEquals(reportStart, inputs.reports.single().startDate)
+        assertEquals(resolvedOn, inputs.reports.single().resolvedOn)
+        assertTrue(inputs.bases.getValue(VolumeUnit.DISTANCE_M).recentInjury)
+    }
 
     @Test
     fun `QA-16 a Post-race form with no race day takes the most recent race on record, its distance and the day after it`() {

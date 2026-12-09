@@ -295,15 +295,29 @@ object RulesEngine {
      * count (AC 38).
      */
     fun activeInjury(input: AnalysisInput): InjuryReport? =
-        (input.injuryReports + calendarReports(input)).filter { it.active }.maxByOrNull { it.startDate }
+        injuryReports(input).filter { it.active }.maxByOrNull { it.startDate }
+
+    private fun injuryReports(input: AnalysisInput): List<InjuryReport> {
+        val calendar = calendarReports(input)
+        return input.injuryReports.filterNot { local -> calendar.any { it.startDate == local.startDate } } + calendar
+    }
 
     private fun calendarReports(input: AnalysisInput): List<InjuryReport> =
-        input.calendarSpans
-            .filter { span ->
-                (span.activeInjuryReport || span.stopsTraining && !span.injuryReportEvent) &&
-                    span.covers(input.today) &&
-                    input.injuryReports.none { it.active && span.covers(it.startDate) }
-            }.map { InjuryReport(it.first, it.name, resolvedOn = null, fromCalendar = true, calendarEventId = it.eventId) }
+        input.calendarSpans.mapNotNull { span ->
+            when {
+                span.injuryReportEvent && span.first <= input.today ->
+                    InjuryReport(
+                        span.first,
+                        span.name,
+                        span.injuryResolvedOn,
+                        fromCalendar = true,
+                        calendarEventId = span.eventId,
+                    )
+                span.stopsTraining && span.covers(input.today) ->
+                    InjuryReport(span.first, span.name, resolvedOn = null, fromCalendar = true, calendarEventId = span.eventId)
+                else -> null
+            }
+        }
 
     /** A draft's edit of [target] to [afterSteps], in the analysed [plan]. */
     private class Targeted(
