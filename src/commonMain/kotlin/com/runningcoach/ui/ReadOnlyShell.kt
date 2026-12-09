@@ -710,7 +710,7 @@ internal fun ReadOnlyShell(
         Surface(Modifier.fillMaxSize().watchPointerKind(), color = MaterialTheme.colorScheme.background) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val size = DpSize(maxWidth, maxHeight)
-                val window = WindowClass.of(size)
+                val window = WindowClass.of(size, LocalScreenInsets.current.keyboardResize)
                 CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalWindowSize provides size, LocalUnits provides units) {
                     if (window.compact) {
                         val dashboardNote = tab == AppTab.DASHBOARD && dashboard?.historyMissing == true && !phoneNoteDismissed

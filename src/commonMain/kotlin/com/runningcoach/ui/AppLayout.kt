@@ -48,8 +48,9 @@ private val DesktopWidth = 1280.dp
 private val DesktopHeight = 800.dp
 
 /**
- * The phone classes of a window: [phone] below [Breakpoints.Phone] wide, [short] below [Breakpoints.Short] tall. Neither
- * can occur at the desktop app's minimum window (640×600), so phone layouts never change a desktop render.
+ * The phone classes of a window: [phone] below [Breakpoints.Phone] wide, [short] below [Breakpoints.Short] tall and
+ * wider than tall, as a phone held sideways. Neither can occur at the desktop app's minimum window (640×600), so phone
+ * layouts never change a desktop render.
  */
 data class WindowClass(
     val phone: Boolean,
@@ -59,18 +60,31 @@ data class WindowClass(
     val compact: Boolean get() = phone || short
 
     companion object {
-        fun of(size: DpSize): WindowClass = WindowClass(size.width < Breakpoints.Phone, size.height < Breakpoints.Short)
+        /**
+         * The class of a window of [size] that the on-screen keyboard has made [keyboardResize] shorter: its height is
+         * counted without the keyboard, so typing never turns a phone held upright into a short window and swaps its
+         * frame, and its field's focus with it.
+         */
+        fun of(
+            size: DpSize,
+            keyboardResize: Dp = NoInset,
+        ): WindowClass {
+            val height = size.height + keyboardResize
+            return WindowClass(size.width < Breakpoints.Phone, height < Breakpoints.Short && size.width > height)
+        }
     }
 }
 
-/** The [WindowClass] of [LocalWindowSize]. */
+/** The [WindowClass] of [LocalWindowSize], its height counted without the keyboard ([LocalScreenInsets]). */
 val windowClass: WindowClass
     @Composable @ReadOnlyComposable
-    get() = WindowClass.of(LocalWindowSize.current)
+    get() = WindowClass.of(LocalWindowSize.current, LocalScreenInsets.current.keyboardResize)
 
 /**
  * Space the browser keeps clear around the page: the safe area at each edge (a notch, the home indicator) and the
- * on-screen [keyboard] over the bottom of the window. All are zero outside a phone browser.
+ * on-screen [keyboard] over the bottom of the window; and [keyboardResize], how much shorter the keyboard made the
+ * window itself where the browser resizes the page for it (Android's `resizes-content`), which takes nothing more off
+ * the page but tells [WindowClass] the window's height without the keyboard. All are zero outside a phone browser.
  */
 data class ScreenInsets(
     val top: Dp = NoInset,
@@ -78,6 +92,7 @@ data class ScreenInsets(
     val start: Dp = NoInset,
     val end: Dp = NoInset,
     val keyboard: Dp = NoInset,
+    val keyboardResize: Dp = NoInset,
 )
 
 private val NoInset = 0.dp

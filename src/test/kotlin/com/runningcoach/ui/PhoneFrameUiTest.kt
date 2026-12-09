@@ -25,6 +25,7 @@ import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -114,7 +115,23 @@ class PhoneFrameUiTest {
             assertTrue(onAllNodes(hasText("Settings")).fetchSemanticsNodes().isEmpty(), "the sheet closes")
         }
 
+    @Test
+    fun `the keyboard shortening a window never makes it short, while a phone held sideways is`() {
+        val upright = DpSize(WIDTH.dp, KEYBOARD_UP.dp)
+        assertFalse(WindowClass.of(upright).short, "taller than wide")
+        val unfolded = DpSize(UNFOLDED.dp, KEYBOARD_UP.dp)
+        val withoutKeyboard = WindowClass.of(unfolded, keyboardResize = (KEYBOARD_DOWN - KEYBOARD_UP).dp)
+        assertFalse(withoutKeyboard.short, "its height counted without the keyboard")
+        assertTrue(WindowClass.of(unfolded).short)
+        assertTrue(WindowClass.of(DpSize(SIDEWAYS_WIDTH.dp, SIDEWAYS_HEIGHT.dp)).short, "held sideways")
+    }
+
     private companion object {
+        const val UNFOLDED = 540
+        const val KEYBOARD_DOWN = 740
+        const val KEYBOARD_UP = 380
+        const val SIDEWAYS_WIDTH = 844
+        const val SIDEWAYS_HEIGHT = 390
         const val WIDTH = 360
         const val HEIGHT = 640
         const val SUGGESTIONS = 3

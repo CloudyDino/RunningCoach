@@ -339,8 +339,11 @@ Suggestions moves under Today and Readiness, and below the Medium width every ca
 ## Phones
 
 The browser has two more window classes (`WindowClass`, from `LocalWindowSize`): **phone**, under 600 dp wide, and
-**short**, under 480 dp tall, as a phone held sideways. The desktop app's minimum window (640×600) is neither, so phone
-layouts never change a desktop render; `Breakpoints` keeps its values.
+**short**, under 480 dp tall and wider than tall, as a phone held sideways. The desktop app's minimum window (640×600) is
+neither, so phone layouts never change a desktop render; `Breakpoints` keeps its values. Short counts the window's height
+without the on-screen keyboard (`ScreenInsets.keyboardResize`, where Android's `interactive-widget=resizes-content`
+shortens the page while typing), so a keyboard never swaps an upright phone's bottom bar for the rail, and its field's
+focus with it.
 
 Phone layouts are shared code, chosen by the window's class and never by platform: the desktop app's shell and the
 browser's both use the one `PhoneFrame` (bottom bar or rail, top bar, athlete sheet), the Calendar's agenda pieces

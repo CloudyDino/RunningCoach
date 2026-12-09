@@ -2,7 +2,7 @@
 // window) switches pages, the athlete avatar opens the sheet that leads to Settings, no footer, the page keeps most of
 // the screen, and a tap never leaves a tooltip over it. Reads go to the synthetic upstream only.
 import { expect, test } from "@playwright/test";
-import { tap } from "./touch.mjs";
+import { bringIntoView, tap } from "./touch.mjs";
 import { openSignedIn, syntheticUpstream } from "./upstream.mjs";
 
 test.use({ timezoneId: "UTC" });
@@ -109,3 +109,35 @@ test("a tap leaves no tooltip over the page", async ({ page }) => {
         await expect(page.getByText(name, { exact: true })).toHaveCount(0);
     }
 });
+
+// As Android does with `interactive-widget=resizes-content`, the keyboard makes the page itself shorter while it is up:
+// 740 px tall to 380, below a short window's 480. Upright at 360 px wide, and at 540, as an unfolded phone, wider than
+// the shortened window is tall.
+for (const width of [360, 540]) {
+    test(`the on-screen keyboard shortening an upright ${width} px window keeps its frame and the field's focus`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 740 });
+        await open(page);
+        await expect.poll(async () => (await navigation(page)).bar, "the bottom bar to start with").toBe(true);
+        await tap(page, tab(page, "Plan"));
+        const daniels = page.getByRole("button", { name: "Daniels", exact: true });
+        await bringIntoView(page, daniels);
+        await tap(page, daniels);
+        await tap(page, page.getByRole("button", { name: "Continue", exact: true }));
+        const field = page.getByRole("textbox").first();
+        await expect(field).toBeAttached({ timeout: 15_000 });
+        await bringIntoView(page, field);
+        await tap(page, field);
+        await page.keyboard.type("Z");
+        await expect(field).toHaveText(/Z/);
+
+        await page.setViewportSize({ width, height: 380 });
+        await page.waitForTimeout(1500);
+        // The bar gives way while typing, as on any phone; a short window would have put the rail in its place.
+        for (const name of TABS) {
+            const boxes = await tab(page, name).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+            expect(boxes.filter((b) => b.width >= 1 && b.height >= 1), `${name}: ${JSON.stringify(boxes)}`).toEqual([]);
+        }
+        await page.keyboard.type("Y");
+        await expect(field, "the field kept its focus").toHaveText(/ZY/);
+    });
+}
