@@ -34,9 +34,9 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUN_SETTINGS
 import com.runningcoach.testing.withWriteHarness
 import com.runningcoach.ui.PendingWritesState
+import com.runningcoach.ui.SuggestionsSummary
 import com.runningcoach.ui.WebSuggestionsHolder
 import com.runningcoach.ui.WebSuggestionsSession
-import com.runningcoach.ui.WebSuggestionsSummary
 import com.runningcoach.ui.actionableCount
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
@@ -197,7 +197,7 @@ class BrowserSuggestionsWiringTest {
                     val analysis = AnalysisService(BrowserSummaryAnalysis(calendar, BrowserRecordPresence(databaseName, COACH)))
                     // As the page's own analysis does, a browser with no record cannot analyse; the summary can.
                     assertFailsWith<Exception> { AnalysisService(calendar).analyse(null, null) }
-                    val summary = WebSuggestionsSummary(scope, { analysis.analyse(null, null) }, { "Analysis failed" })
+                    val summary = SuggestionsSummary(scope, { analysis.analyse(null, null) }, { "Analysis failed" })
                     summary.load(RUNNER).join()
                     val state = summary.state.value
                     assertEquals(RUNNER, state.athleteId)

@@ -10,26 +10,27 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** The analysis the web Dashboard's suggestions card and the sidebar's count show, and whose athlete it is. */
-internal data class WebSuggestionsSummaryState(
+/** The analysis the sidebar's count, the athlete switcher's flags and the web Dashboard's card show, and whose athlete it is. */
+internal data class SuggestionsSummaryState(
     val athleteId: String? = null,
     val suggestions: SuggestionsState = SuggestionsState(),
 )
 
 /**
- * The web counterpart of what the desktop's suggestions holder gives the Dashboard, the sidebar and the athlete switcher:
- * the selected athlete's analysis, run with GET requests only as each athlete is selected and after a change made here
- * ([load]), or taken from the Suggestions page's newer one ([show]); and each analysed athlete's writable suggestions,
+ * What the sidebar's count and the athlete switcher's flags show on every platform, and the web Dashboard's card: the
+ * selected athlete's last finished analysis, kept while the next one runs, so the count never drops to 0 meanwhile. A
+ * platform runs it with GET requests only ([load]), or gives it the Suggestions page's newer one ([show]), as the
+ * desktop does for every analysis it finishes; and each analysed athlete's writable suggestions,
  * kept across switches, which flag that athlete (SPEC AC 101, 102). One analysis runs at a time: a new load, or the
  * page's newer analysis of the same athlete, cancels the one in progress, as switching athletes does on the desktop.
  */
-internal class WebSuggestionsSummary(
+internal class SuggestionsSummary(
     private val scope: CoroutineScope,
     private val analyse: suspend (athleteId: String) -> AnalysisContext,
     private val errorText: (Exception) -> String,
 ) {
-    private val mutable = MutableStateFlow(WebSuggestionsSummaryState())
-    val state: StateFlow<WebSuggestionsSummaryState> = mutable.asStateFlow()
+    private val mutable = MutableStateFlow(SuggestionsSummaryState())
+    val state: StateFlow<SuggestionsSummaryState> = mutable.asStateFlow()
     private val writable = MutableStateFlow<Map<String, Int>>(emptyMap())
 
     /** Each analysed athlete's writable suggestions in their last analysis. */
@@ -41,7 +42,7 @@ internal class WebSuggestionsSummary(
         running?.cancel()
         val current = ++generation
         mutable.update {
-            WebSuggestionsSummaryState(
+            SuggestionsSummaryState(
                 athleteId,
                 SuggestionsState(loading = true, context = it.suggestions.context.takeIf { _ -> it.athleteId == athleteId }),
             )
@@ -55,7 +56,7 @@ internal class WebSuggestionsSummary(
                     throw e
                 } catch (e: Exception) {
                     if (current == generation) {
-                        mutable.value = WebSuggestionsSummaryState(athleteId, SuggestionsState(error = errorText(e)))
+                        mutable.value = SuggestionsSummaryState(athleteId, SuggestionsState(error = errorText(e)))
                     }
                 }
             }.also { running = it }
@@ -71,11 +72,41 @@ internal class WebSuggestionsSummary(
         present(athleteId, context)
     }
 
+    /**
+     * Mirrors [page], the Suggestions page's analysis of the selected [athleteId], in place of any load still running: one
+     * running keeps the last finished analysis of that athlete, so the count never drops to 0 meanwhile; one that failed
+     * says so; one finished is shown ([show]).
+     */
+    fun follow(
+        athleteId: String,
+        page: SuggestionsState,
+    ) {
+        val context = page.context
+        when {
+            page.loading -> {
+                running?.cancel()
+                generation++
+                mutable.update {
+                    SuggestionsSummaryState(
+                        athleteId,
+                        SuggestionsState(loading = true, context = it.suggestions.context.takeIf { _ -> it.athleteId == athleteId }),
+                    )
+                }
+            }
+            page.error != null -> {
+                running?.cancel()
+                generation++
+                mutable.value = SuggestionsSummaryState(athleteId, SuggestionsState(error = page.error))
+            }
+            context != null -> show(athleteId, context)
+        }
+    }
+
     private fun present(
         athleteId: String,
         context: AnalysisContext,
     ) {
-        mutable.value = WebSuggestionsSummaryState(athleteId, SuggestionsState(context = context))
+        mutable.value = SuggestionsSummaryState(athleteId, SuggestionsState(context = context))
         writable.update { it + (athleteId to actionableCount(context.suggestions)) }
     }
 

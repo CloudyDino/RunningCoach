@@ -137,7 +137,7 @@ private fun Shell(
                 loadError = { loadErrorText(it, session) },
             )
         }
-    val dashboard = remember { DashboardHolder(session, sessionScope, graph.analysis) }
+    val dashboard = remember { DashboardHolder(session, sessionScope) }
     // A plan is written in the display unit (QA-6).
     val units = LocalUnits.current
     val generator =
@@ -180,12 +180,19 @@ private fun Shell(
                 ),
             )
         }
-    val summaries = remember { athleteSummaries(session, sessionScope, suggestions.pendingWritable, session.services.logger) }
+    // The Suggestions holder's analysis feeds the sidebar's count, the switcher's flags and the Dashboard's card, which keep
+    // the last finished one while the next runs (SPEC AC 101, 102).
+    val summary = remember { SuggestionsSummary(sessionScope, { graph.analysis.analyse(null, null) }, { it.message.orEmpty() }) }
+    LaunchedEffect(suggestions) { suggestions.state.collect { summary.follow(session.selectedAthleteId.value, it) } }
+    val athletes by session.athletes.collectAsState()
+    LaunchedEffect(athletes) { summary.keep(athletes) }
+    val summaries = remember { athleteSummaries(session, sessionScope, summary.pendingWritable, session.services.logger) }
+    val summaryState by summary.state.collectAsState()
+    val selected by session.selectedAthleteId.collectAsState()
     // Only what can be accepted counts; advisory suggestions are for information (SPEC AC 102).
     val suggestionCount =
-        suggestions.state
-            .collectAsState()
-            .value.context
+        summaryState.suggestions.context
+            ?.takeIf { summaryState.athleteId == selected }
             ?.suggestions
             ?.let(::actionableCount) ?: 0
     val athleteName =
@@ -236,7 +243,25 @@ private fun Shell(
         AppShell(session, connect, chrome, tab, onTab, lock, suggestionCount, summaries, keys) {
             Box(Modifier.fillMaxSize()) {
                 when (tab) {
-                    AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
+                    AppTab.DASHBOARD -> {
+                        val stale =
+                            suggestions.state
+                                .collectAsState()
+                                .value.stale
+                        // The suggestions card's analysis runs again as soon as it is shown after its inputs changed elsewhere.
+                        LaunchedEffect(stale) { suggestions.analyseIfStale() }
+                        DashboardScreen(
+                            dashboard,
+                            summary,
+                            selected,
+                            connect.state
+                                .collectAsState()
+                                .value
+                                .nameOf(selected),
+                            { dashboard.refresh() },
+                            onTab,
+                        )
+                    }
                     AppTab.CALENDAR -> CalendarScreen(calendar, athleteName) { onTab(AppTab.SETTINGS) }
                     AppTab.GENERATE -> GeneratorScreen(generator, connect, realign) { onTab(AppTab.CALENDAR) }
                     AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions, realign, athleteName) { onTab(AppTab.CALENDAR) }

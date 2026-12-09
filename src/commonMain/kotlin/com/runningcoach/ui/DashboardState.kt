@@ -62,4 +62,6 @@ data class DashboardState(
     val noPlanApplied: Boolean = false,
     val ceilingM: Double? = null,
     val loadedAt: Instant? = null,
+    /** This device keeps no record of the applied plan, so its own settings may differ from what is shown. */
+    val localRecordMissing: Boolean = false,
 )

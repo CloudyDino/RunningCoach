@@ -47,6 +47,7 @@ import com.runningcoach.ui.SuggestionsHolder
 import com.runningcoach.ui.followDisplayUnits
 import com.runningcoach.ui.waitForPreview
 import io.ktor.http.HttpMethod
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -911,7 +912,9 @@ class WriteSafetyTest {
             val reads = AthleteReads(client, OWNER, listOf(OWNER), { now }, { TimeZone.UTC })
             val views = ReadOnlyViews(reads, { _, _ -> null }, { now })
 
-            views.dashboard(OWNER)
+            // The shared Dashboard as a browser with no record of the plan loads it: from the folder's shared details.
+            val session = AthleteSession(client, OWNER, listOf(OWNER), services())
+            DashboardHolder(session, backgroundScope, { _, _ -> null }, emptyFlow(), { it.message.orEmpty() }, {}).refresh().join()
             val (_, calendar) = views.calendar(OWNER, null)
             views.calendar(OWNER, calendar.month?.plusMonth(), APPLIED_ID)
 

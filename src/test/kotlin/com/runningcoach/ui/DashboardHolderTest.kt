@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
@@ -29,6 +30,7 @@ import kotlinx.coroutines.yield
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinYearMonth
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -664,7 +666,11 @@ class DashboardHolderTest {
     @Test
     fun `the chart's ceiling is the override, else the plan's stored peak, else its highest week, none in time (SPEC AC 105)`() =
         runTest {
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/training-plan",
+                body = """{"training_plan_id":7,"training_plan_start_date":"2027-03-01"}""",
+            )
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
@@ -710,9 +716,63 @@ class DashboardHolderTest {
         }
 
     @Test
+    fun `with no record of the applied plan here its folder's shared details stand in, a record here wins and needs no folder read`() =
+        runTest {
+            val shared = PlanRecord(folderId = 7, ownerId = OWNER, athleteId = OWNER, method = MethodId.DANIELS.name, pacesEstimated = true)
+            val description = JsonPrimitive(PlanDetailsBlock.descriptionFor(shared, null))
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/training-plan",
+                body = """{"training_plan_id":7,"training_plan_start_date":"2027-03-01"}""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body =
+                    """[{"id":7,"name":"Synthetic plan","type":"PLAN","athlete_id":"$OWNER",""" +
+                        """"start_date_local":"2027-03-01T00:00:00","description":$description}]""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 0, 8000)},${workoutJson(72, 2, 10000)}]")
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+            assertEquals(
+                true,
+                holder.state.value.plan
+                    ?.pacesEstimated,
+            )
+            assertTrue(holder.state.value.localRecordMissing)
+
+            PreferencesStore(
+                dir.resolve("preferences.json"),
+            ).save(AppPreferences(plans = mapOf("7" to shared.copy(pacesEstimated = false))))
+            val folderReads = server.requests.count { it.path == "/athlete/$OWNER/folders" }
+            holder.refresh().join()
+
+            assertEquals(
+                false,
+                holder.state.value.plan
+                    ?.pacesEstimated,
+            )
+            assertFalse(holder.state.value.localRecordMissing)
+            assertNotNull(holder.state.value.ceilingM)
+            // Nor does the ceiling read the folders again: the plan context's classification gives it.
+            assertEquals(folderReads, server.requests.count { it.path == "/athlete/$OWNER/folders" })
+            session.close()
+        }
+
+    @Test
     fun `an unreadable preferences file reads as none, so the dashboard and its plan-based ceiling still load`() =
         runTest {
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/training-plan",
+                body = """{"training_plan_id":7,"training_plan_start_date":"2027-03-01"}""",
+            )
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
