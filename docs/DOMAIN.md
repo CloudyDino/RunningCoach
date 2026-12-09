@@ -241,10 +241,17 @@ strictly largest easy run as its long run; the race week of a plan RunningCoach 
 known easy runs and shakeouts, while an external plan's race week does, so a real unlabelled long run there is judged
 (here and by rule 8).
 
+A Daniels plan built with a week in the Upper band (see Daniels mileage bands) stores the longest run its 40+ mi weeks
+may hold, 150 minutes at the slow end of its E band. In every week of 40 mi or more, rule 2 holds such a plan's long
+runs to that run and, with at least 4 runs not held to a day's cap, to 25% of the week, give or take the rounding
+tolerance (Daniels DRF ch. 4), on top of the 35% share; its cut names whichever limit binds. Every other plan,
+existing ones included, is judged by the 35% share alone.
+
 Source: [VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Source: [WorkoutClassifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutClassifier.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt),
-[WorkoutClassifierTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutClassifierTest.kt)
+[WorkoutClassifierTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutClassifierTest.kt),
+[DanielsBandsTest.kt](/src/test/kotlin/com/runningcoach/domain/DanielsBandsTest.kt)
 
 ### §6 rule 3: Per-session quality caps
 
@@ -475,7 +482,28 @@ and chapter) or is marked as the app's own choice.
 - **Build step**: from established volume, or from current volume with nothing to regain, a rise adds at most one
   per-session step per weekly run, and never more than 10 steps (Daniels ch. 13).
 - **Build hold**: each build level is held 4 weeks from the week it was first reached, the longer end of the book's
-  range (Daniels ch. 4; Daniels ch. 13).
+  range (Daniels ch. 4; Daniels ch. 13). A Daniels race plan whose 4-week plan falls short of its race's needs (see
+  Plan fit) holds each level 3 weeks instead, the shorter end of the same range ("at least 3 or 4 weeks", Daniels
+  ch. 4), when that plan, at its own default ceiling for a blank field or at the typed one, fits and builds further
+  toward a need the 4-week plan misses; a level above the past year's biggest week still holds 4 weeks (see New
+  territory), so the plan passes its own new-territory check. The plan stores the levels it was built with, which
+  rule 1 reads. Singles plans always hold 4 weeks. Choosing the shorter hold only when needed is a user decision
+  (2026-12-08); the rest is the book's.
+- **Daniels mileage bands**: a Daniels plan builds each week by its band, read from the week's target (its ceiling,
+  level and per-run guard; a taper or race week takes the peak week's): under 25 mi a week is the Starter band, 25 to
+  40 the Standard band, 40 and over the Upper band (Daniels ch. 4 and ch. 13 change the structure with weekly mileage;
+  the 25 mi edge is Pfitzinger FRR ch. 9's lowest tier, which readiness already uses). A Starter week holds a T session
+  only once it has Daniels' minimum of 3 mi of T work (Daniels ch. 4); with T at most 10% of the week, no Starter week
+  does, so its T weeks are easy and its R and I sessions stay. A Standard week is built as before. An Upper week holds
+  its long run to the lesser of 25% of the week and 150 minutes at the slow end of the E band (Daniels ch. 4), and no
+  run, session included, past those 150 minutes; the long run still starts at 30% of the week and grows only as far as
+  the easy runs need, each cap on top. The week's target is capped by what its runs can hold, never cut further: a
+  week its cap holds under its target keeps what it holds, its sessions sized for that. A plan of 3 runs cannot keep
+  each run under 25% of a 40 mi week, so it builds to just under 40 mi, or, already at 40 or more, holds its current
+  volume with no run past 150 minutes and the 25% waived (user decision 2026-12-08). The longest run an Upper week may
+  hold is stored with the plan, so rule 2 and the Checks card judge it by the cap it was built with. Singles plans have
+  no bands. The edges, reading a band from the target, and judging 25% within the rounding tolerance are
+  app default (no book source)
 - **New territory**: the biggest week of the past year is the largest completed Monday–Sunday week of the last 52,
   runs only; sick, injured and away weeks count like the rest, since time away only lowers a week. A Race or Base
   plan's default target stops at 1.5 × that week, as a training cycle's peak should rise no more than half over the
@@ -780,6 +808,25 @@ Method. Every item names its book source (author, book and chapter) or is marked
   the signals carry distance for Singles too. Hansons Table 4.4 and every long run were checked against the book's table
   images; Hudson's first and peak volumes are as his plans print them, and his other weekly volumes are estimated from
   the day cells, a timed stretch at 10 min a mile, rounded to the mile (unverified).
+- **Plan fit**: once the preview is built, the note also judges the plan it shows (user decision 2026-12-08): the plan's
+  peak week before the taper and its longest run (the long run, else, with none labelled, its longest run) against
+  what finishing the race needs. The needs are one table, app default (no book source) figures chosen by the user
+  (2026-12-09): the 5K and the mile 12 mi a week and a 4 mi long run (Hudson RF ch. 12, the level-1 5K plan's first
+  week); the 10K 20 mi and 6 mi (a long run near the race distance); the 15K and the half 30 mi and 10 mi (Humphrey
+  HHM ch. 4, Table 4.4, whose Just Finish plan peaks at 31–32 mi with 10 mi long runs); the marathon 40 mi (Daniels
+  ch. 16, Table 16.3, the lowest-mileage marathon plan) and 16 mi. A Singles plan's needs are those distances at the
+  middle of its E band. A figure that shows as the need, to one decimal, meets it. A plan that meets its needs leaves
+  the note as it was. One that falls short replaces both lines with one that never reads as a good spot: a half or
+  15K whose long run reaches 8 mi expects walk breaks (Humphrey HHM ch. 4's 8 mi long runs); a marathon may not get
+  the runner to the finish comfortably; any other is not yet in a good spot. It gives the plan's peak and long run
+  against the needs, then one fix: one more run a week when that plan, at its own default for a blank ceiling, within
+  7 runs and the days free, meets them; else the earliest race on the same weekday whose plan meets them, within the
+  30-week longest plan ("a later race" when none does), never a shorter race for the 5K or the mile, with a typed
+  ceiling under the safe-ramp peak named when it holds the plan back. A marathon adds more weekly mileage (more runs a
+  week) and, when 150 minutes at the runner's easy pace is short of 16 mi (Daniels ch. 4's long-run cap), walk
+  breaks. While a preview for the inputs on screen is coming, a good-spot line reads "Checking whether this plan
+  builds to the race's needs." instead and no good performance line shows; with an invalid form no preview is coming
+  and the note is as before. The 8 mi walk-break floor and the one-fix order are app default (no book source).
 - **Race readiness**: the note's second line says whether the athlete has the base to train to improve at the distance.
   With the base it shows once the completion line is good. Under the tier it shows only when the user typed a goal time
   (a prefilled goal is the app's, and none prefills under the tier), as a time to race for is what it advises on: with
