@@ -245,6 +245,9 @@ internal fun AthleteRows(
     AddAthlete(signIn, state, ids)
 }
 
+/** The add-athlete field's accessible name; its placeholder shows it with an example. */
+internal const val ATHLETE_ID = "Athlete id"
+
 /**
  * The add-athlete field: a typed id is looked up as it rests (SPEC AC 123), and "Add athlete" is enabled only once the
  * lookup found that athlete and they are not listed in [ids] already.
@@ -265,6 +268,7 @@ private fun AddAthlete(
                 Modifier.weight(1f),
                 placeholder = "Athlete id, for example i123456",
                 isError = state.athleteError != null || state.lookupError != null,
+                label = ATHLETE_ID,
             ) { if (canAdd) signIn.addCoached() }
             AppButton(
                 "Add athlete",

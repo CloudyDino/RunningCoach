@@ -57,7 +57,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await fields.nth(0).click({ force: true });
     await page.waitForTimeout(300);
     await page.keyboard.type("synthetic-key-not-real", { delay: 50 });
-    await page.getByRole("textbox", { name: "i123456" }).click({ force: true });
+    await page.getByRole("textbox", { name: /^Your athlete id\b/ }).click({ force: true });
     await page.waitForTimeout(300);
     await page.keyboard.type("i900002", { delay: 50 });
     await page.waitForTimeout(300);
@@ -181,7 +181,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
         await page.getByRole("textbox").first().click({ force: true });
         await page.waitForTimeout(300);
         await page.keyboard.type("synthetic-key-not-real", { delay: 50 });
-        await page.getByRole("textbox", { name: "i123456" }).click({ force: true });
+        await page.getByRole("textbox", { name: /^Your athlete id\b/ }).click({ force: true });
         await page.waitForTimeout(300);
         await page.keyboard.type("i900002", { delay: 50 });
         await page.waitForTimeout(300);

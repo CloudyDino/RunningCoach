@@ -264,8 +264,6 @@ Framework (Compose web), not fixable in RunningCoach:
 
 RunningCoach UI and page (fixable here):
 
-- Field labels are separate text, so text fields are named by their
-  placeholder or not at all (for example, "Goal time").
 - The selected `Segmented` option is exposed as `aria-disabled`.
 - Charts, sparklines and the data table are exposed as loose text, not as a
   described image or a table.

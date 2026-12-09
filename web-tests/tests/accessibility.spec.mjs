@@ -16,7 +16,6 @@ const KNOWN_GAPS = {
     // RunningCoach page and UI (app):
     region: "the preview's Compose container is not inside a landmark such as <main>",
     "landmark-one-main": "the preview page has no <main>; the app's index.html should put the Compose container in one",
-    "aria-input-field-name": "Field labels are separate text, not the text field's accessible name",
 };
 
 test("the Compose accessibility tree has no new axe violations", async ({ page }, testInfo) => {
@@ -50,6 +49,9 @@ test("controls are exposed with roles and names", async ({ page }) => {
     }
     const unnamed = await page.getByRole("button").evaluateAll((els) => els.filter((e) => !(e.getAttribute("aria-label") || e.textContent.trim())).length);
     expect(unnamed, "buttons without an accessible name").toBe(0);
+    // A field is named by its label (with its help or error), never by its placeholder.
+    await expect(page.getByRole("textbox", { name: "Plan name", exact: true })).toBeAttached();
+    await expect(page.getByRole("textbox", { name: "Goal time, h:mm:ss", exact: true })).toBeAttached();
     await expect(page.getByRole("heading", { name: "UI preview", exact: true })).toBeAttached();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("RunningCoach UI preview");
 });
