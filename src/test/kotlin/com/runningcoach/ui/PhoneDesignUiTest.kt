@@ -2,20 +2,24 @@ package com.runningcoach.ui
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,7 +28,9 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.data.ConnectionStatus
 import com.runningcoach.domain.MISSING
+import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.BottomSheet
 import com.runningcoach.ui.components.CLOSE_SHEET
 import com.runningcoach.ui.components.CellKind
@@ -172,6 +178,48 @@ class PhoneDesignUiTest {
             waitForIdle()
             assertEquals(1, dismissed, "the scrim above the sheet dismisses it")
         }
+
+    @Test
+    fun `no sheet exposes an unnamed button to a screen reader, its scrim included, and the scrim still dismisses it`() {
+        val sheets: Map<String, @Composable (() -> Unit) -> Unit> =
+            mapOf(
+                "the athlete sheet" to { dismiss ->
+                    AvatarSheet(
+                        listOf(SheetAthlete("i1", "Alex Rivera", "1 of 5 runs this week", attention = false, flag = false)),
+                        "i1",
+                        { MaterialTheme.colorScheme.primary },
+                        SheetStatus(ConnectionStatus.CONNECTED, null),
+                        {},
+                        {},
+                        {},
+                        {},
+                        {},
+                        dismiss,
+                    )
+                },
+                "the Calendar's sheet" to { dismiss ->
+                    CalendarDetailSheet({ Text("Sat 5 Dec · Easy run") }, dismiss)
+                },
+                "the phone menu" to { dismiss ->
+                    AppMenu(expanded = true, onDismiss = dismiss, header = "Plan") { MenuRow("Spring Half", {}) }
+                },
+            )
+        for ((name, sheet) in sheets) {
+            runDesktopComposeUiTest(WIDTH, HEIGHT) {
+                var dismissed = 0
+                phone { sheet { dismissed++ } }
+                waitForIdle()
+
+                val named = hasText("", substring = true) or SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription)
+                val unnamed = onAllNodes(hasClickAction() and !named).fetchSemanticsNodes()
+                assertTrue(unnamed.isEmpty(), "$name: unnamed buttons at ${unnamed.map { it.boundsInRoot }}")
+
+                onAllNodes(isRoot()).onLast().performTouchInput { click(Offset(centerX, GAP.toFloat())) }
+                waitForIdle()
+                assertEquals(1, dismissed, "$name: a tap on the scrim dismisses it")
+            }
+        }
+    }
 
     private companion object {
         const val WIDTH = 360

@@ -2,10 +2,9 @@ package com.runningcoach.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,13 +58,9 @@ fun BottomSheet(
         val insets = LocalScreenInsets.current
         BoxWithConstraints(Modifier.fillMaxSize().watchPointerKind(), contentAlignment = Alignment.BottomCenter) {
             // The scrim is the sheet's sibling behind it, never its ancestor, so a tap that lands on the sheet stays
-            // there. Back and Esc dismiss for assistive technology, so the scrim adds nothing to the semantics.
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)
-                    .clearAndSetSemantics {},
-            )
+            // there. It takes taps but is no button: Back and Esc dismiss for assistive technology, and a node covering
+            // the window would be read out, unnamed, before the sheet's own controls.
+            Box(Modifier.matchParentSize().pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
             val shape = RoundedCornerShape(topStart = PhoneFrameSize.sheetCorner, topEnd = PhoneFrameSize.sheetCorner)
             Surface(
                 modifier
