@@ -23,7 +23,7 @@ import kotlinx.datetime.plus
  * revised from the athlete's fitness ([builtOn], null in a record from before it was stored), after which no earlier
  * layoff is returned from again ([builtAfter]); and a Post-race plan's race day ([recoveryFrom], null for any other
  * plan), whose run-free days before the plan's first day are its prescribed rest too (batch A COR-5); and, for a Daniels
- * plan built with a week in the Upper band, the longest run in metres any of its 40+ mi weeks may hold ([upperBandMaxRun],
+ * plan, the longest run in metres any of its weeks may hold ([danielsMaxRun], [DanielsBands.maxRun],
  * null for every other plan and in a record from before it was stored), which its long-run share is judged by.
  */
 data class PlanIntent(
@@ -42,12 +42,12 @@ data class PlanIntent(
     val realignedLayoff: DateStretch? = null,
     val builtOn: LocalDate? = null,
     val recoveryFrom: LocalDate? = null,
-    val upperBandMaxRun: Double? = null,
+    val danielsMaxRun: Double? = null,
 ) {
     /**
      * Whether a long run of [run] keeps its week's long-run share as this plan was built to keep it: [method]'s share
-     * ([TrainingMethod.longRunPassesShare]) and, for a Daniels plan built with an Upper week, the Upper band's cap of
-     * [upperBandMaxRun] in every week of 40 mi or more ([DanielsBands.longRunKeepsUpperCap]). [weekRuns] is every
+     * ([TrainingMethod.longRunPassesShare]) and, for a Daniels plan that stores it, its cap of [danielsMaxRun] in every
+     * week, with the Upper band's share in a week of 40 mi or more ([DanielsBands.longRunKeepsCap]). [weekRuns] is every
      * workout's volume in the week, [cappedRuns] of them held to a day's cap.
      */
     fun longRunPassesShare(
@@ -57,7 +57,7 @@ data class PlanIntent(
         cappedRuns: Int = 0,
     ): Boolean =
         method.longRunPassesShare(run, weekRuns, cappedRuns) &&
-            DanielsBands.longRunKeepsUpperCap(run, weekRuns, cappedRuns, upperBandMaxRun.takeIf { method.id == MethodId.DANIELS })
+            DanielsBands.longRunKeepsCap(run, weekRuns, cappedRuns, danielsMaxRun.takeIf { method.id == MethodId.DANIELS })
 
     /** How many weeks before race week a race plan's volume peaks: its taper weeks, then race week. */
     val peakWeeksBeforeRace: Int get() = (taperWeeks ?: TaperShape.UNSTATED_WEEKS) + 1

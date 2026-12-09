@@ -814,8 +814,8 @@ internal object VolumeRules {
 
     /**
      * The most [long], a long run of week [i] of [weekVolume], may be: the method's share of the rest of its week, or,
-     * in a 40+ mi week of a Daniels plan built with an Upper week, the Upper band's cap where that is less
-     * ([PlanIntent.upperBandMaxRun], [DanielsBands]): the band's longest run, and, with enough uncapped runs, its share
+     * for a Daniels plan that stores its cap, that cap where it is less ([PlanIntent.danielsMaxRun], [DanielsBands]): its
+     * longest run in every week, and, in a 40+ mi week with enough uncapped runs, the Upper band's share
      * of the rest of the week, give or take the rounding tolerance the classifier allows.
      */
     private fun longRunLimit(
@@ -834,16 +834,17 @@ internal object VolumeRules {
                 share,
                 "${percentageAboveLimit(long.volume / weekVolume, cap)}% of its week, above the ${wholePercent(cap)}% limit",
             )
-        val maxRun = input.planIntent.upperBandMaxRun
-        if (maxRun == null || method.id != MethodId.DANIELS || weekVolume < DanielsBands.UPPER_FROM_M - VOLUME_EPSILON) return methodLimit
+        val maxRun = input.planIntent.danielsMaxRun
+        if (maxRun == null || method.id != MethodId.DANIELS) return methodLimit
         val week = plan.week(i)
+        val upper = weekVolume >= DanielsBands.UPPER_FROM_M - VOLUME_EPSILON
         val capped =
             week.count {
                 it.kind == WorkoutKind.EASY && input.planIntent.capsRun(it.date, it.volume, plan.requestedStartDate, method.volumeUnit)
             }
         val upperShare = DanielsBands.UPPER_LONG_RUN_SHARE
         val bandShare =
-            if (week.size - capped >= DanielsBands.UPPER_SHARE_MIN_RUNS) {
+            if (upper && week.size - capped >= DanielsBands.UPPER_SHARE_MIN_RUNS) {
                 (upperShare * rest + ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M)) / (1 - upperShare)
             } else {
                 Double.POSITIVE_INFINITY
@@ -853,8 +854,8 @@ internal object VolumeRules {
             maxRun < minOf(share, bandShare) ->
                 LongRunLimit(
                     maxRun,
-                    "longer than the ${DanielsBands.UPPER_MAX_RUN_SEC / SECONDS_PER_MINUTE} minutes at easy pace " +
-                        "(${formatVolume(method, maxRun, plan.distanceUnit)}) a long run may take$within",
+                    "longer than the ${formatVolume(method, maxRun, plan.distanceUnit)} this plan's runs may take " +
+                        "(${DanielsBands.MAX_RUN_SEC / SECONDS_PER_MINUTE} minutes at easy pace, or the current volume's share)",
                 )
             bandShare < share ->
                 LongRunLimit(

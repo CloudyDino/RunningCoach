@@ -170,31 +170,69 @@ object PlanGrid {
         }
     }
 
-    // PlanIntent fields added after b131b522, left out of a fingerprint while they hold no value.
-    private val ADDED_INTENT_FIELDS = listOf("upperBandMaxRun")
+    // PlanIntent fields added after b131b522, left out of every fingerprint: new records of a plan, not changes to it.
+    private val ADDED_INTENT_FIELDS = listOf("danielsMaxRun")
+
+    private fun intentText(plan: GeneratedPlan): String =
+        ADDED_INTENT_FIELDS.fold(plan.intent.toString()) { text, field -> text.replace(Regex(", $field=[^,)]*"), "") }
+
+    private fun hash(text: String): String =
+        MessageDigest
+            .getInstance("SHA-256")
+            .digest(text.toByteArray())
+            .take(8)
+            .joinToString("") { "%02x".format(it) }
 
     /** A 64-bit hash of everything a generated plan writes and records. */
-    fun fingerprint(outcome: Outcome): String {
-        val text =
+    fun fingerprint(outcome: Outcome): String =
+        hash(
             when (outcome) {
                 is Outcome.NotOk -> "invalid:${outcome.validation}"
                 is Outcome.Plan -> {
                     val plan = outcome.plan
-                    var intent = plan.intent.toString()
-                    ADDED_INTENT_FIELDS.forEach { intent = intent.replace(", $it=null", "") }
                     listOf(
                         outcome.default.toString(),
                         plan.workouts.toString(),
                         plan.weeks.toString(),
-                        intent,
+                        intentText(plan),
                         plan.longestWeek1Run.toString(),
                         plan.laterRaceNote.toString(),
                     ).joinToString("\n")
                 }
-            }
-        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
-        return digest.take(8).joinToString("") { "%02x".format(it) }
+            },
+        )
+
+    /** The days, from the folder start, of [plan]'s sessions holding T work. */
+    fun tDays(plan: GeneratedPlan): Set<Int> =
+        plan.workouts
+            .filter { it.kind == WorkoutKind.QUALITY && PlanFixtures.zoneVolume(it, Zone.T, plan.bands, VolumeUnit.DISTANCE_M) > 0.0 }
+            .map { it.day }
+            .toSet()
+
+    /** A hash of [plan]'s shape: every workout's day and volume, its weeks, intent and notes, nothing of its steps. */
+    fun shapeHash(outcome: Outcome.Plan): String {
+        val plan = outcome.plan
+        return hash(
+            listOf(
+                outcome.default.toString(),
+                plan.workouts.joinToString { "${it.day}:${String.format(java.util.Locale.ROOT, "%.6f", it.volume)}" },
+                plan.weeks.toString(),
+                intentText(plan),
+                plan.longestWeek1Run.toString(),
+                plan.laterRaceNote.toString(),
+            ).joinToString("\n"),
+        )
     }
+
+    /** A hash of [plan]'s workouts on [days], or on every other day with [others]. */
+    fun workoutsHash(
+        plan: GeneratedPlan,
+        days: Set<Int>,
+        others: Boolean,
+    ): String = hash(plan.workouts.filter { (it.day in days) != others }.toString())
+
+    /** [plan]'s longest run of any kind but the race. */
+    fun maxRun(plan: GeneratedPlan): Double = plan.workouts.filter { it.kind != WorkoutKind.RACE }.maxOfOrNull { it.volume } ?: 0.0
 
     /** [plan]'s peak: its largest week before the taper, the lead-in left out. */
     fun peak(plan: GeneratedPlan): Double =
@@ -228,13 +266,23 @@ object PlanGrid {
 
     const val FINGERPRINTS = "src/test/resources/main-plan-fingerprints.txt"
 
-    /** One pinned line: the case's key, its fingerprint, and main's peak and longest run (blank when not Ok). */
+    /**
+     * One pinned line: the case's key, its fingerprint, and, for a plan, main's peak, longest run and longest run of any
+     * kind, whether it held a sub-minimum Starter T session, the days of its T sessions, its shape hash, the hash of its
+     * workouts off those days and each T day's workout's (blank when not Ok). Written on main's code (b131b522), never
+     * regenerated on this branch's.
+     */
     data class Pinned(
         val key: String,
         val fingerprint: String,
         val peak: Double?,
         val longest: Double?,
         val subMinimumT: Boolean,
+        val maxRun: Double?,
+        val tDays: Set<Int>,
+        val shape: String,
+        val rest: String,
+        val tWorkouts: Map<Int, String>,
     )
 
     fun pinnedLine(
@@ -242,12 +290,18 @@ object PlanGrid {
         outcome: Outcome,
     ): String {
         val plan = (outcome as? Outcome.Plan)?.plan
+        val days = plan?.let(::tDays).orEmpty()
         return listOf(
             case.key,
             fingerprint(outcome),
             plan?.let(::peak)?.toString().orEmpty(),
             plan?.let(::longest)?.toString().orEmpty(),
             plan?.let(::subMinimumStarterT)?.toString().orEmpty(),
+            plan?.let(::maxRun)?.toString().orEmpty(),
+            days.sorted().joinToString(","),
+            (outcome as? Outcome.Plan)?.let(::shapeHash).orEmpty(),
+            plan?.let { workoutsHash(it, days, others = true) }.orEmpty(),
+            plan?.let { p -> days.sorted().joinToString(";") { "$it:${workoutsHash(p, setOf(it), others = false)}" } }.orEmpty(),
         ).joinToString("|")
     }
 
@@ -257,7 +311,26 @@ object PlanGrid {
             .lines()
             .filter { it.isNotBlank() && !it.startsWith("#") }
             .map { line ->
-                val (key, fp, peak, longest, subT) = line.split("|")
-                Pinned(key, fp, peak.toDoubleOrNull(), longest.toDoubleOrNull(), subT == "true")
+                val f = line.split("|")
+                Pinned(
+                    key = f[0],
+                    fingerprint = f[1],
+                    peak = f[2].toDoubleOrNull(),
+                    longest = f[3].toDoubleOrNull(),
+                    subMinimumT = f[4] == "true",
+                    maxRun = f[5].toDoubleOrNull(),
+                    tDays =
+                        f[6]
+                            .split(",")
+                            .filter { it.isNotEmpty() }
+                            .map { it.toInt() }
+                            .toSet(),
+                    shape = f[7],
+                    rest = f[8],
+                    tWorkouts =
+                        f[9].split(";").filter { it.isNotEmpty() }.associate { entry ->
+                            entry.substringBefore(":").toInt() to entry.substringAfter(":")
+                        },
+                )
             }.associateBy { it.key }
 }

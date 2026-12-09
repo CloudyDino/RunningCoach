@@ -406,9 +406,9 @@ object PlanFixtures {
     }
 
     /**
-     * [target], a full week's progression target, as a Daniels plan's mileage band holds it ([DanielsBands]): a plan of
-     * under 4 runs stays under the Upper band, or at its current volume once in it; an Upper week holds no run past
-     * 150 minutes at the slow end of the E band, so its runs at most that each. Every other method's target as it is.
+     * [target], a full week's progression target, as a Daniels plan holds it ([DanielsBands]): a plan of under 4 runs
+     * stays under the Upper band, or at its current volume once in it, and no run is past the plan's longest run
+     * ([maxRun]), so its runs hold at most that each. Every other method's target as it is.
      */
     fun bandedTarget(
         spec: PlanSpec,
@@ -416,8 +416,7 @@ object PlanFixtures {
         target: Double,
     ): Double {
         if (spec.method.id != MethodId.DANIELS) return target
-        val t = bandVolume(spec, target)
-        return if (upperBand(spec, target)) minOf(t, spec.runsPerWeek * upperMaxRun(spec, bands)) else t
+        return minOf(bandVolume(spec, target), spec.runsPerWeek * maxRun(spec, bands))
     }
 
     /** The volume a Daniels week of [target] reads its band from: under 40 mi for a plan of under 4 runs not yet in it. */
@@ -436,13 +435,19 @@ object PlanFixtures {
         target: Double,
     ): Boolean = spec.method.id == MethodId.DANIELS && bandVolume(spec, target) >= DanielsBands.UPPER_FROM_M - 1e-6
 
-    /** The longest run, in whole units, a Daniels plan's Upper week holds ([DanielsBands.upperMaxRun]). */
-    fun upperMaxRun(
+    /**
+     * The longest run, in whole units, a Daniels plan holds ([DanielsBands.maxRun]): 150 minutes at the slow end of the
+     * E band, or the current volume's even share where that is longer.
+     */
+    fun maxRun(
         spec: PlanSpec,
         bands: MethodBands,
     ): Double {
         val unit = ProgressionRule.roundingUnit(spec.method.volumeUnit, spec.distanceUnit)
-        return VolumeMath.wholeUnits(DanielsBands.upperMaxRun(bands.e.slowSecPerMi), unit) * unit
+        return maxOf(
+            VolumeMath.wholeUnits(DanielsBands.paceMaxRun(bands.e.slowSecPerMi), unit),
+            VolumeMath.ceilUnits(spec.currentVolume / spec.runsPerWeek, unit),
+        ) * unit
     }
 
     /** No plan-check finding on [plan] (SPEC AC 178) and no FAIL in its pre-write checks (AC 179). */

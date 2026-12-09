@@ -1,5 +1,7 @@
 package com.runningcoach.domain
 
+import kotlin.math.ceil
+
 /** What finishing a race needs of a generated plan: its peak week and its longest run, in metres. */
 data class RaceNeeds(
     val peakWeekM: Double,
@@ -10,8 +12,10 @@ data class RaceNeeds(
  * A generated race plan of [distanceM] against its race's needs, all in the plan's [unit]: its [peak] week before the
  * taper and its [longest] run, the long run where it has one (a 3-run week labels none), against [neededPeak] and
  * [neededLongRun]. Each is met once it reaches the need to within [tolerance], half the plan's rounding unit, so a
- * figure shown as the need, 10.0 mi, meets it. [upperMaxRun] is, for a Daniels plan, the longest run Daniels allows a
- * 40+ mi week in metres (150 minutes at the slow end of its E band); null for another method.
+ * figure shown as the need, 10.0 mi, meets it. [paceMaxRun] is, for a Daniels plan, the longest run Daniels allows a
+ * 40+ mi week in metres (150 minutes at the slow end of its E band); null for another method. [runCap] is the longest run
+ * the plan's own Upper weeks hold ([PlanIntent.danielsMaxRun]; null with none), which is longer than [paceMaxRun]
+ * only where holding the [currentVolume] over [runsPerWeek] runs needs it ([capWaived]).
  */
 data class PlanFit(
     val distanceM: Double,
@@ -21,11 +25,27 @@ data class PlanFit(
     val neededPeak: Double,
     val neededLongRun: Double,
     val tolerance: Double,
-    val upperMaxRun: Double? = null,
+    val paceMaxRun: Double? = null,
+    val runCap: Double? = null,
+    val currentVolume: Double = 0.0,
+    val runsPerWeek: Int = 0,
 ) {
     val peakMet: Boolean get() = peak >= neededPeak - tolerance
     val longRunMet: Boolean get() = longest >= neededLongRun - tolerance
     val meets: Boolean get() = peakMet && longRunMet
+
+    /**
+     * Whether a run cap is what keeps the long run short of its need (user decision 2026-12-09): the plan's long run is
+     * at its [runCap], which is under the need, so no more mileage, runs or weeks would lengthen it.
+     */
+    val capLimited: Boolean
+        get() = !longRunMet && runCap != null && runCap < neededLongRun - tolerance && longest >= runCap - tolerance
+
+    /** Whether the plan's runs go past Daniels' 150 minutes to hold the current volume ([runCap] past [paceMaxRun]). */
+    val capWaived: Boolean get() = runCap != null && paceMaxRun != null && runCap > paceMaxRun + tolerance
+
+    /** The fewest runs a week that would hold the current volume within Daniels' 150 minutes each; null without the cap. */
+    val runsWithinCap: Int? get() = paceMaxRun?.let { ceil(currentVolume / it - VolumeMath.UNIT_SLACK).toInt() }
 }
 
 /**
@@ -87,7 +107,10 @@ object RacePlanFit {
             neededPeak = inUnit(needs.peakWeekM),
             neededLongRun = inUnit(needs.longRunM),
             tolerance = ProgressionRule.roundingUnit(unit, plan.spec.distanceUnit) / 2,
-            upperMaxRun = if (method.id == MethodId.DANIELS) DanielsBands.upperMaxRun(plan.bands.e.slowSecPerMi) else null,
+            paceMaxRun = if (method.id == MethodId.DANIELS) DanielsBands.paceMaxRun(plan.bands.e.slowSecPerMi) else null,
+            runCap = plan.intent.danielsMaxRun.takeIf { method.id == MethodId.DANIELS },
+            currentVolume = plan.spec.currentVolume,
+            runsPerWeek = plan.spec.runsPerWeek,
         )
     }
 

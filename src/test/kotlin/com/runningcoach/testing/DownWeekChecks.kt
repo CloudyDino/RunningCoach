@@ -89,7 +89,7 @@ object DownWeekChecks {
                 // its long-run cap, within the rounding tolerance (strides' walk backs go uncounted): it holds no more.
                 val cap = floorUnits(SHARE * longest(previous) + EPSILON * rounding, rounding) * rounding
                 val full =
-                    plan.intent.upperBandMaxRun != null &&
+                    plan.intent.danielsMaxRun != null &&
                         down.all { run(it) >= cap - ProgressionRule.roundingTolerance(unit) - EPSILON }
                 assertTrue(volume(i) >= floor - EPSILON || full, "AC 92 $label ${volume(i)} under $floor")
             }

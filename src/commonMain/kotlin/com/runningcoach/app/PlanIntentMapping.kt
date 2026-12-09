@@ -42,7 +42,7 @@ internal object PlanIntentMapping {
             levels = intent.levels?.let(::weekLevelsRecord),
             realignedLayoff = intent.realignedLayoff?.let(::dateRangeRecord),
             builtOn = intent.builtOn?.toString(),
-            upperBandMaxRunMeters = intent.upperBandMaxRun,
+            danielsMaxRunMeters = intent.danielsMaxRun,
         )
 
     fun planIntent(record: PlanRecord): PlanIntent {
@@ -66,7 +66,7 @@ internal object PlanIntentMapping {
             realignedLayoff = record.realignedLayoff?.let { DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) },
             builtOn = record.builtOn?.let(LocalDate::parse),
             recoveryFrom = record.raceDate?.takeIf { record.planType == PlanType.POST_RACE.name }?.let(LocalDate::parse),
-            upperBandMaxRun = record.upperBandMaxRunMeters,
+            danielsMaxRun = record.danielsMaxRunMeters,
         )
     }
 

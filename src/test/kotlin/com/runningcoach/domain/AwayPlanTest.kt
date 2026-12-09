@@ -230,9 +230,7 @@ class AwayPlanTest {
         val plain = PlanFixtures.request(method, runsPerWeek = 3, raceDistanceM = FIVE_K_M, ceiling = null, currentVolume = current)
         val ceiling = PlanRequestValidator.defaultCeiling(plain)
         val awayDay = desktopSchedule(spec(plain.copy(volumeCeiling = ceiling))).runDays.first { it != SUNDAY }
-        // Away through the plan's first level, which a Daniels plan short of the 5K's needs holds 3 weeks (SHORT_BUILD_HOLD_WEEKS).
-        val firstLevel = if (method.id == MethodId.DANIELS) 0..2 else 0..3
-        val away = PlanFixtures.away(*firstLevel.map { day(it, awayDay)..day(it, awayDay) }.toTypedArray())
+        val away = PlanFixtures.away(*(0..3).map { day(it, awayDay)..day(it, awayDay) }.toTypedArray())
 
         val spec = spec(plain.copy(volumeCeiling = ceiling, availability = away))
         val plan = PlanGenerator.generate(spec)

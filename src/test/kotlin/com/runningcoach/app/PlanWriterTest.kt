@@ -1272,6 +1272,8 @@ class PlanWriterTest {
                     buildPeakWeek = spec.basis.peakWeek ?: 0.0,
                     builtOn = "${PlanFixtures.TODAY}",
                     walksCounted = false,
+                    // A Daniels plan's longest run, which rule 2 judges its long runs by (DanielsBands).
+                    danielsMaxRunMeters = plan.intent.danielsMaxRun,
                     fitnessAnchor =
                         spec.anchor?.let {
                             FitnessAnchorRecord(

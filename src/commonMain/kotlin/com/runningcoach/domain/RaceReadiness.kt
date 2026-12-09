@@ -101,22 +101,51 @@ data class ReadinessNote(
             null -> listOfNotNull(completion, performance)
             PlanReadinessState.Pending ->
                 listOfNotNull(if (completion.good) ReadinessLine(CHECKING_LINE, false) else completion, performance?.takeUnless { it.good })
-            is PlanReadinessState.Assessed ->
-                if (plan.readiness.fit.meets) {
-                    listOfNotNull(completion, performance)
-                } else {
-                    listOf(planFitLine(plan.readiness, race, value, threshold))
-                }
+            is PlanReadinessState.Assessed -> {
+                val fit = plan.readiness.fit
+                val judged =
+                    if (fit.meets) {
+                        listOfNotNull(
+                            completion,
+                            performance,
+                        )
+                    } else {
+                        listOf(planFitLine(plan.readiness, race, value, threshold))
+                    }
+                judged + listOfNotNull(waivedCapLine(fit, value))
+            }
         }
+    }
+
+    /**
+     * The line for a plan whose runs go past Daniels' 150 minutes to hold the current volume ([PlanFit.capWaived], user
+     * decision 2026-12-09): the runs a week that would keep every run within it.
+     */
+    private fun waivedCapLine(
+        fit: PlanFit,
+        value: (ReadinessSignal, Double) -> String,
+    ): ReadinessLine? {
+        if (!fit.capWaived) return null
+        val cap = checkNotNull(fit.paceMaxRun)
+        val runs = fit.runsWithinCap?.takeIf { it <= PlanRequestValidator.RUNS_PER_WEEK.last }
+        val fix = runs?.let { "With $it runs a week, every run could stay within it." } ?: "More runs a week would bring them within it."
+        return ReadinessLine(
+            "To keep your current ${value(ReadinessSignal.WEEKLY_DISTANCE, fit.currentVolume)} a week on ${fit.runsPerWeek} runs, " +
+                "this plan's runs go past Daniels' ${DanielsBands.MAX_RUN_SEC / SECONDS_PER_MINUTE}-minute cap, " +
+                "${value(ReadinessSignal.LONGEST_RUN, cap)} at your easy pace. $fix",
+            false,
+        )
     }
 
     /**
      * The line for a generated plan that falls short of its race's needs: how short (a half or 15K long run of at least
      * [WALK_BREAK_LONG_RUN_SHARE] of its need expects walk breaks; a marathon plan may not get the runner to the finish
-     * comfortably), the plan's peak week and longest run against the needs, then one fix: one more run a week when that
-     * plan meets them, else a later race (never a shorter one for the 5K or the mile) and, where it holds the plan back, a
-     * higher typed ceiling; a marathon plan also adds weekly mileage, and, when Daniels' 150-minute cap at the runner's
-     * easy pace is short of the long run the marathon needs, walk breaks.
+     * comfortably), the plan's peak week and longest run against the needs, then its fix. When a run cap keeps the long
+     * run short ([PlanFit.capLimited]), at any distance, nothing more would help, and the runner may not finish
+     * comfortably: walk breaks, a shorter race or this distance later (user decision 2026-12-09). Otherwise one more run a
+     * week when that plan meets the needs; else the earliest later race whose plan does, where one does, a shorter race
+     * (never for the 5K or the mile) and, where it holds the plan back from a need, a higher typed ceiling; and, when
+     * Daniels' 150 minutes at the runner's easy pace is short of the long run the race needs, walk breaks.
      */
     private fun planFitLine(
         readiness: GeneratedPlanReadiness,
@@ -130,7 +159,7 @@ data class ReadinessNote(
         val volume = { v: Double -> if (fit.unit == VolumeUnit.DISTANCE_M) value(ReadinessSignal.LONGEST_RUN, v) else formatMinutes(v) }
         val status =
             when {
-                marathon -> "You may not be ready to finish a $race comfortably with this plan."
+                marathon || fit.capLimited -> "You may not be ready to finish a $race comfortably with this plan."
                 (band == DistanceBand.HALF_MARATHON || band == DistanceBand.FIFTEEN_K) &&
                     !fit.longRunMet &&
                     fit.longest >= WALK_BREAK_LONG_RUN_SHARE * fit.neededLongRun - fit.tolerance ->
@@ -151,29 +180,65 @@ data class ReadinessNote(
                 "${threshold(ReadinessSignal.WEEKLY_DISTANCE, needs.peakWeekM)} a week and reaches a " +
                 "${threshold(ReadinessSignal.LONGEST_RUN, needs.longRunM)} long run$atPace."
         val fix =
-            readiness.moreRuns?.let { listOf("With $it runs a week, this plan would meet those needs.") } ?: listOfNotNull(
-                readiness.limitingCeiling?.let {
-                    "Your weekly ceiling of ${volume(it)} holds this plan back; raising it, if that's safe for you, lets it build further."
-                },
-                consider(readiness.laterRaceDate, marathon),
-                walkBreaks(fit, needs, value).takeIf { marathon },
-            )
+            when {
+                fit.capLimited -> listOf(capLimitedFix(fit, needs, race, value))
+                readiness.moreRuns != null -> listOf("With ${readiness.moreRuns} runs a week, this plan would meet those needs.")
+                else ->
+                    listOfNotNull(
+                        readiness.limitingCeiling?.let {
+                            "Your weekly ceiling of ${volume(
+                                it,
+                            )} holds this plan back; raising it, if that's safe for you, lets it build further."
+                        },
+                        consider(readiness.laterRaceDate),
+                        walkBreaks(fit, needs, value),
+                    )
+            }
         return ReadinessLine((listOf(status, figures) + fix).joinToString(" "), false)
     }
 
-    /** "Consider a race on or after 3 Jun 2027, or a shorter race.": a shorter race never for the 5K or the mile. */
-    private fun consider(
-        laterRaceDate: LocalDate?,
-        marathon: Boolean,
+    /**
+     * What a runner can do when Daniels' 150 minutes at their easy pace keeps the long run short of the [needs] (user
+     * decision 2026-12-09): walk breaks, a shorter race (never short of the 5K or the mile), or this distance later.
+     */
+    private fun capLimitedFix(
+        fit: PlanFit,
+        needs: RaceNeeds,
+        race: String,
+        value: (ReadinessSignal, Double) -> String,
     ): String {
         val options =
             listOfNotNull(
-                "more weekly mileage (more runs a week)".takeIf { marathon },
-                laterRaceDate?.let { "a race on or after ${formatEnglishDate(it)}" } ?: "a later race",
+                "plan walk breaks",
+                "choose a shorter race".takeIf {
+                    distanceM > FIVE_K_M
+                },
+                "come back to this distance once your easy pace is faster",
+            )
+        val cap =
+            fit.paceMaxRun?.let {
+                "Daniels caps a long run at ${DanielsBands.MAX_RUN_SEC / SECONDS_PER_MINUTE} minutes, ${value(
+                    ReadinessSignal.LONGEST_RUN,
+                    it,
+                )} at your easy pace"
+            }
+                ?: "This plan's runs are capped"
+        return "$cap, short of the ${value(ReadinessSignal.LONGEST_RUN, needs.longRunM)} long run a $race needs: " +
+            "${options.dropLast(1).joinToString(", ")}, or ${options.last()}."
+    }
+
+    /**
+     * "Consider a race on or after 3 Jun 2027, or a shorter race.": the later race only where one was found, a shorter
+     * race never for the 5K or the mile; null with neither.
+     */
+    private fun consider(laterRaceDate: LocalDate?): String? {
+        val options =
+            listOfNotNull(
+                laterRaceDate?.let { "a race on or after ${formatEnglishDate(it)}" },
                 "a shorter race".takeIf { distanceM > FIVE_K_M },
             )
-        val joined = if (options.size == 1) options.single() else "${options.dropLast(1).joinToString(", ")}, or ${options.last()}"
-        return "Consider $joined."
+        if (options.isEmpty()) return null
+        return "Consider ${options.joinToString(", or ")}."
     }
 
     /** Walk breaks when Daniels' 150-minute long run at the runner's easy pace is short of the [needs]' long run; else null. */
@@ -182,9 +247,9 @@ data class ReadinessNote(
         needs: RaceNeeds,
         value: (ReadinessSignal, Double) -> String,
     ): String? {
-        val cap = fit.upperMaxRun ?: return null
+        val cap = fit.paceMaxRun ?: return null
         if (cap >= needs.longRunM - fit.tolerance) return null
-        return "Daniels caps a long run at ${DanielsBands.UPPER_MAX_RUN_SEC / SECONDS_PER_MINUTE} minutes, " +
+        return "Daniels caps a long run at ${DanielsBands.MAX_RUN_SEC / SECONDS_PER_MINUTE} minutes, " +
             "${value(ReadinessSignal.LONGEST_RUN, cap)} at your easy pace, so plan walk breaks in the race."
     }
 

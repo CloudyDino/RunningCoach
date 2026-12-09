@@ -158,10 +158,8 @@ object PlanRequestValidator {
                     req.volumeCeiling?.takeIf { it > 0.0 } ?: return PlanValidation.Blocked(NO_CEILING_MESSAGE)
             }
         val spec = unbounded.copy(volumeCeiling = ceiling)
-        // No time away or dated limited day makes a plan Invalid or Blocked (SPEC AC 48), so the fit is judged without
-        // them; the run pattern's limited weekdays shape every week, as its run days do, so it is judged with them (AC 233).
+        fitted(spec)?.let { return PlanValidation.Ok(withHold(spec, it) { ceiling }.spec) }
         val unheld = spec.copy(availability = PlanAvailability.NONE)
-        if (PlanGenerator.fitsAt(unheld, ceiling)) return PlanValidation.Ok(withHold(spec) { ceiling })
         // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
         val minimum = minimumCeiling(unheld) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)
         val message = ceilingMessage(ceiling, minimum, req.runsPerWeek, req.method.volumeUnit, req.distanceUnit)
@@ -194,30 +192,82 @@ object PlanRequestValidator {
      * (SPEC AC 59), held to the new-territory cap ([NewTerritory.defaultCeiling]). Null while [req] lacks an anchor or
      * a current volume or has an invalid field, so its plan cannot be built.
      */
-    fun defaultCeiling(req: PlanRequest): Double? =
-        (check(req.copy(volumeCeiling = null)) as? PlanValidation.Ok)?.spec?.let { unbounded ->
-            val default = { spec: PlanSpec -> NewTerritory.defaultCeiling(spec, PlanGenerator.safeRampPeak(spec)) }
-            withHold(unbounded.copy(volumeCeiling = default(unbounded)), default).volumeCeiling
+    fun defaultCeiling(req: PlanRequest): Double? = resolve(req.copy(volumeCeiling = null))?.spec?.volumeCeiling
+
+    /**
+     * The plan [req] builds as the plan builder builds it, a blank ceiling at its default ([defaultCeiling]); null when
+     * it does not validate. Each plan it weighs is generated once.
+     */
+    fun plan(req: PlanRequest): GeneratedPlan? = resolve(req)?.plan
+
+    /** A spec with its plan, when it fits. */
+    private class Resolved(
+        val spec: PlanSpec,
+        val plan: GeneratedPlan?,
+    )
+
+    /**
+     * [req]'s spec and plan, a blank ceiling (null) at the default the spec's own build hold gives it, as [defaultCeiling]
+     * and [validate] at that ceiling resolve it; null when [req] has an invalid field or its plan does not fit.
+     */
+    private fun resolve(req: PlanRequest): Resolved? {
+        val unbounded = (check(req.copy(volumeCeiling = null)) as? PlanValidation.Ok)?.spec ?: return null
+        val typed = req.volumeCeiling?.takeIf { it > 0.0 }
+        val ceilingFor: (PlanSpec) -> Double =
+            when {
+                req.goal.type == PlanType.POST_RACE -> { spec -> spec.currentVolume }
+                typed != null -> { _ -> typed }
+                else -> { spec -> NewTerritory.defaultCeiling(spec, PlanGenerator.safeRampPeak(spec)) }
+            }
+        val spec = unbounded.copy(volumeCeiling = ceilingFor(unbounded))
+        val plan = fitted(spec) ?: return Resolved(spec, null).takeIf { typed == null }
+        return withHold(spec, plan, ceilingFor)
+    }
+
+    /**
+     * [spec]'s plan when it fits its ceiling, else null. No time away or dated limited day makes a plan Invalid or
+     * Blocked (SPEC AC 48), so the fit is judged without them; the run pattern's limited weekdays shape every week, as its
+     * run days do, so it is judged with them (AC 233).
+     */
+    private fun fitted(spec: PlanSpec): GeneratedPlan? =
+        if (spec.availability == PlanAvailability.NONE) {
+            PlanGenerator.generateIfFits(spec)
+        } else {
+            spec
+                .takeIf {
+                    PlanGenerator.fitsAt(
+                        it.copy(availability = PlanAvailability.NONE),
+                        it.volumeCeiling,
+                    )
+                }?.let(PlanGenerator::generate)
         }
 
     /**
-     * [spec], fitting its ceiling, with the build hold its plan takes: a Daniels race plan whose 4-week holds fall short of
-     * the race's needs ([RacePlanFit]) holds each level [ProgressionRule.SHORT_BUILD_HOLD_WEEKS] weeks instead, a level
-     * above the past year's biggest week still 4 (`NewTerritory`), when that plan, at the ceiling [ceilingFor] gives it
-     * (its own default for a blank field), fits and builds further toward them; else [spec] as it is.
+     * [spec], whose plan [held4] fits its ceiling, with the build hold its plan takes: a Daniels race plan whose 4-week
+     * holds fall short of the race's needs ([RacePlanFit]) holds each level [ProgressionRule.SHORT_BUILD_HOLD_WEEKS] weeks
+     * instead, a level above the past year's biggest week still 4 (`NewTerritory`), when that plan, at the ceiling
+     * [ceilingFor] gives it (its own default for a blank field), fits, builds further toward a need [held4] misses, and
+     * keeps each week its time away touches within n − k of n of the plan without it ([PlanGenerator.keepsAwayShare]),
+     * as every 4-week plan does; else [spec] with [held4].
      */
     private fun withHold(
         spec: PlanSpec,
+        held4: GeneratedPlan,
         ceilingFor: (PlanSpec) -> Double,
-    ): PlanSpec {
-        if (spec.method.id != MethodId.DANIELS || spec.goal !is PlanGoal.Race || spec.buildWeeks == 0) return spec
-        if (!PlanGenerator.fitsAt(spec.copy(availability = PlanAvailability.NONE), spec.volumeCeiling)) return spec
-        val held4 = PlanGenerator.generate(spec)
-        if (RacePlanFit.meets(held4)) return spec
+    ): Resolved {
+        val kept = Resolved(spec, held4)
+        if (spec.method.id != MethodId.DANIELS || spec.goal !is PlanGoal.Race || spec.buildWeeks == 0) return kept
+        if (RacePlanFit.meets(held4)) return kept
         val unbounded = spec.copy(volumeCeiling = PlanGenerator.LARGEST_CEILING, buildHoldWeeks = ProgressionRule.SHORT_BUILD_HOLD_WEEKS)
         val short = unbounded.copy(volumeCeiling = ceilingFor(unbounded))
-        if (!PlanGenerator.fitsAt(short.copy(availability = PlanAvailability.NONE), short.volumeCeiling)) return spec
-        return short.takeIf { RacePlanFit.buildsFurther(PlanGenerator.generate(it), held4) } ?: spec
+        val shortPlan = fitted(short) ?: return kept
+        if (!RacePlanFit.buildsFurther(shortPlan, held4)) return kept
+        if (short.availability != PlanAvailability.NONE &&
+            !PlanGenerator.keepsAwayShare(shortPlan, PlanGenerator.generate(short.copy(availability = PlanAvailability.NONE)))
+        ) {
+            return kept
+        }
+        return Resolved(short, shortPlan)
     }
 
     /**

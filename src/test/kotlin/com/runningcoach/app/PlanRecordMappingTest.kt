@@ -150,7 +150,7 @@ class PlanRecordMappingTest {
                 // Sized in running distance, walks counting none (COR-1).
                 walksCounted = false,
                 // The 60 mi athlete's weeks are in Daniels' Upper band: their longest run, 150 minutes at easy pace.
-                upperBandMaxRunMeters = assertNotNull(plan.intent.upperBandMaxRun),
+                danielsMaxRunMeters = assertNotNull(plan.intent.danielsMaxRun),
                 fitnessAnchor =
                     spec.anchor?.let {
                         FitnessAnchorRecord(

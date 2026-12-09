@@ -786,7 +786,7 @@ class PlanGeneratorPropertiesTest {
                     if (PlanFixtures.upperBand(spec, unbanded)) {
                         minOf(
                             DanielsBands.UPPER_LONG_RUN_SHARE * PlanFixtures.bandVolume(spec, unbanded),
-                            PlanFixtures.upperMaxRun(spec, plan.bands),
+                            PlanFixtures.maxRun(spec, plan.bands),
                         )
                     } else {
                         Double.POSITIVE_INFINITY

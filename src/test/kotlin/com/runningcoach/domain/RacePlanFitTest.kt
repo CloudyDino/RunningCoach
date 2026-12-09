@@ -1,8 +1,13 @@
 package com.runningcoach.domain
 
+import com.runningcoach.testing.AwayChecks
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanGrid
 import com.runningcoach.testing.withBasis
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -44,6 +49,11 @@ class RacePlanFitTest {
 
     private fun plan(case: PlanGrid.Case): GeneratedPlan = (PlanGrid.outcome(case) as PlanGrid.Outcome.Plan).plan
 
+    private fun assess(
+        request: PlanRequest,
+        plan: GeneratedPlan,
+    ): GeneratedPlanReadiness? = runBlocking { PlanReadiness.assess(request, plan) }
+
     private fun value(
         signal: ReadinessSignal,
         v: Double,
@@ -70,7 +80,7 @@ class RacePlanFitTest {
     /** [case]'s note lines with its plan judged, from recent running that alone puts the athlete in a good spot. */
     private fun lines(case: PlanGrid.Case): List<ReadinessLine> {
         val plan = plan(case)
-        val readiness = assertNotNull(PlanReadiness.assess(PlanGrid.request(case), plan))
+        val readiness = assertNotNull(assess(PlanGrid.request(case), plan))
         return note(case, plan).lines(::value, ::threshold, ::raceName, PlanReadinessState.Assessed(readiness))
     }
 
@@ -107,18 +117,18 @@ class RacePlanFitTest {
     fun `one more run is offered only when its plan meets the needs, at its own default ceiling, within 7 runs and the free days`() {
         val five = usersHalf(5)
         val request = PlanGrid.request(five)
-        assertEquals(6, assertNotNull(PlanReadiness.assess(request, plan(five))).moreRuns)
+        assertEquals(6, assertNotNull(assess(request, plan(five))).moreRuns)
         // The 5-run plan's own default typed in holds the 6-run plan to it, short of the needs.
         val typed = request.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(request))
         val atTyped = PlanGenerator.generate(PlanFixtures.spec(typed))
-        assertNull(assertNotNull(PlanReadiness.assess(typed, atTyped)).moreRuns)
+        assertNull(assertNotNull(assess(typed, atTyped)).moreRuns)
         // Two days unavailable leave no sixth run day.
         val busy = request.copy(unavailableDays = setOf(kotlinx.datetime.DayOfWeek.MONDAY, kotlinx.datetime.DayOfWeek.FRIDAY))
         val busyPlan = PlanGenerator.generate(PlanFixtures.spec(busy.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(busy))))
-        assertNull(assertNotNull(PlanReadiness.assess(busy, busyPlan)).moreRuns)
+        assertNull(assertNotNull(assess(busy, busyPlan)).moreRuns)
         // No eighth run.
         val seven = case(MARATHON_M, 7, 12, 20.0, 6.0, 40.0)
-        assertNull(assertNotNull(PlanReadiness.assess(PlanGrid.request(seven), plan(seven))).moreRuns)
+        assertNull(assertNotNull(assess(PlanGrid.request(seven), plan(seven))).moreRuns)
     }
 
     @Test
@@ -161,35 +171,84 @@ class RacePlanFitTest {
             val line = lines(short).single()
             assertFalse(line.good)
             assertFalse("shorter" in line.text, line.text)
-            assertTrue("Consider a race on or after" in line.text || "Consider a later race." in line.text, line.text)
+            assertFalse("later race" in line.text, line.text)
         }
     }
 
     @Test
-    fun `a marathon plan under a 16 mi long run never reads a good spot, adds weekly mileage and, past 150 minutes, walk breaks`() {
-        val slow = lines(case(MARATHON_M, 5, 18, 45.0, 13.5, 45.0)).single()
-        assertFalse(slow.good)
-        assertTrue(slow.text.startsWith("You may not be ready to finish a marathon comfortably with this plan."), slow.text)
-        assertTrue("Consider more weekly mileage (more runs a week)" in slow.text, slow.text)
-        assertTrue(slow.text.endsWith("so plan walk breaks in the race."), slow.text)
-        // A faster runner's 150 minutes reaches past 16 mi: no walk breaks, even when the plan falls short.
-        val fast = case(MARATHON_M, 4, 12, 30.0, 9.0, 65.0)
-        val fit = assertNotNull(RacePlanFit.fit(plan(fast)))
-        assertFalse(fit.meets)
-        assertTrue(checkNotNull(fit.upperMaxRun) > 16 * mile)
-        assertFalse("walk breaks" in lines(fast).single().text)
+    fun `a long run a run cap keeps short of its need, at any distance, advises walk breaks, a shorter race or later`() {
+        // The marathon at 45 mi a week, VDOT 45: 150 minutes at its easy pace is 15.6 mi, under 16. A slow half, VDOT 24
+        // at 30 mi a week: 150 minutes is under 10 mi.
+        for (case in listOf(case(MARATHON_M, 5, 18, 45.0, 13.5, 45.0), case(HALF_MARATHON_M, 5, 16, 30.0, 9.0, 24.0))) {
+            val fit = assertNotNull(RacePlanFit.fit(plan(case)))
+            assertTrue(fit.capLimited, "$fit")
+            val line = lines(case).single()
+            val race = raceName(case.distanceM)
+            assertFalse(line.good)
+            assertTrue(line.text.startsWith("You may not be ready to finish a $race comfortably with this plan."), line.text)
+            assertTrue(
+                line.text.endsWith("plan walk breaks, choose a shorter race, or come back to this distance once your easy pace is faster."),
+                line.text,
+            )
+            listOf(
+                "Consider",
+                "runs a week",
+                "on or after",
+                "weekly mileage",
+                "ceiling",
+            ).forEach { assertFalse(it in line.text, line.text) }
+        }
     }
 
     @Test
-    fun `a typed ceiling under the safe-ramp peak that holds the plan back is named, a blank one never`() {
+    fun `a marathon whose volume holds its long run back keeps the levers, offering more runs only when they meet the needs`() {
+        // VDOT 65: 150 minutes is past 16 mi. 30 mi a week over 4 runs in 12 weeks falls short by volume, not by the cap.
+        val fast = case(MARATHON_M, 4, 12, 30.0, 9.0, 65.0)
+        val fit = assertNotNull(RacePlanFit.fit(plan(fast)))
+        assertFalse(fit.meets)
+        assertFalse(fit.capLimited)
+        val readiness = assertNotNull(assess(PlanGrid.request(fast), plan(fast)))
+        val text = lines(fast).single().text
+        assertTrue(text.startsWith("You may not be ready to finish a marathon comfortably with this plan."), text)
+        assertFalse("weekly mileage" in text, text)
+        assertFalse("walk breaks" in text, text)
+        assertEquals(readiness.moreRuns != null, "runs a week, this plan would meet those needs" in text, text)
+        assertTrue("Consider" in text, text)
+    }
+
+    @Test
+    fun `a later race is offered only where one meets the needs`() {
+        // VDOT 45 at 30 mi a week: the long run is short by volume, and no later date reaches 16 mi under the
+        // 150-minute cap, so only a shorter race is left, and walk breaks.
+        val volume = case(MARATHON_M, 5, 12, 30.0, 9.0, 45.0)
+        val readiness = assertNotNull(assess(PlanGrid.request(volume), plan(volume)))
+        assertFalse(readiness.fit.capLimited)
+        assertNull(readiness.laterRaceDate)
+        val text = lines(volume).single().text
+        assertFalse("later race" in text || "on or after" in text, text)
+        assertTrue("Consider a shorter race." in text, text)
+        assertTrue(text.endsWith("so plan walk breaks in the race."), text)
+    }
+
+    @Test
+    fun `a typed ceiling is named only when the plan at the default builds further toward a missed need`() {
         val half = case(HALF_MARATHON_M, 5, 12, 15.0, 5.0, 45.0)
-        val blank = assertNotNull(PlanReadiness.assess(PlanGrid.request(half), plan(half)))
+        val blank = assertNotNull(assess(PlanGrid.request(half), plan(half)))
         assertNull(blank.limitingCeiling)
         val typed = PlanGrid.request(half).copy(volumeCeiling = 18 * mile)
-        val readiness = assertNotNull(PlanReadiness.assess(typed, PlanGenerator.generate(PlanFixtures.spec(typed))))
+        val readiness = assertNotNull(assess(typed, PlanGenerator.generate(PlanFixtures.spec(typed))))
         assertEquals(18 * mile, readiness.limitingCeiling)
         val note = note(half, plan(half)).lines(::value, ::threshold, ::raceName, PlanReadinessState.Assessed(readiness))
         assertTrue("Your weekly ceiling of 18 mi holds this plan back" in note.single().text, note.single().text)
+
+        // A marathon at 35 mi a week from a 3 mi long run: the per-run guard, not the ceiling, holds its 10 mi long run,
+        // so the plan at the default builds no further toward the 16 mi it misses.
+        val guarded = case(MARATHON_M, 5, 10, 35.0, 3.0, 33.8)
+        val default = checkNotNull(PlanRequestValidator.defaultCeiling(PlanGrid.request(guarded)))
+        val atTyped = PlanGrid.request(guarded).copy(volumeCeiling = default - 4 * mile)
+        val held = assertNotNull(assess(atTyped, PlanGenerator.generate(PlanFixtures.spec(atTyped))))
+        assertFalse(held.fit.meets)
+        assertNull(held.limitingCeiling)
     }
 
     @Test
@@ -203,7 +262,7 @@ class RacePlanFitTest {
         assertEquals(CHECKING_LINE, pending.first().text)
         assertTrue(pending.none { it.good }, "$pending")
 
-        val met = assertNotNull(PlanReadiness.assess(PlanGrid.request(ten), plan(ten)))
+        val met = assertNotNull(assess(PlanGrid.request(ten), plan(ten)))
         assertTrue(met.fit.meets)
         assertEquals(unjudged, note.lines(::value, ::threshold, ::raceName, PlanReadinessState.Assessed(met)))
     }
@@ -217,6 +276,59 @@ class RacePlanFitTest {
         assertEquals(10 * plan.bands.e.midSecPerMi, fit.neededLongRun, 1e-6)
         assertEquals(30 * plan.bands.e.midSecPerMi, fit.neededPeak, 1e-6)
     }
+
+    @Test
+    fun `a 3-week plan whose time away would take a week past n - k of n keeps the 4-week hold`() {
+        // 2.5 mi a week over 3 runs to a 5K: the 3-week plan's first rise lands in week 3, away its first run day each
+        // of weeks 0 to 3, and its two runs left would hold more than two-thirds of the week without the time away.
+        val plain =
+            PlanFixtures.request(
+                DanielsMethod(),
+                runsPerWeek = 3,
+                raceDistanceM = FIVE_K_M,
+                ceiling = null,
+                currentVolume =
+                    2.5 * mile,
+            )
+        val ceiling = PlanRequestValidator.defaultCeiling(plain)
+        val unheld = PlanFixtures.spec(plain.copy(volumeCeiling = ceiling))
+        assertEquals(ProgressionRule.SHORT_BUILD_HOLD_WEEKS, unheld.buildHoldWeeks)
+        val awayDay = java.time.DayOfWeek.valueOf(schedule(unheld).runDays.first { it != kotlinx.datetime.DayOfWeek.SUNDAY }.name)
+        val away = PlanFixtures.away(*(0..3).map { PlanFixtures.day(it, awayDay)..PlanFixtures.day(it, awayDay) }.toTypedArray())
+        val shortPlan = PlanGenerator.generate(unheld.copy(availability = away))
+        assertFalse(PlanGenerator.keepsAwayShare(shortPlan, PlanGenerator.generate(unheld)))
+
+        val spec = PlanFixtures.spec(plain.copy(volumeCeiling = ceiling, availability = away))
+        assertEquals(ProgressionRule.BUILD_HOLD_WEEKS, spec.buildHoldWeeks)
+        val plan = PlanGenerator.generate(spec)
+        AwayChecks.assertAwayPlan(plan, PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE)))
+    }
+
+    @Test
+    fun `the search for a fix yields between plans, so a single-threaded UI draws and the next input change cancels it`() =
+        runTest {
+            val four = usersHalf(4)
+            val request = PlanGrid.request(four)
+            val plan = plan(four)
+            var ticks = 0
+            val ticker =
+                launch {
+                    while (true) {
+                        ticks++
+                        yield()
+                    }
+                }
+            assertNotNull(PlanReadiness.assess(request, plan))
+            ticker.cancel()
+            assertTrue(ticks > 2, "the UI ran $ticks times during the search")
+
+            var finished = false
+            val search = launch { PlanReadiness.assess(request, plan).also { finished = true } }
+            yield()
+            search.cancel()
+            search.join()
+            assertFalse(finished)
+        }
 
     /** How many weeks each level of [levels] runs, in order. */
     private fun levelRuns(levels: List<Double>): List<Int> =

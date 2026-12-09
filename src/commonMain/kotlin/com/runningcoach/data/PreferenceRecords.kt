@@ -228,11 +228,11 @@ data class PlanRecord(
     val walksCounted: Boolean? = null,
     val deletedWorkouts: Map<Long, DeletedWorkoutRecord> = emptyMap(),
     /**
-     * A Daniels plan built with a week in the Upper band: the longest run in metres its 40+ mi weeks may hold, which rule 2
-     * judges their long runs by (`PlanIntent.upperBandMaxRun`); null for every other plan and in a record from before it.
+     * A Daniels plan's longest run in metres, which rule 2 judges its long runs by (`PlanIntent.danielsMaxRun`); null for
+     * every other plan and in a record from before it.
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val upperBandMaxRunMeters: Double? = null,
+    val danielsMaxRunMeters: Double? = null,
     /** A plan-specific override, shared in folder details; null for the method's default. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val volumeCeilingMeters: Double? = null,

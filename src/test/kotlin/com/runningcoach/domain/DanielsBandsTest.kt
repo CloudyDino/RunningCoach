@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Daniels' mileage bands in generated plans and in the checks that judge them ([DanielsBands]). */
@@ -40,7 +39,7 @@ class DanielsBandsTest {
         return (PlanGrid.outcome(case) as PlanGrid.Outcome.Plan).plan
     }
 
-    private fun maxRun(plan: GeneratedPlan): Double = PlanFixtures.upperMaxRun(plan.spec, plan.bands)
+    private fun maxRun(plan: GeneratedPlan): Double = PlanFixtures.maxRun(plan.spec, plan.bands)
 
     @Test
     fun `an Upper week keeps its long run within 25 percent and every run within 150 minutes, at 4 to 7 runs`() {
@@ -50,7 +49,7 @@ class DanielsBandsTest {
                     for ((distance, unit) in listOf(HALF_MARATHON_M to DistanceUnit.MI, MARATHON_M to DistanceUnit.KM)) {
                         val plan = daniels(distance, runs, 16, miles, vdot, unit)
                         val cap = maxRun(plan)
-                        assertEquals(cap, plan.intent.upperBandMaxRun)
+                        assertEquals(cap, plan.intent.danielsMaxRun)
                         plan.weeks.filter { it.phase != null && it.volume >= DanielsBands.UPPER_FROM_M }.forEach { week ->
                             val workouts = plan.workouts.filter { it.weekIndex == week.index && it.kind != WorkoutKind.RACE }
                             val label = "r$runs vdot$vdot $miles mi ${unit.name} week ${week.index}"
@@ -89,11 +88,11 @@ class DanielsBandsTest {
     fun `a 3-run plan stays under the Upper band, and one already in it holds its volume with every run within 150 minutes`() {
         val under = daniels(HALF_MARATHON_M, 3, 19, 30.0, 50.0)
         assertTrue(under.weeks.all { it.volume < DanielsBands.UPPER_FROM_M }, "${under.weeks.map { it.volume / mile }}")
-        assertNull(under.intent.upperBandMaxRun)
+        assertEquals(maxRun(under), under.intent.danielsMaxRun)
 
         val inBand = daniels(HALF_MARATHON_M, 3, 12, 45.0, 50.0)
         val cap = maxRun(inBand)
-        assertNotNull(inBand.intent.upperBandMaxRun)
+        assertNotNull(inBand.intent.danielsMaxRun)
         inBand.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.volume <= cap + 1e-6, "$it over $cap") }
         val build = (1..inBand.spec.buildWeeks).map { inBand.weeks[inBand.spec.weekIndex(it)].volume }
         assertTrue(build.all { it <= 45 * mile + 1e-6 }, "no rise past the current volume: ${build.map { it / mile }}")
@@ -139,7 +138,7 @@ class DanielsBandsTest {
     }
 
     @Test
-    fun `a Starter week holds no T session until its T work reaches 3 mi, and a Standard week keeps main's`() {
+    fun `a Starter week runs its T session easy at the same volume until its T work reaches 3 mi, and a Standard week keeps it`() {
         val starter = daniels(FIVE_K_M, 5, 12, 15.0, 45.0)
         val standard = daniels(FIVE_K_M, 5, 12, 32.0, 45.0)
         val tWeeks = { plan: GeneratedPlan ->
@@ -152,12 +151,21 @@ class DanielsBandsTest {
         assertEquals(emptyList(), tWeeks(starter))
         assertTrue(starter.workouts.any { it.kind == WorkoutKind.QUALITY }, "R and I sessions stay")
         assertTrue(tWeeks(standard).isNotEmpty())
+        // The run that replaces a T session keeps the session's day and volume: the plan with T work and without it
+        // differ in nothing else.
+        val asEasy =
+            starter.workouts.filter {
+                it.kind == WorkoutKind.EASY &&
+                    it.steps.size == 1 &&
+                    it.date.dayOfWeek == schedule(starter.spec).qualityDays.single()
+            }
+        assertTrue(asEasy.isNotEmpty(), "T weeks run easy on their quality day")
     }
 
     @Test
-    fun `a long run keeps an Upper plan's stored cap, and every other plan is judged by its method's share alone`() {
+    fun `a long run keeps a Daniels plan's stored cap in every week and the Upper share at 40 mi, and no cap means the method's share`() {
         val cap = 13.7 * mile
-        val upper = PlanIntent(upperBandMaxRun = cap)
+        val upper = PlanIntent(danielsMaxRun = cap)
         val daniels = DanielsMethod()
         // 52 mi over 5 runs: a 12 mi long run is 23% of it, a 15 mi one 29% (under 35% but over 25%).
         assertTrue(upper.longRunPassesShare(daniels, 12 * mile, listOf(12.0, 10.0, 10.0, 10.0, 10.0).map { it * mile }))
@@ -168,18 +176,70 @@ class DanielsBandsTest {
         assertFalse(upper.longRunPassesShare(daniels, 14 * mile, listOf(14.0, 13.0, 13.0, 13.0, 13.0).map { it * mile }))
         assertTrue(upper.longRunPassesShare(daniels, 13.5 * mile, listOf(13.5, 13.5, 13.0).map { it * mile }))
         assertFalse(upper.longRunPassesShare(daniels, 14 * mile, listOf(14.0, 13.5, 13.0).map { it * mile }))
-        // Under 40 mi the band's cap does not apply.
+        // Under 40 mi the Upper share does not apply, the cap still does.
         assertTrue(upper.longRunPassesShare(daniels, 12 * mile, listOf(12.0, 9.0, 9.0, 9.0).map { it * mile }))
+        assertFalse(upper.longRunPassesShare(daniels, 14 * mile, listOf(14.0, 9.0, 9.0, 4.0).map { it * mile }))
     }
 
     @Test
-    fun `the Checks card judges an Upper plan by the cap stored in its intent`() {
+    fun `the Checks card judges a Daniels plan by the cap stored in its intent`() {
         val plan = daniels(MARATHON_M, 5, 16, 55.0, 33.8)
         val today = PlanFixtures.TODAY.let { kotlinx.datetime.LocalDate(it.year, it.monthValue, it.dayOfMonth) }
         PlanFixtures.assertIntentHolds(plan)
-        val stricter = plan.copy(intent = plan.intent.copy(upperBandMaxRun = maxRun(plan) - mile))
+        val stricter = plan.copy(intent = plan.intent.copy(danielsMaxRun = maxRun(plan) - mile))
         val findings = RulesEngine.planChecks(stricter, today).mapNotNull { it.finding }.filter { it.ruleId == RuleIds.rule(2) }
         assertTrue(findings.isNotEmpty(), "rule 2 reads the stored cap")
         assertTrue(findings.any { "150 minutes" in it.reason }, findings.joinToString { it.reason })
+    }
+
+    @Test
+    fun `every Daniels run stays within 150 minutes at easy pace, in every band`() {
+        // 33 mi a week over 3 runs, VDOT 33.8: a Standard-band marathon whose long runs main built past 150 minutes.
+        val plan = daniels(MARATHON_M, 3, 19, 33.0, 33.8, DistanceUnit.KM)
+        val cap = maxRun(plan)
+        assertTrue(cap < DanielsBands.paceMaxRun(plan.bands.e.slowSecPerMi) + 1e-6, "no current-volume waiver here")
+        assertTrue(plan.weeks.all { it.volume < DanielsBands.UPPER_FROM_M })
+        assertEquals(cap, plan.intent.danielsMaxRun)
+        plan.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.volume <= cap + 1e-6, "$it over $cap") }
+        PlanFixtures.assertIntentHolds(plan)
+    }
+
+    @Test
+    fun `a plan never builds under its current volume, its runs past 150 minutes only as far as holding it needs`() {
+        // 60 mi a week at VDOT 38, whose 150 minutes is about 13.6 mi: 4 runs of it hold 54.6 mi, 3 runs 41 mi.
+        for (runs in listOf(4, 3)) {
+            val plan = daniels(HALF_MARATHON_M, runs, 16, 60.0, 38.0, longestMiles = 18.0)
+            val pace = DanielsBands.paceMaxRun(plan.bands.e.slowSecPerMi)
+            val cap = checkNotNull(plan.intent.danielsMaxRun)
+            assertEquals(VolumeMath.ceilUnits(60 * mile / runs, 0.1 * mile) * 0.1 * mile, cap, 1e-6)
+            assertTrue(cap > pace)
+            // Every full week from week 2 holds the current volume, give or take an even week's rounding; week 1 keeps the
+            // per-run guard of the 18 mi recent long run.
+            val build = (2..plan.spec.buildWeeks).map { plan.weeks[plan.spec.weekIndex(it)].volume }
+            assertTrue(build.all { it >= 60 * mile - runs * 0.1 * mile - tolerance }, "r$runs ${build.map { it / mile }}")
+            plan.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.volume <= cap + 1e-6, "$it over $cap") }
+            PlanFixtures.assertIntentHolds(plan)
+            // The note asks for the runs that would keep every run within 150 minutes.
+            val fit = checkNotNull(RacePlanFit.fit(plan))
+            assertTrue(fit.capWaived)
+            val lines =
+                RaceReadiness
+                    .note(
+                        HALF_MARATHON_M,
+                        ReadinessSignals(60 * mile, 18 * mile, runs, null, 26),
+                        MethodId.DANIELS,
+                        plan.spec.startDate,
+                        checkNotNull(plan.spec.raceDate),
+                        false,
+                    ).lines({ _, v -> "${formatDecimal(v / mile)} mi" }, { _, v -> "${formatDecimal(v / mile)} mi" }, {
+                        "half marathon"
+                    }, PlanReadinessState.Assessed(GeneratedPlanReadiness(fit)))
+            val waiver = lines.last().text
+            assertTrue(
+                waiver.startsWith("To keep your current 60 mi a week on $runs runs, this plan's runs go past Daniels' 150-minute cap"),
+                waiver,
+            )
+            assertTrue(waiver.endsWith("With 5 runs a week, every run could stay within it."), waiver)
+        }
     }
 }

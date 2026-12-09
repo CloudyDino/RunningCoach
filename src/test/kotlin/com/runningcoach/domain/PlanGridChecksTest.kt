@@ -52,7 +52,7 @@ class PlanGridChecksTest {
     @Test
     fun `every Upper-band plan passes its own checks`() {
         val plans = upperRunners.mapNotNull { (PlanGrid.outcome(it) as? PlanGrid.Outcome.Plan)?.plan }
-        assertTrue(plans.count { it.intent.upperBandMaxRun != null } > upperRunners.size / 2, "Upper-band plans")
+        assertTrue(plans.count { p -> p.weeks.any { it.volume >= DanielsBands.UPPER_FROM_M } } > upperRunners.size / 2, "Upper-band plans")
         assertEquals(emptyList(), failures(upperRunners))
     }
 

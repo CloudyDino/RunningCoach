@@ -94,7 +94,7 @@ object PlanDetailsBlock {
             "pacesEstimated",
             "distanceUnit",
             "walksCounted",
-            "upperBandMaxRunMeters",
+            "danielsMaxRunMeters",
             "volumeCeilingMeters",
             "volumeCeilingSeconds",
             "volumeCeilingMetersConfigured",
@@ -103,7 +103,7 @@ object PlanDetailsBlock {
         )
     private val optionalShared =
         setOf(
-            "upperBandMaxRunMeters",
+            "danielsMaxRunMeters",
             "volumeCeilingMeters",
             "volumeCeilingSeconds",
             "volumeCeilingMetersConfigured",
@@ -465,7 +465,7 @@ object PlanDetailsBlock {
             ) &&
             (record.goalTimeSec == null || record.goalTimeSec > 0) &&
             (record.runsPerWeek == null || record.runsPerWeek in PlanRequestValidator.RUNS_PER_WEEK) &&
-            (record.upperBandMaxRunMeters == null || (record.upperBandMaxRunMeters.isFinite() && record.upperBandMaxRunMeters > 0.0)) &&
+            (record.danielsMaxRunMeters == null || (record.danielsMaxRunMeters.isFinite() && record.danielsMaxRunMeters > 0.0)) &&
             (record.taperWeeks == null || record.taperWeeks in 0..maxWeeks) &&
             (record.downWeekEvery == null || record.downWeekEvery in PlanRequestValidator.DOWN_WEEK_INTERVALS) &&
             record.downWeekIndexes.all { it in PlanRevision.LAST_WEEK..maxWeeks } &&
