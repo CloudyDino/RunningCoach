@@ -146,8 +146,14 @@ internal fun dismissesDrawer(
     type: KeyEventType,
 ): Boolean = key == Key.Escape && type == KeyEventType.KeyDown
 
-/** A span bar's piece as assistive technology reads it: what the span is and the days it covers, on every piece. */
-internal fun spanSpokenLabel(entry: SpanEntry): String = "${entry.label}, ${agendaRange(entry.span.first, entry.span.last)}"
+/**
+ * A span bar's piece or agenda row as assistive technology reads it: what the span is and the days it covers, on every
+ * piece, and [SELECTED] while its detail shows.
+ */
+internal fun spanSpokenLabel(
+    entry: SpanEntry,
+    selected: Boolean = false,
+): String = listOfNotNull(entry.label, agendaRange(entry.span.first, entry.span.last), SELECTED.takeIf { selected }).joinToString(", ")
 
 /** The theme's scrim over the page behind the overlaid drawer; a click on it calls [onDismiss]. */
 @Composable
@@ -679,6 +685,7 @@ private fun DayCell(
         val selectedSpanId = (selection as? CalendarSelection.Span)?.entry?.span?.eventId
         day.spans.forEach { entry ->
             // A day cell cuts the label short, a Limited cap first; hovering any piece of the bar shows all of it.
+            val chosen = entry.span.eventId == selectedSpanId
             WithTooltip(entry.label) {
                 SpanBar(
                     entry.label.takeIf { entry.showsLabel },
@@ -686,10 +693,10 @@ private fun DayCell(
                     starts = entry.starts,
                     ends = entry.ends,
                     modifier = Modifier.fillMaxWidth(),
-                    selected = entry.span.eventId == selectedSpanId,
+                    selected = chosen,
                     light = entry.light,
                     hatched = entry.hatched,
-                    description = spanSpokenLabel(entry),
+                    description = spanSpokenLabel(entry, chosen),
                     onClick = { onSelect(CalendarSelection.Span(entry)) },
                 )
             }

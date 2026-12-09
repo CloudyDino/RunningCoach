@@ -251,7 +251,11 @@ Framework (Compose web), not fixable in RunningCoach:
   screen reader is not told where keyboard focus is. This is the most serious
   gap for keyboard and screen-reader users.
 - The canvas carries `role="generic"` with `tabindex="0"`. Radio buttons use
-  `aria-selected` instead of `aria-checked`. Tabs have no `tablist` parent.
+  `aria-selected` instead of `aria-checked`, and a selected button (a
+  calendar chip, span bar or agenda row) gets `aria-selected`, which ARIA
+  does not allow on a button, so screen readers ignore it there; those
+  labels also end in "selected". axe's `aria-allowed-attr` known gap hides
+  both. Tabs have no `tablist` parent.
   Scroll containers get `aria-orientation` without a role and cannot be
   focused.
 - The mirror root is an `aria-live="polite"` region, which may make some

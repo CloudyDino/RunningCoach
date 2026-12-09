@@ -10,7 +10,9 @@ const KNOWN_GAPS = {
     // Compose's web mirror (framework):
     "aria-roles": "the canvas carries role=generic, which is not allowed on a focusable element",
     "aria-required-attr": "radio buttons are mirrored with aria-selected instead of aria-checked",
-    "aria-allowed-attr": "radio buttons use aria-selected; scroll containers get aria-orientation without a role",
+    "aria-allowed-attr":
+        "radio buttons use aria-selected; scroll containers get aria-orientation without a role; a selected button (a calendar " +
+        "chip, span bar or agenda row) gets aria-selected, which screen readers ignore there, so its label also says \"selected\"",
     "aria-required-parent": "tabs are not wrapped in a tablist; Compose has no tablist role",
     "scrollable-region-focusable": "mirrored scroll containers are not keyboard focusable",
     // RunningCoach page and UI (app):

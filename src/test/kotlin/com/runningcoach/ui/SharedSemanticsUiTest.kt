@@ -12,7 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -48,6 +47,8 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.testing.syntheticSuggestion
 import com.runningcoach.ui.components.AdaptiveSheet
@@ -60,13 +61,13 @@ import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Input
 import com.runningcoach.ui.components.LOADING
 import com.runningcoach.ui.components.PanelHeader
-import com.runningcoach.ui.components.SpanBar
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 /**
  * What the shared UI tells assistive technology and offers the keyboard: headings, named fields and progress, the
@@ -213,11 +214,12 @@ class SharedSemanticsUiTest {
                 }
             }
             onNode(hasContentDescription("Easy 5 mi, Wed 3 Mar, Easy, ", substring = true)).apply {
-                assert(hasContentDescription(", planned", substring = true))
+                // Said in words too: the browser drops the selected state on a button.
+                assert(hasContentDescription(", planned, selected", substring = true))
                 assertIsSelected()
             }
             onNode(hasContentDescription("Tempo 6 mi, Thu 4 Mar", substring = true)).apply {
-                assert(hasContentDescription(", missed, moving", substring = true))
+                assert(hasContentDescription("Tempo 6 mi, Thu 4 Mar, Easy, 5.0 mi, missed, moving"))
                 assertIsNotSelected()
             }
             onNode(hasContentDescription("Long 10 mi, Tue 2 Mar", substring = true))
@@ -225,18 +227,41 @@ class SharedSemanticsUiTest {
         }
 
     @Test
-    fun `every piece of a span bar is named by its span, and the chosen one is selected`() =
+    fun `every piece of a span bar is named by its span, and says it is selected while its detail shows`() =
         runComposeUiTest {
-            show {
-                Column {
-                    SpanBar("Holiday", Color.Green, true, false, selected = true, description = "Holiday, 1–3 Mar", onClick = {})
-                    SpanBar(null, Color.Green, false, true, description = "Holiday, 1–3 Mar", onClick = {})
+            val holiday = CalendarSpan(7, SpanKind.HOLIDAY, mar1, LocalDate(2027, 3, 3), "Holiday", null)
+            val other = CalendarSpan(8, SpanKind.SICK, LocalDate(2027, 3, 5), LocalDate(2027, 3, 5), "Sick", null)
+            val week =
+                week().let { w ->
+                    w.copy(
+                        days =
+                            w.days.map { d ->
+                                d.copy(spans = listOf(holiday, other).filter { d.date in it.first..it.last }.map { SpanEntry(it, d.date) })
+                            },
+                    )
                 }
+            val chosen = CalendarSelection.Span(SpanEntry(holiday, mar1))
+            show {
+                MonthGridView(
+                    listOf(week),
+                    chosen,
+                    false,
+                    Modifier,
+                    {},
+                    { false },
+                    emptyList(),
+                    null,
+                    DayGestures({}, {}, {}, {}),
+                ) { _, _ -> }
             }
-            val pieces = onAllNodes(role(Role.Button) and hasContentDescription("Holiday, 1–3 Mar"))
-            pieces.assertCountEquals(2)
-            pieces[0].assertIsSelected()
-            pieces[1].assertIsNotSelected()
+            val pieces = onAllNodes(role(Role.Button) and hasContentDescription(spanSpokenLabel(chosen.entry, selected = true)))
+            pieces.assertCountEquals(3)
+            (0..2).forEach { pieces[it].assertIsSelected() }
+            assertTrue(spanSpokenLabel(chosen.entry, selected = true).endsWith(", selected"))
+            onNode(role(Role.Button) and hasContentDescription("Sick", substring = true)).apply {
+                assert(!hasContentDescription(", selected", substring = true))
+                assertIsNotSelected()
+            }
         }
 
     @Test

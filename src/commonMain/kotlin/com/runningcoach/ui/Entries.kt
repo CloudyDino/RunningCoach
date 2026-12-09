@@ -63,6 +63,13 @@ const val RESTRICTED_DAY = "on a restricted day"
 /** How a chip says, to assistive technology, that it is being dragged or shown moved elsewhere. */
 const val MOVING = "moving"
 
+/**
+ * How a chip, span bar or agenda row says it is the one whose detail shows. Their semantics carry the selected state too,
+ * but the browser's mirror writes that as aria-selected, which ARIA does not allow on a button, so screen readers there
+ * never announce it (axe's aria-allowed-attr, a known gap); the label says it instead.
+ */
+const val SELECTED = "selected"
+
 /** [this] entry's status in words, which its chip otherwise shows only by its look (tinted, outlined or dashed). */
 val DayEntry.statusLabel: String
     get() =
@@ -78,12 +85,13 @@ val DayEntry.statusLabel: String
 
 /**
  * [this] entry's chip or agenda card as assistive technology reads it: its title, date, kind, figure and status in
- * words, then whether its plan is not applied, how far off target it ran, whether its day restricts training and whether
- * it is [moving], as in "Easy 8 km, Wed 9 Dec, Easy, 13 km, planned".
+ * words, then whether its plan is not applied, how far off target it ran, whether its day restricts training, whether
+ * it is [moving] and whether it is [selected], as in "Easy 8 km, Wed 9 Dec, Easy, 13 km, planned, selected".
  */
 fun DayEntry.spokenLabel(
     units: Units,
     moving: Boolean = false,
+    selected: Boolean = false,
 ): String =
     listOfNotNull(
         title,
@@ -95,6 +103,7 @@ fun DayEntry.spokenLabel(
         offTargetLabel(units)?.let { "off target, $it" },
         RESTRICTED_DAY.takeIf { deEmphasised },
         MOVING.takeIf { moving },
+        SELECTED.takeIf { selected },
     ).joinToString(", ")
 
 /** What the drawer says of an [EntryState.EXCUSED] workout. */
@@ -145,7 +154,7 @@ fun entryColor(entry: DayEntry): Color =
         else -> ext.zoneRest
     }
 
-/** [entry] as a [WorkoutChip] in the current units; a clickable one reads as [spokenLabel], [moving] or not. */
+/** [entry] as a [WorkoutChip] in the current units; a clickable one reads as [spokenLabel], [moving] and [selected] or not. */
 @Composable
 fun EntryChip(
     entry: DayEntry,
@@ -165,6 +174,6 @@ fun EntryChip(
     compact = compact,
     singleLine = singleLine,
     selected = selected,
-    description = onClick?.let { entry.spokenLabel(LocalUnits.current, moving) },
+    description = onClick?.let { entry.spokenLabel(LocalUnits.current, moving, selected) },
     onClick = onClick,
 )

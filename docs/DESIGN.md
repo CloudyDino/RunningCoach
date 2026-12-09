@@ -167,7 +167,8 @@ label, after any enclosing one's ("Away, First day"), with its error or else its
 its placeholder, and an error marks it invalid. The loading line and a busy button's spinner are named "Loading". The
 Fitness chart is a described image with each day's values as text over it. A calendar chip or agenda card reads its
 status in words (`spokenLabel`: done, planned, missed…, then not applied, off target, a restricted day or moving), and
-chips, span bars and agenda rows carry the standard selected state rather than a border alone. Everything a drag or
+chips, span bars and agenda rows carry the standard selected state rather than a border alone, and their labels end in
+"selected" too, as the browser drops that state on a button. Everything a drag or
 long press does has a keyboard way: each day's date is a "Mark time off" control (Enter or Space) calling the same day
 action as a click on the day's space, which opens the time-off editor, and a chip chosen from the keyboard moves focus
 into its detail, so "Move to…" comes next. Every sheet and dialog (`modalContent`) takes focus as it opens, keeps Tab

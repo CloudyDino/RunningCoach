@@ -285,8 +285,10 @@ private fun AgendaSpanRow(
             .background(color.copy(alpha = if (entry.light) ext.spanLightAlpha else SPAN_TINT_ALPHA))
             .then(if (selected) Modifier.border(AgendaSize.selected, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { this.selected = selected }
-            .padding(horizontal = Spacing.l, vertical = Spacing.s),
+            .semantics {
+                contentDescription = spanSpokenLabel(entry, selected)
+                this.selected = selected
+            }.padding(horizontal = Spacing.l, vertical = Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
@@ -451,7 +453,7 @@ private fun AgendaCard(
     val figure = entry.copy(notApplied = false).chipMeta(units, singleLine = true)
     val done = look == ChipLook.DONE
     // Read as one: "Easy 8 km, Wed 9 Dec, Easy, 8.0 km, done, off target, 3 s/km slow".
-    val description = entry.spokenLabel(units, moving)
+    val description = entry.spokenLabel(units, moving, selected)
     Row(
         modifier
             .heightIn(min = AgendaSize.row)
