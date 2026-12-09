@@ -20,5 +20,8 @@ private val ActivationKeys = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar)
 /** Whether [event] activates a control from the keyboard: Enter, the keypad's Enter or Space going down. */
 internal fun activates(event: KeyEvent): Boolean = event.type == KeyEventType.KeyDown && event.key in ActivationKeys
 
+/** Whether [event] is an activating key ([activates]) coming back up. */
+internal fun releases(event: KeyEvent): Boolean = event.type == KeyEventType.KeyUp && event.key in ActivationKeys
+
 /** The accessible name of a loading line or busy spinner, which shows no text of its own. */
 const val LOADING = "Loading"

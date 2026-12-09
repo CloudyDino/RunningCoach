@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import com.runningcoach.ui.components.activates
+import com.runningcoach.ui.components.releases
 import com.runningcoach.ui.theme.Strokes
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.format
@@ -89,12 +90,23 @@ internal class DetailFocusRequest {
 
 internal val LocalDetailFocus = staticCompositionLocalOf { DetailFocusRequest() }
 
-/** On [entry]'s chip or card: asks for its detail to take focus as the keyboard activates it, ahead of its own click. */
+/**
+ * On [entry]'s chip or card: asks for its detail to take focus once the keyboard has activated it. The ask waits for the
+ * key to come up, after the chip's own click: asked on the way down, a detail already showing (the wide calendar's docked
+ * default) would take focus at once, and the chip would never see the key come up, nor run its click.
+ */
 @Composable
 internal fun Modifier.focusesDetailFromKeyboard(entry: DayEntry): Modifier {
     val request = LocalDetailFocus.current
+    var pressed by remember { mutableStateOf(false) }
     return onPreviewKeyEvent { event ->
-        if (activates(event)) request.entry = entry
+        when {
+            activates(event) -> pressed = true
+            pressed && releases(event) -> {
+                pressed = false
+                request.entry = entry
+            }
+        }
         false
     }
 }

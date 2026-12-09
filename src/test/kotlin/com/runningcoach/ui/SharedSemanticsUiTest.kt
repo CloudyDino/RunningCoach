@@ -39,6 +39,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -314,6 +315,42 @@ class SharedSemanticsUiTest {
                 tabs++
             }
             onNode(hasText(MOVE_TO)).assertIsFocused()
+        }
+
+    @Test
+    fun `a chip whose detail already shows still runs its click from the keyboard before focus moves there`() =
+        runComposeUiTest {
+            var selection by mutableStateOf<CalendarSelection?>(null)
+            show {
+                Row {
+                    MonthGridView(
+                        listOf(week(easy, tempo)),
+                        selection,
+                        strips = false,
+                        Modifier.weight(1f),
+                        { selection = it },
+                        { false },
+                        emptyList(),
+                        null,
+                        DayGestures({}, {}, {}, {}),
+                    ) { _, _ -> }
+                    // As the wide calendar docks today's workout before any is chosen.
+                    val shown = (selection as? CalendarSelection.Entry)?.entry ?: easy
+                    Box(Modifier.width(DrawerWidth).testTag(DETAIL)) {
+                        WorkoutDetail(shown, { selection = null }, emptyList()) { AppButton(MOVE_TO, {}) }
+                    }
+                }
+            }
+            val chip = onNode(hasContentDescription("Easy 5 mi,", substring = true))
+            chip.requestFocus()
+            chip.performKeyInput { keyDown(Key.Enter) }
+            waitForIdle()
+            // Going down, the key leaves focus on the chip, which waits for it to come up.
+            chip.assertIsFocused()
+            onRoot().performKeyInput { keyUp(Key.Enter) }
+            waitForIdle()
+            assertEquals(easy, (selection as? CalendarSelection.Entry)?.entry, "the chip's click ran")
+            onNode(isFocused()).assert(hasAnyAncestor(hasTestTag(DETAIL)))
         }
 
     // Sheets and dialogs
