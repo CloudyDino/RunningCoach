@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -39,9 +40,11 @@ import androidx.compose.ui.unit.dp
 import com.runningcoach.data.AppInfo
 import com.runningcoach.data.ConnectionStatus
 import com.runningcoach.ui.components.Hairline
+import com.runningcoach.ui.components.LOADING
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Split
 import com.runningcoach.ui.components.WithTooltip
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.components.topGlow
 import com.runningcoach.ui.theme.ExtendedColors
 import com.runningcoach.ui.theme.Motion
@@ -57,8 +60,9 @@ fun LaunchScreen() {
     Box(Modifier.fillMaxSize().topGlow(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
             Brand(size = 18)
+            val loading = Modifier.semantics { contentDescription = LOADING }
             LinearProgressIndicator(
-                Modifier.width(160.dp).height(2.dp).clip(CircleShape),
+                loading.width(160.dp).height(2.dp).clip(CircleShape),
                 color = ext.data2,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
@@ -276,7 +280,7 @@ internal fun Section(
     1f,
     {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            Text(title, style = MaterialTheme.typography.sectionTitle)
+            Text(title, Modifier.asHeading(), style = MaterialTheme.typography.sectionTitle)
             description?.let { Muted(it) }
         }
     },

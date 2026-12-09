@@ -58,6 +58,7 @@ import com.runningcoach.ui.components.PanelHeader
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.WorkoutChip
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.ChecklistSize
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
@@ -192,7 +193,7 @@ private fun WeekPeek(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             Text(
                 "Week ${week + 1} · ${monday.format(Dates.dayMonth)} – ${sundayOnOrAfter(monday).format(Dates.dayMonth)}",
-                Modifier.weight(1f),
+                Modifier.weight(1f).asHeading(),
                 style = MaterialTheme.typography.titleSmall,
             )
             if (plan.weeks.getOrNull(week)?.downWeek == true) Tag("Down week")

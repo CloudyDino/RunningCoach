@@ -16,9 +16,7 @@ const KNOWN_GAPS = {
     // RunningCoach page and UI (app):
     region: "the preview's Compose container is not inside a landmark such as <main>",
     "landmark-one-main": "the preview page has no <main>; the app's index.html should put the Compose container in one",
-    "page-has-heading-one": "no heading semantics on page titles",
     "aria-input-field-name": "Field labels are separate text, not the text field's accessible name",
-    "aria-progressbar-name": "the busy spinner has no content description",
 };
 
 test("the Compose accessibility tree has no new axe violations", async ({ page }, testInfo) => {
@@ -47,9 +45,11 @@ test("controls are exposed with roles and names", async ({ page }) => {
     await page.goto(PREVIEW_URL);
     await waitForCompose(page);
     expect(await page.locator("html").getAttribute("lang")).toBe("en");
-    for (const role of ["button", "tab", "textbox", "radio"]) {
+    for (const role of ["button", "tab", "textbox", "radio", "heading"]) {
         expect(await page.getByRole(role).count(), `${role} nodes in the accessibility tree`).toBeGreaterThan(0);
     }
     const unnamed = await page.getByRole("button").evaluateAll((els) => els.filter((e) => !(e.getAttribute("aria-label") || e.textContent.trim())).length);
     expect(unnamed, "buttons without an accessible name").toBe(0);
+    await expect(page.getByRole("heading", { name: "UI preview", exact: true })).toBeAttached();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("RunningCoach UI preview");
 });

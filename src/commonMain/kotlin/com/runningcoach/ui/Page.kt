@@ -25,9 +25,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import com.runningcoach.ui.components.LOADING
 import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.PhoneFrameSize
 import com.runningcoach.ui.theme.PhoneSpacing
 import com.runningcoach.ui.theme.Spacing
@@ -148,7 +152,13 @@ private fun PageHeader(
         ) {
             // The context shows at every width: the athlete stays whole, and the detail after it shortens first.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    Modifier.asHeading(),
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (context.isNotEmpty()) {
                     Row(Modifier.weight(1f, fill = false)) {
                         Muted(context.first(), small = false, maxLines = 1)
@@ -170,7 +180,7 @@ private fun PageHeader(
                 actions()
             }
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (loading) LoadingLine()
     }
 }
 
@@ -192,7 +202,13 @@ private fun PhoneTopBar(
         TopBarLayout(
             {
                 Column(Modifier.heightIn(min = PhoneFrameSize.topBar), verticalArrangement = Arrangement.Center) {
-                    Text(title, style = MaterialTheme.typography.phoneTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        title,
+                        Modifier.asHeading(),
+                        style = MaterialTheme.typography.phoneTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     if (context.isNotEmpty()) Muted(context.joinToString(" · "), maxLines = 1)
                 }
             },
@@ -208,9 +224,13 @@ private fun PhoneTopBar(
             },
             { avatar?.invoke() },
         )
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (loading) LoadingLine()
     }
 }
+
+/** The page's thin loading line, named for assistive technology. */
+@Composable
+private fun LoadingLine() = LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = LOADING })
 
 /** At most this share of the top bar's width goes to actions beside the title; more moves them to their own row. */
 private const val INLINE_ACTIONS_SHARE = 0.4f

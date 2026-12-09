@@ -44,6 +44,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,7 +76,9 @@ fun AppButton(
 ) {
     val content: @Composable RowScope.() -> Unit = {
         if (busy) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+            // Its own node, so the button keeps its label as its name and the spinner is named apart.
+            val spinner = Modifier.semantics(mergeDescendants = true) { contentDescription = LOADING }
+            CircularProgressIndicator(spinner.size(14.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
             Spacer(Modifier.width(Spacing.m))
         } else if (icon != null) {
             Icon(icon, null, Modifier.size(IconSize.inline))

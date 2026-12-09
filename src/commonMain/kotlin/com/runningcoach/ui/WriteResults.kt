@@ -25,6 +25,7 @@ import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Receipt
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ext
 
@@ -207,7 +208,7 @@ fun AcceptResultView(
 fun VerificationReportView(report: VerificationReport) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            Text("Checks", style = MaterialTheme.typography.titleSmall)
+            Text("Checks", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
             if (report.passed) {
                 Tag("${report.checks.size} of ${report.checks.size} pass", Tone.SUCCESS)
             } else {

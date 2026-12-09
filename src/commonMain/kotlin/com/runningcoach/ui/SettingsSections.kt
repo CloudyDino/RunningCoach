@@ -29,6 +29,7 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.OptionCard
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Segmented
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.theme.DataStyle
 import com.runningcoach.ui.theme.Spacing
@@ -173,7 +174,11 @@ private fun LogoutPanel(
 ) {
     var clear by remember { mutableStateOf(false) }
     Panel(Modifier.widthIn(max = AccountPanelWidth)) {
-        Text(if (oauth) "Disconnect intervals.icu?" else "Log out of intervals.icu?", style = MaterialTheme.typography.titleSmall)
+        Text(
+            if (oauth) "Disconnect intervals.icu?" else "Log out of intervals.icu?",
+            Modifier.asHeading(),
+            style = MaterialTheme.typography.titleSmall,
+        )
         Muted(
             if (oauth) {
                 "Access is revoked and the token removed from ${theStore(signIn.keyLocation)}. Choose what happens to the local data."

@@ -258,13 +258,14 @@ Framework (Compose web), not fixable in RunningCoach:
   screen readers announce unrelated updates.
 - Forced-colours (high-contrast) modes do not restyle canvas-drawn content,
   so the app's own themes must provide sufficient contrast.
+- The mirror sets no `aria-level`, so a `heading()` is level 2. The host
+  pages carry a visually hidden `<h1>` naming the app, and page, card and
+  section titles are the level-2 headings under it.
 
 RunningCoach UI and page (fixable here):
 
 - Field labels are separate text, so text fields are named by their
   placeholder or not at all (for example, "Goal time").
-- The busy spinner's progress bar has no name.
-- Page titles lack `heading()` semantics, so there is no heading structure.
 - The selected `Segmented` option is exposed as `aria-disabled`.
 - Charts, sparklines and the data table are exposed as loose text, not as a
   described image or a table.

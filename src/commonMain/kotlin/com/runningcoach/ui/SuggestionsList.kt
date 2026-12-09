@@ -61,6 +61,7 @@ import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.WorkoutChange
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.TriageSize
@@ -213,7 +214,7 @@ internal fun TriageList(
     if (suggestions.isEmpty()) {
         realign?.invoke(true)
         Panel(Modifier.fillMaxWidth()) {
-            Text("No suggestions", style = MaterialTheme.typography.titleMedium)
+            Text("No suggestions", Modifier.asHeading(), style = MaterialTheme.typography.titleMedium)
             Muted(noSuggestionsText(planShown, calendar), small = false)
         }
         return
@@ -299,7 +300,7 @@ internal fun GoalRow(
     var editing by remember { mutableStateOf(false) }
     if (editing) {
         Panel(Modifier.fillMaxWidth()) {
-            Text(if (goalSec == null) "Set goal" else "Edit goal", style = MaterialTheme.typography.titleSmall)
+            Text(if (goalSec == null) "Set goal" else "Edit goal", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
             GoalEditor(goalSec, onSave, enabled) { editing = false }
         }
         return

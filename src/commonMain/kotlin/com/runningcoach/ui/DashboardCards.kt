@@ -37,6 +37,7 @@ import com.runningcoach.ui.components.PhaseRibbon
 import com.runningcoach.ui.components.RangeBar
 import com.runningcoach.ui.components.RibbonLabel
 import com.runningcoach.ui.components.Tag
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.FitnessSize
 import com.runningcoach.ui.theme.IconSize
@@ -174,7 +175,7 @@ internal fun ReadinessCard(
                 Icon(icon, null, Modifier.size(IconSize.inline), tint = tone)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-                Text(view.title, style = MaterialTheme.typography.titleMedium)
+                Text(view.title, Modifier.asHeading(), style = MaterialTheme.typography.titleMedium)
                 Muted(view.detail)
             }
         }

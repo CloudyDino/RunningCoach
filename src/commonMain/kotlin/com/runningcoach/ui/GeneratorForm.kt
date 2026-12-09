@@ -47,6 +47,7 @@ import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.OptionCard
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.components.withCurrentDate
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
@@ -135,7 +136,7 @@ internal fun FormCard(
             "Fitness anchor",
             state.selectedAnchor?.let { "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(it))}" } ?: "None yet",
         ) {
-            if (!compact) Text("Fitness anchor", style = MaterialTheme.typography.titleSmall)
+            if (!compact) Text("Fitness anchor", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
             when {
                 state.candidates.isNotEmpty() -> Unit
                 estimate != null -> Notice(estimatedAnchorText(estimate, state.typicalEasyPace, units))
@@ -167,7 +168,7 @@ internal fun FormCard(
         } else {
             Hairline()
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                Text("Hard efforts", style = MaterialTheme.typography.titleSmall)
+                Text("Hard efforts", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
                 Muted("Tick runs that were races or workouts")
             }
             HardEfforts(state, holder::toggleHardEffort)

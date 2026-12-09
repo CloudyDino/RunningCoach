@@ -127,7 +127,7 @@ fun AdaptiveSheet(
                     IconAction(AppIcons.Close, CLOSE_SHEET, onDismiss, bordered = false)
                     Text(
                         title,
-                        Modifier.weight(1f),
+                        Modifier.weight(1f).asHeading(),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
