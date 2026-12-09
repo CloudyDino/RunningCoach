@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +86,9 @@ class TextFocus(
     }
 }
 
+/** What an [Input] marked as an error says of itself when no [Labelled] error names the problem. */
+internal const val INVALID = "Invalid entry"
+
 /** The shell's [TextFocus], which every [Input] reports to. */
 val LocalTextFocus = staticCompositionLocalOf { TextFocus() }
 
@@ -107,7 +112,10 @@ fun Field(
     }
 }
 
-/** The bare 38 dp input box used by [Field]; [trailing] sits at its end, after any suffix. */
+/**
+ * The bare 38 dp input box used by [Field]; [trailing] sits at its end, after any suffix. Its accessible name is [label]
+ * or, inside [Labelled], that label with its error or help; [isError] marks it invalid for assistive technology too.
+ */
 @Composable
 fun Input(
     value: String,
@@ -119,9 +127,12 @@ fun Input(
     secret: Boolean = false,
     onSubmit: (() -> Unit)? = null,
     onBlur: (() -> Unit)? = null,
+    label: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val field = LocalFieldLabel.current
+    val spoken = label?.let { listOfNotNull(it, field?.error ?: field?.help).joinToString(", ") } ?: field?.spoken
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val textFocus = LocalTextFocus.current
@@ -146,7 +157,12 @@ fun Input(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier,
+        // Named by its label rather than its placeholder, which the browser's mirror would otherwise read as its name.
+        modifier =
+            modifier.semantics {
+                spoken?.takeIf { it.isNotEmpty() }?.let { contentDescription = it }
+                if (isError) error(field?.error ?: INVALID)
+            },
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
@@ -296,7 +312,7 @@ fun AppMenu(
     // In a phone frame the menu is a sheet from the bottom, its rows the full width and at least [TouchTarget.min] tall.
     if (windowClass.compact) {
         if (expanded) {
-            BottomSheet(onDismiss) {
+            BottomSheet(onDismiss, title = header) {
                 header?.let { Cap(it, Modifier.padding(horizontal = Spacing.s, vertical = Spacing.s)) }
                 AppMenuScope(onDismiss, sheet = true).content()
             }

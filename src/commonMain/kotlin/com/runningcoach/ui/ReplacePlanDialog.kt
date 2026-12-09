@@ -38,6 +38,7 @@ import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.WorkoutChange
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.components.firstName
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Elevation
@@ -189,7 +190,7 @@ private fun ReviewFacts(
     review: ReplaceReview,
 ) {
     var allDays by remember { mutableStateOf(false) }
-    Text(reviewTitle(review), style = MaterialTheme.typography.titleMedium)
+    Text(reviewTitle(review), Modifier.asHeading(), style = MaterialTheme.typography.titleMedium)
     review.adds?.let { Fact(AppIcons.Plus, ext.successText) { Text(addsText(it), style = MaterialTheme.typography.bodyMedium) } }
     Fact(
         AppIcons.Warning,

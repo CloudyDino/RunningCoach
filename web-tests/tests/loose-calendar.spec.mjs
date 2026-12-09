@@ -55,7 +55,7 @@ test("a calendar workout can be moved and deleted with browser history", async (
     await page.goto(PRODUCTION_URL);
     await waitForCompose(page);
     await page.getByRole("tab", { name: "Calendar", exact: true }).click({ force: true });
-    const chip = await page.getByRole("button", { name: "Easy run", exact: true }).boundingBox();
+    const chip = await page.getByRole("button", { name: /^Easy run,/ }).boundingBox();
     const target = await page.getByText("11", { exact: true }).boundingBox();
     expect(chip).not.toBeNull();
     expect(target).not.toBeNull();
@@ -75,13 +75,13 @@ test("a calendar workout can be moved and deleted with browser history", async (
     });
     await expect(page.getByText("Moved and verified.")).toBeVisible();
     await expect.poll(async () => {
-        const moved = await page.getByRole("button", { name: "Easy run", exact: true }).boundingBox();
+        const moved = await page.getByRole("button", { name: /^Easy run,/ }).boundingBox();
         const eleven = await page.getByText("11", { exact: true }).boundingBox();
         const twelve = await page.getByText("12", { exact: true }).boundingBox();
         return moved && eleven && twelve && moved.x + moved.width / 2 > eleven.x && moved.x + moved.width / 2 < twelve.x;
     }).toBe(true);
-    const moved = await page.getByRole("button", { name: "Easy run", exact: true }).boundingBox();
-    const partner = await page.getByRole("button", { name: "Tempo", exact: true }).boundingBox();
+    const moved = await page.getByRole("button", { name: /^Easy run,/ }).boundingBox();
+    const partner = await page.getByRole("button", { name: /^Tempo,/ }).boundingBox();
     await page.mouse.move(moved.x + moved.width / 2, moved.y + moved.height / 2);
     await page.mouse.down();
     await page.mouse.move(partner.x + partner.width / 2, partner.y + partner.height / 2, { steps: 12 });
@@ -91,10 +91,10 @@ test("a calendar workout can be moved and deleted with browser history", async (
     await page.getByRole("button", { name: "Cancel", exact: true }).click({ force: true });
     expect(writes).toHaveLength(1);
 
-    await page.getByRole("button", { name: "Easy run", exact: true }).click({ force: true });
+    await page.getByRole("button", { name: /^Easy run,/ }).click({ force: true });
     await expect(page.getByRole("button", { name: "Move to…" })).toBeVisible();
-    const movedAfterCancel = await page.getByRole("button", { name: "Easy run", exact: true }).boundingBox();
-    const partnerAfterCancel = await page.getByRole("button", { name: "Tempo", exact: true }).boundingBox();
+    const movedAfterCancel = await page.getByRole("button", { name: /^Easy run,/ }).boundingBox();
+    const partnerAfterCancel = await page.getByRole("button", { name: /^Tempo,/ }).boundingBox();
     await page.mouse.move(movedAfterCancel.x + movedAfterCancel.width / 2, movedAfterCancel.y + movedAfterCancel.height / 2);
     await page.mouse.down();
     await page.mouse.move(
@@ -116,8 +116,8 @@ test("a calendar workout can be moved and deleted with browser history", async (
     ]);
 
     await page.waitForTimeout(800);
-    const swapped = await page.getByRole("button", { name: "Easy run", exact: true }).boundingBox();
-    const swappedPartner = await page.getByRole("button", { name: "Tempo", exact: true }).boundingBox();
+    const swapped = await page.getByRole("button", { name: /^Easy run,/ }).boundingBox();
+    const swappedPartner = await page.getByRole("button", { name: /^Tempo,/ }).boundingBox();
     const eleven = await page.getByText("11", { exact: true }).boundingBox();
     const twelve = await page.getByText("12", { exact: true }).boundingBox();
     expect(swapped).not.toBeNull();

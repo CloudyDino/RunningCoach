@@ -13,6 +13,7 @@ import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.Spacing
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -28,7 +29,7 @@ internal fun WebAcceptRecoveryPanel(
     if (state.pending.isEmpty()) return
     Muted(PENDING_CALENDAR_EDIT)
     state.pending.groupBy { it.athleteId }.forEach { (athleteId, pending) ->
-        Text(athleteName(athleteId), style = MaterialTheme.typography.titleSmall)
+        Text(athleteName(athleteId), Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
         pending.forEach { edit ->
             Panel(Modifier.fillMaxWidth()) {
                 Text(edit.workout, style = MaterialTheme.typography.bodyMedium)

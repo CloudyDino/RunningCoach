@@ -72,14 +72,41 @@ fun projectedText(view: FitnessView): String? =
         "${it.date.format(Dates.weekdayDayMonth)}, projected: ${fitnessFatigueText(it)} · Form ${fitnessFigure(it.form)}"
     }
 
-/** What the Fitness chart shows, for a screen reader: its dates, then the last projected day's figures when there is one. */
+/**
+ * What the Fitness chart shows, for a screen reader: its dates, how fitness moved up to the current day and that day's
+ * figures, then the last projected day's figures when there is one. Each day's own figures are [fitnessPointText].
+ */
 fun fitnessChartText(view: FitnessView): String {
     val span =
         view.days.takeIf { it.isNotEmpty() }?.let {
             "Fitness and fatigue, ${it.first().date.format(Dates.dayMonth)} to ${it.last().date.format(Dates.dayMonth)}"
         }
-    return listOfNotNull(span, projectedText(view)).joinToString(". ")
+    val first = view.past.firstOrNull()
+    val current = view.current
+    val trend =
+        if (first != null && current != null && first != current) {
+            val from = fitnessFigure(first.fitness)
+            val to = fitnessFigure(current.fitness)
+            val since = "since ${first.date.format(Dates.dayMonth)}"
+            when {
+                from == to -> "Fitness steady at $to $since"
+                current.fitness > first.fitness -> "Fitness up from $from to $to $since"
+                else -> "Fitness down from $from to $to $since"
+            }
+        } else {
+            null
+        }
+    val now = current?.let { fitnessPointText(it, projected = false) }
+    return listOfNotNull(span, trend, now, projectedText(view)).joinToString(". ")
 }
+
+/** One day of the Fitness chart in words, as in "Wed 3 Mar: fitness 46, fatigue 42, form 4"; a [projected] day says so. */
+fun fitnessPointText(
+    day: FitnessDay,
+    projected: Boolean,
+): String =
+    "${day.date.format(Dates.weekdayDayMonth)}${if (projected) ", projected" else ""}: " +
+        "fitness ${fitnessFigure(day.fitness)}, fatigue ${fitnessFigure(day.fatigue)}, form ${formFigure(day.form)}"
 
 /** intervals.icu's form zones, highest first: each holds a form from its [floor] up to the next zone's. */
 enum class FormZone(

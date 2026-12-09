@@ -41,6 +41,9 @@ object Hatch {
 /** Line widths: the hairline border of every card, inset, notice, pill, keyboard hint and divider. */
 object Strokes {
     val hairline = 1.dp
+
+    /** The ring a control added for the keyboard draws while it has focus, and only then. */
+    val focus = 2.dp
 }
 
 /**

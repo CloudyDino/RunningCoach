@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -61,6 +62,7 @@ import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.WorkoutChange
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.TriageSize
@@ -213,7 +215,7 @@ internal fun TriageList(
     if (suggestions.isEmpty()) {
         realign?.invoke(true)
         Panel(Modifier.fillMaxWidth()) {
-            Text("No suggestions", style = MaterialTheme.typography.titleMedium)
+            Text("No suggestions", Modifier.asHeading(), style = MaterialTheme.typography.titleMedium)
             Muted(noSuggestionsText(planShown, calendar), small = false)
         }
         return
@@ -299,7 +301,7 @@ internal fun GoalRow(
     var editing by remember { mutableStateOf(false) }
     if (editing) {
         Panel(Modifier.fillMaxWidth()) {
-            Text(if (goalSec == null) "Set goal" else "Edit goal", style = MaterialTheme.typography.titleSmall)
+            Text(if (goalSec == null) "Set goal" else "Edit goal", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
             GoalEditor(goalSec, onSave, enabled) { editing = false }
         }
         return
@@ -446,7 +448,11 @@ private fun SuggestionRow(
         Modifier
             .bringIntoViewRequester(view)
             .then(if (focused) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = FOCUSED_TINT_ALPHA)) else Modifier)
-            .semantics { selected = focused },
+            // One group, its title, reason and Review read together, selected while J and K have it.
+            .semantics {
+                isTraversalGroup = true
+                selected = focused
+            },
     ) {
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.section, vertical = Spacing.l),

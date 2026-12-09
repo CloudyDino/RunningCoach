@@ -251,23 +251,32 @@ Framework (Compose web), not fixable in RunningCoach:
   screen reader is not told where keyboard focus is. This is the most serious
   gap for keyboard and screen-reader users.
 - The canvas carries `role="generic"` with `tabindex="0"`. Radio buttons use
-  `aria-selected` instead of `aria-checked`. Tabs have no `tablist` parent.
+  `aria-selected` instead of `aria-checked`, and a selected button (a
+  calendar chip, span bar or agenda row) gets `aria-selected`, which ARIA
+  does not allow on a button, so screen readers ignore it there; those
+  labels also end in "selected". axe's `aria-allowed-attr` known gap hides
+  both. Tabs have no `tablist` parent.
   Scroll containers get `aria-orientation` without a role and cannot be
   focused.
 - The mirror root is an `aria-live="polite"` region, which may make some
   screen readers announce unrelated updates.
 - Forced-colours (high-contrast) modes do not restyle canvas-drawn content,
   so the app's own themes must provide sufficient contrast.
+- The mirror sets no `aria-level`, so a `heading()` is level 2. The host
+  pages carry a visually hidden `<h1>` naming the app, and page, card and
+  section titles are the level-2 headings under it.
+- A Compose `Dialog` is mirrored as `role="dialog"` with `aria-modal` and the
+  page behind it `inert`, but with no name: `paneTitle` is not mirrored, and
+  `dialog()` on the content only nests a second dialog. Each sheet and dialog
+  sets its title as the pane title for desktop assistive technology, and its
+  title is a heading inside it.
 
 RunningCoach UI and page (fixable here):
 
-- Field labels are separate text, so text fields are named by their
-  placeholder or not at all (for example, "Goal time").
-- The busy spinner's progress bar has no name.
-- Page titles lack `heading()` semantics, so there is no heading structure.
 - The selected `Segmented` option is exposed as `aria-disabled`.
-- Charts, sparklines and the data table are exposed as loose text, not as a
-  described image or a table.
+- The Fitness chart is a described image with each day's values as text over
+  it; the other charts, sparklines and the data table are still exposed as
+  loose text, not as a described image or a table.
 - The visible focus indicator is a subtle background change.
 - The page has no `<main>` landmark. The app's `index.html` should place the
   Compose container in one.

@@ -251,7 +251,7 @@ class CalendarAgendaUiTest {
             holdTouch(dayNumber(1).center)
             dragTouchTo(dayNumber(3).center)
 
-            assertEquals(3, onAllNodes(SemanticsMatcher.expectValue(DayMarked, true)).fetchSemanticsNodes().size)
+            assertEquals(3, onAllNodes(markedDay).fetchSemanticsNodes().size)
             onNodeWithText(rangeBarLabel(mar(1)..mar(3))).assertExists()
             assertNull(timeOff.calendar.spans.state.value.editor, "nothing opens before the bar is answered")
 
@@ -274,7 +274,7 @@ class CalendarAgendaUiTest {
             athlete.value = OTHER_ATHLETE
             waitForIdle()
             onNodeWithText(rangeBarLabel(mar(1)..mar(3))).assertDoesNotExist()
-            assertTrue(onAllNodes(SemanticsMatcher.expectValue(DayMarked, true)).fetchSemanticsNodes().isEmpty(), "no day stays marked")
+            assertTrue(onAllNodes(markedDay).fetchSemanticsNodes().isEmpty(), "no day stays marked")
             assertTrue(calendar.server.writes().isEmpty())
         }
 
@@ -287,7 +287,7 @@ class CalendarAgendaUiTest {
             waitForIdle()
 
             assertTrue(dayNumber(4).top < before - SWIPE / 2, "the page scrolled: ${dayNumber(4).top} from $before")
-            assertEquals(0, onAllNodes(SemanticsMatcher.expectValue(DayMarked, true)).fetchSemanticsNodes().size)
+            assertEquals(0, onAllNodes(markedDay).fetchSemanticsNodes().size)
             onNodeWithText(MARK_AWAY).assertDoesNotExist()
             assertNull(timeOff.calendar.spans.state.value.editor)
         }

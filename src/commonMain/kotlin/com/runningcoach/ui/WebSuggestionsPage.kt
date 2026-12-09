@@ -37,6 +37,7 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -355,7 +356,7 @@ internal fun WebSuggestionsResolveForm(
     var date by remember(activeInjury, today) { mutableStateOf<LocalDate?>(null) }
     var saving by remember(activeInjury, today) { mutableStateOf(false) }
     Panel(Modifier.fillMaxWidth()) {
-        Text("Mark resolved", style = MaterialTheme.typography.titleSmall)
+        Text("Mark resolved", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
         Muted("Reporting one pauses quality sessions and adds return-to-run suggestions.")
         DateField(
             "Resolved on",
@@ -407,7 +408,7 @@ internal fun WebSuggestionsReportForm(
     var availability by remember(today) { mutableStateOf(Availability.NORMAL) }
     var saving by remember(today) { mutableStateOf(false) }
     Panel(Modifier.fillMaxWidth()) {
-        Text(REPORT_INJURY, style = MaterialTheme.typography.titleSmall)
+        Text(REPORT_INJURY, Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
         Muted("Reporting one pauses quality sessions and adds return-to-run suggestions.")
         val dateField = @Composable { m: Modifier ->
             DateField("Start date", date, { date = it }, { injuryDateSelectable(it, today, null) }, m, error = startError)

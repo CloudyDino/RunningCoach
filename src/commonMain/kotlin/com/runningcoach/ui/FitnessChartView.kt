@@ -1,6 +1,9 @@
 package com.runningcoach.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -16,8 +19,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -90,50 +97,86 @@ internal fun FitnessChart(
     val labelStyle = MaterialTheme.typography.caption.copy(color = muted, lineHeight = TextUnit.Unspecified)
     val lines = FitnessSeries.entries.associateWith { fitnessColor(it) }
     val words = FitnessSeries.entries.associateWith { fitnessTextColor(it) }
-    val days = view.days
     val description = fitnessChartText(view)
-    Canvas(modifier.fillMaxWidth().height(FitnessSize.chart).semantics { contentDescription = description }) {
-        if (days.size < 2) return@Canvas
-        val end = days.last()
-        val ends = FitnessSeries.entries.map { it to "${it.label} ${fitnessFigure(it.value(end))}" }
-        val labelHeight = measurer.measure(TODAY_LABEL, labelStyle).size.height
-        val left = TodayDot.toPx()
-        val right = size.width - endLabelsWidth(ends.map { it.second }, measurer, labelStyle) - Spacing.s.toPx()
-        val plot = Rect(left, labelHeight + Spacing.xs.toPx(), right, size.height - labelHeight - Spacing.s.toPx())
-        val first = days.first().date
-        val span = first.daysTo(end.date).toFloat()
-        val low = days.minOf { minOf(it.fitness, it.fatigue) }
-        val high = days.maxOf { maxOf(it.fitness, it.fatigue) }
-        val pad = (high - low).takeIf { it > 0 }?.times(RANGE_PAD) ?: 1.0
-
-        fun x(date: LocalDate): Float = left + (right - left) * first.daysTo(date) / span
-
-        fun y(value: Double): Float = plot.bottom - plot.height * ((value - low + pad) / (high - low + 2 * pad)).toFloat()
-
-        if (view.today in first..end.date) {
-            futureRegion(x(view.today), plot, view.projected.isNotEmpty(), tint, muted, measurer, labelStyle)
-        }
-        FitnessSeries.entries.forEach { series ->
-            val color = lines.getValue(series)
-
-            fun point(day: FitnessDay) = Offset(x(day.date), y(series.value(day)))
-            seriesLine(view.past.map(::point), color, null)
-            if (view.projected.isNotEmpty()) {
-                val projected = (view.past.takeLast(1) + view.projected).map(::point)
-                seriesLine(projected, color.copy(alpha = PROJECTED_ALPHA), PathEffect.dashPathEffect(ProjectedDash))
-            }
-            view.current?.let { drawCircle(color, TodayDot.toPx(), point(it)) }
-        }
-        endLabels(
-            ends.map { (series, text) -> EndLabel(text, y(series.value(end)), words.getValue(series)) },
-            right + Spacing.s.toPx(),
-            0f,
-            size.height,
-            measurer,
-            labelStyle,
-        )
-        mondayLabels(first..end.date, left, right, ::x, measurer, labelStyle)
+    Box(modifier.fillMaxWidth().height(FitnessSize.chart)) {
+        Canvas(
+            Modifier.matchParentSize().semantics {
+                role = Role.Image
+                contentDescription = description
+            },
+        ) { drawFitness(view, measurer, labelStyle, lines, words, tint, muted) }
+        FitnessPoints(view, Modifier.matchParentSize())
     }
+}
+
+/**
+ * Each of [view]'s days as text over its own slice of the chart, in order, so assistive technology can step through
+ * the values the lines draw. Nothing is drawn.
+ */
+@Composable
+private fun FitnessPoints(
+    view: FitnessView,
+    modifier: Modifier,
+) {
+    Row(modifier) {
+        view.days.forEach { day ->
+            val text = fitnessPointText(day, projected = day.date > view.today)
+            Box(Modifier.weight(1f).fillMaxHeight().semantics { this.text = AnnotatedString(text) })
+        }
+    }
+}
+
+/** The Fitness chart's lines, today's mark and labels for [view] (see [FitnessChart]). */
+private fun DrawScope.drawFitness(
+    view: FitnessView,
+    measurer: TextMeasurer,
+    labelStyle: TextStyle,
+    lines: Map<FitnessSeries, Color>,
+    words: Map<FitnessSeries, Color>,
+    tint: Color,
+    muted: Color,
+) {
+    val days = view.days
+    if (days.size < 2) return
+    val end = days.last()
+    val ends = FitnessSeries.entries.map { it to "${it.label} ${fitnessFigure(it.value(end))}" }
+    val labelHeight = measurer.measure(TODAY_LABEL, labelStyle).size.height
+    val left = TodayDot.toPx()
+    val right = size.width - endLabelsWidth(ends.map { it.second }, measurer, labelStyle) - Spacing.s.toPx()
+    val plot = Rect(left, labelHeight + Spacing.xs.toPx(), right, size.height - labelHeight - Spacing.s.toPx())
+    val first = days.first().date
+    val span = first.daysTo(end.date).toFloat()
+    val low = days.minOf { minOf(it.fitness, it.fatigue) }
+    val high = days.maxOf { maxOf(it.fitness, it.fatigue) }
+    val pad = (high - low).takeIf { it > 0 }?.times(RANGE_PAD) ?: 1.0
+
+    fun x(date: LocalDate): Float = left + (right - left) * first.daysTo(date) / span
+
+    fun y(value: Double): Float = plot.bottom - plot.height * ((value - low + pad) / (high - low + 2 * pad)).toFloat()
+
+    if (view.today in first..end.date) {
+        futureRegion(x(view.today), plot, view.projected.isNotEmpty(), tint, muted, measurer, labelStyle)
+    }
+    FitnessSeries.entries.forEach { series ->
+        val color = lines.getValue(series)
+
+        fun point(day: FitnessDay) = Offset(x(day.date), y(series.value(day)))
+        seriesLine(view.past.map(::point), color, null)
+        if (view.projected.isNotEmpty()) {
+            val projected = (view.past.takeLast(1) + view.projected).map(::point)
+            seriesLine(projected, color.copy(alpha = PROJECTED_ALPHA), PathEffect.dashPathEffect(ProjectedDash))
+        }
+        view.current?.let { drawCircle(color, TodayDot.toPx(), point(it)) }
+    }
+    endLabels(
+        ends.map { (series, text) -> EndLabel(text, y(series.value(end)), words.getValue(series)) },
+        right + Spacing.s.toPx(),
+        0f,
+        size.height,
+        measurer,
+        labelStyle,
+    )
+    mondayLabels(first..end.date, left, right, ::x, measurer, labelStyle)
 }
 
 /** Each Monday in [dates] labelled along the canvas's bottom edge at [x], between [left] and [right], skipping any that would meet. */

@@ -43,7 +43,7 @@ literals: `Spacing` for every padding and gap, `IconSize.inline` for an icon set
 `IconSize.notice` for a notice's icon, `AvatarSize` for an athlete's avatar and its attention dot, and
 `Elevation.overlay` for the shadow of a panel laid over the page (the calendar's drawer, the shortcut list, the review
 sheet), `Elevation.lifted` for a calendar chip lifted off the grid while it is dragged or moved (the chip a drag hovers to swap
-with, a swap's two chips, a moved chip on its new day), which moves in `Motion.swap`. `Strokes.hairline` is every hairline: the border of panels, insets, notices, receipts, pills and group cards, and
+with, a swap's two chips, a moved chip on its new day), which moves in `Motion.swap`. `Strokes.focus` is the ring a keyboard-only control draws while focused. `Strokes.hairline` is every hairline: the border of panels, insets, notices, receipts, pills and group cards, and
 the divider. `Hatch.stub` is the height of a hatched chart bar with no volume, `TriageSize` the fixed sizes of the
 suggestions list and the review sheet (the keyboard hint's corner, the sheet's width, the week and day label columns), and `StripSize` the Dashboard's strips
 (the workout profile, the season ribbon and its marker, a readiness range bar and its columns, the verdict badge). The
@@ -160,6 +160,20 @@ Every custom clickable states its role (`Role.Button`, `Role.Tab` for the sideba
 `Role.RadioButton` for option cards, `Role.Checkbox` for day toggles) and its selection; an icon-only one has a content
 description. Every single-line text ellipsizes (`maxLines = 1` with `TextOverflow.Ellipsis`). Users see plain names,
 never rule codes such as "§6 rule 1"; the citation inside an opened suggestion card is the one place a source is named.
+
+Page, card, section and sheet titles are headings (`Modifier.asHeading()`); the host pages carry the one level-one
+heading, as the browser's mirror of the semantics has no heading levels. A text `Input` inside `Labelled` is named by its
+label, after any enclosing one's ("Away, First day"), with its error or else its help ("Goal time, h:mm:ss"), never by
+its placeholder, and an error marks it invalid. The loading line and a busy button's spinner are named "Loading". The
+Fitness chart is a described image with each day's values as text over it. A calendar chip or agenda card reads its
+status in words (`spokenLabel`: done, planned, missed…, then not applied, off target, a restricted day or moving), and
+chips, span bars and agenda rows carry the standard selected state rather than a border alone, and their labels end in
+"selected" too, as the browser drops that state on a button. Everything a drag or
+long press does has a keyboard way: each day's date is a "Mark time off" control (Enter or Space) calling the same day
+action as a click on the day's space, which opens the time-off editor, and a chip chosen from the keyboard moves focus
+into its detail, so "Move to…" comes next. Every sheet and dialog (`modalContent`) takes focus as it opens, keeps Tab
+inside, closes on Esc and leaves focus on what opened it; a bottom sheet has a "Close sheet" control over its handle. Controls
+added for the keyboard take no pointer input and draw nothing until focused, so the app looks and behaves as before.
 
 ## Suggestions
 

@@ -64,7 +64,7 @@ internal fun WorkoutDetail(
     val uriHandler = LocalUriHandler.current
     val doc = detailDoc(entry)
     var showText by remember(entry) { mutableStateOf(showsTextAtFirst(doc)) }
-    Panel(Modifier.fillMaxWidth()) {
+    Panel(Modifier.fillMaxWidth().takesFocusFromKeyboardChoice(entry)) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 Cap("${entry.date.format(Dates.weekdayDayMonth)} · ${entry.kindLabel}")

@@ -21,6 +21,7 @@ import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Kbd
 import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.Elevation
 import com.runningcoach.ui.theme.ShortcutSize
 import com.runningcoach.ui.theme.Spacing
@@ -45,7 +46,7 @@ internal fun ShortcutList(
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Keyboard shortcuts", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text("Keyboard shortcuts", Modifier.weight(1f).asHeading(), style = MaterialTheme.typography.titleSmall)
                 IconAction(AppIcons.Close, "Close shortcuts", onClose, bordered = false)
             }
             shortcutLines().forEach { line ->

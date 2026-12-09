@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -211,6 +212,8 @@ internal fun CalendarAgenda(
                                 row,
                                 (selection as? CalendarSelection.Entry)?.entry,
                                 highlighted = row.day.date == target || marked?.contains(row.day.date) == true,
+                                marked = marked?.contains(row.day.date) == true,
+                                onMarkTimeOff = dayGestures.onClick,
                                 moving = drag?.entry,
                                 modifier = Modifier.onGloballyPositioned { rows[row.day.date] = it.boundsInRoot() },
                                 chipDrag = chipDrag,
@@ -282,7 +285,10 @@ private fun AgendaSpanRow(
             .background(color.copy(alpha = if (entry.light) ext.spanLightAlpha else SPAN_TINT_ALPHA))
             .then(if (selected) Modifier.border(AgendaSize.selected, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = Spacing.l, vertical = Spacing.s),
+            .semantics {
+                contentDescription = spanSpokenLabel(entry, selected)
+                this.selected = selected
+            }.padding(horizontal = Spacing.l, vertical = Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
@@ -301,13 +307,16 @@ private fun AgendaSpanRow(
 
 /**
  * A day's row: its weekday and date, today's in a disc, then its cards, "Rest", or nothing. A span covering it tints its
- * start; [highlighted] tints the whole row, as a drag marks it or would drop a workout there.
+ * start; [highlighted] tints the whole row, as a drag marks it ([marked]) or would drop a workout there. Its date is the
+ * keyboard's way to [onMarkTimeOff] ([markTimeOff]).
  */
 @Composable
 private fun AgendaDayRow(
     row: AgendaRow.Day,
     selected: DayEntry?,
     highlighted: Boolean,
+    marked: Boolean,
+    onMarkTimeOff: (LocalDate) -> Unit,
     moving: DayEntry?,
     modifier: Modifier,
     chipDrag: ChipDragging,
@@ -326,7 +335,6 @@ private fun AgendaDayRow(
         modifier
             .fillMaxWidth()
             .heightIn(min = AgendaSize.row)
-            .semantics { set(DayMarked, highlighted) }
             .clip(MaterialTheme.shapes.medium)
             .background(background)
             .drawBehind { stripe?.let { drawRect(it, size = Size(AgendaSize.spanStripe.toPx(), size.height)) } }
@@ -334,7 +342,7 @@ private fun AgendaDayRow(
         verticalAlignment = if (row.empty) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
-        AgendaDate(day)
+        AgendaDate(day, marked, onMarkTimeOff)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             if (row.rest) Muted("Rest", small = false)
             day.entries.forEach { entry ->
@@ -350,8 +358,10 @@ private fun AgendaDayRow(
                         .fillMaxWidth()
                         .alpha(alpha)
                         .semantics { set(ChipAlpha, alpha) }
-                        .dragToMove(entry, chipDrag),
+                        .dragToMove(entry, chipDrag)
+                        .focusesDetailFromKeyboard(entry),
                     selected = entry == selected,
+                    moving = entry == moving,
                     onClick = { onSelect(CalendarSelection.Entry(entry)) },
                 )
             }
@@ -359,11 +369,19 @@ private fun AgendaDayRow(
     }
 }
 
-/** A day's weekday over its date, the date in a disc today and faint outside the month. */
+/** A day's weekday over its date, the date in a disc today and faint outside the month; the date [markTimeOff]. */
 @Composable
-private fun AgendaDate(day: CalendarDay) {
+private fun AgendaDate(
+    day: CalendarDay,
+    marked: Boolean,
+    onMarkTimeOff: (LocalDate) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.width(AgendaSize.dateColumn), horizontalAlignment = Alignment.CenterHorizontally) {
+    // The whole column is the control, a full touch target for assistive technology; the disc alone is too small.
+    Column(
+        Modifier.markTimeOff(day, marked, onMarkTimeOff, MaterialTheme.shapes.small).width(AgendaSize.dateColumn),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Cap(
             DayOfWeekNames.ENGLISH_ABBREVIATED.names[day.date.dayOfWeek.ordinal],
             color = if (day.isToday) colors.primary else colors.onSurfaceVariant,
@@ -391,13 +409,15 @@ private fun AgendaDate(day: CalendarDay) {
 
 /**
  * [entry] as an agenda card, drawn as its chip on the grid is (tinted done, outlined planned, dashed missed): its zone,
- * title, what kind it is, an off-target triangle, its distance or time, and a done check.
+ * title, what kind it is, an off-target triangle, its distance or time, and a done check. A clickable card reads as
+ * [spokenLabel], [moving] or not, and says whether it is [selected].
  */
 @Composable
 private fun AgendaCard(
     entry: DayEntry,
     modifier: Modifier,
     selected: Boolean = false,
+    moving: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val units = LocalUnits.current
@@ -432,8 +452,8 @@ private fun AgendaCard(
     // The figure alone; a plan not applied says so in the line under the title.
     val figure = entry.copy(notApplied = false).chipMeta(units, singleLine = true)
     val done = look == ChipLook.DONE
-    // Read as one: "Easy 8 km, Easy · 3 s/km slow, 8.0 km, done".
-    val description = listOfNotNull(entry.title, detail, figure, "done".takeIf { done }).joinToString(", ")
+    // Read as one: "Easy 8 km, Wed 9 Dec, Easy, 8.0 km, done, off target, 3 s/km slow".
+    val description = entry.spokenLabel(units, moving, selected)
     Row(
         modifier
             .heightIn(min = AgendaSize.row)
@@ -442,7 +462,10 @@ private fun AgendaCard(
             .then(if (selected) Modifier.border(AgendaSize.selected, colors.primary, shape) else Modifier)
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description }
+                    Modifier.clickable(role = Role.Button, onClick = onClick).semantics {
+                        contentDescription = description
+                        this.selected = selected
+                    }
                 } else {
                     Modifier
                 },

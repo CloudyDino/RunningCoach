@@ -33,6 +33,7 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -171,7 +172,7 @@ private fun InjuryRow(
         return
     }
     Panel(Modifier.fillMaxWidth()) {
-        Text(if (active == null) REPORT_INJURY else "Mark resolved", style = MaterialTheme.typography.titleSmall)
+        Text(if (active == null) REPORT_INJURY else "Mark resolved", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
         Muted("Reporting one pauses quality sessions and adds return-to-run suggestions.")
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
             DateField(
