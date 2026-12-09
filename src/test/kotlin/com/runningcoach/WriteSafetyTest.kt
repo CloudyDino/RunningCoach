@@ -844,6 +844,15 @@ class WriteSafetyTest {
     }
 
     @Test
+    fun `the browser builds one SessionGraph per session, given every browser recovery, never a partial set`() {
+        val graphs = constructions("SessionGraph", sourcesBySet()).filter { it.sourceSet == "wasmJsMain" }
+
+        assertEquals(1, graphs.size, "$graphs")
+        val recoveries = assertNotNull(graphs.single().arg("recoveries", 1), "${graphs.single()}")
+        assertTrue(recoveries.endsWith(".forServices"), recoveries)
+    }
+
+    @Test
     fun `the recovery scan flags a browser or shared write service built without its recovery, and nothing on the desktop`() {
         val repo = dir.toFile()
         val snippets =

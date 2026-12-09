@@ -35,8 +35,11 @@ data class WriteRecoveries(
 
 /**
  * Everything one connected [session] shares across its screens, built once per session the same way on every platform:
- * each write service with the platform's [recoveries] passed explicitly, never a default, and the [events] by which a
- * change made on one screen reaches the others. The services hold no state of their own, so the screens share them.
+ * each write service with the platform's [recoveries], and the [events] by which a change made on one screen reaches the
+ * others. A recovery left out falls back to the platform's default: none on the desktop, one that refuses every write
+ * in the browser, so a browser graph missing one can never send a write it could not recover; the loose-edit and
+ * plan-details services refuse to be built without theirs there. The services hold no state of their own, so the
+ * screens share them.
  */
 class SessionGraph internal constructor(
     val session: AppSession,
@@ -47,13 +50,18 @@ class SessionGraph internal constructor(
 
     val events = AppEvents()
     val analysis = AnalysisService(session)
-    val moves = MoveService(session, recoveries.move)
-    val deletes = WorkoutDeleteService(session, recoveries.delete)
+    val moves = MoveService(session, recoveries.move ?: defaultMoveRecovery())
+    val deletes = WorkoutDeleteService(session, recoveries.delete ?: defaultWorkoutDeleteRecovery())
     val looseEdits = CalendarWorkoutEditService(session, analysis, recoveries.loose)
-    val planWriter = PlanWriter(session, VerificationRunner(session), recoveries.planWrite, planWriteMatching)
+    val planWriter = PlanWriter(session, VerificationRunner(session), recoveries.planWrite ?: defaultPlanWriteRecovery(), planWriteMatching)
     val revisions = RevisionService(session, planWriter)
-    val accept = AcceptService(session, VerificationRunner(session), recoveries.accept, recoveries.acceptBatch)
-    val threshold = ThresholdWriter(session, recoveries.threshold)
+    val accept = AcceptService(session, VerificationRunner(session), recoveries.accept ?: defaultAcceptRecovery(), recoveries.acceptBatch)
+    val threshold = ThresholdWriter(session, recoveries.threshold ?: defaultThresholdRecovery())
     val planDetails = PlanDetailsWriter(session, recoveries.planDetails)
-    val availability = AvailabilityService(session, recoveries.spanCreate, recoveries.spanChange)
+    val availability =
+        AvailabilityService(
+            session,
+            recoveries.spanCreate ?: defaultSpanCreateRecovery(),
+            recoveries.spanChange ?: defaultSpanChangeRecovery(),
+        )
 }
