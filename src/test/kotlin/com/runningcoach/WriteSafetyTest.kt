@@ -44,8 +44,8 @@ import com.runningcoach.ui.DisplayHolder
 import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.ReadOnlyViews
 import com.runningcoach.ui.SuggestionsHolder
-import com.runningcoach.ui.testCalendarHolder
 import com.runningcoach.ui.followDisplayUnits
+import com.runningcoach.ui.testCalendarHolder
 import com.runningcoach.ui.waitForPreview
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.launch
