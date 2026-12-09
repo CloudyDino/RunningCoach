@@ -234,6 +234,8 @@ data class PlanRecord(
     val volumeCeilingSecondsConfigured: Boolean = false,
     /** The fitness anchor whose VDOT supplied this plan's paces; null in older and external plans. */
     val fitnessAnchor: FitnessAnchorRecord? = null,
+    /** Shared-field edits not yet confirmed in the folder; device-local and never copied into the shared block. */
+    val sharedDetailsPending: Set<String> = emptySet(),
     /** The first date this browser tracked this plan; earlier local change history is not known. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val browserHistoryStartedOn: String? = null,

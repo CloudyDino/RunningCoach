@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.SpanKind
@@ -300,13 +301,13 @@ private fun InjuryReportForm(
             state.error,
             locked,
             isCurrent,
-            { start, note, kind ->
-                holder.reportInjury(start, note, today, kind).join()
+            { start, note, kind, availability ->
+                holder.reportInjury(start, note, today, kind, availability).join()
                 val after = holder.state.value
                 after.error == null &&
                     after.fieldErrors[TimeOffHolder.FIELD_START] == null &&
                     holder.spans.state.value.editor
-                        ?.error == null
+                        ?.let { it.error == null && it.fieldErrors.isEmpty() } != false
             },
             onClose,
         )
@@ -388,13 +389,14 @@ internal fun WebSuggestionsReportForm(
     error: String?,
     locked: Boolean,
     isCurrent: () -> Boolean,
-    onReport: suspend (LocalDate, String, SpanKind) -> Boolean,
+    onReport: suspend (LocalDate, String, SpanKind, Availability) -> Boolean,
     onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var date by remember(today) { mutableStateOf<LocalDate?>(null) }
     var note by remember(today) { mutableStateOf("") }
     var kind by remember(today) { mutableStateOf(SpanKind.INJURED) }
+    var availability by remember(today) { mutableStateOf(Availability.NORMAL) }
     var saving by remember(today) { mutableStateOf(false) }
     Panel(Modifier.fillMaxWidth()) {
         Text(REPORT_INJURY, style = MaterialTheme.typography.titleSmall)
@@ -414,6 +416,32 @@ internal fun WebSuggestionsReportForm(
             AppButton("Injury", { kind = SpanKind.INJURED }, kind = if (kind == SpanKind.INJURED) ButtonKind.PRIMARY else ButtonKind.GHOST)
             AppButton("Illness", { kind = SpanKind.SICK }, kind = if (kind == SpanKind.SICK) ButtonKind.PRIMARY else ButtonKind.GHOST)
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            AppButton(
+                "Keep training available",
+                { availability = Availability.NORMAL },
+                kind =
+                    if (availability ==
+                        Availability.NORMAL
+                    ) {
+                        ButtonKind.PRIMARY
+                    } else {
+                        ButtonKind.GHOST
+                    },
+            )
+            AppButton(
+                "Mark unavailable",
+                { availability = Availability.UNAVAILABLE },
+                kind =
+                    if (availability ==
+                        Availability.UNAVAILABLE
+                    ) {
+                        ButtonKind.PRIMARY
+                    } else {
+                        ButtonKind.GHOST
+                    },
+            )
+        }
         error?.let { ErrorText(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton(
@@ -424,7 +452,7 @@ internal fun WebSuggestionsReportForm(
                         saving = true
                         scope.launch {
                             try {
-                                if (isCurrent() && onReport(start, note.trim(), kind) && isCurrent()) onClose()
+                                if (isCurrent() && onReport(start, note.trim(), kind, availability) && isCurrent()) onClose()
                             } finally {
                                 saving = false
                             }

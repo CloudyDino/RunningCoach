@@ -19,6 +19,8 @@ data class SpanFields(
     val capSec: Int?,
     val name: String,
     val note: String?,
+    val activeInjuryReport: Boolean = false,
+    val externalId: String? = null,
 ) {
     /** The cap that is written: only a LIMITED entry has one. */
     val cap: Int? get() = capSec.takeIf { availability == Availability.LIMITED }

@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.PlanWriter
@@ -28,6 +29,7 @@ import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.CalendarEventRanges
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
@@ -119,7 +121,7 @@ open class SharedGeneratorHolder(
     private var defaultGeneration = 0L
 
     /** The owner's folder names read alongside the latest load ([takeNames]); null when unread. A newer load cancels it. */
-    private var folderNames: Deferred<Set<String>?>? = null
+    private var folderNames: Deferred<List<FolderSnapshot>?>? = null
 
     /** The preview scheduled by the last input change ([schedulePreview]); a newer change cancels it. */
     private var autoPreview: Job? = null
@@ -147,7 +149,9 @@ open class SharedGeneratorHolder(
         ReplaceWrite<Draft>(
             scope,
             session,
-            { draft, athleteId, token -> writer.create(draft.plan, draft.mode, athleteId, token) },
+            { draft, athleteId, token ->
+                writer.create(draft.plan, draft.mode, athleteId, token, loaded.appliedRecord)
+            },
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
             { athleteId, result, replaced ->
                 written(result)?.let { name -> loaded = loaded.copy(takenNames = loaded.takenNames + name) }
@@ -156,7 +160,11 @@ open class SharedGeneratorHolder(
                     deliver(WriteOutcome(athleteId, result, null, replaced))
                 }
                 // A failed write may have left a partial folder of its name: the library is read again (QA-8).
-                if (result is CreateResult.Failure) readFolderNames()?.let { loaded = loaded.copy(takenNames = loaded.takenNames + it) }
+                if (result is CreateResult.Failure) {
+                    readFolderNames()?.let { folders ->
+                        loaded = loaded.copy(takenNames = loaded.takenNames + folders.map { it.name })
+                    }
+                }
                 if (result is CreateResult.Failure || result is CreateResult.FolderExists) renumberAfterFailure(athleteId)
             },
             { athleteId, failure ->
@@ -274,7 +282,28 @@ open class SharedGeneratorHolder(
             val day = session.generatorToday(planDto)
             val prefs = readPrefs(athleteId, planDto.trainingPlanId)
             val stored = prefs.settings(athleteId)
-            val applied = planDto.trainingPlanId?.let { prefs.plans[it.toString()] }
+            val appliedLocal =
+                planDto.trainingPlanId
+                    ?.let { prefs.plans[it.toString()] }
+                    ?.takeIf { it.ownerId == session.analysisOwnerId && it.athleteId == athleteId }
+            val applied =
+                planDto.trainingPlanId?.let { folderId ->
+                    val folder =
+                        names
+                            .await()
+                            ?.filter { it.id == folderId }
+                            ?.singleOrNull()
+                            ?.takeIf { it.athleteId == session.analysisOwnerId }
+                    folder?.let {
+                        PlanDetailsBlock.withSharedDetails(
+                            appliedLocal,
+                            it.description,
+                            session.analysisOwnerId,
+                            athleteId,
+                            folderId,
+                        )
+                    } ?: appliedLocal
+                }
             val window = session.analysisWindowActivities(athleteId, day, stored.hardEffortActivityIds)
             val history = window.listed + session.analysisActivitiesBefore(window.from, day)
             // Through the plan's last day as the form stands, when that is past the longest plan from the default start.
@@ -837,9 +866,9 @@ open class SharedGeneratorHolder(
      * The names of the owner's folders, where every athlete's plans are written, so a default plan name avoids them; none
      * when they cannot be read, as the write checks the name again.
      */
-    private suspend fun readFolderNames(): Set<String>? =
+    private suspend fun readFolderNames(): List<FolderSnapshot>? =
         try {
-            session.ownerFolders().map { it.name }.toSet()
+            session.ownerFolders()
         } catch (e: IntervalsApiException) {
             null
         }
@@ -850,11 +879,11 @@ open class SharedGeneratorHolder(
      * claimed free: Create's folder check refuses a name the library has ([CreateResult.FolderExists]).
      */
     private fun takeNames(
-        read: Deferred<Set<String>?>,
-        names: Set<String>,
+        read: Deferred<List<FolderSnapshot>?>,
+        folders: List<FolderSnapshot>,
     ) {
         if (folderNames !== read) return
-        loaded = loaded.copy(takenNames = loaded.takenNames + names)
+        loaded = loaded.copy(takenNames = loaded.takenNames + folders.map { it.name })
         if (GeneratorDefaults.withDefaultName(state.value, touched, loaded).name != state.value.name) edit(keepDefault = true) { it }
     }
 

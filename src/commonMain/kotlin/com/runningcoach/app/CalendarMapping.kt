@@ -35,6 +35,7 @@ internal object CalendarMapping {
             distanceM = dto.distance,
             distanceTargetM = dto.distanceTarget,
             doc = WorkoutMapping.doc(dto.workoutDoc, singlePaces = true),
+            externalId = dto.externalId,
         )
     }
 

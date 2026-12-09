@@ -1644,7 +1644,7 @@ class ScreenshotsTest {
         server.onJson(
             HttpMethod.Get,
             "/athlete/$OWNER/folders",
-            body = json(listOf(FolderDto(FOLDER, PLAN_NAME, "PLAN", "${PLAN_START}T00:00:00"))),
+            body = json(listOf(FolderDto(FOLDER, PLAN_NAME, "PLAN", "${PLAN_START}T00:00:00", OWNER))),
         )
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = json(workoutDtos()))
         return server

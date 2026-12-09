@@ -1,7 +1,9 @@
 package com.runningcoach.domain.rules
 
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.CompletedWorkout
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
@@ -381,6 +383,28 @@ class InjuryRulesTest {
         assertTrue(active.isNotEmpty() && active.all { it.ruleId == RuleIds.rule(8) })
         assertTrue(resolved.ofRule(RuleIds.rule(1)).isNotEmpty())
         assertTrue(resolved.ofRule(RuleIds.rule(8)).isEmpty())
+    }
+
+    @Test
+    fun `an app injury marker stays active with normal availability and resolving today ends it`() {
+        val base = input(overCeiling).copy(volumeCeiling = mi(20.0))
+        val activeId = InjuryCalendarReport.activeId("report-1")
+        val active =
+            CalendarSpan(
+                70,
+                SpanKind.INJURED,
+                START.minusDays(1).toKotlinLocalDate(),
+                START.toKotlinLocalDate(),
+                "Calf strain",
+                "sore calf",
+                Availability.NORMAL,
+                externalId = activeId,
+            )
+        val resolved = active.copy(externalId = InjuryCalendarReport.resolvedId(activeId))
+
+        assertTrue(RulesEngine.analyse(base.copy(calendarSpans = listOf(active))).all { it.ruleId == RuleIds.rule(8) })
+        assertNull(RulesEngine.activeInjury(base.copy(calendarSpans = listOf(resolved))))
+        assertTrue(RulesEngine.analyse(base.copy(calendarSpans = listOf(resolved))).ofRule(RuleIds.rule(1)).isNotEmpty())
     }
 
     @ParameterizedTest(name = "{0} ending {1} days before today")

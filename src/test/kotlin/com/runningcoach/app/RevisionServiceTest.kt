@@ -213,7 +213,7 @@ class RevisionServiceTest {
 
     /** A stateful stand-in for the owner's library, applied plan, calendar and history. */
     private inner class Library {
-        val folders = mutableListOf(FolderDto(OLD_ID, NAME, "PLAN", "${start}T00:00:00"))
+        val folders = mutableListOf(FolderDto(OLD_ID, NAME, "PLAN", "${start}T00:00:00", OWNER))
         val workouts = oldWorkouts.toMutableList()
         var applied: Long? = OLD_ID
         var appliedStart: LocalDate = start
@@ -236,6 +236,7 @@ class RevisionServiceTest {
                         body.getValue("name").jsonPrimitive.content,
                         "PLAN",
                         body.getValue("start_date_local").jsonPrimitive.content,
+                        OWNER,
                         description = body["description"]?.jsonPrimitive?.content,
                     )
                 folders += folder
@@ -1092,8 +1093,8 @@ class RevisionServiceTest {
     fun `AC 70 a taken revised name gets the first free number, and an advisory card or a write in flight writes nothing`() =
         runTest {
             val library = Library()
-            library.folders += FolderDto(TAKEN_ID, "$NAME (revised ${formatShortDate(today)})", "PLAN", "${start}T00:00:00")
-            library.folders += FolderDto(TAKEN_ID + 1, "$NAME (revised ${formatShortDate(today)}) 2", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(TAKEN_ID, "$NAME (revised ${formatShortDate(today)})", "PLAN", "${start}T00:00:00", OWNER)
+            library.folders += FolderDto(TAKEN_ID + 1, "$NAME (revised ${formatShortDate(today)}) 2", "PLAN", "${start}T00:00:00", OWNER)
             storePrefs()
             val revisions = revisions()
             val context = analyse()
@@ -1186,7 +1187,7 @@ class RevisionServiceTest {
     fun `a folder that is not the applied plan gets an advisory Away card, and its revision is refused (AC 61, 69)`() =
         runTest {
             val library = Library()
-            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00", OWNER)
             library.applied = SPARE_ID
             storePrefs()
             val revisions = revisions()
@@ -1379,7 +1380,7 @@ class RevisionServiceTest {
     fun `a late calendar changed reread cannot replace another folder's analysis`() =
         runTest {
             val library = Library()
-            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00", OWNER)
             storePrefs()
             val holder = holder()
             holder.analyse().join()
@@ -1574,6 +1575,12 @@ class RevisionServiceTest {
         runTest {
             val library = Library()
             layoff()
+            val sharedCeiling = checkNotNull(replacedRecord.peakCeiling)
+            replacedRecord =
+                replacedRecord.copy(
+                    volumeCeilingMeters = sharedCeiling,
+                    volumeCeilingMetersConfigured = true,
+                )
             storePrefs()
             storeAnchor()
             val revisions = revisions()
@@ -1599,6 +1606,12 @@ class RevisionServiceTest {
             val folderBody = Json.parseToJsonElement(writes.first().body).jsonObject
             assertEquals("$NAME (realigned ${formatShortDate(today)})", folderBody.getValue("name").jsonPrimitive.content)
             assertEquals("${revisedStart}T00:00:00", folderBody.getValue("start_date_local").jsonPrimitive.content)
+            val shared =
+                assertIs<PlanDetailsRead.Found>(
+                    PlanDetailsBlock.read(folderBody.getValue("description").jsonPrimitive.content, OWNER, OWNER, REVISED_ID),
+                ).record
+            assertEquals(sharedCeiling, shared.volumeCeilingMeters)
+            assertTrue(shared.volumeCeilingMetersConfigured)
             val written = library.workouts.filter { it.folderId == REVISED_ID }
             assertEquals(
                 proposed.workouts.map { Triple(it.date.toJavaLocalDate(), it.name, it.description) },
@@ -1687,7 +1700,7 @@ class RevisionServiceTest {
         runTest {
             val library = Library()
             layoff()
-            library.folders += FolderDto(TAKEN_ID, "$NAME (realigned ${formatShortDate(today)})", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(TAKEN_ID, "$NAME (realigned ${formatShortDate(today)})", "PLAN", "${start}T00:00:00", OWNER)
             storePrefs()
             storeAnchor()
             val revisions = revisions()
@@ -1872,7 +1885,7 @@ class RevisionServiceTest {
         runTest {
             val library = Library()
             layoff()
-            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00", OWNER)
             storePrefs()
             storeAnchor()
             val revisions = revisions()

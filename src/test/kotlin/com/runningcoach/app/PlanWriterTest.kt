@@ -331,6 +331,39 @@ class PlanWriterTest {
         }
 
     @Test
+    fun `new plans carry the configured shared ceiling from the applied plan`() =
+        runTest {
+            Intervals()
+            val source =
+                PlanRecord(
+                    99,
+                    OWNER,
+                    COACHED,
+                    MethodId.DANIELS.name,
+                    volumeCeilingMeters = 24_000.0,
+                    volumeCeilingSeconds = 9_000.0,
+                    volumeCeilingMetersConfigured = true,
+                    volumeCeilingSecondsConfigured = true,
+                )
+
+            assertIs<CreateResult.Success>(
+                writer().create(plan, CreateMode.CREATE_ONLY, carryCeilingFrom = source),
+            )
+
+            val description =
+                Json
+                    .parseToJsonElement(server.writes().first().body)
+                    .jsonObject
+                    .getValue("description")
+                    .jsonPrimitive.content
+            val shared = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, OWNER, COACHED, FOLDER_ID)).record
+            assertEquals(24_000.0, shared.volumeCeilingMeters)
+            assertEquals(9_000.0, shared.volumeCeilingSeconds)
+            assertTrue(shared.volumeCeilingMetersConfigured)
+            assertTrue(shared.volumeCeilingSecondsConfigured)
+        }
+
+    @Test
     fun `a folder whose shared details were stripped is not reported as verified`() =
         runTest {
             Intervals(stripDescription = true)

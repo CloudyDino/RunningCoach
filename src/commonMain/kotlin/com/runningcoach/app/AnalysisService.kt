@@ -72,13 +72,26 @@ class AnalysisService(
         val planDto = session.verificationTrainingPlan(athleteId)
         val today = session.verificationToday(planDto)
         val folders = session.ownerFolders()
-        val folder = folders.firstOrNull { it.id == (folderId ?: planDto.trainingPlanId) }
+        val targetFolderId = folderId ?: planDto.trainingPlanId
+        val folder =
+            targetFolderId
+                ?.let { id -> folders.filter { it.id == id }.singleOrNull() }
+                ?.takeIf { it.athleteId == session.analysisOwnerId }
         val resources =
             preferenceReadResources(athleteId, session.analysisOwnerId, folder?.id) +
                 analysisAvailabilityReservation(athleteId, today)
         val prefs = session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
         val settings = prefs.settings(athleteId)
-        val localRecord = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
+        val storedRecord = folder?.let { prefs.plans[it.id.toString()] }
+        val foreignRecord =
+            storedRecord?.takeIf {
+                it.folderId == folder.id && !it.builtFor(athleteId, session.analysisOwnerId)
+            }
+        val localRecord =
+            folder?.let { f ->
+                storedRecord?.takeIf { it.folderId == f.id && it.ownerId == session.analysisOwnerId && it.athleteId == athleteId }
+                    ?: methodOverride?.let { storeMethod(f.id, athleteId, it) }
+            }
         val record =
             folder?.let { f ->
                 PlanDetailsBlock.withSharedDetails(localRecord, f.description, session.analysisOwnerId, athleteId, f.id)
@@ -104,10 +117,10 @@ class AnalysisService(
 
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.
         val localEffort = currentAnchor(runs, settings, today)
-        val sharedAnchorRecord = record?.fitnessAnchor
-        val sharedAnchor = sharedAnchorRecord?.toCandidateOrNull()
-        val effort = sharedAnchor ?: localEffort
-        val currentVdot = sharedAnchor?.let { sharedAnchorRecord?.vdot } ?: effort?.let(AnchorSelector::anchorVdot)
+        val planAnchorRecord = record?.fitnessAnchor
+        val planAnchor = planAnchorRecord?.toCandidateOrNull()
+        val planVdot = planAnchorRecord?.vdot
+        val currentVdot = localEffort?.let(AnchorSelector::anchorVdot)
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
         val storedRaceDate = record?.goalRaceDate?.let(LocalDate::parse)
@@ -115,7 +128,7 @@ class AnalysisService(
         // A plan built from paces estimated from the easy runs is realigned from the same estimate while there is still
         // no race or effort (batch A COR-1); the threshold card keeps to a real effort (it reads [currentVdot]).
         val anchor =
-            effort ?: record?.takeIf { it.pacesEstimated }?.let {
+            localEffort ?: record?.takeIf { it.pacesEstimated }?.let {
                 val floor = DtoMapping.runSportSettings(athlete)?.let(DtoMapping::thresholdHrFloor)
                 AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today, floor)
             }
@@ -143,10 +156,11 @@ class AnalysisService(
         val athleteBasis = historyBasis(listed + session.analysisActivitiesBefore(from, today), today, unit, settings, read)
         // A generated plan is judged by the basis it was built from and the intent it was built with, not by history read since.
         val generated = record?.takeUnless { it.external }
+        val revisionRecord = generated ?: foreignRecord?.takeUnless { it.external }
         val planBasis = generated?.basis?.let(DtoMapping::progressionBasis)
         val planIntent = generated?.let(DtoMapping::planIntent) ?: PlanIntent.NONE
         // A revision replaces the athlete's applied plan, so only that plan, built here for them, is revised (SPEC AC 61).
-        val revisable = revisable(generated, applied, athleteId, session.analysisOwnerId)
+        val revisable = revisable(revisionRecord, applied, athleteId, session.analysisOwnerId)
         val input =
             AnalysisInput(
                 today = today,
@@ -172,7 +186,7 @@ class AnalysisService(
                 anchor = anchor,
                 anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
                 thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
-                thresholdAnchorFolderId = folder?.id.takeIf { sharedAnchor != null },
+                thresholdAnchorFolderId = null,
                 planIntent = planIntent,
                 revisable = revisable,
                 // Only the applied plan built here for this athlete is realigned, as only it is revised.
@@ -184,7 +198,15 @@ class AnalysisService(
         val distanceUnit = record?.planUnit ?: if (prefs.display.units == "KILOMETRES") DistanceUnit.KM else DistanceUnit.MI
         val scheduleOf = { evts: List<CalendarEvent> ->
             if (judgesCalendar) {
-                CalendarWorkouts.schedule(evts, today, eventsTo, moved.keys, method, currentVdot?.let(method::bands), distanceUnit)
+                CalendarWorkouts.schedule(
+                    evts,
+                    today,
+                    eventsTo,
+                    moved.keys,
+                    method,
+                    (if (applied && planAnchor != null) planVdot else currentVdot)?.let(method::bands),
+                    distanceUnit,
+                )
             } else {
                 null
             }
@@ -215,7 +237,7 @@ class AnalysisService(
                 )
             }
         val accept =
-            if (folder == null || plan == null || methodId == null) {
+            if (folder == null || plan == null || (methodId == null && foreignRecord == null)) {
                 null
             } else {
                 AcceptContext(
@@ -227,7 +249,7 @@ class AnalysisService(
                     preEditStartDate = folder.startDate,
                     analysedWorkouts = workouts,
                     analysedSettings = settings.forAccept(),
-                    analysedRecord = record,
+                    analysedRecord = record ?: foreignRecord,
                     athleteBasis = athleteBasis,
                     runsPerWeek = runsPerWeek,
                     analysedToday = today,
@@ -281,11 +303,16 @@ class AnalysisService(
         prefs: AppPreferences,
     ): Double? {
         val local = folderId?.let { prefs.plans[it.toString()] }
-        val folder = folderId?.let { id -> session.ownerFolders().firstOrNull { it.id == id } }
+        val folder =
+            folderId
+                ?.let { id -> session.ownerFolders().filter { it.id == id }.singleOrNull() }
+                ?.takeIf { it.athleteId == session.analysisOwnerId }
+        val ownedLocal =
+            local?.takeIf { it.folderId == folderId && it.ownerId == session.analysisOwnerId && it.athleteId == athleteId }
         val record =
             folder?.let {
-                PlanDetailsBlock.withSharedDetails(local, it.description, session.analysisOwnerId, athleteId, it.id)
-            } ?: local
+                PlanDetailsBlock.withSharedDetails(ownedLocal, it.description, session.analysisOwnerId, athleteId, it.id)
+            } ?: ownedLocal
         val method = record.trainingMethod
         if (method.volumeUnit != VolumeUnit.DISTANCE_M) return null
         val plan = folder?.let { classify(it, workouts, record, method) }

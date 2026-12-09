@@ -307,8 +307,10 @@ class TimeOffHolderTest {
             val created = Json.parseToJsonElement(server.writes().single().body).jsonObject
             assertEquals("SICK", created.getValue("category").let { (it as JsonPrimitive).content })
             assertEquals("2026-12-06T00:00:00", created.getValue("start_date_local").let { (it as JsonPrimitive).content })
-            assertEquals("2026-12-09T00:00:00", created.getValue("end_date_local").let { (it as JsonPrimitive).content })
+            assertEquals("2099-12-31T00:00:00", created.getValue("end_date_local").let { (it as JsonPrimitive).content })
             assertEquals("sore calf", created.getValue("description").let { (it as JsonPrimitive).content })
+            assertEquals("NORMAL", created.getValue("training_availability").let { (it as JsonPrimitive).content })
+            assertTrue(created.getValue("external_id").let { (it as JsonPrimitive).content }.startsWith("runningcoach:injury:v1:active:"))
             assertEquals(1, changes)
             session.close()
         }
@@ -316,12 +318,25 @@ class TimeOffHolderTest {
     @Test
     fun `Mark resolved ends the active calendar injury on the selected day`() =
         runTest {
+            events[0] =
+                """{"id":11,"category":"SICK","start_date_local":"2026-12-07T00:00:00","end_date_local":"2099-12-31T00:00:00","name":"Injured","description":"sore calf","training_availability":"NORMAL","external_id":"runningcoach:injury:v1:active:report-11"}"""
             val (session, holder) = holder(reports = emptyList())
             val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
             val active = InjuryReport(today.minusDays(1), "Injured", null, fromCalendar = true, calendarEventId = 11)
 
+            assertTrue(
+                holder.state.value.events
+                    .any { it.eventId == 11L },
+                "events=${holder.state.value.events}; error=${holder.state.value.eventsError}",
+            )
             holder.resolveInjury(active, today, today).join()
-            holder.state.first { state -> state.events.any { it.eventId == 11L && it.last == today } }
+            assertEquals(
+                1,
+                server.writes().size,
+                holder.state.value.error
+                    .orEmpty(),
+            )
+            holder.load().join()
 
             assertTrue(stored().injuryReports.isEmpty())
             assertEquals(
@@ -331,7 +346,35 @@ class TimeOffHolderTest {
                     .last,
             )
             assertEquals("PUT", server.writes().single().method)
+            assertTrue(
+                server
+                    .writes()
+                    .single()
+                    .body
+                    .contains("runningcoach:injury:v1:resolved:report-11"),
+            )
             assertEquals(1, changes)
+            session.close()
+        }
+
+    @Test
+    fun `reporting does not replace an unsaved time off editor`() =
+        runTest {
+            val (session, holder) = holder()
+            val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
+            holder.spans.openNew(today, today, today, SpanKind.SICK)
+            holder.spans.setNote("draft")
+            val draft = holder.spans.state.value.editor
+
+            holder.reportInjury(today, "sore calf", today).join()
+
+            assertEquals(draft, holder.spans.state.value.editor)
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .contains("Close the open time-off editor"),
+            )
+            assertTrue(server.writes().isEmpty())
             session.close()
         }
 

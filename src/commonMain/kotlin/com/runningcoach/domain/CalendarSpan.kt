@@ -20,6 +20,7 @@ data class CalendarSpan(
     val availability: Availability = Availability.UNAVAILABLE,
     val capSec: Int? = null,
     val canTrainSports: List<String>? = null,
+    val externalId: String? = null,
 ) {
     /** [availability] as it applies to running (AC 12). */
     val effectiveAvailability: Availability get() = AvailabilityRules.effective(availability, canTrainSports)
@@ -41,6 +42,10 @@ data class CalendarSpan(
 
     /** How notes name the span: an away period has no event name. */
     val noteName: String get() = if (kind == SpanKind.AWAY) AWAY_NOTE_NAME else name
+
+    /** Whether this is an unresolved report created by RunningCoach. */
+    val activeInjuryReport: Boolean get() = InjuryCalendarReport.isActive(externalId)
+    val injuryReportEvent: Boolean get() = InjuryCalendarReport.isReport(externalId)
 
     /** Whether [date] is one of the covered days. */
     fun covers(date: LocalDate): Boolean = date in first..last
@@ -92,7 +97,25 @@ object EventSpans {
                     AvailabilityRules.parse(event.trainingAvailability),
                     event.maxTrainingTimeSec,
                     event.canTrainSports,
+                    event.externalId,
                 )
             }
         }
+}
+
+/** External-ID markers distinguish app-created reports from ordinary calendar spans and resolved reports. */
+object InjuryCalendarReport {
+    private const val PREFIX = "runningcoach:injury:v1:"
+    private const val ACTIVE = "${PREFIX}active:"
+    private const val RESOLVED = "${PREFIX}resolved:"
+
+    const val OPEN_END = "2099-12-30"
+
+    fun activeId(id: String): String = ACTIVE + id
+
+    fun resolvedId(id: String?): String? = id?.takeIf { it.startsWith(ACTIVE) }?.let { RESOLVED + it.removePrefix(ACTIVE) }
+
+    fun isActive(id: String?): Boolean = id?.startsWith(ACTIVE) == true
+
+    fun isReport(id: String?): Boolean = id?.startsWith(PREFIX) == true
 }

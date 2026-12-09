@@ -54,8 +54,14 @@ class PlanDetailsWriter(
 
     suspend fun updateGoal(record: PlanRecord): PlanDetailsWriteResult =
         session.writes.runOrBusy(record.athleteId, PlanDetailsWriteResult.Busy) {
-            writeExclusive(record, setup = false) { local, base ->
-                base.copy(goalTimeSec = local.goalTimeSec, goalBeforeLayoff = local.goalBeforeLayoff)
+            val result =
+                writeExclusive(record, setup = false) { local, base ->
+                    base.copy(goalTimeSec = local.goalTimeSec, goalBeforeLayoff = local.goalBeforeLayoff)
+                }
+            if (result == PlanDetailsWriteResult.Verified && PlanDetailsBlock.GOAL in record.sharedDetailsPending) {
+                clearPending(record, setOf(PlanDetailsBlock.GOAL))
+            } else {
+                result
             }
         }
 
@@ -82,44 +88,57 @@ class PlanDetailsWriter(
                 } catch (e: PlanDetailsRecoveryException) {
                     return@runOrBusy PlanDetailsWriteResult.Refused(e.message.orEmpty())
                 }
-            active.withPending(pending) {
-                val key = expected.folderId.toString()
-                var saved: PlanRecord? = null
-                try {
-                    session.verificationPreferences.preferencesIo("save") { access ->
-                        access.updateScoped(setOf(PreferenceResources.plan(key))) { preferences ->
-                            val current = preferences.plans[key]
-                            if (current != expected ||
-                                session.selectedAthleteId.value != expected.athleteId ||
-                                session.selectionEpoch != epoch
-                            ) {
-                                preferences
-                            } else {
-                                val changed = current.copy(goalTimeSec = seconds, goalBeforeLayoff = beforeLayoff)
-                                saved = changed
-                                preferences.copy(plans = preferences.plans + (key to changed))
+            var savedRecord: PlanRecord? = null
+            val result =
+                active.withPending(pending) {
+                    val key = expected.folderId.toString()
+                    var saved: PlanRecord? = null
+                    try {
+                        session.verificationPreferences.preferencesIo("save") { access ->
+                            access.updateScoped(setOf(PreferenceResources.plan(key))) { preferences ->
+                                val current = preferences.plans[key]
+                                if (current != expected ||
+                                    session.selectedAthleteId.value != expected.athleteId ||
+                                    session.selectionEpoch != epoch
+                                ) {
+                                    preferences
+                                } else {
+                                    val changed =
+                                        current.copy(
+                                            goalTimeSec = seconds,
+                                            goalBeforeLayoff = beforeLayoff,
+                                            sharedDetailsPending = current.sharedDetailsPending + PlanDetailsBlock.GOAL,
+                                        )
+                                    saved = changed
+                                    preferences.copy(plans = preferences.plans + (key to changed))
+                                }
                             }
                         }
+                    } catch (e: PreferencesException) {
+                        return@withPending beforeSendFailure(
+                            pending,
+                            "${e.message}; no plan details were sent. Check the saved goal before retrying.",
+                        )
                     }
-                } catch (e: PreferencesException) {
-                    return@withPending beforeSendFailure(
-                        pending,
-                        "${e.message}; no plan details were sent. Check the saved goal before retrying.",
-                    )
+                    val record =
+                        saved ?: return@withPending beforeSendFailure(pending, "The plan changed. Analyse again before editing its goal.")
+                    savedRecord = record
+                    if (session.selectedAthleteId.value != expected.athleteId || session.selectionEpoch != epoch) {
+                        return@withPending beforeSendFailure(
+                            pending,
+                            "The selected athlete changed. Check the saved goal; no plan details were sent.",
+                        )
+                    }
+                    prepareAndWrite(record, setup = false, pending, { expected, base ->
+                        base.copy(goalTimeSec = expected.goalTimeSec, goalBeforeLayoff = expected.goalBeforeLayoff)
+                    }) {
+                        session.selectedAthleteId.value == expected.athleteId && session.selectionEpoch == epoch
+                    }
                 }
-                val record =
-                    saved ?: return@withPending beforeSendFailure(pending, "The plan changed. Analyse again before editing its goal.")
-                if (session.selectedAthleteId.value != expected.athleteId || session.selectionEpoch != epoch) {
-                    return@withPending beforeSendFailure(
-                        pending,
-                        "The selected athlete changed. Check the saved goal; no plan details were sent.",
-                    )
-                }
-                prepareAndWrite(record, setup = false, pending, { expected, base ->
-                    base.copy(goalTimeSec = expected.goalTimeSec, goalBeforeLayoff = expected.goalBeforeLayoff)
-                }) {
-                    session.selectedAthleteId.value == expected.athleteId && session.selectionEpoch == epoch
-                }
+            if (result == PlanDetailsWriteResult.Verified) {
+                clearPending(checkNotNull(savedRecord), setOf(PlanDetailsBlock.GOAL))
+            } else {
+                result
             }
         }
     }
@@ -157,6 +176,8 @@ class PlanDetailsWriter(
                     return@runOrBusy PlanDetailsWriteResult.Refused(e.message.orEmpty())
                 }
 
+            var savedRecord: PlanRecord? = null
+
             suspend fun saveAndWrite(): PlanDetailsWriteResult {
                 val key = expected.folderId.toString()
                 var saved: PlanRecord? = null
@@ -164,18 +185,33 @@ class PlanDetailsWriter(
                     session.verificationPreferences.preferencesIo("save") { access ->
                         access.updateScoped(setOf(PreferenceResources.plan(key))) { preferences ->
                             val current = preferences.plans[key]
-                            if (current != expected ||
+                            if ((current != expected && current != null) ||
                                 session.selectedAthleteId.value != expected.athleteId ||
                                 session.selectionEpoch != epoch
                             ) {
                                 preferences
                             } else {
+                                val base = current ?: expected
+                                val pendingField =
+                                    if (unit == VolumeUnit.DISTANCE_M) {
+                                        PlanDetailsBlock.VOLUME_CEILING_METERS
+                                    } else {
+                                        PlanDetailsBlock.VOLUME_CEILING_SECONDS
+                                    }
                                 val changed =
                                     when (unit) {
                                         VolumeUnit.DISTANCE_M ->
-                                            current.copy(volumeCeilingMeters = value, volumeCeilingMetersConfigured = true)
+                                            base.copy(
+                                                volumeCeilingMeters = value,
+                                                volumeCeilingMetersConfigured = true,
+                                                sharedDetailsPending = base.sharedDetailsPending + pendingField,
+                                            )
                                         VolumeUnit.TIME_SEC ->
-                                            current.copy(volumeCeilingSeconds = value, volumeCeilingSecondsConfigured = true)
+                                            base.copy(
+                                                volumeCeilingSeconds = value,
+                                                volumeCeilingSecondsConfigured = true,
+                                                sharedDetailsPending = base.sharedDetailsPending + pendingField,
+                                            )
                                     }
                                 saved = changed
                                 preferences.copy(plans = preferences.plans + (key to changed))
@@ -190,30 +226,44 @@ class PlanDetailsWriter(
                 }
                 val record =
                     saved ?: return beforeSendFailure(pending, "The plan changed. Analyse again before editing its ceiling.")
+                savedRecord = record
                 if (session.selectedAthleteId.value != expected.athleteId || session.selectionEpoch != epoch) {
                     return beforeSendFailure(
                         pending,
                         "The selected athlete changed. Check the saved ceiling; no plan details were sent.",
                     )
                 }
-                return prepareAndWrite(record, setup = false, pending, { local, base ->
-                    when (unit) {
-                        VolumeUnit.DISTANCE_M ->
-                            base.copy(
-                                volumeCeilingMeters = local.volumeCeilingMeters,
-                                volumeCeilingMetersConfigured = local.volumeCeilingMetersConfigured,
-                            )
-                        VolumeUnit.TIME_SEC ->
-                            base.copy(
-                                volumeCeilingSeconds = local.volumeCeilingSeconds,
-                                volumeCeilingSecondsConfigured = local.volumeCeilingSecondsConfigured,
-                            )
+                val result =
+                    prepareAndWrite(record, setup = false, pending, { local, base ->
+                        when (unit) {
+                            VolumeUnit.DISTANCE_M ->
+                                base.copy(
+                                    volumeCeilingMeters = local.volumeCeilingMeters,
+                                    volumeCeilingMetersConfigured = local.volumeCeilingMetersConfigured,
+                                )
+                            VolumeUnit.TIME_SEC ->
+                                base.copy(
+                                    volumeCeilingSeconds = local.volumeCeilingSeconds,
+                                    volumeCeilingSecondsConfigured = local.volumeCeilingSecondsConfigured,
+                                )
+                        }
+                    }) {
+                        session.selectedAthleteId.value == expected.athleteId && session.selectionEpoch == epoch
                     }
-                }) {
-                    session.selectedAthleteId.value == expected.athleteId && session.selectionEpoch == epoch
-                }
+                return result
             }
-            if (pending == null) saveAndWrite() else active!!.withPending(pending) { saveAndWrite() }
+            val result = if (pending == null) saveAndWrite() else active!!.withPending(pending) { saveAndWrite() }
+            if (result == PlanDetailsWriteResult.Verified) {
+                val field =
+                    if (unit == VolumeUnit.DISTANCE_M) {
+                        PlanDetailsBlock.VOLUME_CEILING_METERS
+                    } else {
+                        PlanDetailsBlock.VOLUME_CEILING_SECONDS
+                    }
+                clearPending(checkNotNull(savedRecord), setOf(field))
+            } else {
+                result
+            }
         }
     }
 
@@ -369,6 +419,50 @@ class PlanDetailsWriter(
             false
         }
     }
+
+    private suspend fun clearPending(
+        record: PlanRecord,
+        fields: Set<String>,
+    ): PlanDetailsWriteResult =
+        try {
+            val key = record.folderId.toString()
+            session.verificationPreferences.preferencesIo("save") { access ->
+                access.updateScoped(setOf(PreferenceResources.plan(key))) { preferences ->
+                    val current = preferences.plans[key]
+                    if (current == null || current.ownerId != record.ownerId || current.athleteId != record.athleteId) {
+                        preferences
+                    } else {
+                        val sameValues =
+                            fields.all { field ->
+                                when (field) {
+                                    PlanDetailsBlock.GOAL ->
+                                        current.goalTimeSec == record.goalTimeSec &&
+                                            current.goalBeforeLayoff == record.goalBeforeLayoff
+                                    PlanDetailsBlock.VOLUME_CEILING_METERS ->
+                                        current.volumeCeilingMeters == record.volumeCeilingMeters &&
+                                            current.volumeCeilingMetersConfigured == record.volumeCeilingMetersConfigured
+                                    PlanDetailsBlock.VOLUME_CEILING_SECONDS ->
+                                        current.volumeCeilingSeconds == record.volumeCeilingSeconds &&
+                                            current.volumeCeilingSecondsConfigured == record.volumeCeilingSecondsConfigured
+                                    else -> false
+                                }
+                            }
+                        if (!sameValues) {
+                            preferences
+                        } else {
+                            preferences.copy(
+                                plans =
+                                    preferences.plans +
+                                        (key to current.copy(sharedDetailsPending = current.sharedDetailsPending - fields)),
+                            )
+                        }
+                    }
+                }
+            }
+            PlanDetailsWriteResult.Verified
+        } catch (e: PreferencesException) {
+            PlanDetailsWriteResult.Uncertain("${e.message}; the folder was verified, but local sync status could not be cleared.")
+        }
 
     companion object {
         const val PENDING = "An earlier plan-details change may still arrive. Check intervals.icu before trying again."

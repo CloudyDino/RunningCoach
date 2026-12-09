@@ -14,6 +14,7 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -47,7 +48,7 @@ object PlanDetailsBlock {
     private const val MAX_BLOCK = 262_144
     private const val FIRST_LINE = "Created by RunningCoach."
     private val json = Json { encodeDefaults = true }
-    private val localOnly = setOf("movedEvents", "movedWorkouts", "acceptedDeviations", "deletedWorkouts")
+    private val localOnly = setOf("movedEvents", "movedWorkouts", "acceptedDeviations", "deletedWorkouts", "sharedDetailsPending")
     private val optionalLocal = setOf("browserHistoryStartedOn")
     private val details =
         setOf(
@@ -89,14 +90,7 @@ object PlanDetailsBlock {
             "volumeCeilingSecondsConfigured",
             "fitnessAnchor",
         )
-    private val optionalShared =
-        setOf(
-            "volumeCeilingMeters",
-            "volumeCeilingSeconds",
-            "volumeCeilingMetersConfigured",
-            "volumeCeilingSecondsConfigured",
-            "fitnessAnchor",
-        )
+    private val optionalShared = details - setOf("ownerId", "athleteId", "method", "origin")
 
     /** Returns the existing text unchanged outside the block. Rejects ambiguous or invalid existing blocks. */
     fun descriptionFor(
@@ -167,13 +161,14 @@ object PlanDetailsBlock {
             if (folderId <= 0) return PlanDetailsRead.Invalid
             val full = JsonObject(fields + ("folderId" to JsonPrimitive(folderId)) + empty.filterKeys { it in localOnly })
             val record = json.decodeFromJsonElement(PlanRecord.serializer(), full)
-            val canonicalFields =
+            val canonical = payload(record)
+            val legacyFields =
                 json
                     .encodeToJsonElement(PlanRecord.serializer(), record)
                     .jsonObject
                     .filterKeys { it in fields.keys }
-            val canonical = json.encodeToString(JsonObject.serializer(), JsonObject(canonicalFields))
-            if (canonical != encoded || !valid(record, ownerId, athleteId, folderId)) {
+            val legacy = json.encodeToString(JsonObject.serializer(), JsonObject(legacyFields))
+            if ((canonical != encoded && legacy != encoded) || !valid(record, ownerId, athleteId, folderId)) {
                 PlanDetailsRead.Invalid
             } else {
                 PlanDetailsRead.Found(record)
@@ -196,8 +191,11 @@ object PlanDetailsBlock {
         val matchingLocal =
             local?.takeIf { it.folderId == folderId && it.ownerId == ownerId && it.athleteId == athleteId }
         val shared = (read(description, ownerId, athleteId, folderId) as? PlanDetailsRead.Found)?.record
-        if (matchingLocal != null) return SelectedPlanDetails(matchingLocal, localHistoryAvailable = true, shared = false)
-        return shared?.let { SelectedPlanDetails(it, localHistoryAvailable = false, shared = true) }
+        val selected = withSharedDetails(matchingLocal, description, ownerId, athleteId, folderId)
+        if (selected != null) {
+            return SelectedPlanDetails(selected, localHistoryAvailable = matchingLocal != null, shared = shared != null)
+        }
+        return null
     }
 
     /**
@@ -215,12 +213,32 @@ object PlanDetailsBlock {
             local?.takeIf { it.folderId == folderId && it.ownerId == ownerId && it.athleteId == athleteId }
         val shared = (read(description, ownerId, athleteId, folderId) as? PlanDetailsRead.Found)?.record
         if (shared == null) return local
+        val pending = matchingLocal?.sharedDetailsPending.orEmpty()
         return shared.copy(
+            goalTimeSec = if (GOAL in pending) matchingLocal?.goalTimeSec else shared.goalTimeSec,
+            goalBeforeLayoff = if (GOAL in pending) matchingLocal?.goalBeforeLayoff else shared.goalBeforeLayoff,
+            volumeCeilingMeters =
+                if (VOLUME_CEILING_METERS in pending) matchingLocal?.volumeCeilingMeters else shared.volumeCeilingMeters,
+            volumeCeilingMetersConfigured =
+                if (VOLUME_CEILING_METERS in pending) {
+                    matchingLocal?.volumeCeilingMetersConfigured == true
+                } else {
+                    shared.volumeCeilingMetersConfigured
+                },
+            volumeCeilingSeconds =
+                if (VOLUME_CEILING_SECONDS in pending) matchingLocal?.volumeCeilingSeconds else shared.volumeCeilingSeconds,
+            volumeCeilingSecondsConfigured =
+                if (VOLUME_CEILING_SECONDS in pending) {
+                    matchingLocal?.volumeCeilingSecondsConfigured == true
+                } else {
+                    shared.volumeCeilingSecondsConfigured
+                },
             movedEvents = matchingLocal?.movedEvents.orEmpty(),
             movedWorkouts = matchingLocal?.movedWorkouts.orEmpty(),
             acceptedDeviations = matchingLocal?.acceptedDeviations.orEmpty(),
             deletedWorkouts = matchingLocal?.deletedWorkouts.orEmpty(),
             browserHistoryStartedOn = matchingLocal?.browserHistoryStartedOn,
+            sharedDetailsPending = matchingLocal?.sharedDetailsPending.orEmpty(),
         )
     }
 
@@ -229,8 +247,30 @@ object PlanDetailsBlock {
         require(fields.keys - optionalLocal == details + localOnly + "folderId") {
             "Plan record fields require an explicit sharing decision"
         }
-        return json.encodeToString(JsonObject.serializer(), JsonObject(fields.filterKeys { it in details }))
+        val compact =
+            fields
+                .filterKeys { it in details }
+                .filterNot { (key, value) ->
+                    key in optionalShared &&
+                        (value == JsonNull || key.endsWith("Configured") && value == JsonPrimitive(false))
+                }
+        return json.encodeToString(JsonObject.serializer(), JsonObject(compact))
     }
+
+    /** Whether [description] is a canonical v1 block for [record], accepting the previous default-filled encoding. */
+    fun describes(
+        record: PlanRecord,
+        description: String,
+    ): Boolean {
+        val actual =
+            (read(description, record.ownerId, record.athleteId, record.folderId) as? PlanDetailsRead.Found)?.record
+                ?: return false
+        return payload(actual) == payload(record)
+    }
+
+    const val GOAL = "goal"
+    const val VOLUME_CEILING_METERS = "volumeCeilingMeters"
+    const val VOLUME_CEILING_SECONDS = "volumeCeilingSeconds"
 
     private fun bounds(text: String): Pair<Int, Int>? {
         val start = text.indexOf(PREFIX)

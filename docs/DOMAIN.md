@@ -6,23 +6,28 @@ the code that implements it and the test that pins it. Sources are cited by book
 ## Shared plan details and browser editing requirements
 
 The `runningcoach:v1` folder description block shares plan intent, the selected generated-plan fitness anchor and VDOT,
-and plan-specific volume-ceiling overrides across devices. Moved workout dates, accepted deviations,
+and plan-specific volume-ceiling overrides across devices. Readers accept compact blocks and the older default-filled v1
+encoding; writers omit default-valued fields. New fields remain optional in v1, and an older strict reader rejects
+unknown fields and therefore will not overwrite a block it cannot understand. Moved workout dates, accepted deviations,
 event-to-workout dropped-link mappings, deletion bookkeeping and the write journal stay device-local. A record
 recovered from the folder is not evidence that local history exists. The new fields are optional when reading older v1
-blocks; unknown fields remain invalid, so an older reader refuses to overwrite a block it cannot understand. Updating
-the block on subsequent plan-detail edits is guarded and verified; if it fails, local changes remain and a notice says
-shared details are stale.
+blocks; an unsynced local goal or ceiling edit temporarily takes precedence over an older shared value on that device.
+Updating the block on subsequent plan-detail edits is guarded and verified; if it fails, local changes remain and a
+notice says shared details are stale.
 
 On the web, an owned folder without complete valid shared details can be checked as an external plan after the user
 chooses its training method and starts browser-local history. The same external-plan checks and hard blocks as desktop
 apply; missing generated intent is not guessed. The workout card explains this limitation. On a later load, complete
 valid generated details replace the external intent while keeping that browser's moves, accepted deviations, dropped
 links, deletions and history start date. If an upgrade fails, the already-read browser record remains visible and the
-upgrade is retried on a later load. Away periods and legacy injury reports remain local; new Suggestions injury and
-illness reports are shared SICK/INJURED calendar events. Hard-effort ticks and manual results remain local to the plan
-builder. A generated plan's shared anchor supplies the analysis paces; older and external plans keep their previous
-local-anchor fallback. Generated-plan ceiling overrides are shared; a legacy local ceiling remains the fallback until
-that plan's override is explicitly set.
+upgrade is retried on a later load. Away periods and legacy injury reports remain local and are not migrated
+automatically. New Suggestions injury and illness reports are shared SICK/INJURED calendar events, marked by an
+`external_id` and kept open through a distant sentinel end date until resolved. They default to NORMAL training
+availability; the user can explicitly choose UNAVAILABLE. Resolving marks the report closed even when its inclusive
+last day is today. Hard-effort ticks and manual results remain local to the plan builder. A generated plan's shared
+anchor supplies its plan-pace bands, not the current threshold/realign fitness; older and external plans retain their
+local-anchor fallback. Generated-plan ceiling overrides are shared. Without an applied generated plan, ceiling edits
+remain a local fallback; legacy local ceilings are not migrated automatically.
 
 Read-only views use valid shared details when available. Without complete details for the applied plan, the web Dashboard and
 Calendar derive planned distances, paces, plan week, season, weekly split and ceiling from the plan's workouts exactly
@@ -44,7 +49,7 @@ the live API.
 | Owner, athlete, applied folder, sharing, folder start, workouts and linked events | Fresh intervals.icu reads; verify identities and application again under the write guard. Never identify an unlinked event by date or name. If browser history cannot map it, refuse the affected edit. |
 | Athlete's today, completed runs, race events and availability events | Read from intervals.icu, using the athlete's valid time zone. Refuse when a required read or the time zone is unavailable. |
 | Training method, plan type, race date and walk counting | Read a valid identity-matched folder block; otherwise use local details or refuse web edits that need them. Do not infer missing intent. |
-| Device-local settings and shared plan details | Read availability events from intervals.icu and local web Settings. Away periods and legacy injury reports remain local; new Suggestions injury/illness reports use shared SICK/INJURED events. Hard-effort ticks and manual race results remain local to plan building; a shared generated-plan anchor supplies analysis paces. Generated-plan ceiling overrides are shared in the folder block; older local ceilings remain a fallback until explicitly set for that plan. Other operations must not treat an empty list as proof the information never existed: use a conservative default only when safe, otherwise refuse. |
+| Device-local settings and shared plan details | Read availability events from intervals.icu and local web Settings. Away periods and legacy injury reports remain local; new Suggestions injury/illness reports use shared SICK/INJURED events. Hard-effort ticks and manual race results remain local to plan building; a shared generated-plan anchor supplies plan-pace bands, not current threshold/realign fitness. Generated-plan ceiling overrides are shared in the folder block; no-applied-plan settings and legacy local ceilings remain local fallbacks. Other operations must not treat an empty list as proof the information never existed: use a conservative default only when safe, otherwise refuse. |
 | Runs per week, volume ceiling, progression basis and generated intent | Read from the validated folder block or local record. An explicit plan ceiling (including an explicit clear) takes precedence; for older records, preserve the existing local ceiling then stored peak then highest-week fallback. Unknown intent is not a generated plan's default; refuse an operation if its check cannot be made conservative without it. |
 | Moved workouts, accepted deviations, dropped-link mappings and deletion bookkeeping | Stay device-local; accepted deviations from another device may be flagged again. Missing prior mappings are not permission to guess event identity. |
 | Reviewed state, unfinished writes and verification | Recheck the preview against fresh reads, record a durable reservation before sending, then reconcile without blindly resending. If the journal is lost, a previously sent request may still arrive after a fresh read. |

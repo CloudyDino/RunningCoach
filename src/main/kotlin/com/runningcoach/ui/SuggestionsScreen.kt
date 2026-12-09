@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.SuggestionAction
@@ -139,6 +140,7 @@ private fun InjuryRow(
     val date = remember { mutableStateOf<LocalDate?>(null) }
     var note by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(SpanKind.INJURED) }
+    var availability by remember { mutableStateOf(Availability.NORMAL) }
     var saving by remember(active, reporting) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val spanState =
@@ -195,6 +197,18 @@ private fun InjuryRow(
                 )
                 AppButton("Illness", { kind = SpanKind.SICK }, kind = if (kind == SpanKind.SICK) ButtonKind.PRIMARY else ButtonKind.GHOST)
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                AppButton(
+                    "Keep training available",
+                    { availability = Availability.NORMAL },
+                    kind = if (availability == Availability.NORMAL) ButtonKind.PRIMARY else ButtonKind.GHOST,
+                )
+                AppButton(
+                    "Mark unavailable",
+                    { availability = Availability.UNAVAILABLE },
+                    kind = if (availability == Availability.UNAVAILABLE) ButtonKind.PRIMARY else ButtonKind.GHOST,
+                )
+            }
         }
         writeError?.let { ErrorText(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
@@ -216,6 +230,7 @@ private fun InjuryRow(
                                             holder.state.value.context
                                                 ?.today ?: day,
                                             kind,
+                                            availability,
                                         ).join()
                                 } else {
                                     timeOff
@@ -227,7 +242,10 @@ private fun InjuryRow(
                                         ).join()
                                 }
                                 val after = timeOff.spans.state.value.editor
-                                val failed = timeOff.state.value.error != null || after?.error != null
+                                val failed =
+                                    timeOff.state.value.error != null ||
+                                        after?.error != null ||
+                                        after?.fieldErrors?.isNotEmpty() == true
                                 if (!failed) {
                                     date.value = null
                                     note = ""

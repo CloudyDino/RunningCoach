@@ -670,7 +670,9 @@ class DashboardHolderTest {
             server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/folders",
-                body = """[{"id":7,"name":"Synthetic plan","type":"PLAN","start_date_local":"2027-03-01T00:00:00"}]""",
+                body =
+                    """[{"id":7,"athlete_id":"$OWNER","name":"Synthetic plan",""" +
+                        """"type":"PLAN","start_date_local":"2027-03-01T00:00:00"}]""",
             )
             server.onJson(
                 HttpMethod.Get,
@@ -718,7 +720,9 @@ class DashboardHolderTest {
             server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/folders",
-                body = """[{"id":7,"name":"Synthetic plan","type":"PLAN","start_date_local":"2027-03-01T00:00:00"}]""",
+                body =
+                    """[{"id":7,"athlete_id":"$OWNER","name":"Synthetic plan",""" +
+                        """"type":"PLAN","start_date_local":"2027-03-01T00:00:00"}]""",
             )
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 0, 8000)},${workoutJson(72, 2, 10000)}]")
             Files.writeString(dir.resolve("preferences.json"), "not json")

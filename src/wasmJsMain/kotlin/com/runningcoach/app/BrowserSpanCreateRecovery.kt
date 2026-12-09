@@ -4,6 +4,7 @@ import com.runningcoach.data.BrowserPendingWriteException
 import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserStorageException
 import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.domain.InjuryCalendarReport
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlin.uuid.Uuid
@@ -46,7 +47,13 @@ internal class BrowserSpanCreateRecovery(
         fields: SpanFields,
     ): PendingSpanCreate? =
         browserRecoveryChecked {
-            val pending = PendingSpanCreate(athleteId, intentId, fields, Uuid.random().toString())
+            val externalId =
+                if (fields.activeInjuryReport) {
+                    InjuryCalendarReport.activeId(Uuid.random().toString())
+                } else {
+                    Uuid.random().toString()
+                }
+            val pending = PendingSpanCreate(athleteId, intentId, fields, externalId)
             pending.takeIf { journal.begin(record(it)) }
         }
 

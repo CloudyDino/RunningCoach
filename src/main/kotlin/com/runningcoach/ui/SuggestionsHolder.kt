@@ -8,6 +8,7 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.PreferencesException
@@ -350,7 +351,17 @@ class SuggestionsHolder(
                             .update { p ->
                                 val record = p.plans[key]
                                 if (record != null && record.ownerId == session.ownerId && record.athleteId == athleteId) {
-                                    p.copy(plans = p.plans + (key to transform(record)))
+                                    p.copy(
+                                        plans =
+                                            p.plans +
+                                                (
+                                                    key to
+                                                        transform(record).copy(
+                                                            sharedDetailsPending =
+                                                                record.sharedDetailsPending + PlanDetailsBlock.GOAL,
+                                                        )
+                                                ),
+                                    )
                                 } else {
                                     p
                                 }

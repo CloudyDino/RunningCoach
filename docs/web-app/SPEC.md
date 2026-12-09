@@ -139,9 +139,10 @@ supported; do not promise it cannot be lost.
 The shared format is the `runningcoach:v1` block in the intervals.icu plan
 folder description. It contains plan intent, goal time, a plan-specific volume
 ceiling override, and the selected generated-plan fitness anchor and VDOT.
-New optional fields remain in v1: readers accept older v1 blocks with those
-fields absent, while strict readers reject unknown keys and therefore will not
-overwrite a newer block they cannot understand. This data is visible to anyone
+New optional fields remain in v1. Readers accept older default-filled v1 blocks
+and compact blocks with default-valued fields omitted. Strict readers reject
+unknown keys and therefore will not overwrite a newer block they cannot
+understand. This data is visible to anyone
 who can read the folder; it is not a secret store.
 Moved-workout dates, accepted deviations, dropped-link event mappings, deletion
 bookkeeping and the write journal remain device-local; warnings accepted on
@@ -156,11 +157,15 @@ the user may choose its method and start browser-local history as an external
 plan. Move and delete use the desktop external-plan checks, with their hard
 blocks intact and intent-dependent checks advisory or omitted. The interface
 explains that a new plan, revision or realign on desktop can enable full checks.
-Away periods and legacy local injury reports remain unknown across devices; the
-external-plan card and previews disclose this difference. New Suggestions
-injury or illness reports are shared SICK/INJURED calendar events. Hard-effort
-ticks and manual race results remain local to plan building; generated-plan
-anchors and ceiling overrides are shared in plan details. When complete valid generated details later appear, the
+Away periods and legacy local injury reports remain local and are not migrated
+automatically; the external-plan card and previews disclose this difference.
+New Suggestions injury or illness reports are shared SICK/INJURED calendar
+events, default to NORMAL training availability, and remain active until
+explicitly resolved. Hard-effort ticks and manual race results remain local to
+plan building; generated-plan anchors and ceiling overrides are shared in plan
+details. The shared anchor supplies plan-pace bands, not current threshold or
+realign fitness. With no applied generated plan, ceiling edits remain a local
+fallback; legacy local ceilings are not migrated automatically. When complete valid generated details later appear, the
 browser adopts them on load while preserving its local history. A failed
 upgrade leaves the already-read local record visible and is retried later.
 

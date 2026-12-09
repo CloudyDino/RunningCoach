@@ -73,6 +73,8 @@ import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
@@ -472,7 +474,10 @@ class GeneratorHolderTest {
         onFolderPost: suspend () -> Unit = {},
         onApply: () -> Unit = {},
     ) {
-        val folders = existing.toMutableList()
+        val folders =
+            existing
+                .map { JsonObject(Json.parseToJsonElement(it).jsonObject + ("athlete_id" to JsonPrimitive(OWNER))).toString() }
+                .toMutableList()
         var nextFolderId = FOLDER_ID
         var nextWorkoutId = WORKOUT_ID_BASE
         bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
@@ -480,7 +485,7 @@ class GeneratorHolderTest {
             onFolderPost()
             val description = Json.parseToJsonElement(String(request.body.toByteArray())).jsonObject["description"]
             val id = nextFolderId++
-            folders += """{"id":$id,"name":"Spring 10K","description":$description}"""
+            folders += """{"id":$id,"athlete_id":"$OWNER","name":"Spring 10K","description":$description}"""
             respondJson("""{"id":$id,"name":"Spring 10K"}""")
         }
         bed.server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { respondJson("""{"id":${nextWorkoutId++}}""") }
@@ -900,7 +905,7 @@ class GeneratorHolderTest {
             val folders = mutableListOf<String>()
             bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
             bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
-                folders += """{"id":$FOLDER_ID,"name":"Spring 10K"}"""
+                folders += """{"id":$FOLDER_ID,"athlete_id":"$OWNER","name":"Spring 10K"}"""
                 respondJson("""{"id":$FOLDER_ID,"name":"Spring 10K"}""")
             }
             // The first workout POST is refused, so the first create fails having made its folder.
@@ -1136,7 +1141,7 @@ class GeneratorHolderTest {
                 respondJson("{}", HttpStatusCode.Forbidden)
             }
             // By the time Create checks the name, the library holds a folder of it.
-            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = """[{"id":1,"name":"$name"}]""")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = """[{"id":1,"athlete_id":"$OWNER","name":"$name"}]""")
             val (session, holder) = holder()
 
             holder.load().join()
@@ -1177,7 +1182,7 @@ class GeneratorHolderTest {
                         .find(requestBody)!!
                         .groupValues[1]
                 val description = Json.parseToJsonElement(requestBody).jsonObject["description"]
-                folders += """{"id":${FOLDER_ID + folders.size},"name":"$written","description":$description}"""
+                folders += """{"id":${FOLDER_ID + folders.size},"athlete_id":"$OWNER","name":"$written","description":$description}"""
                 respondJson("""{"id":${FOLDER_ID + folders.size - 1},"name":"$written"}""")
             }
             // The first workout POST fails after the folder was made; the server then recovers.
@@ -1375,7 +1380,11 @@ class GeneratorHolderTest {
             ownerActivities()
             coachedActivities()
             val gate = gateFolderCheck()
-            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = """[{"id":$FOLDER_ID,"name":"Spring 10K"}]""")
+            bed.server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":$FOLDER_ID,"athlete_id":"$OWNER","name":"Spring 10K"}]""",
+            )
             bed.server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = """{"id":$FOLDER_ID,"name":"Spring 10K"}""")
             bed.server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", body = """{"id":$WORKOUT_ID_BASE}""")
             bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")

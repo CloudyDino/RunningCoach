@@ -33,6 +33,7 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.InjuryReport
@@ -81,6 +82,7 @@ class WebSuggestionsUiTest {
         runComposeUiTest {
             val today = LocalDate(2026, 12, 8)
             var submitted: Triple<LocalDate, String, SpanKind>? = null
+            var submittedAvailability: Availability? = null
             var closed = false
             setContent {
                 var reporting by remember { mutableStateOf(false) }
@@ -93,8 +95,9 @@ class WebSuggestionsUiTest {
                             null,
                             false,
                             { true },
-                            { date, note, kind ->
+                            { date, note, kind, availability ->
                                 submitted = Triple(date, note, kind)
+                                submittedAvailability = availability
                                 true
                             },
                             {
@@ -112,6 +115,7 @@ class WebSuggestionsUiTest {
             onNodeWithText("Report").performClick()
             waitUntil(timeoutMillis = 5_000) { submitted != null && closed }
             assertEquals(Triple(today.minusDays(2), "sore calf", SpanKind.INJURED), submitted)
+            assertEquals(Availability.NORMAL, submittedAvailability)
             assertTrue(closed)
         }
 
@@ -299,7 +303,7 @@ class WebSuggestionsUiTest {
                         null,
                         false,
                         { current },
-                        { _, _, _ ->
+                        { _, _, _, _ ->
                             submitted = true
                             true
                         },

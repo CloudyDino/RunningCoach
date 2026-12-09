@@ -118,7 +118,9 @@ class SuggestionsHolderTest {
     private var appliedPlanId: Long? = FOLDER_ID
     private var failPlanRead = false
     private var athleteJson = """{"id":"$ATHLETE"}"""
-    private var folderJson = """{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${folderStart}T00:00:00"}"""
+    private var folderJson =
+        """{"id":$FOLDER_ID,"athlete_id":"$ATHLETE","name":"Spring block",""" +
+            """"start_date_local":"${folderStart}T00:00:00"}"""
 
     init {
         server.on(HttpMethod.Get, "/athlete/$ATHLETE/training-plan") {
@@ -713,6 +715,16 @@ class SuggestionsHolderTest {
 
     private fun storedRecord(): PlanRecord? = PreferencesStore(prefsFile).load().plans[FOLDER_ID.toString()]
 
+    private fun persistFolderDescriptionOnPut() {
+        server.on(HttpMethod.Put, "/athlete/$ATHLETE/folders/$FOLDER_ID") { request ->
+            folderJson =
+                JsonObject(
+                    Json.parseToJsonElement(folderJson).jsonObject + Json.parseToJsonElement(request.bodyText()).jsonObject,
+                ).toString()
+            respondJson(folderJson)
+        }
+    }
+
     @Test
     fun `accepting the goal card keeps the local goal when shared details cannot be verified`() =
         runTest {
@@ -726,6 +738,7 @@ class SuggestionsHolderTest {
             val analysisReads = server.requests.size.let { n -> holder.analyse().join().let { server.requests.drop(n).map { it.path } } }
             val sent = server.requests.size
 
+            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/folders/$FOLDER_ID", HttpStatusCode.BadGateway, "{}")
             holder.accept(card).join()
 
             val record = assertNotNull(storedRecord())
@@ -734,8 +747,11 @@ class SuggestionsHolderTest {
                 GoalBeforeLayoffRecord(today.minusDays(3L + LAYOFF_DAYS).toString(), GOAL_SEC, today.minusDays(4).toString()),
                 record.goalBeforeLayoff,
             )
-            assertEquals(listOf("/athlete/$ATHLETE/folders") + analysisReads, server.requests.drop(sent).map { it.path })
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(
+                listOf("/athlete/$ATHLETE/folders", "/athlete/$ATHLETE/folders/$FOLDER_ID") + analysisReads,
+                server.requests.drop(sent).map { it.path },
+            )
+            assertEquals(listOf("/athlete/$ATHLETE/folders/$FOLDER_ID"), server.writes().map { it.path })
             assertEquals(SuggestionsHolder.PLAN_DETAILS_OUTDATED, holder.state.value.planDetailsNotice)
             assertEquals(settings, PreferencesStore(prefsFile).load().athletes)
             assertNull(holder.state.value.result)
@@ -800,6 +816,7 @@ class SuggestionsHolderTest {
         runTest {
             layoffBeforeToday()
             storeRecord(goal = null)
+            persistFolderDescriptionOnPut()
             val holder = holder()
             holder.analyse().join()
             val rule0 = checkNotNull(holder.state.value.context).suggestions.filter { it.ruleId == RuleIds.rule(0) }
@@ -809,7 +826,7 @@ class SuggestionsHolderTest {
 
             assertEquals(GOAL_SEC, storedRecord()?.goalTimeSec)
             assertEquals(MOVED_GOAL_SEC, holder.goalCard().goalUpdate?.goalSec)
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(listOf("/athlete/$ATHLETE/folders/$FOLDER_ID"), server.writes().map { it.path })
         }
 
     @Test
@@ -827,6 +844,7 @@ class SuggestionsHolderTest {
             assertEquals(MOVED_GOAL_SEC, context.record?.goalTimeSec)
             assertTrue(context.suggestions.none { it.ruleId == RuleIds.rule(0) }, "${context.suggestions}")
 
+            persistFolderDescriptionOnPut()
             holder.setGoal(GOAL_SEC - 60).join()
 
             val record = assertNotNull(storedRecord())
@@ -838,7 +856,7 @@ class SuggestionsHolderTest {
                     ?.record
                     ?.goalTimeSec,
             )
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(listOf("/athlete/$ATHLETE/folders/$FOLDER_ID"), server.writes().map { it.path })
         }
 
     @Test

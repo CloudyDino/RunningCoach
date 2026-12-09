@@ -6,6 +6,7 @@ import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
@@ -58,6 +59,9 @@ class PlanDetailsBlockTest {
         assertFalse(description.contains("\"deletedWorkouts\""))
         assertFalse(description.contains("\"browserHistoryStartedOn\""))
         assertFalse(description.contains("\"folderId\""))
+        assertFalse(description.contains("\"fitnessAnchor\""))
+        assertFalse(description.contains("\"volumeCeilingMeters\""))
+        assertFalse(description.contains("\"volumeCeilingMetersConfigured\""))
         assertEquals(
             found.record.copy(folderId = 43),
             assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 43)).record,
@@ -177,8 +181,17 @@ class PlanDetailsBlockTest {
         val description = PlanDetailsBlock.descriptionFor(shared, null)
         val selected = PlanDetailsBlock.select(local, description, "i1", "i2", 42)!!
         assertTrue(selected.localHistoryAvailable)
-        assertFalse(selected.shared)
-        assertEquals(local, selected.record)
+        assertTrue(selected.shared)
+        assertEquals(
+            shared.copy(
+                movedEvents = local.movedEvents,
+                movedWorkouts = local.movedWorkouts,
+                acceptedDeviations = local.acceptedDeviations,
+                deletedWorkouts = local.deletedWorkouts,
+                browserHistoryStartedOn = local.browserHistoryStartedOn,
+            ),
+            selected.record,
+        )
         val noLocal = PlanDetailsBlock.select(null, description, "i1", "i2", 42)!!
         assertFalse(noLocal.localHistoryAvailable)
         assertEquals(
@@ -195,5 +208,59 @@ class PlanDetailsBlockTest {
         assertEquals(null, PlanDetailsBlock.select(null, description, "other", "i2", 42))
         val mismatchedLocal = local.copy(ownerId = "other")
         assertEquals(mismatchedLocal, PlanDetailsBlock.withSharedDetails(mismatchedLocal, "ordinary notes", "i1", "i2", 42))
+    }
+
+    @Test
+    fun `unsynced local goal and ceiling temporarily take precedence over a stale shared block`() {
+        val shared = record.copy(folderId = 42, goalTimeSec = 3500, volumeCeilingMeters = 25000.0, volumeCeilingMetersConfigured = true)
+        val local =
+            record.copy(
+                folderId = 42,
+                goalTimeSec = 3300,
+                volumeCeilingMeters = 24000.0,
+                volumeCeilingMetersConfigured = true,
+                sharedDetailsPending = setOf(PlanDetailsBlock.GOAL, PlanDetailsBlock.VOLUME_CEILING_METERS),
+            )
+        val merged = PlanDetailsBlock.withSharedDetails(local, PlanDetailsBlock.descriptionFor(shared, null), "i1", "i2", 42)
+
+        assertEquals(3300, merged?.goalTimeSec)
+        assertEquals(24000.0, merged?.volumeCeilingMeters)
+        assertEquals(local.sharedDetailsPending, merged?.sharedDetailsPending)
+    }
+
+    @Test
+    fun `accepts legacy default-filled v1 optional fields and writes them compactly`() {
+        val description = PlanDetailsBlock.descriptionFor(record, null)
+        val start = description.indexOf("<!-- runningcoach:v1\n") + "<!-- runningcoach:v1\n".length
+        val end = description.indexOf("\n/runningcoach -->", start)
+        val current = IntervalsJson.parseToJsonElement(description.substring(start, end)).jsonObject
+        val legacyKeys =
+            current.keys +
+                setOf(
+                    "fitnessAnchor",
+                    "volumeCeilingMeters",
+                    "volumeCeilingSeconds",
+                    "volumeCeilingMetersConfigured",
+                    "volumeCeilingSecondsConfigured",
+                )
+        val defaultFilledJson =
+            Json {
+                encodeDefaults = true
+                explicitNulls = true
+            }
+        val legacy =
+            JsonObject(
+                defaultFilledJson
+                    .encodeToJsonElement(PlanRecord.serializer(), record)
+                    .jsonObject
+                    .filterKeys { it in legacyKeys },
+            )
+        val legacyDescription =
+            description.substring(0, start) +
+                IntervalsJson.encodeToString(JsonObject.serializer(), legacy) +
+                description.substring(end)
+
+        assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(legacyDescription, "i1", "i2", 42))
+        assertTrue(PlanDetailsBlock.describes(record.copy(folderId = 42), legacyDescription))
     }
 }

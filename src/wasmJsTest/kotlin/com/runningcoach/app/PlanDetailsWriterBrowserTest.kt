@@ -84,6 +84,44 @@ class PlanDetailsWriterBrowserTest {
         }
 
     @Test
+    fun volumeCeilingEditWorksWhenThePlanExistsOnlyInTheSharedBlock() =
+        runHarnessTest {
+            withWriteHarness {
+                val preferences = calendarEditPreferences()
+                seedPreferences(preferences)
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val store = BrowserPreferencesStore(databaseName)
+                    val access = BrowserPreferencesAccess(store, COACH)
+                    val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), access)
+                    val writer = PlanDetailsWriter(session, BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)))
+                    val local = preferences.plans.getValue("$PLAN_FOLDER")
+                    assertEquals(PlanDetailsWriteResult.Verified, writer.setup(local))
+                    access.update { it.copy(plans = emptyMap()) }
+                    val folder = client.getFolderDocuments(COACH).single { it["id"]?.jsonPrimitive?.content == "$PLAN_FOLDER" }
+                    val shared =
+                        assertIs<PlanDetailsRead.Found>(
+                            PlanDetailsBlock.read(folder.getValue("description").jsonPrimitive.content, COACH, RUNNER, PLAN_FOLDER),
+                        ).record
+
+                    assertEquals(PlanDetailsWriteResult.Verified, writer.editVolumeCeiling(shared, VolumeUnit.DISTANCE_M, 24_000.0))
+
+                    val saved = storedPreferences()!!.plans.getValue("$PLAN_FOLDER")
+                    assertEquals(24_000.0, saved.volumeCeilingMeters)
+                    assertTrue(saved.volumeCeilingMetersConfigured)
+                    val updated = client.getFolderDocuments(COACH).single { it["id"]?.jsonPrimitive?.content == "$PLAN_FOLDER" }
+                    val updatedShared =
+                        assertIs<PlanDetailsRead.Found>(
+                            PlanDetailsBlock.read(updated.getValue("description").jsonPrimitive.content, COACH, RUNNER, PLAN_FOLDER),
+                        ).record
+                    assertEquals(24_000.0, updatedShared.volumeCeilingMeters)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
     fun uncertainVolumeCeilingEditIsJournaledAndNeverResent() =
         runHarnessTest {
             withWriteHarness {

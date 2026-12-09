@@ -5,7 +5,9 @@ import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.SpanKind
 import kotlinx.coroutines.CoroutineScope
@@ -198,14 +200,13 @@ class TimeOffHolder(
         note: String,
         today: LocalDate,
         kind: SpanKind = SpanKind.INJURED,
+        availability: Availability = Availability.NORMAL,
     ): Job {
         if (write?.isActive == true ||
-            spans.state.value.editor
-                ?.saving == true ||
-            spans.state.value.removal
-                ?.removing == true
+            spans.state.value.editor != null ||
+            spans.state.value.removal != null
         ) {
-            mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
+            mutableState.update { it.copy(error = "Close the open time-off editor before reporting an injury.") }
             return completedJob()
         }
         val errors = if (startDate > today) mapOf(FIELD_START to START_AFTER_TODAY) else emptyMap()
@@ -215,10 +216,11 @@ class TimeOffHolder(
             mutableState.update { it.copy(error = "Choose injury or illness.") }
             return completedJob()
         }
-        if (!spans.openNew(startDate, today, today, kind)) {
+        if (!spans.openNew(startDate, LocalDate.parse(InjuryCalendarReport.OPEN_END), today, kind, activeInjuryReport = true)) {
             mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
             return completedJob()
         }
+        spans.setAvailability(availability)
         spans.setNote(note.trim())
         mutableState.update { it.copy(error = null, fieldErrors = emptyMap()) }
         return spans.save() ?: completedJob()
@@ -231,12 +233,10 @@ class TimeOffHolder(
         today: LocalDate,
     ): Job {
         if (write?.isActive == true ||
-            spans.state.value.editor
-                ?.saving == true ||
-            spans.state.value.removal
-                ?.removing == true
+            spans.state.value.editor != null ||
+            spans.state.value.removal != null
         ) {
-            mutableState.update { it.copy(error = "Another time-off change is in progress. Try again.") }
+            mutableState.update { it.copy(error = "Close the open time-off editor before resolving an injury.") }
             return completedJob()
         }
         val errors =
@@ -282,6 +282,7 @@ class TimeOffHolder(
                 return@launch
             }
             spans.setLast(resolvedOn)
+            spans.markInjuryReportResolved()
             spans.save()?.join()
         }
     }

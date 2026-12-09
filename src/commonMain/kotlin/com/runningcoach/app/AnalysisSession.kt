@@ -86,21 +86,8 @@ internal suspend fun AnalysisSession.analysisCurrentThresholdAnchor(
     planFolderId: Long?,
 ): AnchorCandidate? {
     val plan = verificationTrainingPlan(athleteId)
-    val folderId = planFolderId ?: plan.trainingPlanId
     val resources = preferenceReadResources(athleteId, analysisOwnerId)
     val settings = verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }.settings(athleteId)
-    if (folderId != null) {
-        val folder = ownerFolders().singleOrNull { it.id == folderId }
-        val shared =
-            folder?.let {
-                (PlanDetailsBlock.read(it.description, analysisOwnerId, athleteId, folderId) as? PlanDetailsRead.Found)
-                    ?.record
-                    ?.fitnessAnchor
-                    ?.toCandidateOrNull()
-            }
-        if (shared != null) return shared
-        if (planFolderId != null) return null
-    }
     val today = verificationToday(plan)
     val window = analysisWindowActivities(athleteId, today, settings.hardEffortActivityIds)
     return currentAnchor(window.runs, settings, today)

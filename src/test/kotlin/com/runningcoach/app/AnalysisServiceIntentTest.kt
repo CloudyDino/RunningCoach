@@ -60,8 +60,12 @@ class AnalysisServiceIntentTest {
     private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
 
     @Test
-    fun `analysis uses the anchor in shared plan details instead of the local anchor`() =
+    fun `analysis uses a shared plan anchor for plan paces but the local anchor for threshold advice`() =
         runTest {
+            val localDate = today.minusDays(5)
+            val activities =
+                """[{"id":"local-race","start_date_local":"${localDate}T07:00:00","type":"Run","distance":10000,"moving_time":2700,""" +
+                    """"elapsed_time":2700,"race":true,"name":"Local race"}]"""
             val sharedCandidate =
                 AnchorCandidate(
                     AnchorSource.MANUAL,
@@ -81,7 +85,12 @@ class AnalysisServiceIntentTest {
             val sharedRecord =
                 PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name, peakCeiling = PEAK_M, fitnessAnchor = sharedAnchor)
             val description = PlanDetailsBlock.descriptionFor(sharedRecord, null)
-            appliedFolderOverItsCeiling(folderDescription = description)
+            appliedFolderOverItsCeiling(activities = activities, folderDescription = description)
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities/.+",
+                body = """[{"id":"local-race","race":true,"icu_intervals":[]}]""",
+            )
             store.update {
                 it.copy(
                     plans =
@@ -118,9 +127,11 @@ class AnalysisServiceIntentTest {
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
             try {
                 val threshold = AnalysisService(session).analyse(null, null).suggestions.single { it.ruleId == RuleIds.THRESHOLD }
-                assertEquals(sharedAnchor.vdot, threshold.threshold?.vdot)
-                assertEquals(sharedAnchor.date, threshold.threshold?.anchorDate.toString())
-                assertEquals("Entered by hand", threshold.threshold?.anchorName)
+                assertEquals(localDate.toString(), threshold.threshold?.anchorDate.toString())
+                assertEquals("Local race", threshold.threshold?.anchorName)
+                assertTrue(threshold.threshold?.vdot != sharedAnchor.vdot)
+                val local = session.analysisCurrentThresholdAnchor(OWNER, null)
+                assertEquals(localDate.toString(), local?.date.toString())
             } finally {
                 session.close()
             }
@@ -189,6 +200,84 @@ class AnalysisServiceIntentTest {
         }
 
     @Test
+    fun `a shared easy-run estimate does not become a threshold anchor`() =
+        runTest {
+            val runs =
+                (1..9).joinToString(",", "[", "]") { n ->
+                    val day = today.minusDays(n * 2L)
+                    """{"id":"e$n","start_date_local":"${day}T07:00:00","type":"Run","distance":5000,""" +
+                        """"moving_time":1864,"elapsed_time":1864,"name":"Morning Run"}"""
+                }
+            val candidate =
+                AnchorCandidate(
+                    AnchorSource.EASY_RUNS,
+                    kotlinx.datetime.LocalDate.parse(today.minusDays(2).toString()),
+                    5000.0,
+                    1864.0,
+                    null,
+                )
+            val anchor =
+                FitnessAnchorRecord(
+                    "EASY_RUNS",
+                    candidate.date.toString(),
+                    candidate.distanceM,
+                    candidate.timeSec,
+                    AnchorSelector.anchorVdot(candidate),
+                )
+            appliedFolderOverItsCeiling(activities = runs)
+            store.update {
+                it.copy(
+                    plans =
+                        mapOf(
+                            "$APPLIED_ID" to
+                                PlanRecord(
+                                    APPLIED_ID,
+                                    OWNER,
+                                    OWNER,
+                                    MethodId.DANIELS.name,
+                                    peakCeiling = PEAK_M,
+                                    pacesEstimated = true,
+                                    fitnessAnchor = anchor,
+                                ),
+                        ),
+                )
+            }
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+            try {
+                val context = AnalysisService(session).analyse(null, null)
+                assertTrue(context.suggestions.none { it.ruleId == RuleIds.THRESHOLD })
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `analysis ignores a folder whose owner does not match the account`() =
+        runTest {
+            val shared =
+                PlanDetailsBlock.descriptionFor(
+                    PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name),
+                    null,
+                )
+            appliedFolderOverItsCeiling(folderDescription = shared, folderAthleteId = "i900099")
+            store.update {
+                it.copy(plans = mapOf("$APPLIED_ID" to PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name)))
+            }
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+            try {
+                val context = AnalysisService(session).analyse(null, null)
+                assertNull(context.folderId)
+                assertNull(context.record)
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
     fun `move AC 146 a stored accepted deviation hides its rule's suggestion on every analysis and stays in the record`() =
         runTest {
             appliedFolderOverItsCeiling()
@@ -233,7 +322,7 @@ class AnalysisServiceIntentTest {
             server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/folders",
-                body = """[{"id":$APPLIED_ID,"name":"Spring","start_date_local":"${start}T00:00:00"}]""",
+                body = """[{"id":$APPLIED_ID,"athlete_id":"$OWNER","name":"Spring","start_date_local":"${start}T00:00:00"}]""",
             )
             server.onJson(
                 HttpMethod.Get,
@@ -321,6 +410,7 @@ class AnalysisServiceIntentTest {
     private fun appliedFolderOverItsCeiling(
         activities: String = "[]",
         folderDescription: String? = null,
+        folderAthleteId: String = OWNER,
     ) {
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":$APPLIED_ID,"timezone":"UTC"}""")
@@ -331,7 +421,7 @@ class AnalysisServiceIntentTest {
         server.onJson(
             HttpMethod.Get,
             "/athlete/$OWNER/folders",
-            body = """[{"id":$APPLIED_ID,"name":"Recovery","start_date_local":"${monday}T00:00:00"${
+            body = """[{"id":$APPLIED_ID,"athlete_id":"$folderAthleteId","name":"Recovery","start_date_local":"${monday}T00:00:00"${
                 folderDescription?.let { ",\"description\":${JsonPrimitive(it)}" }.orEmpty()
             }}]""",
         )

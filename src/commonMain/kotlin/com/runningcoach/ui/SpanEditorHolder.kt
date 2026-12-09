@@ -6,6 +6,7 @@ import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.SpanKind
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +57,7 @@ class SpanEditorHolder(
         last: LocalDate,
         today: LocalDate,
         kind: SpanKind? = null,
+        activeInjuryReport: Boolean = false,
     ): Boolean {
         if (busy) return false
         val start = minOf(first, last)
@@ -71,6 +73,7 @@ class SpanEditorHolder(
                 maxOf(first, last),
                 Availability.UNAVAILABLE,
                 intentId = session.newCreateIntent(),
+                activeInjuryReport = activeInjuryReport,
             ),
         )
         return true
@@ -88,6 +91,8 @@ class SpanEditorHolder(
                 span.first,
                 span.last,
                 span.availability,
+                externalId = span.externalId,
+                activeInjuryReport = span.activeInjuryReport,
             ).loaded(span),
         )
     }
@@ -146,6 +151,8 @@ class SpanEditorHolder(
 
     fun setAvailability(availability: Availability) = edit { it.copy(availability = availability) }
 
+    fun markInjuryReportResolved() = edit { it.copy(externalId = InjuryCalendarReport.resolvedId(it.externalId)) }
+
     fun setMinutes(text: String) = edit { it.copy(minutes = text, minutesTouched = true) }
 
     fun setNote(text: String) = edit { it.copy(note = text) }
@@ -199,7 +206,8 @@ class SpanEditorHolder(
             buildMap {
                 when {
                     editor.last < editor.first -> put(AwayPeriodsHolder.FIELD_DATES, AwayPeriodsHolder.DATES_ORDER_MESSAGE)
-                    editor.first.daysTo(editor.last) >= MAX_SPAN_DAYS -> put(AwayPeriodsHolder.FIELD_DATES, TOO_MANY_DAYS)
+                    !(editor.activeInjuryReport && editor.last.toString() == InjuryCalendarReport.OPEN_END) &&
+                        editor.first.daysTo(editor.last) >= MAX_SPAN_DAYS -> put(AwayPeriodsHolder.FIELD_DATES, TOO_MANY_DAYS)
                 }
                 if (minutes != null && minutes.toIntOrNull() !in AwayPeriodsHolder.MAX_MINUTES) {
                     put(AwayPeriodsHolder.FIELD_MAX_MINUTES, AwayPeriodsHolder.MAX_MINUTES_MESSAGE)
@@ -221,6 +229,8 @@ class SpanEditorHolder(
             if (keptCap) shown.capSec else minutes?.let { it.toInt() * SECONDS_PER_MINUTE },
             name,
             editor.note.trim().ifEmpty { null },
+            editor.activeInjuryReport && shown == null,
+            editor.externalId,
         )
     }
 

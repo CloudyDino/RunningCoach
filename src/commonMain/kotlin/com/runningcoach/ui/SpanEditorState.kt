@@ -64,6 +64,7 @@ data class SpanEditor(
     val unconfirmed: SpanFields? = null,
     val intentId: String? = null,
     val externalId: String? = null,
+    val activeInjuryReport: Boolean = false,
 ) {
     /** Whether the max minutes field applies: only a Limited entry has a cap (AC 12). */
     val maxMinutesEnabled: Boolean get() = availability == Availability.LIMITED
