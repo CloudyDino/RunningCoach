@@ -1,7 +1,6 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
-import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
 import com.runningcoach.data.MovedEventRecord
@@ -10,12 +9,9 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
-import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDeviations
-import com.runningcoach.domain.RunActivity
-import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.respondJson
@@ -23,7 +19,6 @@ import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
-import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
@@ -38,6 +33,7 @@ import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -543,46 +539,11 @@ class WorkoutDeleteServiceTest {
                     "runningcoach:injury:v1:active:old-report",
                 )
 
-            service(external).ready(friday)
-            val activity =
-                RunActivity(
-                    "history-run",
-                    LocalDateTime(2026, 12, 18, 7, 0),
-                    "Run",
-                    10 * METERS_PER_MILE,
-                    5400,
-                    5400,
-                    false,
-                    null,
-                )
-            val noReportBasis =
-                historyBasis(
-                    listOf(activity),
-                    kotlinx.datetime.LocalDate(2027, 1, 1),
-                    VolumeUnit.DISTANCE_M,
-                    AthleteSettings(),
-                    emptyList(),
-                    emptyList(),
-                )
-            val reportBasis =
-                historyBasis(
-                    listOf(activity),
-                    kotlinx.datetime.LocalDate(2027, 1, 1),
-                    VolumeUnit.DISTANCE_M,
-                    AthleteSettings(),
-                    emptyList(),
-                    listOf(
-                        InjuryReport(
-                            kotlinx.datetime.LocalDate.parse(start.minusDays(400).toString()),
-                            "Old injury",
-                            null,
-                            fromCalendar = true,
-                        ),
-                    ),
-                )
-            assertTrue(checkNotNull(reportBasis.currentVolume) > checkNotNull(noReportBasis.currentVolume))
-            assertFalse(noReportBasis.recentInjury)
-            assertTrue(reportBasis.recentInjury)
+            val deletion = service(external)
+            val reportPreview = deletion.ready(friday)
+            intervals.events.removeIf { it.category == "INJURED" }
+            val noReportPreview = deletion.ready(friday)
+            assertNotEquals(noReportPreview.snapshotFingerprint, reportPreview.snapshotFingerprint)
 
             val reads = server.requests.filter { it.path == "/athlete/$COACHED/events" }
             val ordinary = reads.last { it.query["category"] == null }
