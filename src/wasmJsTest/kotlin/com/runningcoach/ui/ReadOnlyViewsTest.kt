@@ -73,7 +73,7 @@ class ReadOnlyViewsTest {
                     val local = record.copy(pacesEstimated = false)
                     val localView = dashboard(client, reads, now) { _, _ -> AppPreferences(plans = mapOf("$PLAN_FOLDER" to local)) }
                     assertTrue(!localView.localRecordMissing)
-                    assertTrue(localView.plan?.pacesEstimated == false)
+                    assertTrue(localView.plan?.pacesEstimated == true)
                 } finally {
                     client.close()
                 }
@@ -208,6 +208,78 @@ class ReadOnlyViewsTest {
                             ?.any { it.plannedDistanceM == 8000.0 } == true,
                         "history planned distances",
                     )
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun calendarIgnoresPlanDetailsForForeignRecordsAndFolders() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                upstream.edit { state ->
+                    val workout = state.workoutsOf(COACH, PLAN_FOLDER).first { it.id == 5004L }
+                    state.withWorkout(
+                        COACH,
+                        workout.copy(
+                            workoutDoc =
+                                WorkoutDocDto(
+                                    steps = listOf(StepDto(text = "Easy", distance = 8000.0), StepDto(text = "Walk", distance = 1000.0)),
+                                ),
+                        ),
+                    )
+                }
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    val valid =
+                        PlanRecord(
+                            folderId = PLAN_FOLDER,
+                            ownerId = COACH,
+                            athleteId = RUNNER,
+                            method = "SINGLES",
+                            walksCounted = false,
+                            pacesEstimated = true,
+                            volumeCeilingSeconds = 3600.0,
+                            volumeCeilingSecondsConfigured = true,
+                        )
+                    var local = valid
+
+                    suspend fun assertFallback() {
+                        val views = ReadOnlyViews(reads, { _, _ -> AppPreferences(plans = mapOf("$PLAN_FOLDER" to local)) }, now)
+                        val (_, calendar) = views.calendar(RUNNER, null)
+                        assertNull(calendar.methods[PLAN_FOLDER])
+                        val entries =
+                            calendar.weeks
+                                .flatMap { it.days }
+                                .flatMap { it.entries }
+                        assertTrue(entries.any { it.plannedDistanceM == 9000.0 })
+                    }
+
+                    val foreignRecords =
+                        listOf(
+                            valid.copy(ownerId = "i900099"),
+                            valid.copy(athleteId = "i900099"),
+                            valid.copy(folderId = PLAN_FOLDER + 1),
+                        )
+                    for (foreignRecord in foreignRecords) {
+                        local = foreignRecord
+                        assertFallback()
+                    }
+
+                    local = valid
+                    upstream.edit { state ->
+                        val folder = requireNotNull(state.folders[COACH]?.get(PLAN_FOLDER))
+                        state.withFolder(COACH, folder.copy(athleteId = "i900099"))
+                    }
+                    assertFallback()
+
+                    upstream.edit { state -> state.copy(folders = state.folders + (COACH to emptyMap())) }
+                    assertFallback()
                     assertTrue(upstream.writes().isEmpty())
                 } finally {
                     client.close()

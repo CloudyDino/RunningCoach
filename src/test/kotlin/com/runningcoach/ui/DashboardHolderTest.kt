@@ -468,6 +468,11 @@ class DashboardHolderTest {
                      {"id":503,"category":"WORKOUT","start_date_local":"2027-03-09T00:00:00","name":"Easy"}]
                     """.trimIndent(),
             )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":7,"athlete_id":"$OWNER","name":"Synthetic plan","type":"PLAN"}]""",
+            )
             val moved = listOf(501L, 502L, 503L).associateWith { MovedEventRecord(71, OWNER) }
             val record = PlanRecord(folderId = 7, ownerId = OWNER, athleteId = OWNER, method = MethodId.DANIELS.name, movedEvents = moved)
             PreferencesStore(dir.resolve("preferences.json")).save(AppPreferences(plans = mapOf("7" to record)))
@@ -503,6 +508,11 @@ class DashboardHolderTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 1, 8000)}]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":7,"athlete_id":"$OWNER","name":"Synthetic plan","type":"PLAN"}]""",
+            )
             val record = PlanRecord(folderId = 7, ownerId = OWNER, athleteId = OWNER, method = MethodId.DANIELS.name)
             val prefs = PreferencesStore(dir.resolve("preferences.json"))
             val session = session()
@@ -735,10 +745,11 @@ class DashboardHolderTest {
         }
 
     @Test
-    fun `with no record of the applied plan here its folder's shared details stand in, a record here wins and needs no folder read`() =
+    fun `shared details stand in for missing history and merge into only matching local records`() =
         runTest {
             val shared = PlanRecord(folderId = 7, ownerId = OWNER, athleteId = OWNER, method = MethodId.DANIELS.name, pacesEstimated = true)
             val description = JsonPrimitive(PlanDetailsBlock.descriptionFor(shared, null))
+            var folderAthlete = OWNER
             server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/training-plan",
@@ -747,13 +758,11 @@ class DashboardHolderTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
-            server.onJson(
-                HttpMethod.Get,
-                "/athlete/$OWNER/folders",
-                body =
-                    """[{"id":7,"name":"Synthetic plan","type":"PLAN","athlete_id":"$OWNER",""" +
-                        """"start_date_local":"2027-03-01T00:00:00","description":$description}]""",
-            )
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                respondJson(
+                    """[{"id":7,"name":"Synthetic plan","type":"PLAN","athlete_id":"$folderAthlete","start_date_local":"2027-03-01T00:00:00","description":$description}]""",
+                )
+            }
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 0, 8000)},${workoutJson(72, 2, 10000)}]")
             val session = session()
             val holder = DashboardHolder(session, backgroundScope)
@@ -766,21 +775,44 @@ class DashboardHolderTest {
             )
             assertTrue(holder.state.value.localRecordMissing)
 
-            PreferencesStore(
-                dir.resolve("preferences.json"),
-            ).save(AppPreferences(plans = mapOf("7" to shared.copy(pacesEstimated = false))))
+            val preferences = PreferencesStore(dir.resolve("preferences.json"))
+            preferences.save(AppPreferences(plans = mapOf("7" to shared.copy(pacesEstimated = false))))
             val folderReads = server.requests.count { it.path == "/athlete/$OWNER/folders" }
             holder.refresh().join()
 
             assertEquals(
-                false,
+                true,
                 holder.state.value.plan
                     ?.pacesEstimated,
             )
             assertFalse(holder.state.value.localRecordMissing)
             assertNotNull(holder.state.value.ceilingM)
-            // Nor does the ceiling read the folders again: the plan context's classification gives it.
-            assertEquals(folderReads, server.requests.count { it.path == "/athlete/$OWNER/folders" })
+            assertEquals(folderReads + 1, server.requests.count { it.path == "/athlete/$OWNER/folders" })
+
+            listOf(
+                shared.copy(ownerId = "foreign-owner", pacesEstimated = false),
+                shared.copy(athleteId = "foreign-athlete", pacesEstimated = false),
+                shared.copy(folderId = 8, pacesEstimated = false),
+            ).forEach { foreignRecord ->
+                preferences.save(AppPreferences(plans = mapOf("7" to foreignRecord)))
+                holder.refresh().join()
+                assertTrue(holder.state.value.localRecordMissing)
+                assertEquals(
+                    true,
+                    holder.state.value.plan
+                        ?.pacesEstimated,
+                )
+            }
+
+            folderAthlete = "foreign-athlete"
+            preferences.save(AppPreferences(plans = mapOf("7" to shared)))
+            holder.refresh().join()
+            assertTrue(holder.state.value.localRecordMissing)
+            assertEquals(
+                false,
+                holder.state.value.plan
+                    ?.pacesEstimated,
+            )
             session.close()
         }
 
@@ -912,6 +944,11 @@ class DashboardHolderTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 3, 8000)},${workoutJson(72, 20, 10000)}]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":7,"athlete_id":"$OWNER","name":"Synthetic","type":"PLAN"}]""",
+            )
             val prefs = PreferencesStore(dir.resolve("preferences.json"))
             val session = session()
             val holder = DashboardHolder(session, backgroundScope)
@@ -972,6 +1009,11 @@ class DashboardHolderTest {
                 HttpMethod.Get,
                 "/athlete/$OWNER/events",
                 body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00","name":"Tempo","plan_workout_id":72}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":7,"athlete_id":"$OWNER","name":"Synthetic half","type":"PLAN"}]""",
             )
             val record =
                 PlanRecord(
