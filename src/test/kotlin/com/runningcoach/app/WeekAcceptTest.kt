@@ -1,12 +1,12 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
-import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.WeekLevelsRecord
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.RuleIds
@@ -80,11 +80,10 @@ class WeekAcceptTest {
         folderId: Long? = null,
     ): AnalysisContext {
         calendar = cal
-        store.update {
-            it.copy(ownerAthleteId = OWNER, athletes = mapOf(OWNER to cal.settings), display = DisplayPrefs(units = units), plans = plans)
-        }
+        store.update { it.copy(ownerAthleteId = OWNER, athletes = mapOf(OWNER to cal.settings), plans = plans) }
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
-        session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+        val shown = if (units == "KILOMETRES") DistanceUnit.KM else DistanceUnit.MI
+        session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services, displayUnit = shown)
         return AnalysisService(session).analyse(folderId, null)
     }
 

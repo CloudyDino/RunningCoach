@@ -8,6 +8,7 @@ import com.runningcoach.app.SessionPolicy
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.domain.DistanceUnit
 import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -36,6 +37,7 @@ internal class BrowserSession(
     val store: BrowserPreferencesStore,
     now: () -> Instant = { Clock.System.now() },
     writes: BrowserWriteCoordinator = BrowserWriteCoordinator(reads.ownerId),
+    displayUnit: DistanceUnit? = DistanceUnit.MI,
 ) : AppSession(
         client,
         reads,
@@ -46,6 +48,7 @@ internal class BrowserSession(
         now,
         { TimeZone.currentSystemDefault() },
         BrowserSessionPolicy,
+        displayUnit = displayUnit,
     )
 
 /** The session a browser sign-in opens on [client]: this device's clock and zone, the owner's database and its own gate. */
@@ -59,4 +62,6 @@ internal fun openBrowserSession(
         AthleteReads(client, ownerId, athleteIds, { Clock.System.now() }, { TimeZone.currentSystemDefault() }),
         BrowserPreferencesStore(browserDatabase(ownerId)),
         writes = BrowserWriteCoordinator(ownerId),
+        // Until the app knows the owner's units, or those chosen here (AppSession.showDistancesIn).
+        displayUnit = null,
     )

@@ -6,6 +6,7 @@ import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
@@ -24,6 +25,12 @@ interface AnalysisSession : VerificationSession {
     val analysisAthleteIds: List<String>
 
     fun analysisAthleteToday(plan: TrainingPlanDto): LocalDate?
+
+    /**
+     * The unit distances are shown in, which an analysis words its reasons and writes its edits in where the plan sets
+     * none: miles unless a session knows better.
+     */
+    suspend fun analysisDistanceUnit(): DistanceUnit = DistanceUnit.MI
 
     suspend fun analysisAthlete(): AthleteDto
 

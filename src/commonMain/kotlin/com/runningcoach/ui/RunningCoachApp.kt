@@ -55,7 +55,7 @@ fun <S : AppSession> RunningCoachApp(
                                     // Each athlete's name is read again, so a record saved without one shows the name, not the id.
                                     signIn.refreshNames()
                                 }
-                                LaunchedEffect(session) { followOwnerUnits(session, display, platform.log) }
+                                LaunchedEffect(session) { followDisplayUnits(session, display, platform.log) }
                                 // Outside key(session), so a key replace keeps the page; a logout leaves this branch, so
                                 // a reconnect opens on initialTab again.
                                 var tab by remember { mutableStateOf(initialTab) }
@@ -81,21 +81,26 @@ fun <S : AppSession> RunningCoachApp(
     }
 }
 
-/** The owner's intervals.icu units, which [display] follows until units are chosen on this device. */
-private suspend fun followOwnerUnits(
+/**
+ * The owner's intervals.icu units, which [display] follows until units are chosen on this device; then, for as long as
+ * [session] lasts, the units [display] shows, which the session's analyses word and write distances in.
+ */
+internal suspend fun followDisplayUnits(
     session: AppSession,
     display: DisplayHolder,
     log: (String) -> Unit,
 ) {
-    if (display.unitsChosen) return
-    try {
-        display.followOwnerUnits(session.reads.athlete(session.ownerId).measurementPreference)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        log("Could not read owner units: ${e::class.simpleName}")
-        display.ownerUnitsUnread()
+    if (!display.unitsChosen) {
+        try {
+            display.followOwnerUnits(session.reads.athlete(session.ownerId).measurementPreference)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("Could not read owner units: ${e::class.simpleName}")
+            display.ownerUnitsUnread()
+        }
     }
+    display.state.collect { session.showDistancesIn(it.units.distanceUnit) }
 }
 
 /** The shared sign-in page with [chrome]'s note and links. */

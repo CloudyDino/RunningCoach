@@ -1,6 +1,5 @@
 package com.runningcoach.app
 
-import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.IntervalsJson
@@ -8,6 +7,7 @@ import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.WeekLevelsRecord
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
@@ -25,8 +25,15 @@ import com.runningcoach.testing.LooseCalendar.Put
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.testClient
 import com.runningcoach.testing.weekCards
+import com.runningcoach.ui.DisplayHolder
+import com.runningcoach.ui.DisplayStore
+import com.runningcoach.ui.SavedDisplay
+import com.runningcoach.ui.Units
+import com.runningcoach.ui.followDisplayUnits
+import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -75,12 +82,15 @@ class CalendarWorkoutsServiceTest {
         folderId: Long? = null,
     ): AnalysisContext {
         calendar = cal
-        store.update {
-            it.copy(ownerAthleteId = OWNER, athletes = mapOf(OWNER to cal.settings), display = DisplayPrefs(units = units), plans = plans)
-        }
-        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
-        session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+        store.update { it.copy(ownerAthleteId = OWNER, athletes = mapOf(OWNER to cal.settings), plans = plans) }
+        session = session(if (units == "KILOMETRES") DistanceUnit.KM else DistanceUnit.MI)
         return AnalysisService(session).analyse(folderId, null)
+    }
+
+    /** A session showing distances in [unit]; none until the app knows it when null. */
+    private fun TestScope.session(unit: DistanceUnit?): AthleteSession {
+        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+        return AthleteSession(testClient(server), OWNER, listOf(OWNER), services, displayUnit = unit)
     }
 
     private fun accept() = AcceptService(session, VerificationRunner(session))
@@ -119,6 +129,26 @@ class CalendarWorkoutsServiceTest {
             assertTrue("asks for 4:30/km" in km.reason && "/km-" in km.reason, km.reason)
             // The athlete wrote kilometres: whatever the display unit, the edit keeps them.
             assertTrue(checkNotNull(miles.after).text.contains("8km") && "/km-" in miles.after!!.text, miles.after!!.text)
+        }
+
+    @Test
+    fun `a metric owner with no units chosen gets the reasons and the edit written in kilometres, as the app shows them`() =
+        runTest {
+            server = FakeIntervalsServer()
+            calendar = LooseCalendar(server, OWNER, today, measurementPreference = "meters")
+            store.update { it.copy(ownerAthleteId = OWNER, athletes = mapOf(OWNER to calendar.settings)) }
+            session = session(unit = null)
+            val display = DisplayHolder(NoDisplayChosen, backgroundScope)
+            backgroundScope.launch { followDisplayUnits(session, display) {} }
+
+            val context = AnalysisService(session).analyse(null, null)
+
+            assertEquals(Units.KILOMETRES, display.state.value.units)
+            val fix = pace(context)
+            assertTrue("asks for 4:30/km" in fix.reason && "/mi" !in fix.reason, fix.reason)
+            assertIs<AcceptResult.Success>(acceptPace(context))
+            val written = calendar.sent.single().third
+            assertTrue("/km" in written && "/mi" !in written, written)
         }
 
     @Test
@@ -543,5 +573,17 @@ class CalendarWorkoutsServiceTest {
         const val OTHER_FOLDER = 8L
         const val LOOSE_BASE = 9300L
         const val MAX_ATTEMPTS = IntervalsClient.MAX_ATTEMPTS
+    }
+
+    /** A device with no display choices saved. */
+    private object NoDisplayChosen : DisplayStore {
+        override val place = "here"
+
+        override fun load() = SavedDisplay()
+
+        override suspend fun save(
+            units: Units?,
+            theme: ThemeMode,
+        ) = Unit
     }
 }

@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.domain.DistanceUnit
 import kotlinx.datetime.toKotlinTimeZone
 import java.io.Closeable
 import kotlin.time.toKotlinInstant
@@ -17,6 +18,8 @@ class AthleteSession(
     val services: AppServices,
     /** The gate every intervals.icu write sequence runs under. */
     writes: WriteAccess = WriteCoordinator(),
+    /** The unit distances are shown in; null until the app knows it ([AppSession.showDistancesIn]). */
+    displayUnit: DistanceUnit? = DistanceUnit.MI,
     athleteName: (String) -> String = { it },
 ) : AppSession(
         client,
@@ -34,6 +37,7 @@ class AthleteSession(
         SessionPolicy(ownerScopedFolders = true, looseCalendarWorkoutEdits = services.calendarWorkoutEdits),
         services.logger,
         athleteName,
+        displayUnit,
     ),
     Closeable {
     companion object {

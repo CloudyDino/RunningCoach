@@ -51,7 +51,7 @@ private class DesktopConnectPlatform(
         ownerId: String,
         athleteIds: List<String>,
         athleteName: (String) -> String,
-    ): AthleteSession = AthleteSession(client, ownerId, athleteIds, services, athleteName = athleteName)
+    ): AthleteSession = AthleteSession(client, ownerId, athleteIds, services, athleteName = athleteName, displayUnit = null)
 
     override suspend fun loadAccount(): AppPreferences = services.prefsIo("read") { it.load() }
 

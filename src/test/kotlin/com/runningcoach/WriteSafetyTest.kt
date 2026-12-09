@@ -40,11 +40,14 @@ import com.runningcoach.testing.testClient
 import com.runningcoach.ui.CalendarHolder
 import com.runningcoach.ui.ConnectHolder
 import com.runningcoach.ui.DashboardHolder
+import com.runningcoach.ui.DisplayHolder
 import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.ReadOnlyViews
 import com.runningcoach.ui.SuggestionsHolder
+import com.runningcoach.ui.followDisplayUnits
 import com.runningcoach.ui.waitForPreview
 import io.ktor.http.HttpMethod
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -926,6 +929,8 @@ class WriteSafetyTest {
             connect.onOwnId(OWNER)
             connect.save().join()
             val session = assertNotNull(connect.state.value.session, "${connect.state.value}")
+            // As the app root does: the session's analyses go by the units shown, the owner's until chosen.
+            backgroundScope.launch { followDisplayUnits(session, DisplayHolder(services(), backgroundScope)) {} }
 
             val dashboard = DashboardHolder(session, backgroundScope)
             dashboard.refresh().join()

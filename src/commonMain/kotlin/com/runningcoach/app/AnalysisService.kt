@@ -13,7 +13,6 @@ import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CalendarSchedule
 import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.CompletedWorkout
-import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.LOOKBACK_WEEKS
@@ -173,7 +172,7 @@ class AnalysisService(
             )
         // Loose calendar workouts are judged beside the applied plan, or with none; another folder picked is judged alone.
         val judgesCalendar = folder == null || applied
-        val distanceUnit = record?.planUnit ?: if (prefs.display.units == "KILOMETRES") DistanceUnit.KM else DistanceUnit.MI
+        val distanceUnit = record?.planUnit ?: session.analysisDistanceUnit()
         val scheduleOf = { evts: List<CalendarEvent> ->
             if (judgesCalendar) {
                 CalendarWorkouts.schedule(evts, today, eventsTo, moved.keys, method, currentVdot?.let(method::bands), distanceUnit)

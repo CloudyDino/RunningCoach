@@ -5,12 +5,16 @@ import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.WellnessRecord
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -57,6 +61,7 @@ open class AppSession(
     val policy: SessionPolicy = SessionPolicy(),
     private val log: (String) -> Unit = {},
     val athleteName: (String) -> String = { it },
+    displayUnit: DistanceUnit? = DistanceUnit.MI,
 ) : ConnectedSession,
     CalendarEditSession,
     PlanWriteSession,
@@ -94,6 +99,19 @@ open class AppSession(
     final override fun calendarEditLog(message: String) = log(message)
 
     final override fun acceptLog(message: String) = log(message)
+
+    private val shownUnit = MutableStateFlow(displayUnit)
+
+    /** Distances are shown in [unit] now, so an analysis from here on words and writes them in it. */
+    fun showDistancesIn(unit: DistanceUnit) {
+        shownUnit.value = unit
+    }
+
+    /**
+     * The unit distances are shown in; a session opened without one ([displayUnit] null) waits until the app knows it,
+     * the owner's own on intervals.icu until units are chosen on this device, so no analysis words or writes in another.
+     */
+    final override suspend fun analysisDistanceUnit(): DistanceUnit = shownUnit.filterNotNull().first()
 
     /** This device's current instant. */
     fun now(): Instant = now.invoke()
