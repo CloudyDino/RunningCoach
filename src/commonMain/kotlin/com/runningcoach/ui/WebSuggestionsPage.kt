@@ -71,7 +71,7 @@ internal const val WEB_RECORD_NOTE =
 @Composable
 internal fun WebSuggestionsPage(
     holder: WebSuggestionsHolder,
-    setup: WebGeneratorSetupState,
+    setup: PlanHistoryGateState,
     athleteId: String,
     locked: Boolean,
     refresh: Int,

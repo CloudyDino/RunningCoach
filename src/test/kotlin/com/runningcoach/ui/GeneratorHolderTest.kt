@@ -60,6 +60,9 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
@@ -68,6 +71,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.format
 import kotlinx.datetime.toJavaDayOfWeek
@@ -624,6 +628,65 @@ class GeneratorHolderTest {
             assertTrue(miles.workouts.none { it.name.endsWith(" km") }, miles.workouts.map { it.name }.toString())
             session.close()
         }
+
+    @Test
+    fun `C-G9 a write whose athlete was selected away and back before it ran is refused, sending nothing`() =
+        runTest {
+            ownerActivities()
+            ownerWrites()
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+
+            val write = holder.createOnly()
+            session.select(COACHED)
+            session.select(OWNER)
+            write.join()
+
+            assertEquals(emptyList(), bed.server.writes().map { "${it.method} ${it.path}" })
+            session.close()
+        }
+
+    @Test
+    fun `C-G3 C-G4 a gated plan builder loads only once the selected athlete's history is ready, and reloads only then`() =
+        runTest {
+            ownerActivities()
+            coachedActivities()
+            val ready = MutableStateFlow<String?>(null)
+            val (session, holder) = bed.gatedHolder(this, ready)
+
+            fun loads(athleteId: String) = bed.server.requests.count { it.path == "/athlete/$athleteId/training-plan" }
+
+            holder.reload().join()
+            session.select(COACHED)
+            settle()
+            assertEquals(0, loads(OWNER) + loads(COACHED))
+
+            ready.value = COACHED
+            settle { loads(COACHED) > 0 }
+            val first = loads(COACHED)
+            holder.reload().join()
+            settle { loads(COACHED) > first }
+            assertTrue(loads(COACHED) > first)
+
+            // Another athlete selected waits for their own history, which another athlete's never stands in for.
+            session.select(OWNER)
+            holder.reload().join()
+            settle()
+            assertEquals(0, loads(OWNER))
+            session.close()
+        }
+
+    /**
+     * Runs the holder's coroutines until [done], letting the fake server's requests, which run on threads of its own, be
+     * answered in real time; with no condition, for a short while, long enough for any request started to arrive.
+     */
+    private suspend fun TestScope.settle(done: () -> Boolean = { false }) {
+        repeat(SETTLE_ROUNDS) {
+            testScheduler.advanceUntilIdle()
+            if (done()) return
+            withContext(Dispatchers.Default) { delay(SETTLE_STEP_MS) }
+        }
+    }
 
     @Test
     fun `AC 83 create only from the generator writes the folder and workouts without an apply PUT`() =
@@ -3026,6 +3089,8 @@ class GeneratorHolderTest {
 
     private companion object {
         const val APPLIED_ID = 55L
+        const val SETTLE_ROUNDS = 100
+        const val SETTLE_STEP_MS = 20L
         const val FOLDER_ID = 4200L
         const val OTHER_ID = 56L
         const val WORKOUT_ID_BASE = 9000L

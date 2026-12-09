@@ -74,9 +74,9 @@ internal fun ReadOnlyShell(
     chrome: PlatformChrome,
     recovery: CalendarRecovery,
     actions: WebCalendarActions,
-    planRecovery: WebPlanRecovery,
+    planRecovery: PlanRecovery,
     generator: SharedGeneratorHolder,
-    generatorSetup: WebGeneratorSetup,
+    generatorSetup: PlanHistoryGate,
     timeOff: WebTimeOff,
     acceptRecovery: WebAcceptRecovery,
     suggestions: WebSuggestionsHolder,
@@ -151,14 +151,9 @@ internal fun ReadOnlyShell(
         if (tab == AppTab.CALENDAR) inSession(sessionScope) { recovery.refresh() }
     }
 
+    // The plan page reads its own; Suggestions shows the unfinished plan writes too.
     LaunchedEffect(planRecovery, tab, athlete) {
-        if (tab == AppTab.GENERATE || tab == AppTab.SUGGESTIONS) inSession(sessionScope) { planRecovery.refresh(athlete) }
-    }
-
-    LaunchedEffect(realign, tab, athlete, refresh, generatorSetupState.ready) {
-        if (tab == AppTab.GENERATE && generatorSetupState.athleteId == athlete && generatorSetupState.ready) {
-            inSession(sessionScope) { realign.refresh() }
-        }
+        if (tab == AppTab.SUGGESTIONS) inSession(sessionScope) { planRecovery.refresh(athlete) }
     }
 
     LaunchedEffect(acceptRecovery, tab, athlete) {
@@ -174,18 +169,16 @@ internal fun ReadOnlyShell(
         if (tab == AppTab.SUGGESTIONS) inSession(sessionScope) { detailsRecovery.refresh() }
     }
 
-    LaunchedEffect(generatorSetup, tab, athlete) {
-        if (tab == AppTab.GENERATE) inSession(sessionScope) { generatorSetup.refresh(athlete) }
-    }
-
     // A change made on one screen reads the calendar and Dashboard again and marks the analysis out of date.
     DisposableEffect(events) {
         val stop =
-            events.subscribe { event ->
-                // A plan created and applied here is the one to analyse next, as the desktop follows it.
-                if (event == AppEvent.PlanWritten) suggestions.followApplied()
+            events.followOnWeb(
+                { athleteId -> if (athleteId == reads.selectedAthleteId.value) suggestions.followApplied() },
+                { suggestions.load() },
+                { generator.reload() },
+            ) { stale ->
                 refresh++
-                analysisStale++
+                if (stale) analysisStale++
             }
         onDispose { stop() }
     }
@@ -308,59 +301,17 @@ internal fun ReadOnlyShell(
                     TimeOffSection(timeOff.holder)
                 }
             tab == AppTab.GENERATE ->
-                WebGenerator(
+                PlanScreen(
                     generator,
-                    generatorSetupState,
-                    planRecoveryState,
-                    athlete,
-                    signInState.nameOf(athlete),
-                    signInState::nameOf,
-                    locked,
-                    { id, pendingAthlete, retry ->
-                        if (!editLocked()) {
-                            sessionScope.launch(
-                                start = CoroutineStart.UNDISPATCHED,
-                            ) {
-                                planRecovery.check(id, pendingAthlete, retry)
-                                if (reads.selectedAthleteId.value == athlete) {
-                                    planRecovery.refresh(athlete, preserveFeedback = true)
-                                    generatorSetup.refresh(athlete)
-                                }
-                            }
-                        }
-                    },
-                    { id, pendingAthlete ->
-                        if (!editLocked()) {
-                            sessionScope.launch(
-                                start = CoroutineStart.UNDISPATCHED,
-                            ) {
-                                planRecovery.abandon(id, pendingAthlete)
-                                if (reads.selectedAthleteId.value == athlete) {
-                                    planRecovery.refresh(athlete, preserveFeedback = true)
-                                    generatorSetup.refresh(athlete)
-                                }
-                            }
-                        }
-                    },
-                    { method ->
-                        if (!editLocked()) {
-                            sessionScope.launch(
-                                start = CoroutineStart.UNDISPATCHED,
-                            ) { generatorSetup.confirm(athlete, method) }
-                        }
-                    },
-                    {
-                        if (!editLocked()) {
-                            sessionScope.launch(
-                                start = CoroutineStart.UNDISPATCHED,
-                            ) { generatorSetup.refresh(athlete) }
-                        }
-                    },
-                    { if (!editLocked()) tab = AppTab.CALENDAR },
+                    generatorSetup,
+                    planRecovery,
                     realign,
-                    generatorSetupState.athleteId == athlete &&
-                        generatorSetupState.ready &&
-                        !generatorSetupState.busy,
+                    reads.selectedAthleteId,
+                    signInState::nameOf,
+                    lock,
+                    sessionScope,
+                    { if (!editLocked()) tab = AppTab.CALENDAR },
+                    reloads = refresh,
                 )
             tab == AppTab.SUGGESTIONS ->
                 WebSuggestionsPage(
@@ -425,7 +376,7 @@ internal fun ReadOnlyShell(
                             }
                         },
                     )
-                    WebPlanRecoveryPanel(
+                    PlanRecoveryPanel(
                         planRecoveryState.copy(busy = planRecoveryState.busy || locked),
                         athlete,
                         signInState::nameOf,
@@ -585,6 +536,36 @@ internal fun ReadOnlyShell(
         page = page,
     )
 }
+
+/**
+ * How the browser's screens follow a change made on one of them: each reads the calendar and Dashboard again
+ * ([reload]), and marks the analysis out of date unless it was run again at once. A plan applied for an athlete is the
+ * one Suggestions follows for them ([followApplied]; RR-1), a Realign change analyses again at once ([analyse]), and time
+ * off or the calendar's spans changed read the plan builder's inputs again ([reloadBuilder], C-G4), as on the desktop.
+ */
+internal fun AppEvents.followOnWeb(
+    followApplied: (athleteId: String) -> Unit,
+    analyse: () -> Unit,
+    reloadBuilder: () -> Unit,
+    reload: (stale: Boolean) -> Unit,
+): () -> Unit =
+    subscribe { event ->
+        when (event) {
+            is AppEvent.PlanApplied -> {
+                followApplied(event.athleteId)
+                reload(false)
+            }
+            AppEvent.RealignChanged -> {
+                analyse()
+                reload(false)
+            }
+            AppEvent.TimeOffChanged, AppEvent.SpansChanged -> {
+                reloadBuilder()
+                reload(true)
+            }
+            AppEvent.CalendarEdited, AppEvent.PlanWritten, AppEvent.SuggestionWritten -> reload(true)
+        }
+    }
 
 private suspend fun <T> inSession(
     scope: CoroutineScope,

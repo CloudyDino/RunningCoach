@@ -168,6 +168,8 @@ private fun Shell(
         remember {
             TimeOffHolder(session, sessionScope, graph.availability) { events.emit(AppEvent.TimeOffChanged) }
         }
+    // Changes made anywhere in the session, which read what the plan builder's Realign shows again.
+    val changes = rememberChangeCount(events)
     DisposableEffect(events) {
         val stop = events.followOnDesktop(suggestions, { generator.load() }, { calendar.reloadAwayPeriods() })
         onDispose { stop() }
@@ -268,7 +270,19 @@ private fun Shell(
                         )
                     }
                     AppTab.CALENDAR -> CalendarScreen(calendar, athleteName) { onTab(AppTab.SETTINGS) }
-                    AppTab.GENERATE -> GeneratorScreen(generator, connect, realign) { onTab(AppTab.CALENDAR) }
+                    AppTab.GENERATE ->
+                        PlanScreen(
+                            generator,
+                            AlwaysReadyPlanHistoryGate,
+                            NoPlanRecovery,
+                            realign,
+                            session.selectedAthleteId,
+                            connect.state.collectAsState().value::nameOf,
+                            lock,
+                            sessionScope,
+                            { onTab(AppTab.CALENDAR) },
+                            changes,
+                        )
                     AppTab.SUGGESTIONS ->
                         SuggestionsScreen(suggestions, realign, athleteName, { onTab(AppTab.CALENDAR) }, timeOff)
                     AppTab.SETTINGS -> SettingsPage(connect, session, display, chrome, lock) { TimeOffSection(timeOff) }

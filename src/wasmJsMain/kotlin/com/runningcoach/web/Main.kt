@@ -21,6 +21,7 @@ import com.runningcoach.app.SessionGraph
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
+import com.runningcoach.ui.AppGeneratorSession
 import com.runningcoach.ui.AppPlatform
 import com.runningcoach.ui.AthleteSummaries
 import com.runningcoach.ui.CalendarSpans
@@ -54,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.datetime.plus
 
@@ -233,11 +235,15 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     planWriting.revisions,
                     scope,
                     Dispatchers.Default,
+                    // As on the desktop: told to the session's screens, which analyse again and follow what was applied.
                     onChanged = {
-                        suggestions.load()
                         refreshPlanState(session.reads.selectedAthleteId.value)
+                        events.emit(AppEvent.RealignChanged)
                     },
-                    onApplied = { athleteId, _ -> refreshPlanState(athleteId) },
+                    onApplied = { athleteId, folderId ->
+                        refreshPlanState(athleteId)
+                        events.emit(AppEvent.PlanApplied(athleteId, folderId))
+                    },
                     loadError = generatorLoadError,
                     log = ::println,
                 )
@@ -245,7 +251,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
         val generator =
             remember(session, store) {
                 val generatorSession =
-                    BrowserGeneratorSession(editSession, generatorLoadError, {})
+                    AppGeneratorSession(editSession, generatorLoadError, ::println)
                 SharedGeneratorHolder(
                     generatorSession,
                     planWriting.writer,
@@ -255,8 +261,12 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         events.emit(AppEvent.PlanWritten)
                         scope.launch { planRecovery.refresh(session.reads.selectedAthleteId.value) }
                     },
+                    // Only a write that may have applied a plan changes which one Suggestions follows (RR-1).
+                    onApplied = { athleteId, folderId -> events.emit(AppEvent.PlanApplied(athleteId, folderId)) },
                     planDetailsWriter = detailsWriter,
                     log = ::println,
+                    // Loaded once the selected athlete's browser history is ready, never before (C-G3).
+                    historyReadyFor = generatorSetup.state.map { it.athleteId.takeIf { _ -> it.ready } },
                 ).also { it.setUnits(display.state.value.units) }
             }
         val actions =

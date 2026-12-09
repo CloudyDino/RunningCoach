@@ -313,7 +313,7 @@ class WebSuggestionsUiTest {
                 RunningCoachTheme(ThemeMode.DARK) {
                     WebSuggestionsPage(
                         holder = suggestions,
-                        setup = WebGeneratorSetupState("runner", ready = true),
+                        setup = PlanHistoryGateState("runner", ready = true),
                         athleteId = "runner",
                         locked = false,
                         timeOff = fixture.holder,
@@ -352,7 +352,7 @@ class WebSuggestionsUiTest {
                 RunningCoachTheme(ThemeMode.DARK) {
                     WebSuggestionsPage(
                         holder = suggestions,
-                        setup = WebGeneratorSetupState("runner", ready = true),
+                        setup = PlanHistoryGateState("runner", ready = true),
                         athleteId = "runner",
                         locked = false,
                         refresh = 0,
@@ -391,7 +391,7 @@ class WebSuggestionsUiTest {
                 RunningCoachTheme(ThemeMode.DARK) {
                     WebSuggestionsPage(
                         holder = suggestions,
-                        setup = WebGeneratorSetupState("runner", ready = true),
+                        setup = PlanHistoryGateState("runner", ready = true),
                         athleteId = "runner",
                         locked = false,
                         timeOff = fixture.holder,
@@ -563,7 +563,7 @@ class WebSuggestionsUiTest {
                 val scope = rememberCoroutineScope()
                 val holder = remember { WebSuggestionsHolder(session, scope) {} }
                 RunningCoachTheme(ThemeMode.DARK) {
-                    WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
+                    WebSuggestionsPage(holder, PlanHistoryGateState("runner", ready = true), "runner", false, 0, {}, {})
                 }
             }
             waitUntil(timeoutMillis = 5_000) { shown("Review") }
@@ -623,7 +623,7 @@ class WebSuggestionsUiTest {
                 RunningCoachTheme(ThemeMode.DARK) {
                     WebSuggestionsPage(
                         holder,
-                        WebGeneratorSetupState("runner", error = "plan builder", pendingWrite = true),
+                        PlanHistoryGateState("runner", error = "plan builder", pendingWrite = true),
                         "runner",
                         false,
                         0,
@@ -694,7 +694,7 @@ class WebSuggestionsUiTest {
                 val scope = rememberCoroutineScope()
                 val holder = remember { WebSuggestionsHolder(session, scope) {} }
                 RunningCoachTheme(ThemeMode.DARK) {
-                    WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
+                    WebSuggestionsPage(holder, PlanHistoryGateState("runner", ready = true), "runner", false, 0, {}, {})
                 }
             }
             waitUntil(timeoutMillis = 5_000) {
@@ -774,7 +774,7 @@ class WebSuggestionsUiTest {
                 val scope = rememberCoroutineScope()
                 val holder = remember { WebSuggestionsHolder(session, scope) {} }
                 RunningCoachTheme(ThemeMode.DARK) {
-                    WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, { reloads++ })
+                    WebSuggestionsPage(holder, PlanHistoryGateState("runner", ready = true), "runner", false, 0, {}, { reloads++ })
                 }
             }
             waitUntil(timeoutMillis = 5_000) { shown("Review") }
@@ -836,7 +836,7 @@ class WebSuggestionsUiTest {
                 val scope = rememberCoroutineScope()
                 val holder = remember { WebSuggestionsHolder(session, scope) {} }
                 RunningCoachTheme(ThemeMode.DARK) {
-                    WebSuggestionsPage(holder, WebGeneratorSetupState("runner", ready = true), "runner", false, 0, {}, {})
+                    WebSuggestionsPage(holder, PlanHistoryGateState("runner", ready = true), "runner", false, 0, {}, {})
                 }
             }
             waitUntil(timeoutMillis = 5_000) { shown("Review") }

@@ -7,8 +7,8 @@ import com.runningcoach.data.BrowserPendingWriteException
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserStorageException
 import com.runningcoach.data.PreferenceResources
-import com.runningcoach.ui.WebPlanRecovery
-import com.runningcoach.ui.WebPlanRecoveryState
+import com.runningcoach.ui.PlanRecovery
+import com.runningcoach.ui.PlanRecoveryState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,9 +20,9 @@ internal class BrowserPlanRecovery(
     private val writing: BrowserPlanWriting,
     private val store: BrowserPreferencesStore,
     private val ownerId: String,
-) : WebPlanRecovery {
+) : PlanRecovery {
     private val mutex = Mutex()
-    private val mutable = MutableStateFlow(WebPlanRecoveryState())
+    private val mutable = MutableStateFlow(PlanRecoveryState())
     override val state = mutable.asStateFlow()
 
     override suspend fun refresh(
@@ -83,7 +83,7 @@ internal class BrowserPlanRecovery(
             if (it.athleteId == athleteId) {
                 it.copy(busy = true, message = null, result = null)
             } else {
-                WebPlanRecoveryState(athleteId = athleteId, busy = true)
+                PlanRecoveryState(athleteId = athleteId, busy = true)
             }
         }
         try {

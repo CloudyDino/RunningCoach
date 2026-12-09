@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
-class WebPlanRecoveryPanelTest {
+class PlanRecoveryPanelTest {
     @Test
     fun `another athlete's pending plan is identified and recovered for its owner`() =
         runComposeUiTest {
@@ -37,8 +37,8 @@ class WebPlanRecoveryPanelTest {
             val checks = mutableListOf<Triple<String, String, Boolean>>()
             setContent {
                 RunningCoachTheme(ThemeMode.DARK) {
-                    WebPlanRecoveryPanel(
-                        WebPlanRecoveryState(athleteId = "selected", pending = listOf(pending)),
+                    PlanRecoveryPanel(
+                        PlanRecoveryState(athleteId = "selected", pending = listOf(pending)),
                         "selected",
                         { if (it == "other") "Other athlete" else it },
                         { id, athlete, retry -> checks.add(Triple(id, athlete, retry)) },
@@ -76,8 +76,8 @@ class WebPlanRecoveryPanelTest {
             val abandons = mutableListOf<String>()
             setContent {
                 RunningCoachTheme(ThemeMode.DARK) {
-                    WebPlanRecoveryPanel(
-                        WebPlanRecoveryState(athleteId = "athlete", pending = listOf(pending)),
+                    PlanRecoveryPanel(
+                        PlanRecoveryState(athleteId = "athlete", pending = listOf(pending)),
                         "athlete",
                         { it },
                         { id, _, retry -> checks.add(id to retry) },

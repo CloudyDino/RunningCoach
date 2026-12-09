@@ -18,6 +18,7 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.withWriteHarness
+import com.runningcoach.ui.AppGeneratorSession
 import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.Units
 import kotlinx.coroutines.CoroutineScope
@@ -56,7 +57,7 @@ class BrowserGeneratorTest {
                     assertTrue(setup.state.value.ready, "Browser history not ready: ${setup.state.value}")
                     val holder =
                         SharedGeneratorHolder(
-                            BrowserGeneratorSession(session, { "Load failed" }, {}),
+                            AppGeneratorSession(session, { "Load failed" }, {}),
                             browserPlanWriting(session, databaseName).writer,
                             scope,
                             Dispatchers.Default,

@@ -6,8 +6,9 @@ import com.runningcoach.data.BrowserPendingWriteException
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.MethodId
-import com.runningcoach.ui.WebGeneratorSetup
-import com.runningcoach.ui.WebGeneratorSetupState
+import com.runningcoach.ui.GENERATOR_TIME_ZONE_REQUIRED
+import com.runningcoach.ui.PlanHistoryGate
+import com.runningcoach.ui.PlanHistoryGateState
 import com.runningcoach.ui.readLoadErrorText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,10 +22,11 @@ internal class BrowserGeneratorSetup(
     private val store: BrowserPreferencesStore,
     private val history: BrowserPlanHistory,
     private val loadError: (IntervalsApiException) -> String = { readLoadErrorText(it) },
-) : WebGeneratorSetup {
+) : PlanHistoryGate {
     private val mutex = Mutex()
-    private val mutable = MutableStateFlow(WebGeneratorSetupState())
+    private val mutable = MutableStateFlow(PlanHistoryGateState())
     override val state = mutable.asStateFlow()
+    override val partialHistory = true
 
     override suspend fun refresh(athleteId: String) =
         mutex.withLock {
@@ -57,7 +59,7 @@ internal class BrowserGeneratorSetup(
         val plan = session.verificationTrainingPlan(athleteId)
         if (session.analysisAthleteToday(plan) == null) {
             if (session.selectedAthleteId.value == athleteId && session.selectionEpoch == epoch) {
-                mutable.value = WebGeneratorSetupState(athleteId, error = GENERATOR_TIME_ZONE_REQUIRED)
+                mutable.value = PlanHistoryGateState(athleteId, error = GENERATOR_TIME_ZONE_REQUIRED)
             }
             return
         }
@@ -81,14 +83,14 @@ internal class BrowserGeneratorSetup(
         val next =
             when {
                 record != null && (record.ownerId != session.ownerId || record.athleteId != athleteId) ->
-                    WebGeneratorSetupState(athleteId, error = "This plan's browser history belongs to another athlete.")
-                planId == null && preferences != null || record != null -> WebGeneratorSetupState(athleteId, ready = true)
-                planId == null -> WebGeneratorSetupState(athleteId, needsHistory = true)
-                history.available(athleteId, planId) -> WebGeneratorSetupState(athleteId, needsHistory = true, folderId = planId)
+                    PlanHistoryGateState(athleteId, error = "This plan's browser history belongs to another athlete.")
+                planId == null && preferences != null || record != null -> PlanHistoryGateState(athleteId, ready = true)
+                planId == null -> PlanHistoryGateState(athleteId, needsHistory = true)
+                history.available(athleteId, planId) -> PlanHistoryGateState(athleteId, needsHistory = true, folderId = planId)
                 history.owned(planId) ->
-                    WebGeneratorSetupState(athleteId, needsHistory = true, needsMethod = true, folderId = planId)
+                    PlanHistoryGateState(athleteId, needsHistory = true, needsMethod = true, folderId = planId)
                 else ->
-                    WebGeneratorSetupState(athleteId, error = "This plan's details are unavailable; browser history cannot be started.")
+                    PlanHistoryGateState(athleteId, error = "This plan's details are unavailable; browser history cannot be started.")
             }
         if (session.selectedAthleteId.value == athleteId && session.selectionEpoch == epoch) mutable.value = next
     }
@@ -132,7 +134,7 @@ internal class BrowserGeneratorSetup(
             ) {
                 it.copy(busy = true, error = null)
             } else {
-                WebGeneratorSetupState(athleteId, busy = true)
+                PlanHistoryGateState(athleteId, busy = true)
             }
         }
         try {
@@ -141,18 +143,18 @@ internal class BrowserGeneratorSetup(
             throw e
         } catch (e: BrowserPendingWriteException) {
             mutable.update {
-                WebGeneratorSetupState(
+                PlanHistoryGateState(
                     athleteId,
                     error = "A plan write is pending. Check the unfinished writes before creating a plan.",
                     pendingWrite = true,
                 )
             }
         } catch (e: IntervalsApiException) {
-            mutable.update { WebGeneratorSetupState(athleteId, error = loadError(e)) }
+            mutable.update { PlanHistoryGateState(athleteId, error = loadError(e)) }
         } catch (e: Exception) {
             println("Generator setup failed: ${e::class.simpleName}")
             mutable.update {
-                WebGeneratorSetupState(athleteId, error = "Could not check browser plan history. Try again.")
+                PlanHistoryGateState(athleteId, error = "Could not check browser plan history. Try again.")
             }
         } finally {
             mutable.update { it.copy(busy = false) }

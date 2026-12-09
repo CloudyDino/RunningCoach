@@ -18,6 +18,8 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.UpstreamBehavior
 import com.runningcoach.testing.withWriteHarness
+import com.runningcoach.ui.AppGeneratorSession
+import com.runningcoach.ui.GENERATOR_TIME_ZONE_REQUIRED
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.JsonNull
@@ -67,7 +69,7 @@ class BrowserGeneratorSetupTest {
                     assertTrue(setup.state.value.ready)
                     val plan = session.verificationTrainingPlan(RUNNER)
                     assertEquals("America/Chicago", plan.timezone)
-                    assertEquals(LocalDate(2026, 12, 6), BrowserGeneratorSession(session, { "error" }, {}).generatorToday(plan))
+                    assertEquals(LocalDate(2026, 12, 6), AppGeneratorSession(session, { "error" }, {}).generatorToday(plan))
                     assertEquals(LocalDate(2026, 12, 6), AnalysisService(session).analyse(null, null).today)
                     assertTrue(upstream.writes().isEmpty())
                 } finally {

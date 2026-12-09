@@ -12,6 +12,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 
+/**
+ * [block]'s result, or null after [onStopped] once an intervals.icu failure or a response that can't be read stopped
+ * it; anything else is rethrown, for [ReplaceWrite.launch] to log and stop the write the same way on every platform
+ * (C-G15).
+ */
 internal inline fun <R : Any> stoppable(
     onStopped: (Exception) -> Unit,
     block: () -> R,
@@ -19,12 +24,10 @@ internal inline fun <R : Any> stoppable(
     try {
         block()
     } catch (e: Exception) {
-        if (e !is IntervalsApiException && e !is SerializationException && !platformPlanWriteFailure(e)) throw e
+        if (e !is IntervalsApiException && e !is SerializationException) throw e
         onStopped(e)
         null
     }
-
-internal expect fun platformPlanWriteFailure(error: Exception): Boolean
 
 /**
  * A plan written in the place of the applied one (SPEC AC 69, 89, 90, 146): [launch] runs [write] for an athlete and a

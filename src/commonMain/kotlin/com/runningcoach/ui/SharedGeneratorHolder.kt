@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.OTHER_SELECTED_ATHLETE
 import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.PlanDetailsWriter
@@ -49,10 +50,12 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -63,12 +66,15 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlin.concurrent.Volatile
 
 /**
  * Builds a plan for the selected athlete from the form, anchors and volume ceiling. Loading and previewing only read
  * from intervals.icu (AC 81); plan validation and generation run on [compute], never on the UI thread. [onWritten] runs
  * after a write that may have created anything in intervals.icu, a write stopped by a thrown failure included; then
- * [onApplied] too when it may have changed which plan the athlete has applied ([appliedBy]).
+ * [onApplied] too when it may have changed which plan the athlete has applied ([appliedBy]). Where this device's plan
+ * history must first be checked, [historyReadyFor] names the athlete whose history is ready, and the holder loads only
+ * once it names the selected one; with none, it loads for every athlete selected.
  */
 open class SharedGeneratorHolder(
     private val session: GeneratorSession,
@@ -79,6 +85,7 @@ open class SharedGeneratorHolder(
     private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
     private val planDetailsWriter: PlanDetailsWriter? = null,
     private val log: (String) -> Unit = {},
+    private val historyReadyFor: Flow<String?>? = null,
 ) : GeneratorActions {
     private val mutableState = MutableStateFlow(GeneratorState())
     val state: StateFlow<GeneratorState> = mutableState.asStateFlow()
@@ -141,11 +148,12 @@ open class SharedGeneratorHolder(
             else -> null
         }
 
-    /** A [plan] to write in [mode], built from the inputs at [inputVersion]. */
+    /** A [plan] to write in [mode], built from the inputs at [inputVersion] for the selection at [selectionEpoch]. */
     private class Draft(
         val plan: GeneratedPlan,
         val mode: CreateMode,
         val inputVersion: Long,
+        val selectionEpoch: Long,
     )
 
     // A plan written through the replace prompt (AC 89, 90).
@@ -154,7 +162,13 @@ open class SharedGeneratorHolder(
             scope,
             session,
             { draft, athleteId, token ->
-                writer.create(draft.plan, draft.mode, athleteId, token, loaded.appliedRecord)
+                // Refused, sending nothing, should the selection have changed between the ask and the write's start, even
+                // back to the same athlete (C-G9); a write already started goes on for its athlete (AC 92).
+                if (session.selectionEpoch != draft.selectionEpoch) {
+                    CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, OTHER_SELECTED_ATHLETE)
+                } else {
+                    writer.create(draft.plan, draft.mode, athleteId, token, loaded.appliedRecord)
+                }
             },
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
             { athleteId, result, replaced ->
@@ -235,6 +249,10 @@ open class SharedGeneratorHolder(
     private val ceilingSaves = Mutex()
     private var ceilingEdits = 0L
 
+    // The selected athlete once their plan history is ready, where it must be checked first ([historyReadyFor]).
+    @Volatile
+    private var readyAthlete: String? = null
+
     init {
         scope.launch {
             combine(session.writes.inFlight, session.selectedAthleteId) { ids, id -> id in ids }.collect { writing ->
@@ -242,33 +260,60 @@ open class SharedGeneratorHolder(
             }
         }
         scope.launch {
-            session.selectedAthleteId.drop(1).collect {
-                // The previous athlete's anchors and ceiling never apply to the new selection; its write outcome waits for it.
-                val selected = session.selectedAthleteId.value
-                shownWrite?.takeIf { it.athleteId != selected }?.let { unseenWrites[it.athleteId] = it }
-                val outcome = shownWrite?.takeIf { it.athleteId == selected } ?: unseenWrites.remove(selected)
-                shownWrite = outcome
-                val goal = goalDrafts[selected]
-                mutableState.update {
-                    GeneratorState(
-                        writing = it.writing,
-                        result = outcome?.result,
-                        replaced = outcome?.replaced,
-                        error = outcome?.error,
-                        goalTime = goal.orEmpty(),
-                    )
+            val readyFor = historyReadyFor
+            if (readyFor == null) {
+                session.selectedAthleteId.drop(1).collect {
+                    resetForSelection()
+                    load()
                 }
-                // A pick still waiting for its load is stored as made: under no calendar race.
-                pendingChoice?.takeIf { it.first != selected }?.let { (athleteId, distanceM) -> storeChoice(athleteId, distanceM, null) }
-                pendingChoice = null
-                loaded = LoadedInputs.EMPTY
-                touched.clear()
-                if (goal != null) touched += Prefill.GOAL
-                inputVersion++
-                planWrite.clear()
-                load()
+            } else {
+                var shown = session.selectedAthleteId.value
+                // Loaded each time the selected athlete's history becomes ready, never before (C-G3).
+                combine(session.selectedAthleteId, readyFor) { selected, ready -> selected to (ready == selected) }
+                    .distinctUntilChanged()
+                    .collect { (selected, ready) ->
+                        if (selected != shown) {
+                            shown = selected
+                            resetForSelection()
+                        }
+                        readyAthlete = selected.takeIf { ready }
+                        if (ready) load()
+                    }
             }
         }
+    }
+
+    /**
+     * Reads the inputs again (time off or the calendar's spans changed elsewhere), once the selected athlete's plan
+     * history is ready; until then the load that readiness starts reads them.
+     */
+    fun reload(): Job = if (historyReadyFor == null || readyAthlete == session.selectedAthleteId.value) load() else completedJob()
+
+    /** Clears everything of the previous athlete; their write outcome waits for them. */
+    private fun resetForSelection() {
+        // The previous athlete's anchors and ceiling never apply to the new selection; its write outcome waits for it.
+        val selected = session.selectedAthleteId.value
+        shownWrite?.takeIf { it.athleteId != selected }?.let { unseenWrites[it.athleteId] = it }
+        val outcome = shownWrite?.takeIf { it.athleteId == selected } ?: unseenWrites.remove(selected)
+        shownWrite = outcome
+        val goal = goalDrafts[selected]
+        mutableState.update {
+            GeneratorState(
+                writing = it.writing,
+                result = outcome?.result,
+                replaced = outcome?.replaced,
+                error = outcome?.error,
+                goalTime = goal.orEmpty(),
+            )
+        }
+        // A pick still waiting for its load is stored as made: under no calendar race.
+        pendingChoice?.takeIf { it.first != selected }?.let { (athleteId, distanceM) -> storeChoice(athleteId, distanceM, null) }
+        pendingChoice = null
+        loaded = LoadedInputs.EMPTY
+        touched.clear()
+        if (goal != null) touched += Prefill.GOAL
+        inputVersion++
+        planWrite.clear()
     }
 
     /**
@@ -823,7 +868,7 @@ open class SharedGeneratorHolder(
         val athleteId = session.selectedAthleteId.value
         val version = inputVersion
         // A prompt wrote nothing; it is only valid for the exact inputs and athlete still on screen.
-        return planWrite.launch(athleteId, Draft(currentPlan, mode, version)) {
+        return planWrite.launch(athleteId, Draft(currentPlan, mode, version, session.selectionEpoch)) {
             version == inputVersion && athleteId == session.selectedAthleteId.value
         }
     }

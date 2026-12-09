@@ -22,6 +22,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -80,6 +81,29 @@ internal class GeneratorTestbed(
                 onApplied,
             )
         // Starts the athlete-change and write-lock collectors before the test acts.
+        scope.testScheduler.runCurrent()
+        return session to holder
+    }
+
+    /**
+     * A plan builder as a device that must first check each athlete's plan history builds it: loading only once
+     * [historyReadyFor] names the selected athlete; its coroutines run on [scope]'s scheduler.
+     */
+    fun gatedHolder(
+        scope: TestScope,
+        historyReadyFor: Flow<String?>,
+    ): Pair<AthleteSession, SharedGeneratorHolder> {
+        val dispatcher = StandardTestDispatcher(scope.testScheduler)
+        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, dispatcher)
+        val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
+        val holder =
+            SharedGeneratorHolder(
+                AppGeneratorSession(session, { it.message.orEmpty() }, {}),
+                PlanWriter(session, VerificationRunner(session)),
+                scope.backgroundScope,
+                dispatcher,
+                historyReadyFor = historyReadyFor,
+            )
         scope.testScheduler.runCurrent()
         return session to holder
     }

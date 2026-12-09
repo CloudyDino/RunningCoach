@@ -18,8 +18,8 @@ import com.runningcoach.ui.theme.Spacing
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun WebPlanRecoveryPanel(
-    state: WebPlanRecoveryState,
+internal fun PlanRecoveryPanel(
+    state: PlanRecoveryState,
     athleteId: String,
     nameOf: (String) -> String,
     onCheck: (String, String, Boolean) -> Unit,
