@@ -22,6 +22,8 @@ class FollowOnWebTest {
         events.emit(AppEvent.TimeOffChanged)
         events.emit(AppEvent.SpansChanged)
         events.emit(AppEvent.CalendarEdited)
+        // An Away revision accepted on Suggestions applies a plan the builder reads again.
+        events.emit(AppEvent.SuggestionWritten)
         // The Suggestions page shown reads itself again on the reload: no second analysis.
         pageShown = true
         events.emit(AppEvent.RealignChanged)
@@ -37,6 +39,8 @@ class FollowOnWebTest {
                 "reload true",
                 "builder",
                 "reload true",
+                "reload true",
+                "builder",
                 "reload true",
                 "reload false",
             ),

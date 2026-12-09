@@ -541,8 +541,8 @@ internal fun ReadOnlyShell(
 /**
  * How the browser's screens follow a change made on one of them: each reads the calendar and Dashboard again
  * ([reload]), and marks the analysis out of date unless it was run again at once. A plan applied for an athlete is the
- * one Suggestions follows for them ([followApplied]; RR-1); time off or the calendar's spans changed read the plan
- * builder's inputs again ([reloadBuilder], C-G4); a Realign change analyses again at once
+ * one Suggestions follows for them ([followApplied]; RR-1); time off, the calendar's spans or a suggestion written
+ * read the plan builder's inputs again ([reloadBuilder], C-G4); a Realign change analyses again at once
  * ([analyse]), as on the desktop, unless the Suggestions page is shown ([pageShown]), which [reload] reads again itself.
  */
 internal fun AppEvents.followOnWeb(
@@ -566,7 +566,13 @@ internal fun AppEvents.followOnWeb(
                 reloadBuilder()
                 reload(true)
             }
-            AppEvent.CalendarEdited, AppEvent.PlanWritten, AppEvent.SuggestionWritten -> reload(true)
+            // An Away revision accepted there creates and applies a plan: the builder reads the applied plan's record and
+            // the names taken again (its own writes never tell of a suggestion).
+            AppEvent.SuggestionWritten -> {
+                reloadBuilder()
+                reload(true)
+            }
+            AppEvent.CalendarEdited, AppEvent.PlanWritten -> reload(true)
         }
     }
 

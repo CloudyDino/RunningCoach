@@ -84,7 +84,12 @@ internal fun AppEvents.followOnDesktop(
 ): () -> Unit =
     subscribe { event ->
         when (event) {
-            AppEvent.CalendarEdited, AppEvent.PlanWritten, AppEvent.SuggestionWritten -> suggestions.markStale()
+            AppEvent.CalendarEdited, AppEvent.PlanWritten -> suggestions.markStale()
+            // An Away revision accepted on Suggestions creates and applies a plan, which the builder reads again.
+            AppEvent.SuggestionWritten -> {
+                suggestions.markStale()
+                reloadBuilder()
+            }
             AppEvent.SpansChanged -> {
                 suggestions.markStale()
                 reloadBuilder()

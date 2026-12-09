@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
@@ -175,15 +176,21 @@ class PlanScreenUiTest {
     }
 
     @Test
-    fun `while a save holds the lock, the replace review's Apply is disabled`() {
+    fun `while a save holds the lock, the plan screen's replace review disables Apply, and enables it after`() {
         runComposeUiTest {
+            var locked by mutableStateOf(true)
             setContent {
                 RunningCoachTheme(ThemeMode.DARK) {
-                    ReplacePlanDialog(ReplaceInfo("Old plan", 3, null), NEW_PLAN_REPLACES, {}, {}, confirmEnabled = false)
+                    PlanReplacePrompt(ReplaceInfo("Old plan", 3, null), ReplaceReview(), locked, {}, {})
                 }
             }
+            val apply = onAllNodes(hasText("Apply", substring = true) and hasClickAction()).onFirst()
             onNodeWithText("Cancel").assertIsEnabled()
-            onAllNodes(hasText("Apply", substring = true) and hasClickAction()).onFirst().assertIsNotEnabled()
+            apply.assertIsNotEnabled()
+
+            locked = false
+
+            apply.assertIsEnabled()
         }
     }
 

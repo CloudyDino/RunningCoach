@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.AppEvent
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.SessionGraph
@@ -51,6 +52,30 @@ class CalendarSuggestionsWiringTest {
         graph.events.followOnDesktop(suggestions, reloadBuilder) {}
         return suggestions to calendarHolder(session, scope, graph)
     }
+
+    @Test
+    fun `a suggestion written, an Away revision's plan among them, reloads the plan builder and marks the analysis out of date`() =
+        runTest {
+            val session = calendar.session()
+            val graph = SessionGraph(session, WriteRecoveries())
+            val suggestions =
+                SuggestionsHolder(
+                    session,
+                    graph.analysis,
+                    graph.accept,
+                    backgroundScope,
+                    graph.threshold,
+                    graph.revisions,
+                    graph.planDetails,
+                )
+            var reloads = 0
+            graph.events.followOnDesktop(suggestions, { reloads++ }) {}
+
+            graph.events.emit(AppEvent.SuggestionWritten)
+
+            assertEquals(1, reloads)
+            assertTrue(suggestions.state.value.stale)
+        }
 
     @Test
     fun `availability AC 105 a delete confirmed on the App's calendar marks the Suggestions analysis out of date`() =

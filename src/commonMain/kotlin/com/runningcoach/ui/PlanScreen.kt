@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.ui.components.AppButton
@@ -150,19 +151,22 @@ internal fun PlanScreen(
     }
     if (ready) {
         state.replacePrompt?.let { info ->
-            val review = newPlanReview(state.preview, athleteName)
-            // While a save runs, Apply is disabled, as every action the lock holds is (Q1).
-            ReplacePlanDialog(
-                info,
-                NEW_PLAN_REPLACES,
-                { if (!lock.isLocked()) holder.confirmReplace() },
-                holder::declineReplace,
-                review,
-                confirmEnabled = !locked,
-            )
+            PlanReplacePrompt(info, newPlanReview(state.preview, athleteName), locked, {
+                if (!lock.isLocked()) holder.confirmReplace()
+            }, holder::declineReplace)
         }
     }
 }
+
+/** The review before a new plan replaces the applied one, [info]'s; while a save holds the lock, Apply is disabled (Q1). */
+@Composable
+internal fun PlanReplacePrompt(
+    info: ReplaceInfo,
+    review: ReplaceReview,
+    locked: Boolean,
+    onConfirm: () -> Unit,
+    onDecline: () -> Unit,
+) = ReplacePlanDialog(info, NEW_PLAN_REPLACES, onConfirm, onDecline, review, confirmEnabled = !locked)
 
 /** Runs [block] in the session's [scope], cancelled should the composition awaiting it leave first. */
 private suspend fun inScope(
