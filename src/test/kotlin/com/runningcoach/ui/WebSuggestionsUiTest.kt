@@ -1,6 +1,6 @@
 package com.runningcoach.ui
 
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +23,8 @@ import androidx.compose.ui.test.runComposeUiTest
 import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.app.AppEvent
+import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PlanDetailsWriteResult
@@ -47,8 +49,6 @@ import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -117,18 +117,24 @@ class WebSuggestionsUiTest {
     @Test
     fun `reporting an injury through Suggestions reanalyses through the time-off change flow`() =
         runComposeUiTest {
-            val changes = MutableStateFlow(0)
+            // As the browser wires them: the time-off holder tells the session's events, and the shell's listener reads
+            // the page again.
+            val events = AppEvents()
+            var changes = 0
+            events.subscribe { if (it == AppEvent.TimeOffChanged) changes++ }
             val session = MutableInjuryAnalysisSession()
             lateinit var fixture: TimeOffFixture
             lateinit var suggestions: WebSuggestionsHolder
             setContent {
                 val scope = rememberCoroutineScope()
-                fixture = remember { timeOffFixture(dir, scope) { changes.update { it + 1 } } }
+                fixture = remember { timeOffFixture(dir, scope) { events.emit(AppEvent.TimeOffChanged) } }
                 suggestions = remember { WebSuggestionsHolder(session, scope) {} }
                 var reporting by remember { mutableStateOf(true) }
                 var refresh by remember { mutableIntStateOf(0) }
-                val timeOffChanges by changes.collectAsState()
-                WebTimeOffChangeEffect(timeOffChanges) { refresh++ }
+                DisposableEffect(events) {
+                    val stop = events.subscribe { refresh++ }
+                    onDispose { stop() }
+                }
                 RunningCoachTheme(ThemeMode.DARK) {
                     WebSuggestionsPage(
                         holder = suggestions,
@@ -151,9 +157,9 @@ class WebSuggestionsUiTest {
             onNodeWithText("Choose a date").performTextInput("2026-12-06")
             onNodeWithText("For example: sore left calf").performTextInput("sore calf")
             onNodeWithText("Report").performClick()
-            waitUntil(timeoutMillis = 5_000) { changes.value == 1 && session.analyses == 2 }
+            waitUntil(timeoutMillis = 5_000) { changes == 1 && session.analyses == 2 }
 
-            assertEquals(1, changes.value)
+            assertEquals(1, changes)
             fixture.session.close()
         }
 

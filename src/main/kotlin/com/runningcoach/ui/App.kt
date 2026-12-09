@@ -44,14 +44,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.runningcoach.app.AcceptService
-import com.runningcoach.app.AnalysisService
+import com.runningcoach.app.AppEvent
+import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
-import com.runningcoach.app.PlanWriter
-import com.runningcoach.app.RevisionService
-import com.runningcoach.app.ThresholdWriter
-import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.SessionGraph
+import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
 import com.runningcoach.ui.components.ExpandChevron
@@ -124,26 +122,54 @@ fun App(
 }
 
 /**
- * The session's calendar on [scope]: a plan written, a move saved, a workout deleted or a sick, injured or holiday entry
- * changed there marks [suggestions]' analysis out of date (availability SPEC AC 105); a sick, injured or holiday entry
- * changed there also runs [reloadBuilder], so the plan builder reads the spans it plans around again (SPEC D11, COR-2).
+ * The session's calendar on [scope] with [graph]'s calendar services; a move saved, a workout deleted or a sick, injured
+ * or holiday entry changed there is told to the session's other screens through [AppEvents].
  */
 internal fun calendarHolder(
     session: AthleteSession,
     scope: CoroutineScope,
-    suggestions: SuggestionsHolder,
-    reloadBuilder: () -> Unit = {},
+    graph: SessionGraph,
 ): CalendarHolder =
     CalendarHolder(
         session,
         scope,
-        onDeleted = suggestions::markStale,
-        onSpansChanged = {
-            suggestions.markStale()
-            reloadBuilder()
-        },
-        onMoved = suggestions::markStale,
+        graph.moves,
+        graph.deletes,
+        onDeleted = { graph.events.emit(AppEvent.CalendarEdited) },
+        onSpansChanged = { graph.events.emit(AppEvent.SpansChanged) },
+        looseEdits = graph.looseEdits,
+        onMoved = { graph.events.emit(AppEvent.CalendarEdited) },
     )
+
+/**
+ * How the desktop's screens follow a change made on another (until the screens are shared, each platform's own): a plan
+ * written, a move saved, a workout deleted or time off changed marks [suggestions]' analysis out of date (availability
+ * SPEC AC 105); a plan applied is the one to analyse next, not the one it replaced (COR-1); a Realign card applied or
+ * rejected is analysed again at once. Time off changed, on the calendar or in Settings, is what the plan builder plans
+ * around, so it runs [reloadBuilder] (SPEC D11, COR-2); one changed in Settings also runs [reloadAway], the calendar's
+ * away periods.
+ */
+internal fun AppEvents.followOnDesktop(
+    suggestions: SuggestionsHolder,
+    reloadBuilder: () -> Unit,
+    reloadAway: () -> Unit,
+): () -> Unit =
+    subscribe { event ->
+        when (event) {
+            AppEvent.CalendarEdited, AppEvent.PlanWritten, AppEvent.SuggestionWritten -> suggestions.markStale()
+            AppEvent.SpansChanged -> {
+                suggestions.markStale()
+                reloadBuilder()
+            }
+            AppEvent.TimeOffChanged -> {
+                reloadBuilder()
+                reloadAway()
+                suggestions.markStale()
+            }
+            is AppEvent.PlanApplied -> suggestions.followApplied(event.athleteId, event.folderId)
+            AppEvent.RealignChanged -> suggestions.analyse()
+        }
+    }
 
 /**
  * The connected app: sidebar (or rail) and the [tab] page, with the keyboard shortcuts ([router]) and their list. A new
@@ -160,56 +186,61 @@ private fun Shell(
     onTab: (AppTab) -> Unit,
 ) {
     val sessionScope = remember { connect.sessionScope(session) }
-    val analysis = remember { AnalysisService(session) }
-    val writer = remember { PlanWriter(session, VerificationRunner(session)) }
-    val revisions = remember { RevisionService(session, writer) }
+    // The desktop restores a write on failure rather than journalling it, so its services take no recoveries.
+    val graph = remember { SessionGraph(session, WriteRecoveries()) }
+    val events = graph.events
     val suggestions =
         remember {
-            val accept = AcceptService(session, VerificationRunner(session))
-            SuggestionsHolder(session, analysis, accept, sessionScope, ThresholdWriter(session), revisions).also { it.analyse() }
+            SuggestionsHolder(session, graph.analysis, graph.accept, sessionScope, graph.threshold, graph.revisions).also { it.analyse() }
         }
-    // A realigned plan, or a rejected Realign card, changes what the analysis finds; a realigned plan applied is the one
-    // to analyse (COR-1).
     val realign =
         remember {
             RealignHolder(
                 session,
-                analysis,
-                revisions,
+                graph.analysis,
+                graph.revisions,
                 sessionScope,
                 Dispatchers.Default,
-                onChanged = { suggestions.analyse() },
-                onApplied = suggestions::followApplied,
+                onChanged = { events.emit(AppEvent.RealignChanged) },
+                onApplied = { athleteId, folderId -> events.emit(AppEvent.PlanApplied(athleteId, folderId)) },
                 loadError = { loadErrorText(it, session) },
             )
         }
-    val dashboard = remember { DashboardHolder(session, sessionScope, analysis) }
+    val dashboard = remember { DashboardHolder(session, sessionScope, graph.analysis) }
     val summaries = remember { AthleteSummariesHolder(session, sessionScope, suggestions.pendingWritable) }
     // A plan is written in the display unit (QA-6).
     val units = LocalUnits.current
     val generator =
         remember {
-            GeneratorHolder(session, writer, sessionScope, Dispatchers.Default, suggestions::markStale, suggestions::followApplied)
-                .also {
-                    it.setUnits(units)
-                    it.load()
-                }
+            GeneratorHolder(
+                session,
+                graph.planWriter,
+                sessionScope,
+                Dispatchers.Default,
+                { events.emit(AppEvent.PlanWritten) },
+                { athleteId, folderId -> events.emit(AppEvent.PlanApplied(athleteId, folderId)) },
+            ).also {
+                it.setUnits(units)
+                it.load()
+            }
         }
     LaunchedEffect(generator, units) { generator.setUnits(units) }
-    // A plan written, a move saved, a workout deleted or a sick, injured or holiday entry changed on another tab changes
-    // what the analysis finds; a plan the builder applied is the one to analyse next, not the one it replaced (COR-1). A
-    // sick, injured or holiday entry changed there is also time off the plan builder plans around (COR-2).
-    val calendar = remember { calendarHolder(session, sessionScope, suggestions) { generator.load() } }
+    val calendar = remember { calendarHolder(session, sessionScope, graph) }
     val timeOff =
         remember {
-            // The plan builder's inputs, the calendar and the analysis read time off and injuries, so each change reloads the
-            // first two (the calendar its away periods; a span event write refreshes it whole) and stales the analysis.
-            val onChanged = {
-                generator.load()
-                calendar.reloadAwayPeriods()
-                suggestions.markStale()
-            }
-            TimeOffHolder(session, sessionScope, onChanged)
+            TimeOffHolder(
+                DesktopTimeOffSession(session, graph.availability),
+                sessionScope,
+            ) { events.emit(AppEvent.TimeOffChanged) }
+        }
+    DisposableEffect(events) {
+        val stop = events.followOnDesktop(suggestions, { generator.load() }, { calendar.reloadAwayPeriods() })
+        onDispose { stop() }
+    }
+    val lock =
+        remember {
+            // A move's save or a deletion keeps the athlete and the plan shown (move-B RR-2, COR-4).
+            LockState(listOf(LockSource(calendar.state, { it.lockHint != null }, { it.lockHint })))
         }
     LaunchedEffect(session) { connect.refreshNames() }
     // Below the Expanded width the sidebar becomes an icon rail.
@@ -285,7 +316,7 @@ private fun Shell(
         if (window.compact) {
             // The shared phone frame, as the browser's: bottom tabs (a rail when short), top bar and athlete sheet.
             Box(Modifier.fillMaxSize().then(keys)) {
-                PhoneShellFrame(session, connect, summaries, calendar, window, tab, onTab, suggestionCount, screens)
+                PhoneShellFrame(session, connect, summaries, lock, window, tab, onTab, suggestionCount, screens)
             }
             return@CompositionLocalProvider
         }
@@ -298,9 +329,7 @@ private fun Shell(
                 onTab,
                 rail,
                 suggestionCount,
-                calendar.state
-                    .collectAsState()
-                    .value.lockHint,
+                lock.lockHint(),
             )
             VerticalDivider(color = MaterialTheme.colorScheme.outline)
             Box(Modifier.weight(1f).fillMaxHeight(), content = screens)
@@ -317,7 +346,7 @@ private fun PhoneShellFrame(
     session: AthleteSession,
     connect: ConnectHolder,
     summaries: AthleteSummariesHolder,
-    calendar: CalendarHolder,
+    lock: LockState,
     window: WindowClass,
     tab: AppTab,
     onTab: (AppTab) -> Unit,
@@ -329,10 +358,7 @@ private fun PhoneShellFrame(
     val names = connect.state.collectAsState().value
     val weeks by summaries.summaries.collectAsState()
     val status by session.client.status.collectAsState()
-    val unlocked =
-        calendar.state
-            .collectAsState()
-            .value.lockHint == null
+    val unlocked = !lock.locked()
     PhoneFrame(
         window,
         tab,

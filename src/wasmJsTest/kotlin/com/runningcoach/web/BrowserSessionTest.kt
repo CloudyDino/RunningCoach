@@ -16,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.time.Instant
 
 class BrowserSessionTest {
@@ -43,4 +44,17 @@ class BrowserSessionTest {
                 }
             }
         }
+
+    @Test
+    fun theSessionGraphGivesEveryWriteServiceItsBrowserRecovery() {
+        val recoveries = BrowserWriteRecoveries(COACH)
+
+        assertEquals(emptyList(), recoveries.forServices.absent())
+        // The pending lists read the very recoveries the services write through.
+        assertSame(recoveries.spanCreate, recoveries.forServices.spanCreate)
+        assertSame(recoveries.spanChange, recoveries.forServices.spanChange)
+        assertSame(recoveries.threshold, recoveries.forServices.threshold)
+        // A recovery left out is named, so the check above would catch it.
+        assertEquals(listOf("planDetails"), recoveries.forServices.copy(planDetails = null).absent())
+    }
 }
