@@ -511,7 +511,7 @@ class BrowserTimeOffTest {
 
         private val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC }).also { it.select(RUNNER) }
         private val store = BrowserPreferencesStore(harness.databaseName)
-        private val calendar = BrowserCalendarSession(client, reads, store, now)
+        private val calendar = BrowserSession(client, reads, store, now)
         private val journal = BrowserWriteJournal(harness.databaseName, COACH)
         private val record = BrowserRecordPresence(harness.databaseName, COACH)
         val session = BrowserTimeOffSession(calendar, reads, store, journal, record) { it.message.orEmpty() }

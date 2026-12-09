@@ -48,7 +48,7 @@ import kotlinx.datetime.plus
 
 /** Browser calendar edits use the same service previews and durable recovery as desktop's shared controls. */
 internal class BrowserCalendarActions(
-    private val session: BrowserCalendarSession,
+    private val session: BrowserSession,
     private val store: BrowserPreferencesStore,
     private val edits: BrowserCalendarEdits,
     private val history: BrowserPlanHistory,

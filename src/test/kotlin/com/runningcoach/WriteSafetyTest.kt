@@ -861,17 +861,18 @@ class WriteSafetyTest {
     }
 
     @Test
-    fun `one write gate per session - production builds gates only in the sessions, and every browser edit session takes its session's`() {
+    fun `one write gate per session - production builds gates only in the sessions, and the browser opens one session with its own`() {
         val files = sourcesBySet()
         val gates = { type: String -> constructions(type, files).map { it.path }.toSet() }
 
         // The desktop session's own gate, and the browser coordinator's in-tab gate inside it.
         assertEquals(setOf("app/AthleteSession.kt", "app/BrowserWriteGuard.kt"), gates("WriteCoordinator"))
-        // The browser session's one gate; the calendar session's default is overridden by every caller (below).
-        assertEquals(setOf("web/BrowserReadSession.kt", "web/BrowserCalendarSession.kt"), gates("BrowserWriteCoordinator"))
-        val editSessions = constructions("BrowserCalendarSession", files)
-        assertTrue(editSessions.isNotEmpty())
-        assertEquals(listOf("session.writes"), editSessions.map { it.arg("writes", Int.MAX_VALUE) }.distinct(), "$editSessions")
+        // The browser session's one gate, built where a sign-in opens the session.
+        assertEquals(setOf("web/BrowserSession.kt"), gates("BrowserWriteCoordinator"))
+        // Every browser screen and service runs on the one session a sign-in opens; none builds another.
+        val sessions = constructions("BrowserSession", files)
+        assertEquals(1, sessions.size, "$sessions")
+        assertEquals("BrowserWriteCoordinator(ownerId)", sessions.single().arg("writes", Int.MAX_VALUE))
     }
 
     @Test

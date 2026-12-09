@@ -12,7 +12,7 @@ import com.runningcoach.data.ScopedPreferencesAccess
  * suggestions are not writable (AC 63). Every write refuses; an existing record is read as the analysis always reads it.
  */
 internal class BrowserSummaryAnalysis(
-    private val calendar: BrowserCalendarSession,
+    private val calendar: BrowserSession,
     private val record: BrowserRecordPresence,
 ) : AnalysisSession by calendar {
     private val stored = calendar.verificationPreferences.preferences as ScopedPreferencesAccess
