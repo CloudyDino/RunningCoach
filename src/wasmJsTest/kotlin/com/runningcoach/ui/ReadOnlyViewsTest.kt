@@ -9,6 +9,8 @@ import com.runningcoach.data.BrowserPendingWriteException
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserRecordStore
 import com.runningcoach.data.BrowserScopedWriteIntent
+import com.runningcoach.data.DeletedWorkoutRecord
+import com.runningcoach.data.DeletionState
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PlanRecord
@@ -40,6 +42,35 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class ReadOnlyViewsTest {
+    @Test
+    fun calendarKeepsMatchingLocalDeletionsAndMethodWhenFoldersCannotBeRead() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                upstream.script("GET", "/athlete/$COACH/folders", behavior = Faults.forbidden())
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    val record =
+                        PlanRecord(
+                            PLAN_FOLDER,
+                            COACH,
+                            RUNNER,
+                            "SINGLES",
+                            deletedWorkouts = mapOf(5004L to DeletedWorkoutRecord("2026-12-07", RUNNER, 6004L, DeletionState.COMPLETE)),
+                        )
+                    val views = ReadOnlyViews(reads, { _, _ -> AppPreferences(plans = mapOf("$PLAN_FOLDER" to record)) }, now)
+                    val (_, calendar) = views.calendar(RUNNER, null)
+                    assertEquals(com.runningcoach.domain.MethodId.SINGLES, calendar.methods[PLAN_FOLDER])
+                    assertTrue(!calendar.awayUnreadable)
+                    assertTrue(calendar.weeks.flatMap { it.days }.flatMap { it.entries }.none { it.workout?.id == 5004L })
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun folderDetailsShowPlanFactsWithoutClaimingLocalHistory() =
         runHarnessTest {

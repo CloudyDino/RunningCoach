@@ -51,22 +51,24 @@ internal class ReadOnlyViews(
                 reads.ownerFolders()
             } catch (e: IntervalsApiException) {
                 println("Plan folders read failed: IntervalsApiException HTTP ${e.status ?: "network"}")
-                emptyList()
+                null
             }
         // A folder the user picked that no longer exists falls back to the applied plan.
-        val selectedId = folderId?.takeIf { id -> folders.any { it.id == id && it.athleteId == reads.ownerId } } ?: planId
-        val appliedFolder = folders.singleOrNull { it.id == planId && it.athleteId == reads.ownerId }
-        val selectedFolder = folders.singleOrNull { it.id == selectedId && it.athleteId == reads.ownerId }
+        val selectedId = folderId?.takeIf { id -> folders == null || folders.any { it.id == id && it.athleteId == reads.ownerId } } ?: planId
+        val appliedFolder = folders?.singleOrNull { it.id == planId && it.athleteId == reads.ownerId }
+        val selectedFolder = folders?.singleOrNull { it.id == selectedId && it.athleteId == reads.ownerId }
         val appliedRecord =
             planId?.let { id ->
                 prefs?.plans?.get(id.toString())?.takeIf {
-                    appliedFolder != null && it.folderId == id && it.ownerId == reads.ownerId && it.athleteId == athleteId
+                    (folders == null || appliedFolder != null) &&
+                        it.folderId == id && it.ownerId == reads.ownerId && it.athleteId == athleteId
                 }
             }
         val record =
             selectedId?.let { id ->
                 prefs?.plans?.get(id.toString())?.takeIf {
-                    selectedFolder != null && it.folderId == id && it.ownerId == reads.ownerId && it.athleteId == athleteId
+                    (folders == null || selectedFolder != null) &&
+                        it.folderId == id && it.ownerId == reads.ownerId && it.athleteId == athleteId
                 }
             }
         var planFailure: String? = null
@@ -140,7 +142,7 @@ internal class ReadOnlyViews(
                 )
         return (athlete.name ?: athlete.id) to
             CalendarState(
-                folders = folders,
+                folders = folders.orEmpty(),
                 methods =
                     prefs
                         ?.plans
@@ -149,7 +151,7 @@ internal class ReadOnlyViews(
                         .filter { r ->
                             r.ownerId == reads.ownerId &&
                                 r.athleteId == athleteId &&
-                                folders.any { it.id == r.folderId && it.athleteId == reads.ownerId }
+                                (folders == null || folders.any { it.id == r.folderId && it.athleteId == reads.ownerId })
                         }.mapNotNull { r -> r.methodId?.let { r.folderId to it } }
                         .toMap(),
                 appliedPlanId = planId,

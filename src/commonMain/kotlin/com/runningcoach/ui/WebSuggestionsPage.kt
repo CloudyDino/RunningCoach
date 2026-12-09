@@ -293,7 +293,7 @@ internal fun WebSuggestionsReportAction(
 }
 
 @Composable
-private fun InjuryReportForm(
+internal fun InjuryReportForm(
     holder: TimeOffHolder,
     today: LocalDate,
     activeInjury: InjuryReport?,
@@ -304,6 +304,12 @@ private fun InjuryReportForm(
     val state by holder.state.collectAsState()
     val spanState by holder.spans.state.collectAsState()
     val scope = rememberCoroutineScope()
+    spanState.removal?.let { removal ->
+        Panel(Modifier.fillMaxWidth()) {
+            SpanRemovalSection(removal, holder.spans)
+        }
+        return
+    }
     if (activeInjury == null) {
         WebSuggestionsReportForm(
             today,

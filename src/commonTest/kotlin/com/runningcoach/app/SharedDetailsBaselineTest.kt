@@ -11,6 +11,40 @@ import kotlin.test.assertEquals
 
 class SharedDetailsBaselineTest {
     @Test
+    fun `a converged pending field is persisted even when its baseline is unchanged`() =
+        kotlinx.coroutines.test.runTest {
+            val shared = PlanRecord(42, "owner", "athlete", "DANIELS", goalTimeSec = 3600)
+            val local =
+                shared.copy(
+                    sharedDetailsBaseline = SharedPlanDetailsBaseline.from(shared),
+                    sharedDetailsPending = setOf(PlanDetailsBlock.GOAL),
+                )
+            val merged = requireNotNull(PlanDetailsBlock.withSharedDetails(local, PlanDetailsBlock.descriptionFor(shared, null), "owner", "athlete", 42))
+            var stored = AppPreferences(plans = mapOf("42" to local))
+            val access =
+                object : ScopedPreferencesAccess {
+                    override suspend fun load() = stored
+
+                    override suspend fun loadScoped(resources: Set<String>) = load()
+
+                    override suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences {
+                        stored = transform(stored)
+                        return stored
+                    }
+
+                    override suspend fun updateScoped(
+                        resources: Set<String>,
+                        transform: (AppPreferences) -> AppPreferences,
+                    ) = update(transform)
+                }
+
+            persistSharedDetailsBaseline(object : PreferencesServices { override val preferences = access }, local, merged)
+
+            assertEquals(emptySet(), stored.plans.getValue("42").sharedDetailsPending)
+            assertEquals(merged, stored.plans.getValue("42"))
+        }
+
+    @Test
     fun `read only analysis keeps the merged details when baseline caching is refused`() =
         kotlinx.coroutines.test.runTest {
             val local = PlanRecord(42, "owner", "athlete", "DANIELS")

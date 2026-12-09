@@ -10,11 +10,7 @@ internal suspend fun persistSharedDetailsBaseline(
     local: PlanRecord,
     merged: PlanRecord,
 ) {
-    if (local.sharedDetailsBaseline == merged.sharedDetailsBaseline &&
-        local.sharedDetailsNotice == merged.sharedDetailsNotice
-    ) {
-        return
-    }
+    if (local == merged) return
     val key = local.folderId.toString()
     try {
         preferences.preferencesIo("save") { access ->

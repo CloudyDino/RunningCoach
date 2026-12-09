@@ -104,24 +104,28 @@ class DashboardHolder(
             val planId = trainingPlan.trainingPlanId
             val known = preferences.load(athleteId, planId)
             val storedRecord = planId?.let { known?.plans?.get(it.toString()) }
-            val folder =
-                planId?.let { id ->
+            val folders =
+                planId?.let {
                     try {
-                        session.ownerFolders().singleOrNull { it.id == id && it.athleteId == session.ownerId }
+                        session.ownerFolders()
                     } catch (e: IntervalsApiException) {
                         log("Plan details read failed: HTTP ${e.status ?: "network"}")
                         null
                     }
                 }
+            val folder = folders?.singleOrNull { it.id == planId && it.athleteId == session.ownerId }
             val record =
                 storedRecord?.takeIf {
-                    folder != null && it.folderId == planId && it.ownerId == session.ownerId && it.athleteId == athleteId
+                    (folders == null || folder != null) &&
+                        it.folderId == planId &&
+                        it.ownerId == session.ownerId &&
+                        it.athleteId == athleteId
                 }
             // Merge folder-shared facts into a matching local record; never use either record when the folder is not owned.
             val details =
                 folder?.let {
                     PlanDetailsBlock.withSharedDetails(record, it.description, session.ownerId, athleteId, it.id)
-                }
+                } ?: record.takeIf { folders == null }
             val prefs =
                 (known ?: AppPreferences()).let { p ->
                     if (planId != null && record == null && details != null) p.withPlan(planId, details) else p

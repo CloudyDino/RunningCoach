@@ -55,6 +55,38 @@ class DashboardHolderTest {
     private val clock = Clock.fixed(Instant.parse("2027-03-03T12:00:00Z"), ZoneOffset.UTC)
     private val today = LocalDate.of(2027, 3, 3)
 
+    @Test
+    fun `folder read failure retains the matching record and its moved workout mapping`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7,"training_plan_start_date":"2027-03-01"}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", HttpStatusCode.Forbidden, "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 1, 8000)}]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-02T00:00:00","name":"Easy"}]""",
+            )
+            val record =
+                PlanRecord(
+                    folderId = 7,
+                    ownerId = OWNER,
+                    athleteId = OWNER,
+                    method = MethodId.SINGLES.name,
+                    movedEvents = mapOf(501L to MovedEventRecord(71, OWNER)),
+                )
+            PreferencesStore(dir.resolve("preferences.json")).save(AppPreferences(plans = mapOf("7" to record)))
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+            holder.refresh().join()
+
+            assertFalse(holder.state.value.localRecordMissing)
+            assertNull(holder.state.value.ceilingM)
+            assertEquals(8000.0, holder.state.value.plan?.thisWeek?.single()?.plannedDistanceM)
+            session.close()
+        }
+
     private fun session(
         vararg coached: String,
         clock: Clock = this.clock,

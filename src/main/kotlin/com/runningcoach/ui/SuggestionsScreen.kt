@@ -133,7 +133,7 @@ fun SuggestionsScreen(
  * one from a start date or resolves the active one on a date, neither after today. Report sits in the page header.
  */
 @Composable
-private fun InjuryRow(
+internal fun InjuryRow(
     active: InjuryReport?,
     reporting: Boolean,
     setReporting: (Boolean) -> Unit,
@@ -169,6 +169,12 @@ private fun InjuryRow(
             }
         }
         writeError?.let { ErrorText(it) }
+        return
+    }
+    if (spanState?.removal != null && timeOff != null) {
+        Panel(Modifier.fillMaxWidth()) {
+            SpanRemovalSection(spanState.removal, timeOff.spans)
+        }
         return
     }
     Panel(Modifier.fillMaxWidth()) {
@@ -250,6 +256,7 @@ private fun InjuryRow(
                                 val after = timeOff.spans.state.value.editor
                                 val failed =
                                     timeOff.state.value.error != null ||
+                                        timeOff.spans.state.value.removal != null ||
                                         after?.error != null ||
                                         after?.fieldErrors?.isNotEmpty() == true
                                 if (!failed) {

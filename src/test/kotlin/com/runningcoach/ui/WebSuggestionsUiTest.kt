@@ -29,6 +29,8 @@ import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.REMOVED_WORKOUT
+import com.runningcoach.app.SessionGraph
+import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
@@ -46,11 +48,15 @@ import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -76,6 +82,59 @@ class WebSuggestionsUiTest {
 
     @TempDir
     lateinit var dir: Path
+
+    @Test
+    fun `desktop Suggestions confirms same-day unmarked injury removal`() = confirmUnmarkedInjuryRemoval(web = false)
+
+    @Test
+    fun `web Suggestions confirms same-day unmarked injury removal`() = confirmUnmarkedInjuryRemoval(web = true)
+
+    private fun confirmUnmarkedInjuryRemoval(web: Boolean) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val server = FakeIntervalsServer()
+        var present = true
+        val event =
+            """{"id":11,"category":"INJURED","start_date_local":"2026-12-08T00:00:00","end_date_local":"2026-12-09T00:00:00","name":"Injured","training_availability":"UNAVAILABLE"}"""
+        server.on(HttpMethod.Get, "/athlete/runner/events") {
+            respondJson(if (present) "[$event]" else "[]")
+        }
+        server.on(HttpMethod.Delete, "/athlete/runner/events/11") {
+            present = false
+            respondJson("{}")
+        }
+        val active = InjuryReport(LocalDate(2026, 12, 8), "Injured", null, fromCalendar = true, calendarEventId = 11)
+        val fixture = timeOffFixture(dir, scope, server) {}
+        val graph = SessionGraph(fixture.session, WriteRecoveries())
+        val suggestions =
+            SuggestionsHolder(fixture.session, graph.analysis, graph.accept, scope, graph.threshold, graph.revisions, graph.planDetails)
+        try {
+            runComposeUiTest {
+                setContent {
+                    var reporting by remember { mutableStateOf(true) }
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        if (reporting) {
+                            if (web) {
+                                InjuryReportForm(fixture.holder, LocalDate(2026, 12, 8), active, false, { true }) { reporting = false }
+                            } else {
+                                InjuryRow(active, reporting, { reporting = it }, suggestions, fixture.holder)
+                            }
+                        }
+                    }
+                }
+                onNodeWithText("Choose a date").performTextInput("2026-12-08")
+                onNodeWithText("Resolve").performClick()
+                waitUntil(timeoutMillis = 5_000) { fixture.holder.spans.state.value.removal != null }
+                onNodeWithText("Delete").assertExists()
+                assertTrue(server.writes().isEmpty())
+                onNodeWithText("Delete").performClick()
+                waitUntil(timeoutMillis = 5_000) { server.writes().any { it.method == "DELETE" } }
+                assertEquals("/athlete/runner/events/11", server.writes().single().path)
+            }
+        } finally {
+            scope.cancel()
+            fixture.session.close()
+        }
+    }
 
     @Test
     fun `Suggestions injury action opens the report form and submits the entered date and note`() =
@@ -687,11 +746,12 @@ private data class TimeOffFixture(
 private fun timeOffFixture(
     dir: Path,
     scope: CoroutineScope,
+    customServer: FakeIntervalsServer? = null,
     onChanged: () -> Unit,
 ): TimeOffFixture {
-    val server = FakeIntervalsServer()
+    val server = customServer ?: FakeIntervalsServer()
     server.onJson(HttpMethod.Get, "/athlete/runner/training-plan", body = """{"timezone":"UTC"}""")
-    server.onJson(HttpMethod.Get, "/athlete/runner/events", body = "[]")
+    if (customServer == null) server.onJson(HttpMethod.Get, "/athlete/runner/events", body = "[]")
     val preferences = PreferencesStore(dir.resolve("preferences.json")).also { it.save(AppPreferences()) }
     val clock = Clock.fixed(Instant.parse("2026-12-08T08:00:00Z"), ZoneOffset.UTC)
     val services = AppServices({ server.engine }, InMemorySecretStore(), preferences, clock, {}, {})
