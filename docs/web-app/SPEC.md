@@ -266,8 +266,10 @@ UNAVAILABLE choice applies only over the reported span. The marker keeps a repor
 days end, without automatic extensions or background writes. Mark resolved ends the event before the resolution day,
 clamped to a one-day event when resolved on its start date, and records the resolution date in the marker. Deleting
 the event in intervals.icu deletes the report. Marked reports are read back ten years so older active reports remain
-visible and resolvable. The old local report records remain readable but are not migrated automatically. Analysis
-refreshes after a report is saved or resolved.
+visible and resolvable. Resolving an unmarked SICK/INJURED event from intervals.icu on its start date opens the standard
+delete confirmation instead of deleting it; resolving it on a later date shortens it to the day before resolution.
+The old local report records remain readable but are not migrated automatically. Analysis refreshes after a report is
+saved or resolved.
 Threshold-pace writes likewise reserve their athlete and sport-settings record.
 They also reserve the athlete's preference partition before checking the
 anchor, allowing unrelated pending preference partitions to proceed.

@@ -6,6 +6,7 @@ import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.CalendarEvent
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.datetime.LocalDate
 
 /** Time off on desktop: [session]'s reads, and away periods and injury reports in the preferences file. */
@@ -26,12 +27,6 @@ internal class DesktopTimeOffSession(
         to: LocalDate,
         athleteId: String,
     ): List<CalendarEvent> = session.reads.eventsOverlapping(from, to, athleteId)
-
-    override suspend fun injuryEvents(
-        from: LocalDate,
-        to: LocalDate,
-        athleteId: String,
-    ): List<CalendarEvent> = session.analysisInjuryEvents(from, to, athleteId)
 
     override suspend fun injuryEvents(
         from: LocalDate,

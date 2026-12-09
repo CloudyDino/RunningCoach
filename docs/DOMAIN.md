@@ -1293,7 +1293,9 @@ app default (no book source)
 - **Settings**: Time off and injuries lists the athlete's span events from 365 days before today to 730 after it, the
   away periods and legacy injury reports, with Edit and Delete; away periods and legacy reports stay in the app.
   New Suggestions reports create a SICK or INJURED event through the span editor, and Mark resolved edits that event's
-  last day. Existing local injury reports remain readable, editable, and part of analysis without automatic migration.
+  last day. An unmarked SICK or INJURED event from intervals.icu is never deleted silently: resolving it on its start day
+  opens the ordinary delete confirmation, while resolving it later shortens it to the day before resolution. Existing
+  local injury reports remain readable, editable, and part of analysis without automatic migration.
   Each source is read on
   its own, so one that fails leaves the others listed. An away period is deleted by its stable id, and an injury report
   edited or deleted only while it still reads as listed. A change made there, or on the calendar, reloads the plan

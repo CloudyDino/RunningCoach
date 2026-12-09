@@ -40,6 +40,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -506,7 +507,7 @@ class TimeOffHolderTest {
         }
 
     @Test
-    fun `resolving an unmarked unavailable span on its start day deletes it`() =
+    fun `resolving an unmarked span on its start day asks before deleting it`() =
         runTest {
             val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
             events[0] =
@@ -514,11 +515,16 @@ class TimeOffHolderTest {
             val (session, holder) = holder(reports = emptyList())
             val active = InjuryReport(today, "Injured", null, fromCalendar = true, calendarEventId = 11)
 
-            assertTrue(holder.resolveInjury(active, today, today))
+            assertFalse(holder.resolveInjury(active, today, today))
 
-            assertEquals("DELETE", server.writes().single().method)
+            assertTrue(server.writes().isEmpty())
+            assertNotNull(holder.spans.state.value.removal)
             assertNull(holder.state.value.error)
             assertNull(holder.spans.state.value.editor)
+
+            holder.spans.confirmRemoval()!!.join()
+
+            assertEquals("DELETE", server.writes().single().method)
             assertNull(holder.spans.state.value.removal)
             session.close()
         }

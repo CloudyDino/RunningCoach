@@ -25,10 +25,10 @@ internal fun testTimeOffHolder(
     session: AthleteSession,
     scope: CoroutineScope,
     onChanged: () -> Unit = {},
-): TimeOffHolder = TimeOffHolder(testDesktopTimeOffSession(session), scope, onChanged)
+): TimeOffHolder = TimeOffHolder(testDesktopTimeOffSession(session), scope, session.services.logger, onChanged)
 
 internal fun testAwayPeriodsHolder(
     session: AthleteSession,
     scope: CoroutineScope,
     onChanged: () -> Unit = {},
-): AwayPeriodsHolder = AwayPeriodsHolder(testDesktopTimeOffSession(session), scope, onChanged)
+): AwayPeriodsHolder = AwayPeriodsHolder(testDesktopTimeOffSession(session), scope, session.services.logger, onChanged)

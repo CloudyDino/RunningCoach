@@ -6,7 +6,6 @@ import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Availability
-import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.InjuryReport
@@ -280,8 +279,8 @@ class TimeOffHolder(
             return false
         }
         if (!span.injuryReportEvent && span.first == resolvedOn) {
-            removeSameDayInjury(span)
-            return resolveInjurySucceeded()
+            spans.openRemoval(span)
+            return false
         }
         spans.openEdit(span, allowLongInjuryReportSpan = span.injuryReportEvent)
         if (spans.state.value.editor
@@ -305,17 +304,6 @@ class TimeOffHolder(
         return scope.launch {
             check.join()
             settleInjurySpan()
-        }
-    }
-
-    private suspend fun removeSameDayInjury(span: CalendarSpan) {
-        spans.openRemoval(span)
-        spans.confirmRemoval()?.join()
-        val removal = spans.state.value.removal
-        val message = removal?.error ?: removal?.notice ?: state.value.notice
-        if (removal != null) spans.cancel()
-        if (message != null || removal != null) {
-            mutableState.update { it.copy(error = message ?: "The calendar entry was not removed. Check it before retrying.") }
         }
     }
 
