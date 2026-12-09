@@ -3,6 +3,8 @@ package com.runningcoach.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
@@ -43,7 +46,8 @@ import com.runningcoach.ui.windowClass
 
 /**
  * A modal sheet rising from the bottom of the window, for phones: a handle, then [content], scrolling when taller than
- * the window allows. A tap outside it, Back or Esc calls [onDismiss]. While it shows, the app's shortcuts are off.
+ * the window allows. A tap on the scrim outside it, Back or Esc calls [onDismiss]; a tap anywhere on the sheet, on text
+ * or between its fields, never does. While it shows, the app's shortcuts are off.
  */
 @Composable
 fun BottomSheet(
@@ -54,20 +58,23 @@ fun BottomSheet(
     DialogShown()
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         val insets = LocalScreenInsets.current
-        BoxWithConstraints(
-            Modifier
-                .fillMaxSize()
-                .watchPointerKind()
-                .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize().watchPointerKind(), contentAlignment = Alignment.BottomCenter) {
+            // The scrim is the sheet's sibling behind it, never its ancestor, so a tap that lands on the sheet stays
+            // there. Back and Esc dismiss for assistive technology, so the scrim adds nothing to the semantics.
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)
+                    .clearAndSetSemantics {},
+            )
             val shape = RoundedCornerShape(topStart = PhoneFrameSize.sheetCorner, topEnd = PhoneFrameSize.sheetCorner)
-            // The sheet itself takes taps, so only the scrim around it dismisses.
             Surface(
                 modifier
                     .widthIn(max = PhoneFrameSize.sheetWidth)
                     .fillMaxWidth()
-                    .heightIn(max = maxHeight * PhoneFrameSize.SHEET_HEIGHT_FRACTION),
+                    .heightIn(max = maxHeight * PhoneFrameSize.SHEET_HEIGHT_FRACTION)
+                    // Taps on the sheet's own space go nowhere, rather than through to the scrim.
+                    .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } },
                 shape = shape,
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(Strokes.hairline, MaterialTheme.colorScheme.outline),

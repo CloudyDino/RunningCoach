@@ -1,21 +1,31 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.domain.MISSING
+import com.runningcoach.ui.components.BottomSheet
 import com.runningcoach.ui.components.CLOSE_SHEET
 import com.runningcoach.ui.components.CellKind
 import com.runningcoach.ui.components.DataTable
@@ -134,6 +144,35 @@ class PhoneDesignUiTest {
             assertEquals(listOf(1), clicked)
         }
 
+    @Test
+    fun `a tap on a bottom sheet's text or the gaps between its parts keeps it open, and only the scrim dismisses it`() =
+        runDesktopComposeUiTest(WIDTH, HEIGHT) {
+            var dismissed = 0
+            phone {
+                BottomSheet({ dismissed++ }) {
+                    Text("First day")
+                    Spacer(Modifier.height(GAP.dp))
+                    Text("Last day")
+                }
+            }
+
+            val first = bounds("First day")
+            val last = bounds("Last day")
+            val sheet = onNode(hasAnyDescendant(hasText("First day")) and isRoot())
+            sheet.performTouchInput { click(first.center) }
+            // Between the two parts, where the sheet draws nothing to tap.
+            sheet.performTouchInput { click(Offset(last.center.x, (first.bottom + last.top) / 2)) }
+            sheet.performTouchInput { click(Offset(last.right + GAP, last.center.y)) }
+            waitForIdle()
+            assertEquals(0, dismissed, "the sheet stays open")
+            // Nothing but the sheet's own controls is a button: the sheet is not one dismiss button holding its text.
+            assertTrue(onAllNodes(hasClickAction() and hasAnyDescendant(hasText("First day"))).fetchSemanticsNodes().isEmpty())
+
+            sheet.performTouchInput { click(Offset(first.center.x, GAP.toFloat())) }
+            waitForIdle()
+            assertEquals(1, dismissed, "the scrim above the sheet dismisses it")
+        }
+
     private companion object {
         const val WIDTH = 360
         const val HEIGHT = 640
@@ -141,5 +180,6 @@ class PhoneDesignUiTest {
         const val REPLACED = 61
         const val ADDED = 77
         val SLACK = Offset(0.5f, 0.5f)
+        const val GAP = 40
     }
 }

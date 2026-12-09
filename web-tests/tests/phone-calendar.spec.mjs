@@ -20,7 +20,7 @@ async function openCalendar(page) {
 
 const looseRun = (page) => page.getByRole("button", { name: /^Loose run,/ });
 
-/** A button by its exact name; the sheet's scrim is a button holding the whole sheet's text. */
+/** A button by its exact name. */
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 
 /** Opens the loose workout's sheet and starts this browser's record of changes, as a first edit here asks. */
@@ -59,6 +59,53 @@ test("the month, its arrows and Today stay pinned in view while the agenda scrol
         expect(Math.abs(box.y - before[i].y), `${p} stays put`).toBeLessThan(1);
         expect(await inViewport(page, p)).toBe(true);
     }
+});
+
+test("a tap on the sheet's text or space keeps the checked move open; a tap on the scrim declines it, writing nothing", async ({ page }) => {
+    const fake = await openCalendar(page);
+    await openLooseRun(page);
+    // The sheet is not one button holding its text: only its own controls are.
+    await expect(page.getByRole("button", { name: /Loose run/ }).filter({ hasText: "Move to…" })).toHaveCount(0);
+    await tap(page, button(page, "Move to…"));
+    await tap(page, page.getByRole("button", { name: /\b12 December 2026$/ }));
+    await tap(page, button(page, "OK"));
+    const preview = page.getByText("Loose run: Fri 11 Dec → Sat 12 Dec");
+    await expect(button(page, "Save")).toBeEnabled({ timeout: 15_000 });
+
+    // The move's line, the sheet's heading and the empty space just after each, inside the sheet.
+    const { width } = page.viewportSize();
+    for (const text of [preview, page.getByText("FRI 11 DEC · WORKOUT")]) {
+        await bringIntoView(page, text);
+        await tap(page, text);
+        const box = await text.boundingBox();
+        await page.touchscreen.tap(box.x + box.width + 6, box.y + box.height / 2);
+        await page.waitForTimeout(300);
+    }
+    await expect(preview).toBeAttached();
+    await expect(button(page, "Save")).toBeEnabled();
+
+    // Above the sheet, the scrim: a tap there closes the check first, sending nothing.
+    await page.touchscreen.tap(width / 2, 8);
+    await expect(button(page, "Save")).toHaveCount(0);
+    expect(fake.writes).toEqual([]);
+});
+
+test("a tap on the time-off editor's labels or between its fields keeps its input", async ({ page }) => {
+    await openCalendar(page);
+    const day = page.getByText("17", { exact: true }).first();
+    await bringIntoView(page, day);
+    await tap(page, day);
+    await expect(page.getByText("ADD TO CALENDAR")).toBeAttached();
+    for (const text of [page.getByText("ADD TO CALENDAR"), page.getByText("First day", { exact: true })]) {
+        await bringIntoView(page, text);
+        await tap(page, text);
+        const box = await text.boundingBox();
+        // Just below the label, between it and its field.
+        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height + 2);
+        await page.waitForTimeout(300);
+    }
+    await expect(page.getByText("ADD TO CALENDAR")).toBeAttached();
+    await expect(page.getByRole("textbox").nth(0)).toHaveText(/Thu 17 Dec 2026/);
 });
 
 test("a tap on a workout opens its detail in a sheet with Move to… and Delete workout in view", async ({ page }) => {
