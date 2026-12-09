@@ -127,10 +127,6 @@ internal const val AWAY_UNREADABLE_NOTE = "Away periods couldn't be loaded, so t
  */
 internal const val DROP_TARGET_ALPHA = 0.16f
 
-/** Whether a drag across empty day space marks the day; for tests (availability SPEC AC 3). */
-internal val DayMarked = SemanticsPropertyKey<Boolean>("DayMarked")
-private var SemanticsPropertyReceiver.dayMarked by DayMarked
-
 /** How strongly a chip shows in its own cell while a lifted copy of it is dragged or moved away (move SPEC AC 18, 22). */
 internal const val MOVING_ALPHA = 0.35f
 
@@ -330,6 +326,7 @@ internal fun MonthGridView(
                             onSelect,
                             dropTarget = day.date == target,
                             marked = marked?.contains(day.date) == true,
+                            onMarkTimeOff = dayGestures.onClick,
                             chipDrag = chipDrag,
                             moving = moving,
                             chips = chips,
@@ -638,6 +635,7 @@ private fun DayCell(
     onSelect: (CalendarSelection) -> Unit,
     dropTarget: Boolean,
     marked: Boolean,
+    onMarkTimeOff: (LocalDate) -> Unit,
     chipDrag: ChipDragging,
     moving: Set<DayEntry>,
     chips: MutableMap<Pair<LocalDate, Long>, Rect>,
@@ -654,7 +652,6 @@ private fun DayCell(
     Column(
         modifier
             .heightIn(min = if (compact) 92.dp else 112.dp)
-            .semantics { dayMarked = marked }
             .background(background)
             .border(0.5.dp, colors.outlineVariant)
             .padding(Spacing.xs),
@@ -662,6 +659,7 @@ private fun DayCell(
     ) {
         Box(
             Modifier
+                .markTimeOff(day, marked, onMarkTimeOff)
                 .size(22.dp)
                 .clip(CircleShape)
                 .background(if (day.isToday) colors.primary else colors.primary.copy(alpha = 0f)),
@@ -715,7 +713,8 @@ private fun DayCell(
                         .semantics { chipAlpha = alpha }
                         .onGloballyPositioned { bounds ->
                             (entry.workout?.id ?: entry.event?.id)?.let { chips[entry.date to it] = bounds.boundsInRoot() }
-                        }.dragToMove(entry, chipDrag),
+                        }.dragToMove(entry, chipDrag)
+                        .focusesDetailFromKeyboard(entry),
                     compact = compact,
                     selected = entry == selectedEntry,
                     moving = entry in moving,

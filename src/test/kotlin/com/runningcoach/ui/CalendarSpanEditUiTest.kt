@@ -8,7 +8,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -98,7 +97,7 @@ class CalendarSpanEditUiTest {
         spans.state.value.editor
             ?.let { it.first to it.last }
 
-    private fun ComposeUiTest.marked(): Int = onAllNodes(SemanticsMatcher.expectValue(DayMarked, true)).fetchSemanticsNodes().size
+    private fun ComposeUiTest.marked(): Int = onAllNodes(markedDay).fetchSemanticsNodes().size
 
     /** Presses on day [from]'s number, drags past the slop and on to [to] in root coordinates, and holds. */
     private fun ComposeUiTest.dragFrom(

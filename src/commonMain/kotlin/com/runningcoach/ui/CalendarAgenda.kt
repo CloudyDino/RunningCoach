@@ -212,6 +212,8 @@ internal fun CalendarAgenda(
                                 row,
                                 (selection as? CalendarSelection.Entry)?.entry,
                                 highlighted = row.day.date == target || marked?.contains(row.day.date) == true,
+                                marked = marked?.contains(row.day.date) == true,
+                                onMarkTimeOff = dayGestures.onClick,
                                 moving = drag?.entry,
                                 modifier = Modifier.onGloballyPositioned { rows[row.day.date] = it.boundsInRoot() },
                                 chipDrag = chipDrag,
@@ -303,13 +305,16 @@ private fun AgendaSpanRow(
 
 /**
  * A day's row: its weekday and date, today's in a disc, then its cards, "Rest", or nothing. A span covering it tints its
- * start; [highlighted] tints the whole row, as a drag marks it or would drop a workout there.
+ * start; [highlighted] tints the whole row, as a drag marks it ([marked]) or would drop a workout there. Its date is the
+ * keyboard's way to [onMarkTimeOff] ([markTimeOff]).
  */
 @Composable
 private fun AgendaDayRow(
     row: AgendaRow.Day,
     selected: DayEntry?,
     highlighted: Boolean,
+    marked: Boolean,
+    onMarkTimeOff: (LocalDate) -> Unit,
     moving: DayEntry?,
     modifier: Modifier,
     chipDrag: ChipDragging,
@@ -328,7 +333,6 @@ private fun AgendaDayRow(
         modifier
             .fillMaxWidth()
             .heightIn(min = AgendaSize.row)
-            .semantics { set(DayMarked, highlighted) }
             .clip(MaterialTheme.shapes.medium)
             .background(background)
             .drawBehind { stripe?.let { drawRect(it, size = Size(AgendaSize.spanStripe.toPx(), size.height)) } }
@@ -336,7 +340,7 @@ private fun AgendaDayRow(
         verticalAlignment = if (row.empty) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
-        AgendaDate(day)
+        AgendaDate(day, marked, onMarkTimeOff)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             if (row.rest) Muted("Rest", small = false)
             day.entries.forEach { entry ->
@@ -352,7 +356,8 @@ private fun AgendaDayRow(
                         .fillMaxWidth()
                         .alpha(alpha)
                         .semantics { set(ChipAlpha, alpha) }
-                        .dragToMove(entry, chipDrag),
+                        .dragToMove(entry, chipDrag)
+                        .focusesDetailFromKeyboard(entry),
                     selected = entry == selected,
                     moving = entry == moving,
                     onClick = { onSelect(CalendarSelection.Entry(entry)) },
@@ -362,11 +367,19 @@ private fun AgendaDayRow(
     }
 }
 
-/** A day's weekday over its date, the date in a disc today and faint outside the month. */
+/** A day's weekday over its date, the date in a disc today and faint outside the month; the date [markTimeOff]. */
 @Composable
-private fun AgendaDate(day: CalendarDay) {
+private fun AgendaDate(
+    day: CalendarDay,
+    marked: Boolean,
+    onMarkTimeOff: (LocalDate) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.width(AgendaSize.dateColumn), horizontalAlignment = Alignment.CenterHorizontally) {
+    // The whole column is the control, a full touch target for assistive technology; the disc alone is too small.
+    Column(
+        Modifier.markTimeOff(day, marked, onMarkTimeOff, MaterialTheme.shapes.small).width(AgendaSize.dateColumn),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Cap(
             DayOfWeekNames.ENGLISH_ABBREVIATED.names[day.date.dayOfWeek.ordinal],
             color = if (day.isToday) colors.primary else colors.onSurfaceVariant,
