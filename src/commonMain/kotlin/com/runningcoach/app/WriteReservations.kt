@@ -59,7 +59,7 @@ object WriteReservations {
         return encode(SPAN, athleteId, "$first", "$last")
     }
 
-    /** Symmetric overlap, including legacy availability and threshold reservations. */
+    /** Symmetric overlap of any two reservations, availability and threshold ones included. */
     fun conflicts(
         first: String,
         second: String,

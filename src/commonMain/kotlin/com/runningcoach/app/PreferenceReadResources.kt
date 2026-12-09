@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.InjuryCalendarReport
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -28,6 +29,9 @@ internal fun analysisAvailabilityReservation(
 ): String =
     WriteReservations.availabilitySpan(
         athleteId,
-        today?.minus(ANALYSIS_EVENTS_BACK_DAYS + EventSpans.READ_LOOKBACK_DAYS, DateTimeUnit.DAY) ?: LocalDate(1, 1, 1),
+        today?.minus(
+            maxOf(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, ANALYSIS_EVENTS_BACK_DAYS + EventSpans.READ_LOOKBACK_DAYS),
+            DateTimeUnit.DAY,
+        ) ?: LocalDate(1, 1, 1),
         today?.plus(ANALYSIS_EVENTS_AHEAD_DAYS, DateTimeUnit.DAY) ?: LocalDate(9999, 12, 31),
     )

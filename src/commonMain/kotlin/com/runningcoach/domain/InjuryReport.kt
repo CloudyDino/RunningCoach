@@ -16,9 +16,29 @@ data class InjuryReport(
     val note: String,
     val resolvedOn: LocalDate?,
     val fromCalendar: Boolean = false,
+    /** The source calendar event when this report was derived from a span. */
+    val calendarEventId: Long? = null,
 ) {
     val active: Boolean get() = resolvedOn == null
 }
+
+/** Merges tagged calendar reports over local reports with the same start date. */
+internal fun mergeInjuryReports(
+    local: List<InjuryReport>,
+    calendar: List<InjuryReport>,
+): List<InjuryReport> = local.filterNot { report -> calendar.any { it.startDate == report.startDate } } + calendar
+
+/** Tagged injury events are shared reports; their marker, not availability or event end, determines resolution. */
+internal fun calendarInjuryReports(spans: List<CalendarSpan>): List<InjuryReport> =
+    spans.filter { it.injuryReportEvent }.map {
+        InjuryReport(
+            it.first,
+            it.name,
+            it.injuryResolvedOn,
+            fromCalendar = true,
+            calendarEventId = it.eventId,
+        )
+    }
 
 /** A plan workout the athlete has completed on [date]. */
 data class CompletedWorkout(
@@ -36,6 +56,11 @@ internal fun recentInjury(
     val from = today.minus(weeks, DateTimeUnit.WEEK)
     val injuries =
         reports.map { it.startDate to (it.resolvedOn ?: today) } +
-            spans.filter { it.kind == SpanKind.INJURED && it.restricts }.map { it.first to it.last }
+            spans
+                .filter { it.injuryReportEvent || it.kind == SpanKind.INJURED && it.restricts }
+                .map {
+                    it.first to
+                        (if (it.activeInjuryReport) today else it.injuryResolvedOn ?: it.last).coerceAtMost(today)
+                }
     return injuries.any { (first, last) -> first <= today && last >= from }
 }

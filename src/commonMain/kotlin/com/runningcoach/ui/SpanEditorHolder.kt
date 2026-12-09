@@ -6,6 +6,7 @@ import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.SpanKind
 import kotlinx.coroutines.CoroutineScope
@@ -55,26 +56,34 @@ class SpanEditorHolder(
         first: LocalDate,
         last: LocalDate,
         today: LocalDate,
-    ) {
-        if (busy) return
+        kind: SpanKind? = null,
+        activeInjuryReport: Boolean = false,
+    ): Boolean {
+        if (busy) return false
         val start = minOf(first, last)
-        val kind = if (start > today) SpanKind.HOLIDAY else SpanKind.SICK
+        val initialKind = kind ?: if (start > today) SpanKind.HOLIDAY else SpanKind.SICK
+        require(initialKind in SPAN_KINDS)
         open(
             SpanEditor(
                 session.selectedAthleteId.value,
                 session.selectionEpoch,
                 null,
-                kind,
+                initialKind,
                 start,
                 maxOf(first, last),
                 Availability.UNAVAILABLE,
                 intentId = session.newCreateIntent(),
+                activeInjuryReport = activeInjuryReport,
             ),
         )
+        return true
     }
 
     /** Opens the editor on the span event [span] as the app reads it (AC 33). */
-    fun openEdit(span: CalendarSpan) {
+    fun openEdit(
+        span: CalendarSpan,
+        allowLongInjuryReportSpan: Boolean = false,
+    ) {
         if (busy) return
         open(
             SpanEditor(
@@ -85,6 +94,9 @@ class SpanEditorHolder(
                 span.first,
                 span.last,
                 span.availability,
+                externalId = span.externalId,
+                activeInjuryReport = span.activeInjuryReport,
+                allowLongInjuryReportSpan = allowLongInjuryReportSpan && span.injuryReportEvent,
             ).loaded(span),
         )
     }
@@ -143,6 +155,9 @@ class SpanEditorHolder(
 
     fun setAvailability(availability: Availability) = edit { it.copy(availability = availability) }
 
+    fun markInjuryReportResolved(resolvedOn: LocalDate) =
+        edit { it.copy(externalId = InjuryCalendarReport.resolvedId(it.externalId, resolvedOn)) }
+
     fun setMinutes(text: String) = edit { it.copy(minutes = text, minutesTouched = true) }
 
     fun setNote(text: String) = edit { it.copy(note = text) }
@@ -196,7 +211,8 @@ class SpanEditorHolder(
             buildMap {
                 when {
                     editor.last < editor.first -> put(AwayPeriodsHolder.FIELD_DATES, AwayPeriodsHolder.DATES_ORDER_MESSAGE)
-                    editor.first.daysTo(editor.last) >= MAX_SPAN_DAYS -> put(AwayPeriodsHolder.FIELD_DATES, TOO_MANY_DAYS)
+                    editor.first.daysTo(editor.last) >= MAX_SPAN_DAYS && !editor.allowLongInjuryReportSpan ->
+                        put(AwayPeriodsHolder.FIELD_DATES, TOO_MANY_DAYS)
                 }
                 if (minutes != null && minutes.toIntOrNull() !in AwayPeriodsHolder.MAX_MINUTES) {
                     put(AwayPeriodsHolder.FIELD_MAX_MINUTES, AwayPeriodsHolder.MAX_MINUTES_MESSAGE)
@@ -218,6 +234,8 @@ class SpanEditorHolder(
             if (keptCap) shown.capSec else minutes?.let { it.toInt() * SECONDS_PER_MINUTE },
             name,
             editor.note.trim().ifEmpty { null },
+            editor.activeInjuryReport && shown == null,
+            editor.externalId,
         )
     }
 
@@ -284,8 +302,8 @@ class SpanEditorHolder(
             SpanWriteResult.Busy -> copy(error = CHANGE_BUSY)
         }
 
-    /** Sends the confirmed removal (AC 45–48); the confirmation closes once it is done or the event is gone. */
-    fun confirmRemoval(): Job? {
+    /** Sends the confirmed removal (AC 45–48); [onRemoved] runs when it is done or the event is already gone. */
+    fun confirmRemoval(onRemoved: (SpanWriteResult) -> Unit = {}): Job? {
         val removal = state.value.removal?.takeUnless { it.removing } ?: return null
         mutableState.update { s -> s.copy(removal = s.removal?.copy(removing = true, notice = null, error = null)) }
         return scope.launch {
@@ -298,6 +316,9 @@ class SpanEditorHolder(
             if (session.selectedAthleteId.value != removal.athleteId) return@launch
             mutableState.update { s -> s.copy(removal = s.removal?.removed(result)) }
             onResult(result)
+            if ((result == SpanWriteResult.Removed || result == SpanWriteResult.Gone) && session.selectionEpoch == removal.selection) {
+                onRemoved(result)
+            }
         }
     }
 

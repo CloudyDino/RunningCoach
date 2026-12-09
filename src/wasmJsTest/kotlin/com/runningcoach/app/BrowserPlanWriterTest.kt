@@ -3,6 +3,7 @@ package com.runningcoach.app
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.VerificationScope
 import com.runningcoach.testing.PlanReplacePath
@@ -18,6 +19,9 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.OTHER_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.withWriteHarness
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -209,6 +213,64 @@ class BrowserPlanWriterTest {
 
                 assertNotNull(recovery.begin(draft))
                 assertIs<CreateResult.Success>(write(writer))
+            }
+        }
+
+    @Test
+    fun aSavedPlanWriteWithTheLegacyDefaultFilledDescriptionStillLoads() =
+        runHarnessTest {
+            withWriteHarness {
+                path.seed(this)
+                val folder = PlanReplacePath.folder()
+                val record = folder.record(PLAN_FOLDER)
+                val description = PlanDetailsBlock.descriptionFor(record, null)
+                val start = description.indexOf("<!-- runningcoach:v1\n") + "<!-- runningcoach:v1\n".length
+                val end = description.indexOf("\n/runningcoach -->", start)
+                val current = Json.parseToJsonElement(description.substring(start, end)).jsonObject
+                val legacyKeys =
+                    current.keys +
+                        setOf(
+                            "fitnessAnchor",
+                            "volumeCeilingMeters",
+                            "volumeCeilingSeconds",
+                            "volumeCeilingMetersConfigured",
+                            "volumeCeilingSecondsConfigured",
+                        )
+                val defaultFilledJson =
+                    Json {
+                        encodeDefaults = true
+                        explicitNulls = true
+                    }
+                val legacy =
+                    JsonObject(
+                        defaultFilledJson
+                            .encodeToJsonElement(PlanRecord.serializer(), record)
+                            .jsonObject
+                            .filterKeys { it in legacyKeys },
+                    )
+                val legacyDescription = description.substring(0, start) + legacy + description.substring(end)
+                val draft =
+                    PendingPlanWrite(
+                        id = "",
+                        athleteId = RUNNER,
+                        ownerId = COACH,
+                        folderName = folder.name,
+                        folderStart = folder.folderStart,
+                        startDate = folder.startDate,
+                        apply = false,
+                        method = folder.method.id,
+                        workouts = folder.workouts.map { PendingPlanWorkout(it.day, it.name, it.description) },
+                        record = record,
+                        folderId = PLAN_FOLDER,
+                        sharedDescription = legacyDescription,
+                    )
+                val recovery = BrowserPlanWriteRecovery(BrowserWriteJournal(databaseName, COACH))
+                assertNotNull(recovery.begin(draft))
+
+                assertEquals(
+                    legacyDescription,
+                    BrowserPlanWriteRecovery(BrowserWriteJournal(databaseName, COACH)).pending().single().sharedDescription,
+                )
             }
         }
 

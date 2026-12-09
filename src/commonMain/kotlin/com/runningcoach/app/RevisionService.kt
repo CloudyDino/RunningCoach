@@ -156,8 +156,14 @@ class RevisionService(
                         FolderToWrite.of(realigned.plan) {
                             DtoMapping
                                 .planRecord(realigned.plan, it, ownerId, athleteId, revisedFrom = replaced.folderId)
-                                .copy(goalTimeSec = replaced.goalTimeSec, goalBeforeLayoff = replaced.goalBeforeLayoff)
-                                .withGoal(proposal.goal)
+                                .copy(
+                                    goalTimeSec = replaced.goalTimeSec,
+                                    goalBeforeLayoff = replaced.goalBeforeLayoff,
+                                    volumeCeilingMeters = replaced.volumeCeilingMeters,
+                                    volumeCeilingSeconds = replaced.volumeCeilingSeconds,
+                                    volumeCeilingMetersConfigured = replaced.volumeCeilingMetersConfigured,
+                                    volumeCeilingSecondsConfigured = replaced.volumeCeilingSecondsConfigured,
+                                ).withGoal(proposal.goal)
                         }
                     is RealignedPlan.Shifted ->
                         FolderToWrite.of(realigned.plan, raceDate = null) { shiftedRecord(replaced, proposal, it, athleteId, ownerId) }

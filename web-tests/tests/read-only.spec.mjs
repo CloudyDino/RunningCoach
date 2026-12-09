@@ -106,7 +106,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     if (viewport.width === 1280) {
         // By mouse at a desktop's size, as in the desktop app; a phone frame or a touch says to press and hold.
         await expect(page.getByText("Add from the Calendar: click a day or drag across days.")).toBeVisible();
-        await expect(page.getByText(/kept only in the desktop app aren't known here/)).toBeVisible();
+        await expect(page.getByText(/New injury and illness reports are shared through intervals\.icu/)).toBeVisible();
         await expect(page.getByRole("tab", { name: "Kilometres", selected: true })).toBeVisible();
         await page.getByRole("tab", { name: "Miles" }).click({ force: true });
         expect(await page.evaluate(() => localStorage.getItem("runningcoach.display.units"))).toBe("MILES");
@@ -167,7 +167,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
         await page.keyboard.type("synthetic-key-not-real", { delay: 50 });
         await page.getByRole("button", { name: "Connect", exact: true }).click({ force: true });
         await expect(page.getByText("Synthetic run").first()).toBeVisible();
-        await expect(page.getByText("Some plan settings are only known to the desktop app, so planned figures may differ.")).toBeVisible();
+        await expect(page.getByText("This plan has no complete shared details, so default-based planned figures may differ.")).toBeVisible();
         await page.getByRole("tab", { name: "Settings" }).click({ force: true });
         await page.getByRole("button", { name: "Log out" }).click({ force: true });
         await page.getByText("Remove all local data").click({ force: true });

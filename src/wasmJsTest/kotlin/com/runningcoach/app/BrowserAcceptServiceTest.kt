@@ -2,7 +2,6 @@ package com.runningcoach.app
 
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AthleteSettings
-import com.runningcoach.data.BrowserPreferenceResources
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
@@ -42,7 +41,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class BrowserAcceptServiceTest {
@@ -103,87 +101,6 @@ class BrowserAcceptServiceTest {
                 assertIs<AcceptResult.Stale>(service.accept(review.suggestion, review.ctx, RUNNER, session.selectionEpoch))
                 assertTrue(upstream.writes().isEmpty())
                 assertTrue(journal.pending().isEmpty())
-            }
-        }
-
-    @Test
-    fun previousReleaseAcceptIntentsCanBeListedReconciledAndCheckedAgain() =
-        runHarnessTest {
-            runPickedPlanAccept { service, review, journal, _ ->
-                val recovery = BrowserAcceptRecovery(journal)
-                upstream.script(
-                    ANY_WRITE,
-                    behavior =
-                        UpstreamBehavior {
-                            proceed()
-                            upstream.script(
-                                "GET",
-                                route = "/athlete/$COACH/workouts.*",
-                                times = Int.MAX_VALUE,
-                                behavior = Faults.serverError(503),
-                            )
-                            FakeIntervalsUpstream.error(502)
-                        },
-                )
-                val failed = assertIs<AcceptResult.Failure>(service.accept(review.suggestion, review.ctx, RUNNER))
-                assertTrue(failed.pending)
-                val forReconcile = recovery.pending(RUNNER).single()
-                assertTrue(forReconcile.sending)
-                val current = journal.pending().single { it.id == forReconcile.id }
-                assertTrue(journal.finish(current))
-                val oldResources =
-                    listOf(
-                        WriteReservations.libraryWorkout(forReconcile.ownerId, forReconcile.folderId, forReconcile.workoutId),
-                        BrowserPreferenceResources.plan(forReconcile.folderId.toString()),
-                        analysisAvailabilityReservation(forReconcile.athleteId, forReconcile.analysedToday),
-                    ) +
-                        listOfNotNull(
-                            forReconcile.event?.let {
-                                WriteReservations.linkedCalendarEvent(
-                                    forReconcile.athleteId,
-                                    it.eventId,
-                                    forReconcile.ownerId,
-                                    forReconcile.folderId,
-                                    forReconcile.workoutId,
-                                )
-                            },
-                        )
-                assertTrue(journal.begin(current.copy(resources = oldResources)))
-                assertEquals(listOf(forReconcile), recovery.pending(RUNNER))
-                upstream.clearScripts()
-                val writes = upstream.writes().size
-                assertEquals(listOf(PendingEditResult.Settled), service.reconcile())
-                // The workout PUT landed, so reconciliation records and releases it without resending.
-                assertEquals(writes, upstream.writes().size)
-
-                val forCheckAgain =
-                    assertNotNull(
-                        recovery.begin(RUNNER, COACH, review.ctx.folderId, PICKED_WORKOUT, review.ctx.analysedToday),
-                    )
-                val forCheckAgainCurrent = journal.pending().single { it.id == forCheckAgain.id }
-                assertTrue(journal.finish(forCheckAgainCurrent))
-                val checkAgainLegacyResources =
-                    listOf(
-                        WriteReservations.libraryWorkout(forCheckAgain.ownerId, forCheckAgain.folderId, forCheckAgain.workoutId),
-                        BrowserPreferenceResources.plan(forCheckAgain.folderId.toString()),
-                        analysisAvailabilityReservation(forCheckAgain.athleteId, forCheckAgain.analysedToday),
-                    ) +
-                        listOfNotNull(
-                            forCheckAgain.event?.let {
-                                WriteReservations.linkedCalendarEvent(
-                                    forCheckAgain.athleteId,
-                                    it.eventId,
-                                    forCheckAgain.ownerId,
-                                    forCheckAgain.folderId,
-                                    forCheckAgain.workoutId,
-                                )
-                            },
-                        )
-                assertTrue(journal.begin(forCheckAgainCurrent.copy(resources = checkAgainLegacyResources)))
-                assertEquals(listOf(forCheckAgain), recovery.pending(RUNNER))
-                assertEquals(PendingEditResult.Released, service.confirmCheckedAccept(forCheckAgain.id))
-                assertTrue(journal.pending().isEmpty())
-                assertEquals(writes, upstream.writes().size, "Recovering a legacy intent resent a workout PUT")
             }
         }
 

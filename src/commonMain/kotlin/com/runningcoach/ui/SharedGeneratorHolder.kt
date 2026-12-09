@@ -3,12 +3,16 @@ package com.runningcoach.ui
 import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanDetailsBlock
+import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.analysisWindowActivities
 import com.runningcoach.app.anchorCandidates
 import com.runningcoach.app.ceiling
+import com.runningcoach.app.hasCeilingSetting
 import com.runningcoach.app.preferenceReadResources
 import com.runningcoach.app.preferencesIo
 import com.runningcoach.app.withCeiling
@@ -25,7 +29,9 @@ import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.CalendarEventRanges
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
@@ -53,8 +59,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /**
  * Builds a plan for the selected athlete from the form, anchors and volume ceiling. Loading and previewing only read
@@ -69,6 +77,7 @@ open class SharedGeneratorHolder(
     private val compute: CoroutineDispatcher,
     private val onWritten: () -> Unit = {},
     private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
+    private val planDetailsWriter: PlanDetailsWriter? = null,
     private val log: (String) -> Unit = {},
 ) : GeneratorActions {
     private val mutableState = MutableStateFlow(GeneratorState())
@@ -116,7 +125,7 @@ open class SharedGeneratorHolder(
     private var defaultGeneration = 0L
 
     /** The owner's folder names read alongside the latest load ([takeNames]); null when unread. A newer load cancels it. */
-    private var folderNames: Deferred<Set<String>?>? = null
+    private var folderNames: Deferred<List<FolderSnapshot>?>? = null
 
     /** The preview scheduled by the last input change ([schedulePreview]); a newer change cancels it. */
     private var autoPreview: Job? = null
@@ -144,7 +153,9 @@ open class SharedGeneratorHolder(
         ReplaceWrite<Draft>(
             scope,
             session,
-            { draft, athleteId, token -> writer.create(draft.plan, draft.mode, athleteId, token) },
+            { draft, athleteId, token ->
+                writer.create(draft.plan, draft.mode, athleteId, token, loaded.appliedRecord)
+            },
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
             { athleteId, result, replaced ->
                 written(result)?.let { name -> loaded = loaded.copy(takenNames = loaded.takenNames + name) }
@@ -153,7 +164,11 @@ open class SharedGeneratorHolder(
                     deliver(WriteOutcome(athleteId, result, null, replaced))
                 }
                 // A failed write may have left a partial folder of its name: the library is read again (QA-8).
-                if (result is CreateResult.Failure) readFolderNames()?.let { loaded = loaded.copy(takenNames = loaded.takenNames + it) }
+                if (result is CreateResult.Failure) {
+                    readFolderNames()?.let { folders ->
+                        loaded = loaded.copy(takenNames = loaded.takenNames + folders.map { it.name })
+                    }
+                }
                 if (result is CreateResult.Failure || result is CreateResult.FolderExists) renumberAfterFailure(athleteId)
             },
             { athleteId, failure ->
@@ -187,6 +202,15 @@ open class SharedGeneratorHolder(
     private fun noteWritten() {
         mutableChanges.update { it + 1 }
         onWritten()
+    }
+
+    private fun updateCeilingError(
+        athleteId: String,
+        error: String,
+    ) {
+        mutableState.update { current ->
+            if (session.selectedAthleteId.value == athleteId) current.copy(error = error) else current
+        }
     }
 
     /** Outcomes of athletes not selected now, shown when each is selected again. */
@@ -271,18 +295,42 @@ open class SharedGeneratorHolder(
             val day = session.generatorToday(planDto)
             val prefs = readPrefs(athleteId, planDto.trainingPlanId)
             val stored = prefs.settings(athleteId)
-            val applied = planDto.trainingPlanId?.let { prefs.plans[it.toString()] }
+            val appliedLocal =
+                planDto.trainingPlanId
+                    ?.let { prefs.plans[it.toString()] }
+                    ?.takeIf { it.ownerId == session.analysisOwnerId && it.athleteId == athleteId }
+            val applied =
+                planDto.trainingPlanId?.let { folderId ->
+                    val matchingFolders = names.await()?.filter { it.id == folderId }
+                    when {
+                        matchingFolders == null -> appliedLocal
+                        matchingFolders.size != 1 -> null
+                        matchingFolders.single().athleteId != session.analysisOwnerId -> null
+                        else ->
+                            PlanDetailsBlock.withSharedDetails(
+                                appliedLocal,
+                                matchingFolders.single().description,
+                                session.analysisOwnerId,
+                                athleteId,
+                                folderId,
+                            )
+                    }
+                }
             val window = session.analysisWindowActivities(athleteId, day, stored.hardEffortActivityIds)
             val history = window.listed + session.analysisActivitiesBefore(window.from, day)
             // Through the plan's last day as the form stands, when that is past the longest plan from the default start.
             val through = GeneratorDefaults.eventsThrough(day, GeneratorRequest.lastDay(state.value, day))
             val events =
                 try {
-                    CalendarEventRanges.overlapping(
-                        session.analysisEventsWithLookback(GeneratorDefaults.eventsFrom(day), through),
-                        GeneratorDefaults.eventsFrom(day),
-                        through,
-                    )
+                    val eventsFrom = GeneratorDefaults.eventsFrom(day)
+                    val reportHistoryFrom = day.minus(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, DateTimeUnit.DAY)
+                    val ordinaryRead = session.analysisEventsWithLookback(eventsFrom, through)
+                    val reportRead = session.analysisInjuryEvents(reportHistoryFrom, day, athleteId)
+                    val read = (ordinaryRead + reportRead).distinctBy { it.id }
+                    (
+                        CalendarEventRanges.overlapping(read, eventsFrom, through) +
+                            read.filter { InjuryCalendarReport.isReport(it.externalId) }
+                    ).distinctBy { it.id }
                 } catch (e: IntervalsApiException) {
                     null
                 }
@@ -321,7 +369,7 @@ open class SharedGeneratorHolder(
                         selectedAnchor =
                             AnchorSelector.defaultAnchor(candidates, day)
                                 ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day, hrFloor),
-                        ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
+                        ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored, applied)),
                     )
                 withNameErrors(GeneratorDefaults.apply(form, inputs, touched))
             }
@@ -356,7 +404,7 @@ open class SharedGeneratorHolder(
         return form.copy(
             method = method,
             currentVolume = if (sameUnit) form.currentVolume else VolumeInput(),
-            ceiling = VolumeInput(ceilingFor(session.selectedAthleteId.value, method, loaded.settings)),
+            ceiling = VolumeInput(ceilingFor(session.selectedAthleteId.value, method, loaded.settings, loaded.appliedRecord)),
         )
     }
 
@@ -513,6 +561,7 @@ open class SharedGeneratorHolder(
         val input = ceiling.text
         val athleteId = session.selectedAthleteId.value
         val unit = methodFor(state.value.method).volumeUnit
+        val appliedRecord = loaded.appliedRecord
         val editId = ++ceilingEdits
         ceilingDrafts[athleteId to unit] = CeilingDraft(input, editId)
         val value = ceiling.number
@@ -521,7 +570,50 @@ open class SharedGeneratorHolder(
             delay(CEILING_SAVE_DELAY_MS)
             ceilingSaves.withLock {
                 if (ceilingDrafts[athleteId to unit]?.editId != editId) return@launch
-                updateSettings(athleteId) { it.withCeiling(unit, value) }
+                val applied = appliedRecord?.takeIf { it.athleteId == athleteId && !it.external }
+                if (applied == null) {
+                    updateSettings(athleteId) { it.withCeiling(unit, value) }
+                } else {
+                    val details = planDetailsWriter
+                    if (details == null) {
+                        updateCeilingError(athleteId, "Shared plan details are unavailable; the ceiling was not saved.")
+                    } else {
+                        when (val result = details.editVolumeCeiling(applied, unit, value)) {
+                            PlanDetailsWriteResult.Verified -> {
+                                if (session.selectedAthleteId.value == athleteId) {
+                                    val key = applied.folderId.toString()
+                                    val saved =
+                                        try {
+                                            session.verificationPreferences.preferencesIo("read") {
+                                                val resources = setOf(PreferenceResources.plan(key))
+                                                val preferences = it.loadScoped(resources)
+                                                preferences.plans[key]
+                                            }
+                                        } catch (e: PreferencesException) {
+                                            updateCeilingError(
+                                                athleteId,
+                                                "The ceiling was saved, but its local plan record could not be reloaded: ${e.message}",
+                                            )
+                                            null
+                                        }
+                                    if (saved != null) {
+                                        loaded = loaded.copy(appliedRecord = saved)
+                                    } else if (mutableState.value.error == null) {
+                                        updateCeilingError(
+                                            athleteId,
+                                            "The ceiling was saved, but its local plan record could not be reloaded.",
+                                        )
+                                    }
+                                }
+                                noteWritten()
+                            }
+                            PlanDetailsWriteResult.Busy ->
+                                updateCeilingError(athleteId, "Another calendar write is in progress; the ceiling was not saved.")
+                            is PlanDetailsWriteResult.Refused -> updateCeilingError(athleteId, result.message)
+                            is PlanDetailsWriteResult.Uncertain -> updateCeilingError(athleteId, result.message)
+                        }
+                    }
+                }
             }
         }
     }
@@ -797,9 +889,9 @@ open class SharedGeneratorHolder(
      * The names of the owner's folders, where every athlete's plans are written, so a default plan name avoids them; none
      * when they cannot be read, as the write checks the name again.
      */
-    private suspend fun readFolderNames(): Set<String>? =
+    private suspend fun readFolderNames(): List<FolderSnapshot>? =
         try {
-            session.ownerFolders().map { it.name }.toSet()
+            session.ownerFolders()
         } catch (e: IntervalsApiException) {
             null
         }
@@ -810,11 +902,11 @@ open class SharedGeneratorHolder(
      * claimed free: Create's folder check refuses a name the library has ([CreateResult.FolderExists]).
      */
     private fun takeNames(
-        read: Deferred<Set<String>?>,
-        names: Set<String>,
+        read: Deferred<List<FolderSnapshot>?>,
+        folders: List<FolderSnapshot>,
     ) {
         if (folderNames !== read) return
-        loaded = loaded.copy(takenNames = loaded.takenNames + names)
+        loaded = loaded.copy(takenNames = loaded.takenNames + folders.map { it.name })
         if (GeneratorDefaults.withDefaultName(state.value, touched, loaded).name != state.value.name) edit(keepDefault = true) { it }
     }
 
@@ -847,9 +939,13 @@ open class SharedGeneratorHolder(
         athleteId: String,
         method: MethodId,
         stored: AthleteSettings,
+        applied: com.runningcoach.data.PlanRecord?,
     ): String {
         val unit = methodFor(method).volumeUnit
         ceilingDrafts[athleteId to unit]?.let { return it.input }
+        if (applied?.external == false && applied.hasCeilingSetting(unit)) {
+            return applied.ceiling(unit)?.let(::formatDecimal).orEmpty()
+        }
         return stored.ceiling(unit)?.let(::formatDecimal).orEmpty()
     }
 

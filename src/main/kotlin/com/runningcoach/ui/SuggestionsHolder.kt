@@ -8,6 +8,7 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.PreferencesException
@@ -17,7 +18,6 @@ import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
-import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
@@ -50,6 +50,7 @@ class SuggestionsHolder(
     private val scope: CoroutineScope,
     private val threshold: ThresholdWriter,
     private val revisions: RevisionService,
+    private val planDetailsWriter: PlanDetailsWriter,
 ) {
     private val mutableState = MutableStateFlow(SuggestionsState(athleteId = session.selectedAthleteId.value))
     val state: StateFlow<SuggestionsState> = mutableState.asStateFlow()
@@ -294,18 +295,6 @@ class SuggestionsHolder(
         mutableState.update { it.withoutActions().copy(error = "Accepting stopped: ${failure.message}. $check") }
     }
 
-    /** Stores an injury report for the selected athlete starting [startDate]; while active only rule 8 applies (AC 31). */
-    fun reportInjury(
-        startDate: LocalDate,
-        note: String,
-    ): Job = updateThenAnalyse { it.copy(injuryReports = it.injuryReports + InjuryReportRecord(startDate.toString(), note)) }
-
-    /** Marks every active injury report of the selected athlete resolved [on], so the other rules apply again (AC 68). */
-    fun resolveInjury(on: LocalDate): Job =
-        updateThenAnalyse { s ->
-            s.copy(injuryReports = s.injuryReports.map { if (it.resolvedOn == null) it.copy(resolvedOn = on.toString()) else it })
-        }
-
     /**
      * Whether the injury date picker offers [date]: not after today (SPEC AC 97) and, when the analysis has an active
      * injury to resolve, not before it began; any date before an analysis has run.
@@ -361,7 +350,17 @@ class SuggestionsHolder(
                             .update { p ->
                                 val record = p.plans[key]
                                 if (record != null && record.ownerId == session.ownerId && record.athleteId == athleteId) {
-                                    p.copy(plans = p.plans + (key to transform(record)))
+                                    p.copy(
+                                        plans =
+                                            p.plans +
+                                                (
+                                                    key to
+                                                        transform(record).copy(
+                                                            sharedDetailsPending =
+                                                                record.sharedDetailsPending + PlanDetailsBlock.GOAL,
+                                                        )
+                                                ),
+                                    )
                                 } else {
                                     p
                                 }
@@ -383,7 +382,7 @@ class SuggestionsHolder(
                 return@launch
             }
             if (saved != null) {
-                val result = PlanDetailsWriter(session, null).updateGoal(saved)
+                val result = planDetailsWriter.updateGoal(saved)
                 if (generation == goalEditGeneration && athleteId == session.selectedAthleteId.value) {
                     mutableState.update {
                         it.copy(planDetailsNotice = PLAN_DETAILS_OUTDATED.takeUnless { result == PlanDetailsWriteResult.Verified })

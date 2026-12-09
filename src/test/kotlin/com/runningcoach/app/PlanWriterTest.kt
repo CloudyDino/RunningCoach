@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.DesktopPreferencesAccess
+import com.runningcoach.data.FitnessAnchorRecord
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
@@ -327,6 +328,39 @@ class PlanWriterTest {
                 afterWrites.map { it.path }.containsAll(listOf("/athlete/$OWNER/folders", "/athlete/$OWNER/workouts")),
                 "$afterWrites",
             )
+        }
+
+    @Test
+    fun `new plans carry the configured shared ceiling from the applied plan`() =
+        runTest {
+            Intervals()
+            val source =
+                PlanRecord(
+                    99,
+                    OWNER,
+                    COACHED,
+                    MethodId.DANIELS.name,
+                    volumeCeilingMeters = 24_000.0,
+                    volumeCeilingSeconds = 9_000.0,
+                    volumeCeilingMetersConfigured = true,
+                    volumeCeilingSecondsConfigured = true,
+                )
+
+            assertIs<CreateResult.Success>(
+                writer().create(plan, CreateMode.CREATE_ONLY, carryCeilingFrom = source),
+            )
+
+            val description =
+                Json
+                    .parseToJsonElement(server.writes().first().body)
+                    .jsonObject
+                    .getValue("description")
+                    .jsonPrimitive.content
+            val shared = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, OWNER, COACHED, FOLDER_ID)).record
+            assertEquals(24_000.0, shared.volumeCeilingMeters)
+            assertEquals(9_000.0, shared.volumeCeilingSeconds)
+            assertTrue(shared.volumeCeilingMetersConfigured)
+            assertTrue(shared.volumeCeilingSecondsConfigured)
         }
 
     @Test
@@ -1238,6 +1272,17 @@ class PlanWriterTest {
                     buildPeakWeek = spec.basis.peakWeek ?: 0.0,
                     builtOn = "${PlanFixtures.TODAY}",
                     walksCounted = false,
+                    fitnessAnchor =
+                        spec.anchor?.let {
+                            FitnessAnchorRecord(
+                                it.source.name,
+                                it.date.toString(),
+                                it.distanceM,
+                                it.timeSec,
+                                spec.anchorVdot,
+                                it.activityId,
+                            )
+                        },
                 )
             assertEquals(expected, store.load().plans["$FOLDER_ID"])
             assertEquals(expected, assertNotNull(intervals.plansAtFirstVerification)["$FOLDER_ID"])

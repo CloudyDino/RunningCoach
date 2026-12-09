@@ -77,7 +77,7 @@ class CalendarHolderTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
@@ -110,7 +110,7 @@ class CalendarHolderTest {
                 server.onJson(HttpMethod.Get, "/athlete/$id/events", body = "[]")
             }
             val session = session(COACHED)
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.refresh().join()
             holder.selectFolder(9).join()
             val ownerRequests = server.requests.size
@@ -145,7 +145,7 @@ class CalendarHolderTest {
                 body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00"}]""",
             )
             val session = session(COACHED)
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.refresh().join()
             assertEquals(
                 1,
@@ -187,7 +187,7 @@ class CalendarHolderTest {
                 body = """[{"id":"a1","start_date_local":"2027-03-02T07:00:00","type":"Run","paired_event_id":501}]""",
             )
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
@@ -227,7 +227,7 @@ class CalendarHolderTest {
                 body = """[{"id":"a1","icu_intervals":[{"type":"WORK","elapsed_time":900,"distance":3500.0}]}]""",
             )
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
@@ -264,7 +264,7 @@ class CalendarHolderTest {
             )
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities/.+", HttpStatusCode.BadRequest, "{}")
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
@@ -289,7 +289,7 @@ class CalendarHolderTest {
                 body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00","name":"Easy","plan_workout_id":81}]""",
             )
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
@@ -343,7 +343,7 @@ class CalendarHolderTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.refresh().join()
             val loaded = server.requests.size
 
@@ -372,7 +372,7 @@ class CalendarHolderTest {
                 body = """[{"id":"a1","start_date_local":"2027-03-02T07:00:00","type":"Run","paired_event_id":501}]""",
             )
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
@@ -411,7 +411,7 @@ class CalendarHolderTest {
                         """{"id":"a3","start_date_local":"2027-03-03T07:00:00","type":"Run"}]""",
             )
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
@@ -447,7 +447,7 @@ class CalendarHolderTest {
                 body = """[{"id":502,"category":"WORKOUT","start_date_local":"2027-04-06T00:00:00","name":"Easy","plan_workout_id":81}]""",
             )
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             // The first refresh is still waiting for the applied plan.
             entered.await()
@@ -482,7 +482,7 @@ class CalendarHolderTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.state.first { it.error != null }
 
             holder.refresh().join()
@@ -507,7 +507,7 @@ class CalendarHolderTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.state.first { it.appliedPlanId == 7L && !it.loading }
 
             session.writes.runOrBusy(OWNER, "busy") { "wrote" }
@@ -554,7 +554,7 @@ class CalendarHolderTest {
             var applied = 7L
             switchingPlans({ applied })
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             val before = holder.state.first { it.appliedPlanId == 7L && !it.loading && it.weeks.isNotEmpty() }
             assertEquals(7L, before.selectedFolderId)
 
@@ -575,7 +575,7 @@ class CalendarHolderTest {
             var applied = 7L
             switchingPlans({ applied })
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.state.first { it.appliedPlanId == 7L && !it.loading }
             holder.selectFolder(8).join()
 
@@ -595,7 +595,7 @@ class CalendarHolderTest {
             var eventsFail = false
             switchingPlans({ applied }, { eventsFail })
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.state.first { it.appliedPlanId == 8L && !it.loading && it.weeks.isNotEmpty() }
             // The new plan, not applied yet, shows its workout as a chip, whose detail is open.
             holder.selectFolder(10).join()
@@ -632,7 +632,7 @@ class CalendarHolderTest {
             var eventsFail = false
             switchingPlans({ 8L }, { eventsFail })
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.state.first { !it.loading && it.weeks.isNotEmpty() }
 
             eventsFail = true
@@ -660,7 +660,7 @@ class CalendarHolderTest {
                 )
             }
             val session = session(COACHED)
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.refresh().join()
             holder.select(
                 holder.state.value
@@ -696,7 +696,7 @@ class CalendarHolderTest {
                     """.trimIndent(),
             )
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.refresh().join()
             val spans = holder.state.value.spans()
             // The grid shows the span's visible days, 1 to 3 March, and dims the workout on one of them.
@@ -746,7 +746,7 @@ class CalendarHolderTest {
                     """.trimIndent(),
             )
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.refresh().join()
 
             fun shownId() = (holder.state.value.shownSelection(docked = true) as? CalendarSelection.Entry)?.entry?.event?.id
@@ -798,7 +798,7 @@ class CalendarHolderTest {
                     logged += it
                 })
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
@@ -822,7 +822,7 @@ class CalendarHolderTest {
             val record = PlanRecord(folderId = 8, ownerId = OWNER, athleteId = OWNER, method = MethodId.SINGLES.name)
             PreferencesStore(dir.resolve("preferences.json")).save(AppPreferences(plans = mapOf("8" to record)))
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
@@ -851,7 +851,7 @@ class CalendarHolderTest {
                 ),
             )
             val session = session(COACHED)
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
@@ -890,7 +890,7 @@ class CalendarHolderTest {
                 }
             store.save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(awayPeriods = periods))))
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.refresh().join()
             holder.select(
                 CalendarSelection.Span(
@@ -939,7 +939,7 @@ class CalendarHolderTest {
                 )
             storeAway("First")
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.refresh().join()
 
             // A month step reads the month's events and runs, not the preferences.
@@ -976,7 +976,7 @@ class CalendarHolderTest {
             val file = dir.resolve("preferences.json")
             Files.writeString(file, "not json")
             val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 

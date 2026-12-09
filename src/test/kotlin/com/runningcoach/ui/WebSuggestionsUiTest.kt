@@ -27,28 +27,39 @@ import com.runningcoach.app.AppEvent
 import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.REMOVED_WORKOUT
+import com.runningcoach.app.SessionGraph
+import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.Availability
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.PlanDiffLine
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -56,6 +67,8 @@ import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -76,10 +89,170 @@ class WebSuggestionsUiTest {
     lateinit var dir: Path
 
     @Test
+    fun `desktop Suggestions confirms same-day unmarked injury removal`() = confirmUnmarkedInjuryRemoval(web = false)
+
+    @Test
+    fun `web Suggestions confirms same-day unmarked injury removal`() = confirmUnmarkedInjuryRemoval(web = true)
+
+    @Test
+    fun `desktop Suggestions does not show another span removal`() = otherRemovalIsNotShown(web = false)
+
+    @Test
+    fun `web Suggestions does not show another span removal`() = otherRemovalIsNotShown(web = true)
+
+    @Test
+    fun `failed injury removal leaves the confirmation open`() = confirmUnmarkedInjuryRemoval(web = true, failDelete = true)
+
+    @Test
+    fun `desktop closes and refreshes an injury already removed elsewhere`() =
+        confirmUnmarkedInjuryRemoval(web = false, goneBeforeDelete = true)
+
+    @Test
+    fun `web closes and refreshes an injury already removed elsewhere`() = confirmUnmarkedInjuryRemoval(web = true, goneBeforeDelete = true)
+
+    @Test
+    fun `desktop shows an unconfirmed injury removal notice`() = confirmUnmarkedInjuryRemoval(web = false, unconfirmed = true)
+
+    @Test
+    fun `web shows an unconfirmed injury removal notice`() = confirmUnmarkedInjuryRemoval(web = true, unconfirmed = true)
+
+    private fun confirmUnmarkedInjuryRemoval(
+        web: Boolean,
+        failDelete: Boolean = false,
+        goneBeforeDelete: Boolean = false,
+        unconfirmed: Boolean = false,
+    ) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val server = FakeIntervalsServer()
+        val present = AtomicBoolean(true)
+        val failReadBack = AtomicBoolean(false)
+        val event =
+            """{"id":11,"category":"INJURED","start_date_local":"2026-12-08T00:00:00","end_date_local":"2026-12-09T00:00:00","name":"Injured","training_availability":"UNAVAILABLE"}"""
+        server.on(HttpMethod.Get, "/athlete/runner/events") {
+            if (failReadBack.get()) respondJson("{}", HttpStatusCode.BadRequest) else respondJson(if (present.get()) "[$event]" else "[]")
+        }
+        server.on(HttpMethod.Delete, "/athlete/runner/events/11") {
+            if (failDelete) {
+                respondJson("{}", HttpStatusCode.BadRequest)
+            } else {
+                present.set(false)
+                failReadBack.set(unconfirmed)
+                respondJson("{}")
+            }
+        }
+        var active by mutableStateOf<InjuryReport?>(
+            InjuryReport(LocalDate(2026, 12, 8), "Injured", null, fromCalendar = true, calendarEventId = 11),
+        )
+        var reporting by mutableStateOf(true)
+        val changes = AtomicInteger()
+        val fixture = timeOffFixture(dir, scope, server) { changes.incrementAndGet() }
+        val graph = SessionGraph(fixture.session, WriteRecoveries())
+        val suggestions =
+            SuggestionsHolder(fixture.session, graph.analysis, graph.accept, scope, graph.threshold, graph.revisions, graph.planDetails)
+        try {
+            runComposeUiTest {
+                setContent {
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        if (reporting) {
+                            if (web) {
+                                InjuryReportForm(fixture.holder, LocalDate(2026, 12, 8), active, false, { true }) { reporting = false }
+                            } else {
+                                InjuryRow(active, reporting, { reporting = it }, suggestions, fixture.holder)
+                            }
+                        }
+                    }
+                }
+                onNodeWithText("Choose a date").performTextInput("2026-12-08")
+                onNodeWithText("Resolve").performClick()
+                waitUntil(timeoutMillis = 5_000) { fixture.holder.spans.state.value.removal != null }
+                onNodeWithText("Delete").assertExists()
+                assertTrue(server.writes().isEmpty())
+                if (goneBeforeDelete) present.set(false)
+                onNodeWithText("Delete").performClick()
+                if (goneBeforeDelete) {
+                    waitUntil(timeoutMillis = 5_000) { !reporting && changes.get() == 1 }
+                    assertTrue(server.writes().isEmpty())
+                    onNodeWithText("Choose a date").assertDoesNotExist()
+                } else if (failDelete) {
+                    waitUntil(timeoutMillis = 5_000) {
+                        fixture.holder.spans.state.value.removal
+                            ?.error != null
+                    }
+                    onNodeWithText("Delete").assertExists()
+                    assertTrue(reporting)
+                } else if (unconfirmed) {
+                    waitUntil(timeoutMillis = 5_000) { fixture.holder.state.value.notice != null }
+                    onNodeWithText(AvailabilityService.NOT_CHECKED, substring = true).assertExists()
+                    onNodeWithText("Resolve").assertExists()
+                    assertTrue(reporting)
+                } else {
+                    waitUntil(timeoutMillis = 5_000) { !reporting }
+                    assertEquals("/athlete/runner/events/11", server.writes().single().path)
+                    runOnIdle { active = null }
+                    onNodeWithText("Choose a date").assertDoesNotExist()
+                    onNodeWithText("Report").assertDoesNotExist()
+                }
+            }
+        } finally {
+            scope.cancel()
+            fixture.session.close()
+        }
+    }
+
+    private fun otherRemovalIsNotShown(web: Boolean) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val server = FakeIntervalsServer()
+        val fixture = timeOffFixture(dir, scope, server) {}
+        val today = LocalDate(2026, 12, 8)
+        val active = InjuryReport(today, "Injured", null, fromCalendar = true, calendarEventId = 11)
+        val holiday = CalendarSpan(22, SpanKind.HOLIDAY, today, today, "Holiday", null)
+        fixture.holder.spans.openRemoval(holiday)
+        val graph = SessionGraph(fixture.session, WriteRecoveries())
+        val suggestions =
+            SuggestionsHolder(fixture.session, graph.analysis, graph.accept, scope, graph.threshold, graph.revisions, graph.planDetails)
+        try {
+            runComposeUiTest {
+                setContent {
+                    var reporting by remember { mutableStateOf(false) }
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        if (web) {
+                            if (reporting) {
+                                InjuryReportForm(fixture.holder, today, active, false, { true }) { reporting = false }
+                            } else {
+                                WebSuggestionsActiveInjury(active) { reporting = true }
+                            }
+                        } else {
+                            InjuryRow(active, reporting, { reporting = it }, suggestions, fixture.holder)
+                        }
+                    }
+                }
+                onNodeWithText("Mark resolved").performClick()
+                onNodeWithText("Delete").assertDoesNotExist()
+                onNodeWithText("Choose a date").performTextInput("2026-12-08")
+                onNodeWithText("Resolve").performClick()
+                waitUntil(timeoutMillis = 5_000) { fixture.holder.state.value.error != null }
+                onNodeWithText("Close the open time-off editor before resolving an injury.").assertExists()
+                onNodeWithText("Delete").assertDoesNotExist()
+                assertEquals(
+                    22L,
+                    fixture.holder.spans.state.value.removal
+                        ?.span
+                        ?.eventId,
+                )
+                assertTrue(server.writes().isEmpty())
+            }
+        } finally {
+            scope.cancel()
+            fixture.session.close()
+        }
+    }
+
+    @Test
     fun `Suggestions injury action opens the report form and submits the entered date and note`() =
         runComposeUiTest {
             val today = LocalDate(2026, 12, 8)
-            var submitted: Pair<LocalDate, String>? = null
+            var submitted: Triple<LocalDate, String, SpanKind>? = null
+            var submittedAvailability: Availability? = null
             var closed = false
             setContent {
                 var reporting by remember { mutableStateOf(false) }
@@ -92,8 +265,9 @@ class WebSuggestionsUiTest {
                             null,
                             false,
                             { true },
-                            { date, note ->
-                                submitted = date to note
+                            { date, note, kind, availability ->
+                                submitted = Triple(date, note, kind)
+                                submittedAvailability = availability
                                 true
                             },
                             {
@@ -110,7 +284,8 @@ class WebSuggestionsUiTest {
             onNodeWithText("For example: sore left calf").performTextInput("sore calf")
             onNodeWithText("Report").performClick()
             waitUntil(timeoutMillis = 5_000) { submitted != null && closed }
-            assertEquals(today.minusDays(2) to "sore calf", submitted)
+            assertEquals(Triple(today.minusDays(2), "sore calf", SpanKind.INJURED), submitted)
+            assertEquals(Availability.NORMAL, submittedAvailability)
             assertTrue(closed)
         }
 
@@ -304,7 +479,7 @@ class WebSuggestionsUiTest {
                         null,
                         false,
                         { current },
-                        { _, _ ->
+                        { _, _, _, _ ->
                             submitted = true
                             true
                         },
@@ -682,16 +857,17 @@ private data class TimeOffFixture(
 private fun timeOffFixture(
     dir: Path,
     scope: CoroutineScope,
+    customServer: FakeIntervalsServer? = null,
     onChanged: () -> Unit,
 ): TimeOffFixture {
-    val server = FakeIntervalsServer()
+    val server = customServer ?: FakeIntervalsServer()
     server.onJson(HttpMethod.Get, "/athlete/runner/training-plan", body = """{"timezone":"UTC"}""")
-    server.onJson(HttpMethod.Get, "/athlete/runner/events", body = "[]")
+    if (customServer == null) server.onJson(HttpMethod.Get, "/athlete/runner/events", body = "[]")
     val preferences = PreferencesStore(dir.resolve("preferences.json")).also { it.save(AppPreferences()) }
     val clock = Clock.fixed(Instant.parse("2026-12-08T08:00:00Z"), ZoneOffset.UTC)
     val services = AppServices({ server.engine }, InMemorySecretStore(), preferences, clock, {}, {})
     val session = AthleteSession(testClient(server), "runner", listOf("runner"), services)
-    return TimeOffFixture(session, TimeOffHolder(session, scope, onChanged = onChanged))
+    return TimeOffFixture(session, testTimeOffHolder(session, scope, onChanged))
 }
 
 private class MutableInjuryAnalysisSession : WebSuggestionsSession {

@@ -45,7 +45,7 @@ class CalendarSpanEditHolderTest {
 
     private suspend fun TestScope.loaded(): CalendarHolder {
         session = calendar.session(COACHED)
-        val holder = CalendarHolder(session, backgroundScope, onSpansChanged = { changed++ })
+        val holder = testCalendarHolder(session, backgroundScope, onSpansChanged = { changed++ })
         holder.refresh().join()
         return holder
     }

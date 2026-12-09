@@ -213,7 +213,7 @@ class RevisionServiceTest {
 
     /** A stateful stand-in for the owner's library, applied plan, calendar and history. */
     private inner class Library {
-        val folders = mutableListOf(FolderDto(OLD_ID, NAME, "PLAN", "${start}T00:00:00"))
+        val folders = mutableListOf(FolderDto(OLD_ID, NAME, "PLAN", "${start}T00:00:00", OWNER))
         val workouts = oldWorkouts.toMutableList()
         var applied: Long? = OLD_ID
         var appliedStart: LocalDate = start
@@ -236,6 +236,7 @@ class RevisionServiceTest {
                         body.getValue("name").jsonPrimitive.content,
                         "PLAN",
                         body.getValue("start_date_local").jsonPrimitive.content,
+                        OWNER,
                         description = body["description"]?.jsonPrimitive?.content,
                     )
                 folders += folder
@@ -426,6 +427,18 @@ class RevisionServiceTest {
         periods: List<AwayPeriodRecord> = listOf(AwayPeriodRecord("$awayFirst", "$awayLast")),
     ) = store.update {
         it.copy(plans = mapOf("$OLD_ID" to record)).withAthlete(OWNER) { s -> s.copy(awayPeriods = periods) }
+    }
+
+    private fun storeSharedRecord(
+        library: Library,
+        record: PlanRecord,
+    ) {
+        store.update { it.copy(plans = it.plans + (record.folderId.toString() to record)) }
+        val index = library.folders.indexOfFirst { it.id == record.folderId }
+        if (index >= 0) {
+            val folder = library.folders[index]
+            library.folders[index] = folder.copy(description = PlanDetailsBlock.descriptionFor(record, folder.description))
+        }
     }
 
     private suspend fun analyse(): AnalysisContext = AnalysisService(session).analyse(null, null)
@@ -714,7 +727,7 @@ class RevisionServiceTest {
     fun `AC 220 a legacy record with neither levels nor basis accepted midweek holds its lead-in to the replaced week`() =
         runTest {
             shortTrip(WEDNESDAY_OF_WEEK_6)
-            Library()
+            val library = Library()
             storePrefs(replacedRecord.copy(levels = null, basis = null))
             val (before, _, result) = accepted(revisions())
             assertIs<CreateResult.Success>(result)
@@ -734,7 +747,7 @@ class RevisionServiceTest {
             val planned = plan.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
             assertEquals(planned, record.levels?.leadIn)
             // Every later week is judged as the record without levels judges it, from its basis.
-            store.update { it.copy(plans = it.plans + ("$REVISED_ID" to record.copy(levels = null))) }
+            storeSharedRecord(library, record.copy(levels = null))
             val unheld = analyse()
             assertTrue(rule1(unheld).any(leadIn), "without them the lead-in is held to a share of full week 1, and cut")
             assertEquals(rule1(unheld).filterNot(leadIn).map { it.reason }, rule1(after).filterNot(leadIn).map { it.reason })
@@ -911,15 +924,15 @@ class RevisionServiceTest {
     fun `the 3-day trip's revised plan held to the replaced plan's levels un-rebased gets rule 1 cuts, so the fixture discriminates`() =
         runTest {
             shortTrip(WEDNESDAY_OF_WEEK_6)
-            Library()
+            val library = Library()
             storePrefs()
             assertIs<CreateResult.Success>(accepted(revisions()).third)
             val record = store.load().plans.getValue("$REVISED_ID")
             val rule1 = { analysis: AnalysisContext -> analysis.suggestions.filter { it.ruleId == RuleIds.rule(1) } }
 
-            store.update { it.copy(plans = it.plans + ("$REVISED_ID" to record.copy(levels = replacedRecord.levels))) }
+            storeSharedRecord(library, record.copy(levels = replacedRecord.levels))
             assertTrue(rule1(analyse()).isNotEmpty(), "un-rebased levels flag the build weeks")
-            store.update { it.copy(plans = it.plans + ("$REVISED_ID" to record)) }
+            storeSharedRecord(library, record)
             assertEquals(emptyList(), rule1(analyse()).map { it.reason })
         }
 
@@ -927,11 +940,14 @@ class RevisionServiceTest {
     fun `AC 220 under a lower ceiling the revised plan's unchanged weeks get exactly the replaced plan's rule 1 cuts`() =
         runTest {
             shortTrip(WEDNESDAY_OF_WEEK_6)
-            Library()
+            val library = Library()
             storePrefs()
             // Under four fifths of the peak, after the card's stretch and window, and under the weeks before them.
             val ceiling = plan.weeks[PEAK_WEEK].volume * 0.8 - 2 * METERS_PER_MILE
-            store.update { p -> p.withAthlete(OWNER) { it.copy(volumeCeilingMeters = ceiling) } }
+            storeSharedRecord(
+                library,
+                replacedRecord.copy(volumeCeilingMeters = ceiling, volumeCeilingMetersConfigured = true),
+            )
             val (before, _, result) = accepted(revisions())
             assertIs<CreateResult.Success>(result)
             val changedWeeks =
@@ -1080,8 +1096,8 @@ class RevisionServiceTest {
     fun `AC 70 a taken revised name gets the first free number, and an advisory card or a write in flight writes nothing`() =
         runTest {
             val library = Library()
-            library.folders += FolderDto(TAKEN_ID, "$NAME (revised ${formatShortDate(today)})", "PLAN", "${start}T00:00:00")
-            library.folders += FolderDto(TAKEN_ID + 1, "$NAME (revised ${formatShortDate(today)}) 2", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(TAKEN_ID, "$NAME (revised ${formatShortDate(today)})", "PLAN", "${start}T00:00:00", OWNER)
+            library.folders += FolderDto(TAKEN_ID + 1, "$NAME (revised ${formatShortDate(today)}) 2", "PLAN", "${start}T00:00:00", OWNER)
             storePrefs()
             val revisions = revisions()
             val context = analyse()
@@ -1148,10 +1164,16 @@ class RevisionServiceTest {
     @Test
     fun `an edit accepted while the revision reads its inputs makes it stale, since it checks them under the write lock`() =
         runTest {
-            Library()
+            val library = Library()
             storePrefs()
             // A ceiling under the plan's later weeks, so the analysis has writable rule 1 cuts beside the Away card.
-            store.update { p -> p.withAthlete(OWNER) { it.copy(volumeCeilingMeters = plan.weeks[FIRST_TAPER_WEEK].volume) } }
+            storeSharedRecord(
+                library,
+                replacedRecord.copy(
+                    volumeCeilingMeters = plan.weeks[FIRST_TAPER_WEEK].volume,
+                    volumeCeilingMetersConfigured = true,
+                ),
+            )
             val revisions = revisions()
             val context = analyse()
             val ctx = checkNotNull(context.accept)
@@ -1174,7 +1196,7 @@ class RevisionServiceTest {
     fun `a folder that is not the applied plan gets an advisory Away card, and its revision is refused (AC 61, 69)`() =
         runTest {
             val library = Library()
-            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00", OWNER)
             library.applied = SPARE_ID
             storePrefs()
             val revisions = revisions()
@@ -1367,7 +1389,7 @@ class RevisionServiceTest {
     fun `a late calendar changed reread cannot replace another folder's analysis`() =
         runTest {
             val library = Library()
-            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00", OWNER)
             storePrefs()
             val holder = holder()
             holder.analyse().join()
@@ -1562,6 +1584,12 @@ class RevisionServiceTest {
         runTest {
             val library = Library()
             layoff()
+            val sharedCeiling = checkNotNull(replacedRecord.peakCeiling)
+            replacedRecord =
+                replacedRecord.copy(
+                    volumeCeilingMeters = sharedCeiling,
+                    volumeCeilingMetersConfigured = true,
+                )
             storePrefs()
             storeAnchor()
             val revisions = revisions()
@@ -1587,6 +1615,12 @@ class RevisionServiceTest {
             val folderBody = Json.parseToJsonElement(writes.first().body).jsonObject
             assertEquals("$NAME (realigned ${formatShortDate(today)})", folderBody.getValue("name").jsonPrimitive.content)
             assertEquals("${revisedStart}T00:00:00", folderBody.getValue("start_date_local").jsonPrimitive.content)
+            val shared =
+                assertIs<PlanDetailsRead.Found>(
+                    PlanDetailsBlock.read(folderBody.getValue("description").jsonPrimitive.content, OWNER, OWNER, REVISED_ID),
+                ).record
+            assertEquals(sharedCeiling, shared.volumeCeilingMeters)
+            assertTrue(shared.volumeCeilingMetersConfigured)
             val written = library.workouts.filter { it.folderId == REVISED_ID }
             assertEquals(
                 proposed.workouts.map { Triple(it.date.toJavaLocalDate(), it.name, it.description) },
@@ -1675,7 +1709,7 @@ class RevisionServiceTest {
         runTest {
             val library = Library()
             layoff()
-            library.folders += FolderDto(TAKEN_ID, "$NAME (realigned ${formatShortDate(today)})", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(TAKEN_ID, "$NAME (realigned ${formatShortDate(today)})", "PLAN", "${start}T00:00:00", OWNER)
             storePrefs()
             storeAnchor()
             val revisions = revisions()
@@ -1860,7 +1894,7 @@ class RevisionServiceTest {
         runTest {
             val library = Library()
             layoff()
-            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00", OWNER)
             storePrefs()
             storeAnchor()
             val revisions = revisions()
@@ -2493,6 +2527,7 @@ class RevisionServiceTest {
             backgroundScope,
             ThresholdWriter(session),
             RevisionService(session, writer),
+            testPlanDetailsWriter(session),
         )
     }
 

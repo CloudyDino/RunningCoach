@@ -71,7 +71,7 @@ class CalendarDrawerKeyTest {
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             val loaded =
                 runBlocking {
                     holder.state.first { s ->

@@ -5,7 +5,6 @@ import com.runningcoach.app.AppSession
 import com.runningcoach.app.DASHBOARD_WEEKS
 import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PlanDetailsBlock
-import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.app.planCeiling
 import com.runningcoach.app.trainingMethod
 import com.runningcoach.app.walksCountedIn
@@ -104,9 +103,29 @@ class DashboardHolder(
             }
             val planId = trainingPlan.trainingPlanId
             val known = preferences.load(athleteId, planId)
-            val record = planId?.let { known?.plans?.get(it.toString()) }
-            // Where this device keeps no record of the plan, its folder's shared details stand in for it.
-            val details = record ?: planId?.let { sharedDetails(it, athleteId) }
+            val storedRecord = planId?.let { known?.plans?.get(it.toString()) }
+            val folders =
+                planId?.let {
+                    try {
+                        session.ownerFolders()
+                    } catch (e: IntervalsApiException) {
+                        log("Plan details read failed: HTTP ${e.status ?: "network"}")
+                        null
+                    }
+                }
+            val folder = folders?.singleOrNull { it.id == planId && it.athleteId == session.ownerId }
+            val record =
+                storedRecord?.takeIf {
+                    (folders == null || folder != null) &&
+                        it.folderId == planId &&
+                        it.ownerId == session.ownerId &&
+                        it.athleteId == athleteId
+                }
+            // Merge folder-shared facts into a matching local record; never use either record when the folder is not owned.
+            val details =
+                folder?.let {
+                    PlanDetailsBlock.withSharedDetails(record, it.description, session.ownerId, athleteId, it.id)
+                } ?: record.takeIf { folders == null }
             val prefs =
                 (known ?: AppPreferences()).let { p ->
                     if (planId != null && record == null && details != null) p.withPlan(planId, details) else p
@@ -141,11 +160,7 @@ class DashboardHolder(
             // the plan context already made, with no further read.
             val ceiling =
                 if (unit == VolumeUnit.DISTANCE_M) {
-                    Analytics.effectiveCeiling(prefs.athletes[athleteId]?.volumeCeilingMeters, null, null)
-                        ?: read?.let { (analysed, _) ->
-                            // A plan applied with no start date can't be classified; its stored peak still stands.
-                            planCeiling(prefs.settings(athleteId), unit, analysed, applied = true, details) ?: details?.peakCeiling
-                        }
+                    planCeiling(prefs.settings(athleteId), unit, read?.first, applied = planId != null, details) ?: details?.peakCeiling
                 } else {
                     null
                 }
@@ -155,22 +170,6 @@ class DashboardHolder(
                     loadedAt = if (read != null) now() else it.loadedAt,
                 )
             }
-        }
-
-    /** Plan [planId]'s details as its folder in the owner's library shares them; null when it shares none or is unreadable. */
-    private suspend fun sharedDetails(
-        planId: Long,
-        athleteId: String,
-    ): PlanRecord? =
-        try {
-            session
-                .ownerFolders()
-                .firstOrNull { it.id == planId }
-                ?.takeIf { it.athleteId == session.ownerId }
-                ?.let { (PlanDetailsBlock.read(it.description, session.ownerId, athleteId, planId) as? PlanDetailsRead.Found)?.record }
-        } catch (e: IntervalsApiException) {
-            log("Plan details read failed: HTTP ${e.status ?: "network"}")
-            null
         }
 
     private fun AppPreferences.withPlan(

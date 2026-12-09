@@ -69,7 +69,7 @@ class CalendarSpanEditUiTest {
         val session = calendar.session()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             runBlocking { holder.state.first { s -> !s.loading && s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } } } }
             runComposeUiTest {
                 setContent {

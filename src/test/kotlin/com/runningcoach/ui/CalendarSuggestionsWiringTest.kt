@@ -38,7 +38,16 @@ class CalendarSuggestionsWiringTest {
         reloadBuilder: () -> Unit = {},
     ): Pair<SuggestionsHolder, CalendarHolder> {
         val graph = SessionGraph(session, WriteRecoveries())
-        val suggestions = SuggestionsHolder(session, graph.analysis, graph.accept, scope, graph.threshold, graph.revisions)
+        val suggestions =
+            SuggestionsHolder(
+                session,
+                graph.analysis,
+                graph.accept,
+                scope,
+                graph.threshold,
+                graph.revisions,
+                graph.planDetails,
+            )
         graph.events.followOnDesktop(suggestions, reloadBuilder) {}
         return suggestions to calendarHolder(session, scope, graph)
     }

@@ -1307,6 +1307,7 @@ class AcceptServiceTest {
                     backgroundScope,
                     ThresholdWriter(session),
                     RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                    testPlanDetailsWriter(session),
                 )
             val plan = PlanFixtures.plan(PlanFixtures.request(method), 1.2)
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
@@ -1364,8 +1365,16 @@ class AcceptServiceTest {
                     backgroundScope,
                     ThresholdWriter(session),
                     RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                    testPlanDetailsWriter(session),
                 )
-            val generator = GeneratorHolder(session, writer, backgroundScope, StandardTestDispatcher(testScheduler))
+            val generator =
+                GeneratorHolder(
+                    session,
+                    writer,
+                    testPlanDetailsWriter(session),
+                    backgroundScope,
+                    StandardTestDispatcher(testScheduler),
+                )
             val plan = PlanFixtures.plan(PlanFixtures.request(method), 1.2)
 
             val create = async { writer.create(plan, CreateMode.CREATE_ONLY) }

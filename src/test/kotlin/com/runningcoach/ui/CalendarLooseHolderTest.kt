@@ -75,7 +75,7 @@ class CalendarLooseHolderTest {
         val services =
             AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler), edits)
         session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
-        val holder = CalendarHolder(session, backgroundScope, onDeleted = { deleted++ }, onMoved = { moved++ })
+        val holder = testCalendarHolder(session, backgroundScope, onDeleted = { deleted++ }, onMoved = { moved++ })
         holder.refresh().join()
         return holder
     }

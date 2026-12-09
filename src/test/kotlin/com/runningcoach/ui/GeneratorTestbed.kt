@@ -4,6 +4,7 @@ import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.testPlanDetailsWriter
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanRequestValidator
@@ -72,6 +73,7 @@ internal class GeneratorTestbed(
             GeneratorHolder(
                 session,
                 PlanWriter(session, VerificationRunner(session)),
+                testPlanDetailsWriter(session),
                 holderScope,
                 compute ?: dispatcher,
                 onWritten,
@@ -97,6 +99,7 @@ internal class GeneratorTestbed(
         profile: String? = null,
         appliedPlanId: Long? = null,
         race: Boolean = true,
+        skipEvents: Boolean = false,
     ) {
         val monday = mondayOnOrBefore(today)
 
@@ -130,10 +133,12 @@ internal class GeneratorTestbed(
             respondJson((runs + races).filter { it.first in range }.joinToString(",", "[", "]") { it.second })
         }
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities/.+", body = """[{"id":"race","icu_intervals":[]}]""")
-        if (events == null) {
-            server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", status = HttpStatusCode.BadRequest, body = "{}")
-        } else {
-            server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", body = events)
+        if (!skipEvents) {
+            if (events == null) {
+                server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", status = HttpStatusCode.BadRequest, body = "{}")
+            } else {
+                server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", body = events)
+            }
         }
         if (profile != null) server.onJson(HttpMethod.Get, "/athlete/$athleteId", body = profile)
     }

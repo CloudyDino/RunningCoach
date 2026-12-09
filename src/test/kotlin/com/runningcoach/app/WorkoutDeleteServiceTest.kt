@@ -33,6 +33,7 @@ import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -81,6 +82,9 @@ class WorkoutDeleteServiceTest {
         var name: String,
         var folderId: Long?,
         var workoutId: Long?,
+        val end: String? = null,
+        val availability: String? = null,
+        val externalId: String? = null,
     )
 
     /** How a removal answers: OK, refused with a 400 having done nothing, or refused with a 400 having landed. */
@@ -97,6 +101,7 @@ class WorkoutDeleteServiceTest {
         var timezone: String? = "UTC"
         var runToday = false
         var failEventReads = false
+        var history = emptyList<String>()
 
         // The reads that answer a 400 ("training-plan", "folders", "workouts", "events", "activities"), each by its last path segment.
         val failing = mutableSetOf<String>()
@@ -143,17 +148,25 @@ class WorkoutDeleteServiceTest {
                 if (failEventReads || "events" in failing) return@on respondJson("{}", HttpStatusCode.BadRequest)
                 val oldest = request.url.parameters["oldest"].orEmpty()
                 val newest = request.url.parameters["newest"] ?: "9999"
+                val categories =
+                    request.url.parameters["category"]
+                        ?.split(",")
+                        ?.toSet()
+                val listed =
+                    events.filter { event ->
+                        event.start.substringBefore('T') in oldest..newest &&
+                            (categories == null || event.category in categories)
+                    }
                 respondJson(
-                    events.filter { it.start.substringBefore('T') in oldest..newest }.joinToString(",", "[", "]") {
-                        """{"id":${it.id},"category":"${it.category}","start_date_local":"${it.start}","name":"${it.name}",""" +
-                            """"plan_folder_id":${it.folderId},"plan_workout_id":${it.workoutId}}"""
-                    },
+                    listed.joinToString(",", "[", "]", transform = ::eventJson),
                 )
             }
+
             server.on(HttpMethod.Get, "/athlete/$COACHED/activities") {
                 if ("activities" in failing) return@on respondJson("{}", HttpStatusCode.BadRequest)
                 val today = LocalDate.ofInstant(now, ZoneOffset.UTC)
-                respondJson(if (runToday) """[{"id":"r1","start_date_local":"${today}T06:30:00","type":"Run"}]""" else "[]")
+                val todays = if (runToday) listOf("""{"id":"r1","start_date_local":"${today}T06:30:00","type":"Run"}""") else emptyList()
+                respondJson((history + todays).joinToString(",", "[", "]"))
             }
             server.on(HttpMethod.Delete, "/athlete/$COACHED/events/\\d+") { request ->
                 val id =
@@ -171,6 +184,12 @@ class WorkoutDeleteServiceTest {
                 removal(workoutRemovals) { workouts.removeIf { it.id == id } }
             }
         }
+
+        private fun eventJson(event: Event) =
+            """{"id":${event.id},"category":${JsonPrimitive(event.category)},"start_date_local":${JsonPrimitive(event.start)},""" +
+                """"end_date_local":${JsonPrimitive(event.end)},"name":${JsonPrimitive(event.name)},""" +
+                """"training_availability":${JsonPrimitive(event.availability)},"external_id":${JsonPrimitive(event.externalId)},""" +
+                """"plan_folder_id":${event.folderId},"plan_workout_id":${event.workoutId}}"""
 
         private fun io.ktor.client.engine.mock.MockRequestHandleScope.removal(
             queue: ArrayDeque<Removal>,
@@ -226,7 +245,10 @@ class WorkoutDeleteServiceTest {
             val intervals = Intervals()
             val service = service()
             val preview = service.ready(friday)
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertTrue(
+                server.writes().isEmpty(),
+                "${server.writes()}",
+            )
             assertEquals(LocalDate.of(2027, 1, 1), preview.date.toJavaLocalDate())
             assertEquals(friday + EVENT_OFFSET, preview.eventId)
 
@@ -492,6 +514,43 @@ class WorkoutDeleteServiceTest {
             intervals.appliedId = OTHER_FOLDER_ID
             assertEquals(MoveEntryStatus.Disabled(WorkoutDeleteService.NOT_APPLIED), service().entryStatus(FOLDER_ID, friday))
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `an external delete uses an old injury report to exclude covered zero weeks from its history basis`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.history =
+                listOf(
+                    """{"id":"history-run","start_date_local":"${start.minusDays(20)}T07:00:00",""" +
+                        """"type":"Run","distance":${10 * METERS_PER_MILE},"moving_time":5400}""",
+                )
+            val external = record().copy(origin = PlanOrigin.EXTERNAL, requestedStartDate = null)
+            intervals.events +=
+                Event(
+                    8000,
+                    "INJURED",
+                    "${start.minusDays(400)}T00:00:00",
+                    "Old injury",
+                    null,
+                    null,
+                    "${start.plusDays(1)}T00:00:00",
+                    "NORMAL",
+                    "runningcoach:injury:v1:active:old-report",
+                )
+
+            val deletion = service(external)
+            val reportPreview = deletion.ready(friday)
+            intervals.events.removeIf { it.category == "INJURED" }
+            val noReportPreview = deletion.ready(friday)
+            assertNotEquals(noReportPreview.snapshotFingerprint, reportPreview.snapshotFingerprint)
+
+            val reads = server.requests.filter { it.path == "/athlete/$COACHED/events" }
+            val ordinary = reads.last { it.query["category"] == null }
+            assertEquals(start.plusDays(1).minusDays(28 + 365).toString(), ordinary.query["oldest"])
+            val reports = reads.last { it.query["category"] == "INJURED,SICK" }
+            assertEquals(start.plusDays(1).minusDays(3650).toString(), reports.query["oldest"])
+            assertEquals(start.plusDays(1).toString(), reports.query["newest"])
         }
 
     /** Workout [id]'s deletion as stored in [state], of the event its fixture gave it, on its date. */

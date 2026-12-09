@@ -4,8 +4,11 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -21,5 +24,44 @@ class HistoryAnalysisTest {
         val today = LocalDate(2026, 12, 7)
         assertEquals(AnchorSource.MANUAL, currentAnchor(emptyList(), settings, today)?.source)
         assertTrue(historyBasis(emptyList(), today, VolumeUnit.DISTANCE_M, settings, emptyList()).recentInjury)
+    }
+
+    @Test
+    fun `NORMAL marked calendar injury excludes its zero week from the shared history basis`() {
+        val today = LocalDate(2027, 1, 11)
+        val runs =
+            listOf(
+                LocalDate(2026, 12, 22),
+                LocalDate(2026, 12, 29),
+                LocalDate(2027, 1, 5),
+            ).mapIndexed { index, date ->
+                RunActivity(
+                    id = "run-$index",
+                    startDateLocal = LocalDateTime(date.year, date.monthNumber, date.dayOfMonth, 6, 0),
+                    type = "Run",
+                    distanceM = 10_000.0,
+                    movingTimeSec = 3600,
+                    elapsedTimeSec = 3600,
+                    race = false,
+                    pairedEventId = null,
+                )
+            }
+        val report =
+            CalendarEvent(
+                id = 42,
+                category = "INJURED",
+                date = LocalDate(2026, 12, 14),
+                lastDate = LocalDate(2026, 12, 20),
+                name = "Old injury",
+                planFolderId = null,
+                planWorkoutId = null,
+                trainingAvailability = "NORMAL",
+                externalId = "runningcoach:injury:v1:active:old-report",
+            )
+
+        val basis = historyBasis(runs, today, VolumeUnit.DISTANCE_M, AthleteSettings(), listOf(report))
+
+        assertEquals(10_000.0, basis.currentVolume)
+        assertTrue(basis.recentInjury)
     }
 }

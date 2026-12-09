@@ -163,7 +163,9 @@ class LooseCalendar(
             plan
                 ?.let { p -> listOfNotNull(p.folderId, p.otherFolder) }
                 .orEmpty()
-                .joinToString(",", "[", "]") { """{"id":$it,"name":"Plan $it","start_date_local":"${plan!!.start}T00:00:00"}""" }
+                .joinToString(",", "[", "]") {
+                    """{"id":$it,"athlete_id":"$athleteId","name":"Plan $it","start_date_local":"${plan!!.start}T00:00:00"}"""
+                }
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/folders", body = folders)
         server.on(HttpMethod.Get, "/athlete/$athleteId/workouts") { respondJson(plan?.let(::workoutsJson) ?: "[]") }
         server.on(HttpMethod.Put, "/athlete/$athleteId/workouts/\\d+") { request ->

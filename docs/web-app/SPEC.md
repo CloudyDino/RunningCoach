@@ -128,31 +128,59 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
 
 Desktop `PreferencesStore` atomically replaces a JSON file and contains
 load-bearing plan records, moved and deleted workouts, accepted deviations,
-away periods and injury reports. Preserve serialized compatibility and stable
-IDs. For the browser, use a versioned IndexedDB store behind a platform
-interface/expect-actual boundary with transactional read-modify-write.
-Persist updates before reporting success; surface denied storage, quota,
-corruption and failed migrations without overwriting existing state.
+away periods and injury reports. Keep IDs stable. Local data an older build
+stored is not migrated: after an incompatible change, clear the desktop
+preferences file and browser storage. For the browser, use a versioned
+IndexedDB store behind a platform interface/expect-actual boundary with
+transactional read-modify-write. Persist updates before reporting success;
+surface denied storage, quota and corruption without overwriting existing
+state.
 Browser storage may be cleared or evicted. Ask for persistent storage where
 supported; do not promise it cannot be lost.
 
-The intended shared format is a versioned block in the intervals.icu plan
-folder description. It contains plan intent, including goal time. This data is
-visible to anyone who can read the folder; it is not a secret store.
+The shared format is the `runningcoach:v1` block in the intervals.icu plan
+folder description. It contains plan intent, goal time, a plan-specific volume
+ceiling override, and the selected generated-plan fitness anchor and VDOT.
+New optional fields remain in v1. Readers accept the original default-filled
+v1 blocks and compact blocks with optional default-valued fields omitted.
+Strict older readers reject unknown keys and therefore will not overwrite a
+newer block they cannot understand. An older desktop Realign that creates a
+replacement block without the newer fields can drop that plan's shared ceiling
+override and fitness anchor. This data is visible to anyone who can read the
+folder; it is not a secret store.
 Moved-workout dates, accepted deviations, dropped-link event mappings, deletion
 bookkeeping and the write journal remain device-local; warnings accepted on
 another device may recur. Validate the block and its owner and athlete identities; its
 folder is the folder containing it, so a copied folder may carry the same
-details. Preserve all description text outside the block. Prefer local intent
-on desktop and fall back to shared details when local intent is absent.
+details. Preserve all description text outside the block. Shared fields from a
+valid block are authoritative on both desktop and web, except a differing
+local goal without an old pending marker is treated as an unsynced local edit
+and takes precedence on that device. Shared ceiling values otherwise remain
+authoritative. Older records without the new fields retain their existing
+fallback behavior.
 On web, when complete valid shared details are unavailable for an owned folder,
 the user may choose its method and start browser-local history as an external
 plan. Move and delete use the desktop external-plan checks, with their hard
 blocks intact and intent-dependent checks advisory or omitted. The interface
 explains that a new plan, revision or realign on desktop can enable full checks.
-Desktop-only ceiling overrides, injury reports, hard efforts and manual races
-are unknown on the web; the external-plan card and previews warn that there
-may be fewer warnings. When complete valid generated details later appear, the
+Away periods and legacy local injury reports remain local and are not migrated
+automatically; the external-plan card and previews disclose this difference.
+New Suggestions injury or illness reports are shared SICK/INJURED calendar
+events with external IDs exactly `runningcoach:injury:v1:active:<id>` while
+unresolved and `runningcoach:injury:v1:resolved:<yyyy-mm-dd>:<id>` after
+resolution. They cover the start date through the day reported, default to
+NORMAL training availability, and stay active across devices by their marker,
+not by their event end date. No automatic extensions or background writes are
+made. If the user chooses UNAVAILABLE, that applies only over the reported
+span. Resolving on date D sets the inclusive last day to max(start date, D
+minus one day) and records D in the marker. Deleting the intervals.icu event
+deletes the shared report. Marked reports are read back ten years; older
+unresolved reports are outside that shared history window.
+Hard-effort ticks and manual race results remain local to plan building;
+generated-plan anchors and ceiling overrides are shared in plan details. The
+shared anchor supplies plan-pace bands, not current threshold or realign
+fitness. With no applied generated plan, ceiling edits remain a local fallback;
+legacy local ceilings are not migrated automatically. When complete valid generated details later appear, the
 browser adopts them on load while preserving its local history. A failed
 upgrade leaves the already-read local record visible and is retried later.
 
@@ -229,12 +257,21 @@ after checking intervals.icu may release it, with a warning that the original
 request could still arrive later.
 The web shell wires availability writes in Settings → Time off and injuries and on the calendar, with the desktop
 editor, list grouping, drawer and receipts. Pending creates, edits and deletions are listed on load and on Refresh,
-each with Check again and an explicit release after checking intervals.icu. Away periods and injury reports are kept
-in the browser's record; those kept only on desktop are not known there, and the list says so.
-Suggestions also offers the desktop's "Report injury or illness" header action and active injury row, including
-"Mark resolved". Reports are stored through this same browser-local time-off settings path, refuse stale athlete
-selections, constrain dates to the active injury and analysis day, and analyse the selected athlete again after a
-report is saved or resolved.
+each with Check again and an explicit release after checking intervals. Away periods remain in the browser's own
+record; the list says that desktop-only away periods are not known there. Legacy local injury reports remain readable
+and editable. Suggestions also offers the desktop's "Report injury or illness" header action and active injury row,
+including "Mark resolved". New reports create a SICK or INJURED calendar event through the journaled span path,
+refuse stale athlete selections, and cover the start date through the day reported. The event's external ID is
+`runningcoach:injury:v1:active:<id>` while active and
+`runningcoach:injury:v1:resolved:<yyyy-mm-dd>:<id>` after resolution. NORMAL availability is the default; an explicit
+UNAVAILABLE choice applies only over the reported span. The marker keeps a report active after the event's covered
+days end, without automatic extensions or background writes. Mark resolved ends the event before the resolution day,
+clamped to a one-day event when resolved on its start date, and records the resolution date in the marker. Deleting
+the event in intervals.icu deletes the report. Marked reports are read back ten years so older active reports remain
+visible and resolvable. Resolving an unmarked SICK/INJURED event from intervals.icu on its start date opens the standard
+delete confirmation instead of deleting it; resolving it on a later date shortens it to the day before resolution.
+The old local report records remain readable but are not migrated automatically. Analysis refreshes after a report is
+saved or resolved.
 Threshold-pace writes likewise reserve their athlete and sport-settings record.
 They also reserve the athlete's preference partition before checking the
 anchor, allowing unrelated pending preference partitions to proceed.

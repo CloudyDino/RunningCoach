@@ -724,7 +724,7 @@ class AwayRuleTest {
         assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 11).toKotlinLocalDate()), note(1))
         // A 10K's taper in race week alone: its peak week of 03-15, the week before race week, races on 04-04.
         assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 4).toKotlinLocalDate()), note(0))
-        // A record from before tapers were stored: the peak 3 weeks out.
+        // A plan that states no taper, as an external plan: the peak 3 weeks out.
         assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 18).toKotlinLocalDate()), note(null))
     }
 

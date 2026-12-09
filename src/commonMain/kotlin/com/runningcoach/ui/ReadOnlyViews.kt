@@ -46,17 +46,36 @@ internal class ReadOnlyViews(
         val (from, to) = MonthGrid.readSpan(shownMonth)
         val planId = plan.trainingPlanId
         val prefs = preferences(athleteId, planId)
-        val appliedRecord = planId?.let { prefs?.plans?.get(it.toString()) }
         val folders =
             try {
                 reads.ownerFolders()
             } catch (e: IntervalsApiException) {
                 println("Plan folders read failed: IntervalsApiException HTTP ${e.status ?: "network"}")
-                emptyList()
+                null
             }
         // A folder the user picked that no longer exists falls back to the applied plan.
-        val selectedId = folderId?.takeIf { id -> folders.any { it.id == id } } ?: planId
-        val record = selectedId?.let { prefs?.plans?.get(it.toString()) }
+        val selectedId =
+            folderId?.takeIf { id -> folders == null || folders.any { it.id == id && it.athleteId == reads.ownerId } } ?: planId
+        val appliedFolder = folders?.singleOrNull { it.id == planId && it.athleteId == reads.ownerId }
+        val selectedFolder = folders?.singleOrNull { it.id == selectedId && it.athleteId == reads.ownerId }
+        val appliedRecord =
+            planId?.let { id ->
+                prefs?.plans?.get(id.toString())?.takeIf {
+                    (folders == null || appliedFolder != null) &&
+                        it.folderId == id &&
+                        it.ownerId == reads.ownerId &&
+                        it.athleteId == athleteId
+                }
+            }
+        val record =
+            selectedId?.let { id ->
+                prefs?.plans?.get(id.toString())?.takeIf {
+                    (folders == null || selectedFolder != null) &&
+                        it.folderId == id &&
+                        it.ownerId == reads.ownerId &&
+                        it.athleteId == athleteId
+                }
+            }
         var planFailure: String? = null
         val workouts =
             try {
@@ -93,7 +112,7 @@ internal class ReadOnlyViews(
                 }
             }
         val visibleWorkouts = workouts.filterNot { it.id in record?.recordedDeletions.orEmpty() }
-        val folder = folders.firstOrNull { it.id == selectedId }
+        val folder = selectedFolder
         val folderCalendar = folder?.let { CalendarMapper.folderCalendar(it, visibleWorkouts) }
         val dates =
             (folderCalendar as? FolderCalendar.Aligned)
@@ -128,13 +147,17 @@ internal class ReadOnlyViews(
                 )
         return (athlete.name ?: athlete.id) to
             CalendarState(
-                folders = folders,
+                folders = folders.orEmpty(),
                 methods =
                     prefs
                         ?.plans
                         ?.values
                         .orEmpty()
-                        .mapNotNull { r -> r.methodId?.let { r.folderId to it } }
+                        .filter { r ->
+                            r.ownerId == reads.ownerId &&
+                                r.athleteId == athleteId &&
+                                (folders == null || folders.any { it.id == r.folderId && it.athleteId == reads.ownerId })
+                        }.mapNotNull { r -> r.methodId?.let { r.folderId to it } }
                         .toMap(),
                 appliedPlanId = planId,
                 selectedFolderId = selectedId,

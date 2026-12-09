@@ -67,7 +67,7 @@ class CalendarAgendaUiTest {
         val session = calendar.session()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             runBlocking { holder.state.first { s -> !s.loading && s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } } } }
             val actions =
                 object : WebCalendarActions, CalendarEditActions by holder, LooseCalendarActions by holder {
@@ -315,7 +315,7 @@ class CalendarAgendaUiTest {
         session: com.runningcoach.app.AthleteSession,
         scope: CoroutineScope,
     ): WebTimeOff {
-        val timeOff = DesktopTimeOffSession(session)
+        val timeOff = testDesktopTimeOffSession(session)
         val none =
             object : WebThreshold {
                 override val state = MutableStateFlow(PendingWritesState())

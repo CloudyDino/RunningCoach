@@ -55,6 +55,12 @@ interface AnalysisSession : VerificationSession {
         oldest: LocalDate,
         newest: LocalDate,
     ): List<CalendarEvent>
+
+    suspend fun analysisInjuryEvents(
+        oldest: LocalDate,
+        newest: LocalDate,
+        athleteId: String,
+    ): List<CalendarEvent>
 }
 
 internal class AnalysisWindowActivities(
@@ -85,10 +91,17 @@ internal suspend fun AnalysisSession.analysisBasisActivities(
     return analysisActivities(mondayOnOrBefore(today).minus(weeks, DateTimeUnit.WEEK), today, athleteId = athleteId)
 }
 
-internal suspend fun AnalysisSession.analysisCurrentThresholdAnchor(athleteId: String): AnchorCandidate? {
-    val today = verificationToday(verificationTrainingPlan(athleteId))
+internal suspend fun AnalysisSession.analysisCurrentThresholdAnchor(athleteId: String): AnchorCandidate? =
+    analysisCurrentThresholdAnchor(athleteId, null)
+
+internal suspend fun AnalysisSession.analysisCurrentThresholdAnchor(
+    athleteId: String,
+    planFolderId: Long?,
+): AnchorCandidate? {
+    val plan = verificationTrainingPlan(athleteId)
     val resources = preferenceReadResources(athleteId, analysisOwnerId)
     val settings = verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }.settings(athleteId)
+    val today = verificationToday(plan)
     val window = analysisWindowActivities(athleteId, today, settings.hardEffortActivityIds)
     return currentAnchor(window.runs, settings, today)
 }

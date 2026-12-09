@@ -914,7 +914,7 @@ private val PlanPickerWidth = 340.dp
  * Shown on the Dashboard and Calendar when this browser has no record of the applied plan: its planned distances, paces,
  * plan week and season are derived from its workouts with the desktop's defaults, which its own settings may change.
  */
-internal const val PLAN_SETTINGS_UNKNOWN = "Some plan settings are only known to the desktop app, so planned figures may differ."
+internal const val PLAN_SETTINGS_UNKNOWN = "This plan has no complete shared details, so default-based planned figures may differ."
 
 internal const val DESKTOP_SETTINGS_UNKNOWN =
-    "Settings saved only in the desktop app (ceiling, injury reports, hard efforts and races) aren't known here, so warnings may be fewer."
+    "Away periods and legacy injury reports are device-local; older or external plans use device-local effort marks and manual results, so advice may differ."

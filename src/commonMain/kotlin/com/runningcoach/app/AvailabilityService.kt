@@ -6,12 +6,14 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.InjuryCalendarReport
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.uuid.Uuid
 
 /**
  * Creates, changes and removes the athlete's sick, injured and holiday events (availability SPEC F1), whoever made them:
@@ -64,7 +66,15 @@ class AvailabilityService(
                     // Every event read before the POST is not the one it creates (SEC-1).
                     session.client.createAvailabilityEvent(
                         athleteId,
-                        body(fields, update = false).copy(externalId = pending?.externalId),
+                        body(fields, update = false).copy(
+                            externalId =
+                                pending?.externalId
+                                    ?: if (fields.activeInjuryReport) {
+                                        InjuryCalendarReport.activeId(intentId ?: Uuid.random().toString())
+                                    } else {
+                                        null
+                                    },
+                        ),
                         events.map { it.id }.toSet(),
                     )
                 } catch (e: IntervalsApiException) {
@@ -425,6 +435,15 @@ class AvailabilityService(
             AVAILABILITY.takeIf { span.availability != fields.availability },
             CAP.takeIf { fields.availability == Availability.LIMITED && span.capSec != fields.cap },
             NOTE.takeIf { span.note?.trim().orEmpty() != fields.note.orEmpty() },
+            REPORT_MARKER.takeIf {
+                if (fields.activeInjuryReport) {
+                    !span.activeInjuryReport
+                } else {
+                    fields.externalId != null &&
+                        InjuryCalendarReport.isReport(fields.externalId) &&
+                        span.externalId != fields.externalId
+                }
+            },
         )
 
     /**
@@ -442,6 +461,7 @@ class AvailabilityService(
         trainingAvailability = fields.availability.name,
         maxTrainingTime = fields.cap?.let(::JsonPrimitive) ?: JsonNull.takeIf { update },
         description = if (update) fields.note.orEmpty() else fields.note,
+        externalId = fields.externalId,
     )
 
     companion object {
@@ -477,6 +497,7 @@ class AvailabilityService(
         const val AVAILABILITY = "availability"
         const val CAP = "cap"
         const val NOTE = "note"
+        const val REPORT_MARKER = "injury report marker"
 
         /** The time of day every span event starts and ends at: the covered days are whole days (D3). */
         private const val MIDNIGHT = "T00:00:00"

@@ -15,6 +15,7 @@ import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanIntent
@@ -25,6 +26,7 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.methodFor
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -71,15 +73,36 @@ class AnalysisService(
         val planDto = session.verificationTrainingPlan(athleteId)
         val today = session.verificationToday(planDto)
         val folders = session.ownerFolders()
-        val folder = folders.firstOrNull { it.id == (folderId ?: planDto.trainingPlanId) }
+        val targetFolderId = folderId ?: planDto.trainingPlanId
+        val folder =
+            targetFolderId
+                ?.let { id -> folders.filter { it.id == id }.singleOrNull() }
+                ?.takeIf { it.athleteId == session.analysisOwnerId }
         val resources =
             preferenceReadResources(athleteId, session.analysisOwnerId, folder?.id) +
                 analysisAvailabilityReservation(athleteId, today)
         val prefs = session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
         val settings = prefs.settings(athleteId)
-        val record = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
-        val methodId = record?.methodId
-        val method = record.trainingMethod
+        val storedRecord = folder?.let { prefs.plans[it.id.toString()] }
+        val foreignRecord =
+            storedRecord?.takeIf {
+                it.folderId == folder.id && !it.builtFor(athleteId, session.analysisOwnerId)
+            }
+        val localRecord =
+            folder?.let { f ->
+                storedRecord?.takeIf { it.folderId == f.id && it.ownerId == session.analysisOwnerId && it.athleteId == athleteId }
+                    ?: methodOverride?.takeIf { foreignRecord == null }?.let { storeMethod(f.id, athleteId, it) }
+            }
+        val record =
+            folder?.let { f ->
+                PlanDetailsBlock.withSharedDetails(localRecord, f.description, session.analysisOwnerId, athleteId, f.id)
+            }
+        if (localRecord != null && record != null) {
+            persistSharedDetailsBaseline(session.verificationPreferences, localRecord, record)
+        }
+        val classificationRecord = record ?: foreignRecord
+        val methodId = classificationRecord?.methodId ?: methodOverride
+        val method = classificationRecord?.trainingMethod ?: methodOverride?.let(::methodFor) ?: record.trainingMethod
 
         val window = session.analysisWindowActivities(athleteId, today, settings.hardEffortActivityIds)
         val from = window.from
@@ -89,17 +112,26 @@ class AnalysisService(
         val wellness = session.analysisWellness(today.minus(LOOKBACK_WEEKS, DateTimeUnit.WEEK), today)
         val eventsFrom = today.minus(ANALYSIS_EVENTS_BACK_DAYS, DateTimeUnit.DAY)
         val eventsTo = today.plus(ANALYSIS_EVENTS_AHEAD_DAYS, DateTimeUnit.DAY)
-        val read = session.analysisEventsWithLookback(eventsFrom, eventsTo)
+        val reportHistoryFrom = today.minus(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, DateTimeUnit.DAY)
+        val ordinaryRead = session.analysisEventsWithLookback(eventsFrom, eventsTo)
+        val reportRead = session.analysisInjuryEvents(reportHistoryFrom, today, athleteId)
+        val read = (ordinaryRead + reportRead).distinctBy { it.id }
         val events = CalendarEventRanges.overlapping(read, eventsFrom, eventsTo)
         val awaySpans = DtoMapping.awaySpans(settings.awayPeriods)
         // Rule 0 counts SICK and INJURED days back to the activity window's start, so its spans reach that far.
         val calendarSpans =
-            EventSpans.spans(CalendarEventRanges.overlapping(read, from, eventsTo)) + awaySpans
+            (
+                EventSpans.spans(CalendarEventRanges.overlapping(read, from, eventsTo)) +
+                    EventSpans.spans(read.filter { InjuryCalendarReport.isReport(it.externalId) })
+            ).distinctBy { it.eventId } + awaySpans
         val athlete = session.analysisAthlete()
 
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.
-        val effort = currentAnchor(runs, settings, today)
-        val currentVdot = effort?.let(AnchorSelector::anchorVdot)
+        val localEffort = currentAnchor(runs, settings, today)
+        val planAnchorRecord = record?.fitnessAnchor
+        val planAnchor = planAnchorRecord?.toCandidateOrNull()
+        val planVdot = planAnchorRecord?.vdot
+        val currentVdot = localEffort?.let(AnchorSelector::anchorVdot)
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
         val storedRaceDate = record?.goalRaceDate?.let(LocalDate::parse)
@@ -107,7 +139,7 @@ class AnalysisService(
         // A plan built from paces estimated from the easy runs is realigned from the same estimate while there is still
         // no race or effort (batch A COR-1); the threshold card keeps to a real effort (it reads [currentVdot]).
         val anchor =
-            effort ?: record?.takeIf { it.pacesEstimated }?.let {
+            localEffort ?: record?.takeIf { it.pacesEstimated }?.let {
                 val floor = DtoMapping.runSportSettings(athlete)?.let(DtoMapping::thresholdHrFloor)
                 AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today, floor)
             }
@@ -129,16 +161,25 @@ class AnalysisService(
                 a.pairedEventId?.let(workoutIdByEvent::get)?.let { CompletedWorkout(it, a.startDateLocal.date) }
             }
 
-        val injuryReports = settings.injuryReports.map(DtoMapping::injuryReport)
+        val injuryReports = sharedInjuryReports(settings, read, today)
         // Spans of the whole read, so those before the analysis window still cover the weeks current volume counts.
         // Established volume looks back further than the lookback.
-        val athleteBasis = historyBasis(listed + session.analysisActivitiesBefore(from, today), today, unit, settings, read)
+        val athleteBasis =
+            historyBasis(
+                listed + session.analysisActivitiesBefore(from, today),
+                today,
+                unit,
+                settings,
+                read,
+                injuryReports,
+            )
         // A generated plan is judged by the basis it was built from and the intent it was built with, not by history read since.
         val generated = record?.takeUnless { it.external }
+        val revisionRecord = generated ?: foreignRecord?.takeUnless { it.external }
         val planBasis = generated?.basis?.let(DtoMapping::progressionBasis)
         val planIntent = generated?.let(DtoMapping::planIntent) ?: PlanIntent.NONE
         // A revision replaces the athlete's applied plan, so only that plan, built here for them, is revised (SPEC AC 61).
-        val revisable = revisable(generated, applied, athleteId, session.analysisOwnerId)
+        val revisable = revisable(revisionRecord, applied, athleteId, session.analysisOwnerId)
         val input =
             AnalysisInput(
                 today = today,
@@ -164,6 +205,7 @@ class AnalysisService(
                 anchor = anchor,
                 anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
                 thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
+                thresholdAnchorFolderId = null,
                 planIntent = planIntent,
                 revisable = revisable,
                 // Only the applied plan built here for this athlete is realigned, as only it is revised.
@@ -175,7 +217,15 @@ class AnalysisService(
         val distanceUnit = record?.planUnit ?: session.analysisDistanceUnit()
         val scheduleOf = { evts: List<CalendarEvent> ->
             if (judgesCalendar) {
-                CalendarWorkouts.schedule(evts, today, eventsTo, moved.keys, method, currentVdot?.let(method::bands), distanceUnit)
+                CalendarWorkouts.schedule(
+                    evts,
+                    today,
+                    eventsTo,
+                    moved.keys,
+                    method,
+                    (if (applied && planAnchor != null) planVdot else currentVdot)?.let(method::bands),
+                    distanceUnit,
+                )
             } else {
                 null
             }
@@ -206,7 +256,7 @@ class AnalysisService(
                 )
             }
         val accept =
-            if (folder == null || plan == null || methodId == null) {
+            if (folder == null || plan == null || (methodId == null && foreignRecord == null)) {
                 null
             } else {
                 AcceptContext(
@@ -218,13 +268,13 @@ class AnalysisService(
                     preEditStartDate = folder.startDate,
                     analysedWorkouts = workouts,
                     analysedSettings = settings.forAccept(),
-                    analysedRecord = record,
+                    analysedRecord = record ?: foreignRecord,
                     athleteBasis = athleteBasis,
                     runsPerWeek = runsPerWeek,
                     analysedToday = today,
                 )
             }
-        val activeInjury = injuryReports.filter { it.active }.maxByOrNull { it.startDate }
+        val activeInjury = RulesEngine.activeInjury(input)
         val context =
             AnalysisContext(
                 folders = folders,
@@ -271,11 +321,17 @@ class AnalysisService(
         workouts: List<PlanWorkout>,
         prefs: AppPreferences,
     ): Double? {
-        val record = folderId?.let { prefs.plans[it.toString()] }
+        if (folderId == null) return prefs.settings(athleteId).volumeCeilingMeters
+        val local = prefs.plans[folderId.toString()]
+        val matchingFolders = session.ownerFolders().filter { it.id == folderId }
+        val folder = matchingFolders.singleOrNull() ?: return prefs.settings(athleteId).volumeCeilingMeters
+        if (folder.athleteId != session.analysisOwnerId) return null
+        val ownedLocal =
+            local?.takeIf { it.folderId == folderId && it.ownerId == session.analysisOwnerId && it.athleteId == athleteId }
+        val record = PlanDetailsBlock.withSharedDetails(ownedLocal, folder.description, session.analysisOwnerId, athleteId, folder.id)
         val method = record.trainingMethod
         if (method.volumeUnit != VolumeUnit.DISTANCE_M) return null
-        val folder = folderId?.let { id -> session.ownerFolders().firstOrNull { it.id == id } }
-        val plan = folder?.let { classify(it, workouts, record, method) }
+        val plan = classify(folder, workouts, record, method)
         return planCeiling(prefs.settings(athleteId), method.volumeUnit, plan, applied = true, record)
     }
 
@@ -284,7 +340,7 @@ class AnalysisService(
         folderId: Long,
         athleteId: String,
         method: MethodId,
-    ): PlanRecord {
+    ): PlanRecord? {
         val record =
             PlanRecord(
                 folderId = folderId,
@@ -293,12 +349,22 @@ class AnalysisService(
                 method = method.name,
                 origin = PlanOrigin.EXTERNAL,
             )
+        var stored: PlanRecord? = null
         session.verificationPreferences.preferencesIo("use") {
             it.updateScoped(preferenceReadResources(athleteId, session.analysisOwnerId, folderId)) { p ->
-                p.copy(plans = p.plans + (folderId.toString() to record))
+                val key = folderId.toString()
+                val current = p.plans[key]
+                if (current != null &&
+                    (current.folderId != folderId || !current.builtFor(athleteId, session.analysisOwnerId))
+                ) {
+                    p
+                } else {
+                    stored = record
+                    p.copy(plans = p.plans + (key to record))
+                }
             }
         }
-        return record
+        return stored
     }
 
     companion object {

@@ -30,6 +30,8 @@ data class PlanSpec(
     val builtOn: kotlinx.datetime.LocalDate? = null,
     /** Whether [anchorVdot] is estimated from the athlete's easy runs ([AnchorSource.EASY_RUNS]), not a real effort (QA-1). */
     val anchorEstimated: Boolean = false,
+    /** The selected anchor whose VDOT supplied the plan's paces; null only for plans built without an anchor. */
+    val anchor: AnchorCandidate? = null,
     /**
      * The unit the plan's titles, distance steps and paces are written in, the athlete's display unit when it was built
      * (QA-6); a distance plan's runs are sized in tenths of it ([ProgressionRule.roundingUnit]).

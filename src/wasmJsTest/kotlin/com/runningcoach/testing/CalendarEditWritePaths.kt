@@ -175,6 +175,12 @@ internal fun calendarEditSession(
         ) = client
             .getEvents(RUNNER, oldest.minus(EventSpans.READ_LOOKBACK_DAYS, DateTimeUnit.DAY), newest)
             .map(DtoMapping::event)
+
+        override suspend fun analysisInjuryEvents(
+            oldest: LocalDate,
+            newest: LocalDate,
+            athleteId: String,
+        ) = client.getEvents(athleteId, oldest, newest, setOf("INJURED", "SICK")).map(DtoMapping::event)
     }
 
 /** Preferences held in memory, so a review can be shown whatever the stored history's state. */

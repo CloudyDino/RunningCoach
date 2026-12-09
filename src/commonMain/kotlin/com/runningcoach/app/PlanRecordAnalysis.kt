@@ -36,6 +36,20 @@ internal fun AthleteSettings.withCeiling(
         VolumeUnit.TIME_SEC -> copy(volumeCeilingSeconds = value)
     }
 
+/** A plan-specific ceiling override in the plan method's unit. */
+internal fun PlanRecord.ceiling(unit: VolumeUnit): Double? =
+    when (unit) {
+        VolumeUnit.DISTANCE_M -> volumeCeilingMeters
+        VolumeUnit.TIME_SEC -> volumeCeilingSeconds
+    }
+
+/** Whether [ceiling] is an explicit plan setting, including an explicit clear. */
+internal fun PlanRecord.hasCeilingSetting(unit: VolumeUnit): Boolean =
+    when (unit) {
+        VolumeUnit.DISTANCE_M -> volumeCeilingMetersConfigured
+        VolumeUnit.TIME_SEC -> volumeCeilingSecondsConfigured
+    }
+
 /** The method this record names, null for a name the app does not know. */
 val PlanRecord.methodId: MethodId? get() = MethodId.entries.firstOrNull { it.name == method }
 
@@ -142,7 +156,15 @@ internal fun planCeiling(
     asBuilt: Boolean = false,
 ): Double? =
     record?.takeIf { asBuilt && !it.external }?.peakCeiling
-        ?: Analytics.effectiveCeiling(settings.ceiling(unit), plan?.takeIf { applied }, record?.peakCeiling)
+        ?: run {
+            val generatedApplied = record?.takeIf { applied && !it.external }
+            val shared = generatedApplied?.takeIf { it.hasCeilingSetting(unit) }
+            shared?.ceiling(unit) ?: Analytics.effectiveCeiling(
+                settings.ceiling(unit).takeUnless { generatedApplied != null },
+                plan?.takeIf { applied },
+                record?.peakCeiling,
+            )
+        }
 
 /** Classifies a folder without restoring workouts recorded as deleted, even if they remain in the remote folder. */
 internal fun classifyPlan(

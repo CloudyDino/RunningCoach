@@ -86,10 +86,13 @@ class TimeOffSectionUiTest {
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = TimeOffHolder(session, scope)
+            val holder = testTimeOffHolder(session, scope)
             runComposeUiTest {
                 setContent { RunningCoachTheme(ThemeMode.DARK) { Column { TimeOffSection(holder) } } }
-                runBlocking { withTimeout(TIMEOUT_MS) { holder.state.first { it.events.size == listed } } }
+                runBlocking {
+                    withTimeout(TIMEOUT_MS) { holder.state.first { it.events.size == listed || it.eventsError != null } }
+                }
+                assertEquals(listed, holder.state.value.events.size, holder.state.value.eventsError)
                 waitForIdle()
                 test(holder)
             }

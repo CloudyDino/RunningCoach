@@ -43,6 +43,8 @@ data class AnalysisInput(
     val anchorName: String? = null,
     /** The id of the athlete's first sport-settings record covering `Run`, the one the threshold card writes. */
     val thresholdSettingsId: Long? = null,
+    /** The plan folder whose shared anchor a threshold action must still match, when one supplied the paces. */
+    val thresholdAnchorFolderId: Long? = null,
     /**
      * What [plan] meant its weeks to be (SPEC AC 178–184); [PlanIntent.NONE] when unknown (an external plan, a legacy
      * record), a Race plan with nothing judged as intended.

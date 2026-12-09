@@ -59,7 +59,7 @@ class CalendarSpanUiTest {
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             val loaded = runBlocking { holder.state.first { s -> !s.loading && s.weeks.any { w -> w.days.any { it.spans.isNotEmpty() } } } }
             val label = "Away · Conference · Limited ≤ 30 min"
             runComposeUiTest {

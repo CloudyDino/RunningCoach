@@ -61,7 +61,7 @@ internal class BrowserPlanWriteRecovery(
         require(pending.confirmedEventDates.keys.all { it in pending.confirmedEvents })
         if (pending.sharedDescription != null) {
             require(pending.record.ownerId == pending.ownerId && pending.record.athleteId == pending.athleteId)
-            require(pending.sharedDescription == PlanDetailsBlock.descriptionFor(pending.record, null))
+            require(PlanDetailsBlock.describes(pending.record, pending.sharedDescription))
         }
         return BrowserScopedWriteIntent(
             id = pending.id,

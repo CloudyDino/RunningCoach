@@ -134,6 +134,12 @@ class BrowserAnalysisServiceTest {
                         ) = client
                             .getEvents(RUNNER, oldest.minus(EventSpans.READ_LOOKBACK_DAYS, DateTimeUnit.DAY), newest)
                             .map(DtoMapping::event)
+
+                        override suspend fun analysisInjuryEvents(
+                            oldest: LocalDate,
+                            newest: LocalDate,
+                            athleteId: String,
+                        ) = client.getEvents(athleteId, oldest, newest, setOf("INJURED", "SICK")).map(DtoMapping::event)
                     }
                 try {
                     val journal = BrowserWriteJournal(databaseName, COACH)
@@ -235,8 +241,8 @@ class BrowserAnalysisServiceTest {
                             listOf(
                                 WriteReservations.availabilitySpan(
                                     RUNNER,
-                                    TODAY.plus(400, DateTimeUnit.DAY),
-                                    TODAY.plus(401, DateTimeUnit.DAY),
+                                    TODAY.plus(5000, DateTimeUnit.DAY),
+                                    TODAY.plus(5001, DateTimeUnit.DAY),
                                 ),
                             ),
                             "synthetic",
@@ -245,6 +251,22 @@ class BrowserAnalysisServiceTest {
                     AnalysisService(session).analyse(null, null)
                     assertNotNull(session.analysedFolder(context, RUNNER))
                     assertTrue(journal.finish(outside))
+                    val oldReport =
+                        BrowserScopedWriteIntent(
+                            "old-injury-report-window",
+                            "synthetic",
+                            listOf(
+                                WriteReservations.availabilitySpan(
+                                    RUNNER,
+                                    TODAY.minus(3000, DateTimeUnit.DAY),
+                                    TODAY.minus(2999, DateTimeUnit.DAY),
+                                ),
+                            ),
+                            "synthetic",
+                        )
+                    assertTrue(journal.begin(oldReport))
+                    assertFailsWith<PreferencesException> { AnalysisService(session).analyse(null, null) }
+                    assertTrue(journal.finish(oldReport))
                     val away =
                         BrowserScopedWriteIntent(
                             "away-in-window",

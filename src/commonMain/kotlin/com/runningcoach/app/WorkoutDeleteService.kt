@@ -16,6 +16,7 @@ import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DeleteCheck
 import com.runningcoach.domain.DeleteCheckInput
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.PlanIntent
@@ -943,6 +944,19 @@ class WorkoutDeleteService(
         val date = workout.date
         val raw = session.client.getEvents(athleteId, eventsFrom(today, date), maxOf(date, today))
         val events = raw.map(DtoMapping::event)
+        val historyEvents =
+            if (record.external) {
+                (
+                    events +
+                        session.analysisInjuryEvents(
+                            today.minus(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, DateTimeUnit.DAY),
+                            today,
+                            athleteId,
+                        )
+                ).distinctBy { it.id }
+            } else {
+                events
+            }
         val mapped = MovedEvents.of(record, read.folder.id, session.ownerId, athleteId, events)
         val event =
             raw
@@ -965,7 +979,14 @@ class WorkoutDeleteService(
                 effectiveCeiling = planCeiling(read.settings, unit, plan, read.applied, record, asBuilt = true),
                 basis =
                     if (record.external) {
-                        historyBasis(session.analysisBasisActivities(athleteId, today), today, unit, read.settings, events)
+                        historyBasis(
+                            session.analysisBasisActivities(athleteId, today),
+                            today,
+                            unit,
+                            read.settings,
+                            historyEvents,
+                            sharedInjuryReports(read.settings, historyEvents, today),
+                        )
                     } else {
                         record.basis?.let(DtoMapping::progressionBasis) ?: ProgressionBasis()
                     },

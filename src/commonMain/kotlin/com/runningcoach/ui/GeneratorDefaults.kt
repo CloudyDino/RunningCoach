@@ -34,7 +34,9 @@ import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.UpcomingRace
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.calendarInjuryReports
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.mergeInjuryReports
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
 import kotlinx.datetime.DayOfWeek
@@ -109,7 +111,11 @@ data class LoadedInputs(
         ): LoadedInputs {
             val spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(settings.awayPeriods)
             val runs = history.filter { it.type in RUN_TYPES }
-            val reports = settings.injuryReports.map(DtoMapping::injuryReport)
+            val reports =
+                mergeInjuryReports(
+                    settings.injuryReports.map(DtoMapping::injuryReport),
+                    calendarInjuryReports(spans).filter { it.startDate <= today },
+                )
             val bases = VolumeUnit.entries.associateWith { Analytics.volumeBasis(runs, today, it, reports, spans) }
             val pattern = Analytics.recentRunPattern(runs, today, spans)
             val readiness =

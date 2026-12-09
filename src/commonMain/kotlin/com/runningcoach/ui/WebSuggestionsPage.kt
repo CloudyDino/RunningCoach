@@ -17,8 +17,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.app.PlanDetailsBlock
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.formatDisplayDate
@@ -147,6 +150,7 @@ internal fun WebSuggestionsPage(
         state.error?.let { ErrorText(it) }
         state.notice?.let { Muted(it) }
         if (context != null) {
+            if (context.record?.sharedDetailsNotice == true) Muted(PlanDetailsBlock.SHARED_DETAILS_NOTICE)
             WriteRule(athleteName)
             // What the web can't know, said once under the write rule; on a phone folded into one line (G9).
             val unknown = "$DESKTOP_SETTINGS_UNKNOWN $WEB_TIME_OFF_NOTE $ONE_PLACE_AT_A_TIME"
@@ -289,7 +293,7 @@ internal fun WebSuggestionsReportAction(
 }
 
 @Composable
-private fun InjuryReportForm(
+internal fun InjuryReportForm(
     holder: TimeOffHolder,
     today: LocalDate,
     activeInjury: InjuryReport?,
@@ -298,6 +302,20 @@ private fun InjuryReportForm(
     onClose: () -> Unit,
 ) {
     val state by holder.state.collectAsState()
+    val spanState by holder.spans.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    spanState.removal?.takeIf { it.span.eventId == activeInjury?.calendarEventId }?.let { removal ->
+        Panel(Modifier.fillMaxWidth()) {
+            SpanRemovalSection(removal, holder.spans) { result ->
+                if (isCurrent()) {
+                    holder.injuryRemovalFinished(result)
+                    onClose()
+                }
+            }
+        }
+        return
+    }
+    state.notice?.let { Notice(it, tone = Tone.ATTENTION) }
     if (activeInjury == null) {
         WebSuggestionsReportForm(
             today,
@@ -305,10 +323,12 @@ private fun InjuryReportForm(
             state.error,
             locked,
             isCurrent,
-            { start, note ->
-                holder.reportInjury(start, note, today).join()
+            { start, note, kind, availability ->
+                holder.reportInjury(start, note, today, kind, availability).join()
                 val after = holder.state.value
-                after.error == null && after.fieldErrors[TimeOffHolder.FIELD_START] == null
+                after.error == null &&
+                    after.fieldErrors.isEmpty() &&
+                    holder.spans.state.value.editor == null
             },
             onClose,
         )
@@ -320,12 +340,15 @@ private fun InjuryReportForm(
             state.error,
             locked,
             isCurrent,
-            { date ->
-                holder.resolveInjury(activeInjury.startDate, date, today).join()
-                val after = holder.state.value
-                after.error == null && after.fieldErrors[TimeOffHolder.FIELD_RESOLVED] == null
-            },
+            { date -> holder.resolveInjury(activeInjury, date, today) },
             onClose,
+        )
+    }
+    if (spanState.editor?.unconfirmed != null) {
+        AppButton(
+            "Check again",
+            { scope.launch { holder.checkInjuryAgain()?.join() } },
+            enabled = !locked,
         )
     }
 }
@@ -387,12 +410,14 @@ internal fun WebSuggestionsReportForm(
     error: String?,
     locked: Boolean,
     isCurrent: () -> Boolean,
-    onReport: suspend (LocalDate, String) -> Boolean,
+    onReport: suspend (LocalDate, String, SpanKind, Availability) -> Boolean,
     onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var date by remember(today) { mutableStateOf<LocalDate?>(null) }
     var note by remember(today) { mutableStateOf("") }
+    var kind by remember(today) { mutableStateOf(SpanKind.INJURED) }
+    var availability by remember(today) { mutableStateOf(Availability.NORMAL) }
     var saving by remember(today) { mutableStateOf(false) }
     Panel(Modifier.fillMaxWidth()) {
         Text(REPORT_INJURY, Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
@@ -411,6 +436,36 @@ internal fun WebSuggestionsReportForm(
                 noteField(Modifier.weight(2f))
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            AppButton("Injury", { kind = SpanKind.INJURED }, kind = if (kind == SpanKind.INJURED) ButtonKind.PRIMARY else ButtonKind.GHOST)
+            AppButton("Illness", { kind = SpanKind.SICK }, kind = if (kind == SpanKind.SICK) ButtonKind.PRIMARY else ButtonKind.GHOST)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            AppButton(
+                "Keep training available",
+                { availability = Availability.NORMAL },
+                kind =
+                    if (availability ==
+                        Availability.NORMAL
+                    ) {
+                        ButtonKind.PRIMARY
+                    } else {
+                        ButtonKind.GHOST
+                    },
+            )
+            AppButton(
+                "Mark unavailable",
+                { availability = Availability.UNAVAILABLE },
+                kind =
+                    if (availability ==
+                        Availability.UNAVAILABLE
+                    ) {
+                        ButtonKind.PRIMARY
+                    } else {
+                        ButtonKind.GHOST
+                    },
+            )
+        }
         error?.let { ErrorText(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton(
@@ -421,7 +476,7 @@ internal fun WebSuggestionsReportForm(
                         saving = true
                         scope.launch {
                             try {
-                                if (isCurrent() && onReport(start, note.trim()) && isCurrent()) onClose()
+                                if (isCurrent() && onReport(start, note.trim(), kind, availability) && isCurrent()) onClose()
                             } finally {
                                 saving = false
                             }

@@ -111,6 +111,7 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.fitnessFigure
 import com.runningcoach.ui.formFigure
+import com.runningcoach.ui.testCalendarHolder
 import com.runningcoach.ui.theme.DarkScheme
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -655,7 +656,11 @@ class ScreenshotsTest {
                 AppTab.GENERATE,
                 ownerSettings = anchored,
                 plans = mapOf("$FOLDER" to realignable),
-                steps = listOf { it.click(it.bounds("Realign").center) },
+                steps =
+                    listOf(
+                        { it.click(it.bounds("Realign").center) },
+                        { it.sendPointerEvent(PointerEventType.Move, Offset.Zero) },
+                    ),
                 until = { it.has("Race date") && it.nodes().any { n -> n.labels().any { REWRITES in it } } },
                 inspect = { charted = it.has("BIGGEST CHANGES") },
             )
@@ -1327,7 +1332,7 @@ class ScreenshotsTest {
             val services = AppServices({ server.engine }, InMemorySecretStore(), prefs, clock, {}, {}, dispatcher, edits)
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
             val scope = CoroutineScope(coroutineContext + SupervisorJob())
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             val scene =
                 ImageComposeScene(CALENDAR_WIDTH, CALENDAR_HEIGHT, Density(1f), coroutineContext) {
                     RunningCoachTheme(ThemeMode.DARK) {
@@ -1644,7 +1649,7 @@ class ScreenshotsTest {
         server.onJson(
             HttpMethod.Get,
             "/athlete/$OWNER/folders",
-            body = json(listOf(FolderDto(FOLDER, PLAN_NAME, "PLAN", "${PLAN_START}T00:00:00"))),
+            body = json(listOf(FolderDto(FOLDER, PLAN_NAME, "PLAN", "${PLAN_START}T00:00:00", OWNER))),
         )
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = json(workoutDtos()))
         return server

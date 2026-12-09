@@ -191,6 +191,12 @@ open class AppSession(
         newest: LocalDate,
     ): List<CalendarEvent> = reads.eventsWithLookback(oldest, newest)
 
+    final override suspend fun analysisInjuryEvents(
+        oldest: LocalDate,
+        newest: LocalDate,
+        athleteId: String,
+    ): List<CalendarEvent> = reads.injuryEvents(oldest, newest, athleteId)
+
     /** [athleteId]'s calendar events from [today] through [FUTURE_EVENT_YEARS] years on. */
     suspend fun futureEvents(
         today: LocalDate,

@@ -67,8 +67,7 @@ internal class BrowserAcceptRecovery(
             val stored = journal.pending().filter { it.id == pending.id }
             require(stored.size <= 1) { "The saved Accept intent is duplicated" }
             if (stored.isEmpty() || decode(stored.single()) != pending) return@checked false
-            val intent = upgrade(pending) ?: return@checked false
-            journal.finishRetried(intent)
+            journal.finishRetried(record(pending))
         }
 
     override suspend fun <T> withPending(
@@ -78,19 +77,16 @@ internal class BrowserAcceptRecovery(
         checked {
             withContext(
                 BrowserPendingWriteContext(
-                    upgrade(pending) ?: throw BrowserPendingWriteException(),
+                    journal.storedIntent(record(pending)) ?: throw BrowserPendingWriteException(),
                 ),
             ) { block() }
         }
 
     private fun decode(intent: BrowserScopedWriteIntent): PendingAccept {
         val pending = Json.decodeFromString(PendingAccept.serializer(), intent.details)
-        require(intent == record(pending) || intent == legacyRecord(pending)) { "The saved Accept intent is invalid" }
+        require(intent == record(pending)) { "The saved Accept intent is invalid" }
         return pending
     }
-
-    private fun legacyRecord(pending: PendingAccept): BrowserScopedWriteIntent =
-        record(pending).let { it.copy(resources = it.resources.drop(2)) }
 
     private fun record(pending: PendingAccept): BrowserScopedWriteIntent {
         require(pending.id.isNotBlank() && pending.athleteId.isNotBlank() && pending.ownerId.isNotBlank())
@@ -126,11 +122,6 @@ internal class BrowserAcceptRecovery(
             resources = resources,
             details = Json.encodeToString(PendingAccept.serializer(), pending),
         )
-    }
-
-    private suspend fun upgrade(pending: PendingAccept): BrowserScopedWriteIntent? {
-        val current = record(pending)
-        return journal.upgradeLegacyIntent(current, legacyRecord(pending))
     }
 
     private suspend fun <T> checked(block: suspend () -> T): T =

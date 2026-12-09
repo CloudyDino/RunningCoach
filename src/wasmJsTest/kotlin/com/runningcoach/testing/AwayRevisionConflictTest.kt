@@ -14,9 +14,6 @@ import com.runningcoach.domain.MethodId
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
-import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -114,56 +111,6 @@ class AwayRevisionConflictTest {
                         ),
                     ),
                 )
-            }
-        }
-
-    @Test
-    fun mainFormatPlanWriteCanBeReadAndReleasedAfterUpgrade() =
-        runHarnessTest {
-            val path = AwayRevisionPath()
-            withWriteHarness(path.upstream()) {
-                path.seed(this)
-                val date = TODAY
-                val planId = 700L
-                val pending =
-                    PendingPlanWrite(
-                        id = "legacy-plan-write",
-                        athleteId = RUNNER,
-                        ownerId = COACH,
-                        folderName = "Replacement",
-                        folderStart = date,
-                        startDate = date,
-                        apply = true,
-                        method = MethodId.DANIELS,
-                        workouts = emptyList(),
-                        confirmedPlan = planId,
-                        confirmedEvents = listOf(1L),
-                        record = PlanRecord(planId, COACH, RUNNER, MethodId.DANIELS.name),
-                    )
-                val resources =
-                    listOf(
-                        WriteReservations.eventIntent(RUNNER, pending.id),
-                        WriteReservations.plan(COACH, planId),
-                        WriteReservations.calendarEvent(RUNNER, 1L),
-                    )
-                val details = Json.encodeToString(PendingPlanWrite.serializer(), pending)
-                val legacy =
-                    BrowserScopedWriteIntent(
-                        pending.id,
-                        BrowserPlanWriteRecovery.OPERATION,
-                        resources,
-                        details,
-                    )
-                assertFalse("confirmedEventDates" in details)
-                val journal = BrowserWriteJournal(databaseName, COACH)
-                assertTrue(journal.begin(legacy))
-
-                val recovery = BrowserPlanWriteRecovery(journal)
-                val restored = recovery.pending().single()
-
-                assertEquals(pending, restored)
-                assertTrue(recovery.finish(restored))
-                assertTrue(journal.pending().isEmpty())
             }
         }
 }

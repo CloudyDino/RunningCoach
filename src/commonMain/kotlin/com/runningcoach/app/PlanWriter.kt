@@ -42,10 +42,22 @@ class PlanWriter internal constructor(
         mode: CreateMode,
         athleteId: String = session.selectedAthleteId.value,
         token: ReplaceToken? = null,
+        carryCeilingFrom: PlanRecord? = null,
     ): CreateResult =
         write(
             FolderToWrite.of(plan) {
-                DtoMapping.planRecord(plan, it, session.analysisOwnerId, athleteId)
+                val source =
+                    carryCeilingFrom?.takeIf {
+                        it.ownerId == session.analysisOwnerId && it.athleteId == athleteId && !it.external
+                    }
+                DtoMapping
+                    .planRecord(plan, it, session.analysisOwnerId, athleteId)
+                    .copy(
+                        volumeCeilingMeters = source?.volumeCeilingMeters,
+                        volumeCeilingSeconds = source?.volumeCeilingSeconds,
+                        volumeCeilingMetersConfigured = source?.volumeCeilingMetersConfigured == true,
+                        volumeCeilingSecondsConfigured = source?.volumeCeilingSecondsConfigured == true,
+                    )
             },
             mode,
             athleteId,

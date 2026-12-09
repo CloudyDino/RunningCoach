@@ -10,6 +10,7 @@ import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.MoveCheckInput
@@ -1025,6 +1026,19 @@ class MoveService(
                 maxOf(sourceDate, destination),
             )
         val events = raw.map(DtoMapping::event)
+        val historyEvents =
+            if (record.external) {
+                (
+                    events +
+                        session.analysisInjuryEvents(
+                            today.minus(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, DateTimeUnit.DAY),
+                            today,
+                            athleteId,
+                        )
+                ).distinctBy { it.id }
+            } else {
+                events
+            }
         // Only the moved sessions' dates are judged for availability, and only the destination for a race.
         val spans =
             (EventSpans.spans(events) + DtoMapping.awaySpans(read.settings.awayPeriods)).filter { s ->
@@ -1067,7 +1081,14 @@ class MoveService(
                 // first week alike); an external plan's is the athlete's history, as the analysis builds it.
                 basis =
                     if (record.external) {
-                        historyBasis(session.analysisBasisActivities(athleteId, today), today, unit, read.settings, events)
+                        historyBasis(
+                            session.analysisBasisActivities(athleteId, today),
+                            today,
+                            unit,
+                            read.settings,
+                            historyEvents,
+                            sharedInjuryReports(read.settings, historyEvents, today),
+                        )
                     } else {
                         record.basis?.let(DtoMapping::progressionBasis) ?: ProgressionBasis()
                     },

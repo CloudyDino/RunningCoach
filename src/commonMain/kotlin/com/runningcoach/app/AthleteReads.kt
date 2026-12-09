@@ -92,6 +92,12 @@ class AthleteReads(
         athleteId: String = selectedAthleteId.value,
     ): List<CalendarEvent> = client.getEvents(athleteId, oldest, newest).map(DtoMapping::event)
 
+    suspend fun injuryEvents(
+        oldest: LocalDate,
+        newest: LocalDate,
+        athleteId: String = selectedAthleteId.value,
+    ): List<CalendarEvent> = client.getEvents(athleteId, oldest, newest, setOf("INJURED", "SICK")).map(DtoMapping::event)
+
     suspend fun eventsWithLookback(
         from: LocalDate,
         to: LocalDate,

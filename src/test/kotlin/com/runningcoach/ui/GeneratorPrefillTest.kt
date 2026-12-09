@@ -13,6 +13,7 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.ReadinessSignal
 import com.runningcoach.domain.TEN_K_M
+import com.runningcoach.testing.respondJson
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
 import com.runningcoach.ui.GeneratorTestbed.Companion.TIER_LONG_RUN_MILES
@@ -180,18 +181,37 @@ class GeneratorPrefillTest {
     fun `AC 162 a distance picked while the first load reads the calendar is remembered under the race that load finds`() =
         runTest {
             val half = "[${race(CALENDAR_ID, bed.raceDate, "Harbour half", HALF_MARATHON_M)}]"
-            val held = bed.holdEvents(OWNER, half)
-            bed.athlete(OWNER, events = half)
+            val held = GeneratorTestbed.HeldRead()
+            bed.athlete(OWNER, skipEvents = true)
             // The third read finds a race no pick was made under.
             val newRace = race(NEW_CALENDAR_ID, bed.raceDate.plusWeeks(2), "Lake half", HALF_MARATHON_M)
-            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[$newRace]")
+            var ordinaryReads = 0
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/events") { request ->
+                if (request.url.parameters["category"] != null) {
+                    respondJson("[]")
+                } else {
+                    when (ordinaryReads++) {
+                        0 -> {
+                            held.reading.complete(Unit)
+                            held.release.await()
+                            respondJson(half)
+                        }
+                        1 -> respondJson(half)
+                        else -> respondJson("[$newRace]")
+                    }
+                }
+            }
             val (session, holder) = bed.holder(this)
 
             val loaded = holder.loadAround(held) { holder.setRaceDistance(TEN_K_M) }
             // The load stores the pick in the background once it knows the race.
             testScheduler.runCurrent()
 
-            assertEquals(TEN_K_M to false, loaded.raceDistanceM to (Prefill.RACE_DISTANCE in loaded.prefilled))
+            assertEquals(
+                TEN_K_M to false,
+                loaded.raceDistanceM to (Prefill.RACE_DISTANCE in loaded.prefilled),
+                "The pending choice was replaced by a calendar response: ${bed.server.requests}",
+            )
             assertEquals(
                 RaceDistanceChoiceRecord(TEN_K_M, CALENDAR_ID),
                 bed.store

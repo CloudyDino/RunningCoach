@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import androidx.compose.runtime.mutableStateOf
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisContext
@@ -17,6 +16,7 @@ import com.runningcoach.app.SpanFields
 import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.testPlanDetailsWriter
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AvailabilityCategory
 import com.runningcoach.data.AwayPeriodRecord
@@ -36,7 +36,9 @@ import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.GoalUpdate
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
@@ -67,8 +69,6 @@ import com.runningcoach.testing.testClient
 import com.runningcoach.testing.weekCards
 import com.runningcoach.testing.weekEditIds
 import com.runningcoach.testing.weekEdits
-import com.runningcoach.ui.components.DateInputState
-import com.runningcoach.ui.components.withCurrentDate
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -121,7 +121,9 @@ class SuggestionsHolderTest {
     private var appliedPlanId: Long? = FOLDER_ID
     private var failPlanRead = false
     private var athleteJson = """{"id":"$ATHLETE"}"""
-    private var folderJson = """{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${folderStart}T00:00:00"}"""
+    private var folderJson =
+        """{"id":$FOLDER_ID,"athlete_id":"$ATHLETE","name":"Spring block",""" +
+            """"start_date_local":"${folderStart}T00:00:00"}"""
 
     init {
         server.on(HttpMethod.Get, "/athlete/$ATHLETE/training-plan") {
@@ -166,6 +168,7 @@ class SuggestionsHolderTest {
             backgroundScope,
             ThresholdWriter(session),
             RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+            testPlanDetailsWriter(session),
         )
     }
 
@@ -269,7 +272,7 @@ class SuggestionsHolderTest {
         }
 
     @Test
-    fun `AC 148 analysis reads events from 365 days before its 28-day look-back through a year ahead`() =
+    fun `AC 148 analysis keeps ordinary calendar reads narrow and fetches old injury markers by category`() =
         runTest {
             val holder = holder()
 
@@ -278,9 +281,15 @@ class SuggestionsHolderTest {
             assertNotNull(holder.state.value.context, "${holder.state.value}")
             val reads = server.requests.filter { it.path == "/athlete/$ATHLETE/events" }
             assertEquals(
-                listOf(today.minusDays(28 + 365).toString() to today.plusDays(366).toString()),
-                reads.map { it.query["oldest"] to it.query["newest"] },
+                2,
+                reads.size,
             )
+            val ordinary = reads.single { it.query["category"] == null }
+            assertEquals(today.minusDays(28 + EventSpans.READ_LOOKBACK_DAYS).toString(), ordinary.query["oldest"])
+            assertEquals(today.plusDays(366).toString(), ordinary.query["newest"])
+            val reports = reads.single { it.query["category"] == "INJURED,SICK" }
+            assertEquals(today.minusDays(InjuryCalendarReport.MAX_REPORT_AGE_DAYS).toString(), reports.query["oldest"])
+            assertEquals(today.toString(), reports.query["newest"])
         }
 
     @Test
@@ -299,7 +308,15 @@ class SuggestionsHolderTest {
             assertFalse(holder.injuryDateSelectable(today.plusDays(1).toKotlinLocalDate()))
 
             val began = today.minusDays(5)
-            holder.reportInjury(began.toKotlinLocalDate(), "sore calf").join()
+            PreferencesStore(prefsFile).update {
+                it.copy(
+                    athletes =
+                        mapOf(
+                            ATHLETE to AthleteSettings(injuryReports = listOf(InjuryReportRecord(began.toString(), "sore calf"))),
+                        ),
+                )
+            }
+            holder.analyse().join()
             assertEquals(
                 began,
                 holder.state.value.context
@@ -312,38 +329,6 @@ class SuggestionsHolderTest {
             assertTrue(holder.injuryDateSelectable(today.toKotlinLocalDate()))
             assertFalse(holder.injuryDateSelectable(began.minusDays(1).toKotlinLocalDate()))
             assertFalse(holder.injuryDateSelectable(today.plusDays(1).toKotlinLocalDate()))
-        }
-
-    @Test
-    fun `injury Report callback uses the latest committed date`() =
-        runTest {
-            val holder = holder()
-            holder.analyse().join()
-            val selectedDate = mutableStateOf<kotlinx.datetime.LocalDate?>(today.minusDays(3).toKotlinLocalDate())
-            val onReport = { withCurrentDate(selectedDate) { holder.reportInjury(it, "sore calf") } }
-            val input = DateInputState(selectedDate.value)
-            val committed =
-                assertNotNull(
-                    input.type(
-                        today.minusDays(1).toString(),
-                        holder::injuryDateSelectable,
-                    ),
-                )
-            selectedDate.value = committed
-
-            val reportJob = assertNotNull(onReport())
-            reportJob.join()
-
-            val storedSettings = PreferencesStore(prefsFile).load().athletes.getValue(ATHLETE)
-            val report = storedSettings.injuryReports.single()
-            val activeInjury =
-                holder
-                    .state
-                    .value
-                    .context
-                    ?.activeInjury
-            assertEquals(committed.toString(), report.startDate)
-            assertEquals(committed, activeInjury?.startDate)
         }
 
     @Test
@@ -439,8 +424,8 @@ class SuggestionsHolderTest {
 
     /**
      * A holder that analysed one week with an easy run and a long run paced at [pacedBy]'s E band, over the ceiling, with a Daniels record asking for an earlier start, and [races] stored as the athlete's
-     * results. [quality] adds a run of one step with that label and pace. The ceiling is the stored [override], and
-     * the record carries [peakCeiling].
+     * results. [quality] adds a run of one step with that label and pace. The shared block carries [override], and the
+     * record carries [peakCeiling].
      */
     private suspend fun TestScope.overCeilingHolder(
         races: List<ManualRaceRecord> = emptyList(),
@@ -474,14 +459,21 @@ class SuggestionsHolderTest {
                 requestedStartDate = folderStart.minusWeeks(1).toString(),
                 peakCeiling = peakCeiling,
             )
+        val sharedRecord =
+            record.copy(
+                volumeCeilingMeters = override,
+                volumeCeilingMetersConfigured = override != null,
+            )
+        val encodedDescription = JsonPrimitive(PlanDetailsBlock.descriptionFor(sharedRecord, null)).toString()
+        folderJson =
+            """{"id":$FOLDER_ID,"athlete_id":"$ATHLETE","name":"Spring block","start_date_local":"${folderStart}T00:00:00","description":$encodedDescription}"""
         PreferencesStore(prefsFile).update {
             it.copy(
-                plans = mapOf(FOLDER_ID.toString() to record),
+                plans = mapOf(FOLDER_ID.toString() to sharedRecord),
                 athletes =
                     mapOf(
                         ATHLETE to
                             AthleteSettings(
-                                volumeCeilingMeters = override,
                                 manualRaceResults = races,
                             ),
                     ),
@@ -740,6 +732,16 @@ class SuggestionsHolderTest {
 
     private fun storedRecord(): PlanRecord? = PreferencesStore(prefsFile).load().plans[FOLDER_ID.toString()]
 
+    private fun persistFolderDescriptionOnPut() {
+        server.on(HttpMethod.Put, "/athlete/$ATHLETE/folders/$FOLDER_ID") { request ->
+            folderJson =
+                JsonObject(
+                    Json.parseToJsonElement(folderJson).jsonObject + Json.parseToJsonElement(request.bodyText()).jsonObject,
+                ).toString()
+            respondJson(folderJson)
+        }
+    }
+
     @Test
     fun `accepting the goal card keeps the local goal when shared details cannot be verified`() =
         runTest {
@@ -753,6 +755,7 @@ class SuggestionsHolderTest {
             val analysisReads = server.requests.size.let { n -> holder.analyse().join().let { server.requests.drop(n).map { it.path } } }
             val sent = server.requests.size
 
+            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/folders/$FOLDER_ID", HttpStatusCode.BadGateway, "{}")
             holder.accept(card).join()
 
             val record = assertNotNull(storedRecord())
@@ -761,8 +764,11 @@ class SuggestionsHolderTest {
                 GoalBeforeLayoffRecord(today.minusDays(3L + LAYOFF_DAYS).toString(), GOAL_SEC, today.minusDays(4).toString()),
                 record.goalBeforeLayoff,
             )
-            assertEquals(listOf("/athlete/$ATHLETE/folders") + analysisReads, server.requests.drop(sent).map { it.path })
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(
+                listOf("/athlete/$ATHLETE/folders", "/athlete/$ATHLETE/folders/$FOLDER_ID") + analysisReads,
+                server.requests.drop(sent).map { it.path },
+            )
+            assertEquals(listOf("/athlete/$ATHLETE/folders/$FOLDER_ID"), server.writes().map { it.path })
             assertEquals(SuggestionsHolder.PLAN_DETAILS_OUTDATED, holder.state.value.planDetailsNotice)
             assertEquals(settings, PreferencesStore(prefsFile).load().athletes)
             assertNull(holder.state.value.result)
@@ -827,6 +833,7 @@ class SuggestionsHolderTest {
         runTest {
             layoffBeforeToday()
             storeRecord(goal = null)
+            persistFolderDescriptionOnPut()
             val holder = holder()
             holder.analyse().join()
             val rule0 = checkNotNull(holder.state.value.context).suggestions.filter { it.ruleId == RuleIds.rule(0) }
@@ -836,7 +843,7 @@ class SuggestionsHolderTest {
 
             assertEquals(GOAL_SEC, storedRecord()?.goalTimeSec)
             assertEquals(MOVED_GOAL_SEC, holder.goalCard().goalUpdate?.goalSec)
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(listOf("/athlete/$ATHLETE/folders/$FOLDER_ID"), server.writes().map { it.path })
         }
 
     @Test
@@ -854,6 +861,7 @@ class SuggestionsHolderTest {
             assertEquals(MOVED_GOAL_SEC, context.record?.goalTimeSec)
             assertTrue(context.suggestions.none { it.ruleId == RuleIds.rule(0) }, "${context.suggestions}")
 
+            persistFolderDescriptionOnPut()
             holder.setGoal(GOAL_SEC - 60).join()
 
             val record = assertNotNull(storedRecord())
@@ -865,7 +873,7 @@ class SuggestionsHolderTest {
                     ?.record
                     ?.goalTimeSec,
             )
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(listOf("/athlete/$ATHLETE/folders/$FOLDER_ID"), server.writes().map { it.path })
         }
 
     @Test
@@ -1100,7 +1108,7 @@ class SuggestionsHolderTest {
             holder.analyse().join()
             val before = holder.state.value.context
             // Wired as the app wires them.
-            val away = AwayPeriodsHolder(lastSession, backgroundScope, holder::markStale)
+            val away = testAwayPeriodsHolder(lastSession, backgroundScope, holder::markStale)
             testScheduler.runCurrent()
             away.load().join()
             assertFalse(holder.state.value.stale)

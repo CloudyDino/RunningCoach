@@ -3,7 +3,6 @@ package com.runningcoach.ui
 import com.runningcoach.app.ANALYSIS_EVENTS_AHEAD_DAYS
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
-import com.runningcoach.app.CalendarWorkoutEditService
 import com.runningcoach.app.DeletePreviewResult
 import com.runningcoach.app.DeleteResult
 import com.runningcoach.app.DtoMapping
@@ -12,9 +11,9 @@ import com.runningcoach.app.LooseSaveResult
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.MovePreviewResult
 import com.runningcoach.app.MoveSaveResult
-import com.runningcoach.app.MoveService
 import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.SessionGraph
 import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.app.WorkoutDeleteService
 import com.runningcoach.app.methodId
@@ -66,14 +65,15 @@ import kotlinx.datetime.yearMonth
 class CalendarHolder(
     private val session: AthleteSession,
     private val scope: CoroutineScope,
-    private val moves: MoveService = MoveService(session),
-    private val deletes: WorkoutDeleteService = WorkoutDeleteService(session),
+    private val graph: SessionGraph,
     private val onDeleted: () -> Unit = {},
     private val onSpansChanged: () -> Unit = {},
-    private val looseEdits: CalendarWorkoutEditService = CalendarWorkoutEditService(session),
     private val onMoved: () -> Unit = {},
 ) : CalendarEditActions,
     LooseCalendarActions {
+    private val moves = graph.moves
+    private val deletes = graph.deletes
+    private val looseEdits = graph.looseEdits
     private val mutableState = MutableStateFlow(CalendarState())
     override val state: StateFlow<CalendarState> = mutableState.asStateFlow()
 
@@ -122,7 +122,7 @@ class CalendarHolder(
      */
     val spans =
         SpanEditorHolder(
-            DesktopTimeOffSession(session),
+            DesktopTimeOffSession(session, graph.availability),
             scope,
             known = { EventSpans.spans(monthEvents) + awaySpans },
             onResult = ::spanWritten,

@@ -155,7 +155,7 @@ class ThresholdWriter(
                 abs(setting - write.settingSecPerMi) <= SETTING_TOLERANCE_SEC_PER_MI
             }
         if (!unchanged) return false
-        return session.currentThresholdAnchor(athleteId) == write.anchor
+        return session.currentThresholdAnchor(athleteId, write.anchorFolderId) == write.anchor
     }
 
     private fun mps(value: Double): String = formatThreeDecimal(value)

@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.FitnessAnchorRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.DistanceUnit
@@ -45,6 +46,17 @@ internal object GeneratedPlanRecordMapping {
                 // Zero records that the past-year peak was considered even when none was found.
                 buildPeakWeek = spec.basis.peakWeek ?: 0.0,
                 pacesEstimated = spec.anchorEstimated,
+                fitnessAnchor =
+                    spec.anchor?.let {
+                        FitnessAnchorRecord(
+                            source = it.source.name,
+                            date = it.date.toString(),
+                            distanceMeters = it.distanceM,
+                            timeSeconds = it.timeSec,
+                            vdot = spec.anchorVdot,
+                            activityId = it.activityId,
+                        )
+                    },
                 // Miles stay unstated for compatibility with existing records.
                 distanceUnit = spec.distanceUnit.takeIf { it != DistanceUnit.MI }?.name,
                 // Generated plans count running distance without walks.

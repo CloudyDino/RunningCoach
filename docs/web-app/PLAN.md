@@ -67,7 +67,7 @@ Desktop effect: same preferences format and keyring, with platform adapters.
    instead of JVM reflection. Port services in cohesive batches; keep all
    existing desktop tests and move only portable tests to common.
 4. Implement browser IndexedDB storage with versioned transactional updates;
-   prove refresh/restart, migration, quota failure and corruption behavior.
+   prove refresh/restart, quota failure and corruption behavior.
 5. Implement explicit sensitive-data export/import without credentials;
    validate ownership and history, reject conflicting/ambiguous state, and
    block writes if safety history cannot be trusted.

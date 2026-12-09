@@ -255,6 +255,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         events.emit(AppEvent.PlanWritten)
                         scope.launch { planRecovery.refresh(session.reads.selectedAthleteId.value) }
                     },
+                    planDetailsWriter = detailsWriter,
                     log = ::println,
                 ).also { it.setUnits(display.state.value.units) }
             }

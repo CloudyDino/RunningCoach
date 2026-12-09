@@ -182,7 +182,7 @@ internal class WebTimeOff(
 
 /** Shown with the browser's Time off list: what it can't know. */
 internal const val WEB_TIME_OFF_NOTE =
-    "Away periods and injury reports kept only in the desktop app aren't known here. Changes to them here stay in this browser."
+    "Away periods and legacy injury reports are kept only in this browser. New injury and illness reports are shared through intervals.icu."
 
 /** The pending list's explanation of what the earlier request can still do. */
 internal const val COULD_STILL_ARRIVE = "Check intervals.icu first. The earlier request could still arrive after release."

@@ -95,7 +95,7 @@ object RulesEngine {
      * time away, limited days, rule 1's weekly volume and per-run length, rule 2's long-run share, hard days and paces.
      */
     private fun calendarDrafts(input: AnalysisInput): List<RuleDraft> {
-        val report = (input.injuryReports + calendarReports(input)).filter { it.active }.maxByOrNull { it.startDate }
+        val report = activeInjury(input)
         if (report != null) return InjuryRules.rule8(input, report)
         return listOf(
             LayoffRule::rule0,
@@ -261,7 +261,7 @@ object RulesEngine {
 
     private fun drafts(input: AnalysisInput): List<RuleDraft> {
         // An active report overrides every other rule (AC 31); the latest one sets the window.
-        val report = (input.injuryReports + calendarReports(input)).filter { it.active }.maxByOrNull { it.startDate }
+        val report = activeInjury(input)
         if (report != null) return InjuryRules.rule8(input, report)
         // A finding the athlete accepted as a move's deviation is not raised again while it applies (move SPEC AC 120-126).
         val live = input.plan?.let { PlanDeviations.live(input.acceptedDeviations, it) }.orEmpty()
@@ -290,18 +290,33 @@ object RulesEngine {
     }
 
     /**
-     * Each UNAVAILABLE SICK or INJURED span covering today as an active report (AC 32, AC 17); one that has ended behaves
-     * as a resolved report, which drives nothing (AC 33, 34). A span that an open in-app report starts within gives way to
-     * that report (AC 35); a resolved one does not, so the span still covers today. Holidays and away periods never
+     * An unresolved RunningCoach report, or a legacy UNAVAILABLE SICK or INJURED span, covering today is active (AC 32,
+     * AC 17); a resolved report is excluded even when its inclusive last day is today. Holidays and away periods never
      * count (AC 38).
      */
+    fun activeInjury(input: AnalysisInput): InjuryReport? = injuryReports(input).filter { it.active }.maxByOrNull { it.startDate }
+
+    private fun injuryReports(input: AnalysisInput): List<InjuryReport> {
+        val calendar = calendarReports(input)
+        return mergeInjuryReports(input.injuryReports, calendar)
+    }
+
     private fun calendarReports(input: AnalysisInput): List<InjuryReport> =
-        input.calendarSpans
-            .filter { span ->
-                span.stopsTraining &&
-                    span.covers(input.today) &&
-                    input.injuryReports.none { it.active && span.covers(it.startDate) }
-            }.map { InjuryReport(it.first, it.name, resolvedOn = null, fromCalendar = true) }
+        input.calendarSpans.mapNotNull { span ->
+            when {
+                span.injuryReportEvent && span.first <= input.today ->
+                    InjuryReport(
+                        span.first,
+                        span.name,
+                        span.injuryResolvedOn,
+                        fromCalendar = true,
+                        calendarEventId = span.eventId,
+                    )
+                span.stopsTraining && span.covers(input.today) ->
+                    InjuryReport(span.first, span.name, resolvedOn = null, fromCalendar = true, calendarEventId = span.eventId)
+                else -> null
+            }
+        }
 
     /** A draft's edit of [target] to [afterSteps], in the analysed [plan]. */
     private class Targeted(

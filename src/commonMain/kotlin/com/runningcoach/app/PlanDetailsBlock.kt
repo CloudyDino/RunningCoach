@@ -2,6 +2,10 @@ package com.runningcoach.app
 
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.SharedPlanDetailsBaseline
+import com.runningcoach.domain.AnchorCandidate
+import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
@@ -11,9 +15,11 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlin.math.abs
 
 sealed interface PlanDetailsRead {
     data class Found(
@@ -43,8 +49,17 @@ object PlanDetailsBlock {
     private const val MAX_BLOCK = 262_144
     private const val FIRST_LINE = "Created by RunningCoach."
     private val json = Json { encodeDefaults = true }
-    private val localOnly = setOf("movedEvents", "movedWorkouts", "acceptedDeviations", "deletedWorkouts")
-    private val optionalLocal = setOf("browserHistoryStartedOn")
+    private val localOnly =
+        setOf(
+            "movedEvents",
+            "movedWorkouts",
+            "acceptedDeviations",
+            "deletedWorkouts",
+            "sharedDetailsPending",
+            "sharedDetailsBaseline",
+            "sharedDetailsNotice",
+        )
+    private val optionalLocal = setOf("browserHistoryStartedOn", "sharedDetailsPending", "sharedDetailsBaseline", "sharedDetailsNotice")
     private val details =
         setOf(
             "ownerId",
@@ -79,6 +94,19 @@ object PlanDetailsBlock {
             "pacesEstimated",
             "distanceUnit",
             "walksCounted",
+            "volumeCeilingMeters",
+            "volumeCeilingSeconds",
+            "volumeCeilingMetersConfigured",
+            "volumeCeilingSecondsConfigured",
+            "fitnessAnchor",
+        )
+    private val optionalShared =
+        setOf(
+            "volumeCeilingMeters",
+            "volumeCeilingSeconds",
+            "volumeCeilingMetersConfigured",
+            "volumeCeilingSecondsConfigured",
+            "fitnessAnchor",
         )
 
     /** Returns the existing text unchanged outside the block. Rejects ambiguous or invalid existing blocks. */
@@ -106,6 +134,19 @@ object PlanDetailsBlock {
     fun descriptionForGoalEdit(
         local: PlanRecord,
         existingDescription: String?,
+    ): String =
+        descriptionForEdit(local, existingDescription) { base ->
+            base.copy(goalTimeSec = local.goalTimeSec, goalBeforeLayoff = local.goalBeforeLayoff)
+        }
+
+    /**
+     * Applies one shared-field edit to the latest block, preserving unrelated shared intent and user text.
+     * When no block exists, the local record supplies the remaining plan details.
+     */
+    fun descriptionForEdit(
+        local: PlanRecord,
+        existingDescription: String?,
+        update: (PlanRecord) -> PlanRecord,
     ): String {
         require(local.folderId > 0) { "Invalid plan folder" }
         val base =
@@ -114,10 +155,7 @@ object PlanDetailsBlock {
                 PlanDetailsRead.Missing -> local
                 PlanDetailsRead.Invalid -> throw IllegalArgumentException("Invalid plan details block in existing description")
             }
-        return descriptionFor(
-            base.copy(goalTimeSec = local.goalTimeSec, goalBeforeLayoff = local.goalBeforeLayoff),
-            existingDescription,
-        )
+        return descriptionFor(update(base), existingDescription)
     }
 
     fun read(
@@ -133,12 +171,21 @@ object PlanDetailsBlock {
         if (encoded.length > MAX_BLOCK) return PlanDetailsRead.Invalid
         return try {
             val fields = json.parseToJsonElement(encoded).jsonObject
-            if (fields.keys != details) return PlanDetailsRead.Invalid
+            if (fields.keys.any { it !in details } || (details - fields.keys).any { it !in optionalShared }) {
+                return PlanDetailsRead.Invalid
+            }
             val empty = json.encodeToJsonElement(PlanRecord.serializer(), PlanRecord(1, "owner", "athlete", "DANIELS")).jsonObject
             if (folderId <= 0) return PlanDetailsRead.Invalid
             val full = JsonObject(fields + ("folderId" to JsonPrimitive(folderId)) + empty.filterKeys { it in localOnly })
             val record = json.decodeFromJsonElement(PlanRecord.serializer(), full)
-            if (payload(record) != encoded || !valid(record, ownerId, athleteId, folderId)) {
+            val canonical = payload(record)
+            val legacyFields =
+                json
+                    .encodeToJsonElement(PlanRecord.serializer(), record)
+                    .jsonObject
+                    .filterKeys { it in fields.keys }
+            val legacy = json.encodeToString(JsonObject.serializer(), JsonObject(legacyFields))
+            if ((canonical != encoded && legacy != encoded) || !valid(record, ownerId, athleteId, folderId)) {
                 PlanDetailsRead.Invalid
             } else {
                 PlanDetailsRead.Found(record)
@@ -161,17 +208,192 @@ object PlanDetailsBlock {
         val matchingLocal =
             local?.takeIf { it.folderId == folderId && it.ownerId == ownerId && it.athleteId == athleteId }
         val shared = (read(description, ownerId, athleteId, folderId) as? PlanDetailsRead.Found)?.record
-        if (matchingLocal != null) return SelectedPlanDetails(matchingLocal, localHistoryAvailable = true, shared = false)
-        return shared?.let { SelectedPlanDetails(it, localHistoryAvailable = false, shared = true) }
+        val selected = withSharedDetails(matchingLocal, description, ownerId, athleteId, folderId)
+        if (selected != null) {
+            return SelectedPlanDetails(selected, localHistoryAvailable = matchingLocal != null, shared = shared != null)
+        }
+        return null
+    }
+
+    /** The shared fields from the latest folder description, merged against the last-seen local baseline. */
+    fun withSharedDetails(
+        local: PlanRecord?,
+        description: String?,
+        ownerId: String,
+        athleteId: String,
+        folderId: Long,
+    ): PlanRecord? {
+        val matchingLocal =
+            local?.takeIf { it.folderId == folderId && it.ownerId == ownerId && it.athleteId == athleteId }
+        val shared = (read(description, ownerId, athleteId, folderId) as? PlanDetailsRead.Found)?.record
+        if (shared == null) return local
+        val baseline = matchingLocal?.sharedDetailsBaseline
+        val localPending = matchingLocal?.sharedDetailsPending.orEmpty()
+
+        fun localChanged(
+            field: String,
+            changedFromBaseline: Boolean,
+        ): Boolean = field in localPending || baseline != null && changedFromBaseline
+
+        val localGoalDiffers =
+            matchingLocal != null &&
+                (
+                    matchingLocal.goalTimeSec != shared.goalTimeSec ||
+                        matchingLocal.goalBeforeLayoff != shared.goalBeforeLayoff
+                )
+        val localGoal =
+            matchingLocal != null &&
+                localGoalDiffers &&
+                localChanged(
+                    GOAL,
+                    matchingLocal.goalTimeSec != baseline?.goalTimeSec ||
+                        matchingLocal.goalBeforeLayoff != baseline?.goalBeforeLayoff,
+                )
+        val localMetersDiffer =
+            matchingLocal != null &&
+                (
+                    matchingLocal.volumeCeilingMeters != shared.volumeCeilingMeters ||
+                        matchingLocal.volumeCeilingMetersConfigured != shared.volumeCeilingMetersConfigured
+                )
+        val localMeters =
+            matchingLocal != null &&
+                localMetersDiffer &&
+                localChanged(
+                    VOLUME_CEILING_METERS,
+                    matchingLocal.volumeCeilingMeters != baseline?.volumeCeilingMeters ||
+                        matchingLocal.volumeCeilingMetersConfigured != baseline?.volumeCeilingMetersConfigured,
+                )
+        val localSecondsDiffer =
+            matchingLocal != null &&
+                (
+                    matchingLocal.volumeCeilingSeconds != shared.volumeCeilingSeconds ||
+                        matchingLocal.volumeCeilingSecondsConfigured != shared.volumeCeilingSecondsConfigured
+                )
+        val localSeconds =
+            matchingLocal != null &&
+                localSecondsDiffer &&
+                localChanged(
+                    VOLUME_CEILING_SECONDS,
+                    matchingLocal.volumeCeilingSeconds != baseline?.volumeCeilingSeconds ||
+                        matchingLocal.volumeCeilingSecondsConfigured != baseline?.volumeCeilingSecondsConfigured,
+                )
+        val goalConflict =
+            localGoal &&
+                baseline != null &&
+                (
+                    shared.goalTimeSec != baseline.goalTimeSec ||
+                        shared.goalBeforeLayoff != baseline.goalBeforeLayoff
+                ) &&
+                (
+                    matchingLocal?.goalTimeSec != shared.goalTimeSec ||
+                        matchingLocal?.goalBeforeLayoff != shared.goalBeforeLayoff
+                )
+        val metersConflict =
+            localMeters &&
+                baseline != null &&
+                (
+                    shared.volumeCeilingMeters != baseline.volumeCeilingMeters ||
+                        shared.volumeCeilingMetersConfigured != baseline.volumeCeilingMetersConfigured
+                ) &&
+                (
+                    matchingLocal?.volumeCeilingMeters != shared.volumeCeilingMeters ||
+                        matchingLocal?.volumeCeilingMetersConfigured != shared.volumeCeilingMetersConfigured
+                )
+        val secondsConflict =
+            localSeconds &&
+                baseline != null &&
+                (
+                    shared.volumeCeilingSeconds != baseline.volumeCeilingSeconds ||
+                        shared.volumeCeilingSecondsConfigured != baseline.volumeCeilingSecondsConfigured
+                ) &&
+                (
+                    matchingLocal?.volumeCeilingSeconds != shared.volumeCeilingSeconds ||
+                        matchingLocal?.volumeCeilingSecondsConfigured != shared.volumeCeilingSecondsConfigured
+                )
+        val pending =
+            buildSet {
+                if (localGoal) add(GOAL)
+                if (localMeters) add(VOLUME_CEILING_METERS)
+                if (localSeconds) add(VOLUME_CEILING_SECONDS)
+            }
+        val sharedBaseline = SharedPlanDetailsBaseline.from(shared)
+        return shared.copy(
+            goalTimeSec = if (localGoal) matchingLocal.goalTimeSec else shared.goalTimeSec,
+            goalBeforeLayoff = if (localGoal) matchingLocal.goalBeforeLayoff else shared.goalBeforeLayoff,
+            volumeCeilingMeters = if (localMeters) matchingLocal.volumeCeilingMeters else shared.volumeCeilingMeters,
+            volumeCeilingMetersConfigured =
+                if (localMeters) {
+                    matchingLocal.volumeCeilingMetersConfigured
+                } else {
+                    shared.volumeCeilingMetersConfigured
+                },
+            volumeCeilingSeconds = if (localSeconds) matchingLocal.volumeCeilingSeconds else shared.volumeCeilingSeconds,
+            volumeCeilingSecondsConfigured =
+                if (localSeconds) {
+                    matchingLocal.volumeCeilingSecondsConfigured
+                } else {
+                    shared.volumeCeilingSecondsConfigured
+                },
+            movedEvents = matchingLocal?.movedEvents.orEmpty(),
+            movedWorkouts = matchingLocal?.movedWorkouts.orEmpty(),
+            acceptedDeviations = matchingLocal?.acceptedDeviations.orEmpty(),
+            deletedWorkouts = matchingLocal?.deletedWorkouts.orEmpty(),
+            browserHistoryStartedOn = matchingLocal?.browserHistoryStartedOn,
+            sharedDetailsPending = pending,
+            sharedDetailsBaseline =
+                sharedBaseline.copy(
+                    goalTimeSec = if (localGoal) baseline?.goalTimeSec else sharedBaseline.goalTimeSec,
+                    goalBeforeLayoff = if (localGoal) baseline?.goalBeforeLayoff else sharedBaseline.goalBeforeLayoff,
+                    volumeCeilingMeters = if (localMeters) baseline?.volumeCeilingMeters else sharedBaseline.volumeCeilingMeters,
+                    volumeCeilingMetersConfigured =
+                        if (localMeters) {
+                            baseline?.volumeCeilingMetersConfigured == true
+                        } else {
+                            sharedBaseline.volumeCeilingMetersConfigured
+                        },
+                    volumeCeilingSeconds = if (localSeconds) baseline?.volumeCeilingSeconds else sharedBaseline.volumeCeilingSeconds,
+                    volumeCeilingSecondsConfigured =
+                        if (localSeconds) {
+                            baseline?.volumeCeilingSecondsConfigured == true
+                        } else {
+                            sharedBaseline.volumeCeilingSecondsConfigured
+                        },
+                ),
+            sharedDetailsNotice = goalConflict || metersConflict || secondsConflict,
+        )
     }
 
     private fun payload(record: PlanRecord): String {
         val fields = json.encodeToJsonElement(PlanRecord.serializer(), record).jsonObject
-        require(fields.keys - optionalLocal == details + localOnly + "folderId") {
+        require(fields.keys - optionalLocal - optionalShared == (details - optionalShared) + (localOnly - optionalLocal) + "folderId") {
             "Plan record fields require an explicit sharing decision"
         }
-        return json.encodeToString(JsonObject.serializer(), JsonObject(fields.filterKeys { it in details }))
+        val compact =
+            fields
+                .filterKeys { it in details }
+                .filterNot { (key, value) ->
+                    key in optionalShared &&
+                        (value == JsonNull || key.endsWith("Configured") && value == JsonPrimitive(false))
+                }
+        return json.encodeToString(JsonObject.serializer(), JsonObject(compact))
     }
+
+    /** Whether [description] is a canonical v1 block for [record], accepting the previous default-filled encoding. */
+    fun describes(
+        record: PlanRecord,
+        description: String,
+    ): Boolean {
+        val actual =
+            (read(description, record.ownerId, record.athleteId, record.folderId) as? PlanDetailsRead.Found)?.record
+                ?: return false
+        return payload(actual) == payload(record)
+    }
+
+    const val GOAL = "goal"
+    const val VOLUME_CEILING_METERS = "volumeCeilingMeters"
+    const val VOLUME_CEILING_SECONDS = "volumeCeilingSeconds"
+    const val SHARED_DETAILS_NOTICE =
+        "Shared plan details changed on another device. Review this plan before saving."
 
     private fun bounds(text: String): Pair<Int, Int>? {
         val start = text.indexOf(PREFIX)
@@ -210,8 +432,35 @@ object PlanDetailsBlock {
             listOf(record.raceDate, record.requestedStartDate, record.builtOn).all(::validDate) &&
             nonnegative(record.raceDistanceMeters) &&
             nonnegative(record.peakCeiling) &&
+            nonnegative(record.volumeCeilingMeters) &&
+            nonnegative(record.volumeCeilingSeconds) &&
             nonnegative(record.postRaceVolume) &&
             nonnegative(record.buildPeakWeek) &&
+            (
+                record.fitnessAnchor == null ||
+                    (
+                        record.fitnessAnchor.source in AnchorSource.entries.map { it.name } &&
+                            validDate(record.fitnessAnchor.date) &&
+                            record.fitnessAnchor.distanceMeters.isFinite() &&
+                            record.fitnessAnchor.distanceMeters > 0.0 &&
+                            record.fitnessAnchor.timeSeconds.isFinite() &&
+                            record.fitnessAnchor.timeSeconds > 0.0 &&
+                            record.fitnessAnchor.vdot.isFinite() &&
+                            record.fitnessAnchor.vdot > 0.0 &&
+                            (record.fitnessAnchor.activityId == null || record.fitnessAnchor.activityId.isNotBlank()) &&
+                            abs(
+                                AnchorSelector.anchorVdot(
+                                    AnchorCandidate(
+                                        AnchorSource.valueOf(record.fitnessAnchor.source),
+                                        LocalDate.parse(record.fitnessAnchor.date),
+                                        record.fitnessAnchor.distanceMeters,
+                                        record.fitnessAnchor.timeSeconds,
+                                        record.fitnessAnchor.activityId,
+                                    ),
+                                ) - record.fitnessAnchor.vdot,
+                            ) <= 0.000000001
+                    )
+            ) &&
             (record.goalTimeSec == null || record.goalTimeSec > 0) &&
             (record.runsPerWeek == null || record.runsPerWeek in PlanRequestValidator.RUNS_PER_WEEK) &&
             (record.taperWeeks == null || record.taperWeeks in 0..maxWeeks) &&

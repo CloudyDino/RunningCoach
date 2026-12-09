@@ -155,7 +155,11 @@ class GeneratorPlanTypesTest {
             bed.athlete(OWNER, events = "[$trip]")
             val (session, holder) = bed.holder(this)
             holder.load().join()
-            val events = { bed.server.requests.filter { it.path == "/athlete/$OWNER/events" } }
+            val events = {
+                bed.server.requests.filter {
+                    it.path == "/athlete/$OWNER/events" && it.query["category"] == null
+                }
+            }
             assertEquals(listOf("2027-10-11"), events().map { it.query["newest"] })
             assertNull(holder.state.value.raceDayNote)
 
@@ -189,17 +193,25 @@ class GeneratorPlanTypesTest {
             val firstReached = CompletableDeferred<Unit>()
             val again = CompletableDeferred<Unit>()
             val reached = CompletableDeferred<Unit>()
-            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/events") {
-                firstReached.complete(Unit)
-                first.await()
-                respondJson("[]")
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/events") { request ->
+                if (request.url.parameters["category"] != null) {
+                    respondJson("[]")
+                } else {
+                    firstReached.complete(Unit)
+                    first.await()
+                    respondJson("[]")
+                }
             }
-            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/events") {
-                reached.complete(Unit)
-                again.await()
-                respondJson("[]")
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/events") { request ->
+                if (request.url.parameters["category"] != null) {
+                    respondJson("[]")
+                } else {
+                    reached.complete(Unit)
+                    again.await()
+                    respondJson("[]")
+                }
             }
-            bed.athlete(OWNER)
+            bed.athlete(OWNER, skipEvents = true)
             // The holder's loads run where they are dispatched, at once: a load launched from inside another then starts
             // before that one finishes, as on a multi-threaded dispatcher.
             val direct = CoroutineScope(backgroundScope.coroutineContext + DirectDispatcher)

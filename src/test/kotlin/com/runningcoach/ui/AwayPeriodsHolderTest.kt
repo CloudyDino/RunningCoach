@@ -54,7 +54,7 @@ class AwayPeriodsHolderTest {
         if (periods.isNotEmpty()) store.save(AppPreferences(athletes = periods.mapValues { AthleteSettings(awayPeriods = it.value) }))
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
-        val holder = AwayPeriodsHolder(session, backgroundScope, onChanged)
+        val holder = testAwayPeriodsHolder(session, backgroundScope, onChanged)
         testScheduler.runCurrent()
         holder.load().join()
         return session to holder

@@ -216,6 +216,36 @@ class TooHardPlanTest {
     }
 
     @Test
+    fun `a NORMAL marked injury keeps zero plan weeks out of the too hard comparison`() {
+        val history = prePlan()
+        val generated = plan(history = history, ceiling = 40 * mile)
+        val report =
+            calendarInjuryReports(
+                EventSpans.spans(
+                    listOf(
+                        CalendarEvent(
+                            id = 42,
+                            category = "INJURED",
+                            date = planStart.toKotlinLocalDate(),
+                            lastDate = today.toKotlinLocalDate(),
+                            name = "Old injury",
+                            planFolderId = null,
+                            planWorkoutId = null,
+                            trainingAvailability = "NORMAL",
+                            externalId = InjuryCalendarReport.activeId("old-report"),
+                        ),
+                    ),
+                ),
+            ).single()
+        val injuredBasis =
+            Analytics.volumeBasis(history, today.toKotlinLocalDate(), unit, listOf(report), emptyList())
+        val withReport = input(generated, history, athleteBasis = injuredBasis, reports = listOf(report))
+
+        assertTrue(realignCards(input(generated, history)).isNotEmpty(), "without the report, zero weeks are under-completed")
+        assertTrue(realignCards(withReport).isEmpty(), "reported zero weeks say nothing about plan adherence")
+    }
+
+    @Test
     fun `AC 23 once today's run is done the card rebuilds from tomorrow`() {
         val (plan, pre) = overreached()
         val history = pre + steady(12.0, planStart, today) + run(today, 3 * mile)
