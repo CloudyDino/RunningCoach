@@ -485,10 +485,12 @@ and chapter) or is marked as the app's own choice.
   range (Daniels ch. 4; Daniels ch. 13). A Daniels race plan whose 4-week plan falls short of its race's needs (see Plan
   fit) holds each level 3 weeks instead, the shorter end of the same range ("at least 3 or 4 weeks", Daniels ch. 4),
   when that plan, at its own default ceiling for a blank field or at the typed one, fits and builds further toward a
-  need the 4-week plan misses; a level above the past year's biggest week still holds 4 weeks (see New territory), so
-  the plan passes its own new-territory check, and a 3-week plan whose held weeks would break the away share (AC 29) is
-  not chosen. The plan stores the levels it was built with, which rule 1 reads. Singles plans always hold 4 weeks.
-  Choosing the shorter hold only when needed is a user decision (2026-12-08); the rest is the book's.
+  need the 4-week plan misses (a higher peak counts only while the peak need is unmet), and never when a run cap keeps
+  the long run short of its need (see Plan fit), as more volume cannot lengthen it (user decision 2026-12-09); a level
+  above the past year's biggest week still holds 4 weeks (see New territory), so the plan passes its own new-territory
+  check, and a 3-week plan whose held weeks would break the away share (AC 29) is not chosen. The plan stores the levels
+  it was built with, which rule 1 reads. Singles plans always hold 4 weeks. Choosing the shorter hold only when needed
+  is a user decision (2026-12-08); the rest is the book's.
 - **Daniels mileage bands**: a Daniels plan builds each week by its band, read from the week's target (its ceiling,
   level and per-run guard; a taper or race week takes the peak week's): under 25 mi a week is the Starter band, 25 to 40
   the Standard band, 40 and over the Upper band (Daniels ch. 4 and ch. 13 change the structure with weekly mileage; the

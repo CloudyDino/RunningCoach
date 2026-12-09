@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
+import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -146,6 +147,25 @@ class RacePlanFitTest {
         assertEquals(4, plan(case(HALF_MARATHON_M, 4, 19, 5.8, 7.1, 33.8, SinglesMethod())).spec.buildHoldWeeks)
         // A marathon whose long run only the 150-minute cap keeps short of 16 mi gains nothing from it.
         assertEquals(4, plan(case(MARATHON_M, 5, 18, 60.0, 18.0, 33.8)).spec.buildHoldWeeks)
+    }
+
+    @Test
+    fun `a plan its run cap keeps short of a long-run need keeps its 4-week hold and main's volumes`() {
+        // An experienced 40 mi runner's 18-week marathon at VDOT 45: the 40 mi peak need is met, and 150 minutes at easy
+        // pace, 15.6 mi, keeps the long run under 16 mi whatever the hold, so 3-week holds would add volume for nothing.
+        val experienced = case(MARATHON_M, 5, 18, 40.0, 13.0, 45.0)
+        val plan = plan(experienced)
+        assertTrue(assertNotNull(RacePlanFit.fit(plan)).capLimited)
+        assertEquals(4, plan.spec.buildHoldWeeks)
+        assertTrue(RacePlanFit.peak(plan) <= 60 * mile + 1e-6, "${RacePlanFit.peak(plan) / mile}")
+        // The 45 mi marathon builds to main's weekly volumes (main b131b522's plan for it).
+        val main =
+            listOf(44.9, 44.9, 44.9, 44.9, 49.9, 49.9, 49.9, 49.9, 55.0, 55.0, 55.0, 55.0, 59.8, 59.9, 59.9, 52.7, 45.5, 29.9)
+        val at45 = plan(case(MARATHON_M, 5, 18, 45.0, 13.5, 45.0))
+        assertEquals(4, at45.spec.buildHoldWeeks)
+        assertEquals(main, at45.weeks.map { (it.volume / mile * 10).roundToInt() / 10.0 })
+        // The user's half misses both needs, and 3-week holds build further toward both.
+        assertEquals(ProgressionRule.SHORT_BUILD_HOLD_WEEKS, plan(usersHalf(4)).spec.buildHoldWeeks)
     }
 
     @Test
