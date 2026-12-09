@@ -5,8 +5,12 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.data.FolderDto
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.domain.RulesEngine
+import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.ACCEPT_AFTER
 import com.runningcoach.testing.AcceptReview
 import com.runningcoach.testing.EDITED_DEVIATION
@@ -21,6 +25,7 @@ import com.runningcoach.testing.acceptSession
 import com.runningcoach.testing.acceptUpstream
 import com.runningcoach.testing.calendarEditSession
 import com.runningcoach.testing.runHarnessTest
+import com.runningcoach.testing.upstream.FakeIntervalsUpstream
 import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
 import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
@@ -32,12 +37,73 @@ import com.runningcoach.testing.withWriteHarness
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class BrowserAcceptServiceTest {
+    @Test
+    fun aPickedNonAppliedPlanAcceptWritesOnlyItsLibraryWorkout() =
+        runHarnessTest {
+            runPickedPlanAccept { service, review, journal, _ ->
+                val result = assertIs<AcceptResult.Success>(service.accept(review.suggestion, review.ctx, RUNNER))
+                assertEquals(listOf(PICKED_WORKOUT_ROUTE), upstream.writes().map { it.route })
+                assertEquals(1, result.written.size)
+                assertTrue(journal.pending().isEmpty())
+            }
+        }
+
+    @Test
+    fun aPickedNonAppliedAcceptWithALostResponseStaysPendingUntilCheckAgain() =
+        runHarnessTest {
+            runPickedPlanAccept { service, review, journal, _ ->
+                upstream.script(
+                    ANY_WRITE,
+                    behavior =
+                        UpstreamBehavior {
+                            proceed()
+                            upstream.script(
+                                "GET",
+                                route = "/athlete/$COACH/workouts.*",
+                                times = Int.MAX_VALUE,
+                                behavior = Faults.serverError(503),
+                            )
+                            FakeIntervalsUpstream.error(502)
+                        },
+                )
+                val failed = assertIs<AcceptResult.Failure>(service.accept(review.suggestion, review.ctx, RUNNER))
+                assertTrue(failed.pending)
+                assertEquals(1, journal.pending().size)
+                upstream.clearScripts()
+                val sent = upstream.writes().size
+                assertEquals(listOf(PendingEditResult.Settled), service.reconcile())
+                assertTrue(journal.pending().isEmpty())
+                assertEquals(sent, upstream.writes().size, "Check again resent the workout PUT")
+            }
+        }
+
+    @Test
+    fun aPickedNonAppliedAcceptRefusesToContinueAfterSelectionChanges() =
+        runHarnessTest {
+            runPickedPlanAccept { service, review, journal, session ->
+                val selected = session.selectedAthleteId as MutableStateFlow<String>
+                upstream.script(
+                    "GET",
+                    route = "/athlete/$COACH/workouts.*",
+                    behavior =
+                        UpstreamBehavior {
+                            selected.value = COACH
+                            proceed()
+                        },
+                )
+                assertIs<AcceptResult.Stale>(service.accept(review.suggestion, review.ctx, RUNNER, session.selectionEpoch))
+                assertTrue(upstream.writes().isEmpty())
+                assertTrue(journal.pending().isEmpty())
+            }
+        }
+
     @Test
     fun aServiceWithoutBatchRecoveryRefusesWeekAndCalendarAcceptWithoutWriting() =
         runHarnessTest {
@@ -212,4 +278,65 @@ class BrowserAcceptServiceTest {
                 client.close()
             }
         }
+
+    private suspend fun runPickedPlanAccept(
+        block: suspend WriteHarness.(
+            AcceptService,
+            AcceptReview,
+            BrowserWriteJournal,
+            CalendarEditSession,
+        ) -> Unit,
+    ) {
+        withWriteHarness(
+            acceptUpstream { state ->
+                val applied =
+                    state.workoutsOf(COACH, PLAN_FOLDER).single { it.id == EDITED_WORKOUT }
+                state
+                    .withFolder(COACH, FolderDto(PICKED_FOLDER, "Synthetic picked plan", "PLAN", "2026-11-30T00:00:00", COACH))
+                    .withWorkout(COACH, applied.copy(id = PICKED_WORKOUT, folderId = PICKED_FOLDER))
+            },
+        ) {
+            val preferences = acceptPreferences()
+            val appliedRecord = preferences.plans.getValue("$PLAN_FOLDER")
+            seedPreferences(
+                preferences.copy(
+                    plans =
+                        preferences.plans +
+                            ("$PICKED_FOLDER" to appliedRecord.copy(folderId = PICKED_FOLDER, acceptedDeviations = emptyList())),
+                ),
+            )
+            val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+            try {
+                val store = BrowserPreferencesStore(databaseName)
+                val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), BrowserPreferencesAccess(store, COACH))
+                val journal = BrowserWriteJournal(databaseName, COACH)
+                val context = checkNotNull(AnalysisService(session).analyse(PICKED_FOLDER, null).accept)
+                val workout = session.folderWorkouts(PICKED_FOLDER).single { it.id == PICKED_WORKOUT }
+                val suggestion =
+                    Suggestion(
+                        ruleId = "synthetic",
+                        reason = "Synthetic suggestion",
+                        citation = "Synthetic",
+                        targetWorkoutId = PICKED_WORKOUT,
+                        targetDate = kotlinx.datetime.LocalDate.parse("2026-12-08"),
+                        groupId = null,
+                        writable = true,
+                        before = RulesEngine.snapshot(workout),
+                        after = WorkoutSnapshot("Easy 3.7 mi", null, "- 6km Z2 Pace"),
+                        currentValue = null,
+                        proposedValue = null,
+                        fingerprint = "picked-plan-edit",
+                        action = SuggestionAction.WorkoutEdit,
+                    )
+                val service = browserAcceptService(acceptSession(session), journal)
+                block(service, AcceptReview(suggestion, context), journal, session)
+            } finally {
+                client.close()
+            }
+        }
+    }
 }
+
+private const val PICKED_FOLDER = 9_001L
+private const val PICKED_WORKOUT = 9_002L
+private const val PICKED_WORKOUT_ROUTE = "/athlete/$COACH/workouts/$PICKED_WORKOUT"

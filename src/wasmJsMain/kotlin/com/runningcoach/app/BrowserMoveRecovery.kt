@@ -75,7 +75,11 @@ internal class BrowserMoveRecovery(
         require(pending.workoutPuts.all { it.workoutId in pending.slots } && pending.eventPuts.all { it.slotId in pending.slots })
         require(pending.sending == (pending.recordBefore != null) && pending.sending == (pending.recordAfter != null))
         val resources =
-            pending.slots.map { WriteReservations.libraryWorkout(pending.ownerId, pending.folderId, it) } +
+            listOf(
+                WriteReservations.libraryFolder(pending.ownerId, pending.folderId),
+                WriteReservations.plan(pending.ownerId, pending.folderId),
+            ) +
+                pending.slots.map { WriteReservations.libraryWorkout(pending.ownerId, pending.folderId, it) } +
                 BrowserPreferenceResources.plan(pending.folderId.toString()) +
                 pending.eventPuts.map {
                     WriteReservations.linkedCalendarEvent(pending.athleteId, it.eventId, pending.ownerId, pending.folderId, it.slotId)

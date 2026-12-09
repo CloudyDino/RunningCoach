@@ -9,6 +9,7 @@ import com.runningcoach.testing.runHarnessTest
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
 import com.runningcoach.testing.withWriteHarness
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -28,6 +29,10 @@ class BrowserPlanDetailsRecoveryTest {
                 val journal = BrowserWriteJournal(databaseName, COACH)
                 val recovery = BrowserPlanDetailsRecovery(journal)
                 val pending = assertNotNull(recovery.begin(RUNNER, COACH, PLAN_FOLDER))
+                val accepts = BrowserAcceptRecovery(journal)
+                val moves = BrowserMoveRecovery(journal)
+                assertEquals(null, accepts.begin(RUNNER, COACH, PLAN_FOLDER, 12, TODAY), "A folder write did not block Accept")
+                assertEquals(null, moves.begin(RUNNER, COACH, PLAN_FOLDER, 12, TODAY, listOf(12)), "A folder write did not block Move")
                 val conflicting =
                     BrowserScopedWriteIntent(
                         "other",
@@ -58,6 +63,13 @@ class BrowserPlanDetailsRecoveryTest {
                 assertTrue(journal.finish(localEdit))
                 assertTrue(journal.begin(conflicting))
                 assertTrue(journal.finish(conflicting))
+
+                val accept = assertNotNull(accepts.begin(RUNNER, COACH, PLAN_FOLDER, 12, TODAY))
+                assertEquals(null, recovery.begin(RUNNER, COACH, PLAN_FOLDER), "Accept did not block a folder write")
+                assertTrue(accepts.finish(accept))
+                val move = assertNotNull(moves.begin(RUNNER, COACH, PLAN_FOLDER, 12, TODAY, listOf(12)))
+                assertEquals(null, recovery.begin(RUNNER, COACH, PLAN_FOLDER), "Move did not block a folder write")
+                assertTrue(moves.finish(move))
             }
         }
 

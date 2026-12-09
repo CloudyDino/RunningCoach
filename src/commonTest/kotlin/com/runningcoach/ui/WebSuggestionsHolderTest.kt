@@ -79,7 +79,9 @@ class WebSuggestionsHolderTest {
 
         override suspend fun analyse(folderId: Long?): AnalysisContext {
             folders += folderId
-            return analyses().let { analysed -> folderId?.let { analysed.copy(folderId = it) } ?: analysed }
+            return analyses().let { analysed ->
+                folderId?.let { analysed.copy(folderId = it, accept = analysed.accept?.copy(folderId = it)) } ?: analysed
+            }
         }
 
         override suspend fun reject(
@@ -134,11 +136,11 @@ class WebSuggestionsHolderTest {
     }
 
     @Test
-    fun aPlanPickedThatIsNotAppliedIsAnalysedButNotWritten() =
+    fun aPickedNonAppliedPlanCanAcceptItsLibraryEdit() =
         runTest {
             val session = Session()
             val record = PlanRecord(2, "coach", "runner", "DANIELS", goalTimeSec = 3000)
-            session.analyses = { context.copy(record = record) }
+            session.analyses = { context.copy(record = record, suggestions = listOf(edit, thresholdCard, away)) }
             val holder = WebSuggestionsHolder(session, this, { LocalTime(9, 30) }) {}
             holder.load()
             runCurrent()
@@ -148,18 +150,35 @@ class WebSuggestionsHolderTest {
             assertEquals(listOf(null, 2L), session.folders)
             assertEquals(2L, holder.state.value.picked)
             assertEquals(LocalTime(9, 30), holder.state.value.analysedAt)
+            // An Away revision replaces the applied plan; selecting another folder cannot authorize that operation.
+            holder.accept(away)
+            assertNull(holder.state.value.revision)
+            assertTrue(session.writes.isEmpty())
             holder.accept(edit)
-            holder.setGoal(3300)
             runCurrent()
-            assertEquals(emptyList(), session.writes)
-            assertNull(session.goal)
-            // A later analysis keeps the plan picked; Reject still works, as it only sets the card aside.
+            assertEquals(listOf("workout:runner"), session.writes)
+            // A later analysis keeps the plan picked.
             holder.load()
             runCurrent()
             assertEquals(2L, session.folders.last())
-            holder.reject(edit)
+        }
+
+    @Test
+    fun aPickedNonAppliedPlanCanSaveItsGoal() =
+        runTest {
+            val session = Session()
+            val record = PlanRecord(2, "coach", "runner", "DANIELS", goalTimeSec = 3000)
+            session.analyses = { context.copy(record = record) }
+            val holder = WebSuggestionsHolder(session, this) {}
+            holder.load()
             runCurrent()
-            assertEquals(listOf("runner" to "edit"), session.rejected)
+            holder.selectFolder(2)
+            runCurrent()
+            holder.setGoal(3300)
+            runCurrent()
+            assertEquals(2L, session.goal?.first?.folderId)
+            assertEquals(3300, session.goal?.second)
+            assertTrue(session.writes.isEmpty())
         }
 
     @Test

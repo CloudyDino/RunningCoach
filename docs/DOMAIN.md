@@ -1083,6 +1083,8 @@ unless a rule names its source.
   athlete's history (review LC-3); a week whose plan workouts already pass that limit is held to what they hold, so a
   cut is only ever the load the loose runs add, and never the plan's own excess. Weeks outside the plan are held to the
   plan's effective ceiling and the walked rise. A folder picked that is not the applied plan is analysed alone.
+  On the web, this picked plan's supported workout Accept, goal edit and Calendar move are writable through the same
+  folder-scoped browser recovery as desktop; they never re-apply the plan or create/update calendar events.
 - **Rules applied**, each exactly as its plan rule defines it, unless noted:
   - Rule 0, return after a layoff, and the Limited card on LIMITED days (see Availability from the calendar), and rule
     8 while an injury report or an UNAVAILABLE SICK or INJURED span is open, which silences the rest as for a plan.
@@ -1121,7 +1123,8 @@ unless a rule names its source.
   ones already sent, the last first, under `NonCancellable`, each only while it still holds its edit, by the same rules
   as one event's restore below; the receipt lists each workout as written, restored, not restored or uncertain. A
   read-back GET that fails leaves them written but unverified. In the browser, batch recovery journals every target before
-  the first PUT and never compensates with restore writes; see Browser recovery below. A single fix's Accept writes, under the athlete's write lock, one
+  the   first PUT and never compensates with restore writes; see Browser recovery below. A move of a picked non-applied plan
+  journals and reserves its folder, plan record and workout before writing; it has no calendar-event PUT. A single fix's Accept writes, under the athlete's write lock, one
   `PUT /athlete/{athlete}/events/{eventId}` with the event's new `name` and `description` alone: no date, category or
   plan link is sent, and no plan, folder or workout is created or changed. The event is read again first and written
   only while it is still a run WORKOUT on its day with no plan link and the name and text the card showed, and the
@@ -1464,8 +1467,10 @@ planned workout from today. See
 [AcceptService.kt](/src/commonMain/kotlin/com/runningcoach/app/AcceptService.kt) and
 [AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
 
-**Browser recovery.** An Accept is reserved in the browser's write journal before its first read: its plan/workout
-targets, applied-plan resource, athlete preferences and analysis calendar window. Once checked as above, the reservation
+**Browser recovery.** An Accept is reserved in the browser's write journal before its first read: its folder, plan/workout
+targets, applied-plan resource where applicable, athlete preferences and analysis calendar window. Folder and whole-plan
+reservations conflict symmetrically with every other pending browser write. A picked non-applied plan has no calendar
+event target; its single-workout and week Accepts update only the folder workout. Once checked as above, the reservation
 adds every discovered calendar event by ID and plan link, and journals every intended PUT with its before/after fields
 before the first request. The batch advances its durable progress before each PUT; it never blindly resends a request,
 and it never sends compensating or restore writes. A response that is lost, a read-back that differs or fails, a
@@ -1479,8 +1484,8 @@ unplanned calendar workout, a calendar week card and a plan week card. Desktop r
 If a plan-week read-back GET fails, deviations for workouts already written and the current in-flight workout are
 dropped immediately, matching desktop; workouts not yet sent keep their deviations.
 The web Suggestions page checks these records on entry and lists unresolved Accepts with Check again and explicit
-release controls. It offers single-workout plan edits, plan-week and calendar-workout Accepts, and threshold changes;
-other writable suggestions direct the user to the desktop app. Reject and Dismiss save the suggestion fingerprint in
+release controls. It offers single-workout plan edits for the applied or picked plan, plan-week and calendar-workout
+Accepts, and threshold changes; unsupported writable suggestions direct the user to the desktop app. Reject and Dismiss save the suggestion fingerprint in
 this browser's athlete settings, not in intervals.icu; a rejection on another device is not shared. A pending write
 explains why analysis is unavailable and keeps Analyse again available; checking or releasing an Accept refreshes setup
 and analysis.

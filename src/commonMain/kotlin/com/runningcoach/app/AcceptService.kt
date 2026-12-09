@@ -52,11 +52,14 @@ class AcceptService(
         suggestion: Suggestion,
         ctx: AcceptContext,
         athleteId: String = session.selectedAthleteId.value,
+        selectionEpoch: Long? = null,
     ): AcceptResult {
         if (!suggestion.writable) return AcceptResult.NotWritable("the suggestion is advisory only")
+        if (selectionEpoch != null && !selected(athleteId, selectionEpoch)) return AcceptResult.Stale
         if (suggestion.action == SuggestionAction.TrimWeek) {
             if (batchRecovery != null) {
                 return session.writes.runOrBusy(athleteId, AcceptResult.Busy) {
+                    if (selectionEpoch != null && !selected(athleteId, selectionEpoch)) return@runOrBusy AcceptResult.Stale
                     acceptRecoveredWeek(batchRecovery, suggestion, ctx, athleteId)
                 }
             }
@@ -67,7 +70,10 @@ class AcceptService(
         val workoutId = suggestion.targetWorkoutId
         if (after == null || workoutId == null) return AcceptResult.NotWritable("the suggestion has no workout edit")
         return session.writes.runOrBusy(athleteId, AcceptResult.Busy) {
-            if (recovery != null) return@runOrBusy acceptRecovered(recovery, suggestion, after, workoutId, ctx, athleteId)
+            if (selectionEpoch != null && !selected(athleteId, selectionEpoch)) return@runOrBusy AcceptResult.Stale
+            if (recovery != null) {
+                return@runOrBusy acceptRecovered(recovery, suggestion, after, workoutId, ctx, athleteId, selectionEpoch)
+            }
             acceptExclusive(suggestion, after, workoutId, ctx, athleteId)
         }
     }
@@ -166,7 +172,7 @@ class AcceptService(
         val unchanged =
             read.folder.startDate?.plus(current.day.toLong(), DateTimeUnit.DAY) == date &&
                 before.name == suggestion.before?.name &&
-                before.text == suggestion.before?.text
+                before.text == suggestion.before.text
         if (!unchanged) return refused(AcceptResult.Stale)
         // The applied plan's calendar is edited in the workout's own event, found before anything is written. Both are
         // restored to [before] on failure, so a workout of steps alone whose text would not read back as the same steps is
@@ -230,7 +236,9 @@ class AcceptService(
         workoutId: Long,
         ctx: AcceptContext,
         athleteId: String,
+        selectionEpoch: Long?,
     ): AcceptResult {
+        if (selectionEpoch != null && !selected(athleteId, selectionEpoch)) return AcceptResult.Stale
         val pending =
             try {
                 recovery.begin(athleteId, session.analysisOwnerId, ctx.folderId, workoutId, ctx.analysedToday)
@@ -249,6 +257,9 @@ class AcceptService(
                     AcceptResult.Failure(call, emptyList(), "$call failed (${e.message}); nothing was written."),
                 )
             }
+        if (selectionEpoch != null && !selected(athleteId, selectionEpoch)) {
+            return released(recovery, pending, AcceptResult.Stale)
+        }
         val ready =
             when (checked) {
                 is Checked.Refused -> return released(recovery, pending, checked.result)
@@ -293,7 +304,10 @@ class AcceptService(
                 return AcceptResult.Failure(PREFERENCES_CALL, emptyList(), "${e.message} Nothing was written. $UNRELEASED", pending = true)
             }
         val edit = ready.event?.let { InPlaceEdit(athleteId, ready.pre, ready.current, ready.before, after, it) }
-        sendRecorded(recovery, sending, ready.current, after, edit)?.let { return it }
+        if (selectionEpoch != null && !selected(athleteId, selectionEpoch)) {
+            return released(recovery, sending, AcceptResult.Stale)
+        }
+        sendRecorded(recovery, sending, ready.current, after, edit, selectionEpoch)?.let { return it }
         return verified(ctx, workoutId, writtenBy(sending), athleteId)
     }
 
@@ -307,9 +321,13 @@ class AcceptService(
         workout: PlanWorkout,
         after: WorkoutSnapshot,
         edit: InPlaceEdit?,
+        selectionEpoch: Long?,
     ): AcceptResult? {
         val put = checkNotNull(pending.workoutPut)
         val workoutCall = "PUT /athlete/${pending.ownerId}/workouts/${pending.workoutId}"
+        if (selectionEpoch != null && !selected(pending.athleteId, selectionEpoch)) {
+            return released(recovery, pending, AcceptResult.Stale)
+        }
         try {
             session.client.updateWorkout(pending.ownerId, pending.workoutId, put.after)
         } catch (e: IntervalsApiException) {
@@ -319,6 +337,13 @@ class AcceptService(
             ) {
                 return pendingFailure(workoutCall, emptyList(), "$workoutCall failed (${e.message}).", writtenBy(pending).take(1))
             }
+        }
+        if (selectionEpoch != null && !selected(pending.athleteId, selectionEpoch)) {
+            return pendingFailure(
+                workoutCall,
+                writtenBy(pending).take(1),
+                "The selected athlete changed after the workout was written.",
+            )
         }
         val current =
             if (edit == null) {
@@ -1571,10 +1596,13 @@ class AcceptService(
         suggestion: Suggestion,
         check: CalendarCheck,
         athleteId: String = session.selectedAthleteId.value,
+        selectionEpoch: Long? = null,
     ): AcceptResult {
+        if (selectionEpoch != null && !selected(athleteId, selectionEpoch)) return AcceptResult.Stale
         if (suggestion.writable && suggestion.action == SuggestionAction.TrimWeek) {
             if (batchRecovery != null) {
                 return session.writes.runOrBusy(athleteId, AcceptResult.Busy) {
+                    if (selectionEpoch != null && !selected(athleteId, selectionEpoch)) return@runOrBusy AcceptResult.Stale
                     acceptRecoveredCalendarWeek(batchRecovery, suggestion, check, athleteId)
                 }
             }
@@ -1593,6 +1621,7 @@ class AcceptService(
         }
         if (batchRecovery != null) {
             return session.writes.runOrBusy(athleteId, AcceptResult.Busy) {
+                if (selectionEpoch != null && !selected(athleteId, selectionEpoch)) return@runOrBusy AcceptResult.Stale
                 acceptRecoveredCalendar(batchRecovery, suggestion, check, athleteId)
             }
         }

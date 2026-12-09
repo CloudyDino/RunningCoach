@@ -55,6 +55,7 @@ internal class BrowserPlanDetailsRecovery(
             resources =
                 listOf(
                     WriteReservations.libraryFolder(pending.ownerId, pending.folderId),
+                    WriteReservations.plan(pending.ownerId, pending.folderId),
                     BrowserPreferenceResources.plan(pending.folderId.toString()),
                 ),
             details = Json.encodeToString(PendingPlanDetails.serializer(), pending),

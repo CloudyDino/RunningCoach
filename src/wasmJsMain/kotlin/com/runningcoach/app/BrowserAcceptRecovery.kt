@@ -88,6 +88,8 @@ internal class BrowserAcceptRecovery(
         )
         val resources =
             listOfNotNull(
+                WriteReservations.libraryFolder(pending.ownerId, pending.folderId),
+                WriteReservations.plan(pending.ownerId, pending.folderId),
                 WriteReservations.libraryWorkout(pending.ownerId, pending.folderId, pending.workoutId),
                 BrowserPreferenceResources.plan(pending.folderId.toString()),
                 analysisAvailabilityReservation(pending.athleteId, pending.analysedToday),

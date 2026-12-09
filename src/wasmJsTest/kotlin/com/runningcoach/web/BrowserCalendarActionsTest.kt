@@ -40,7 +40,7 @@ import kotlin.time.Instant
 
 class BrowserCalendarActionsTest {
     @Test
-    fun anotherPlanIsShownNotAppliedAndOffersNoEdit() =
+    fun anotherPlanIsShownNotAppliedAndItsMoveWritesOnlyTheFolderWorkout() =
         runHarnessTest {
             val scope = this
             initializeTimeZones()
@@ -50,7 +50,16 @@ class BrowserCalendarActionsTest {
                         .withFolder(COACH, FolderDto(OTHER_PLAN, "Other plan", "PLAN", "2026-12-07T00:00:00", COACH))
                         .withWorkout(COACH, WorkoutDto(OTHER_WORKOUT, OTHER_PLAN, 3, "Other easy", "- 6km Z2 Pace", "Run"))
                 }
-                seedPreferences(calendarEditPreferences())
+                val preferences = calendarEditPreferences()
+                val otherRecord =
+                    PlanRecord(
+                        OTHER_PLAN,
+                        COACH,
+                        RUNNER,
+                        MethodId.DANIELS.name,
+                        requestedStartDate = "2026-12-07",
+                    )
+                seedPreferences(preferences.copy(plans = preferences.plans + ("$OTHER_PLAN" to otherRecord)))
                 val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 try {
                     val now = { Instant.parse("2026-12-07T18:00:00Z") }
@@ -77,12 +86,35 @@ class BrowserCalendarActionsTest {
 
                     actions.calendarLoaded(calendar)
                     actions.select(other, calendar)
-                    assertEquals(NOT_APPLIED_MOVE, actions.editStatus.value.notice)
-                    assertEquals(null, actions.state.value.move)
+                    assertTrue(eventually { !actions.editStatus.value.loading && actions.state.value.move != null })
                     assertEquals(null, actions.state.value.delete)
-                    assertEquals(false, actions.draggable(other, calendar))
+                    assertTrue(actions.draggable(other, calendar))
+                    assertEquals(null, actions.editStatus.value.notice)
+                    assertNotNull(actions.chooseMoveDate(LocalDate(2026, 12, 9))).join()
+                    assertNotNull(
+                        actions.state.value.move
+                            ?.preview,
+                        actions.state.value.move
+                            ?.error,
+                    )
+                    actions.setDeviationAccepted(true)
+                    actions.setDeviationReason("Synthetic test")
+                    assertTrue(
+                        actions.state.value.move
+                            ?.canSave == true,
+                    )
+                    assertNotNull(actions.saveMove()).join()
+                    assertTrue(
+                        actions.state.value.move
+                            ?.verified == true,
+                        actions.state.value.move
+                            ?.error,
+                    )
+                    assertEquals(
+                        listOf("/athlete/$COACH/workouts/$OTHER_WORKOUT"),
+                        upstream.writes().map { it.route },
+                    )
                     assertEquals(null, actions.retryDelete(OTHER_WORKOUT))
-                    assertTrue(upstream.writes().isEmpty())
                     // A folder that no longer exists shows the applied plan.
                     assertEquals(PLAN_FOLDER, views.calendar(RUNNER, null, 9_999L).second.selectedFolderId)
                 } finally {

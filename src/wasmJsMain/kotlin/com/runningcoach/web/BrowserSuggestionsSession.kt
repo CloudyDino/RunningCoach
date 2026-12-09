@@ -52,13 +52,33 @@ internal class BrowserSuggestionsSession(
         suggestion: Suggestion,
         context: AcceptContext,
         athleteId: String,
-    ) = accepting.accept(suggestion, context, athleteId)
+    ) = acceptForSelection(suggestion, context, athleteId, session.selectionEpoch)
+
+    override suspend fun acceptForSelection(
+        suggestion: Suggestion,
+        context: AcceptContext,
+        athleteId: String,
+        selectionEpoch: Long,
+    ): com.runningcoach.app.AcceptResult {
+        requireSelected(athleteId, selectionEpoch)
+        return accepting.accept(suggestion, context, athleteId, selectionEpoch)
+    }
 
     override suspend fun acceptCalendar(
         suggestion: Suggestion,
         check: com.runningcoach.app.CalendarCheck,
         athleteId: String,
-    ) = accepting.acceptCalendar(suggestion, check, athleteId)
+    ) = acceptCalendarForSelection(suggestion, check, athleteId, session.selectionEpoch)
+
+    override suspend fun acceptCalendarForSelection(
+        suggestion: Suggestion,
+        check: com.runningcoach.app.CalendarCheck,
+        athleteId: String,
+        selectionEpoch: Long,
+    ): com.runningcoach.app.AcceptResult {
+        requireSelected(athleteId, selectionEpoch)
+        return accepting.acceptCalendar(suggestion, check, athleteId, selectionEpoch)
+    }
 
     override suspend fun threshold(
         athleteId: String,
