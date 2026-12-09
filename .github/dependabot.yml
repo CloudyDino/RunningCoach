@@ -5,3 +5,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # gradle/actions v6 bundles a proprietary caching component whose use means
+      # accepting separate terms; moving past v5 is a deliberate decision, not a bump.
+      - dependency-name: gradle/actions
+        versions: [">= 6"]
