@@ -305,6 +305,35 @@ class AccountTest {
         }
 
     @Test
+    fun `P3-2 the owner's units read clears a failure to read them`() =
+        runTest {
+            val display = DisplayHolder(AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}), backgroundScope)
+
+            display.ownerUnitsUnread()
+            assertNotNull(display.errors.value.units)
+            display.followOwnerUnits("meters")
+
+            assertNull(display.errors.value.units)
+            assertEquals(Units.KILOMETRES, display.state.value.units)
+        }
+
+    @Test
+    fun `P3-2 a new session whose owner's units can't be read shows the default, not the last account's`() =
+        runTest {
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
+            val display = DisplayHolder(services, backgroundScope)
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER","measurement_preference":"meters"}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", HttpStatusCode.Forbidden, "{}")
+            followOwnerUnits(session(services), display) {}
+            assertEquals(Units.KILOMETRES, display.state.value.units)
+
+            followOwnerUnits(session(services), display) {}
+
+            assertEquals(Units.MILES, display.state.value.units)
+            assertNotNull(display.errors.value.units)
+        }
+
+    @Test
     fun `P3-2 an owner's units read once more clears the last failure to, and a new session forgets another's`() =
         runTest {
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})

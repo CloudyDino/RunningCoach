@@ -128,8 +128,14 @@ class DisplayHolder(
         if (!unitsChosen) mutableErrors.update { it.copy(units = OWNER_UNITS_UNREAD) }
     }
 
-    /** A session starts, perhaps another account's: the last one's failure to read its owner's units no longer applies. */
-    fun sessionStarted() = clearOwnerUnitsUnread()
+    /**
+     * A session starts, perhaps another account's: the last one's owner's units, and any failure to read them, no longer
+     * apply; until this one's are read, unchosen units are the default.
+     */
+    fun sessionStarted() {
+        if (!unitsChosen) mutableState.update { it.copy(units = DisplayState().units) }
+        clearOwnerUnitsUnread()
+    }
 
     private fun clearOwnerUnitsUnread() = mutableErrors.update { if (it.units == OWNER_UNITS_UNREAD) it.copy(units = null) else it }
 
