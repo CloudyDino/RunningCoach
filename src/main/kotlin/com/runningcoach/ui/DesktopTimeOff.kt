@@ -3,14 +3,11 @@ package com.runningcoach.ui
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.prefsIo
-import com.runningcoach.app.todayFor
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.CalendarEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
 
 /** Time off on desktop: [session]'s reads, and away periods and injury reports in the preferences file. */
 internal class DesktopTimeOffSession(
@@ -21,15 +18,15 @@ internal class DesktopTimeOffSession(
     override val oauth get() = session.client.oauth
     override val availability = AvailabilityService(session)
 
-    override suspend fun today(): LocalDate = session.today().toKotlinLocalDate()
+    override suspend fun today(): LocalDate = session.today()
 
-    override fun fallbackToday(): LocalDate = todayFor(null, session.services.clock).toKotlinLocalDate()
+    override fun fallbackToday(): LocalDate = session.deviceToday()
 
     override suspend fun eventsOverlapping(
         from: LocalDate,
         to: LocalDate,
         athleteId: String,
-    ): List<CalendarEvent> = session.eventsOverlapping(from.toJavaLocalDate(), to.toJavaLocalDate(), athleteId)
+    ): List<CalendarEvent> = session.reads.eventsOverlapping(from, to, athleteId)
 
     override suspend fun athleteSettings(athleteId: String): AthleteSettings =
         session.services.prefsIo("read") { it.load().settings(athleteId) }

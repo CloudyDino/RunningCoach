@@ -20,6 +20,9 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
+/** Weeks of activity history the dashboard shows, ending today. */
+const val DASHBOARD_WEEKS = 12
+
 /**
  * How a platform's session differs, stated once rather than by platform:
  * - [athleteZoneRequired]: a write's "today" must come from the athlete's own time zone; without one it is refused (the

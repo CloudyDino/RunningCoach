@@ -30,8 +30,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalTime
-import kotlinx.datetime.toKotlinLocalTime
 
 /** An Away card, [suggestion], to write from [ctx]'s analysis. */
 private class Revision(
@@ -410,10 +408,7 @@ class SuggestionsHolder(
             val ctx = context.accept
             val revising = context.suggestions.any { it.writable && it.action is SuggestionAction.ReviseForAway }
             val replace = if (ctx != null && revising) revisions.replaceRead(ctx, athleteId) else null
-            val at =
-                java.time.LocalTime
-                    .now(session.services.clock)
-                    .toKotlinLocalTime()
+            val at = session.deviceNow().time
             // After a write that applied another plan meanwhile ([followApplied]), the next analysis reads what it chose.
             mutableState.update {
                 it.copy(
