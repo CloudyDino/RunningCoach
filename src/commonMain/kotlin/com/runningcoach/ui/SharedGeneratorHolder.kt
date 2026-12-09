@@ -32,9 +32,12 @@ import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.GeneratedPlanReadiness
 import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
+import com.runningcoach.domain.PlanReadiness
+import com.runningcoach.domain.PlanReadinessState
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
@@ -339,7 +342,9 @@ open class SharedGeneratorHolder(
         inputsCurrent = false
         planWrite.clear()
         autoPreview?.cancel()
-        mutableState.update { it.copy(preview = null, validation = null, warning = null, checks = emptyList(), replacePrompt = null) }
+        mutableState.update {
+            it.copy(preview = null, validation = null, warning = null, checks = emptyList(), replacePrompt = null, planReadiness = null)
+        }
         folderNames?.cancel()
         val names = scope.async { readFolderNames() }.also { folderNames = it }
         return loads.launch {
@@ -412,6 +417,7 @@ open class SharedGeneratorHolder(
                         validation = null,
                         warning = null,
                         checks = emptyList(),
+                        planReadiness = null,
                         defaultCeiling = null,
                         replacePrompt = null,
                         recentRuns = runs,
@@ -747,6 +753,15 @@ open class SharedGeneratorHolder(
      */
     private fun schedulePreview() {
         autoPreview?.cancel()
+        // A Race preview is coming for inputs that read: the readiness note waits for its plan rather than reading an
+        // older one, and only then (user decision 2026-12-08).
+        val form = state.value
+        val coming =
+            inputsCurrent &&
+                form.today != null &&
+                form.planType == PlanType.RACE &&
+                GeneratorRequest.read(form, loaded).let { (request, read) -> request != null && read.isEmpty() }
+        mutableState.update { it.copy(planReadiness = PlanReadinessState.Pending.takeIf { coming }) }
         autoPreview =
             scope.launch {
                 delay(AUTO_PREVIEW_DELAY_MS)
@@ -767,13 +782,23 @@ open class SharedGeneratorHolder(
         val form = state.value
         val athleteId = session.selectedAthleteId.value
         val version = inputVersion
-        val day = form.today ?: return
-        if (!inputsCurrent) return
+        val day = form.today
+        if (day == null || !inputsCurrent) {
+            mutableState.update { it.copy(planReadiness = null) }
+            return
+        }
         val (request, read) = GeneratorRequest.read(form, loaded)
         val nameErrors = nameErrors(form.name)
         if (request == null || read.isNotEmpty()) {
             mutableState.update {
-                it.copy(fieldErrors = read + nameErrors, validation = null, preview = null, warning = null, checks = emptyList())
+                it.copy(
+                    fieldErrors = read + nameErrors,
+                    validation = null,
+                    preview = null,
+                    warning = null,
+                    checks = emptyList(),
+                    planReadiness = null,
+                )
             }
             return
         }
@@ -787,7 +812,9 @@ open class SharedGeneratorHolder(
                 val plan = (validation as? PlanValidation.Ok)?.let { PlanGenerator.generate(it.spec) }
                 // The safe-build notice names the safe-ramp peak, which the default may stop short of (NewTerritory).
                 val warning = plan?.let { PlanRequestValidator.safeBuildWarning(it, PlanGenerator.safeRampPeak(it.spec)) }
-                PreviewOutcome(validation, plan, warning, plan?.let { checkRows(it, warning, day) }.orEmpty())
+                // A blank ceiling stays blank here, so a variant of the plan takes its own default.
+                val readiness = plan?.let { PlanReadiness.assess(request, it) }
+                PreviewOutcome(validation, plan, warning, plan?.let { checkRows(it, warning, day) }.orEmpty(), readiness)
             }
         // The form or the athlete changed while generating: this preview no longer matches them.
         if (version != inputVersion || athleteId != session.selectedAthleteId.value) return
@@ -799,6 +826,7 @@ open class SharedGeneratorHolder(
                 preview = outcome.plan,
                 warning = outcome.warning,
                 checks = outcome.checks,
+                planReadiness = outcome.readiness?.let(PlanReadinessState::Assessed),
                 selectedWeek = outcome.plan?.let { plan -> it.selectedWeek.coerceAtMost(plan.spec.weeks - 1) } ?: it.selectedWeek,
             )
         }
@@ -818,12 +846,13 @@ open class SharedGeneratorHolder(
     /** Selects the preview week the peek shows (SPEC AC 115). */
     override fun selectWeek(index: Int) = mutableState.update { it.copy(selectedWeek = index) }
 
-    /** A preview's result: the validation, the plan when valid, its warning and its checks. */
+    /** A preview's result: the validation, the plan when valid, its warning, its checks and its fit to the race. */
     private class PreviewOutcome(
         val validation: PlanValidation,
         val plan: GeneratedPlan?,
         val warning: SafeBuildWarning?,
         val checks: List<CheckRow>,
+        val readiness: GeneratedPlanReadiness?,
     )
 
     /** Writes the preview to the owner's library only; every field's error shows from now on. */
@@ -912,6 +941,7 @@ open class SharedGeneratorHolder(
                 validation = null,
                 warning = null,
                 checks = emptyList(),
+                planReadiness = null,
                 result = null,
                 renamedTo = null,
                 defaultCeiling = next.defaultCeiling.takeIf { keepDefault },

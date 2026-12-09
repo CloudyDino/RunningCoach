@@ -75,15 +75,117 @@ data class ReadinessNote(
 ) {
     /**
      * The note's lines, completion first: the athlete's figures read by [value], the thresholds by [threshold] and a race
-     * distance's name by [raceName].
+     * distance's name by [raceName]. With a plan state (the overload below) the note judges the generated plan too (user decisions
+     * 2026-12-08): while its preview is [PlanReadinessState.Pending], a line that would say the athlete is in a good spot
+     * reads [CHECKING_LINE] instead and no good performance line shows; a plan that falls short of the race's needs
+     * replaces both checks with one line saying so and what would close the gap ([planFitLine]); a plan that meets them
+     * leaves the note as it is.
      */
     fun lines(
         value: (ReadinessSignal, Double) -> String,
         threshold: (ReadinessSignal, Double) -> String,
         raceName: (Double) -> String,
+    ): List<ReadinessLine> = lines(value, threshold, raceName, plan = null)
+
+    /** [lines], judging the generated plan by its [plan] state as described there. */
+    fun lines(
+        value: (ReadinessSignal, Double) -> String,
+        threshold: (ReadinessSignal, Double) -> String,
+        raceName: (Double) -> String,
+        plan: PlanReadinessState?,
     ): List<ReadinessLine> {
         val race = raceName(distanceM)
-        return listOfNotNull(completionLine(race, value, raceName), performance?.let { performanceLine(it, race, threshold, raceName) })
+        val completion = completionLine(race, value, raceName)
+        val performance = performance?.let { performanceLine(it, race, threshold, raceName) }
+        return when (plan) {
+            null -> listOfNotNull(completion, performance)
+            PlanReadinessState.Pending ->
+                listOfNotNull(if (completion.good) ReadinessLine(CHECKING_LINE, false) else completion, performance?.takeUnless { it.good })
+            is PlanReadinessState.Assessed ->
+                if (plan.readiness.fit.meets) {
+                    listOfNotNull(completion, performance)
+                } else {
+                    listOf(planFitLine(plan.readiness, race, value, threshold))
+                }
+        }
+    }
+
+    /**
+     * The line for a generated plan that falls short of its race's needs: how short (a half or 15K long run of at least
+     * [WALK_BREAK_LONG_RUN_SHARE] of its need expects walk breaks; a marathon plan may not get the runner to the finish
+     * comfortably), the plan's peak week and longest run against the needs, then one fix: one more run a week when that
+     * plan meets them, else a later race (never a shorter one for the 5K or the mile) and, where it holds the plan back, a
+     * higher typed ceiling; a marathon plan also adds weekly mileage, and, when Daniels' 150-minute cap at the runner's
+     * easy pace is short of the long run the marathon needs, walk breaks.
+     */
+    private fun planFitLine(
+        readiness: GeneratedPlanReadiness,
+        race: String,
+        value: (ReadinessSignal, Double) -> String,
+        threshold: (ReadinessSignal, Double) -> String,
+    ): ReadinessLine {
+        val fit = readiness.fit
+        val band = DistanceBand.of(distanceM)
+        val marathon = band == DistanceBand.MARATHON
+        val volume = { v: Double -> if (fit.unit == VolumeUnit.DISTANCE_M) value(ReadinessSignal.LONGEST_RUN, v) else formatMinutes(v) }
+        val status =
+            when {
+                marathon -> "You may not be ready to finish a $race comfortably with this plan."
+                (band == DistanceBand.HALF_MARATHON || band == DistanceBand.FIFTEEN_K) &&
+                    !fit.longRunMet &&
+                    fit.longest >= WALK_BREAK_LONG_RUN_SHARE * fit.neededLongRun - fit.tolerance ->
+                    "The long run is short of the $race target; expect walk breaks."
+                else -> "Not yet in a good spot to finish a $race with this plan."
+            }
+        val needs = RacePlanFit.needs(distanceM)
+        val atPace =
+            if (fit.unit ==
+                VolumeUnit.TIME_SEC
+            ) {
+                " (about ${formatMinutes(fit.neededPeak)} and ${formatMinutes(fit.neededLongRun)} at your easy pace)"
+            } else {
+                ""
+            }
+        val figures =
+            "This plan builds to ${volume(fit.peak)} a week and a ${volume(fit.longest)} long run; a finishing plan peaks at " +
+                "${threshold(ReadinessSignal.WEEKLY_DISTANCE, needs.peakWeekM)} a week and reaches a " +
+                "${threshold(ReadinessSignal.LONGEST_RUN, needs.longRunM)} long run$atPace."
+        val fix =
+            readiness.moreRuns?.let { listOf("With $it runs a week, this plan would meet those needs.") } ?: listOfNotNull(
+                readiness.limitingCeiling?.let {
+                    "Your weekly ceiling of ${volume(it)} holds this plan back; raising it, if that's safe for you, lets it build further."
+                },
+                consider(readiness.laterRaceDate, marathon),
+                walkBreaks(fit, needs, value).takeIf { marathon },
+            )
+        return ReadinessLine((listOf(status, figures) + fix).joinToString(" "), false)
+    }
+
+    /** "Consider a race on or after 3 Jun 2027, or a shorter race.": a shorter race never for the 5K or the mile. */
+    private fun consider(
+        laterRaceDate: LocalDate?,
+        marathon: Boolean,
+    ): String {
+        val options =
+            listOfNotNull(
+                "more weekly mileage (more runs a week)".takeIf { marathon },
+                laterRaceDate?.let { "a race on or after ${formatEnglishDate(it)}" } ?: "a later race",
+                "a shorter race".takeIf { distanceM > FIVE_K_M },
+            )
+        val joined = if (options.size == 1) options.single() else "${options.dropLast(1).joinToString(", ")}, or ${options.last()}"
+        return "Consider $joined."
+    }
+
+    /** Walk breaks when Daniels' 150-minute long run at the runner's easy pace is short of the [needs]' long run; else null. */
+    private fun walkBreaks(
+        fit: PlanFit,
+        needs: RaceNeeds,
+        value: (ReadinessSignal, Double) -> String,
+    ): String? {
+        val cap = fit.upperMaxRun ?: return null
+        if (cap >= needs.longRunM - fit.tolerance) return null
+        return "Daniels caps a long run at ${DanielsBands.UPPER_MAX_RUN_SEC / SECONDS_PER_MINUTE} minutes, " +
+            "${value(ReadinessSignal.LONGEST_RUN, cap)} at your easy pace, so plan walk breaks in the race."
     }
 
     private fun completionLine(
@@ -164,6 +266,13 @@ data class ReadinessNote(
         return (shorter + "a race on or after ${formatEnglishDate(instead.earliestRaceDate)}").joinToString(", or ")
     }
 }
+
+/** The completion line while the preview a plan-fit judgement needs is being built. */
+const val CHECKING_LINE = "Checking whether this plan builds to the race's needs."
+
+// App default (Humphrey, Hansons Half-Marathon Method ch. 4, Table 4.4's 8 mi long runs, the research's floor): a half or
+// 15K plan whose long run reaches 80% of the 10 mi need, 8 mi, is short with walk breaks rather than not ready.
+private const val WALK_BREAK_LONG_RUN_SHARE = 0.8
 
 /**
  * Before a race date is set, the performance check's base advice for a [distanceM] race: the thresholds the athlete

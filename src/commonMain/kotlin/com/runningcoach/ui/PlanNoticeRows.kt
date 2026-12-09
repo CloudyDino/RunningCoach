@@ -36,7 +36,7 @@ internal fun PlanNoticeRows(
     val units = LocalUnits.current
     val raceName = { m: Double -> distanceLabel(m, units).replaceFirstChar(Char::lowercase) }
     val readiness =
-        state.readinessNote?.lines(units::readinessValue, units::readinessThreshold, raceName)
+        state.readinessNote?.lines(units::readinessValue, units::readinessThreshold, raceName, state.planReadiness)
             ?: listOfNotNull(state.readinessBaseNote?.line(units::readinessThreshold, raceName))
     readiness.forEach { Notice(it.text, tone = if (it.good) Tone.SUCCESS else Tone.ATTENTION) }
     state.preview?.laterRaceNote?.let { Notice(it.message(), tone = Tone.ATTENTION) }

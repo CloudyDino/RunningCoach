@@ -5,6 +5,8 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PlanReadiness
+import com.runningcoach.domain.PlanReadinessState
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.RaceReadiness
 import com.runningcoach.domain.ReadinessSignals
@@ -69,7 +71,11 @@ class ReadinessReportTest {
                     appendLine("## ${runner.label}")
                     appendLine("Default ceiling: ${outcome.default?.let(miles)} mi")
                     appendLine("Weekly volumes (mi): ${plan.weeks.joinToString(", ") { miles(it.volume) }}")
-                    appendLine("Peak: ${miles(PlanGrid.peak(plan))} mi; longest run: ${miles(PlanGrid.longest(plan))} mi")
+                    appendLine(
+                        "Peak: ${miles(
+                            PlanGrid.peak(plan),
+                        )} mi; longest run: ${miles(PlanGrid.longest(plan))} mi; hold ${plan.spec.buildHoldWeeks} weeks",
+                    )
                     noteLines(runner.case, plan).forEach { appendLine("Note: $it") }
                 }.trimEnd()
             }
@@ -96,7 +102,15 @@ class ReadinessReportTest {
         val note = RaceReadiness.note(case.distanceM, signals, request.method.id, start, checkNotNull(plan.spec.raceDate), goalSet = false)
         val units = Units.MILES
         val raceName = { m: Double -> distanceLabel(m, units).replaceFirstChar(Char::lowercase) }
-        check(PlanRequestValidator.validate(request.copy(volumeCeiling = plan.spec.volumeCeiling)) is com.runningcoach.domain.PlanValidation.Ok)
-        return note.lines(units::readinessValue, units::readinessThreshold, raceName).map { (if (it.good) "[good] " else "[attention] ") + it.text }
+        check(
+            PlanRequestValidator.validate(
+                request.copy(volumeCeiling = plan.spec.volumeCeiling),
+            ) is com.runningcoach.domain.PlanValidation.Ok,
+        )
+        val fit = PlanReadiness.assess(request, plan)?.let(PlanReadinessState::Assessed)
+        return note.lines(units::readinessValue, units::readinessThreshold, raceName, fit).map {
+            (if (it.good) "[good] " else "[attention] ") +
+                it.text
+        }
     }
 }
