@@ -51,7 +51,7 @@ class SuggestionsHolder(
     private val threshold: ThresholdWriter,
     private val revisions: RevisionService,
 ) {
-    private val mutableState = MutableStateFlow(SuggestionsState())
+    private val mutableState = MutableStateFlow(SuggestionsState(athleteId = session.selectedAthleteId.value))
     val state: StateFlow<SuggestionsState> = mutableState.asStateFlow()
     private val loads = LoadRunner(scope, session) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
     private val writable = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -397,7 +397,16 @@ class SuggestionsHolder(
     private fun analyseWith(methodOverride: MethodId?): Job {
         // This analysis reads the inputs as they are now, so a change marked before it is covered.
         revisionWrite.clear()
-        mutableState.update { it.copy(athleteId = session.selectedAthleteId.value, stale = false) }
+        val selected = session.selectedAthleteId.value
+        mutableState.update {
+            if (it.athleteId == selected) {
+                it.copy(stale = false)
+            } else {
+                // Run for another athlete selected before the switch reset it: nothing of the last athlete's analysis,
+                // its pending confirmation, what its Apply replaces or its picked folder is this one's.
+                it.copy(athleteId = selected, context = null, confirming = null, replace = null, selectedFolderId = null, stale = false)
+            }
+        }
         return loads.launch {
             // Until this analysis succeeds, the previous one's cards belong to another folder or to the plan before a write.
             mutableState.update { it.withoutActions() }

@@ -44,11 +44,11 @@ internal fun TimeOffHolder(
     session: AthleteSession,
     scope: CoroutineScope,
     onChanged: () -> Unit = {},
-): TimeOffHolder = TimeOffHolder(DesktopTimeOffSession(session), scope, onChanged)
+): TimeOffHolder = TimeOffHolder(DesktopTimeOffSession(session), scope, session.services.logger, onChanged)
 
 /** [session]'s away periods in the preferences file. */
 internal fun AwayPeriodsHolder(
     session: AthleteSession,
     scope: CoroutineScope,
     onChanged: () -> Unit = {},
-): AwayPeriodsHolder = AwayPeriodsHolder(DesktopTimeOffSession(session), scope, onChanged)
+): AwayPeriodsHolder = AwayPeriodsHolder(DesktopTimeOffSession(session), scope, session.services.logger, onChanged)

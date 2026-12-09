@@ -116,7 +116,9 @@ internal class SuggestionsSummary(
         error: String? = null,
     ) {
         mutable.value = SuggestionsSummaryState(athleteId, SuggestionsState(context = context, error = error))
-        writable.update { it + (athleteId to actionableCount(context.suggestions)) }
+        // Beside an error (an analysis or an Accept that failed), the page may hold the analysis without its suggestions:
+        // the athlete's flag keeps the last count until an analysis succeeds.
+        if (error == null) writable.update { it + (athleteId to actionableCount(context.suggestions)) }
     }
 
     /** Forgets the athletes no longer listed. */

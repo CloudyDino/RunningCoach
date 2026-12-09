@@ -26,7 +26,7 @@ class GeneratorHolder(
     compute: CoroutineDispatcher,
     onWritten: () -> Unit = {},
     onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
-) : SharedGeneratorHolder(DesktopGeneratorSession(session), writer, scope, compute, onWritten, onApplied) {
+) : SharedGeneratorHolder(DesktopGeneratorSession(session), writer, scope, compute, onWritten, onApplied, session.services.logger) {
     companion object {
         const val FIELD_NAME = SharedGeneratorHolder.FIELD_NAME
         const val FIELD_CURRENT_VOLUME = SharedGeneratorHolder.FIELD_CURRENT_VOLUME

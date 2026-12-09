@@ -1,8 +1,10 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AnalysisContext
+import com.runningcoach.domain.Suggestion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -96,17 +98,21 @@ class SuggestionsSummaryTest {
         }
 
     @Test
-    fun aPageErrorBesideAGoodAnalysisKeepsTheAnalysisAndItsCount() =
+    fun aPageErrorBesideAnAnalysisKeepsTheAnalysisAndTheLastCount() =
         runTest {
             val summary = SuggestionsSummary(backgroundScope, { context() }, { it.message.orEmpty() })
-            val shown = context().copy(folderId = 3)
+            summary.follow("a", SuggestionsState(context = context().copy(suggestions = listOf(writable()))))
+            val stripped = context().copy(folderId = 3)
 
-            // A reject or a preferences write that failed leaves the page's analysis standing.
-            summary.follow("a", SuggestionsState(context = shown, error = "x"))
+            // A failed reject or preferences write leaves the analysis standing; a failed re-analysis or a stopped Accept
+            // leaves it without its suggestions. Either way the athlete's flag keeps the last count.
+            summary.follow("a", SuggestionsState(context = stripped, error = "x"))
 
-            assertEquals(SuggestionsState(context = shown, error = "x"), summary.state.value.suggestions)
-            assertEquals(mapOf("a" to 0), summary.pendingWritable.value)
+            assertEquals(SuggestionsState(context = stripped, error = "x"), summary.state.value.suggestions)
+            assertEquals(mapOf("a" to 1), summary.pendingWritable.value)
         }
+
+    private fun writable() = Suggestion("rule", "reason", "citation", 1L, null, null, true, null, null, null, null, "fingerprint")
 
     @Test
     fun aFollowedPageCountsEachStateAsTheAthleteItIsOf() =
@@ -117,14 +123,31 @@ class SuggestionsSummaryTest {
             // A's analysis arriving after B was selected is still A's, and B's failed one leaves A's count where it was.
             summary.follow(
                 flowOf(
-                    SuggestionsState(),
+                    SuggestionsState(error = "of no athlete"),
                     SuggestionsState(athleteId = "a", context = ofA),
                     SuggestionsState(athleteId = "b", error = "Could not analyse"),
+                    SuggestionsState(error = "of no athlete"),
                 ),
             )
 
             assertEquals(mapOf("a" to 0), summary.pendingWritable.value)
             assertEquals("b", summary.state.value.athleteId)
             assertEquals("Could not analyse", summary.state.value.suggestions.error)
+        }
+
+    @Test
+    fun athleteSummariesLogTheKindOfAnUnexpectedFailure() =
+        runTest {
+            val logged = mutableListOf<String>()
+            val ids = MutableStateFlow(listOf("a"))
+            val summaries =
+                AthleteSummaries(backgroundScope, { ids.value }, ids, MutableStateFlow(emptyMap()), { error("unreadable week") }, {
+                    logged +=
+                        it
+                })
+
+            summaries.load().join()
+
+            assertEquals(listOf("Load failed: IllegalStateException"), logged)
         }
 }

@@ -135,6 +135,7 @@ private fun Shell(
                 onChanged = { events.emit(AppEvent.RealignChanged) },
                 onApplied = { athleteId, folderId -> events.emit(AppEvent.PlanApplied(athleteId, folderId)) },
                 loadError = { loadErrorText(it, session) },
+                log = session.services.logger,
             )
         }
     val dashboard = remember { DashboardHolder(session, sessionScope) }

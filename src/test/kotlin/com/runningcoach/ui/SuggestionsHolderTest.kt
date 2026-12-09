@@ -1204,6 +1204,25 @@ class SuggestionsHolderTest {
         }
 
     @Test
+    fun `an analysis started for a newly selected athlete before the switch resets the page holds nothing of the last one's`() =
+        runTest {
+            raceAnchorAndRunSettings(OTHER_ATHLETE)
+            overCeilingHolder()
+            val holder = holder(athletes = listOf(ATHLETE, OTHER_ATHLETE))
+            holder.analyse().join()
+            assertNotNull(holder.state.value.context)
+
+            // Selected, and analysed (a stale mark, an event or an action), before the switch's own reset has run.
+            lastSession.select(OTHER_ATHLETE)
+            holder.analyse()
+
+            assertEquals(OTHER_ATHLETE, holder.state.value.athleteId)
+            assertNull(holder.state.value.context)
+            assertNull(holder.state.value.replace)
+            assertNull(holder.state.value.confirming)
+        }
+
+    @Test
     fun `a fully labelled plan with a T step hand-repaced to easy pace keeps writable edits`() =
         runTest {
             val e = DanielsMethod().bands(vdotOf(recentRace)).e

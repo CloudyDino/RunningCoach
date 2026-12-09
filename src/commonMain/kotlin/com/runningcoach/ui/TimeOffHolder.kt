@@ -25,6 +25,7 @@ import kotlinx.datetime.LocalDate
 class TimeOffHolder(
     private val session: TimeOffSession,
     private val scope: CoroutineScope,
+    private val log: (String) -> Unit = {},
     private val onChanged: () -> Unit = {},
 ) {
     private val mutableState = MutableStateFlow(TimeOffState())
@@ -32,10 +33,10 @@ class TimeOffHolder(
 
     // Each source's failure is caught and shown on its own as it is read, so a load reports nothing here, and never
     // clears what the last change said (COR-1, COR-6).
-    private val loads = LoadRunner(scope, session::loadErrorText) { _, _ -> }
+    private val loads = LoadRunner(scope, session::loadErrorText, log) { _, _ -> }
 
     /** The away periods' form and store. */
-    val away = AwayPeriodsHolder(session, scope, onChanged)
+    val away = AwayPeriodsHolder(session, scope, log, onChanged)
 
     /** The editor and delete confirmation of the athlete's span events, which reads the list again after each write. */
     val spans =

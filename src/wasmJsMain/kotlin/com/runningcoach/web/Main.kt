@@ -161,7 +161,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         graph.availability,
                         errorText,
                     )
-                val holder = TimeOffHolder(timeOffSession, scope) { events.emit(AppEvent.TimeOffChanged) }
+                val holder = TimeOffHolder(timeOffSession, scope, ::println) { events.emit(AppEvent.TimeOffChanged) }
                 WebTimeOff(
                     holder,
                     CalendarSpans(timeOffSession, scope) {
@@ -239,6 +239,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     },
                     onApplied = { athleteId, _ -> refreshPlanState(athleteId) },
                     loadError = generatorLoadError,
+                    log = ::println,
                 )
             }
         val generator =
@@ -254,6 +255,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         events.emit(AppEvent.PlanWritten)
                         scope.launch { planRecovery.refresh(session.reads.selectedAthleteId.value) }
                     },
+                    log = ::println,
                 ).also { it.setUnits(display.state.value.units) }
             }
         val actions =

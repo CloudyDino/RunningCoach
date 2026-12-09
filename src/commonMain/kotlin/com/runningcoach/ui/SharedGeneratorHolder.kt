@@ -69,6 +69,7 @@ open class SharedGeneratorHolder(
     private val compute: CoroutineDispatcher,
     private val onWritten: () -> Unit = {},
     private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
+    private val log: (String) -> Unit = {},
 ) : GeneratorActions {
     private val mutableState = MutableStateFlow(GeneratorState())
     val state: StateFlow<GeneratorState> = mutableState.asStateFlow()
@@ -77,7 +78,7 @@ open class SharedGeneratorHolder(
     private val mutableChanges = MutableStateFlow(0L)
     val changes: StateFlow<Long> = mutableChanges.asStateFlow()
     private val loads =
-        PortableLoadRunner(scope, session::generatorLoadError) { loading, error ->
+        PortableLoadRunner(scope, session::generatorLoadError, log) { loading, error ->
             // A load never hides the shown write's error; both are listed.
             val text = listOfNotNull(error, shownWrite?.error).joinToString("\n").ifEmpty { null }
             mutableState.update { it.copy(loading = loading, error = text) }

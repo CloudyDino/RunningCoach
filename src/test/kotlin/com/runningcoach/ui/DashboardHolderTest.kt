@@ -805,6 +805,28 @@ class DashboardHolderTest {
             session.close()
         }
 
+    @Test
+    fun `a desktop load stopped by anything else logs the failure's kind`() =
+        runTest {
+            val logged = mutableListOf<String>()
+            val session =
+                AthleteSession(
+                    testClient(server),
+                    OWNER,
+                    listOf(OWNER),
+                    AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {
+                        logged += it
+                    }),
+                )
+            var status: String? = null
+
+            LoadRunner(backgroundScope, session) { _, error -> status = error }.launch { error("unreadable") }.join()
+
+            assertEquals(LOAD_FAILED, status)
+            assertEquals(listOf("Load failed: IllegalStateException"), logged)
+            session.close()
+        }
+
     /** The owner's plan 7, applied as [trainingPlan] says, with two workouts and nothing else on record. */
     private fun planWithoutDates(trainingPlan: String) {
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = trainingPlan)
