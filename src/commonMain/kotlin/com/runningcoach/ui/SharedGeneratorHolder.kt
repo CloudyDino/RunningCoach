@@ -291,6 +291,14 @@ open class SharedGeneratorHolder(
 
     /** Clears everything of the previous athlete; their write outcome waits for them. */
     private fun resetForSelection() {
+        // Nothing still reading or computing for the previous athlete may fill in the new one's form.
+        loads.cancel()
+        folderNames?.cancel()
+        folderNames = null
+        autoPreview?.cancel()
+        defaultJob?.cancel()
+        defaultJob = null
+        defaultGeneration++
         // The previous athlete's anchors and ceiling never apply to the new selection; its write outcome waits for it.
         val selected = session.selectedAthleteId.value
         shownWrite?.takeIf { it.athleteId != selected }?.let { unseenWrites[it.athleteId] = it }
@@ -387,6 +395,8 @@ open class SharedGeneratorHolder(
             // A coached athlete's default plan name carries their first name.
             val coached = profile?.name?.let(::firstName)?.takeIf { it.isNotBlank() && athleteId != session.analysisOwnerId }
             val inputs = LoadedInputs.of(day, stored, history, events, through, applied, weekdays).copy(athleteFirstName = coached)
+            // A load for an athlete no longer selected fills in nothing of the one now shown.
+            if (athleteId != session.selectedAthleteId.value) return@launch
             loaded = inputs
             val runs = window.runs.sortedByDescending { it.startDateLocal }
             val candidates = anchorCandidates(runs, stored, day)

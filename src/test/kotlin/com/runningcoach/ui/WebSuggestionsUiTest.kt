@@ -339,6 +339,45 @@ class WebSuggestionsUiTest {
         }
 
     @Test
+    fun `a Realign change while the page is shown analyses once, through the page's own reload`() =
+        runComposeUiTest {
+            val events = AppEvents()
+            val session = MutableInjuryAnalysisSession()
+            lateinit var suggestions: WebSuggestionsHolder
+            setContent {
+                val scope = rememberCoroutineScope()
+                suggestions = remember { WebSuggestionsHolder(session, scope) {} }
+                var refresh by remember { mutableIntStateOf(0) }
+                // As the browser's shell follows the session's changes, with the Suggestions page shown.
+                DisposableEffect(events) {
+                    val stop = events.followOnWeb({}, { suggestions.load() }, {}, { true }) { refresh++ }
+                    onDispose { stop() }
+                }
+                RunningCoachTheme(ThemeMode.DARK) {
+                    WebSuggestionsPage(
+                        holder = suggestions,
+                        setup = PlanHistoryGateState("runner", ready = true),
+                        athleteId = "runner",
+                        locked = false,
+                        refresh = refresh,
+                        onConfirmHistory = {},
+                        onReload = {},
+                    )
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { session.analyses == 1 && suggestions.state.value.context != null }
+
+            runOnIdle { events.emit(AppEvent.RealignChanged) }
+            waitUntil(timeoutMillis = 5_000) { session.analyses >= 2 }
+            // Long enough, in the clock and in real time, for any second analysis to have started.
+            mainClock.advanceTimeBy(SETTLE_MS)
+            Thread.sleep(SETTLE_MS)
+            waitForIdle()
+
+            assertEquals(2, session.analyses)
+        }
+
+    @Test
     fun `the page header offers Report injury, as on the desktop, and it opens the report form`() =
         runComposeUiTest {
             val session = MutableInjuryAnalysisSession()
@@ -905,3 +944,5 @@ private class MutableInjuryAnalysisSession : WebSuggestionsSession {
 
     override fun errorText(error: Exception) = error.message.orEmpty()
 }
+
+private const val SETTLE_MS = 500L

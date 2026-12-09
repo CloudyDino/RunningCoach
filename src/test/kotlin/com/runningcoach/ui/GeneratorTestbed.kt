@@ -94,17 +94,25 @@ internal class GeneratorTestbed(
         historyReadyFor: Flow<String?>,
     ): Pair<AthleteSession, SharedGeneratorHolder> {
         val dispatcher = StandardTestDispatcher(scope.testScheduler)
+        return gatedHolder(scope.backgroundScope, dispatcher, historyReadyFor).also { scope.testScheduler.runCurrent() }
+    }
+
+    /** [gatedHolder] whose coroutines run in [scope] and on [dispatcher], for a screen test with real dispatchers. */
+    fun gatedHolder(
+        scope: CoroutineScope,
+        dispatcher: CoroutineDispatcher,
+        historyReadyFor: Flow<String?>,
+    ): Pair<AthleteSession, SharedGeneratorHolder> {
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, dispatcher)
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
         val holder =
             SharedGeneratorHolder(
                 AppGeneratorSession(session, { it.message.orEmpty() }, {}),
                 PlanWriter(session, VerificationRunner(session)),
-                scope.backgroundScope,
+                scope,
                 dispatcher,
                 historyReadyFor = historyReadyFor,
             )
-        scope.testScheduler.runCurrent()
         return session to holder
     }
 

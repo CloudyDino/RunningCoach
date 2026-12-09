@@ -176,6 +176,7 @@ internal fun ReadOnlyShell(
                 { athleteId -> if (athleteId == reads.selectedAthleteId.value) suggestions.followApplied() },
                 { suggestions.load() },
                 { generator.reload() },
+                { tab == AppTab.SUGGESTIONS },
             ) { stale ->
                 refresh++
                 if (stale) analysisStale++
@@ -540,13 +541,15 @@ internal fun ReadOnlyShell(
 /**
  * How the browser's screens follow a change made on one of them: each reads the calendar and Dashboard again
  * ([reload]), and marks the analysis out of date unless it was run again at once. A plan applied for an athlete is the
- * one Suggestions follows for them ([followApplied]; RR-1), a Realign change analyses again at once ([analyse]), and time
- * off or the calendar's spans changed read the plan builder's inputs again ([reloadBuilder], C-G4), as on the desktop.
+ * one Suggestions follows for them ([followApplied]; RR-1); time off or the calendar's spans changed read the plan
+ * builder's inputs again ([reloadBuilder], C-G4); a Realign change analyses again at once
+ * ([analyse]), as on the desktop, unless the Suggestions page is shown ([pageShown]), which [reload] reads again itself.
  */
 internal fun AppEvents.followOnWeb(
     followApplied: (athleteId: String) -> Unit,
     analyse: () -> Unit,
     reloadBuilder: () -> Unit,
+    pageShown: () -> Boolean,
     reload: (stale: Boolean) -> Unit,
 ): () -> Unit =
     subscribe { event ->
@@ -556,7 +559,7 @@ internal fun AppEvents.followOnWeb(
                 reload(false)
             }
             AppEvent.RealignChanged -> {
-                analyse()
+                if (!pageShown()) analyse()
                 reload(false)
             }
             AppEvent.TimeOffChanged, AppEvent.SpansChanged -> {

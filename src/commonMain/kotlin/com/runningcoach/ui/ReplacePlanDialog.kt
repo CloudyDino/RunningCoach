@@ -128,18 +128,19 @@ internal fun ReplacePlanDialog(
     onConfirm: () -> Unit,
     onDecline: () -> Unit,
     review: ReplaceReview = ReplaceReview(),
+    confirmEnabled: Boolean = true,
 ) {
     // On a phone, a full-screen sheet with Apply and Cancel stacked in a bar that stays in view; ✕ and Back decline.
     AdaptiveSheet(
         onDecline,
         reviewCaption(review),
         actions = {
-            AppButton(applyLabel(review), onConfirm, kind = ButtonKind.PRIMARY, fullWidth = true)
+            AppButton(applyLabel(review), onConfirm, kind = ButtonKind.PRIMARY, enabled = confirmEnabled, fullWidth = true)
             AppButton("Cancel", onDecline, kind = ButtonKind.SECONDARY, fullWidth = true)
         },
         content = { ReviewFacts(info, consequence, review) },
     ) {
-        ReplaceReviewSheet(info, consequence, review, onConfirm, onDecline, Modifier.padding(Spacing.pane))
+        ReplaceReviewSheet(info, consequence, review, onConfirm, onDecline, Modifier.padding(Spacing.pane), confirmEnabled)
     }
 }
 
@@ -156,6 +157,7 @@ internal fun ReplaceReviewSheet(
     onConfirm: () -> Unit,
     onDecline: () -> Unit,
     modifier: Modifier = Modifier,
+    confirmEnabled: Boolean = true,
 ) {
     Surface(
         modifier.widthIn(max = TriageSize.sheetWidth),
@@ -172,7 +174,7 @@ internal fun ReplaceReviewSheet(
             ReviewFacts(info, consequence, review)
             // Cancel moves under Apply only when the row has no room for both, so neither is ever squeezed (R1).
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                AppButton(applyLabel(review), onConfirm, kind = ButtonKind.PRIMARY)
+                AppButton(applyLabel(review), onConfirm, kind = ButtonKind.PRIMARY, enabled = confirmEnabled)
                 AppButton("Cancel", onDecline, kind = ButtonKind.GHOST)
             }
         }

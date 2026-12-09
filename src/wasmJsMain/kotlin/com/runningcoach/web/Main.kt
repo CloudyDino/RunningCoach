@@ -45,6 +45,7 @@ import com.runningcoach.ui.WEB_REMOVE_DETAIL
 import com.runningcoach.ui.WebSuggestionsHolder
 import com.runningcoach.ui.WebTimeOff
 import com.runningcoach.ui.browserReadErrorText
+import com.runningcoach.ui.followPlanRecovery
 import com.runningcoach.ui.readLoadErrorText
 import com.runningcoach.ui.theme.preloadBundledFonts
 import com.runningcoach.ui.theme.preloadSymbolFallbacks
@@ -227,27 +228,6 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     planRecovery.refresh(session.reads.selectedAthleteId.value)
                 }
             }
-        val realign =
-            remember(session, store) {
-                RealignHolder(
-                    editSession,
-                    graph.analysis,
-                    planWriting.revisions,
-                    scope,
-                    Dispatchers.Default,
-                    // As on the desktop: told to the session's screens, which analyse again and follow what was applied.
-                    onChanged = {
-                        refreshPlanState(session.reads.selectedAthleteId.value)
-                        events.emit(AppEvent.RealignChanged)
-                    },
-                    onApplied = { athleteId, folderId ->
-                        refreshPlanState(athleteId)
-                        events.emit(AppEvent.PlanApplied(athleteId, folderId))
-                    },
-                    loadError = generatorLoadError,
-                    log = ::println,
-                )
-            }
         val generator =
             remember(session, store) {
                 val generatorSession =
@@ -269,10 +249,35 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     historyReadyFor = generatorSetup.state.map { it.athleteId.takeIf { _ -> it.ready } },
                 ).also { it.setUnits(display.state.value.units) }
             }
+        val realign =
+            remember(session, store) {
+                RealignHolder(
+                    editSession,
+                    graph.analysis,
+                    planWriting.revisions,
+                    scope,
+                    Dispatchers.Default,
+                    // As on the desktop: told to the session's screens, which analyse again and follow what was applied.
+                    onChanged = {
+                        refreshPlanState(session.reads.selectedAthleteId.value)
+                        events.emit(AppEvent.RealignChanged)
+                    },
+                    onApplied = { athleteId, folderId ->
+                        refreshPlanState(athleteId)
+                        events.emit(AppEvent.PlanApplied(athleteId, folderId))
+                        // The plan builder reads the applied plan's record again; its own writes keep theirs.
+                        generator.reload()
+                    },
+                    loadError = generatorLoadError,
+                    log = ::println,
+                )
+            }
         val actions =
             remember(session, store) {
                 BrowserCalendarActions(editSession, store, edits, history, scope)
             }
+        // A plan write finished or released here changes what the plan builder read.
+        LaunchedEffect(planRecovery, generator) { followPlanRecovery(planRecovery.state) { generator.reload() } }
         // Calendar edits and suggestion writes count their changes; each is told to the session's other screens.
         LaunchedEffect(actions) { actions.changes.drop(1).collect { events.emit(AppEvent.CalendarEdited) } }
         LaunchedEffect(suggestions) { suggestions.changes.drop(1).collect { events.emit(AppEvent.SuggestionWritten) } }

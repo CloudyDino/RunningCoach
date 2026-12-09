@@ -12,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.ui.components.AppButton
@@ -87,8 +86,8 @@ internal fun PlanScreen(
         context = "for $athleteName",
         loading = gateState.busy || state.loading,
         actions = {
-            // The note takes what the reload button leaves, so a narrow header shortens it rather than squeezing the button (G5).
-            Muted("Uses $LOOKBACK_WEEKS weeks of history", Modifier.weight(1f, fill = false), maxLines = 1)
+            // Wrapped where the header is narrow, never cut short; a phone's top bar wraps its actions under the title (G5).
+            Muted("Uses $LOOKBACK_WEEKS weeks of history")
             RealignAction(realign, realigning.copy(enabled = ready && realigning.enabled))
             IconAction(
                 AppIcons.Refresh,
@@ -106,6 +105,7 @@ internal fun PlanScreen(
             { id, pendingAthlete, retry -> actThenRefresh { recovery.check(id, pendingAthlete, retry) } },
             { id, pendingAthlete -> actThenRefresh { recovery.abandon(id, pendingAthlete) } },
         )
+        if (ready) state.error?.let { ErrorText(it) }
         if (realigning.open || realigning.result != null) RealignCard(realign, athleteName, onViewCalendar)
         gateState.error?.let { ErrorText(it) }
         if (gateState.athleteId == athleteId && gateState.needsHistory) {
@@ -139,7 +139,6 @@ internal fun PlanScreen(
                     Muted(DESKTOP_SETTINGS_UNKNOWN)
                 }
             }
-            state.error?.let { ErrorText(it) }
             val stack = LocalWindowWidth.current < Breakpoints.Expanded
             val displayState = state.copy(writing = state.writing || locked)
             Split(stack, 5f, 6f, { FormCard(displayState, holder) }, {
@@ -152,7 +151,15 @@ internal fun PlanScreen(
     if (ready) {
         state.replacePrompt?.let { info ->
             val review = newPlanReview(state.preview, athleteName)
-            ReplacePlanDialog(info, NEW_PLAN_REPLACES, { if (!lock.isLocked()) holder.confirmReplace() }, holder::declineReplace, review)
+            // While a save runs, Apply is disabled, as every action the lock holds is (Q1).
+            ReplacePlanDialog(
+                info,
+                NEW_PLAN_REPLACES,
+                { if (!lock.isLocked()) holder.confirmReplace() },
+                holder::declineReplace,
+                review,
+                confirmEnabled = !locked,
+            )
         }
     }
 }

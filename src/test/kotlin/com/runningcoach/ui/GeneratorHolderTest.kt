@@ -676,6 +676,31 @@ class GeneratorHolderTest {
             session.close()
         }
 
+    @Test
+    fun `a load still running when another athlete is selected, whose history isn't ready, fills in nothing of theirs`() =
+        runTest {
+            val answer = CompletableDeferred<Unit>()
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/activities") {
+                answer.await()
+                respondJson("[]")
+            }
+            ownerActivities()
+            coachedActivities()
+            val ready = MutableStateFlow<String?>(OWNER)
+            val (session, holder) = bed.gatedHolder(this, ready)
+            settle { bed.server.requests.any { it.path == "/athlete/$OWNER/activities" } }
+
+            session.select(COACHED)
+            settle()
+            answer.complete(Unit)
+            settle()
+
+            assertNull(holder.state.value.today)
+            assertEquals(emptyList(), holder.state.value.recentRuns)
+            assertFalse(holder.state.value.loading)
+            session.close()
+        }
+
     /**
      * Runs the holder's coroutines until [done], letting the fake server's requests, which run on threads of its own, be
      * answered in real time; with no condition, for a short while, long enough for any request started to arrive.

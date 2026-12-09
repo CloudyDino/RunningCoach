@@ -2,9 +2,14 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PendingPlanWrite
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 
 /** The plan writes this device left unfinished for an athlete, and the outcome of the last one checked or released. */
 internal data class PlanRecoveryState(
@@ -56,3 +61,17 @@ internal object NoPlanRecovery : PlanRecovery {
         athleteId: String,
     ) = Unit
 }
+
+/**
+ * Calls [reload] after each outcome [recovery] reports for an unfinished plan write it checked, sent again or released:
+ * one that finished a create or an apply changes the applied plan's record and the folder names taken.
+ */
+internal suspend fun followPlanRecovery(
+    recovery: Flow<PlanRecoveryState>,
+    reload: () -> Unit,
+) = recovery
+    .map { it.result }
+    .distinctUntilChanged()
+    .drop(1)
+    .filterNotNull()
+    .collect { reload() }
