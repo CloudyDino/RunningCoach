@@ -49,7 +49,7 @@ object PlanDetailsBlock {
     private const val FIRST_LINE = "Created by RunningCoach."
     private val json = Json { encodeDefaults = true }
     private val localOnly = setOf("movedEvents", "movedWorkouts", "acceptedDeviations", "deletedWorkouts", "sharedDetailsPending")
-    private val optionalLocal = setOf("browserHistoryStartedOn")
+    private val optionalLocal = setOf("browserHistoryStartedOn", "sharedDetailsPending")
     private val details =
         setOf(
             "ownerId",
@@ -90,7 +90,14 @@ object PlanDetailsBlock {
             "volumeCeilingSecondsConfigured",
             "fitnessAnchor",
         )
-    private val optionalShared = details - setOf("ownerId", "athleteId", "method", "origin")
+    private val optionalShared =
+        setOf(
+            "volumeCeilingMeters",
+            "volumeCeilingSeconds",
+            "volumeCeilingMetersConfigured",
+            "volumeCeilingSecondsConfigured",
+            "fitnessAnchor",
+        )
 
     /** Returns the existing text unchanged outside the block. Rejects ambiguous or invalid existing blocks. */
     fun descriptionFor(
@@ -200,7 +207,7 @@ object PlanDetailsBlock {
 
     /**
      * The shared fields from the latest folder description, with only device-local history from [local] retained.
-     * Shared details win over a stale local copy, so another device's plan settings and anchor take effect on analysis.
+     * A differing local goal without a pending marker is treated as an unsynced edit from an older app version.
      */
     fun withSharedDetails(
         local: PlanRecord?,
@@ -213,7 +220,12 @@ object PlanDetailsBlock {
             local?.takeIf { it.folderId == folderId && it.ownerId == ownerId && it.athleteId == athleteId }
         val shared = (read(description, ownerId, athleteId, folderId) as? PlanDetailsRead.Found)?.record
         if (shared == null) return local
-        val pending = matchingLocal?.sharedDetailsPending.orEmpty()
+        val localGoalDiffers =
+            matchingLocal != null &&
+                (matchingLocal.goalTimeSec != shared.goalTimeSec || matchingLocal.goalBeforeLayoff != shared.goalBeforeLayoff)
+        val pending =
+            matchingLocal?.sharedDetailsPending.orEmpty() +
+                if (localGoalDiffers) setOf(GOAL) else emptySet()
         return shared.copy(
             goalTimeSec = if (GOAL in pending) matchingLocal?.goalTimeSec else shared.goalTimeSec,
             goalBeforeLayoff = if (GOAL in pending) matchingLocal?.goalBeforeLayoff else shared.goalBeforeLayoff,
@@ -238,13 +250,13 @@ object PlanDetailsBlock {
             acceptedDeviations = matchingLocal?.acceptedDeviations.orEmpty(),
             deletedWorkouts = matchingLocal?.deletedWorkouts.orEmpty(),
             browserHistoryStartedOn = matchingLocal?.browserHistoryStartedOn,
-            sharedDetailsPending = matchingLocal?.sharedDetailsPending.orEmpty(),
+            sharedDetailsPending = pending,
         )
     }
 
     private fun payload(record: PlanRecord): String {
         val fields = json.encodeToJsonElement(PlanRecord.serializer(), record).jsonObject
-        require(fields.keys - optionalLocal == details + localOnly + "folderId") {
+        require(fields.keys - optionalLocal - optionalShared == (details - optionalShared) + (localOnly - optionalLocal) + "folderId") {
             "Plan record fields require an explicit sharing decision"
         }
         val compact =

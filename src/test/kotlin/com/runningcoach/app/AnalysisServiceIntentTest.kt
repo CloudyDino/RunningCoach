@@ -12,6 +12,7 @@ import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
@@ -265,6 +266,30 @@ class AnalysisServiceIntentTest {
             store.update {
                 it.copy(plans = mapOf("$APPLIED_ID" to PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name)))
             }
+
+    @Test
+    fun `analysis finds active normal injury markers beyond the ordinary calendar lookback`() =
+            runTest {
+                val started = today.minusDays(400)
+                val event =
+                    """[{"id":91,"category":"INJURED","start_date_local":"${started}T00:00:00","end_date_local":"${started.plusDays(1)}T00:00:00","name":"Old injury","training_availability":"NORMAL","external_id":"${InjuryCalendarReport.activeId("old-report")}"}]"""
+                appliedFolderOverItsCeiling(events = event)
+                val services =
+                    AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+                val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+                try {
+                    val context = AnalysisService(session).analyse(null, null)
+
+                    assertEquals(started.toString(), context.activeInjury?.startDate.toString())
+                    assertTrue(
+                        server.requests
+                            .filter { it.path == "/athlete/$OWNER/events" }
+                            .any { java.time.LocalDate.parse(it.query.getValue("oldest")).isBefore(started) },
+                    )
+                } finally {
+                    session.close()
+                }
+            }
             val services =
                 AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
@@ -409,13 +434,14 @@ class AnalysisServiceIntentTest {
      */
     private fun appliedFolderOverItsCeiling(
         activities: String = "[]",
+        events: String = "[]",
         folderDescription: String? = null,
         folderAthleteId: String = OWNER,
     ) {
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":$APPLIED_ID,"timezone":"UTC"}""")
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = activities)
-        server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = events)
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
         server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")
         server.onJson(

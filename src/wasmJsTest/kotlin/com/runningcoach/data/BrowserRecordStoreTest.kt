@@ -24,6 +24,9 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 class BrowserRecordStoreTest {
+    private val baselinePreferencesWithPlan =
+        """{"ownerAthleteId":"i1","coachedAthleteIds":[],"athletes":{},"plans":{"700":{"folderId":700,"ownerId":"i1","athleteId":"i2","method":"DANIELS","raceDate":null,"raceDistanceMeters":null,"requestedStartDate":null,"runsPerWeek":null,"peakCeiling":null,"basis":null,"goalTimeSec":null,"goalBeforeLayoff":null,"origin":"GENERATED","planType":"RACE","taperWeeks":null,"downWeekEvery":null,"downWeekIndexes":[],"replacedLongestRuns":{},"replacedVolumes":{},"stretches":[],"limitedWeekdays":{},"runCaps":null,"runDays":null,"longRunDay":null,"levels":null,"revisedFrom":null,"realignedLayoff":null,"postRaceVolume":null,"movedEvents":{},"movedWorkouts":{},"acceptedDeviations":[],"buildPeakWeek":null,"builtOn":null,"pacesEstimated":false,"distanceUnit":null,"walksCounted":null,"deletedWorkouts":{}}},"athleteNames":{},"display":{"units":"MILES","theme":"SYSTEM"},"oauthSignIn":false}"""
+
     private val preferences =
         AppPreferences(
             ownerAthleteId = "i1",
@@ -54,6 +57,34 @@ class BrowserRecordStoreTest {
         val invalid = withStart.copy(plans = mapOf("700" to record.copy(browserHistoryStartedOn = "2026-02-30")))
         assertFailsWith<IllegalArgumentException> { BrowserPreferencesCodec.encode(invalid) }
     }
+
+    @Test
+    fun baselineBrowserRecordsWithPlansRemainReadableByTheJournal() =
+        runTest {
+            val decoded = BrowserPreferencesCodec.decode(baselinePreferencesWithPlan, "i1")
+            assertEquals(
+                PlanRecord(700, "i1", "i2", "DANIELS"),
+                decoded.plans.getValue("700"),
+            )
+            assertEquals(baselinePreferencesWithPlan, BrowserPreferencesCodec.encode(decoded))
+
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                writeLegacyRecord(name, baselinePreferencesWithPlan).await<JsAny?>()
+                val intent =
+                    BrowserScopedWriteIntent(
+                        "baseline-plan",
+                        "plan-details",
+                        listOf(WriteReservations.plan("i1", 700)),
+                        "baseline",
+                    )
+                assertTrue(BrowserWriteJournal(name, "i1").begin(intent))
+                assertEquals(listOf(intent), BrowserWriteJournal(name, "i1").pending())
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
 
     @Test
     fun scopedReadsAndUpdatesRespectPendingResources() =

@@ -16,6 +16,7 @@ import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanIntent
@@ -107,12 +108,16 @@ class AnalysisService(
         val wellness = session.analysisWellness(today.minus(LOOKBACK_WEEKS, DateTimeUnit.WEEK), today)
         val eventsFrom = today.minus(ANALYSIS_EVENTS_BACK_DAYS, DateTimeUnit.DAY)
         val eventsTo = today.plus(ANALYSIS_EVENTS_AHEAD_DAYS, DateTimeUnit.DAY)
-        val read = session.analysisEventsWithLookback(eventsFrom, eventsTo)
+        val reportHistoryFrom = today.minus(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, DateTimeUnit.DAY)
+        val read = session.analysisEventsWithLookback(minOf(from, reportHistoryFrom), eventsTo)
         val events = CalendarEventRanges.overlapping(read, eventsFrom, eventsTo)
         val awaySpans = DtoMapping.awaySpans(settings.awayPeriods)
         // Rule 0 counts SICK and INJURED days back to the activity window's start, so its spans reach that far.
         val calendarSpans =
-            EventSpans.spans(CalendarEventRanges.overlapping(read, from, eventsTo)) + awaySpans
+            (
+                EventSpans.spans(CalendarEventRanges.overlapping(read, from, eventsTo)) +
+                    EventSpans.spans(read.filter { InjuryCalendarReport.isReport(it.externalId) })
+            ).distinctBy { it.eventId } + awaySpans
         val athlete = session.analysisAthlete()
 
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.

@@ -31,6 +31,7 @@ import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
@@ -59,7 +60,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /**
  * Builds a plan for the selected athlete from the form, anchors and volume ceiling. Loading and previewing only read
@@ -288,21 +291,20 @@ open class SharedGeneratorHolder(
                     ?.takeIf { it.ownerId == session.analysisOwnerId && it.athleteId == athleteId }
             val applied =
                 planDto.trainingPlanId?.let { folderId ->
-                    val folder =
-                        names
-                            .await()
-                            ?.filter { it.id == folderId }
-                            ?.singleOrNull()
-                            ?.takeIf { it.athleteId == session.analysisOwnerId }
-                    folder?.let {
-                        PlanDetailsBlock.withSharedDetails(
-                            appliedLocal,
-                            it.description,
-                            session.analysisOwnerId,
-                            athleteId,
-                            folderId,
-                        )
-                    } ?: appliedLocal
+                    val matchingFolders = names.await()?.filter { it.id == folderId }
+                    when {
+                        matchingFolders == null -> appliedLocal
+                        matchingFolders.size != 1 -> null
+                        matchingFolders.single().athleteId != session.analysisOwnerId -> null
+                        else ->
+                            PlanDetailsBlock.withSharedDetails(
+                                appliedLocal,
+                                matchingFolders.single().description,
+                                session.analysisOwnerId,
+                                athleteId,
+                                folderId,
+                            )
+                    }
                 }
             val window = session.analysisWindowActivities(athleteId, day, stored.hardEffortActivityIds)
             val history = window.listed + session.analysisActivitiesBefore(window.from, day)
@@ -310,11 +312,13 @@ open class SharedGeneratorHolder(
             val through = GeneratorDefaults.eventsThrough(day, GeneratorRequest.lastDay(state.value, day))
             val events =
                 try {
-                    CalendarEventRanges.overlapping(
-                        session.analysisEventsWithLookback(GeneratorDefaults.eventsFrom(day), through),
-                        GeneratorDefaults.eventsFrom(day),
-                        through,
-                    )
+                    val eventsFrom = GeneratorDefaults.eventsFrom(day)
+                    val reportHistoryFrom = day.minus(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, DateTimeUnit.DAY)
+                    val read = session.analysisEventsWithLookback(minOf(eventsFrom, reportHistoryFrom), through)
+                    (
+                        CalendarEventRanges.overlapping(read, eventsFrom, through) +
+                            read.filter { InjuryCalendarReport.isReport(it.externalId) }
+                    ).distinctBy { it.id }
                 } catch (e: IntervalsApiException) {
                     null
                 }

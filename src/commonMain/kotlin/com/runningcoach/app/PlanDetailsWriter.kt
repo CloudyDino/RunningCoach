@@ -91,23 +91,39 @@ class PlanDetailsWriter(
             var savedRecord: PlanRecord? = null
             val result =
                 active.withPending(pending) {
+                    val description =
+                        try {
+                            readOwnedDescription(expected)
+                        } catch (e: IntervalsApiException) {
+                            return@withPending beforeSendFailure(pending, "Could not read the folder; no plan details were sent.")
+                        } catch (e: IllegalArgumentException) {
+                            return@withPending beforeSendFailure(pending, e.message ?: INVALID)
+                        }
                     val key = expected.folderId.toString()
                     var saved: PlanRecord? = null
                     try {
                         session.verificationPreferences.preferencesIo("save") { access ->
                             access.updateScoped(setOf(PreferenceResources.plan(key))) { preferences ->
                                 val current = preferences.plans[key]
-                                if (current != expected ||
+                                val base =
+                                    PlanDetailsBlock.withSharedDetails(
+                                        current,
+                                        description,
+                                        expected.ownerId,
+                                        expected.athleteId,
+                                        expected.folderId,
+                                    )
+                                if (base == null || base != expected ||
                                     session.selectedAthleteId.value != expected.athleteId ||
                                     session.selectionEpoch != epoch
                                 ) {
                                     preferences
                                 } else {
                                     val changed =
-                                        current.copy(
+                                        base.copy(
                                             goalTimeSec = seconds,
                                             goalBeforeLayoff = beforeLayoff,
-                                            sharedDetailsPending = current.sharedDetailsPending + PlanDetailsBlock.GOAL,
+                                            sharedDetailsPending = base.sharedDetailsPending + PlanDetailsBlock.GOAL,
                                         )
                                     saved = changed
                                     preferences.copy(plans = preferences.plans + (key to changed))
@@ -179,19 +195,34 @@ class PlanDetailsWriter(
             var savedRecord: PlanRecord? = null
 
             suspend fun saveAndWrite(): PlanDetailsWriteResult {
+                val description =
+                    try {
+                        readOwnedDescription(expected)
+                    } catch (e: IntervalsApiException) {
+                        return beforeSendFailure(pending, "Could not read the folder; no plan details were sent.")
+                    } catch (e: IllegalArgumentException) {
+                        return beforeSendFailure(pending, e.message ?: INVALID)
+                    }
                 val key = expected.folderId.toString()
                 var saved: PlanRecord? = null
                 try {
                     session.verificationPreferences.preferencesIo("save") { access ->
                         access.updateScoped(setOf(PreferenceResources.plan(key))) { preferences ->
                             val current = preferences.plans[key]
-                            if ((current != expected && current != null) ||
+                            val base =
+                                PlanDetailsBlock.withSharedDetails(
+                                    current,
+                                    description,
+                                    expected.ownerId,
+                                    expected.athleteId,
+                                    expected.folderId,
+                                )
+                            if (base == null || base != expected ||
                                 session.selectedAthleteId.value != expected.athleteId ||
                                 session.selectionEpoch != epoch
                             ) {
                                 preferences
                             } else {
-                                val base = current ?: expected
                                 val pendingField =
                                     if (unit == VolumeUnit.DISTANCE_M) {
                                         PlanDetailsBlock.VOLUME_CEILING_METERS
@@ -401,6 +432,15 @@ class PlanDetailsWriter(
         return folder.takeIf { owner != null && owner.isString && owner.content == ownerId }
     }
 
+    private suspend fun readOwnedDescription(record: PlanRecord): String? {
+        val folder = ownedFolder(record.ownerId, record.folderId) ?: throw IllegalArgumentException(FOLDER_MISSING)
+        return when (val value = folder["description"]) {
+            null, JsonNull -> null
+            is JsonPrimitive -> if (value.isString) value.content else throw IllegalArgumentException(INVALID)
+            else -> throw IllegalArgumentException(INVALID)
+        }
+    }
+
     private suspend fun beforeSendFailure(
         pending: PendingPlanDetails?,
         message: String,
@@ -468,6 +508,7 @@ class PlanDetailsWriter(
         const val PENDING = "An earlier plan-details change may still arrive. Check intervals.icu before trying again."
         const val VERIFY = "The folder was sent, but its complete contents could not be verified. Check intervals.icu."
         private const val INVALID = "The folder's plan details are invalid; no plan details were sent."
+        private const val FOLDER_MISSING = "The owned plan folder could not be found uniquely; no plan details were sent."
     }
 }
 

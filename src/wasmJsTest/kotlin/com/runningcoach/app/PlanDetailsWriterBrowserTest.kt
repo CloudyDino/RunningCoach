@@ -54,6 +54,112 @@ class PlanDetailsWriterBrowserTest {
         }
 
     @Test
+    fun goalEditMergesAPlanBlockChangedOnAnotherDevice() =
+        runHarnessTest {
+            withWriteHarness {
+                val preferences = calendarEditPreferences()
+                seedPreferences(preferences)
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), BrowserPreferencesAccess(store, COACH))
+                    val writer = PlanDetailsWriter(session, BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)))
+                    val local = preferences.plans.getValue("$PLAN_FOLDER")
+                    val remote = local.copy(volumeCeilingMeters = 22_000.0, volumeCeilingMetersConfigured = true)
+                    val description = PlanDetailsBlock.descriptionFor(remote, "Other device's notes")
+                    upstream.edit { state ->
+                        val folder = state.folders.getValue(COACH).getValue(PLAN_FOLDER)
+                        state.withFolder(COACH, folder.copy(description = description))
+                    }
+                    val expected =
+                        requireNotNull(PlanDetailsBlock.withSharedDetails(local, description, COACH, RUNNER, PLAN_FOLDER))
+
+                    assertEquals(PlanDetailsWriteResult.Verified, writer.editGoal(expected, 3300, null))
+
+                    val after = client.getFolderDocuments(COACH).single { it["id"]?.jsonPrimitive?.content == "$PLAN_FOLDER" }
+                    val shared =
+                        assertIs<PlanDetailsRead.Found>(
+                            PlanDetailsBlock.read(after.getValue("description").jsonPrimitive.content, COACH, RUNNER, PLAN_FOLDER),
+                        ).record
+                    assertEquals(3300, shared.goalTimeSec)
+                    assertEquals(22_000.0, shared.volumeCeilingMeters)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun ceilingEditMergesAPlanBlockChangedOnAnotherDevice() =
+        runHarnessTest {
+            withWriteHarness {
+                val preferences = calendarEditPreferences()
+                seedPreferences(preferences)
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), BrowserPreferencesAccess(store, COACH))
+                    val writer = PlanDetailsWriter(session, BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)))
+                    val local = preferences.plans.getValue("$PLAN_FOLDER")
+                    val remote = local.copy(volumeCeilingMeters = 22_000.0, volumeCeilingMetersConfigured = true)
+                    val description = PlanDetailsBlock.descriptionFor(remote, "Other device's notes")
+                    upstream.edit { state ->
+                        val folder = state.folders.getValue(COACH).getValue(PLAN_FOLDER)
+                        state.withFolder(COACH, folder.copy(description = description))
+                    }
+                    val expected =
+                        requireNotNull(PlanDetailsBlock.withSharedDetails(local, description, COACH, RUNNER, PLAN_FOLDER))
+
+                    assertEquals(
+                        PlanDetailsWriteResult.Verified,
+                        writer.editVolumeCeiling(expected, VolumeUnit.DISTANCE_M, 24_000.0),
+                    )
+
+                    val after = client.getFolderDocuments(COACH).single { it["id"]?.jsonPrimitive?.content == "$PLAN_FOLDER" }
+                    val shared =
+                        assertIs<PlanDetailsRead.Found>(
+                            PlanDetailsBlock.read(after.getValue("description").jsonPrimitive.content, COACH, RUNNER, PLAN_FOLDER),
+                        ).record
+                    assertEquals(24_000.0, shared.volumeCeilingMeters)
+                    assertTrue(shared.volumeCeilingMetersConfigured)
+                    assertTrue(writer.pending().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun aLocalGoalWithoutAnOldPendingFlagWinsOverTheSharedBlock() =
+        runHarnessTest {
+            withWriteHarness {
+                val preferences = calendarEditPreferences()
+                val local = preferences.plans.getValue("$PLAN_FOLDER").copy(goalTimeSec = 3400)
+                seedPreferences(preferences.copy(plans = mapOf("$PLAN_FOLDER" to local)))
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = calendarEditSession(client, BrowserWriteCoordinator(COACH), BrowserPreferencesAccess(store, COACH))
+                    val writer = PlanDetailsWriter(session, BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)))
+                    val description = PlanDetailsBlock.descriptionFor(local.copy(goalTimeSec = 3600), null)
+                    upstream.edit { state ->
+                        val folder = state.folders.getValue(COACH).getValue(PLAN_FOLDER)
+                        state.withFolder(COACH, folder.copy(description = description))
+                    }
+                    val expected =
+                        requireNotNull(PlanDetailsBlock.withSharedDetails(local, description, COACH, RUNNER, PLAN_FOLDER))
+                    assertEquals(3400, expected.goalTimeSec)
+                    assertTrue(PlanDetailsBlock.GOAL in expected.sharedDetailsPending)
+
+                    assertEquals(PlanDetailsWriteResult.Verified, writer.editGoal(expected, 3200, null))
+                    assertEquals(3200, storedPreferences()!!.plans.getValue("$PLAN_FOLDER").goalTimeSec)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
     fun volumeCeilingEditPersistsLocallyAndInTheSharedPlanBlock() =
         runHarnessTest {
             withWriteHarness {

@@ -18,6 +18,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlanDetailsBlockTest {
+    private val baselineV1Payload =
+        """{"ownerId":"i1","athleteId":"i2","method":"DANIELS","raceDate":null,"raceDistanceMeters":null,"requestedStartDate":null,"runsPerWeek":null,"peakCeiling":null,"basis":null,"goalTimeSec":null,"goalBeforeLayoff":null,"origin":"GENERATED","planType":"RACE","taperWeeks":null,"downWeekEvery":null,"downWeekIndexes":[],"replacedLongestRuns":{},"replacedVolumes":{},"stretches":[],"limitedWeekdays":{},"runCaps":null,"runDays":null,"longRunDay":null,"levels":null,"revisedFrom":null,"realignedLayoff":null,"postRaceVolume":null,"buildPeakWeek":null,"builtOn":null,"pacesEstimated":false,"distanceUnit":null,"walksCounted":null}"""
+
     private val record =
         PlanRecord(
             folderId = 0,
@@ -184,10 +187,12 @@ class PlanDetailsBlockTest {
         assertTrue(selected.shared)
         assertEquals(
             shared.copy(
+                goalTimeSec = local.goalTimeSec,
                 movedEvents = local.movedEvents,
                 movedWorkouts = local.movedWorkouts,
                 acceptedDeviations = local.acceptedDeviations,
                 deletedWorkouts = local.deletedWorkouts,
+                sharedDetailsPending = setOf(PlanDetailsBlock.GOAL),
                 browserHistoryStartedOn = local.browserHistoryStartedOn,
             ),
             selected.record,
@@ -230,37 +235,40 @@ class PlanDetailsBlockTest {
 
     @Test
     fun `accepts legacy default-filled v1 optional fields and writes them compactly`() {
-        val description = PlanDetailsBlock.descriptionFor(record, null)
+        val baselineDescription = "Created by RunningCoach.\n<!-- runningcoach:v1\n$baselineV1Payload\n/runningcoach -->"
+        val baselineKeys = IntervalsJson.parseToJsonElement(baselineV1Payload).jsonObject.keys
+        val legacy = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(baselineDescription, "i1", "i2", 42)).record
+
+        assertNull(legacy.fitnessAnchor)
+        assertEquals(false, legacy.volumeCeilingMetersConfigured)
+        val newlyWritten =
+            PlanDetailsBlock.descriptionFor(PlanRecord(42, "i1", "i2", "DANIELS"), null)
+        val start = newlyWritten.indexOf("<!-- runningcoach:v1\n") + "<!-- runningcoach:v1\n".length
+        val end = newlyWritten.indexOf("\n/runningcoach -->", start)
+        val current = IntervalsJson.parseToJsonElement(newlyWritten.substring(start, end)).jsonObject
+        assertEquals(baselineKeys, current.keys, "v1 writers retain every baseline key, including null-valued keys")
+        assertTrue(PlanDetailsBlock.describes(legacy.copy(folderId = 42), baselineDescription))
+    }
+
+    @Test
+    fun `a baseline v1 reader's complete key set remains present in default blocks`() {
+        val baselineKeys = IntervalsJson.parseToJsonElement(baselineV1Payload).jsonObject.keys
+        val description = PlanDetailsBlock.descriptionFor(PlanRecord(42, "i1", "i2", "DANIELS"), null)
         val start = description.indexOf("<!-- runningcoach:v1\n") + "<!-- runningcoach:v1\n".length
         val end = description.indexOf("\n/runningcoach -->", start)
-        val current = IntervalsJson.parseToJsonElement(description.substring(start, end)).jsonObject
-        val legacyKeys =
-            current.keys +
-                setOf(
-                    "fitnessAnchor",
-                    "volumeCeilingMeters",
-                    "volumeCeilingSeconds",
-                    "volumeCeilingMetersConfigured",
-                    "volumeCeilingSecondsConfigured",
-                )
-        val defaultFilledJson =
-            Json {
-                encodeDefaults = true
-                explicitNulls = true
-            }
-        val legacy =
-            JsonObject(
-                defaultFilledJson
-                    .encodeToJsonElement(PlanRecord.serializer(), record)
-                    .jsonObject
-                    .filterKeys { it in legacyKeys },
-            )
-        val legacyDescription =
-            description.substring(0, start) +
-                IntervalsJson.encodeToString(JsonObject.serializer(), legacy) +
-                description.substring(end)
+        val written = IntervalsJson.parseToJsonElement(description.substring(start, end)).jsonObject
 
-        assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(legacyDescription, "i1", "i2", 42))
-        assertTrue(PlanDetailsBlock.describes(record.copy(folderId = 42), legacyDescription))
+        assertEquals(baselineKeys, written.keys)
+        assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 42))
+    }
+
+    @Test
+    fun `an unmarked local goal is retained when it differs from shared details`() {
+        val shared = record.copy(folderId = 42, goalTimeSec = 3500)
+        val local = record.copy(folderId = 42, goalTimeSec = 3300, sharedDetailsPending = emptySet())
+        val merged = PlanDetailsBlock.withSharedDetails(local, PlanDetailsBlock.descriptionFor(shared, null), "i1", "i2", 42)
+
+        assertEquals(3300, merged?.goalTimeSec)
+        assertTrue(PlanDetailsBlock.GOAL in merged?.sharedDetailsPending.orEmpty())
     }
 }

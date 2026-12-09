@@ -202,6 +202,40 @@ class GeneratorHolderTest {
             session.close()
         }
 
+    @Test
+    fun `a folder owned by another athlete cannot supply the generator's shared ceiling`() =
+        runTest {
+            val foreignOwner = "i900099"
+            bed.athlete(OWNER, appliedPlanId = 77)
+            bed.server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":77,"athlete_id":"$foreignOwner","name":"Foreign plan"}]""",
+            )
+            bed.store.update {
+                it.copy(
+                    plans =
+                        mapOf(
+                            "77" to
+                                PlanRecord(
+                                    77,
+                                    OWNER,
+                                    OWNER,
+                                    MethodId.DANIELS.name,
+                                    volumeCeilingMeters = 25_000.0,
+                                    volumeCeilingMetersConfigured = true,
+                                ),
+                        ),
+                )
+            }
+            val (session, holder) = holder()
+
+            holder.load().join()
+
+            assertEquals("", holder.state.value.ceiling.text)
+            session.close()
+        }
+
     // The owner's last 8 weeks (ownerActivities): Tuesday every week, its longest run each time, Wednesday and Sunday
     // in 1 of 4 weeks; a median of 1 run a week, raised to the 3 a plan needs.
     private val ownerRunDays = setOf(DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.SUNDAY)

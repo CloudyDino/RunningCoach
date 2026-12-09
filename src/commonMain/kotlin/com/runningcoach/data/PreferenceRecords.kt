@@ -225,16 +225,22 @@ data class PlanRecord(
     val walksCounted: Boolean? = null,
     val deletedWorkouts: Map<Long, DeletedWorkoutRecord> = emptyMap(),
     /** A plan-specific override, shared in folder details; null for the method's default. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val volumeCeilingMeters: Double? = null,
     /** A plan-specific override, shared in folder details; null for the method's default. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val volumeCeilingSeconds: Double? = null,
     /** Distinguishes an explicitly cleared plan override from an older plan with no shared setting. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val volumeCeilingMetersConfigured: Boolean = false,
     /** Distinguishes an explicitly cleared plan override from an older plan with no shared setting. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val volumeCeilingSecondsConfigured: Boolean = false,
     /** The fitness anchor whose VDOT supplied this plan's paces; null in older and external plans. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val fitnessAnchor: FitnessAnchorRecord? = null,
     /** Shared-field edits not yet confirmed in the folder; device-local and never copied into the shared block. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val sharedDetailsPending: Set<String> = emptySet(),
     /** The first date this browser tracked this plan; earlier local change history is not known. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
