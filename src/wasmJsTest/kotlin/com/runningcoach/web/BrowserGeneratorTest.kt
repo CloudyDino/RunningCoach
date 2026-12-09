@@ -49,7 +49,7 @@ class BrowserGeneratorTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val setup = BrowserGeneratorSetup(session, store, BrowserPlanHistory(session, store))
                     setup.refresh(RUNNER)
                     setup.confirm(RUNNER, MethodId.DANIELS)

@@ -18,7 +18,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.time.Instant
 
-class BrowserCalendarSessionTest {
+class BrowserSessionTest {
     @Test
     fun usesSelectedAthleteAndRefusesUnknownZoneAndMissingHistory() =
         runHarnessTest {
@@ -28,7 +28,7 @@ class BrowserCalendarSessionTest {
                 try {
                     val now = { Instant.parse("2026-12-07T04:30:00Z") }
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
-                    val session = BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName), now)
+                    val session = BrowserSession(client, reads, BrowserPreferencesStore(databaseName), now)
                     reads.select(RUNNER)
                     val plan = session.verificationTrainingPlan(RUNNER)
                     assertEquals(LocalDate(2026, 12, 6), session.verificationToday(plan))

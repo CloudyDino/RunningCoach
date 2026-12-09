@@ -6,8 +6,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
 
 /**
  * The desktop's [AthleteSummaries]: every listed athlete's week read from [session]. [pendingWritable] is the writable
@@ -31,10 +29,10 @@ class AthleteSummariesHolder(
     private suspend fun weekOf(athleteId: String): WeekProgress? {
         val plan = session.trainingPlan(athleteId)
         val folderId = plan.trainingPlanId ?: return null
-        val today = session.today(plan).toKotlinLocalDate()
+        val today = session.today(plan)
         val monday = mondayOnOrBefore(today)
-        val runs = session.activities(monday.toJavaLocalDate(), today.toJavaLocalDate(), athleteId = athleteId)
-        val events = session.eventsOverlapping(monday.toJavaLocalDate(), monday.plusWeeks(1).minusDays(1).toJavaLocalDate(), athleteId)
+        val runs = session.reads.activities(monday, today, athleteId = athleteId)
+        val events = session.reads.eventsOverlapping(monday, monday.plusWeeks(1).minusDays(1), athleteId)
         return athleteWeekProgress(folderId, today, runs, events)
     }
 }

@@ -32,10 +32,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
 import kotlin.time.Instant
-import kotlin.time.toKotlinInstant
 
 /**
  * Loads the dashboard for the selected athlete, and again whenever another athlete is selected or a write finishes;
@@ -76,10 +73,10 @@ class DashboardHolder(
         loads.launch {
             val athleteId = session.selectedAthleteId.value
             val trainingPlan = session.trainingPlan(athleteId)
-            val today = session.today(trainingPlan).toKotlinLocalDate()
+            val today = session.today(trainingPlan)
             val from = today.minusWeeks(DASHBOARD_WEEKS.toLong())
-            val activities = session.activities(from.toJavaLocalDate(), today.toJavaLocalDate())
-            val wellness = session.wellness(from.toJavaLocalDate(), today.plusWeeks(FITNESS_WEEKS_AHEAD).toJavaLocalDate())
+            val activities = session.reads.activities(from, today)
+            val wellness = session.reads.wellness(from, today.plusWeeks(FITNESS_WEEKS_AHEAD))
             mutableState.update {
                 it.copy(
                     today = today,
@@ -142,10 +139,7 @@ class DashboardHolder(
         }
 
     /** The session clock's now, which "Updated … ago" is measured to. */
-    fun now(): Instant =
-        session.services.clock
-            .instant()
-            .toKotlinInstant()
+    fun now(): Instant = session.now()
 
     /**
      * The plan context around [today] for [athleteId]'s [trainingPlan], whose folder holds [workouts] and whose stored
@@ -165,7 +159,7 @@ class DashboardHolder(
         val monday = mondayOnOrBefore(today)
         val last = monday.plusWeeks(PLANNED_WEEKS_AHEAD + 1L).minusDays(1)
         // Read once: the lookback before this week also holds the past weeks' workouts the runs were paired with.
-        val read = session.eventsWithLookback(monday.toJavaLocalDate(), last.toJavaLocalDate())
+        val read = session.reads.eventsWithLookback(monday, last)
         val events = CalendarEventRanges.overlapping(read, monday, last)
         val thisWeeksRuns = activities.filter { it.startDateLocal.date >= monday }
         val moved = MovedEvents.of(record, planId, session.ownerId, athleteId, read)
