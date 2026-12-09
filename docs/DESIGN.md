@@ -61,13 +61,16 @@ Roboto (Light, Regular, Medium, Bold) sets words and JetBrains Mono (Regular, Me
 workout text, on the desktop and the web alike. Every weight is used: Light by `headlineSmall`, Mono Medium by the
 phone tab bar's count badge. They are subset by [scripts/subset-fonts.py](/scripts/subset-fonts.py), which starts from
 the full fonts in the repository's history each time, to U+0000–024F (Basic Latin, Latin-1 Supplement, Latin
-Extended-A and -B), U+02B0–036F (modifier letters and combining marks), U+2000–206F (General Punctuation), U+20A0–20CF
+Extended-A and -B), U+02B0–036F (modifier letters and combining marks), U+0370–03FF (Greek), U+0400–052F (Cyrillic and
+its supplement), U+1E00–1EFF (Latin Extended Additional, for Vietnamese), U+2000–206F (General Punctuation), U+20A0–20CF
 (currency), U+2100–214F (letterlike symbols), U+2190–23FF (arrows, mathematical operators, miscellaneous technical),
 U+25A0–25FF, U+2600–27BF, U+FB00–FB06 and U+FFFD, plus every non-ASCII character in the app's sources and text
 resources. Every layout feature, the kern table, hinting and the name records are kept, so desktop renders are
 pixel-identical to the full fonts; only Windows' `LTSH` table, which fontTools can't subset, is dropped. That took the
-six fonts from 2,600,072 to 1,192,064 bytes. `BrowserFontCoverageTest` fails when new text uses a character neither
-the subset fonts nor the browser's symbol fallbacks have; re-run the script after adding one to the ranges. The OFL
+six fonts from 2,600,072 to 1,605,832 bytes (799,222 with gzip -9). Athlete, plan and workout names come from
+intervals.icu in any script, so Greek, Cyrillic and Vietnamese stay whole. `BrowserFontCoverageTest` fails when new text
+uses a character neither the subset fonts nor the browser's symbol fallbacks have, or when a font loses any Greek,
+Cyrillic, Vietnamese or combining-mark character its original has; re-run the script after adding one to the ranges. The OFL
 licences stay beside the fonts in `composeResources/files/font`.
 
 ## Dates

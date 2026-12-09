@@ -5,7 +5,10 @@ The fonts in src/commonMain/composeResources/font/ are shared by the desktop and
 original (read from the repository by its git blob id, so a re-run starts from the full font, never from a subset):
 
   U+0000-024F  Basic Latin, Latin-1 Supplement, Latin Extended-A and -B (accented names)
-  U+02B0-02FF  spacing modifier letters, U+0300-036F combining marks (names typed decomposed)
+  U+02B0-02FF  spacing modifier letters, U+0300-036F combining marks (names typed decomposed, Greek and Vietnamese
+               accents)
+  U+0370-03FF  Greek and Coptic, U+0400-052F Cyrillic and Cyrillic Supplement (athlete, plan and workout names)
+  U+1E00-1EFF  Latin Extended Additional (Vietnamese, Welsh and other precomposed accented letters)
   U+2000-206F  General Punctuation (dashes, quotes, ellipsis, spaces)
   U+20A0-20CF  currency symbols, U+2100-214F letterlike symbols
   U+2190-21FF  arrows, U+2200-22FF mathematical operators, U+2300-23FF miscellaneous technical
@@ -43,6 +46,9 @@ ORIGINALS = {
 RANGES = [
     (0x0000, 0x024F),
     (0x02B0, 0x036F),
+    (0x0370, 0x03FF),
+    (0x0400, 0x052F),
+    (0x1E00, 0x1EFF),
     (0x2000, 0x206F),
     (0x20A0, 0x20CF),
     (0x2100, 0x214F),
