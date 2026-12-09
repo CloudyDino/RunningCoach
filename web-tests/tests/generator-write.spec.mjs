@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { waitForCompose } from "./support.mjs";
-import { date, openSignedIn, syntheticUpstream } from "./upstream.mjs";
+import { addForeignPlan, date, openSignedIn, syntheticUpstream } from "./upstream.mjs";
 
 test.use({ timezoneId: "UTC" });
 
@@ -165,6 +165,22 @@ test("a picked non-applied plan accepts a suggestion and moves a workout", async
         write.body.day === movingDay + 1)).toBe(true);
     expect(fake.writes.some(write => write.path.startsWith("/events/"))).toBe(false);
     expect(fake.writes.some(write => write.path === "/training-plan")).toBe(false);
+});
+
+// As on the desktop, a picked plan this browser has no record of shows its workout with Move to… refused for want of
+// the plan's method, and no Delete, never a failed check.
+test("a picked plan this browser has no record of shows its workout with the move refused", async ({ page }) => {
+    const fake = await syntheticUpstream(page);
+    const foreign = addForeignPlan(fake);
+    await openSignedIn(page);
+    await page.getByRole("tab", { name: "Calendar", exact: true }).click({ force: true });
+    await page.getByRole("button", { name: /^Plan / }).click({ force: true });
+    await page.getByRole("button", { name: foreign.folder, exact: true }).click({ force: true });
+    await page.getByRole("button", { name: new RegExp(`^${foreign.workout}( |,|$)`) }).click({ force: true, timeout: 30_000 });
+    await expect(page.getByText("Choose this plan's method to move its workouts.", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/Could not check or save this change/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Delete workout" })).toHaveCount(0);
+    expect(fake.writes).toEqual([]);
 });
 
 test("Away revisions are available and the Plan header opens Realign", async ({ page }) => {

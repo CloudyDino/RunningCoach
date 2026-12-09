@@ -268,7 +268,8 @@ grouped rows, each opening to its card, with the Realign card standing in for it
 plan can be analysed and edited in the browser: Accept updates its folder workout, goal edits update its local
 record and shared folder details, and Calendar moves update only its folder workout. Each uses the browser's
 journaled recovery and scoped reservations; none re-applies the plan or writes calendar events. Away revisions and
-Realign remain limited to the applied plan, as on desktop. A pending or uncertain write stays visible for Check
+Realign remain limited to the applied plan, as on desktop. As on desktop, a picked plan with no record in this browser
+shows its workout with Move to… refused until the plan's method is chosen. A pending or uncertain write stays visible for Check
 again or explicit release, with a warning that an earlier request could still arrive.
 Reject and Dismiss are stored in the browser's athlete settings, not shared across devices. A pending write keeps
 Analyse again available and checking or releasing an Accept refreshes setup and analysis.

@@ -88,7 +88,10 @@ Use `PreferencesAccess.loadScoped(resources)` for safety-sensitive reads,
 including every preference partition and remote plan or folder the caller
 actually relies on. The unscoped `load()` remains exclusive. A scoped update
 must declare the partitions it changes; its compare-and-set preserves unrelated
-pending intents and refuses conflicting ones. Read-only views degrade to
+pending intents and refuses conflicting ones. A scoped update or journal step
+whose compare-and-set loses only to unrelated changes is applied again to the
+fresh record, for as long as that holds, so a run of unrelated saves cannot
+fail it; one whose own partitions or intents moved is refused. Read-only views degrade to
 unavailable history when their scope conflicts, rather than blocking the view.
 Legacy unscoped pending writes remain exclusive.
 
