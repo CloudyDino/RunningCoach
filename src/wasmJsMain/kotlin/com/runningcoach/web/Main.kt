@@ -29,7 +29,6 @@ import com.runningcoach.app.BrowserPlanDetailsRecovery
 import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.browserAcceptService
 import com.runningcoach.data.AppPreferences
-import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
@@ -87,7 +86,7 @@ fun main() {
             logger = {},
             openSession = { client, ownerId, athleteIds, _ ->
                 requestPersistentStorage()
-                BrowserReadSession(client, ownerId, athleteIds)
+                openBrowserSession(client, ownerId, athleteIds)
             },
         )
     scope.launch {
@@ -124,7 +123,7 @@ fun main() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
+private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
     val state by signIn.state.collectAsState()
     val session = state.session
     val display = remember { BrowserDisplay(WebStorage("localStorage")) }
@@ -135,18 +134,18 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
         val scope = remember(session) { signIn.sessionScope(session) }
         // As the desktop app does: each athlete's name is read again, so a record saved without one shows the name, not the id.
         LaunchedEffect(session) { signIn.refreshNames() }
-        val store = remember(session) { BrowserPreferencesStore("runningcoach.preferences.${session.ownerId}") }
-        val editSession = remember(session, store) { BrowserCalendarSession(session.client, session.reads, store, writes = session.writes) }
+        val store = session.store
+        val editSession = session
         val edits =
             remember(session, store) {
-                val journal = BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)
+                val journal = BrowserWriteJournal(browserDatabase(session.ownerId), session.ownerId)
                 BrowserCalendarEdits(editSession, journal)
             }
         val recovery = remember(session, store) { BrowserCalendarRecovery(session.ownerId, store, edits, editSession) }
         val history = remember(session, store) { BrowserPlanHistory(editSession, store) }
         val planWriting =
             remember(session, store) {
-                com.runningcoach.app.browserPlanWriting(editSession, "runningcoach.preferences.${session.ownerId}")
+                com.runningcoach.app.browserPlanWriting(editSession, browserDatabase(session.ownerId))
             }
         val planRecovery = remember(session, store) { BrowserPlanRecovery(planWriting, store, session.ownerId) }
         val generatorLoadError =
@@ -165,8 +164,8 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
         }
         val accepting =
             remember(session, store) {
-                val journal = BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)
-                browserAcceptService(BrowserAcceptSession(editSession), journal)
+                val journal = BrowserWriteJournal(browserDatabase(session.ownerId), session.ownerId)
+                browserAcceptService(editSession, journal)
             }
         val acceptRecovery =
             remember(session, store) { BrowserAcceptRecoveryController(session.ownerId, store, accepting) }
@@ -174,13 +173,13 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             remember(session, store) {
                 PlanDetailsWriter(
                     editSession,
-                    BrowserPlanDetailsRecovery(BrowserWriteJournal("runningcoach.preferences.${session.ownerId}", session.ownerId)),
+                    BrowserPlanDetailsRecovery(BrowserWriteJournal(browserDatabase(session.ownerId), session.ownerId)),
                 )
             }
         val detailsRecovery = remember(session, store) { BrowserDetailsRecovery(detailsWriter) { session.reads.selectedAthleteId.value } }
         val timeOff =
             remember(session, store) {
-                val database = "runningcoach.preferences.${session.ownerId}"
+                val database = browserDatabase(session.ownerId)
                 val journal = BrowserWriteJournal(database, session.ownerId)
                 val record = BrowserRecordPresence(database, session.ownerId)
                 val errorText = { e: IntervalsApiException ->
@@ -220,7 +219,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
             }
         val summary =
             remember(session, store) {
-                val database = "runningcoach.preferences.${session.ownerId}"
+                val database = browserDatabase(session.ownerId)
                 val analysis = AnalysisService(BrowserSummaryAnalysis(editSession, BrowserRecordPresence(database, session.ownerId)))
                 WebSuggestionsSummary(
                     scope,
@@ -341,8 +340,8 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
 /** The browser's sign-in page: the shared [SignInFrame] with the desktop app's link and Privacy. */
 @Composable
 private fun SignInPage(
-    state: SignInState<BrowserReadSession>,
-    signIn: SignInHolder<BrowserReadSession>,
+    state: SignInState<BrowserSession>,
+    signIn: SignInHolder<BrowserSession>,
     uri: UriHandler,
 ) {
     SignInFrame(

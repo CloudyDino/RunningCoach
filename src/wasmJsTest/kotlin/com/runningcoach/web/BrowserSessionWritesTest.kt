@@ -1,7 +1,7 @@
 package com.runningcoach.web
 
+import com.runningcoach.app.CalendarEditSession
 import com.runningcoach.data.BrowserCredentialStore
-import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.testing.runHarnessTest
 import com.runningcoach.testing.serveFetchWithClientEngine
 import com.runningcoach.testing.upstream.SyntheticIntervals
@@ -31,7 +31,7 @@ class BrowserSessionWritesTest {
                             engine,
                             BrowserCredentialStore(FakeStorage(), FakeStorage()),
                             {},
-                            { client, owner, ids, _ -> BrowserReadSession(client, owner, ids) },
+                            { client, owner, ids, _ -> openBrowserSession(client, owner, ids) },
                             clearHistory = {},
                             display = BrowserDisplay(FakeStorage()),
                         ),
@@ -42,9 +42,8 @@ class BrowserSessionWritesTest {
                 holder.onOwnId(COACH)
                 holder.save().join()
                 val session = assertNotNull(holder.state.value.session)
-                // The calendar's writes, as the app wires them, run under the session's gate.
-                val calendar =
-                    BrowserCalendarSession(session.client, session.reads, BrowserPreferencesStore("unused"), writes = session.writes)
+                // The calendar's writes, as the app wires them, are the session's own and run under its gate.
+                val calendar: CalendarEditSession = session
                 val release = CompletableDeferred<Unit>()
                 val write =
                     async {
