@@ -152,12 +152,12 @@ internal fun InjuryRow(
             ?.state
             ?.collectAsState()
             ?.value
-    val writeError =
+    val timeOffState =
         timeOff
             ?.state
             ?.collectAsState()
             ?.value
-            ?.error ?: spanState?.editor?.error
+    val writeError = timeOffState?.error ?: spanState?.editor?.error
     if (!reporting) {
         if (active != null) {
             Notice(
@@ -173,7 +173,8 @@ internal fun InjuryRow(
     }
     if (spanState?.removal != null && timeOff != null && spanState.removal.span.eventId == active?.calendarEventId) {
         Panel(Modifier.fillMaxWidth()) {
-            SpanRemovalSection(spanState.removal, timeOff.spans) {
+            SpanRemovalSection(spanState.removal, timeOff.spans) { result ->
+                timeOff.injuryRemovalFinished(result)
                 date.value = null
                 note = ""
                 setReporting(false)
@@ -223,6 +224,7 @@ internal fun InjuryRow(
                 )
             }
         }
+        timeOffState?.notice?.let { Notice(it, tone = Tone.ATTENTION) }
         writeError?.let { ErrorText(it) }
         if (spanState?.editor?.unconfirmed != null && timeOff != null) {
             AppButton("Check again", { scope.launch { timeOff.checkInjuryAgain()?.join() } }, enabled = !saving)

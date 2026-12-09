@@ -439,6 +439,10 @@ class TimeOffHolder(
         if (result.mayHaveWritten) onChanged()
     }
 
+    internal fun injuryRemovalFinished(result: SpanWriteResult) {
+        if (result == SpanWriteResult.Gone) onChanged()
+    }
+
     companion object {
         /** How far ahead of today the list reads span events (availability SPEC D25). */
         const val DAYS_AHEAD = 730L

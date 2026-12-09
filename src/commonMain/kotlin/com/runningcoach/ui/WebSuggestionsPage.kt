@@ -306,10 +306,16 @@ internal fun InjuryReportForm(
     val scope = rememberCoroutineScope()
     spanState.removal?.takeIf { it.span.eventId == activeInjury?.calendarEventId }?.let { removal ->
         Panel(Modifier.fillMaxWidth()) {
-            SpanRemovalSection(removal, holder.spans) { if (isCurrent()) onClose() }
+            SpanRemovalSection(removal, holder.spans) { result ->
+                if (isCurrent()) {
+                    holder.injuryRemovalFinished(result)
+                    onClose()
+                }
+            }
         }
         return
     }
+    state.notice?.let { Notice(it, tone = Tone.ATTENTION) }
     if (activeInjury == null) {
         WebSuggestionsReportForm(
             today,

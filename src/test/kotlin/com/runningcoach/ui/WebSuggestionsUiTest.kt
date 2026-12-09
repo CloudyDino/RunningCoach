@@ -27,6 +27,7 @@ import com.runningcoach.app.AppEvent
 import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.REMOVED_WORKOUT
 import com.runningcoach.app.SessionGraph
@@ -66,6 +67,8 @@ import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -101,27 +104,39 @@ class WebSuggestionsUiTest {
     fun `failed injury removal leaves the confirmation open`() = confirmUnmarkedInjuryRemoval(web = true, failDelete = true)
 
     @Test
-    fun `an injury already removed elsewhere does not close the form as a confirmed delete`() =
-        confirmUnmarkedInjuryRemoval(web = true, goneBeforeDelete = true)
+    fun `desktop closes and refreshes an injury already removed elsewhere`() =
+        confirmUnmarkedInjuryRemoval(web = false, goneBeforeDelete = true)
+
+    @Test
+    fun `web closes and refreshes an injury already removed elsewhere`() = confirmUnmarkedInjuryRemoval(web = true, goneBeforeDelete = true)
+
+    @Test
+    fun `desktop shows an unconfirmed injury removal notice`() = confirmUnmarkedInjuryRemoval(web = false, unconfirmed = true)
+
+    @Test
+    fun `web shows an unconfirmed injury removal notice`() = confirmUnmarkedInjuryRemoval(web = true, unconfirmed = true)
 
     private fun confirmUnmarkedInjuryRemoval(
         web: Boolean,
         failDelete: Boolean = false,
         goneBeforeDelete: Boolean = false,
+        unconfirmed: Boolean = false,
     ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val server = FakeIntervalsServer()
-        var present = true
+        val present = AtomicBoolean(true)
+        val failReadBack = AtomicBoolean(false)
         val event =
             """{"id":11,"category":"INJURED","start_date_local":"2026-12-08T00:00:00","end_date_local":"2026-12-09T00:00:00","name":"Injured","training_availability":"UNAVAILABLE"}"""
         server.on(HttpMethod.Get, "/athlete/runner/events") {
-            respondJson(if (present) "[$event]" else "[]")
+            if (failReadBack.get()) respondJson("{}", HttpStatusCode.BadRequest) else respondJson(if (present.get()) "[$event]" else "[]")
         }
         server.on(HttpMethod.Delete, "/athlete/runner/events/11") {
             if (failDelete) {
                 respondJson("{}", HttpStatusCode.BadRequest)
             } else {
-                present = false
+                present.set(false)
+                failReadBack.set(unconfirmed)
                 respondJson("{}")
             }
         }
@@ -129,7 +144,8 @@ class WebSuggestionsUiTest {
             InjuryReport(LocalDate(2026, 12, 8), "Injured", null, fromCalendar = true, calendarEventId = 11),
         )
         var reporting by mutableStateOf(true)
-        val fixture = timeOffFixture(dir, scope, server) {}
+        val changes = AtomicInteger()
+        val fixture = timeOffFixture(dir, scope, server) { changes.incrementAndGet() }
         val graph = SessionGraph(fixture.session, WriteRecoveries())
         val suggestions =
             SuggestionsHolder(fixture.session, graph.analysis, graph.accept, scope, graph.threshold, graph.revisions, graph.planDetails)
@@ -151,19 +167,23 @@ class WebSuggestionsUiTest {
                 waitUntil(timeoutMillis = 5_000) { fixture.holder.spans.state.value.removal != null }
                 onNodeWithText("Delete").assertExists()
                 assertTrue(server.writes().isEmpty())
-                if (goneBeforeDelete) present = false
+                if (goneBeforeDelete) present.set(false)
                 onNodeWithText("Delete").performClick()
                 if (goneBeforeDelete) {
-                    waitUntil(timeoutMillis = 5_000) { fixture.holder.spans.state.value.removal == null }
+                    waitUntil(timeoutMillis = 5_000) { !reporting && changes.get() == 1 }
                     assertTrue(server.writes().isEmpty())
-                    assertTrue(reporting)
-                    onNodeWithText("Resolve").assertExists()
+                    onNodeWithText("Choose a date").assertDoesNotExist()
                 } else if (failDelete) {
                     waitUntil(timeoutMillis = 5_000) {
                         fixture.holder.spans.state.value.removal
                             ?.error != null
                     }
                     onNodeWithText("Delete").assertExists()
+                    assertTrue(reporting)
+                } else if (unconfirmed) {
+                    waitUntil(timeoutMillis = 5_000) { fixture.holder.state.value.notice != null }
+                    onNodeWithText(AvailabilityService.NOT_CHECKED, substring = true).assertExists()
+                    onNodeWithText("Resolve").assertExists()
                     assertTrue(reporting)
                 } else {
                     waitUntil(timeoutMillis = 5_000) { !reporting }
