@@ -19,7 +19,10 @@ class SharedDetailsBaselineTest {
                     sharedDetailsBaseline = SharedPlanDetailsBaseline.from(shared),
                     sharedDetailsPending = setOf(PlanDetailsBlock.GOAL),
                 )
-            val merged = requireNotNull(PlanDetailsBlock.withSharedDetails(local, PlanDetailsBlock.descriptionFor(shared, null), "owner", "athlete", 42))
+            val merged =
+                requireNotNull(
+                    PlanDetailsBlock.withSharedDetails(local, PlanDetailsBlock.descriptionFor(shared, null), "owner", "athlete", 42),
+                )
             var stored = AppPreferences(plans = mapOf("42" to local))
             val access =
                 object : ScopedPreferencesAccess {
@@ -38,7 +41,13 @@ class SharedDetailsBaselineTest {
                     ) = update(transform)
                 }
 
-            persistSharedDetailsBaseline(object : PreferencesServices { override val preferences = access }, local, merged)
+            persistSharedDetailsBaseline(
+                object : PreferencesServices {
+                    override val preferences = access
+                },
+                local,
+                merged,
+            )
 
             assertEquals(emptySet(), stored.plans.getValue("42").sharedDetailsPending)
             assertEquals(merged, stored.plans.getValue("42"))

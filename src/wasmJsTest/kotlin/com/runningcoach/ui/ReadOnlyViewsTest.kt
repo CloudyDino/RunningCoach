@@ -64,7 +64,12 @@ class ReadOnlyViewsTest {
                     val (_, calendar) = views.calendar(RUNNER, null)
                     assertEquals(com.runningcoach.domain.MethodId.SINGLES, calendar.methods[PLAN_FOLDER])
                     assertTrue(!calendar.awayUnreadable)
-                    assertTrue(calendar.weeks.flatMap { it.days }.flatMap { it.entries }.none { it.workout?.id == 5004L })
+                    assertTrue(
+                        calendar.weeks
+                            .flatMap { it.days }
+                            .flatMap { it.entries }
+                            .none { it.workout?.id == 5004L },
+                    )
                 } finally {
                     client.close()
                 }

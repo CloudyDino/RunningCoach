@@ -58,7 +58,11 @@ class DashboardHolderTest {
     @Test
     fun `folder read failure retains the matching record and its moved workout mapping`() =
         runTest {
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7,"training_plan_start_date":"2027-03-01"}""")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/training-plan",
+                body = """{"training_plan_id":7,"training_plan_start_date":"2027-03-01"}""",
+            )
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", HttpStatusCode.Forbidden, "{}")
@@ -83,7 +87,13 @@ class DashboardHolderTest {
 
             assertFalse(holder.state.value.localRecordMissing)
             assertNull(holder.state.value.ceilingM)
-            assertEquals(8000.0, holder.state.value.plan?.thisWeek?.single()?.plannedDistanceM)
+            assertEquals(
+                8000.0,
+                holder.state.value.plan
+                    ?.thisWeek
+                    ?.single()
+                    ?.plannedDistanceM,
+            )
             session.close()
         }
 

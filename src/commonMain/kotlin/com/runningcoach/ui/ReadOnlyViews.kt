@@ -54,21 +54,26 @@ internal class ReadOnlyViews(
                 null
             }
         // A folder the user picked that no longer exists falls back to the applied plan.
-        val selectedId = folderId?.takeIf { id -> folders == null || folders.any { it.id == id && it.athleteId == reads.ownerId } } ?: planId
+        val selectedId =
+            folderId?.takeIf { id -> folders == null || folders.any { it.id == id && it.athleteId == reads.ownerId } } ?: planId
         val appliedFolder = folders?.singleOrNull { it.id == planId && it.athleteId == reads.ownerId }
         val selectedFolder = folders?.singleOrNull { it.id == selectedId && it.athleteId == reads.ownerId }
         val appliedRecord =
             planId?.let { id ->
                 prefs?.plans?.get(id.toString())?.takeIf {
                     (folders == null || appliedFolder != null) &&
-                        it.folderId == id && it.ownerId == reads.ownerId && it.athleteId == athleteId
+                        it.folderId == id &&
+                        it.ownerId == reads.ownerId &&
+                        it.athleteId == athleteId
                 }
             }
         val record =
             selectedId?.let { id ->
                 prefs?.plans?.get(id.toString())?.takeIf {
                     (folders == null || selectedFolder != null) &&
-                        it.folderId == id && it.ownerId == reads.ownerId && it.athleteId == athleteId
+                        it.folderId == id &&
+                        it.ownerId == reads.ownerId &&
+                        it.athleteId == athleteId
                 }
             }
         var planFailure: String? = null
