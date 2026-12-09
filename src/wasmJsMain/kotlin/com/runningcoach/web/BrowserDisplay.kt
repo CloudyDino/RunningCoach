@@ -1,6 +1,8 @@
 package com.runningcoach.web
 
 import com.runningcoach.data.KeyValueStore
+import com.runningcoach.ui.DisplayStore
+import com.runningcoach.ui.SavedDisplay
 import com.runningcoach.ui.Units
 import com.runningcoach.ui.theme.ThemeMode
 
@@ -32,5 +34,27 @@ internal class BrowserDisplay(
     companion object {
         const val UNITS_KEY = "runningcoach.display.units"
         const val THEME_KEY = "runningcoach.display.theme"
+    }
+}
+
+/** The display choices in this browser's own storage, as [display] keeps them. */
+internal class BrowserDisplayStore(
+    private val display: BrowserDisplay,
+) : DisplayStore {
+    override val place = "in this browser"
+
+    override fun load(): SavedDisplay =
+        try {
+            SavedDisplay(display.units(), display.theme())
+        } catch (e: Exception) {
+            SavedDisplay(theme = display.theme(), error = "Could not read distance units from this browser.")
+        }
+
+    override suspend fun save(
+        units: Units?,
+        theme: ThemeMode,
+    ) {
+        units?.let(display::saveUnits)
+        display.saveTheme(theme)
     }
 }

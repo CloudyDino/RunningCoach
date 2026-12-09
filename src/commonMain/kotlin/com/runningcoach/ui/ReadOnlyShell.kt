@@ -1,50 +1,33 @@
 package com.runningcoach.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AppEvent
 import com.runningcoach.app.AppEvents
-import com.runningcoach.app.AthleteReads
+import com.runningcoach.app.AppSession
 import com.runningcoach.app.PENDING_CALENDAR_EDIT
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
@@ -54,29 +37,16 @@ import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
-import com.runningcoach.ui.components.AppMenu
-import com.runningcoach.ui.components.Avatar
-import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.Disclosure
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
-import com.runningcoach.ui.components.ExpandChevron
-import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
-import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.Tone
-import com.runningcoach.ui.components.athleteColor
-import com.runningcoach.ui.components.firstName
-import com.runningcoach.ui.components.watchPointerKind
-import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
-import com.runningcoach.ui.theme.ThemeMode
-import com.runningcoach.ui.theme.caption
-import com.runningcoach.ui.theme.ext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -90,26 +60,16 @@ import kotlinx.datetime.plusMonth
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-internal const val DESKTOP_DOWNLOAD = "https://github.com/CloudyDino/RunningCoach/releases"
-internal const val PRIVACY_PAGE = "privacy.html"
-private const val DESKTOP_RECOMMENDED = "For everyday use, the desktop app is recommended."
-private val AthleteRailWidth = 48.dp
-private val AthleteBorderWidth = 1.dp
-private val AthleteChevronSize = 12.dp
-private val AthleteMenuAvatarSize = 24.dp
-private val MenuOffsetX = 0.dp
-
 /** Connected browser shell; sign-in owns credentials and the session lifecycle. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReadOnlyShell(
-    reads: AthleteReads,
+    session: AppSession,
     preferences: suspend (String, Long?) -> AppPreferences?,
     sessionScope: CoroutineScope,
     signIn: SignInHolder<*>,
-    initialUnits: Units?,
-    initialUnitsError: String?,
-    saveUnits: (Units) -> Unit,
+    display: DisplayHolder,
+    chrome: PlatformChrome,
     recovery: CalendarRecovery,
     actions: WebCalendarActions,
     planRecovery: WebPlanRecovery,
@@ -120,20 +80,17 @@ internal fun ReadOnlyShell(
     suggestions: WebSuggestionsHolder,
     detailsRecovery: PendingWrites,
     realign: RealignHolder,
-    initialTheme: ThemeMode = ThemeMode.SYSTEM,
-    saveTheme: (ThemeMode) -> Unit = {},
-    initialTab: AppTab = AppTab.DASHBOARD,
-    onTab: (AppTab) -> Unit = {},
-    summary: WebSuggestionsSummary? = null,
-    athleteSummaries: AthleteSummaries? = null,
+    initialTab: AppTab,
+    onTab: (AppTab) -> Unit,
+    summary: WebSuggestionsSummary,
+    athleteSummaries: AthleteSummaries,
     events: AppEvents,
     lock: LockState,
 ) {
+    val reads = session.reads
     var tab by remember { mutableStateOf(initialTab) }
     LaunchedEffect(tab) { onTab(tab) }
-    var units by remember { mutableStateOf(initialUnits ?: Units.MILES) }
-    var unitsChosen by remember { mutableStateOf(initialUnits != null) }
-    var unitsError by remember { mutableStateOf(initialUnitsError) }
+    val units = LocalUnits.current
     val athlete by reads.selectedAthleteId.collectAsState()
     val athletes by reads.athletes.collectAsState()
     val status by reads.status.collectAsState()
@@ -162,7 +119,7 @@ internal fun ReadOnlyShell(
     var refresh by remember { mutableIntStateOf(0) }
     var reportTarget by remember(athlete) { mutableStateOf<Pair<String, Long>?>(null) }
     var analysisStale by remember { mutableIntStateOf(0) }
-    val summaryState by (summary?.state ?: remember { MutableStateFlow(WebSuggestionsSummaryState()) }).collectAsState()
+    val summaryState by summary.state.collectAsState()
     val shownSuggestions = summaryState.suggestions.takeIf { summaryState.athleteId == athlete } ?: SuggestionsState()
     val suggestionCount = actionableCount(shownSuggestions.context?.suggestions.orEmpty())
     var name by remember(athlete) { mutableStateOf<String?>(null) }
@@ -173,9 +130,6 @@ internal fun ReadOnlyShell(
     val shownCalendar = calendar ?: lastCalendar?.copy(month = month ?: lastCalendar?.month)
     var error by remember(athlete) { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    var theme by remember { mutableStateOf(initialTheme) }
-    var themeError by remember { mutableStateOf<String?>(null) }
-    val uri = LocalUriHandler.current
 
     fun report(error: IntervalsApiException): String {
         println("Read failed: IntervalsApiException HTTP ${error.status ?: "network"}")
@@ -187,20 +141,6 @@ internal fun ReadOnlyShell(
         }
 
     LaunchedEffect(generator, units) { generator.setUnits(units) }
-
-    LaunchedEffect(reads) {
-        if (!unitsChosen) {
-            try {
-                val owner = inSession(sessionScope) { reads.athlete(reads.ownerId) }
-                if (!unitsChosen) units = preferredUnits(owner.measurementPreference)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                println("Could not read owner units: ${e::class.simpleName}")
-                if (!unitsChosen) unitsError = "Could not read your distance units from intervals.icu; choose them here."
-            }
-        }
-    }
 
     LaunchedEffect(recovery, tab, athlete, refresh) {
         if (tab == AppTab.CALENDAR) inSession(sessionScope) { recovery.refresh() }
@@ -257,7 +197,7 @@ internal fun ReadOnlyShell(
             else -> generatorSetupState.ready
         }
     LaunchedEffect(summary, athlete, analysisStale, pageAnalyses) {
-        if (summary != null && summaryAnalysed != analysisStale && pageAnalyses == false) {
+        if (summaryAnalysed != analysisStale && pageAnalyses == false) {
             summaryAnalysed = analysisStale
             summary.load(athlete)
         }
@@ -265,8 +205,7 @@ internal fun ReadOnlyShell(
 
     LaunchedEffect(summary, suggestionsState.context, suggestionsState.loading) {
         val context = suggestionsState.context
-        if (summary != null &&
-            context != null &&
+        if (context != null &&
             !suggestionsState.loading &&
             suggestionsState.athleteId == athlete &&
             suggestionsState.selectionEpoch == reads.selectionEpoch
@@ -276,7 +215,7 @@ internal fun ReadOnlyShell(
         }
     }
 
-    LaunchedEffect(summary, athletes) { summary?.keep(athletes) }
+    LaunchedEffect(summary, athletes) { summary.keep(athletes) }
 
     LaunchedEffect(timeOff, tab, athlete, refresh) {
         when (tab) {
@@ -368,42 +307,11 @@ internal fun ReadOnlyShell(
     val page: @Composable () -> Unit = {
         when {
             tab == AppTab.SETTINGS ->
-                ReadOnlySettings(
-                    signIn,
-                    signInState,
-                    reads,
-                    athletes,
-                    units,
-                    unitsError,
-                    theme,
-                    themeError,
-                    locked,
-                    writing,
-                    {
-                        spanPending()
-                        Muted(WEB_TIME_OFF_NOTE)
-                        TimeOffSection(timeOff.holder)
-                    },
-                    { selected ->
-                        try {
-                            saveUnits(selected)
-                            units = selected
-                            unitsChosen = true
-                            unitsError = null
-                        } catch (e: Exception) {
-                            unitsError = "Could not save distance units in this browser."
-                        }
-                    },
-                    { selected ->
-                        try {
-                            saveTheme(selected)
-                            theme = selected
-                            themeError = null
-                        } catch (e: Exception) {
-                            themeError = "Could not save the theme in this browser."
-                        }
-                    },
-                )
+                SettingsPage(signIn, session, display, chrome, lock) {
+                    spanPending()
+                    Muted(WEB_TIME_OFF_NOTE)
+                    TimeOffSection(timeOff.holder)
+                }
             tab == AppTab.GENERATE ->
                 WebGenerator(
                     generator,
@@ -663,202 +571,22 @@ internal fun ReadOnlyShell(
             else -> Page("Loading", loading = true) {}
         }
     }
-    // The page keeps its state when the window crosses into or out of the phone frame, as a phone turns sideways.
-    val movablePage = remember { movableContentOf { content: @Composable () -> Unit -> content() } }
-    var phoneNoteDismissed by remember { mutableStateOf(false) }
     var updatedAt by remember(athlete) { mutableStateOf<Instant?>(null) }
     LaunchedEffect(dashboard, calendar) { if (dashboard != null || calendar != null) updatedAt = Clock.System.now() }
-    val summaries by (athleteSummaries?.summaries ?: remember { MutableStateFlow(emptyMap<String, AthleteSummary>()) }).collectAsState()
 
-    RunningCoachTheme(theme) {
-        Surface(Modifier.fillMaxSize().watchPointerKind(), color = MaterialTheme.colorScheme.background) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val size = DpSize(maxWidth, maxHeight)
-                val window = WindowClass.of(size, LocalScreenInsets.current.keyboardResize)
-                CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalWindowSize provides size, LocalUnits provides units) {
-                    if (window.compact) {
-                        val dashboardNote = tab == AppTab.DASHBOARD && dashboard?.historyMissing == true && !phoneNoteDismissed
-                        PhoneFrame(
-                            window,
-                            tab,
-                            switchTab,
-                            suggestionCount,
-                            sheetAthletes(athletes, reads.ownerId, summaries, signInState::nameOf),
-                            athlete,
-                            SheetStatus(status, updatedAt),
-                            enabled = !locked,
-                            onSheetOpen = { athleteSummaries?.load() },
-                            onSelectAthlete = { id -> if (!editLocked()) reads.select(id) },
-                            links = FrameLinks({ uri.openUri(DESKTOP_DOWNLOAD) }, { uri.openUri(PRIVACY_PAGE) }),
-                            note = if (dashboardNote) ({ PhoneNote(PLAN_SETTINGS_UNKNOWN) { phoneNoteDismissed = true } }) else null,
-                        ) { movablePage(page) }
-                        return@CompositionLocalProvider
-                    }
-                    val insets = LocalScreenInsets.current
-                    val rail = maxWidth < Breakpoints.Expanded
-                    Row(Modifier.fillMaxSize().padding(start = insets.start, top = insets.top, end = insets.end, bottom = insets.bottom)) {
-                        AppSidebar(tab, switchTab, rail, suggestionCount, status) {
-                            ReadOnlyAthleteSwitcher(
-                                reads,
-                                athletes,
-                                athlete,
-                                signInState::nameOf,
-                                rail,
-                                !locked,
-                                ::editLocked,
-                                athleteSummaries,
-                            ) {
-                                tab = AppTab.SETTINGS
-                            }
-                        }
-                        VerticalDivider(color = MaterialTheme.colorScheme.outline)
-                        Column(Modifier.weight(1f).fillMaxHeight()) {
-                            Muted(DESKTOP_RECOMMENDED, Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s))
-                            if (tab == AppTab.DASHBOARD && dashboard?.historyMissing == true) {
-                                Muted(
-                                    PLAN_SETTINGS_UNKNOWN,
-                                    Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s),
-                                )
-                            }
-                            Box(Modifier.weight(1f).fillMaxWidth()) { movablePage(page) }
-                            Hairline()
-                            FlowRow(
-                                Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.xs),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-                            ) {
-                                AppButton(DOWNLOAD_LABEL, { uri.openUri(DESKTOP_DOWNLOAD) }, kind = ButtonKind.GHOST)
-                                AppButton(PRIVACY_LABEL, { uri.openUri(PRIVACY_PAGE) }, kind = ButtonKind.GHOST)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReadOnlyAthleteSwitcher(
-    reads: AthleteReads,
-    athletes: List<String>,
-    athlete: String,
-    nameOf: (String) -> String,
-    rail: Boolean,
-    enabled: Boolean,
-    editLocked: () -> Boolean,
-    athleteSummaries: AthleteSummaries?,
-    onManage: () -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    // As on the desktop: opening the menu reads every athlete's week again, and the others' flags show on the avatar.
-    val summaries by (athleteSummaries?.summaries ?: remember { MutableStateFlow(emptyMap<String, AthleteSummary>()) }).collectAsState()
-    val open = {
-        expanded = true
-        athleteSummaries?.load()
-        Unit
-    }
-    val colors = MaterialTheme.colorScheme
-    val index = athletes.indexOf(athlete).coerceAtLeast(0)
-    val flagged = othersFlagged(summaries, athlete)
-    Box {
-        if (rail) {
-            Column(
-                Modifier
-                    .width(AthleteRailWidth)
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(colors.surface)
-                    .border(AthleteBorderWidth, if (expanded) colors.primary else colors.outline, MaterialTheme.shapes.medium)
-                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Switch athlete") { open() }
-                    .padding(horizontal = Spacing.xs, vertical = Spacing.s),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Avatar(nameOf(athlete), athleteColor(index), flag = flagged)
-                Text(
-                    firstName(nameOf(athlete)),
-                    Modifier.padding(top = Spacing.xxs),
-                    style = MaterialTheme.typography.caption,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                ExpandChevron(expanded, AthleteChevronSize, "Switch athlete")
-            }
-        } else {
-            SelectButton(
-                nameOf(athlete),
-                { open() },
-                expanded = expanded,
-                enabled = enabled,
-                fillWidth = true,
-                leading = { Avatar(nameOf(athlete), athleteColor(index), flag = flagged) },
-                subtitle = athleteSubtitle(athlete == reads.ownerId, athletes.size),
-                shape = MaterialTheme.shapes.medium,
-                contentPadding = PaddingValues(horizontal = Spacing.ml, vertical = Spacing.ml),
-            )
-        }
-        AppMenu(expanded, { expanded = false }, offset = DpOffset(MenuOffsetX, Spacing.s), header = "Athletes") {
-            athletes.forEachIndexed { i, id ->
-                val summary = summaries[id]
-                MenuRow(
-                    nameOf(id),
-                    { if (!editLocked()) reads.select(id) },
-                    selected = id == athlete,
-                    subtitle = switcherLine(id == reads.ownerId, summary),
-                    subtitleColor = if (summary?.missedRuns == true) ext.attentionText else MaterialTheme.colorScheme.onSurfaceVariant,
-                    leading = { Avatar(nameOf(id), athleteColor(i), size = AthleteMenuAvatarSize, flag = summary?.flagged == true) },
-                )
-            }
-            MenuDivider()
-            MenuAction("Manage athletes…") { if (!editLocked()) onManage() }
-        }
-    }
-}
-
-@Composable
-private fun ReadOnlySettings(
-    signIn: SignInHolder<*>,
-    state: SignInState<*>,
-    reads: AthleteReads,
-    athletes: List<String>,
-    units: Units,
-    unitsError: String?,
-    theme: ThemeMode,
-    themeError: String?,
-    locked: Boolean,
-    writing: Set<String>,
-    timeOff: @Composable () -> Unit,
-    onUnits: (Units) -> Unit,
-    onTheme: (ThemeMode) -> Unit,
-) {
-    // Below the Expanded width each section's title sits above its controls.
-    val stacked = LocalWindowWidth.current < Breakpoints.Expanded
-    Page("Settings") {
-        Section("Account", "Your connected intervals.icu account.", stacked) {
-            AccountSection(signIn, state, reads.ownerId, writing = locked || writing.isNotEmpty(), removeDetail = WEB_REMOVE_DETAIL)
-            if (signIn.offersRemember) {
-                RememberChoice(state.rememberCredentials, enabled = !state.loggingOut, onChange = signIn::setRememberCredentials)
-            }
-        }
-        Hairline()
-        Section(
-            "Athletes",
-            "Athletes you coach. Your connection must be able to read each one; RunningCoach checks when you add them.",
-            stacked,
-        ) {
-            AthleteRows(signIn, state, reads.ownerId, athletes) { !locked && it !in writing }
-        }
-        Hairline()
-        Section("Time off and injuries", "Time off from intervals.icu and this app.", stacked) { timeOff() }
-        Hairline()
-        Section("Display", null, stacked) {
-            unitsError?.let { ErrorText(it) }
-            themeError?.let { ErrorText(it) }
-            DisplayChoices(units, theme, onUnits, onTheme)
-        }
-        AiAndAboutSections(stacked, signIn.deviceName)
-        // A phone has no line above every page, so the advice sits here.
-        if (windowClass.compact) Muted(DESKTOP_RECOMMENDED)
-    }
+    AppShell(
+        session,
+        signIn,
+        chrome,
+        tab,
+        { tab = it },
+        lock,
+        suggestionCount,
+        athleteSummaries,
+        updatedAt = updatedAt,
+        note = PLAN_SETTINGS_UNKNOWN.takeIf { tab == AppTab.DASHBOARD && dashboard?.historyMissing == true },
+        page = page,
+    )
 }
 
 private suspend fun <T> inSession(

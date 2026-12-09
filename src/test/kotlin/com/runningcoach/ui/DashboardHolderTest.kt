@@ -22,6 +22,7 @@ import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
@@ -403,7 +404,7 @@ class DashboardHolderTest {
             )
             val session = session()
             val holder = DashboardHolder(session, backgroundScope)
-            val switcher = AthleteSummariesHolder(session, backgroundScope)
+            val switcher = athleteSummaries(session, backgroundScope, MutableStateFlow(emptyMap()), {})
 
             holder.refresh().join()
             switcher.load().join()
