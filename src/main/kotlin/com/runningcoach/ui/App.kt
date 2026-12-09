@@ -183,7 +183,7 @@ private fun Shell(
     // The Suggestions holder's analysis feeds the sidebar's count, the switcher's flags and the Dashboard's card, which keep
     // the last finished one while the next runs (SPEC AC 101, 102).
     val summary = remember { SuggestionsSummary(sessionScope, { graph.analysis.analyse(null, null) }, { it.message.orEmpty() }) }
-    LaunchedEffect(suggestions) { suggestions.state.collect { summary.follow(session.selectedAthleteId.value, it) } }
+    LaunchedEffect(suggestions) { summary.follow(suggestions.state) }
     val athletes by session.athletes.collectAsState()
     LaunchedEffect(athletes) { summary.keep(athletes) }
     val summaries = remember { athleteSummaries(session, sessionScope, summary.pendingWritable, session.services.logger) }

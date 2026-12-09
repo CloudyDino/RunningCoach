@@ -22,6 +22,8 @@ data class PendingThreshold(
  * replace.
  */
 data class SuggestionsState(
+    /** The athlete this state is of: null until known. */
+    val athleteId: String? = null,
     val loading: Boolean = false,
     val error: String? = null,
     val planDetailsNotice: String? = null,

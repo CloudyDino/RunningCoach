@@ -4,6 +4,7 @@ import com.runningcoach.app.AnalysisContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -73,9 +74,9 @@ internal class SuggestionsSummary(
     }
 
     /**
-     * Mirrors [page], the Suggestions page's analysis of the selected [athleteId], in place of any load still running: one
-     * running keeps the last finished analysis of that athlete, so the count never drops to 0 meanwhile; one that failed
-     * says so; one finished is shown ([show]).
+     * Mirrors [page], the Suggestions page's analysis of [athleteId], in place of any load still running: one running keeps
+     * the last finished analysis of that athlete, so the count never drops to 0 meanwhile; one finished is shown, with any
+     * error the page shows beside it (a write that failed leaves the analysis standing); one that failed with none says so.
      */
     fun follow(
         athleteId: String,
@@ -93,20 +94,28 @@ internal class SuggestionsSummary(
                     )
                 }
             }
+            context != null -> {
+                running?.cancel()
+                generation++
+                present(athleteId, context, page.error)
+            }
             page.error != null -> {
                 running?.cancel()
                 generation++
                 mutable.value = SuggestionsSummaryState(athleteId, SuggestionsState(error = page.error))
             }
-            context != null -> show(athleteId, context)
         }
     }
+
+    /** Mirrors every state of a Suggestions page ([follow]) as the analysis of the athlete it is of. */
+    suspend fun follow(page: Flow<SuggestionsState>) = page.collect { state -> state.athleteId?.let { follow(it, state) } }
 
     private fun present(
         athleteId: String,
         context: AnalysisContext,
+        error: String? = null,
     ) {
-        mutable.value = SuggestionsSummaryState(athleteId, SuggestionsState(context = context))
+        mutable.value = SuggestionsSummaryState(athleteId, SuggestionsState(context = context, error = error))
         writable.update { it + (athleteId to actionableCount(context.suggestions)) }
     }
 

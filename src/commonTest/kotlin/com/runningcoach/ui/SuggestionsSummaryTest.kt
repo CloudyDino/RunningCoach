@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.app.AnalysisContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
@@ -92,5 +93,38 @@ class SuggestionsSummaryTest {
             summary.follow("b", SuggestionsState(context = second, selectedFolderId = 2))
             assertEquals(SuggestionsState(context = second), summary.state.value.suggestions)
             assertEquals(mapOf("a" to 0, "b" to 0), summary.pendingWritable.value)
+        }
+
+    @Test
+    fun aPageErrorBesideAGoodAnalysisKeepsTheAnalysisAndItsCount() =
+        runTest {
+            val summary = SuggestionsSummary(backgroundScope, { context() }, { it.message.orEmpty() })
+            val shown = context().copy(folderId = 3)
+
+            // A reject or a preferences write that failed leaves the page's analysis standing.
+            summary.follow("a", SuggestionsState(context = shown, error = "x"))
+
+            assertEquals(SuggestionsState(context = shown, error = "x"), summary.state.value.suggestions)
+            assertEquals(mapOf("a" to 0), summary.pendingWritable.value)
+        }
+
+    @Test
+    fun aFollowedPageCountsEachStateAsTheAthleteItIsOf() =
+        runTest {
+            val summary = SuggestionsSummary(backgroundScope, { context() }, { it.message.orEmpty() })
+            val ofA = context().copy(folderId = 4)
+
+            // A's analysis arriving after B was selected is still A's, and B's failed one leaves A's count where it was.
+            summary.follow(
+                flowOf(
+                    SuggestionsState(),
+                    SuggestionsState(athleteId = "a", context = ofA),
+                    SuggestionsState(athleteId = "b", error = "Could not analyse"),
+                ),
+            )
+
+            assertEquals(mapOf("a" to 0), summary.pendingWritable.value)
+            assertEquals("b", summary.state.value.athleteId)
+            assertEquals("Could not analyse", summary.state.value.suggestions.error)
         }
 }

@@ -65,7 +65,7 @@ class DashboardHolder(
     private val mutableState = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = mutableState.asStateFlow()
     private val loads =
-        PortableLoadRunner(scope, loadError) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
+        PortableLoadRunner(scope, loadError, log) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
 
     init {
         refresh()
@@ -142,7 +142,10 @@ class DashboardHolder(
             val ceiling =
                 if (unit == VolumeUnit.DISTANCE_M) {
                     Analytics.effectiveCeiling(prefs.athletes[athleteId]?.volumeCeilingMeters, null, null)
-                        ?: read?.let { (analysed, _) -> planCeiling(prefs.settings(athleteId), unit, analysed, applied = true, details) }
+                        ?: read?.let { (analysed, _) ->
+                            // A plan applied with no start date can't be classified; its stored peak still stands.
+                            planCeiling(prefs.settings(athleteId), unit, analysed, applied = true, details) ?: details?.peakCeiling
+                        }
                 } else {
                     null
                 }

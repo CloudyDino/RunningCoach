@@ -766,6 +766,56 @@ class DashboardHolderTest {
         }
 
     @Test
+    fun `a plan applied with no start date still shows its stored peak as the ceiling`() =
+        runTest {
+            planWithoutDates("""{"training_plan_id":7}""")
+            val record = PlanRecord(folderId = 7, ownerId = OWNER, athleteId = OWNER, method = MethodId.DANIELS.name, peakCeiling = 30000.0)
+            PreferencesStore(dir.resolve("preferences.json")).save(AppPreferences(plans = mapOf("7" to record)))
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            assertNotNull(holder.state.value.plan)
+            assertEquals(30000.0, holder.state.value.ceilingM!!, 1e-6)
+            session.close()
+        }
+
+    @Test
+    fun `a load stopped by data it can't read leaves loading, says so and logs only the failure's kind`() =
+        runTest {
+            planWithoutDates("""{"training_plan_id":7,"training_plan_start_date":"not a date"}""")
+            val logged = mutableListOf<String>()
+            val session =
+                AthleteSession(
+                    testClient(server),
+                    OWNER,
+                    listOf(OWNER),
+                    AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {
+                        logged += it
+                    }),
+                )
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            assertFalse(holder.state.value.loading)
+            assertEquals(LOAD_FAILED, holder.state.value.error)
+            assertEquals(listOf("Load failed: DateTimeFormatException"), logged.filter { it.startsWith("Load failed") })
+            session.close()
+        }
+
+    /** The owner's plan 7, applied as [trainingPlan] says, with two workouts and nothing else on record. */
+    private fun planWithoutDates(trainingPlan: String) {
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = trainingPlan)
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = """[{"id":7,"name":"Synthetic plan","type":"PLAN"}]""")
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 0, 8000)},${workoutJson(72, 2, 10000)}]")
+    }
+
+    @Test
     fun `an unreadable preferences file reads as none, so the dashboard and its plan-based ceiling still load`() =
         runTest {
             server.onJson(

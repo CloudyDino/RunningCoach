@@ -1188,6 +1188,22 @@ class SuggestionsHolderTest {
         }
 
     @Test
+    fun `the page's state says whose it is, from the analysis and from each athlete selected`() =
+        runTest {
+            raceAnchorAndRunSettings(OTHER_ATHLETE)
+            overCeilingHolder()
+            val holder = holder(athletes = listOf(ATHLETE, OTHER_ATHLETE))
+            holder.analyse().join()
+            assertEquals(ATHLETE, holder.state.value.athleteId)
+
+            lastSession.select(OTHER_ATHLETE)
+            testScheduler.runCurrent()
+
+            assertEquals(OTHER_ATHLETE, holder.state.value.athleteId)
+            assertNull(holder.state.value.context)
+        }
+
+    @Test
     fun `a fully labelled plan with a T step hand-repaced to easy pace keeps writable edits`() =
         runTest {
             val e = DanielsMethod().bands(vdotOf(recentRace)).e

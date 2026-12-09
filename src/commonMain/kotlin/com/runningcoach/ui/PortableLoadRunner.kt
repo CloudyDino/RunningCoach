@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.data.IntervalsApiException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -17,6 +18,7 @@ import kotlin.concurrent.Volatile
 internal open class PortableLoadRunner(
     private val scope: CoroutineScope,
     private val errorText: (IntervalsApiException) -> String,
+    private val log: (String) -> Unit = {},
     private val setStatus: (loading: Boolean, error: String?) -> Unit,
 ) {
     @Volatile
@@ -39,6 +41,13 @@ internal open class PortableLoadRunner(
                     report(false, e.message)
                 } catch (e: PreferencesException) {
                     report(false, e.message)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Whatever else stopped it (data that can't be read, say), the page leaves loading and says so; the
+                    // log names the failure's kind alone, never data it may hold.
+                    log("Load failed: ${e::class.simpleName}")
+                    report(false, LOAD_FAILED)
                 }
             }
         current = job
@@ -51,3 +60,6 @@ internal open class PortableLoadRunner(
         current?.cancel()
     }
 }
+
+/** What a load stopped by anything but intervals.icu or stored data says. */
+internal const val LOAD_FAILED = "Couldn't load this page. Check your connection and try Refresh."

@@ -914,7 +914,11 @@ class WriteSafetyTest {
 
             // The shared Dashboard as a browser with no record of the plan loads it: from the folder's shared details.
             val session = AthleteSession(client, OWNER, listOf(OWNER), services())
-            DashboardHolder(session, backgroundScope, { _, _ -> null }, emptyFlow(), { it.message.orEmpty() }, {}).refresh().join()
+            val dashboard = DashboardHolder(session, backgroundScope, { _, _ -> null }, emptyFlow(), { it.message.orEmpty() }, {})
+            dashboard.refresh().join()
+            assertNull(dashboard.state.value.error, "${dashboard.state.value}")
+            assertNotNull(dashboard.state.value.plan, "${dashboard.state.value}")
+            assertTrue(server.requests.any { it.path == "/athlete/$OWNER/folders" }, "${server.requests.map { it.path }}")
             val (_, calendar) = views.calendar(OWNER, null)
             views.calendar(OWNER, calendar.month?.plusMonth(), APPLIED_ID)
 
