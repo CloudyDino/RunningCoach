@@ -12,6 +12,7 @@ import com.runningcoach.domain.formatMinutes
 import com.runningcoach.ui.components.ChipLook
 import com.runningcoach.ui.components.WorkoutChip
 import com.runningcoach.ui.theme.ext
+import kotlinx.datetime.format
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -55,6 +56,46 @@ internal val DayEntry.isNonRunWorkout: Boolean get() = event?.isNonRunWorkout ==
 
 /** How a chip marks a replaced plan's workout not run while ill ([EntryState.EXCUSED], QA-19). */
 const val EXCUSED = "excused"
+
+/** How a chip says, to assistive technology, that it is a planned workout on a day a sick or injured span restricts. */
+const val RESTRICTED_DAY = "on a restricted day"
+
+/** How a chip says, to assistive technology, that it is being dragged or shown moved elsewhere. */
+const val MOVING = "moving"
+
+/** [this] entry's status in words, which its chip otherwise shows only by its look (tinted, outlined or dashed). */
+val DayEntry.statusLabel: String
+    get() =
+        when (state) {
+            EntryState.COMPLETED -> "done"
+            EntryState.MISSED -> "missed"
+            EntryState.EXCUSED -> EXCUSED
+            EntryState.PLANNED -> "planned"
+            EntryState.UNPLANNED -> "done, not in the plan"
+            EntryState.NOTE -> "calendar note"
+            EntryState.UNSHARED -> "not a run"
+        }
+
+/**
+ * [this] entry's chip or agenda card as assistive technology reads it: its title, date, kind, figure and status in
+ * words, then whether its plan is not applied, how far off target it ran, whether its day restricts training and whether
+ * it is [moving], as in "Easy 8 km, Wed 9 Dec, Easy, 13 km, planned".
+ */
+fun DayEntry.spokenLabel(
+    units: Units,
+    moving: Boolean = false,
+): String =
+    listOfNotNull(
+        title,
+        date.format(Dates.weekdayDayMonth),
+        kindLabel.takeIf { it != title },
+        copy(notApplied = false).chipMeta(units, singleLine = true),
+        statusLabel,
+        NOT_APPLIED.lowercase().takeIf { notApplied },
+        offTargetLabel(units)?.let { "off target, $it" },
+        RESTRICTED_DAY.takeIf { deEmphasised },
+        MOVING.takeIf { moving },
+    ).joinToString(", ")
 
 /** What the drawer says of an [EntryState.EXCUSED] workout. */
 const val EXCUSED_DETAIL = "Not run on a day you were sick or injured, from a plan since replaced; not counted as missed."
@@ -104,7 +145,7 @@ fun entryColor(entry: DayEntry): Color =
         else -> ext.zoneRest
     }
 
-/** [entry] as a [WorkoutChip] in the current units. */
+/** [entry] as a [WorkoutChip] in the current units; a clickable one reads as [spokenLabel], [moving] or not. */
 @Composable
 fun EntryChip(
     entry: DayEntry,
@@ -112,6 +153,7 @@ fun EntryChip(
     compact: Boolean = false,
     singleLine: Boolean = false,
     selected: Boolean = false,
+    moving: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) = WorkoutChip(
     entry.title,
@@ -123,5 +165,6 @@ fun EntryChip(
     compact = compact,
     singleLine = singleLine,
     selected = selected,
+    description = onClick?.let { entry.spokenLabel(LocalUnits.current, moving) },
     onClick = onClick,
 )

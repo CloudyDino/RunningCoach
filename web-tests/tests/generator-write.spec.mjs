@@ -124,7 +124,7 @@ test("a picked non-applied plan accepts a suggestion and moves a workout", async
     await page.getByRole("tab", { name: "Calendar", exact: true }).click({ force: true });
     await page.getByRole("button", { name: /^Plan / }).click({ force: true });
     await page.getByRole("button", { name: `${folder.name} · Daniels`, exact: true }).click({ force: true });
-    const workoutChip = page.getByRole("button", { name: new RegExp(`^${movingWorkout.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
+    const workoutChip = page.getByRole("button", { name: new RegExp(`^${movingWorkout.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(,| |$)`) });
     await workoutChip.click({ force: true });
     await page.getByRole("button", { name: "Move to…" }).click({ force: true });
     const targetDate = new Date(`${folder.start_date_local.slice(0, 10)}T00:00:00Z`);
@@ -201,7 +201,7 @@ test("mouse drag of a plan workout opens the move review and cancel restores its
     await page.getByRole("tab", { name: "Calendar", exact: true }).click({ force: true });
 
     // The chip names its planned distance too, once the workout has steps.
-    const chip = page.getByRole("button", { name: /^Easy 8 km( |$)/ });
+    const chip = page.getByRole("button", { name: /^Easy 8 km,/ });
     const chipBox = await chip.boundingBox();
     const target = await page.getByText("11", { exact: true }).boundingBox();
     expect(chipBox).not.toBeNull();

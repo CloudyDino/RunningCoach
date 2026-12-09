@@ -298,7 +298,7 @@ test.describe("on a tablet by touch", () => {
         const fake = await openPlanCalendar(page);
         // The grid, not the agenda: weekday heads once each.
         await expect(page.getByText("MON", { exact: true })).toHaveCount(1);
-        const chip = page.getByRole("button", { name: /^Easy 8 km( |$)/ });
+        const chip = page.getByRole("button", { name: /^Easy 8 km,/ });
         await longPressDrag(page, await centre(chip), await centre(page.getByText("11", { exact: true }).first()));
         await startPlanRecord(page);
 

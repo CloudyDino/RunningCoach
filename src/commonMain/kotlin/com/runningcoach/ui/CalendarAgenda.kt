@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -282,6 +283,7 @@ private fun AgendaSpanRow(
             .background(color.copy(alpha = if (entry.light) ext.spanLightAlpha else SPAN_TINT_ALPHA))
             .then(if (selected) Modifier.border(AgendaSize.selected, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.selected = selected }
             .padding(horizontal = Spacing.l, vertical = Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
@@ -352,6 +354,7 @@ private fun AgendaDayRow(
                         .semantics { set(ChipAlpha, alpha) }
                         .dragToMove(entry, chipDrag),
                     selected = entry == selected,
+                    moving = entry == moving,
                     onClick = { onSelect(CalendarSelection.Entry(entry)) },
                 )
             }
@@ -391,13 +394,15 @@ private fun AgendaDate(day: CalendarDay) {
 
 /**
  * [entry] as an agenda card, drawn as its chip on the grid is (tinted done, outlined planned, dashed missed): its zone,
- * title, what kind it is, an off-target triangle, its distance or time, and a done check.
+ * title, what kind it is, an off-target triangle, its distance or time, and a done check. A clickable card reads as
+ * [spokenLabel], [moving] or not, and says whether it is [selected].
  */
 @Composable
 private fun AgendaCard(
     entry: DayEntry,
     modifier: Modifier,
     selected: Boolean = false,
+    moving: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val units = LocalUnits.current
@@ -432,8 +437,8 @@ private fun AgendaCard(
     // The figure alone; a plan not applied says so in the line under the title.
     val figure = entry.copy(notApplied = false).chipMeta(units, singleLine = true)
     val done = look == ChipLook.DONE
-    // Read as one: "Easy 8 km, Easy · 3 s/km slow, 8.0 km, done".
-    val description = listOfNotNull(entry.title, detail, figure, "done".takeIf { done }).joinToString(", ")
+    // Read as one: "Easy 8 km, Wed 9 Dec, Easy, 8.0 km, done, off target, 3 s/km slow".
+    val description = entry.spokenLabel(units, moving)
     Row(
         modifier
             .heightIn(min = AgendaSize.row)
@@ -442,7 +447,10 @@ private fun AgendaCard(
             .then(if (selected) Modifier.border(AgendaSize.selected, colors.primary, shape) else Modifier)
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = description }
+                    Modifier.clickable(role = Role.Button, onClick = onClick).semantics {
+                        contentDescription = description
+                        this.selected = selected
+                    }
                 } else {
                     Modifier
                 },

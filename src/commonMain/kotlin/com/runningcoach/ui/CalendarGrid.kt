@@ -150,6 +150,9 @@ internal fun dismissesDrawer(
     type: KeyEventType,
 ): Boolean = key == Key.Escape && type == KeyEventType.KeyDown
 
+/** A span bar's piece as assistive technology reads it: what the span is and the days it covers, on every piece. */
+internal fun spanSpokenLabel(entry: SpanEntry): String = "${entry.label}, ${agendaRange(entry.span.first, entry.span.last)}"
+
 /** The theme's scrim over the page behind the overlaid drawer; a click on it calls [onDismiss]. */
 @Composable
 internal fun BoxScope.Scrim(onDismiss: () -> Unit) {
@@ -688,6 +691,7 @@ private fun DayCell(
                     selected = entry.span.eventId == selectedSpanId,
                     light = entry.light,
                     hatched = entry.hatched,
+                    description = spanSpokenLabel(entry),
                     onClick = { onSelect(CalendarSelection.Span(entry)) },
                 )
             }
@@ -714,6 +718,7 @@ private fun DayCell(
                         }.dragToMove(entry, chipDrag),
                     compact = compact,
                     selected = entry == selectedEntry,
+                    moving = entry in moving,
                     onClick = { onSelect(CalendarSelection.Entry(entry)) },
                 )
             }

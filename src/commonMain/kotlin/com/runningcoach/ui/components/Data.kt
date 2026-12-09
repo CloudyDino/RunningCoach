@@ -48,6 +48,9 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
@@ -306,7 +309,8 @@ private val SelectedBorder = 2.dp
 
 /**
  * A chip's frame: clipped to [shape] over [fill], a [SelectedBorder] in [selectedColor] when [selected], clickable when
- * [onClick] is given, and the chip padding.
+ * [onClick] is given, and the chip padding. A clickable chip tells assistive technology whether it is [selected] and,
+ * when given, reads as [description] in place of its visible text.
  */
 private fun Modifier.chipFrame(
     shape: Shape,
@@ -314,18 +318,28 @@ private fun Modifier.chipFrame(
     selected: Boolean,
     selectedColor: Color,
     onClick: (() -> Unit)?,
+    description: String? = null,
 ): Modifier =
     clip(shape)
         .then(fill)
         .then(if (selected) Modifier.border(SelectedBorder, selectedColor, shape) else Modifier)
-        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-        .padding(horizontal = ChipPaddingH, vertical = ChipPaddingV)
+        .then(
+            if (onClick != null) {
+                Modifier.clickable(role = Role.Button, onClick = onClick).semantics {
+                    description?.let { contentDescription = it }
+                    this.selected = selected
+                }
+            } else {
+                Modifier
+            },
+        ).padding(horizontal = ChipPaddingH, vertical = ChipPaddingV)
 
 /**
  * A workout chip in [color]: [look] sets how it is drawn; [meta] is the line under the title, or beside it when
  * [singleLine]; [compact] drops that line. A done workout that ran [offTarget] (its pace miss in words) shows a warning
  * triangle after that line, so the miss never rests on colour alone. A clickable chip is outlined in [color] under the
- * pointer. Callers size it with [modifier].
+ * pointer, and reads as [description] when given, which should say in words what [look] shows. Callers size it with
+ * [modifier].
  */
 @Composable
 fun WorkoutChip(
@@ -338,6 +352,7 @@ fun WorkoutChip(
     compact: Boolean = false,
     singleLine: Boolean = false,
     selected: Boolean = false,
+    description: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -363,7 +378,7 @@ fun WorkoutChip(
             ChipLook.PLANNED -> Modifier.border(1.dp, color.copy(alpha = 0.6f), ChipShape)
         }
     Row(
-        modifier.hoverable(interaction).chipFrame(ChipShape, fill.then(hover), selected, colors.primary, onClick),
+        modifier.hoverable(interaction).chipFrame(ChipShape, fill.then(hover), selected, colors.primary, onClick, description),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
     ) {
@@ -421,7 +436,8 @@ fun WorkoutChip(
 /**
  * One day's piece of a multi-day span bar tinted in [color]: its corners are rounded only where the span [starts] or
  * [ends], so the pieces of one span read as one bar; [label] names it on the pieces that carry it. A [light] bar takes
- * the lighter tint and a [hatched] one is striped, both theme roles.
+ * the lighter tint and a [hatched] one is striped, both theme roles. A clickable piece reads as [description], so the
+ * pieces without a label are named too.
  */
 @Composable
 fun SpanBar(
@@ -433,6 +449,7 @@ fun SpanBar(
     selected: Boolean = false,
     light: Boolean = false,
     hatched: Boolean = false,
+    description: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val start = if (starts) ChipCorner else 0.dp
@@ -448,6 +465,7 @@ fun SpanBar(
             selected,
             MaterialTheme.colorScheme.primary,
             onClick,
+            description,
         ),
         style = MaterialTheme.typography.chipTitle,
         color = MaterialTheme.colorScheme.onSurface,
