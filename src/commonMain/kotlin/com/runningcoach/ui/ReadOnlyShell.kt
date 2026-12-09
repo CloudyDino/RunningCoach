@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -41,6 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.runningcoach.app.AppEvent
+import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.PENDING_CALENDAR_EDIT
 import com.runningcoach.data.AppPreferences
@@ -123,6 +126,8 @@ internal fun ReadOnlyShell(
     onTab: (AppTab) -> Unit = {},
     summary: WebSuggestionsSummary? = null,
     athleteSummaries: AthleteSummaries? = null,
+    events: AppEvents,
+    lock: LockState,
 ) {
     var tab by remember { mutableStateOf(initialTab) }
     LaunchedEffect(tab) { onTab(tab) }
@@ -136,46 +141,20 @@ internal fun ReadOnlyShell(
     val recoveryState by recovery.state.collectAsState()
     val planRecoveryState by planRecovery.state.collectAsState()
     val generatorSetupState by generatorSetup.state.collectAsState()
-    val generatorWrites by generator.writeLaunches.collectAsState()
-    val generatorChanges by generator.changes.collectAsState()
     val editState by actions.state.collectAsState()
     val editStatus by actions.editStatus.collectAsState()
-    val changes by actions.changes.collectAsState()
-    val timeOffChanges by timeOff.changes.collectAsState()
     val spanRecoveryState by timeOff.spanRecovery.state.collectAsState()
     val thresholdState by timeOff.threshold.state.collectAsState()
     val acceptRecoveryState by acceptRecovery.state.collectAsState()
     val suggestionsState by suggestions.state.collectAsState()
-    val suggestionsChanges by suggestions.changes.collectAsState()
     val detailsRecoveryState by detailsRecovery.state.collectAsState()
     // The session's write gate: Replace key, log out and removing an athlete wait for its writes, as on the desktop.
     val sessionWrites =
         remember(signInState.session) { signInState.session?.writes?.inFlight ?: MutableStateFlow(emptySet<String>()) }
     val writing by sessionWrites.collectAsState()
-    val locked =
-        editState.lockHint != null ||
-            editState.retrying ||
-            editState.loose?.saving == true ||
-            editStatus.loading ||
-            planRecoveryState.busy ||
-            acceptRecoveryState.busy ||
-            detailsRecoveryState.busy ||
-            suggestionsState.writing ||
-            generatorSetupState.busy ||
-            generatorWrites > 0
+    val locked = lock.locked()
 
-    fun editLocked(): Boolean =
-        actions.state.value.lockHint != null ||
-            actions.state.value.retrying ||
-            actions.state.value.loose
-                ?.saving == true ||
-            actions.editStatus.value.loading ||
-            planRecovery.state.value.busy ||
-            acceptRecovery.state.value.busy ||
-            detailsRecovery.state.value.busy ||
-            suggestions.state.value.writing ||
-            generatorSetup.state.value.busy ||
-            generator.writeLaunches.value > 0
+    fun editLocked(): Boolean = lock.isLocked()
     var month by remember(athlete) { mutableStateOf<YearMonth?>(null) }
     // The plan the calendar shows, null for the applied one, as the desktop's plan picker chooses it.
     var folder by remember(athlete) { mutableStateOf<Long?>(null) }
@@ -254,32 +233,16 @@ internal fun ReadOnlyShell(
         if (tab == AppTab.GENERATE) inSession(sessionScope) { generatorSetup.refresh(athlete) }
     }
 
-    LaunchedEffect(changes) {
-        if (changes > 0) {
-            refresh++
-            analysisStale++
-        }
-    }
-
-    LaunchedEffect(generatorChanges) {
-        if (generatorChanges > 0) {
-            // A plan created and applied here is the one to analyse next, as the desktop follows it.
-            suggestions.followApplied()
-            refresh++
-            analysisStale++
-        }
-    }
-
-    LaunchedEffect(suggestionsChanges) {
-        if (suggestionsChanges > 0) {
-            refresh++
-            analysisStale++
-        }
-    }
-
-    WebTimeOffChangeEffect(timeOffChanges) {
-        refresh++
-        analysisStale++
+    // A change made on one screen reads the calendar and Dashboard again and marks the analysis out of date.
+    DisposableEffect(events) {
+        val stop =
+            events.subscribe { event ->
+                // A plan created and applied here is the one to analyse next, as the desktop follows it.
+                if (event == AppEvent.PlanWritten) suggestions.followApplied()
+                refresh++
+                analysisStale++
+            }
+        onDispose { stop() }
     }
 
     // As the desktop analyses each athlete as they are selected and again after a change made here, for the Dashboard's

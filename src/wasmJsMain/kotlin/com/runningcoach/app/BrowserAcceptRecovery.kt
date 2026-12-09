@@ -148,21 +148,3 @@ internal class BrowserAcceptRecovery(
         const val OPERATION = "accept"
     }
 }
-
-/**
- * The browser's Accept service with durable recovery over [journal]. The [session] must guard writes with a
- * [BrowserWriteCoordinator] for the same owner and read preferences through a `BrowserPreferencesAccess` on the
- * journal's database. Call [AcceptService.reconcile] when Suggestions load, which settles every athlete's pending
- * Accepts; list what stays with [AcceptService.pendingAccepts] and offer [AcceptService.confirmCheckedAccept] once the
- * user has checked intervals.icu.
- */
-internal fun browserAcceptService(
-    session: AcceptSession,
-    journal: BrowserWriteJournal,
-): AcceptService =
-    AcceptService(
-        session,
-        VerificationRunner(session),
-        BrowserAcceptRecovery(journal),
-        BrowserAcceptBatchRecovery(journal),
-    )

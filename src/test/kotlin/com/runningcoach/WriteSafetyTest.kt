@@ -821,11 +821,26 @@ class WriteSafetyTest {
     @Test
     fun `every write service built outside the desktop app is given its recovery, so no browser write falls back to a refusing default`() {
         val files = sourcesBySet()
-        // The scan sees the browser's write services, so a pass is not the scan finding nothing.
-        assertTrue(constructions("MoveService", files).any { it.sourceSet == "wasmJsMain" })
-        assertTrue(constructions("AcceptService", files).any { it.sourceSet == "wasmJsMain" })
+        // The scan sees the shared graph's write services, so a pass is not the scan finding nothing; the browser gives
+        // that graph every recovery (BrowserSessionTest).
+        assertTrue(constructions("MoveService", files).any { it.path == "app/SessionGraph.kt" })
+        assertTrue(constructions("AcceptService", files).any { it.path == "app/SessionGraph.kt" })
 
         assertEquals(emptyList(), unrecovered(files))
+    }
+
+    @Test
+    fun `outside the desktop app every write service is built in the SessionGraph, once per session, from its platform's recoveries`() {
+        val files = sourcesBySet()
+
+        val built =
+            recoveryParameters.keys
+                .flatMap { constructions(it, files) }
+                .filter { it.sourceSet != "main" }
+                .map { it.path }
+                .toSet()
+
+        assertEquals(setOf("app/SessionGraph.kt"), built)
     }
 
     @Test

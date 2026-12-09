@@ -1,5 +1,7 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -722,4 +724,15 @@ private class MutableInjuryAnalysisSession : WebSuggestionsSession {
     ): PlanDetailsWriteResult = error("Unexpected write")
 
     override fun errorText(error: Exception) = error.message.orEmpty()
+}
+
+/** Runs [onChanged] after each time-off change, as the browser's shell reacts to one. */
+@Composable
+internal fun WebTimeOffChangeEffect(
+    changes: Int,
+    onChanged: () -> Unit,
+) {
+    LaunchedEffect(changes) {
+        if (changes > 0) onChanged()
+    }
 }
