@@ -26,6 +26,28 @@ async function navigation(page) {
     return { boxes, bar, rail };
 }
 
+/** Whether the four tabs form a bar along the bottom and a rail along the left now, without waiting for any to show. */
+async function frameNow(page) {
+    const { width, height } = page.viewportSize();
+    let bar = true;
+    let rail = true;
+    for (const name of TABS) {
+        const boxes = await tab(page, name).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+        const shown = boxes.filter((b) => b.width >= 1 && b.height >= 1);
+        bar &&= shown.some((b) => b.bottom >= height - 2 && b.top >= height / 2);
+        rail &&= shown.some((b) => b.right <= width / 4);
+    }
+    return { bar, rail };
+}
+
+/** Checks every 100 ms for [ms] that the bottom bar shows and no rail does. */
+async function expectFrameFor(page, ms, when) {
+    for (let t = 100; t <= ms; t += 100) {
+        await page.waitForTimeout(100);
+        expect(await frameNow(page), `the bottom bar and no rail ${t} ms ${when}`).toEqual({ bar: true, rail: false });
+    }
+}
+
 /** The part of the viewport the page has, in CSS px: all of it but the bottom bar or the rail. */
 async function contentArea(page) {
     const { width, height } = page.viewportSize();
@@ -139,5 +161,22 @@ for (const width of [360, 540]) {
         }
         await page.keyboard.type("Y");
         await expect(field, "the field kept its focus").toHaveText(/ZY/);
+
+        // The field lets go while the keyboard is still up: focus moves on to the control before it (within Compose's
+        // shadow root, which no window listener hears), then the page loses it too, and the keyboard starts to slide
+        // away. The bar is back, and no rail ever shows.
+        await page.keyboard.press("Shift+Tab");
+        await page.evaluate(() => {
+            let a = document.activeElement;
+            while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+            a?.blur();
+        });
+        await page.setViewportSize({ width, height: 430 });
+        await expect.poll(() => frameNow(page), "the bottom bar back after the field let go").toEqual({ bar: true, rail: false });
+        await expectFrameFor(page, 400, "while the keyboard slides away");
+        // Held only for a while: a window that stays this short and is wider than tall is a short one after all.
+        if (width > 430) await expect.poll(async () => (await frameNow(page)).rail, { timeout: 5_000 }).toBe(true);
+        await page.setViewportSize({ width, height: 740 });
+        await expect.poll(() => frameNow(page), "the bottom bar once the keyboard is gone").toEqual({ bar: true, rail: false });
     });
 }
