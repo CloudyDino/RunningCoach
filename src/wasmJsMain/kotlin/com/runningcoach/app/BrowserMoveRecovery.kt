@@ -85,7 +85,7 @@ internal class BrowserMoveRecovery(
 
     private fun legacyRecord(pending: PendingMove): BrowserScopedWriteIntent =
         record(pending).let { current ->
-            current.copy(resources = current.resources.filterIndexed { index, _ -> index != 1 })
+            current.copy(resources = current.resources.drop(2))
         }
 
     private suspend fun upgrade(pending: PendingMove): BrowserScopedWriteIntent? =

@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.BrowserPreferenceResources
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
@@ -130,7 +131,24 @@ class BrowserAcceptServiceTest {
                 assertTrue(forReconcile.sending)
                 val current = journal.pending().single { it.id == forReconcile.id }
                 assertTrue(journal.finish(current))
-                assertTrue(journal.begin(current.copy(resources = current.resources.drop(2))))
+                val oldResources =
+                    listOf(
+                        WriteReservations.libraryWorkout(forReconcile.ownerId, forReconcile.folderId, forReconcile.workoutId),
+                        BrowserPreferenceResources.plan(forReconcile.folderId.toString()),
+                        analysisAvailabilityReservation(forReconcile.athleteId, forReconcile.analysedToday),
+                    ) +
+                        listOfNotNull(
+                            forReconcile.event?.let {
+                                WriteReservations.linkedCalendarEvent(
+                                    forReconcile.athleteId,
+                                    it.eventId,
+                                    forReconcile.ownerId,
+                                    forReconcile.folderId,
+                                    forReconcile.workoutId,
+                                )
+                            },
+                        )
+                assertTrue(journal.begin(current.copy(resources = oldResources)))
                 assertEquals(listOf(forReconcile), recovery.pending(RUNNER))
                 upstream.clearScripts()
                 val writes = upstream.writes().size
@@ -144,7 +162,24 @@ class BrowserAcceptServiceTest {
                     )
                 val forCheckAgainCurrent = journal.pending().single { it.id == forCheckAgain.id }
                 assertTrue(journal.finish(forCheckAgainCurrent))
-                assertTrue(journal.begin(forCheckAgainCurrent.copy(resources = forCheckAgainCurrent.resources.drop(2))))
+                val checkAgainLegacyResources =
+                    listOf(
+                        WriteReservations.libraryWorkout(forCheckAgain.ownerId, forCheckAgain.folderId, forCheckAgain.workoutId),
+                        BrowserPreferenceResources.plan(forCheckAgain.folderId.toString()),
+                        analysisAvailabilityReservation(forCheckAgain.athleteId, forCheckAgain.analysedToday),
+                    ) +
+                        listOfNotNull(
+                            forCheckAgain.event?.let {
+                                WriteReservations.linkedCalendarEvent(
+                                    forCheckAgain.athleteId,
+                                    it.eventId,
+                                    forCheckAgain.ownerId,
+                                    forCheckAgain.folderId,
+                                    forCheckAgain.workoutId,
+                                )
+                            },
+                        )
+                assertTrue(journal.begin(forCheckAgainCurrent.copy(resources = checkAgainLegacyResources)))
                 assertEquals(listOf(forCheckAgain), recovery.pending(RUNNER))
                 assertEquals(PendingEditResult.Released, service.confirmCheckedAccept(forCheckAgain.id))
                 assertTrue(journal.pending().isEmpty())

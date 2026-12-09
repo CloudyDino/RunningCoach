@@ -51,6 +51,7 @@ class BrowserAnalysisServiceTest {
                 val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
                 var sharedPlan = false
                 var foreignOwnedFolder = false
+                var missingAthleteIdFolder = false
                 val session =
                     object : PlanWriteSession, ThresholdSession, AcceptSession {
                         override val client = client
@@ -85,7 +86,11 @@ class BrowserAnalysisServiceTest {
 
                         override suspend fun ownerFolders() =
                             client.getFolders(COACH).map(DtoMapping::folder).map {
-                                if (foreignOwnedFolder && it.id == PLAN_FOLDER) it.copy(athleteId = RUNNER) else it
+                                when {
+                                    foreignOwnedFolder && it.id == PLAN_FOLDER -> it.copy(athleteId = RUNNER)
+                                    missingAthleteIdFolder && it.id == PLAN_FOLDER -> it.copy(athleteId = null)
+                                    else -> it
+                                }
                             }
 
                         override suspend fun folderWorkouts(folderId: Long) = client.getWorkouts(COACH, folderId).map(DtoMapping::workout)
@@ -279,6 +284,10 @@ class BrowserAnalysisServiceTest {
                     foreignOwnedFolder = true
                     assertEquals(null, session.analysedFolder(context, RUNNER), "Accept trusted a folder owned by another athlete")
                     assertEquals(null, session.sharedPlanRead(PLAN_FOLDER, RUNNER), "Move trusted a folder owned by another athlete")
+                    foreignOwnedFolder = false
+                    missingAthleteIdFolder = true
+                    assertEquals(null, session.analysedFolder(context, RUNNER), "Accept trusted a folder without an owner")
+                    assertEquals(null, session.sharedPlanRead(PLAN_FOLDER, RUNNER), "Move trusted a folder without an owner")
                     assertTrue(upstream.writes().isEmpty())
                     val anchor = assertNotNull(session.analysisCurrentThresholdAnchor(RUNNER))
                     val unrelated =

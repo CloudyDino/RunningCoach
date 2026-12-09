@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.BrowserPreferenceResources
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
@@ -144,7 +145,20 @@ class BrowserCalendarEditsTest {
                 assertTrue(forReconcile.sending)
                 val current = journal.pending().single { it.id == forReconcile.id }
                 assertTrue(journal.finish(current))
-                assertTrue(journal.begin(current.copy(resources = current.resources.filterIndexed { index, _ -> index != 1 })))
+                val oldResources =
+                    forReconcile.slots
+                        .map { WriteReservations.libraryWorkout(forReconcile.ownerId, forReconcile.folderId, it) } +
+                        BrowserPreferenceResources.plan(forReconcile.folderId.toString()) +
+                        forReconcile.eventPuts.map {
+                            WriteReservations.linkedCalendarEvent(
+                                forReconcile.athleteId,
+                                it.eventId,
+                                forReconcile.ownerId,
+                                forReconcile.folderId,
+                                it.slotId,
+                            )
+                        }
+                assertTrue(journal.begin(current.copy(resources = oldResources)))
                 assertEquals(listOf(forReconcile), recovery.pending(RUNNER))
                 val writes = upstream.writes().size
                 assertEquals(

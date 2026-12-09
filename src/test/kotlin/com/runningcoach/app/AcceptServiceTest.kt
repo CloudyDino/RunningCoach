@@ -150,7 +150,9 @@ class AcceptServiceTest {
                     verifyStarted.complete(Unit)
                     it.await()
                 }
-                respondJson("""[{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${FOLDER_START}T00:00:00"}]""")
+                respondJson(
+                    """[{"id":$FOLDER_ID,"athlete_id":"$OWNER","name":"Spring block","start_date_local":"${FOLDER_START}T00:00:00"}]""",
+                )
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") {
                 val docJson = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), this@Intervals.workoutDoc)

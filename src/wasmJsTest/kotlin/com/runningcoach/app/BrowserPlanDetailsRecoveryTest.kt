@@ -9,6 +9,7 @@ import com.runningcoach.data.BrowserRecordStore
 import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.PreferenceResources
 import com.runningcoach.testing.calendarEditPreferences
 import com.runningcoach.testing.calendarEditSession
 import com.runningcoach.testing.runHarnessTest
@@ -109,7 +110,14 @@ class BrowserPlanDetailsRecoveryTest {
                     assertTrue(pending.sending)
                     val current = journal.pending().single { it.id == pending.id }
                     assertTrue(journal.finish(current))
-                    val legacy = current.copy(resources = listOf(current.resources[0], current.resources[2]))
+                    val legacy =
+                        current.copy(
+                            resources =
+                                listOf(
+                                    WriteReservations.libraryFolder(pending.ownerId, pending.folderId),
+                                    PreferenceResources.plan(pending.folderId.toString()),
+                                ),
+                        )
                     assertTrue(journal.begin(legacy))
 
                     assertEquals(listOf(pending), recovery.pending())

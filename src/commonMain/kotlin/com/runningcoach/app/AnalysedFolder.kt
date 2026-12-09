@@ -12,8 +12,8 @@ internal class AnalysedRead(
     val record: PlanRecord?,
 )
 
-/** Owner-scoped folder lists may omit athleteId; if present, it must confirm the owner. */
-internal fun FolderSnapshot.isOwnedBy(ownerId: String): Boolean = (athleteId ?: ownerId) == ownerId
+/** A folder is owned only when the upstream record explicitly names its owner. */
+internal fun FolderSnapshot.isOwnedBy(ownerId: String): Boolean = athleteId == ownerId
 
 /**
  * [ctx]'s folder read again for [athleteId]: null when it is gone, or when its start date, any of its workouts (notes
