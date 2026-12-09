@@ -115,15 +115,25 @@ class DisplayHolder(
             }
         }
 
-    /** The owner's intervals.icu [preference], used until units are chosen here. */
+    /** The owner's intervals.icu [preference], used until units are chosen here; it was read, so any failure to is past. */
     fun followOwnerUnits(preference: String?) {
-        if (!unitsChosen) mutableState.update { it.copy(units = preferredUnits(preference)) }
+        if (!unitsChosen) {
+            mutableState.update { it.copy(units = preferredUnits(preference)) }
+            clearOwnerUnitsUnread()
+        }
     }
 
     /** The owner's units could not be read: until units are chosen, say so beside them. */
     fun ownerUnitsUnread() {
-        if (!unitsChosen) {
-            mutableErrors.update { it.copy(units = "Could not read your distance units from intervals.icu; choose them here.") }
-        }
+        if (!unitsChosen) mutableErrors.update { it.copy(units = OWNER_UNITS_UNREAD) }
+    }
+
+    /** A session starts, perhaps another account's: the last one's failure to read its owner's units no longer applies. */
+    fun sessionStarted() = clearOwnerUnitsUnread()
+
+    private fun clearOwnerUnitsUnread() = mutableErrors.update { if (it.units == OWNER_UNITS_UNREAD) it.copy(units = null) else it }
+
+    private companion object {
+        const val OWNER_UNITS_UNREAD = "Could not read your distance units from intervals.icu; choose them here."
     }
 }

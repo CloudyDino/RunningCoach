@@ -113,6 +113,10 @@ open class AppSession(
      */
     final override suspend fun analysisDistanceUnit(): DistanceUnit = shownUnit.filterNotNull().first()
 
+    /** Whether the session was closed, by a log out or a key replace: a read cut off by it failed for that reason alone. */
+    var closed = false
+        private set
+
     /** This device's current instant. */
     fun now(): Instant = now.invoke()
 
@@ -207,5 +211,8 @@ open class AppSession(
     /** The workouts of the owner's folder [folderId], in creation order. */
     final override suspend fun folderWorkouts(folderId: Long): List<PlanWorkout> = reads.folderWorkouts(folderId)
 
-    override fun close() = client.close()
+    override fun close() {
+        closed = true
+        client.close()
+    }
 }

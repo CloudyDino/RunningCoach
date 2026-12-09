@@ -90,17 +90,28 @@ internal suspend fun followDisplayUnits(
     display: DisplayHolder,
     log: (String) -> Unit,
 ) {
-    if (!display.unitsChosen) {
-        try {
-            display.followOwnerUnits(session.reads.athlete(session.ownerId).measurementPreference)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log("Could not read owner units: ${e::class.simpleName}")
-            display.ownerUnitsUnread()
-        }
-    }
+    followOwnerUnits(session, display, log)
     display.state.collect { session.showDistancesIn(it.units.distanceUnit) }
+}
+
+/** Reads [session]'s owner's intervals.icu units for [display], which follows them until units are chosen on this device. */
+internal suspend fun followOwnerUnits(
+    session: AppSession,
+    display: DisplayHolder,
+    log: (String) -> Unit,
+) {
+    display.sessionStarted()
+    if (display.unitsChosen) return
+    try {
+        display.followOwnerUnits(session.reads.athlete(session.ownerId).measurementPreference)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // A read cut off by a log out or a key replace says nothing about the owner's units.
+        if (session.closed) return
+        log("Could not read owner units: ${e::class.simpleName}")
+        display.ownerUnitsUnread()
+    }
 }
 
 /** The shared sign-in page with [chrome]'s note and links. */
