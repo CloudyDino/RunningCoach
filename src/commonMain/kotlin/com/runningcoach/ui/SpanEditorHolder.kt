@@ -303,7 +303,7 @@ class SpanEditorHolder(
         }
 
     /** Sends the confirmed removal (AC 45–48); the confirmation closes once it is done or the event is gone. */
-    fun confirmRemoval(): Job? {
+    fun confirmRemoval(onRemoved: () -> Unit = {}): Job? {
         val removal = state.value.removal?.takeUnless { it.removing } ?: return null
         mutableState.update { s -> s.copy(removal = s.removal?.copy(removing = true, notice = null, error = null)) }
         return scope.launch {
@@ -316,6 +316,7 @@ class SpanEditorHolder(
             if (session.selectedAthleteId.value != removal.athleteId) return@launch
             mutableState.update { s -> s.copy(removal = s.removal?.removed(result)) }
             onResult(result)
+            if (result == SpanWriteResult.Removed && session.selectionEpoch == removal.selection) onRemoved()
         }
     }
 

@@ -304,9 +304,9 @@ internal fun InjuryReportForm(
     val state by holder.state.collectAsState()
     val spanState by holder.spans.state.collectAsState()
     val scope = rememberCoroutineScope()
-    spanState.removal?.let { removal ->
+    spanState.removal?.takeIf { it.span.eventId == activeInjury?.calendarEventId }?.let { removal ->
         Panel(Modifier.fillMaxWidth()) {
-            SpanRemovalSection(removal, holder.spans)
+            SpanRemovalSection(removal, holder.spans) { if (isCurrent()) onClose() }
         }
         return
     }

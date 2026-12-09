@@ -248,7 +248,7 @@ data class PlanRecord(
     /** Last shared goal and ceiling values seen on this device, for detecting remote and local edits. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val sharedDetailsBaseline: SharedPlanDetailsBaseline? = null,
-    /** Set for one analysis when a legacy local record conflicts with shared details but has no comparison baseline. */
+    /** Whether shared details conflict with pending local changes. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val sharedDetailsNotice: Boolean = false,
     /** The first date this browser tracked this plan; earlier local change history is not known. */

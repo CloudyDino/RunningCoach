@@ -70,6 +70,7 @@ internal fun SpanEditorSection(
 internal fun SpanRemovalSection(
     removal: SpanRemoval,
     holder: SpanEditorHolder,
+    onRemoved: () -> Unit = {},
 ) {
     val span = removal.span
     Text(removalQuestion(SpanEntry(span, span.first).label, spanDates(span)), style = MaterialTheme.typography.bodyMedium)
@@ -78,7 +79,7 @@ internal fun SpanRemovalSection(
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         AppButton(
             "Delete",
-            { holder.confirmRemoval() },
+            { holder.confirmRemoval(onRemoved) },
             kind = ButtonKind.DANGER_FILLED,
             enabled = !removal.removing,
             busy = removal.removing,

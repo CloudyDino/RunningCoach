@@ -38,6 +38,7 @@ import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.InjuryReport
@@ -53,6 +54,7 @@ import com.runningcoach.testing.testClient
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -89,7 +91,24 @@ class WebSuggestionsUiTest {
     @Test
     fun `web Suggestions confirms same-day unmarked injury removal`() = confirmUnmarkedInjuryRemoval(web = true)
 
-    private fun confirmUnmarkedInjuryRemoval(web: Boolean) {
+    @Test
+    fun `desktop Suggestions does not show another span removal`() = otherRemovalIsNotShown(web = false)
+
+    @Test
+    fun `web Suggestions does not show another span removal`() = otherRemovalIsNotShown(web = true)
+
+    @Test
+    fun `failed injury removal leaves the confirmation open`() = confirmUnmarkedInjuryRemoval(web = true, failDelete = true)
+
+    @Test
+    fun `an injury already removed elsewhere does not close the form as a confirmed delete`() =
+        confirmUnmarkedInjuryRemoval(web = true, goneBeforeDelete = true)
+
+    private fun confirmUnmarkedInjuryRemoval(
+        web: Boolean,
+        failDelete: Boolean = false,
+        goneBeforeDelete: Boolean = false,
+    ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val server = FakeIntervalsServer()
         var present = true
@@ -99,10 +118,17 @@ class WebSuggestionsUiTest {
             respondJson(if (present) "[$event]" else "[]")
         }
         server.on(HttpMethod.Delete, "/athlete/runner/events/11") {
-            present = false
-            respondJson("{}")
+            if (failDelete) {
+                respondJson("{}", HttpStatusCode.BadRequest)
+            } else {
+                present = false
+                respondJson("{}")
+            }
         }
-        val active = InjuryReport(LocalDate(2026, 12, 8), "Injured", null, fromCalendar = true, calendarEventId = 11)
+        var active by mutableStateOf<InjuryReport?>(
+            InjuryReport(LocalDate(2026, 12, 8), "Injured", null, fromCalendar = true, calendarEventId = 11),
+        )
+        var reporting by mutableStateOf(true)
         val fixture = timeOffFixture(dir, scope, server) {}
         val graph = SessionGraph(fixture.session, WriteRecoveries())
         val suggestions =
@@ -110,7 +136,6 @@ class WebSuggestionsUiTest {
         try {
             runComposeUiTest {
                 setContent {
-                    var reporting by remember { mutableStateOf(true) }
                     RunningCoachTheme(ThemeMode.DARK) {
                         if (reporting) {
                             if (web) {
@@ -126,9 +151,75 @@ class WebSuggestionsUiTest {
                 waitUntil(timeoutMillis = 5_000) { fixture.holder.spans.state.value.removal != null }
                 onNodeWithText("Delete").assertExists()
                 assertTrue(server.writes().isEmpty())
+                if (goneBeforeDelete) present = false
                 onNodeWithText("Delete").performClick()
-                waitUntil(timeoutMillis = 5_000) { server.writes().any { it.method == "DELETE" } }
-                assertEquals("/athlete/runner/events/11", server.writes().single().path)
+                if (goneBeforeDelete) {
+                    waitUntil(timeoutMillis = 5_000) { fixture.holder.spans.state.value.removal == null }
+                    assertTrue(server.writes().isEmpty())
+                    assertTrue(reporting)
+                    onNodeWithText("Resolve").assertExists()
+                } else if (failDelete) {
+                    waitUntil(timeoutMillis = 5_000) {
+                        fixture.holder.spans.state.value.removal
+                            ?.error != null
+                    }
+                    onNodeWithText("Delete").assertExists()
+                    assertTrue(reporting)
+                } else {
+                    waitUntil(timeoutMillis = 5_000) { !reporting }
+                    assertEquals("/athlete/runner/events/11", server.writes().single().path)
+                    runOnIdle { active = null }
+                    onNodeWithText("Choose a date").assertDoesNotExist()
+                    onNodeWithText("Report").assertDoesNotExist()
+                }
+            }
+        } finally {
+            scope.cancel()
+            fixture.session.close()
+        }
+    }
+
+    private fun otherRemovalIsNotShown(web: Boolean) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val server = FakeIntervalsServer()
+        val fixture = timeOffFixture(dir, scope, server) {}
+        val today = LocalDate(2026, 12, 8)
+        val active = InjuryReport(today, "Injured", null, fromCalendar = true, calendarEventId = 11)
+        val holiday = CalendarSpan(22, SpanKind.HOLIDAY, today, today, "Holiday", null)
+        fixture.holder.spans.openRemoval(holiday)
+        val graph = SessionGraph(fixture.session, WriteRecoveries())
+        val suggestions =
+            SuggestionsHolder(fixture.session, graph.analysis, graph.accept, scope, graph.threshold, graph.revisions, graph.planDetails)
+        try {
+            runComposeUiTest {
+                setContent {
+                    var reporting by remember { mutableStateOf(false) }
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        if (web) {
+                            if (reporting) {
+                                InjuryReportForm(fixture.holder, today, active, false, { true }) { reporting = false }
+                            } else {
+                                WebSuggestionsActiveInjury(active) { reporting = true }
+                            }
+                        } else {
+                            InjuryRow(active, reporting, { reporting = it }, suggestions, fixture.holder)
+                        }
+                    }
+                }
+                onNodeWithText("Mark resolved").performClick()
+                onNodeWithText("Delete").assertDoesNotExist()
+                onNodeWithText("Choose a date").performTextInput("2026-12-08")
+                onNodeWithText("Resolve").performClick()
+                waitUntil(timeoutMillis = 5_000) { fixture.holder.state.value.error != null }
+                onNodeWithText("Close the open time-off editor before resolving an injury.").assertExists()
+                onNodeWithText("Delete").assertDoesNotExist()
+                assertEquals(
+                    22L,
+                    fixture.holder.spans.state.value.removal
+                        ?.span
+                        ?.eventId,
+                )
+                assertTrue(server.writes().isEmpty())
             }
         } finally {
             scope.cancel()

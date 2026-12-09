@@ -171,9 +171,13 @@ internal fun InjuryRow(
         writeError?.let { ErrorText(it) }
         return
     }
-    if (spanState?.removal != null && timeOff != null) {
+    if (spanState?.removal != null && timeOff != null && spanState.removal.span.eventId == active?.calendarEventId) {
         Panel(Modifier.fillMaxWidth()) {
-            SpanRemovalSection(spanState.removal, timeOff.spans)
+            SpanRemovalSection(spanState.removal, timeOff.spans) {
+                date.value = null
+                note = ""
+                setReporting(false)
+            }
         }
         return
     }
