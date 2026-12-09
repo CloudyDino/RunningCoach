@@ -567,10 +567,7 @@ object PlanVerifier {
         return result(CheckNames.ID_ORDER, true, "ids ascend with day across ${ordered.size} workouts$leftOut")
     }
 
-    /**
-     * Each target's live name is the title its steps derive, or the one they derived before metric reps of 1 km or more
-     * were titled in kilometres ([TitleDeriver.matches], AC 18); a workout without steps fails other checks.
-     */
+    /** Each target's live name is the title its steps derive (AC 18); a workout without steps fails other checks. */
     private fun title(
         targets: List<PlanWorkout>,
         input: VerificationInput,
@@ -580,8 +577,9 @@ object PlanVerifier {
         val mismatches =
             targets.mapNotNull { w ->
                 val doc = w.doc ?: return@mapNotNull null
-                if (TitleDeriver.matches(w.name, doc, method.titleStyle, input.distanceUnit)) return@mapNotNull null
-                "workout ${w.id} '${w.name}' derives '${TitleDeriver.derive(doc, null, method.titleStyle, input.distanceUnit)}'"
+                val derived = TitleDeriver.derive(doc, null, method.titleStyle, input.distanceUnit)
+                if (w.name == derived) return@mapNotNull null
+                "workout ${w.id} '${w.name}' derives '$derived'"
             }
         return listResult(CheckNames.TITLE, mismatches, "${targets.size} titles match their steps")
     }

@@ -1543,8 +1543,7 @@ A metric distance is shown in metres only below 1 km, else in kilometres (`metri
 a title is metric when it is a round 100 m or the plan is in kilometres (`8 x 400 m @ Repetition`, `5 x 1 km @ Interval`,
 `4 x 1.6 km @ Threshold`), and a mile plan's mile rep stays `3 x 1 mi @ Threshold`. A step list shows a step written in
 km as metric whatever the display unit (`2 × 1 km T, 1 min jog`), and other distances in the display unit, metric in
-kilometres. The description still writes `1km`. A title written before this, `5 x 1000 m @ Interval`, still matches its
-steps (`TitleDeriver.matches`), so an older plan passes the title check and keeps its name through edits.
+kilometres. The description still writes `1km`.
 
 Source: [WorkoutEncoder.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutEncoder.kt),
 [TitleDeriver.kt](/src/commonMain/kotlin/com/runningcoach/domain/TitleDeriver.kt),
