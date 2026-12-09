@@ -169,6 +169,36 @@ class RacePlanFitTest {
     }
 
     @Test
+    fun `a capped plan that misses its peak takes the 3-week hold toward the peak and toward the cap`() {
+        // A 20 mi marathon on 4 runs at VDOT 33.8: 150 minutes is 12.4 mi, so the long run is capped; its 4-week peak,
+        // about 32 mi, misses the 40 mi need, and 3-week holds take it to about 39.8 mi.
+        val twenty = case(MARATHON_M, 4, 19, 20.0, 6.0, 33.8)
+        val held = plan(twenty)
+        assertEquals(ProgressionRule.SHORT_BUILD_HOLD_WEEKS, held.spec.buildHoldWeeks)
+        val four = fourWeek(twenty)
+        assertTrue(assertNotNull(RacePlanFit.fit(four)).capLimited)
+        assertTrue(RacePlanFit.peak(held) > RacePlanFit.peak(four) + 5 * mile, "${RacePlanFit.peak(held) / mile}")
+        // A 25 mi marathon on 5 runs: its long run, well under the 12.4 mi cap, grows toward it with the hold.
+        val below = case(MARATHON_M, 5, 19, 25.0, 8.0, 33.8)
+        val fourBelow = assertNotNull(RacePlanFit.fit(fourWeek(below)))
+        assertTrue(fourBelow.capLimited && fourBelow.longRunTargetMissed, "$fourBelow")
+        val heldBelow = plan(below)
+        assertEquals(ProgressionRule.SHORT_BUILD_HOLD_WEEKS, heldBelow.spec.buildHoldWeeks)
+        assertTrue(RacePlanFit.longest(heldBelow) > fourBelow.longest + fourBelow.tolerance)
+        assertTrue(RacePlanFit.longest(heldBelow) <= assertNotNull(fourBelow.runCap) + 1e-6)
+    }
+
+    /** [case]'s plan held 4 weeks a level, at its own default ceiling. */
+    private fun fourWeek(case: PlanGrid.Case): GeneratedPlan {
+        val unbounded =
+            PlanFixtures
+                .spec(
+                    PlanGrid.request(case).copy(volumeCeiling = PlanGenerator.LARGEST_CEILING),
+                ).copy(buildHoldWeeks = 4)
+        return PlanGenerator.generate(unbounded.copy(volumeCeiling = PlanGenerator.safeRampPeak(unbounded)))
+    }
+
+    @Test
     fun `a level above the past year's biggest week keeps its 4-week hold`() {
         assertEquals(
             listOf(10, 10, 10, 15, 15, 15, 20, 20, 20, 20, 25, 25, 25, 25).map { it * mile },

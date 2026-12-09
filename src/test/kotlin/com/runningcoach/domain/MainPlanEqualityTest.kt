@@ -138,9 +138,9 @@ class MainPlanEqualityTest {
         assertEquals(
             mapOf(
                 (MethodId.DANIELS to Outcome.EQUAL) to DANIELS_EQUAL,
-                (MethodId.DANIELS to Outcome.STARTER_EASY) to 420,
+                (MethodId.DANIELS to Outcome.STARTER_EASY) to 389,
                 (MethodId.DANIELS to Outcome.UPPER) to 419,
-                (MethodId.DANIELS to Outcome.HOLD) to 145,
+                (MethodId.DANIELS to Outcome.HOLD) to 202,
                 (MethodId.DANIELS to Outcome.CAP_150) to 30,
                 (MethodId.SINGLES to Outcome.EQUAL) to 1350,
             ),
@@ -166,9 +166,9 @@ class MainPlanEqualityTest {
 
     private companion object {
         /** Daniels plans byte for byte main's. */
-        const val DANIELS_EQUAL = 336
+        const val DANIELS_EQUAL = 310
 
         /** Weeks of Upper, 3-week-hold and capped plans compared with main's before their decision applies. */
-        const val COMPARED_WEEKS = 2267
+        const val COMPARED_WEEKS = 2438
     }
 }

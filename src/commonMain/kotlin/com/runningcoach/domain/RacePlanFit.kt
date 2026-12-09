@@ -43,6 +43,12 @@ data class PlanFit(
     val capLimited: Boolean
         get() = !longRunMet && runCap != null && runCap < neededLongRun - tolerance
 
+    /** The long run the plan can aim for: its need, or, where its [runCap] keeps it short ([capLimited]), that cap. */
+    val longRunTarget: Double get() = if (capLimited) minOf(neededLongRun, checkNotNull(runCap)) else neededLongRun
+
+    /** Whether the plan's long run falls short of its [longRunTarget]. */
+    val longRunTargetMissed: Boolean get() = longest < longRunTarget - tolerance
+
     /** Whether the plan's runs go past Daniels' 150 minutes to hold the current volume ([runCap] past [paceMaxRun]). */
     val capWaived: Boolean get() = runCap != null && paceMaxRun != null && runCap > paceMaxRun + tolerance
 
@@ -122,7 +128,8 @@ object RacePlanFit {
 
     /**
      * Whether [plan] builds further than [than] toward a need [than] misses: a larger peak where its peak falls short, or
-     * a longer longest run where its long run does. A gain on a need already met, or on none, is no reason to change.
+     * a longer longest run where its long run falls short of what it can reach ([PlanFit.longRunTarget], the run cap
+     * where that is under the need). A gain on a need already met, or on none, is no reason to change.
      */
     fun buildsFurther(
         plan: GeneratedPlan,
@@ -130,6 +137,6 @@ object RacePlanFit {
     ): Boolean {
         val fit = fit(than) ?: return false
         val tolerance = fit.tolerance
-        return (!fit.peakMet && peak(plan) > fit.peak + tolerance) || (!fit.longRunMet && longest(plan) > fit.longest + tolerance)
+        return (!fit.peakMet && peak(plan) > fit.peak + tolerance) || (fit.longRunTargetMissed && longest(plan) > fit.longest + tolerance)
     }
 }

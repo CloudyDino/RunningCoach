@@ -247,7 +247,7 @@ object PlanRequestValidator {
      * holds fall short of the race's needs ([RacePlanFit]) holds each level [ProgressionRule.SHORT_BUILD_HOLD_WEEKS] weeks
      * instead, a level above the past year's biggest week still 4 (`NewTerritory`), when that plan, at the ceiling
      * [ceilingFor] gives it (its own default for a blank field), fits, builds further toward a need [held4] misses, never
-     * where a run cap keeps [held4]'s long run short of its need ([PlanFit.capLimited]), and
+     * where a run cap keeps [held4]'s long run short of its need ([PlanFit.capLimited]) and its peak is met, and
      * keeps each week its time away touches within n − k of n of the plan without it ([PlanGenerator.keepsAwayShare]),
      * as every 4-week plan does; else [spec] with [held4].
      */
@@ -259,8 +259,9 @@ object PlanRequestValidator {
         val kept = Resolved(spec, held4)
         if (spec.method.id != MethodId.DANIELS || spec.goal !is PlanGoal.Race || spec.buildWeeks == 0) return kept
         val fit = RacePlanFit.fit(held4) ?: return kept
-        // A long run its run cap keeps short of the need gains nothing from more volume (user decision 2026-12-09).
-        if (fit.meets || fit.capLimited) return kept
+        // With the peak met, more volume only lengthens a long run its run cap keeps short of the need anyway (user
+        // decision 2026-12-09); with the peak missed, the hold may build toward it and toward the cap.
+        if (fit.meets || (fit.capLimited && fit.peakMet)) return kept
         val unbounded = spec.copy(volumeCeiling = PlanGenerator.LARGEST_CEILING, buildHoldWeeks = ProgressionRule.SHORT_BUILD_HOLD_WEEKS)
         val short = unbounded.copy(volumeCeiling = ceilingFor(unbounded))
         val shortPlan = fitted(short) ?: return kept
