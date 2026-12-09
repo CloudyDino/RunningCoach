@@ -294,8 +294,7 @@ object RulesEngine {
      * AC 17); a resolved report is excluded even when its inclusive last day is today. Holidays and away periods never
      * count (AC 38).
      */
-    fun activeInjury(input: AnalysisInput): InjuryReport? =
-        injuryReports(input).filter { it.active }.maxByOrNull { it.startDate }
+    fun activeInjury(input: AnalysisInput): InjuryReport? = injuryReports(input).filter { it.active }.maxByOrNull { it.startDate }
 
     private fun injuryReports(input: AnalysisInput): List<InjuryReport> {
         val calendar = calendarReports(input)

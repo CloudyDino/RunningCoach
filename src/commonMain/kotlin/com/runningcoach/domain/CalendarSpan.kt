@@ -46,6 +46,7 @@ data class CalendarSpan(
     /** Whether this is an unresolved report created by RunningCoach. */
     val activeInjuryReport: Boolean get() = InjuryCalendarReport.isActive(externalId)
     val injuryReportEvent: Boolean get() = InjuryCalendarReport.isReport(externalId)
+
     /** The shared resolution date; old resolved markers used the event's last day as an approximation. */
     val injuryResolvedOn: LocalDate?
         get() = InjuryCalendarReport.resolvedOn(externalId) ?: last.takeIf { injuryReportEvent && !activeInjuryReport }
@@ -111,6 +112,7 @@ object InjuryCalendarReport {
     private const val PREFIX = "runningcoach:injury:v1:"
     private const val ACTIVE = "${PREFIX}active:"
     private const val RESOLVED = "${PREFIX}resolved:"
+
     /** Reports older than ten years are outside the shared report-history window. */
     const val MAX_REPORT_AGE_DAYS = 3650L
 

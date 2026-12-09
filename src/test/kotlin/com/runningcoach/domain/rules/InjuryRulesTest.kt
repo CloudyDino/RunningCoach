@@ -1,7 +1,7 @@
 package com.runningcoach.domain.rules
 
-import com.runningcoach.domain.Availability
 import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.InjuryCalendarReport

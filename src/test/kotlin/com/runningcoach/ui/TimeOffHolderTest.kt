@@ -11,7 +11,6 @@ import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CalendarSpan
-import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.testing.FakeIntervalsServer
@@ -98,8 +97,8 @@ class TimeOffHolderTest {
                     .substringAfterLast('/')
                     .toLong()
             if (failNextUpdate) {
-                    failNextUpdate = false
-                    return@on respondJson("{}", HttpStatusCode.Forbidden)
+                failNextUpdate = false
+                return@on respondJson("{}", HttpStatusCode.Forbidden)
             }
             val index = events.indexOfFirst { Regex(""""id":$id[,}]""").containsMatchIn(it) }
             val before = Json.parseToJsonElement(events[index]).jsonObject
@@ -343,7 +342,11 @@ class TimeOffHolderTest {
             assertEquals(2, server.writes().size)
             assertNull(holder.state.value.error)
             assertNull(holder.spans.state.value.editor)
-            assertEquals(1, holder.state.value.events.count { it.activeInjuryReport })
+            assertEquals(
+                1,
+                holder.state.value.events
+                    .count { it.activeInjuryReport },
+            )
             session.close()
         }
 
@@ -366,8 +369,16 @@ class TimeOffHolderTest {
             assertEquals(listOf("PUT", "PUT"), server.writes().map { it.method })
             assertNull(holder.state.value.error)
             assertNull(holder.spans.state.value.editor)
-            assertTrue(holder.state.value.events.single { it.eventId == 11L }.injuryReportEvent)
-            assertEquals(1, holder.state.value.events.count { it.activeInjuryReport })
+            assertTrue(
+                holder.state.value.events
+                    .single { it.eventId == 11L }
+                    .injuryReportEvent,
+            )
+            assertEquals(
+                1,
+                holder.state.value.events
+                    .count { it.activeInjuryReport },
+            )
             session.close()
         }
 
@@ -418,13 +429,18 @@ class TimeOffHolderTest {
         runTest {
             val start = LocalDate.of(2025, 10, 1)
             events[0] =
-                """{"id":11,"category":"INJURED","start_date_local":"${start}T00:00:00","end_date_local":"${start.plusDays(1)}T00:00:00","name":"Old injury","description":"calf","training_availability":"NORMAL","external_id":"runningcoach:injury:v1:active:old-report"}"""
+                """{"id":11,"category":"INJURED","start_date_local":"${start}T00:00:00","end_date_local":"${start.plusDays(
+                    1,
+                )}T00:00:00","name":"Old injury","description":"calf","training_availability":"NORMAL","external_id":"runningcoach:injury:v1:active:old-report"}"""
             val (session, holder) = holder(reports = emptyList())
             val injuryStart = start.toKotlinLocalDate()
             val today = LocalDate.of(2026, 12, 8).toKotlinLocalDate()
             val active = InjuryReport(injuryStart, "Old injury", null, fromCalendar = true, calendarEventId = 11)
 
-            assertTrue(holder.state.value.events.any { it.eventId == 11L })
+            assertTrue(
+                holder.state.value.events
+                    .any { it.eventId == 11L },
+            )
             assertTrue(
                 server.requests
                     .filter { it.path == "/athlete/$OWNER/events" }
@@ -433,9 +449,17 @@ class TimeOffHolderTest {
             holder.resolveInjury(active, today, today).join()
             holder.load().join()
 
-            val updated = holder.state.value.events.single { it.eventId == 11L }
+            val updated =
+                holder.state.value.events
+                    .single { it.eventId == 11L }
             assertEquals(LocalDate.of(2026, 12, 7).toKotlinLocalDate(), updated.last)
-            assertTrue(server.writes().single().body.contains("runningcoach:injury:v1:resolved:2026-12-08:old-report"))
+            assertTrue(
+                server
+                    .writes()
+                    .single()
+                    .body
+                    .contains("runningcoach:injury:v1:resolved:2026-12-08:old-report"),
+            )
             session.close()
         }
 
@@ -472,9 +496,15 @@ class TimeOffHolderTest {
             assertEquals("PUT", server.writes().single().method)
             assertEquals(
                 LocalDate.of(2026, 12, 7).toKotlinLocalDate(),
-                holder.state.value.events.single { it.eventId == 11L }.last,
+                holder.state.value.events
+                    .single { it.eventId == 11L }
+                    .last,
             )
-            assertTrue(holder.state.value.events.single { it.eventId == 11L }.externalId == null)
+            assertTrue(
+                holder.state.value.events
+                    .single { it.eventId == 11L }
+                    .externalId == null,
+            )
             assertNull(holder.state.value.error)
             session.close()
         }

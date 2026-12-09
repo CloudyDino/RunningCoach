@@ -267,29 +267,37 @@ class AnalysisServiceIntentTest {
                 it.copy(plans = mapOf("$APPLIED_ID" to PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name)))
             }
 
-    @Test
-    fun `analysis finds active normal injury markers beyond the ordinary calendar lookback`() =
-            runTest {
-                val started = today.minusDays(400)
-                val event =
-                    """[{"id":91,"category":"INJURED","start_date_local":"${started}T00:00:00","end_date_local":"${started.plusDays(1)}T00:00:00","name":"Old injury","training_availability":"NORMAL","external_id":"${InjuryCalendarReport.activeId("old-report")}"}]"""
-                appliedFolderOverItsCeiling(events = event)
-                val services =
-                    AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
-                val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
-                try {
-                    val context = AnalysisService(session).analyse(null, null)
+            @Test
+            fun `analysis finds active normal injury markers beyond the ordinary calendar lookback`() =
+                runTest {
+                    val started = today.minusDays(400)
+                    val event =
+                        """[{"id":91,"category":"INJURED","start_date_local":"${started}T00:00:00","end_date_local":"${started.plusDays(
+                            1,
+                        )}T00:00:00","name":"Old injury","training_availability":"NORMAL","external_id":"${InjuryCalendarReport.activeId(
+                            "old-report",
+                        )}"}]"""
+                    appliedFolderOverItsCeiling(events = event)
+                    val services =
+                        AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+                    val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+                    try {
+                        val context = AnalysisService(session).analyse(null, null)
 
-                    assertEquals(started.toString(), context.activeInjury?.startDate.toString())
-                    assertTrue(
-                        server.requests
-                            .filter { it.path == "/athlete/$OWNER/events" }
-                            .any { java.time.LocalDate.parse(it.query.getValue("oldest")).isBefore(started) },
-                    )
-                } finally {
-                    session.close()
+                        assertEquals(started.toString(), context.activeInjury?.startDate.toString())
+                        assertTrue(
+                            server.requests
+                                .filter { it.path == "/athlete/$OWNER/events" }
+                                .any {
+                                    java.time.LocalDate
+                                        .parse(it.query.getValue("oldest"))
+                                        .isBefore(started)
+                                },
+                        )
+                    } finally {
+                        session.close()
+                    }
                 }
-            }
             val services =
                 AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)

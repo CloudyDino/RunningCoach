@@ -113,7 +113,8 @@ class PlanDetailsWriter(
                                         expected.athleteId,
                                         expected.folderId,
                                     )
-                                if (base == null || base != expected ||
+                                if (base == null ||
+                                    base != expected ||
                                     session.selectedAthleteId.value != expected.athleteId ||
                                     session.selectionEpoch != epoch
                                 ) {
@@ -217,7 +218,8 @@ class PlanDetailsWriter(
                                     expected.athleteId,
                                     expected.folderId,
                                 )
-                            if (base == null || base != expected ||
+                            if (base == null ||
+                                base != expected ||
                                 session.selectedAthleteId.value != expected.athleteId ||
                                 session.selectionEpoch != epoch
                             ) {
