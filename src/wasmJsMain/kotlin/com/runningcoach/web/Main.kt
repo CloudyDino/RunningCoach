@@ -24,12 +24,11 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.window.ComposeViewport
 import com.runningcoach.app.AnalysisService
+import com.runningcoach.app.AppEvent
 import com.runningcoach.app.BrowserCalendarEdits
-import com.runningcoach.app.BrowserPlanDetailsRecovery
-import com.runningcoach.app.PlanDetailsWriter
-import com.runningcoach.app.browserAcceptService
+import com.runningcoach.app.BrowserPlanWriting
+import com.runningcoach.app.SessionGraph
 import com.runningcoach.data.AppPreferences
-import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
 import com.runningcoach.ui.AppTab
@@ -41,6 +40,8 @@ import com.runningcoach.ui.DESKTOP_DOWNLOAD
 import com.runningcoach.ui.DOWNLOAD_LABEL
 import com.runningcoach.ui.LocalScreenInsets
 import com.runningcoach.ui.LocalWindowSize
+import com.runningcoach.ui.LockSource
+import com.runningcoach.ui.LockState
 import com.runningcoach.ui.PRIVACY_LABEL
 import com.runningcoach.ui.PRIVACY_PAGE
 import com.runningcoach.ui.ReadOnlyShell
@@ -66,8 +67,7 @@ import io.ktor.client.engine.js.Js
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.datetime.plus
 
@@ -136,17 +136,14 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
         LaunchedEffect(session) { signIn.refreshNames() }
         val store = session.store
         val editSession = session
-        val edits =
-            remember(session, store) {
-                val journal = BrowserWriteJournal(browserDatabase(session.ownerId), session.ownerId)
-                BrowserCalendarEdits(editSession, journal)
-            }
+        // Every write service of the session, each with this browser's durable recovery.
+        val recoveries = remember(session) { BrowserWriteRecoveries(session.ownerId) }
+        val graph = remember(session) { SessionGraph(session, recoveries.forServices) }
+        val events = graph.events
+        val edits = remember(session) { BrowserCalendarEdits(graph.moves, graph.deletes, graph.looseEdits) }
         val recovery = remember(session, store) { BrowserCalendarRecovery(session.ownerId, store, edits, editSession) }
         val history = remember(session, store) { BrowserPlanHistory(editSession, store) }
-        val planWriting =
-            remember(session, store) {
-                com.runningcoach.app.browserPlanWriting(editSession, browserDatabase(session.ownerId))
-            }
+        val planWriting = remember(session) { BrowserPlanWriting(graph.planWriter, graph.revisions) }
         val planRecovery = remember(session, store) { BrowserPlanRecovery(planWriting, store, session.ownerId) }
         val generatorLoadError =
             remember(session, signIn) {
@@ -162,54 +159,52 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                 generatorSetup.refresh(athleteId)
             }
         }
-        val accepting =
-            remember(session, store) {
-                val journal = BrowserWriteJournal(browserDatabase(session.ownerId), session.ownerId)
-                browserAcceptService(editSession, journal)
-            }
+        val accepting = graph.accept
         val acceptRecovery =
             remember(session, store) { BrowserAcceptRecoveryController(session.ownerId, store, accepting) }
-        val detailsWriter =
-            remember(session, store) {
-                PlanDetailsWriter(
-                    editSession,
-                    BrowserPlanDetailsRecovery(BrowserWriteJournal(browserDatabase(session.ownerId), session.ownerId)),
-                )
-            }
+        val detailsWriter = graph.planDetails
         val detailsRecovery = remember(session, store) { BrowserDetailsRecovery(detailsWriter) { session.reads.selectedAthleteId.value } }
         val timeOff =
             remember(session, store) {
-                val database = browserDatabase(session.ownerId)
-                val journal = BrowserWriteJournal(database, session.ownerId)
-                val record = BrowserRecordPresence(database, session.ownerId)
                 val errorText = { e: IntervalsApiException ->
                     val signedIn = signIn.state.value
                     readLoadErrorText(e, signedIn.oauth, session.reads.athleteIds.drop(1), signedIn::nameOf)
                         .replace("Settings → Account", "Settings")
                 }
-                val timeOffSession = BrowserTimeOffSession(editSession, session.reads, store, journal, record, errorText)
-                val changes = MutableStateFlow(0)
-                val changed = { changes.update { it + 1 } }
-                val holder = TimeOffHolder(timeOffSession, scope) { changed() }
+                val timeOffSession =
+                    BrowserTimeOffSession(
+                        editSession,
+                        session.reads,
+                        store,
+                        recoveries.spanCreate,
+                        recoveries.spanChange,
+                        graph.availability,
+                        errorText,
+                    )
+                val holder = TimeOffHolder(timeOffSession, scope) { events.emit(AppEvent.TimeOffChanged) }
                 WebTimeOff(
                     holder,
                     CalendarSpans(timeOffSession, scope) {
-                        changed()
+                        events.emit(AppEvent.SpansChanged)
                         holder.load()
                     },
                     BrowserSpanRecovery(timeOffSession) {
-                        changed()
+                        events.emit(AppEvent.TimeOffChanged)
                         holder.load()
                     },
-                    BrowserThreshold(editSession, { session.reads.athleteIds }, { session.reads.selectedAthleteId.value }, journal, record),
-                    changes,
+                    BrowserThreshold(
+                        graph.threshold,
+                        recoveries.threshold,
+                        { session.reads.athleteIds },
+                        { session.reads.selectedAthleteId.value },
+                    ),
                 )
             }
         val suggestionsSession =
             remember(session, store) {
                 BrowserSuggestionsSession(
                     editSession,
-                    AnalysisService(editSession),
+                    graph.analysis,
                     accepting,
                     timeOff.threshold,
                     detailsWriter,
@@ -254,7 +249,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
             remember(session, store) {
                 RealignHolder(
                     editSession,
-                    AnalysisService(editSession),
+                    graph.analysis,
                     planWriting.revisions,
                     scope,
                     Dispatchers.Default,
@@ -283,13 +278,35 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     planWriting.writer,
                     scope,
                     Dispatchers.Default,
-                    onWritten = { scope.launch { planRecovery.refresh(session.reads.selectedAthleteId.value) } },
+                    onWritten = {
+                        events.emit(AppEvent.PlanWritten)
+                        scope.launch { planRecovery.refresh(session.reads.selectedAthleteId.value) }
+                    },
                     planDetailsWriter = detailsWriter,
                 ).also { it.setUnits(savedUnits.first ?: Units.MILES) }
             }
         val actions =
             remember(session, store) {
                 BrowserCalendarActions(editSession, store, edits, history, scope)
+            }
+        // Calendar edits and suggestion writes count their changes; each is told to the session's other screens.
+        LaunchedEffect(actions) { actions.changes.drop(1).collect { events.emit(AppEvent.CalendarEdited) } }
+        LaunchedEffect(suggestions) { suggestions.changes.drop(1).collect { events.emit(AppEvent.SuggestionWritten) } }
+        // While a write, a recovery check or a setup step runs, nothing that would change what it applies to may start.
+        val lock =
+            remember(session, store) {
+                LockState(
+                    listOf(
+                        LockSource(actions.state, { it.lockHint != null || it.retrying || it.loose?.saving == true }),
+                        LockSource(actions.editStatus, { it.loading }),
+                        LockSource(planRecovery.state, { it.busy }),
+                        LockSource(acceptRecovery.state, { it.busy }),
+                        LockSource(detailsRecovery.state, { it.busy }),
+                        LockSource(suggestions.state, { it.writing }),
+                        LockSource(generatorSetup.state, { it.busy }),
+                        LockSource(generator.writeLaunches, { it > 0 }),
+                    ),
+                )
             }
         val preferences: suspend (String, Long?) -> AppPreferences? =
             remember(session, store) {
@@ -323,6 +340,8 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                 { tab = it },
                 summary,
                 athleteSummaries,
+                events = events,
+                lock = lock,
             )
         }
         return

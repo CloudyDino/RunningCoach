@@ -1286,6 +1286,6 @@ class CalendarMoveUiTest {
                     action: com.runningcoach.domain.SuggestionAction.WriteThreshold,
                 ) = error("Not used")
             }
-        return WebTimeOff(TimeOffHolder(timeOff, scope), CalendarSpans(timeOff, scope) {}, none, none, MutableStateFlow(0))
+        return WebTimeOff(TimeOffHolder(timeOff, scope), CalendarSpans(timeOff, scope) {}, none, none)
     }
 }

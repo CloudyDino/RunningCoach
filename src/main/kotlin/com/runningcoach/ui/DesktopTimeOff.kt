@@ -12,11 +12,11 @@ import kotlinx.datetime.LocalDate
 /** Time off on desktop: [session]'s reads, and away periods and injury reports in the preferences file. */
 internal class DesktopTimeOffSession(
     private val session: AthleteSession,
+    override val availability: AvailabilityService = AvailabilityService(session),
 ) : TimeOffSession {
     override val selectedAthleteId get() = session.selectedAthleteId
     override val selectionEpoch get() = session.selectionEpoch
     override val oauth get() = session.client.oauth
-    override val availability = AvailabilityService(session)
 
     override suspend fun today(): LocalDate = session.today()
 

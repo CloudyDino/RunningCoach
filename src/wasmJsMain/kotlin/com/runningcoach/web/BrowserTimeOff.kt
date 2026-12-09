@@ -3,9 +3,6 @@ package com.runningcoach.web
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.AvailabilityService
-import com.runningcoach.app.BrowserSpanChangeRecovery
-import com.runningcoach.app.BrowserSpanCreateRecovery
-import com.runningcoach.app.BrowserThresholdRecovery
 import com.runningcoach.app.PendingSpanChange
 import com.runningcoach.app.PendingSpanCreate
 import com.runningcoach.app.PendingThresholdChange
@@ -18,7 +15,6 @@ import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.app.ThresholdReconcileResult
 import com.runningcoach.app.ThresholdRecovery
 import com.runningcoach.app.ThresholdRecoveryException
-import com.runningcoach.app.ThresholdSession
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.browserRecoveryChecked
 import com.runningcoach.data.AppPreferences
@@ -28,7 +24,6 @@ import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserRecordStore
 import com.runningcoach.data.BrowserStorageException
-import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.data.PreferencesAccessException
@@ -64,18 +59,16 @@ internal class BrowserTimeOffSession(
     private val session: BrowserSession,
     private val reads: AthleteReads,
     private val store: BrowserPreferencesStore,
-    journal: BrowserWriteJournal,
-    record: BrowserRecordPresence,
+    val creates: SpanCreateRecovery,
+    val changes: SpanChangeRecovery,
+    override val availability: AvailabilityService,
     private val errorText: (IntervalsApiException) -> String,
 ) : TimeOffSession {
     private val access = BrowserPreferencesAccess(store, session.ownerId)
-    val creates: SpanCreateRecovery = RecordedSpanCreates(BrowserSpanCreateRecovery(journal), record)
-    val changes: SpanChangeRecovery = RecordedSpanChanges(BrowserSpanChangeRecovery(journal), record)
 
     override val selectedAthleteId get() = session.selectedAthleteId
     override val selectionEpoch get() = session.selectionEpoch
     override val oauth get() = session.client.oauth
-    override val availability = AvailabilityService(session, creates, changes)
     val athleteIds: List<String> get() = reads.athleteIds
 
     override suspend fun today(): LocalDate = reads.today(reads.trainingPlan())
@@ -302,14 +295,11 @@ internal class BrowserSpanRecovery(
  * only for the athlete selected, as the span lists act.
  */
 internal class BrowserThreshold(
-    session: ThresholdSession,
+    private val writer: ThresholdWriter,
+    private val recovery: ThresholdRecovery,
     private val athleteIds: () -> List<String>,
     private val selectedAthleteId: () -> String,
-    journal: BrowserWriteJournal,
-    record: BrowserRecordPresence,
 ) : WebThreshold {
-    private val recovery: ThresholdRecovery = RecordedThresholds(BrowserThresholdRecovery(journal), record)
-    private val writer = ThresholdWriter(session, recovery)
     private val mutex = Mutex()
     private val mutable = MutableStateFlow(PendingWritesState())
     override val state = mutable.asStateFlow()
@@ -402,7 +392,7 @@ internal class BrowserRecordPresence(
 }
 
 /** [inner], with no pending creates while this browser has no record, and its record made before the first. */
-private class RecordedSpanCreates(
+internal class RecordedSpanCreates(
     private val inner: SpanCreateRecovery,
     private val record: BrowserRecordPresence,
 ) : SpanCreateRecovery {
@@ -428,7 +418,7 @@ private class RecordedSpanCreates(
 }
 
 /** [inner], with no pending changes while this browser has no record, and its record made before the first. */
-private class RecordedSpanChanges(
+internal class RecordedSpanChanges(
     private val inner: SpanChangeRecovery,
     private val record: BrowserRecordPresence,
 ) : SpanChangeRecovery {
@@ -452,7 +442,7 @@ private class RecordedSpanChanges(
 }
 
 /** [inner], with no pending threshold changes while this browser has no record, and its record made before the first. */
-private class RecordedThresholds(
+internal class RecordedThresholds(
     private val inner: ThresholdRecovery,
     private val record: BrowserRecordPresence,
 ) : ThresholdRecovery by inner {

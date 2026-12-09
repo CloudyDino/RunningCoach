@@ -1,13 +1,9 @@
 package com.runningcoach.ui
 
-import com.runningcoach.app.AcceptService
-import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.MoveEntryStatus
-import com.runningcoach.app.PlanWriter
-import com.runningcoach.app.RevisionService
-import com.runningcoach.app.ThresholdWriter
-import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.SessionGraph
+import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
 import com.runningcoach.ui.MoveCalendar.Companion.EVENT_OFFSET
@@ -26,7 +22,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The calendar as the App wires it ([calendarHolder]) to a real [SuggestionsHolder] (availability SPEC AC 105, COR-6), on
+ * The calendar as the App wires it ([calendarHolder], [followOnDesktop]) to a real [SuggestionsHolder] (availability SPEC AC 105, COR-6), on
  * [MoveCalendar]: a confirmed delete, and a settling that changes a deletion, each mark the analysis out of date.
  */
 class CalendarSuggestionsWiringTest {
@@ -35,27 +31,23 @@ class CalendarSuggestionsWiringTest {
 
     private val calendar by lazy { MoveCalendar(dir) }
 
-    private fun suggestions(
+    /** The App's Suggestions and calendar on one [SessionGraph], the calendar's changes followed as the desktop follows them. */
+    private fun wired(
         session: AthleteSession,
         scope: CoroutineScope,
-    ): SuggestionsHolder {
-        val writer = PlanWriter(session, VerificationRunner(session))
-        return SuggestionsHolder(
-            session,
-            AnalysisService(session),
-            AcceptService(session, VerificationRunner(session)),
-            scope,
-            ThresholdWriter(session),
-            RevisionService(session, writer),
-        )
+        reloadBuilder: () -> Unit = {},
+    ): Pair<SuggestionsHolder, CalendarHolder> {
+        val graph = SessionGraph(session, WriteRecoveries())
+        val suggestions = SuggestionsHolder(session, graph.analysis, graph.accept, scope, graph.threshold, graph.revisions)
+        graph.events.followOnDesktop(suggestions, reloadBuilder) {}
+        return suggestions to calendarHolder(session, scope, graph)
     }
 
     @Test
     fun `availability AC 105 a delete confirmed on the App's calendar marks the Suggestions analysis out of date`() =
         runTest {
             val session = calendar.session()
-            val suggestions = suggestions(session, backgroundScope)
-            val holder = calendarHolder(session, backgroundScope, suggestions)
+            val (suggestions, holder) = wired(session, backgroundScope)
             holder.refresh().join()
             assertFalse(suggestions.state.value.stale)
             holder.select(
@@ -80,9 +72,8 @@ class CalendarSuggestionsWiringTest {
     fun `COR-2 a span saved on the App's calendar reloads the plan builder and marks the Suggestions analysis out of date`() =
         runTest {
             val session = calendar.session()
-            val suggestions = suggestions(session, backgroundScope)
             var builderReloads = 0
-            val holder = calendarHolder(session, backgroundScope, suggestions) { builderReloads++ }
+            val (suggestions, holder) = wired(session, backgroundScope) { builderReloads++ }
             holder.refresh().join()
             assertFalse(suggestions.state.value.stale)
 
@@ -106,9 +97,8 @@ class CalendarSuggestionsWiringTest {
                 ),
             )
             val session = calendar.session()
-            val suggestions = suggestions(session, backgroundScope)
 
-            calendarHolder(session, backgroundScope, suggestions)
+            val (suggestions, _) = wired(session, backgroundScope)
 
             suggestions.state.first { it.stale }
             assertEquals(
