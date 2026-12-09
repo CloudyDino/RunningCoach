@@ -1,5 +1,6 @@
 package com.runningcoach.testing
 
+import com.runningcoach.app.CalendarEditRecoveryException
 import com.runningcoach.testing.CalendarEditMutant.AUTO_CONFIRMS_UNRESOLVED
 import com.runningcoach.testing.CalendarEditMutant.DESKTOP_SEMANTICS
 import com.runningcoach.testing.CalendarEditMutant.IN_MEMORY_ONLY
@@ -17,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
@@ -183,6 +185,19 @@ class CalendarEditMutantTest {
         assertTrue(reason in failure.message.orEmpty(), "Failed for another reason: ${failure.message}")
     }
 
+    private suspend fun catchesOrRejectsInvalidHistory(
+        reason: String,
+        block: suspend () -> Unit,
+    ) {
+        val failure = runCatching { block() }.exceptionOrNull()
+        if (failure is CalendarEditRecoveryException) {
+            assertTrue("Browser safety history is invalid" in failure.message.orEmpty(), "Failed for another reason: ${failure.message}")
+        } else {
+            val assertion = assertIs<AssertionError>(failure)
+            assertTrue(reason in assertion.message.orEmpty(), "Failed for another reason: ${assertion.message}")
+        }
+    }
+
     private fun move(mutant: CalendarEditMutant) = MoveWritePath(swap = false, mutant)
 
     private fun delete(mutant: CalendarEditMutant) = WorkoutDeleteWritePath(mutant)
@@ -230,10 +245,10 @@ class CalendarEditMutantTest {
     @Test
     fun recordsItsWritesOnlyAfterTheFirstCompletes() =
         runHarnessTest {
-            catches("does not record the requests it sent") {
+            catchesOrRejectsInvalidHistory("does not record the requests it sent") {
                 WritePathMatrix(move(RECORDS_AFTER_THE_FIRST_WRITE)).crashAfterCommitIsRecordedAndReconciled()
             }
-            catches("does not record the requests it sent") {
+            catchesOrRejectsInvalidHistory("does not record the requests it sent") {
                 WritePathMatrix(delete(RECORDS_AFTER_THE_FIRST_WRITE)).crashAfterCommitIsRecordedAndReconciled()
             }
         }

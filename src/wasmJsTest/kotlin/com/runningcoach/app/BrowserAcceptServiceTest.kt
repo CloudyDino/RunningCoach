@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class BrowserAcceptServiceTest {
@@ -101,6 +102,53 @@ class BrowserAcceptServiceTest {
                 assertIs<AcceptResult.Stale>(service.accept(review.suggestion, review.ctx, RUNNER, session.selectionEpoch))
                 assertTrue(upstream.writes().isEmpty())
                 assertTrue(journal.pending().isEmpty())
+            }
+        }
+
+    @Test
+    fun previousReleaseAcceptIntentsCanBeListedReconciledAndCheckedAgain() =
+        runHarnessTest {
+            runPickedPlanAccept { service, review, journal, _ ->
+                val recovery = BrowserAcceptRecovery(journal)
+                upstream.script(
+                    ANY_WRITE,
+                    behavior =
+                        UpstreamBehavior {
+                            proceed()
+                            upstream.script(
+                                "GET",
+                                route = "/athlete/$COACH/workouts.*",
+                                times = Int.MAX_VALUE,
+                                behavior = Faults.serverError(503),
+                            )
+                            FakeIntervalsUpstream.error(502)
+                        },
+                )
+                val failed = assertIs<AcceptResult.Failure>(service.accept(review.suggestion, review.ctx, RUNNER))
+                assertTrue(failed.pending)
+                val forReconcile = recovery.pending(RUNNER).single()
+                assertTrue(forReconcile.sending)
+                val current = journal.pending().single { it.id == forReconcile.id }
+                assertTrue(journal.finish(current))
+                assertTrue(journal.begin(current.copy(resources = current.resources.drop(2))))
+                assertEquals(listOf(forReconcile), recovery.pending(RUNNER))
+                upstream.clearScripts()
+                val writes = upstream.writes().size
+                assertEquals(listOf(PendingEditResult.Settled), service.reconcile())
+                // The workout PUT landed, so reconciliation records and releases it without resending.
+                assertEquals(writes, upstream.writes().size)
+
+                val forCheckAgain =
+                    assertNotNull(
+                        recovery.begin(RUNNER, COACH, review.ctx.folderId, PICKED_WORKOUT, review.ctx.analysedToday),
+                    )
+                val forCheckAgainCurrent = journal.pending().single { it.id == forCheckAgain.id }
+                assertTrue(journal.finish(forCheckAgainCurrent))
+                assertTrue(journal.begin(forCheckAgainCurrent.copy(resources = forCheckAgainCurrent.resources.drop(2))))
+                assertEquals(listOf(forCheckAgain), recovery.pending(RUNNER))
+                assertEquals(PendingEditResult.Released, service.confirmCheckedAccept(forCheckAgain.id))
+                assertTrue(journal.pending().isEmpty())
+                assertEquals(writes, upstream.writes().size, "Recovering a legacy intent resent a workout PUT")
             }
         }
 

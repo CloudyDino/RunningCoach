@@ -131,6 +131,33 @@ class BrowserCalendarEditsTest {
         }
 
     @Test
+    fun previousReleaseMoveIntentsCanBeListedReconciledAndCheckedAgain() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                val recovery = BrowserMoveRecovery(journal)
+                val moves = MoveService(session, recovery)
+                val preview = moves.ready(MOVE_DESTINATION)
+                upstream.script(ANY_WRITE, skip = 1, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
+                val result = assertIs<MoveSaveResult.Failure>(moves.save(preview, true, REASON, RUNNER))
+                assertTrue(result.uncertain)
+                val forReconcile = recovery.pending(RUNNER).single()
+                assertTrue(forReconcile.sending)
+                val current = journal.pending().single { it.id == forReconcile.id }
+                assertTrue(journal.finish(current))
+                assertTrue(journal.begin(current.copy(resources = current.resources.filterIndexed { index, _ -> index != 1 })))
+                assertEquals(listOf(forReconcile), recovery.pending(RUNNER))
+                val writes = upstream.writes().size
+                assertEquals(
+                    listOf(PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, forReconcile.id)),
+                    moves.reconcile(),
+                )
+                assertIs<PendingEditResult.Checked>(moves.confirmCheckedMove(forReconcile.id))
+                assertTrue(journal.pending().isEmpty())
+                assertEquals(writes, upstream.writes().size, "Recovering a legacy move resent a PUT")
+            }
+        }
+
+    @Test
     fun confirmingAPartlyWrittenSwapMapsAnEventThatLostItsPlanLink() =
         runHarnessTest {
             withEdits { session, journal ->
