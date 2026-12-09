@@ -171,6 +171,16 @@ tasks.register<Test>("test") {
     dependsOn("desktopTestClasses")
 }
 
+tasks.register<JavaExec>("readinessReport") {
+    group = "verification"
+    description = "Writes build/reports/readiness-report.txt: example runners' plans and readiness notes."
+    val desktopTest = tasks.getByName<Test>("desktopTest")
+    classpath = desktopTest.classpath
+    mainClass = "com.runningcoach.tools.ReadinessReportKt"
+    workingDir = rootDir
+    dependsOn("desktopTestClasses")
+}
+
 compose.resources {
     packageOfResClass = "com.runningcoach.resources"
 }
