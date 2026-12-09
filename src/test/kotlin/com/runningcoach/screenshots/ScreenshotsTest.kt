@@ -656,7 +656,11 @@ class ScreenshotsTest {
                 AppTab.GENERATE,
                 ownerSettings = anchored,
                 plans = mapOf("$FOLDER" to realignable),
-                steps = listOf { it.click(it.bounds("Realign").center) },
+                steps =
+                    listOf(
+                        { it.click(it.bounds("Realign").center) },
+                        { it.sendPointerEvent(PointerEventType.Move, Offset.Zero) },
+                    ),
                 until = { it.has("Race date") && it.nodes().any { n -> n.labels().any { REWRITES in it } } },
                 inspect = { charted = it.has("BIGGEST CHANGES") },
             )
