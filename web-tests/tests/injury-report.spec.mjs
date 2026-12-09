@@ -76,11 +76,11 @@ test("Suggestions reports an injury as a shared INJURED calendar event", async (
     await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
 
     await page.getByRole("button", { name: "Report injury or illness", exact: true }).click({ force: true });
-    const startDate = page.getByRole("textbox", { name: "Choose a date" });
+    const startDate = page.getByRole("textbox", { name: "Start date" });
     await startDate.click({ force: true });
     await page.waitForTimeout(300);
     await page.keyboard.type("2026-12-06", { delay: 30 });
-    const note = page.getByRole("textbox", { name: "For example: sore left calf" });
+    const note = page.getByRole("textbox", { name: "Note" });
     await note.click({ force: true });
     await page.waitForTimeout(300);
     await page.keyboard.type("sore calf", { delay: 30 });
