@@ -1,8 +1,10 @@
 // The phone Calendar (PLAN phase 4), by touch at each phone project's size: the month as an agenda of days with no
 // month grid, a workout's detail in a bottom sheet with Move to… and Delete, and Move to… through the date picker to
-// the checked move, which the synthetic upstream would record but never receives.
+// the checked move, which the synthetic upstream would record but never receives; a plan made here but not applied
+// moves its workouts in its folder.
 import { expect, test } from "@playwright/test";
 import { bringIntoView, centre, inViewport, longPressDrag, swipe, tap } from "./touch.mjs";
+import { waitForCompose } from "./support.mjs";
 import { date, openSignedIn, syntheticUpstream } from "./upstream.mjs";
 
 test.use({ timezoneId: "UTC" });
@@ -197,6 +199,95 @@ test("a plan workout's sheet moves it through Move to… and the date picker, to
     expect(fake.writes).toEqual([]);
     await tap(page, button(page, "Cancel"));
     expect(fake.writes).toEqual([]);
+});
+
+// A plan made here but not applied is edited in its folder (as on the desktop): its workout's sheet moves it, with no
+// Delete, and nothing reaches the calendar's events or the applied plan.
+test("a workout of a picked plan that isn't applied moves through its sheet, with no Delete", async ({ page }) => {
+    test.setTimeout(180_000);
+    const fake = await syntheticUpstream(page);
+    await openSignedIn(page);
+    const press = async (locator) => {
+        await bringIntoView(page, locator);
+        await tap(page, locator);
+    };
+    await press(page.getByRole("tab", { name: "Plan", exact: true }));
+    await press(page.getByRole("button", { name: "Daniels" }));
+    await press(page.getByRole("button", { name: "Continue" }));
+    await expect(page.getByText("Maintenance", { exact: true })).toBeAttached({ timeout: 15_000 });
+    await press(page.getByText("Maintenance", { exact: true }));
+    await expect(button(page, "Create only")).toBeEnabled({ timeout: 30_000 });
+    await press(button(page, "Create only"));
+    await expect(page.getByText(/Created the plan folder with \d+ workouts/)).toBeAttached({ timeout: 60_000 });
+
+    // A planned workout with a free day after it, named apart from the rest.
+    const folder = fake.folders.find((f) => f.id !== 3001);
+    const planned = fake.workouts.filter((w) => w.folder_id === folder.id);
+    const days = new Set(planned.map((w) => w.day));
+    const moving = planned.find((w) => w.day >= 4 && !days.has(w.day + 1));
+    moving.name = "Moving run";
+    const from = moving.day;
+    const target = new Date(`${folder.start_date_local.slice(0, 10)}T00:00:00Z`);
+    target.setUTCDate(target.getUTCDate() + from + 1);
+    const written = fake.writes.length;
+
+    await page.reload();
+    await waitForCompose(page);
+    await press(page.getByRole("tab", { name: "Calendar", exact: true }));
+    await expect(page.getByText("December 2026").first()).toBeAttached({ timeout: 30_000 });
+    // The plan picker heads the page, above the agenda, which opens on today's week once the month is read (and may
+    // again as reads finish): back up for it. A drag outside the open menu would close it, so its item is tapped where
+    // it shows.
+    await expect(page.getByRole("button", { name: /^Easy 8 km,/ })).toBeAttached({ timeout: 30_000 });
+    const picker = page.getByRole("button", { name: /^Plan / }).first();
+    const item = button(page, `${folder.name} · Daniels`);
+    const { width, height } = page.viewportSize();
+    await expect(async () => {
+        for (let i = 0; i < 8 && !(await inViewport(page, picker)); i++) {
+            await swipe(page, { x: width - 16, y: height * 0.4 }, { x: width - 16, y: height * 0.8 });
+        }
+        await tap(page, picker);
+        await expect.poll(() => inViewport(page, item), { timeout: 2_000 }).toBe(true);
+    }).toPass({ timeout: 45_000 });
+    await tap(page, item);
+    const run = page.getByRole("button", { name: /^Moving run,/ });
+    const month = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(target);
+    if (month !== "December 2026") await press(button(page, "Next month"));
+    await expect(run).toBeAttached({ timeout: 30_000 });
+    await press(run);
+
+    await expect(button(page, "Move to…")).toBeEnabled({ timeout: 30_000 });
+    await expect.poll(() => inViewport(page, button(page, "Move to…"))).toBe(true);
+    await expect(button(page, "Delete workout")).toHaveCount(0);
+    await press(button(page, "Move to…"));
+    const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(target);
+    // Held sideways the picker is cut short and scrolls within its dialog, above OK.
+    const pick = page.getByRole("button", { name: new RegExp(`\\b${day}$`) });
+    const ok = button(page, "OK");
+    await expect(ok).toBeAttached();
+    for (let i = 0; i < 6; i++) {
+        const [d, o] = [await pick.boundingBox(), await ok.boundingBox()];
+        if (d.y >= 0 && d.y + d.height <= o.y) break;
+        await swipe(page, { x: d.x + d.width / 2, y: o.y - 30 }, { x: d.x + d.width / 2, y: o.y - 130 });
+    }
+    await tap(page, pick);
+    await tap(page, ok);
+    await expect.poll(async () => (await page.getByRole("checkbox").count()) + (await button(page, "Save").count()), { timeout: 30_000 })
+        .toBeGreaterThan(0);
+    // A move against the plan's rules is saved only with the deviation accepted, and why.
+    if (await page.getByRole("checkbox").count()) {
+        await press(page.getByRole("checkbox"));
+        await press(page.getByRole("textbox").last());
+        await page.keyboard.type("Synthetic test move");
+    }
+    await expect(button(page, "Save")).toBeEnabled({ timeout: 30_000 });
+    expect(fake.writes.length, "nothing is written before Save").toBe(written);
+    await press(button(page, "Save"));
+    await expect(page.getByText("Moved and verified.", { exact: true })).toBeAttached({ timeout: 60_000 });
+
+    const writes = fake.writes.slice(written);
+    expect(writes.filter((w) => w.method === "PUT" && w.path === `/workouts/${moving.id}` && w.body.day === from + 1)).toHaveLength(1);
+    expect(writes.filter((w) => w.path.startsWith("/events") || w.path === "/training-plan")).toEqual([]);
 });
 
 test.describe("on a tablet by touch", () => {
