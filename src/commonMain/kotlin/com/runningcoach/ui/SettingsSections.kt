@@ -268,8 +268,9 @@ private fun AddAthlete(
                 Modifier.weight(1f),
                 placeholder = "Athlete id, for example i123456",
                 isError = state.athleteError != null || state.lookupError != null,
+                onSubmit = { if (canAdd) signIn.addCoached() },
                 label = ATHLETE_ID,
-            ) { if (canAdd) signIn.addCoached() }
+            )
             AppButton(
                 "Add athlete",
                 { signIn.addCoached() },

@@ -5,7 +5,7 @@
 import { expect, test } from "@playwright/test";
 import { bringIntoView, centre, inViewport, longPressDrag, swipe, tap } from "./touch.mjs";
 import { waitForCompose } from "./support.mjs";
-import { date, openSignedIn, syntheticUpstream } from "./upstream.mjs";
+import { addForeignPlan, date, openSignedIn, syntheticUpstream } from "./upstream.mjs";
 
 test.use({ timezoneId: "UTC" });
 
@@ -288,6 +288,41 @@ test("a workout of a picked plan that isn't applied moves through its sheet, wit
     const writes = fake.writes.slice(written);
     expect(writes.filter((w) => w.method === "PUT" && w.path === `/workouts/${moving.id}` && w.body.day === from + 1)).toHaveLength(1);
     expect(writes.filter((w) => w.path.startsWith("/events") || w.path === "/training-plan")).toEqual([]);
+});
+
+// As on the desktop, a picked plan this browser has no record of opens its workout's sheet with Move to… refused for
+// want of the plan's method, and no Delete, never a failed check.
+test("a workout of a picked plan this browser has no record of opens with its move refused", async ({ page }) => {
+    test.setTimeout(180_000);
+    const fake = await syntheticUpstream(page);
+    const foreign = addForeignPlan(fake);
+    await openSignedIn(page);
+    await page.getByRole("tab", { name: "Calendar", exact: true }).tap({ force: true });
+    await expect(page.getByRole("button", { name: /^Easy 8 km,/ })).toBeAttached({ timeout: 30_000 });
+    const picker = page.getByRole("button", { name: /^Plan / }).first();
+    const item = button(page, foreign.folder);
+    const { width, height } = page.viewportSize();
+    // The agenda brings today's week into view once the month is read, which can leave the picker under the pinned month
+    // header: each try swipes back to the agenda's top first, and a menu slow to open is waited for, not tapped shut.
+    await expect.poll(() => inViewport(page, page.getByText("7–13 DEC")), { timeout: 30_000 }).toBe(true);
+    await expect(async () => {
+        if (!(await item.count())) {
+            for (let i = 0; i < 3; i++) await swipe(page, { x: width - 16, y: height * 0.4 }, { x: width - 16, y: height * 0.8 });
+            await page.waitForTimeout(300);
+            await tap(page, picker);
+        }
+        await expect.poll(() => inViewport(page, item), { timeout: 5_000 }).toBe(true);
+    }).toPass({ timeout: 60_000 });
+    await tap(page, item);
+    const run = page.getByRole("button", { name: new RegExp(`^${foreign.workout},`) });
+    await expect(run).toBeAttached({ timeout: 30_000 });
+    await bringIntoView(page, run);
+    await tap(page, run);
+
+    await expect(page.getByText("Choose this plan's method to move its workouts.", { exact: true })).toBeAttached({ timeout: 30_000 });
+    await expect(page.getByText(/Could not check or save this change/)).toHaveCount(0);
+    await expect(button(page, "Delete workout")).toHaveCount(0);
+    expect(fake.writes).toEqual([]);
 });
 
 test.describe("on a tablet by touch", () => {

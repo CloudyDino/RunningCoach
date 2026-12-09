@@ -22,6 +22,7 @@ import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
+import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -117,6 +118,46 @@ class SettingsLayoutTest {
             }
         }
 
+    @Test
+    fun `typing a found athlete's id does not add them until Add athlete is pressed`() =
+        runBlocking {
+            val prefs = PreferencesStore(dir.resolve("preferences.json")).apply { save(AppPreferences(ownerAthleteId = OWNER)) }
+            val secrets = InMemorySecretStore().apply { entries[API_KEY_ACCOUNT] = TEST_API_KEY }
+            val server = FakeIntervalsServer()
+            repeat(5) { server.onJson(HttpMethod.Get, "/athlete/$COACHED", body = """{"id":"$COACHED","name":"Coached Runner"}""") }
+            val main = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+            val holders = CoroutineScope(coroutineContext + SupervisorJob())
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}, main)
+            val connect = ConnectHolder(services, holders).also { it.restore().join() }
+            val display = DisplayHolder(services, holders)
+            val scene =
+                ImageComposeScene(1440, 960, Density(1f), coroutineContext) {
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            SettingsScreen(connect, display)
+                        }
+                    }
+                }
+            try {
+                settle(scene)
+                connect.onAddAthleteInput(COACHED).join()
+                // The lookup has answered: recomposing with it found must not add the athlete on its own.
+                repeat(MAX_FRAMES.toInt()) { if (server.requests.none { it.path == "/athlete/$COACHED" }) settle(scene) }
+                repeat(5) { settle(scene) }
+                assertFalse(COACHED in prefs.load().coachedAthleteIds)
+                assertFalse(
+                    COACHED in
+                        connect.state.value.session!!
+                            .athleteIds,
+                )
+            } finally {
+                scene.close()
+                connect.state.value.session
+                    ?.close()
+                holders.cancel()
+            }
+        }
+
     private suspend fun settle(scene: ImageComposeScene) {
         var frame = 0L
         do {
@@ -141,6 +182,7 @@ class SettingsLayoutTest {
 
     private companion object {
         const val OWNER = "i900001"
+        const val COACHED = "i900002"
         const val FRAME_MS = 16L
         const val MAX_FRAMES = 120L
     }
