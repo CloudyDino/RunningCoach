@@ -9,9 +9,8 @@ import kotlinx.serialization.json.Json
 internal class BrowserWriteJournal(
     databaseName: String,
     private val ownerId: String,
+    private val records: BrowserRecordStore = BrowserRecordStore(databaseName),
 ) {
-    private val records = BrowserRecordStore(databaseName)
-
     init {
         require(ownerId.isNotBlank())
     }

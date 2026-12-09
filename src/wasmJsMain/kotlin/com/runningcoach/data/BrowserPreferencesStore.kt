@@ -11,9 +11,8 @@ import kotlinx.serialization.json.Json
  */
 internal class BrowserPreferencesStore(
     databaseName: String,
+    private val records: BrowserRecordStore = BrowserRecordStore(databaseName),
 ) {
-    private val records = BrowserRecordStore(databaseName)
-
     data class Snapshot(
         val revision: String,
         val preferences: AppPreferences,
