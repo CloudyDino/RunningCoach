@@ -155,8 +155,10 @@ private fun CompactFrame(
     page: @Composable () -> Unit,
 ) {
     val insets = LocalScreenInsets.current
-    // The frame's own count of focused fields, so the bar answers only to this frame's inputs.
-    val textFocus = remember { TextFocus() }
+    // The frame's own count of focused fields, so the bar answers only to this frame's inputs; each is passed on to
+    // the shell's count, so its single-key shortcuts stay quiet while the user types here.
+    val enclosing = LocalTextFocus.current
+    val textFocus = remember(enclosing) { TextFocus(enclosing) }
     val typing = textFocus.focused
     val content: @Composable ColumnScope.() -> Unit = {
         note?.invoke()

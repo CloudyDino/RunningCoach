@@ -1,11 +1,20 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -15,12 +24,18 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.runningcoach.data.ConnectionStatus
+import com.runningcoach.ui.components.Input
+import com.runningcoach.ui.components.LocalTextFocus
+import com.runningcoach.ui.components.TextFocus
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import org.junit.jupiter.api.Test
@@ -40,31 +55,35 @@ class PhoneFrameUiTest {
     private fun ComposeUiTest.phoneShell(
         onSettings: () -> Unit = {},
         onSelect: (String) -> Unit = {},
+        shell: @Composable (@Composable () -> Unit) -> Unit = { it() },
+        body: @Composable (AppTab) -> Unit = { Text("Body of ${it.title}") },
     ) = setContent {
         RunningCoachTheme(ThemeMode.DARK) {
             val size = DpSize(WIDTH.dp, HEIGHT.dp)
             CompositionLocalProvider(LocalWindowSize provides size, LocalWindowWidth provides size.width) {
                 var shown by remember { mutableStateOf(AppTab.DASHBOARD) }
-                PhoneFrame(
-                    WindowClass.of(size),
-                    shown,
-                    {
-                        if (it == AppTab.SETTINGS) onSettings()
-                        shown = it
-                    },
-                    SUGGESTIONS,
-                    listOf(
-                        SheetAthlete("i1", "Alex Rivera", "You · 1 of 5 runs this week", attention = false, flag = false),
-                        SheetAthlete("i2", "Jordan Kim", "2 missed this week", attention = true, flag = true),
-                    ),
-                    "i1",
-                    SheetStatus(ConnectionStatus.CONNECTED, null),
-                    enabled = true,
-                    onSheetOpen = {},
-                    onSelectAthlete = onSelect,
-                    links = FrameLinks({}, {}),
-                    note = null,
-                ) { Page(shown.title, context = "Alex Rivera") { Text("Body of ${shown.title}") } }
+                shell {
+                    PhoneFrame(
+                        WindowClass.of(size),
+                        shown,
+                        {
+                            if (it == AppTab.SETTINGS) onSettings()
+                            shown = it
+                        },
+                        SUGGESTIONS,
+                        listOf(
+                            SheetAthlete("i1", "Alex Rivera", "You · 1 of 5 runs this week", attention = false, flag = false),
+                            SheetAthlete("i2", "Jordan Kim", "2 missed this week", attention = true, flag = true),
+                        ),
+                        "i1",
+                        SheetStatus(ConnectionStatus.CONNECTED, null),
+                        enabled = true,
+                        onSheetOpen = {},
+                        onSelectAthlete = onSelect,
+                        links = FrameLinks({}, {}),
+                        note = null,
+                    ) { Page(shown.title, context = "Alex Rivera") { body(shown) } }
+                }
             }
         }
     }
@@ -116,6 +135,38 @@ class PhoneFrameUiTest {
         }
 
     @Test
+    fun `typing T into a field in the phone frame keeps the desktop's single-key shortcuts quiet`() =
+        runDesktopComposeUiTest(WIDTH, HEIGHT) {
+            // As the desktop app's shell: its own count of focused fields, read by its key handler for the Calendar's T.
+            val shellFocus = TextFocus()
+            val keys = mutableListOf<Shortcut?>()
+            phoneShell(
+                shell = { frame ->
+                    CompositionLocalProvider(LocalTextFocus provides shellFocus) {
+                        val handler =
+                            Modifier.onPreviewKeyEvent {
+                                if (it.type == KeyEventType.KeyDown) keys += shortcutFor(it.toPress(), AppTab.CALENDAR, shellFocus.focused)
+                                false
+                            }
+                        Box(Modifier.fillMaxSize().then(handler)) { frame() }
+                    }
+                },
+                body = {
+                    var text by remember { mutableStateOf("") }
+                    Input(text, { text = it }, Modifier.testTag(FIELD))
+                },
+            )
+
+            onNodeWithTag(FIELD).performClick()
+            waitForIdle()
+            onNodeWithTag(FIELD).performKeyInput { pressKey(Key.T) }
+            waitForIdle()
+            assertTrue(keys.isNotEmpty(), "the shell's handler saw the key")
+            assertTrue(Shortcut.Today !in keys, "T typed into the field is not the Today shortcut")
+            assertTrue(shellFocus.focused, "the shell hears of the frame's focused field")
+        }
+
+    @Test
     fun `the keyboard shortening a window never makes it short, while a phone held sideways is`() {
         val upright = DpSize(WIDTH.dp, KEYBOARD_UP.dp)
         assertFalse(WindowClass.of(upright).short, "taller than wide")
@@ -127,6 +178,7 @@ class PhoneFrameUiTest {
     }
 
     private companion object {
+        const val FIELD = "field"
         const val UNFOLDED = 540
         const val KEYBOARD_DOWN = 740
         const val KEYBOARD_UP = 380

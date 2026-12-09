@@ -61,19 +61,26 @@ import com.runningcoach.ui.windowClass
 
 /**
  * How many text inputs have focus, so app-wide single-key shortcuts stay quiet while the user types (DESIGN "Keyboard
- * shortcuts"), and a phone's bottom bar gives way to the on-screen keyboard. Observable in composition.
+ * shortcuts"), and a phone's bottom bar gives way to the on-screen keyboard. Observable in composition. A part of the
+ * window that keeps its own count, as the phone frame does, passes each input on to its [enclosing] one, so the shell's
+ * shortcuts still hear of it.
  */
-class TextFocus {
+class TextFocus(
+    private val enclosing: TextFocus? = null,
+) {
     private var count by mutableIntStateOf(0)
 
     val focused: Boolean get() = count > 0
 
     internal fun enter() {
         count++
+        enclosing?.enter()
     }
 
     internal fun leave() {
-        count = (count - 1).coerceAtLeast(0)
+        if (count == 0) return
+        count--
+        enclosing?.leave()
     }
 }
 
