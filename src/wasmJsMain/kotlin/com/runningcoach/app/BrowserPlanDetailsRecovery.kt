@@ -34,18 +34,40 @@ internal class BrowserPlanDetailsRecovery(
             next.takeIf { journal.expandRetried(record(pending), record(it)) }
         }
 
-    override suspend fun finish(pending: PendingPlanDetails): Boolean = checked { journal.finishRetried(record(pending)) }
+    override suspend fun finish(pending: PendingPlanDetails): Boolean =
+        checked {
+            val stored = journal.pending().filter { it.id == pending.id }
+            require(stored.size <= 1) { "The saved plan-details intent is duplicated" }
+            if (stored.isEmpty() || decode(stored.single()) != pending) return@checked false
+            val intent = upgrade(pending) ?: return@checked false
+            journal.finishRetried(intent)
+        }
 
     override suspend fun <T> withPending(
         pending: PendingPlanDetails,
         block: suspend () -> T,
-    ): T = withContext(BrowserPendingWriteContext(record(pending))) { block() }
+    ): T =
+        checked {
+            withContext(
+                BrowserPendingWriteContext(
+                    upgrade(pending) ?: throw BrowserPendingWriteException(),
+                ),
+            ) { block() }
+        }
 
     private fun decode(intent: BrowserScopedWriteIntent): PendingPlanDetails {
         val pending = Json.decodeFromString(PendingPlanDetails.serializer(), intent.details)
-        require(intent == record(pending)) { "The saved plan-details intent is invalid" }
+        require(intent == record(pending) || intent == legacyRecord(pending)) { "The saved plan-details intent is invalid" }
         return pending
     }
+
+    private fun legacyRecord(pending: PendingPlanDetails): BrowserScopedWriteIntent =
+        record(pending).let { current ->
+            current.copy(resources = current.resources.filterIndexed { index, _ -> index != 1 })
+        }
+
+    private suspend fun upgrade(pending: PendingPlanDetails): BrowserScopedWriteIntent? =
+        journal.upgradeLegacyIntent(record(pending), legacyRecord(pending))
 
     private fun record(pending: PendingPlanDetails): BrowserScopedWriteIntent {
         require(pending.id.isNotBlank() && pending.athleteId.isNotBlank() && pending.ownerId.isNotBlank())
@@ -55,6 +77,7 @@ internal class BrowserPlanDetailsRecovery(
             resources =
                 listOf(
                     WriteReservations.libraryFolder(pending.ownerId, pending.folderId),
+                    WriteReservations.plan(pending.ownerId, pending.folderId),
                     BrowserPreferenceResources.plan(pending.folderId.toString()),
                 ),
             details = Json.encodeToString(PendingPlanDetails.serializer(), pending),

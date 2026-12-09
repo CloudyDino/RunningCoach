@@ -592,7 +592,7 @@ class WriteSafetyTest {
                 val post = server.requests.lastOrNull { it.method == "POST" && it.path == "/athlete/$OWNER/folders" }
                 val description = post?.let { Json.parseToJsonElement(it.body).jsonObject["description"] }
                 val folder =
-                    """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}","start_date_local":"${plan.spec.startDate}T00:00:00","description":$description}"""
+                    """{"id":$CREATED_FOLDER_ID,"athlete_id":"$OWNER","name":"${plan.spec.name}","start_date_local":"${plan.spec.startDate}T00:00:00","description":$description}"""
                 respondJson(if (post == null) "[]" else "[$folder]")
             }
             server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}"}""")
@@ -964,7 +964,7 @@ class WriteSafetyTest {
                 val post = server.requests.lastOrNull { it.method == "POST" && it.path == "/athlete/$OWNER/folders" }
                 val description = post?.let { Json.parseToJsonElement(it.body).jsonObject["description"] }
                 val folder =
-                    """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}","start_date_local":"${plan.spec.startDate}T00:00:00","description":$description}"""
+                    """{"id":$CREATED_FOLDER_ID,"athlete_id":"$OWNER","name":"${plan.spec.name}","start_date_local":"${plan.spec.startDate}T00:00:00","description":$description}"""
                 respondJson(if (post == null) "[]" else "[$folder]")
             }
             server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}"}""")

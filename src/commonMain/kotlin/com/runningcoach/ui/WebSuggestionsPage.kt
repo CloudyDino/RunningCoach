@@ -43,7 +43,7 @@ import kotlinx.datetime.LocalDate
 internal const val ACCEPT_ON_DESKTOP = "Accept this suggestion in the desktop app."
 
 /** Said in place of Accept on a card of a plan picked that isn't applied to the athlete's calendar. */
-internal const val ACCEPT_APPLIED_ONLY = "Accept suggestions for a plan that isn't applied in the desktop app."
+internal const val APPLIED_PLAN_REQUIRED = "Away revisions require the plan applied to the athlete's calendar."
 
 /** Said once on the web's Suggestions page, as a write elsewhere between its check and its save may be overwritten. */
 internal const val ONE_PLACE_AT_A_TIME =
@@ -58,7 +58,7 @@ internal const val WEB_RECORD_NOTE =
  * the plan picker and Analyse again; the write rule; the method question; the race goal; and the triage list, each row
  * opening to its card. [recovery] shows the unfinished writes to check first. Until the browser keeps a record of the
  * applied plan ([setup]), the page asks to start one ([onConfirmHistory]), naming the method when none is known; Accept
- * is offered only for what the web writes, and only on the applied plan. While [reporting], [timeOff] reports or resolves
+ * is offered only for what the web writes, including library edits to a picked non-applied plan. While [reporting], [timeOff] reports or resolves
  * the athlete's injury or illness in the desktop's place ([InjuryRow]); [onOpenReport] and [onCloseReport] open and close
  * the form, kept only while [isReportCurrent].
  */
@@ -150,7 +150,7 @@ internal fun WebSuggestionsPage(
             context.calendar?.let { CalendarNotice(it) }
             InjuryRow(context, timeOff, reporting, locked || state.loading || state.writing, isReportCurrent, onCloseReport, onOpenReport)
             context.record?.let { record ->
-                GoalRow(record, { if (!locked) holder.setGoal(it) }, enabled = !locked && !state.writing && context.showsAppliedPlan)
+                GoalRow(record, { if (!locked) holder.setGoal(it) }, enabled = !locked && !state.writing)
             }
         }
         state.result?.let { AcceptResultView(it, athleteName, onViewCalendar) }
@@ -175,7 +175,7 @@ internal fun WebSuggestionsPage(
                     rejectEnabled = !locked && !state.writing,
                     acceptUnavailable = { suggestion ->
                         when {
-                            !context.showsAppliedPlan -> ACCEPT_APPLIED_ONLY
+                            !context.showsAppliedPlan && suggestion.action is SuggestionAction.ReviseForAway -> APPLIED_PLAN_REQUIRED
                             !webAccepts(suggestion) -> ACCEPT_ON_DESKTOP
                             else -> null
                         }

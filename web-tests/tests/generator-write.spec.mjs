@@ -113,6 +113,24 @@ async function syntheticUpstream(page, { loseFolderResponse = false, extendPlanF
             const workout = workouts.find(item => item.id === id);
             if (!workout) return route.fulfill({ status: 404, headers, body: "" });
             Object.assign(workout, body);
+            if (body.description) {
+                const distance = body.description.match(/- Easy ([\d.]+)\s*km\b/i);
+                const pace = body.description.match(/(\d+:\d+)\s*\/km-(\d+:\d+)\s*\/km/);
+                if (distance && pace) {
+                    const seconds = value => {
+                        const [minutes, remainder] = value.split(":").map(Number);
+                        return minutes * 60 + remainder;
+                    };
+                    workout.workout_doc = {
+                        steps: [{
+                            text: "Easy",
+                            distance: Number(distance[1]) * 1000,
+                            intensity: "active",
+                            pace: { start: seconds(pace[1]), end: seconds(pace[2]), units: "secs/km" },
+                        }],
+                    };
+                }
+            }
             json = workout;
         } else {
             throw new Error(`Unexpected synthetic request: ${method} ${path}`);
@@ -200,6 +218,114 @@ test("a lost folder response is recovered via Check again", async ({ page }) => 
     await expect(page.getByRole("button", { name: "Check again" })).toHaveCount(0);
     expect(fake.writes.filter(w => w.method === "POST" && w.path === "/folders")).toHaveLength(1);
     expect(fake.workouts.filter(w => w.folder_id !== 3001).length).toBeGreaterThan(0);
+});
+
+test("a picked non-applied plan accepts a suggestion and moves a workout", async ({ page }) => {
+    const fake = await syntheticUpstream(page);
+    await openGenerator(page);
+    await page.getByRole("button", { name: "Create only" }).click({ force: true });
+    await expect(page.getByText(/Created the plan folder with \d+ workouts/)).toBeVisible({ timeout: 60_000 });
+
+    const folder = fake.folders.find(item => item.id !== 3001);
+    expect(folder).toBeDefined();
+    const planWorkouts = fake.workouts.filter(workout => workout.folder_id === folder.id);
+    const firstWeek = Math.min(...planWorkouts.filter(workout => workout.day >= 0).map(workout => Math.floor(workout.day / 7)));
+    const qualityWorkouts = planWorkouts
+        .filter(workout => workout.day >= 0 && Math.floor(workout.day / 7) === firstWeek)
+        .sort((left, right) => left.day - right.day);
+    expect(qualityWorkouts.length).toBeGreaterThanOrEqual(3);
+    for (const workout of planWorkouts.filter(workout => !qualityWorkouts.includes(workout))) {
+        workout.workout_doc.steps[0].pace = { start: 330, end: 340, units: "secs/km" };
+    }
+    qualityWorkouts.forEach((workout, index) => {
+        const zone = index % 2 === 0 ? "T" : "I";
+        const pace = zone === "T" ? { start: 250, end: 260 } : { start: 220, end: 230 };
+        Object.assign(workout, {
+            name: `${zone === "T" ? "Threshold" : "Intervals"} 40 min`,
+            description: `- ${zone} 8km ${zone === "T" ? "4:10/km-4:20/km" : "3:40/km-3:50/km"} Pace intensity=active`,
+            workout_doc: {
+                steps: [{
+                    text: zone,
+                    distance: 8000,
+                    intensity: "ACTIVE",
+                    pace: { ...pace, units: "secs/km" },
+                }],
+            },
+        });
+    });
+    const suggestedWorkout = qualityWorkouts[1];
+
+    await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
+    const continueButton = page.getByRole("button", { name: "Continue", exact: true });
+    if (await continueButton.isVisible().catch(() => false)) await continueButton.click({ force: true });
+    await page.getByRole("button", { name: /^Plan / }).click({ force: true });
+    await page.getByRole("button", { name: folder.name, exact: true }).click({ force: true });
+    await page.getByRole("button", { name: "Review", exact: true }).first().click({ force: true, timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Accept", exact: true })).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Accept", exact: true }).click({ force: true });
+    await expect.poll(() => fake.writes.filter(write =>
+        write.method === "PUT" && write.path === `/workouts/${suggestedWorkout.id}`).length).toBe(1, { timeout: 30_000 });
+    await expect(page.getByText("Written to the plan's folder; it isn't applied to a calendar.", { exact: true }))
+        .toBeVisible({ timeout: 30_000 });
+    expect(fake.writes.filter(write => write.method === "PUT" && write.path === `/workouts/${suggestedWorkout.id}`))
+        .toHaveLength(1);
+
+    const occupiedDays = new Set(planWorkouts.map(workout => workout.day));
+    const lastWorkoutDay = Math.max(...planWorkouts.map(workout => workout.day));
+    const movingWorkout = planWorkouts.find(workout =>
+        workout.id !== suggestedWorkout.id &&
+        workout.day >= 4 &&
+        workout.day < lastWorkoutDay &&
+        !occupiedDays.has(workout.day + 1));
+    expect(movingWorkout).toBeDefined();
+    const movingDay = movingWorkout.day;
+    await page.reload();
+    await waitForCompose(page);
+    await page.setViewportSize({ width: 1440, height: 1800 });
+    await page.getByRole("tab", { name: "Calendar", exact: true }).click({ force: true });
+    await page.getByRole("button", { name: /^Plan / }).click({ force: true });
+    await page.getByRole("button", { name: `${folder.name} · Daniels`, exact: true }).click({ force: true });
+    const workoutChip = page.getByRole("button", { name: new RegExp(`^${movingWorkout.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`) });
+    await workoutChip.click({ force: true });
+    await page.getByRole("button", { name: "Move to…" }).click({ force: true });
+    const targetDate = new Date(`${folder.start_date_local.slice(0, 10)}T00:00:00Z`);
+    targetDate.setUTCDate(targetDate.getUTCDate() + movingWorkout.day + 1);
+    await page.getByRole("button", { name: "Pick a date" }).click({ force: true });
+    const targetDateLabel = new Intl.DateTimeFormat("en-GB", {
+        weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+    }).format(targetDate);
+    const dateDialog = page.getByRole("dialog");
+    await dateDialog.getByRole("button", { name: targetDateLabel, exact: true }).click({ force: true });
+    const confirmDate = dateDialog.getByRole("button", { name: "OK", exact: true });
+    await expect(confirmDate).toBeEnabled();
+    await confirmDate.click({ force: true });
+    await expect.poll(async () =>
+        (await page.getByRole("checkbox").count()) +
+        (await page.getByRole("button", { name: "Save", exact: true }).count()),
+    ).toBeGreaterThan(0, { timeout: 30_000 });
+    const acceptDeviation = page.getByRole("checkbox");
+    if (await acceptDeviation.isVisible().catch(() => false)) {
+        await acceptDeviation.click({ force: true });
+        await expect(acceptDeviation).toBeChecked();
+        const reasonField = page.getByRole("textbox").last();
+        const reasonBox = await reasonField.boundingBox();
+        expect(reasonBox).not.toBeNull();
+        await page.mouse.click(reasonBox.x + reasonBox.width / 2, reasonBox.y + reasonBox.height / 2);
+        await page.waitForTimeout(300);
+        await page.keyboard.type("Synthetic test move", { delay: 50 });
+        await expect(page.getByText(/Why this move is right for you \(19 of 200\)/)).toBeVisible();
+        await reasonField.press("Tab");
+    }
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Save", exact: true }).click({ force: true });
+    await expect(page.getByText("Moved and verified.", { exact: true })).toBeVisible({ timeout: 60_000 });
+
+    const workoutWrites = fake.writes.filter(write => write.method === "PUT" && write.path.startsWith("/workouts/"));
+    expect(workoutWrites.some(write => write.path === `/workouts/${suggestedWorkout.id}`)).toBe(true);
+    expect(workoutWrites.some(write => write.path === `/workouts/${movingWorkout.id}` &&
+        write.body.day === movingDay + 1)).toBe(true);
+    expect(fake.writes.some(write => write.path.startsWith("/events/"))).toBe(false);
+    expect(fake.writes.some(write => write.path === "/training-plan")).toBe(false);
 });
 
 test("Away revisions are available and the Plan header opens Realign", async ({ page }) => {

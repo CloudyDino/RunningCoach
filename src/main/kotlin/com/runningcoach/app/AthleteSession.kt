@@ -245,8 +245,11 @@ class AthleteSession(
         athleteId: String,
     ): List<CalendarEvent> = futureEvents(today.toJavaLocalDate(), athleteId)
 
-    /** The owner's workout library folders and plans; coached athletes' plans are written there too. */
-    override suspend fun ownerFolders(): List<FolderSnapshot> = client.getFolders(ownerId).map(DtoMapping::folder)
+    /** The owner's workout library folders and plans; the request's owner scope supplies a missing athlete id. */
+    override suspend fun ownerFolders(): List<FolderSnapshot> =
+        client.getFolders(ownerId).map(DtoMapping::folder).map { folder ->
+            if (folder.athleteId == null) folder.copy(athleteId = ownerId) else folder
+        }
 
     /** The workouts of the owner's folder [folderId], in creation order. */
     override suspend fun folderWorkouts(folderId: Long): List<PlanWorkout> = client.getWorkouts(ownerId, folderId).map(DtoMapping::workout)
