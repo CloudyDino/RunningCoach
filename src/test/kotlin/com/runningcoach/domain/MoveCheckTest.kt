@@ -754,9 +754,9 @@ class MoveCheckTest {
         assertEquals(1, taper.weeks)
         assertEquals(listOf("Volume peaks 2 weeks out, then falls every week"), peak.map { it.label })
         assertNull(peak.single().weekMonday)
-        // Read as the legacy taper, week 2 already out-builds its peak, so the move breaks nothing new.
-        val legacy = move.copy(intent = stored.copy(taperWeeks = null))
-        assertEquals(emptyList(), check(legacy).violations.filter { it.label.startsWith("Volume peaks") })
+        // Read with no stated taper, as an external plan is, week 2 already out-builds its peak, so the move breaks nothing new.
+        val unstated = move.copy(intent = stored.copy(taperWeeks = null))
+        assertEquals(emptyList(), check(unstated).violations.filter { it.label.startsWith("Volume peaks") })
     }
 
     @Test

@@ -1,7 +1,6 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.ApiCredentials
-import com.runningcoach.data.BrowserPreferenceResources
 import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
@@ -128,46 +127,6 @@ class BrowserCalendarEditsTest {
                 assertEquals(mapOf(EDITED_WORKOUT to "$MOVE_DESTINATION"), storedRecord().movedWorkouts)
                 assertEquals(recordAfter, MoveBookkeeping(storedRecord().movedWorkouts, storedRecord().acceptedDeviations))
                 assertEquals(writes, upstream.writes().size)
-            }
-        }
-
-    @Test
-    fun previousReleaseMoveIntentsCanBeListedReconciledAndCheckedAgain() =
-        runHarnessTest {
-            withEdits { session, journal ->
-                val recovery = BrowserMoveRecovery(journal)
-                val moves = MoveService(session, recovery)
-                val preview = moves.ready(MOVE_DESTINATION)
-                upstream.script(ANY_WRITE, skip = 1, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
-                val result = assertIs<MoveSaveResult.Failure>(moves.save(preview, true, REASON, RUNNER))
-                assertTrue(result.uncertain)
-                val forReconcile = recovery.pending(RUNNER).single()
-                assertTrue(forReconcile.sending)
-                val current = journal.pending().single { it.id == forReconcile.id }
-                assertTrue(journal.finish(current))
-                val oldResources =
-                    forReconcile.slots
-                        .map { WriteReservations.libraryWorkout(forReconcile.ownerId, forReconcile.folderId, it) } +
-                        BrowserPreferenceResources.plan(forReconcile.folderId.toString()) +
-                        forReconcile.eventPuts.map {
-                            WriteReservations.linkedCalendarEvent(
-                                forReconcile.athleteId,
-                                it.eventId,
-                                forReconcile.ownerId,
-                                forReconcile.folderId,
-                                it.slotId,
-                            )
-                        }
-                assertTrue(journal.begin(current.copy(resources = oldResources)))
-                assertEquals(listOf(forReconcile), recovery.pending(RUNNER))
-                val writes = upstream.writes().size
-                assertEquals(
-                    listOf(PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, forReconcile.id)),
-                    moves.reconcile(),
-                )
-                assertIs<PendingEditResult.Checked>(moves.confirmCheckedMove(forReconcile.id))
-                assertTrue(journal.pending().isEmpty())
-                assertEquals(writes, upstream.writes().size, "Recovering a legacy move resent a PUT")
             }
         }
 

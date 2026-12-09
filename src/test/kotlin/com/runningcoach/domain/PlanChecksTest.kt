@@ -155,7 +155,7 @@ class PlanChecksTest {
     }
 
     @Test
-    fun `rule 5's check names how many weeks out each race distance peaks, and a record's from before tapers were stored 3 (TEST-4)`() {
+    fun `rule 5's check names how many weeks out each race distance peaks, and a plan stating no taper 3 (TEST-4)`() {
         val plan = { distance: Double, raceDay: DayOfWeek ->
             val request =
                 PlanFixtures.request(

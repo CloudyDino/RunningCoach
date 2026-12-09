@@ -61,8 +61,7 @@ internal class BrowserMoveRecovery(
             val stored = journal.pending().filter { it.id == pending.id }
             require(stored.size <= 1) { "The saved move intent is duplicated" }
             if (stored.isEmpty() || decode(stored.single()) != pending) return@calendarEditChecked false
-            val intent = upgrade(pending) ?: return@calendarEditChecked false
-            journal.finishRetried(intent)
+            journal.finishRetried(record(pending))
         }
 
     override suspend fun <T> withPending(
@@ -72,24 +71,16 @@ internal class BrowserMoveRecovery(
         calendarEditChecked {
             withContext(
                 BrowserPendingWriteContext(
-                    upgrade(pending) ?: throw BrowserPendingWriteException(),
+                    journal.storedIntent(record(pending)) ?: throw BrowserPendingWriteException(),
                 ),
             ) { block() }
         }
 
     private fun decode(intent: BrowserScopedWriteIntent): PendingMove {
         val pending = Json.decodeFromString(PendingMove.serializer(), intent.details)
-        require(intent == record(pending) || intent == legacyRecord(pending)) { "The saved move intent is invalid" }
+        require(intent == record(pending)) { "The saved move intent is invalid" }
         return pending
     }
-
-    private fun legacyRecord(pending: PendingMove): BrowserScopedWriteIntent =
-        record(pending).let { current ->
-            current.copy(resources = current.resources.drop(2))
-        }
-
-    private suspend fun upgrade(pending: PendingMove): BrowserScopedWriteIntent? =
-        journal.upgradeLegacyIntent(record(pending), legacyRecord(pending))
 
     private fun record(pending: PendingMove): BrowserScopedWriteIntent {
         require(pending.id.isNotBlank() && pending.athleteId.isNotBlank() && pending.ownerId.isNotBlank())
@@ -222,18 +213,13 @@ private suspend fun retried(
     }
 }
 
-internal suspend fun BrowserWriteJournal.upgradeLegacyIntent(
-    current: BrowserScopedWriteIntent,
-    legacy: BrowserScopedWriteIntent,
-): BrowserScopedWriteIntent? {
-    require(current.id == legacy.id && current.operation == legacy.operation)
-    val matching = pending().filter { it.id == current.id }
+/** [intent] while the journal holds exactly it; null once no intent of its id is pending. */
+internal suspend fun BrowserWriteJournal.storedIntent(intent: BrowserScopedWriteIntent): BrowserScopedWriteIntent? {
+    val matching = pending().filter { it.id == intent.id }
     if (matching.isEmpty()) return null
     require(matching.size == 1) { "The saved browser write intent is duplicated" }
-    val stored = matching.single()
-    if (stored == current) return current
-    require(stored == legacy) { "The saved browser write intent is invalid" }
-    return current.takeIf { expandRetried(stored, current) }
+    require(matching.single() == intent) { "The saved browser write intent is invalid" }
+    return intent
 }
 
 private fun BrowserScopedWriteIntent.overlaps(other: BrowserScopedWriteIntent): Boolean =

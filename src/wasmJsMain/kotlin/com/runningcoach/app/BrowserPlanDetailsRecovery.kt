@@ -39,8 +39,7 @@ internal class BrowserPlanDetailsRecovery(
             val stored = journal.pending().filter { it.id == pending.id }
             require(stored.size <= 1) { "The saved plan-details intent is duplicated" }
             if (stored.isEmpty() || decode(stored.single()) != pending) return@checked false
-            val intent = upgrade(pending) ?: return@checked false
-            journal.finishRetried(intent)
+            journal.finishRetried(record(pending))
         }
 
     override suspend fun <T> withPending(
@@ -50,24 +49,16 @@ internal class BrowserPlanDetailsRecovery(
         checked {
             withContext(
                 BrowserPendingWriteContext(
-                    upgrade(pending) ?: throw BrowserPendingWriteException(),
+                    journal.storedIntent(record(pending)) ?: throw BrowserPendingWriteException(),
                 ),
             ) { block() }
         }
 
     private fun decode(intent: BrowserScopedWriteIntent): PendingPlanDetails {
         val pending = Json.decodeFromString(PendingPlanDetails.serializer(), intent.details)
-        require(intent == record(pending) || intent == legacyRecord(pending)) { "The saved plan-details intent is invalid" }
+        require(intent == record(pending)) { "The saved plan-details intent is invalid" }
         return pending
     }
-
-    private fun legacyRecord(pending: PendingPlanDetails): BrowserScopedWriteIntent =
-        record(pending).let { current ->
-            current.copy(resources = current.resources.filterIndexed { index, _ -> index != 1 })
-        }
-
-    private suspend fun upgrade(pending: PendingPlanDetails): BrowserScopedWriteIntent? =
-        journal.upgradeLegacyIntent(record(pending), legacyRecord(pending))
 
     private fun record(pending: PendingPlanDetails): BrowserScopedWriteIntent {
         require(pending.id.isNotBlank() && pending.athleteId.isNotBlank() && pending.ownerId.isNotBlank())

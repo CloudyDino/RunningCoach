@@ -8,8 +8,9 @@ import kotlinx.datetime.plus
 
 /**
  * What a plan meant its weeks to be, so the rules and checks judge it by that rather than by its bare volumes (SPEC
- * AC 178–185): its type; a race plan's taper weeks before race week ([TaperShape.weeks]; null in a plan from before
- * they were stored, which [peakWeeksBeforeRace] reads as [TaperShape.LEGACY_WEEKS]) and what its race week runs before
+ * AC 178–185): its type; a race plan's taper weeks before race week ([TaperShape.weeks]; null in a plan that states
+ * none, an external plan or one with no record, which [peakWeeksBeforeRace] reads as [TaperShape.UNSTATED_WEEKS]) and
+ * what its race week runs before
  * the race ([TaperShape.raceWeek], null without a race), whose long-run window the checks hold it to
  * ([HardDays.longRunWindow]); its down weeks (week indexes
  * from the folder start), each with the longest run of the week it
@@ -41,7 +42,7 @@ data class PlanIntent(
     val recoveryFrom: LocalDate? = null,
 ) {
     /** How many weeks before race week a race plan's volume peaks: its taper weeks, then race week. */
-    val peakWeeksBeforeRace: Int get() = (taperWeeks ?: TaperShape.LEGACY_WEEKS) + 1
+    val peakWeeksBeforeRace: Int get() = (taperWeeks ?: TaperShape.UNSTATED_WEEKS) + 1
 
     /**
      * The return window after each away stretch (SPEC AC 31–34). A stretch lying wholly in the lead-in that begins on

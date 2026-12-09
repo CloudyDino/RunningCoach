@@ -128,11 +128,13 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
 
 Desktop `PreferencesStore` atomically replaces a JSON file and contains
 load-bearing plan records, moved and deleted workouts, accepted deviations,
-away periods and injury reports. Preserve serialized compatibility and stable
-IDs. For the browser, use a versioned IndexedDB store behind a platform
-interface/expect-actual boundary with transactional read-modify-write.
-Persist updates before reporting success; surface denied storage, quota,
-corruption and failed migrations without overwriting existing state.
+away periods and injury reports. Keep IDs stable. Local data an older build
+stored is not migrated: after an incompatible change, clear the desktop
+preferences file and browser storage. For the browser, use a versioned
+IndexedDB store behind a platform interface/expect-actual boundary with
+transactional read-modify-write. Persist updates before reporting success;
+surface denied storage, quota and corruption without overwriting existing
+state.
 Browser storage may be cleared or evicted. Ask for persistent storage where
 supported; do not promise it cannot be lost.
 

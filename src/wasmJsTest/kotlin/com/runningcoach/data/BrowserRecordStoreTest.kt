@@ -518,26 +518,6 @@ class BrowserRecordStoreTest {
         }
 
     @Test
-    fun legacyRecordCanAddAndResolveAnIntentWithoutLosingPreferences() =
-        runTest {
-            installIndexedDb(indexedDB, IDBObjectStore)
-            val name = "runningcoach-test-${Uuid.random()}"
-            try {
-                writeLegacyRecord(name, BrowserPreferencesCodec.encode(preferences)).await<JsAny?>()
-                val records = BrowserRecordStore(name)
-                val before = requireNotNull(records.load())
-                assertNull(before.pending)
-                assertTrue(records.beginPending(before.revision, "synthetic intent"))
-                val pending = requireNotNull(records.load())
-                assertEquals("synthetic intent", pending.pending)
-                assertTrue(records.finishPending(pending.revision, "synthetic intent"))
-                assertEquals(preferences, BrowserPreferencesStore(name).load("i1")?.preferences)
-            } finally {
-                deleteDatabase(name).await()
-            }
-        }
-
-    @Test
     fun competingTabsCannotBeginTwoWritesFromTheSameRevision() =
         runTest {
             installIndexedDb(indexedDB, IDBObjectStore)
@@ -1245,27 +1225,6 @@ private fun writeMalformed(name: String): Promise<JsAny?> =
                 const db = request.result;
                 const tx = db.transaction("records", "readwrite");
                 tx.objectStore("records").put({version: 1, revision: "x", payload: 42}, "preferences");
-                tx.oncomplete = () => { db.close(); resolve(null); };
-                tx.onabort = () => { db.close(); reject(tx.error); };
-            };
-        })
-        """,
-    )
-
-private fun writeLegacyRecord(
-    name: String,
-    payload: String,
-): Promise<JsAny?> =
-    js(
-        """
-        new Promise((resolve, reject) => {
-            const request = indexedDB.open(name, 1);
-            request.onupgradeneeded = () => request.result.createObjectStore("records");
-            request.onerror = () => reject(request.error);
-            request.onsuccess = () => {
-                const db = request.result;
-                const tx = db.transaction("records", "readwrite");
-                tx.objectStore("records").put({version: 1, revision: "legacy", payload}, "preferences");
                 tx.oncomplete = () => { db.close(); resolve(null); };
                 tx.onabort = () => { db.close(); reject(tx.error); };
             };

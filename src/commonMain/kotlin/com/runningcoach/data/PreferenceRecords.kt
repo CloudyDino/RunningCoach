@@ -148,14 +148,14 @@ object PlanOrigin {
 
 /**
  * A plan folder's record: one the app created, or an external folder whose method the user chose; [method] is `DANIELS`
- * or `SINGLES`. [origin] ([PlanOrigin]) is always written, so the plan writer and the method choice each pass theirs;
- * a stored record from before it existed is read as [StoredPlanRecordSerializer] decides. [peakCeiling] is the ceiling a
+ * or `SINGLES`. [origin] ([PlanOrigin]) is always written, so the plan writer and the method choice each pass theirs.
+ * [peakCeiling] is the ceiling a
  * generated plan was built under, in its method's unit, and [basis] the progression basis it was built from; each is
  * null for external plans and records written before it existed. [goalTimeSec] is the optional race goal in seconds,
  * also shared in folder details (never on an intervals.icu event); [goalBeforeLayoff] is set while it stands moved by a layoff card.
  *
  * A generated plan's intent (SPEC AC 185, `PlanIntent`): its [planType] (a `PlanType` name), a race plan's [taperWeeks]
- * before race week (null in a record from before they were stored, read as the 2 every race plan then had), its
+ * before race week (null for any other plan), its
  * down-week interval and down weeks (week indexes from the folder Monday), each down week's replaced longest run (and a
  * revised plan's, each week its Away card changed, the longest run it held before) and volume, its away stretches and limited
  * spans, its limited weekdays (`MONDAY`…`SUNDAY` to a cap in seconds, or null for none), each capped day's run cap in
@@ -164,8 +164,8 @@ object PlanOrigin {
  * the [levels] it was built under. [raceDate] and [raceDistanceMeters] are a Race plan's goal race and a Post-race plan's
  * recovered race ([goalRaceDate] tells them apart), and [postRaceVolume] the latter's V_race. [revisedFrom] names the
  * folder a revised plan replaced, and [realignedLayoff] is a realigned plan's layoff. Every field defaults to what a record
- * from before it reads as: a Race plan with down weeks Off and nothing else (AC 187); [StoredPlanRecordSerializer] reads
- * the shapes earlier builds wrote. [movedEvents] maps each calendar event a move wrote whose plan link read back dropped,
+ * from before it reads as: a Race plan with down weeks Off and nothing else (AC 187); [StoredPlanRecordSerializer] drops
+ * malformed entries. [movedEvents] maps each calendar event a move wrote whose plan link read back dropped,
  * or could not be read back, to the plan workout it holds and the athlete whose calendar holds it (event id to
  * [MovedEventRecord]; move SPEC AC 101, 105); [movedEventsOf] is the only way to read it for an athlete. [movedWorkouts]
  * maps each plan slot a move or swap wrote to its resulting date (`YYYY-MM-DD`, AC 109), and [acceptedDeviations] holds
@@ -426,35 +426,18 @@ data class ProgressionBasisRecord(
 )
 
 /**
- * Reads a stored [PlanRecord] as today's shape, whichever build wrote it:
- * - one with no `origin` field (written before it existed) is [PlanOrigin.GENERATED] only when it has the
- *   `requestedStartDate` the plan writer has stored on every record it wrote; a record without one was stored by
- *   choosing an external folder's method, so it is [PlanOrigin.EXTERNAL];
- * - the flat fields of the builds that first stored intents move to their places: `awayStretches` to `stretches`,
- *   `levelBeforeWeek1` with `weekLevels` to `levels`, `realignedLayoffFirst` with `realignedLayoffLast` to
- *   `realignedLayoff`, and a Post-race plan's `postRaceDate` and `postRaceDistanceMeters` to `raceDate` and
- *   `raceDistanceMeters`. A field already in its place wins, and a pair missing a half is dropped, as it was read then;
- * - a `movedEvents` entry a development build stored as a bare workout id, with no athlete, is dropped: an event id
- *   that names no calendar is never matched or removed;
+ * Reads a stored [PlanRecord], dropping malformed entries so one bad entry never keeps the rest of the file from loading:
+ * - a `movedEvents` entry that is not an object, such as a bare workout id with no athlete, is dropped: an event id that
+ *   names no calendar is never matched or removed;
  * - a `movedWorkouts` entry that is not a workout id to a date text, or an `acceptedDeviations` entry missing a field
- *   it needs or whose `targets` are not workout ids to date texts, is dropped, so one bad entry never keeps the rest of
- *   the file from loading; so is a `deletedWorkouts` entry that is not a workout id to a deletion with every field of
- *   its type, a date that reads as one and a known state (availability SPEC AC 107, SEC-2), and a malformed deviation
- *   its `accepted` list holds.
+ *   it needs or whose `targets` are not workout ids to date texts, is dropped; so is a `deletedWorkouts` entry that is
+ *   not a workout id to a deletion with every field of its type, a date that reads as one and a known state
+ *   (availability SPEC AC 107, SEC-2), and a malformed deviation its `accepted` list holds.
  */
 internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanRecord>(PlanRecord.serializer()) {
     override fun transformDeserialize(element: JsonElement): JsonElement {
         if (element !is JsonObject) return element
         val fields = element.toMutableMap()
-        if ("origin" !in fields) {
-            val origin = if (fields["requestedStartDate"].isAbsent()) PlanOrigin.EXTERNAL else PlanOrigin.GENERATED
-            fields["origin"] = JsonPrimitive(origin)
-        }
-        moved(fields, "awayStretches", "stretches")
-        nested(fields, "levels", "levelBeforeWeek1" to "beforeWeek1", "weekLevels" to "weeks")
-        nested(fields, "realignedLayoff", "realignedLayoffFirst" to "first", "realignedLayoffLast" to "last")
-        moved(fields, "postRaceDate", "raceDate")
-        moved(fields, "postRaceDistanceMeters", "raceDistanceMeters")
         (fields["movedEvents"] as? JsonObject)?.let { moved -> fields["movedEvents"] = JsonObject(moved.filterValues { it is JsonObject }) }
         (fields["movedWorkouts"] as? JsonObject)?.let { moved ->
             fields["movedWorkouts"] = JsonObject(moved.filter { (id, date) -> id.toLongOrNull() != null && date.isText() })
@@ -489,26 +472,6 @@ internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanReco
     private fun withValidAccepted(entry: JsonObject): JsonObject {
         val accepted = entry["accepted"] as? JsonArray ?: return entry
         return JsonObject(entry + ("accepted" to JsonArray(accepted.filter(::isDeviation))))
-    }
-
-    /** Removes [legacy] from [fields], its value moving to [key] when that holds none. */
-    private fun moved(
-        fields: MutableMap<String, JsonElement>,
-        legacy: String,
-        key: String,
-    ) {
-        val value = fields.remove(legacy) ?: return
-        if (fields[key].isAbsent()) fields[key] = value
-    }
-
-    /** Removes each legacy key of [names] from [fields], their values moving to an object at [key] when all hold one. */
-    private fun nested(
-        fields: MutableMap<String, JsonElement>,
-        key: String,
-        vararg names: Pair<String, String>,
-    ) {
-        val values = names.mapNotNull { (legacy, name) -> fields.remove(legacy)?.takeUnless { it is JsonNull }?.let { name to it } }
-        if (fields[key].isAbsent() && values.size == names.size) fields[key] = JsonObject(values.toMap())
     }
 
     private fun JsonElement?.isAbsent(): Boolean = this == null || this is JsonNull

@@ -5,8 +5,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class TitleDeriverTest {
     @Test
@@ -48,16 +46,10 @@ class TitleDeriverTest {
     }
 
     @Test
-    fun `a title written before kilometre reps still matches its steps, and no other does`() {
-        val doc = WorkoutDoc(listOf(RepeatBlock(5, listOf(work(StepLabels.I, 1000.0, 240), walkBack()))))
+    fun `a sub-kilometre metric rep in a kilometre plan reads in metres`() {
         val metric = WorkoutDoc(listOf(RepeatBlock(8, listOf(work(StepLabels.R, 450.0, 90), walkBack()))))
 
-        assertTrue(TitleDeriver.matches("5 x 1 km @ Interval", doc, TitleStyle.DISTANCE))
-        assertTrue(TitleDeriver.matches("5 x 1000 m @ Interval", doc, TitleStyle.DISTANCE))
-        assertFalse(TitleDeriver.matches("5 x 800 m @ Interval", doc, TitleStyle.DISTANCE))
-        assertFalse(TitleDeriver.matches("5 x 1000 m @ Interval", doc, TitleStyle.MINUTES))
         assertEquals("8 x 450 m @ Repetition", TitleDeriver.derive(metric, null, TitleStyle.DISTANCE, DistanceUnit.KM))
-        assertTrue(TitleDeriver.matches("8 x 0.45 km @ Repetition", metric, TitleStyle.DISTANCE, DistanceUnit.KM))
     }
 
     @Test

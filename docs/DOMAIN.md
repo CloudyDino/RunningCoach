@@ -272,8 +272,7 @@ how many weeks out that is follows the race distance (see Taper by race distance
 "Volume peaks 2 weeks out". A week that builds past the peak, or a taper week that does not drop, gives one advisory;
 matching the peak is fine (Daniels ch. 13). Race week is judged by its training, the race left out, and another race
 only when it is longer than the athlete's current week (see Low-volume race week). The plan's record stores its taper
-weeks; a record written before tapers followed the race distance is judged by the peak 3 weeks out that every plan then
-had. Only a Race plan's Checks card shows this check.
+weeks; a plan that states none, an external plan or one with no record, is judged by the peak 3 weeks out. Only a Race plan's Checks card shows this check.
 
 Source: [VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
@@ -588,7 +587,7 @@ and chapter) or is marked as the app's own choice.
   the 10-minute reps' 30K pace, a little quicker. A taper in race week alone gains the week before it for a race on
   Monday to Friday, which the 6-day taper windows reach into (a Singles 5K's 2-day windows only from a Monday): that
   week stays a unit under the peak and only the windows cut it. A race week around time away or limited days is easy only, at what it keeps of the race week planned without
-  them. A plan record written before tapers followed the race distance reads as the 3-week taper. app default (no book
+  them. A plan that states no taper, an external plan or one with no record, reads as the 3-week taper. app default (no book
   source) for the 70% Daniels and Singles taper weeks, the half-peak and 60% race weeks, the marathon shares, the hours
   interpolation, the sharpener's 6 reps and 1 min walks, its 30K-pace stand-in, the peak week's longest easy run as
   Copeland's normal easy run, and the early-week race's added week.
@@ -1577,8 +1576,7 @@ A metric distance is shown in metres only below 1 km, else in kilometres (`metri
 a title is metric when it is a round 100 m or the plan is in kilometres (`8 x 400 m @ Repetition`, `5 x 1 km @ Interval`,
 `4 x 1.6 km @ Threshold`), and a mile plan's mile rep stays `3 x 1 mi @ Threshold`. A step list shows a step written in
 km as metric whatever the display unit (`2 × 1 km T, 1 min jog`), and other distances in the display unit, metric in
-kilometres. The description still writes `1km`. A title written before this, `5 x 1000 m @ Interval`, still matches its
-steps (`TitleDeriver.matches`), so an older plan passes the title check and keeps its name through edits.
+kilometres. The description still writes `1km`.
 
 Source: [WorkoutEncoder.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutEncoder.kt),
 [TitleDeriver.kt](/src/commonMain/kotlin/com/runningcoach/domain/TitleDeriver.kt),
