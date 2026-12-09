@@ -85,7 +85,13 @@ object DownWeekChecks {
             assertTrue(volume(i) <= SHARE * volume(previous) + EPSILON, "AC 91 $label ${volume(i)} vs ${volume(previous)}")
             if (lowerBound) {
                 val floor = SHARE * volume(previous) - ProgressionRule.roundingTolerance(unit)
-                assertTrue(volume(i) >= floor - EPSILON, "AC 92 $label ${volume(i)} under $floor")
+                // After a Daniels Upper week whose runs all sit at the band's longest run, every down-week run sits at
+                // its long-run cap, within the rounding tolerance (strides' walk backs go uncounted): it holds no more.
+                val cap = floorUnits(SHARE * longest(previous) + EPSILON * rounding, rounding) * rounding
+                val full =
+                    plan.intent.upperBandMaxRun != null &&
+                        down.all { run(it) >= cap - ProgressionRule.roundingTolerance(unit) - EPSILON }
+                assertTrue(volume(i) >= floor - EPSILON || full, "AC 92 $label ${volume(i)} under $floor")
             }
             assertTrue(down.all { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }, "AC 93 $label kinds $down")
             down.flatMap(PlanFixtures::leaves).forEach { leaf ->

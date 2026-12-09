@@ -93,6 +93,7 @@ object PlanGenerator {
                 levels = WeekLevels(spec.currentVolume, levels),
                 builtOn = spec.builtOn,
                 recoveryFrom = (spec.goal as? PlanGoal.PostRace)?.race?.raceDate,
+                upperBandMaxRun = layout.plan.upperBandMaxRun,
             )
         val laterRaceNote =
             raceDate?.let {
@@ -221,6 +222,7 @@ internal data class Roles(
  * A week's runs in whole units, chosen before any is built: [sessions] on [qualityDays], the [long] run's day and
  * units (null: none) and each kept [easy] day's units. [spare] units pad the sessions, none past [runCap]. [holds]
  * when every run keeps the method minimum. [capped] units are what the held days' caps took off their easy runs.
+ * [upperCapped] when the Daniels Upper band's cap is what holds the long run ([DanielsBands]).
  */
 private class Shape(
     val sessions: List<List<StepNode>>,
@@ -231,6 +233,7 @@ private class Shape(
     val runCap: Int,
     val holds: Boolean,
     val capped: Int = 0,
+    val upperCapped: Boolean = false,
 )
 
 /**
@@ -408,7 +411,15 @@ internal class PlanContext(
      */
     val levels: List<Double> =
         if (spec.goal.type.rises) {
-            ProgressionRule.levels(spec.currentVolume, spec.basis.regainVolume, spec.runsPerWeek, perSessionStep, spec.fullWeeks)
+            ProgressionRule.levels(
+                spec.currentVolume,
+                spec.basis.regainVolume,
+                spec.runsPerWeek,
+                perSessionStep,
+                spec.fullWeeks,
+                spec.buildHoldWeeks,
+                NewTerritory.peakWeek(spec),
+            )
         } else {
             List(spec.fullWeeks) { spec.currentVolume }
         }
@@ -423,6 +434,39 @@ internal class PlanContext(
             minimumRun = spec.method.easyRunMinimum,
         )
 
+    // Daniels' mileage bands ([DanielsBands]); every other method builds as it is.
+    private val danielsBands = spec.method.id == MethodId.DANIELS
+
+    /** The longest run an Upper-band week holds, in whole units ([DanielsBands.upperMaxRun]). */
+    private val upperMaxRunUnits = VolumeMath.wholeUnits(DanielsBands.upperMaxRun(bands.e.slowSecPerMi), unit)
+
+    /** The weekly target each full week's band is read from, by week index: a build week's, a taper week the peak's. */
+    private val bandVolumes = mutableMapOf<Int, Double>()
+
+    /**
+     * The weekly volume week [index]'s Daniels band is read from: its own target, the lead-in full week 1's, race week
+     * the peak's; null for a plan that builds no week to a target (Post-race).
+     */
+    private fun bandVolume(index: Int): Double? =
+        bandVolumes[index]
+            ?: (if (index < spec.leadInWeeks) bandVolumes[spec.weekIndex(1)] else null)
+            ?: bandVolumes[spec.peakWeekIndex]
+
+    /** Whether week [index] of a Daniels plan is in the Upper band ([DanielsBands.UPPER_FROM_M] and more). */
+    private fun upperWeek(index: Int): Boolean =
+        danielsBands && (bandVolume(index) ?: 0.0) >= DanielsBands.UPPER_FROM_M - VolumeMath.VOLUME_EPSILON
+
+    /** Whether full week [fullWeek] of a Daniels plan is in the Starter band (under [DanielsBands.STARTER_BELOW_M]). */
+    fun starterWeek(fullWeek: Int): Boolean =
+        danielsBands && bandVolume(spec.weekIndex(fullWeek))?.let { it < DanielsBands.STARTER_BELOW_M - VolumeMath.VOLUME_EPSILON } == true
+
+    /** The Upper band's longest run in metres when the plan built any week in it, which its intent keeps; else null. */
+    val upperBandMaxRun: Double?
+        get() =
+            (upperMaxRunUnits * unit).takeIf {
+                danielsBands && bandVolumes.values.any { v -> v >= DanielsBands.UPPER_FROM_M - VolumeMath.VOLUME_EPSILON }
+            }
+
     /** The longest any run may be, given [previousRuns], the run volumes of every earlier plan week (SPEC AC 56). */
     fun perRunLimit(previousRuns: List<Double>): Double =
         ProgressionRule.perRunLimit(baselineRun, previousRuns.maxOrNull() ?: 0.0, perSessionStep)
@@ -434,7 +478,13 @@ internal class PlanContext(
     fun target(
         fullWeek: Int,
         previousRuns: List<Double>,
-    ): Double = minOf(spec.volumeCeiling, levels[fullWeek - 1], spec.runsPerWeek * perRunLimit(previousRuns))
+    ): Double {
+        val target = minOf(spec.volumeCeiling, levels[fullWeek - 1], spec.runsPerWeek * perRunLimit(previousRuns))
+        // Too few runs to keep each under 25% of an Upper week: a Daniels plan of them stays under the band, or holds at
+        // a current volume already in it ([DanielsBands]).
+        if (!danielsBands || spec.runsPerWeek >= DanielsBands.UPPER_SHARE_MIN_RUNS) return target
+        return minOf(target, maxOf(DanielsBands.UPPER_FROM_M - unit, spec.currentVolume))
+    }
 
     /**
      * The [leadIn] week, if any, then full weeks 1..B at their [target]s, so week B peaks (SPEC AC 51, 53), then, in a
@@ -488,7 +538,9 @@ internal class PlanContext(
             builtLongestRuns.clear()
             return (1..spec.buildWeeks).map { fullWeek ->
                 val index = spec.weekIndex(fullWeek)
-                next(index, target(fullWeek, runs), under[index] ?: Double.POSITIVE_INFINITY)
+                val target = target(fullWeek, runs)
+                bandVolumes[index] = target
+                next(index, target, under[index] ?: Double.POSITIVE_INFINITY)
             }
         }
         var under = emptyMap<Int, Double>()
@@ -515,6 +567,7 @@ internal class PlanContext(
         val taperWeeks =
             taper.weekShares
                 .runningFold(peak) { previous, share ->
+                    bandVolumes[previous.index + 1] = bandVolumes.getValue(peak.index)
                     next(previous.index + 1, spec.volumeCeiling, minOf(share * peak.unscaled.volume, previous.unscaled.volume - unit))
                 }.drop(1)
         return listOfNotNull(leadIn(build.first())) + ramp + taperWeeks
@@ -1100,7 +1153,10 @@ internal class PlanContext(
     private fun longRunShareExceeded(workouts: List<Draft>): Boolean {
         val longest =
             workouts.filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }.maxOfOrNull { it.volume } ?: return false
-        return !spec.method.longRunPassesShare(longest, workouts.map { it.volume }, workouts.count(::isCapped))
+        val volumes = workouts.map { it.volume }
+        val capped = workouts.count(::isCapped)
+        return !spec.method.longRunPassesShare(longest, volumes, capped) ||
+            !DanielsBands.longRunKeepsUpperCap(longest, volumes, capped, (upperMaxRunUnits * unit).takeIf { danielsBands })
     }
 
     /**
@@ -1127,10 +1183,12 @@ internal class PlanContext(
         val shakeoutVolume = shakeouts.sumOf { it.volume }
         var t = target
         var kept: Week? = null
+        // What an Upper week's cap holds it to, its sessions sized for that instead of its target.
+        var upperSized: Double? = null
         while (true) {
-            var shape = shape(index, t, t, roles, limitUnits, shakeoutVolume)
+            var sized = minOf(t, upperSized ?: t)
+            var shape = shape(index, t, sized, roles, limitUnits, shakeoutVolume)
             // Its sessions are sized for what the week keeps once its caps take their part, so they keep their caps of it.
-            var sized = t
             while (t - shape.capped * unit < sized) {
                 sized = t - shape.capped * unit
                 shape = shape(index, t, sized, roles, limitUnits, shakeoutVolume)
@@ -1142,6 +1200,13 @@ internal class PlanContext(
             // Only the caps take volume (SPEC AC 53): a week short by what they took holds while its long run keeps the share.
             val held = shape.capped == 0 || roles.runCap != null || !longRunShareExceeded(week.workouts)
             if ((structured >= t - shape.capped * unit - roundingLoss && held) || t <= roundingLoss) return week
+            // An Upper week's cap holds it under its target ([DanielsBands]): lowering the target would only lower the cap,
+            // so the week keeps it, its sessions sized again for what it holds until they keep their caps of it.
+            if (shape.upperCapped && shape.holds && held) {
+                if (structured >= sized - roundingLoss || structured >= (upperSized ?: Double.POSITIVE_INFINITY)) return week
+                upperSized = structured
+                continue
+            }
             if (shape.holds) kept = week
             t = floorUnits(structured) * unit
         }
@@ -1163,13 +1228,16 @@ internal class PlanContext(
         limitUnits: Int?,
         shakeoutVolume: Double,
     ): Shape {
+        val upper = upperWeek(index) && roles.runCap == null
+        // No run of an Upper week, session included, past the band's longest run.
+        val runLimitUnits = if (upper) minOf(limitUnits ?: Int.MAX_VALUE, upperMaxRunUnits) else limitUnits
         val shareCap =
             roles.runCap ?: floorUnits(spec.method.longRunMaxShare * (target + shakeoutVolume - roundingLoss)).coerceAtLeast(0)
         val longDays = setOfNotNull(roles.long)
         val minEasy = if (roles.long != null && spec.fullWeekOf(index) != null) MIN_NON_QUALITY_RUNS - 1 else 0
         // Every session count that fits its caps, most first; none leaves an easy-only week.
         val sessionCounts =
-            (roles.quality.size downTo 1).asSequence().mapNotNull { sessionsWithin(index, it, sessionTarget, limitUnits) } +
+            (roles.quality.size downTo 1).asSequence().mapNotNull { sessionsWithin(index, it, sessionTarget, runLimitUnits) } +
                 sequenceOf(emptyList())
         var first: Shape? = null
         for (sessions in sessionCounts) {
@@ -1185,8 +1253,13 @@ internal class PlanContext(
                 // A run cap stands in for the share; without one, a week of too few runs to be held to the share splits
                 // evenly instead.
                 val even = roles.runCap == null && !spec.method.longRunShareBinds(runs)
-                val cap = if (even) available else shareCap
-                val maxRun = limitUnits?.let { minOf(cap, it) } ?: cap
+                // An Upper week of enough runs also holds its long run to the band's share of the week.
+                val upperShare =
+                    VolumeMath
+                        .wholeUnits(DanielsBands.UPPER_LONG_RUN_SHARE * (target + shakeoutVolume), unit)
+                        .takeIf { upper && runs >= DanielsBands.UPPER_SHARE_MIN_RUNS }
+                val cap = if (even) available else minOf(shareCap, upperShare ?: shareCap)
+                val maxRun = runLimitUnits?.let { minOf(cap, it) } ?: cap
                 // The long run grows past its share only as far as the easy runs need to stay under it.
                 val divisor = easyCount + 1
                 val grown = maxOf(floorUnits(LONG_RUN_SHARE * target), available / divisor + if (available % divisor == 0) 0 else 1)
@@ -1218,6 +1291,7 @@ internal class PlanContext(
                         runCap,
                         holds,
                         capped = shares.sum() - easyUnits.sum(),
+                        upperCapped = upper && long != null && long >= minOf(upperShare ?: upperMaxRunUnits, upperMaxRunUnits),
                     )
                 if (holds) return shape
                 first = shape

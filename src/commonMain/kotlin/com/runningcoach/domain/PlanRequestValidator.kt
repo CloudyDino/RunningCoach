@@ -161,7 +161,7 @@ object PlanRequestValidator {
         // No time away or dated limited day makes a plan Invalid or Blocked (SPEC AC 48), so the fit is judged without
         // them; the run pattern's limited weekdays shape every week, as its run days do, so it is judged with them (AC 233).
         val unheld = spec.copy(availability = PlanAvailability.NONE)
-        if (PlanGenerator.fitsAt(unheld, ceiling)) return PlanValidation.Ok(spec)
+        if (PlanGenerator.fitsAt(unheld, ceiling)) return PlanValidation.Ok(withHold(spec) { ceiling })
         // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
         val minimum = minimumCeiling(unheld) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)
         val message = ceilingMessage(ceiling, minimum, req.runsPerWeek, req.method.volumeUnit, req.distanceUnit)
@@ -195,9 +195,30 @@ object PlanRequestValidator {
      * a current volume or has an invalid field, so its plan cannot be built.
      */
     fun defaultCeiling(req: PlanRequest): Double? =
-        (check(req.copy(volumeCeiling = null)) as? PlanValidation.Ok)?.spec?.let {
-            NewTerritory.defaultCeiling(it, PlanGenerator.safeRampPeak(it))
+        (check(req.copy(volumeCeiling = null)) as? PlanValidation.Ok)?.spec?.let { unbounded ->
+            val default = { spec: PlanSpec -> NewTerritory.defaultCeiling(spec, PlanGenerator.safeRampPeak(spec)) }
+            withHold(unbounded.copy(volumeCeiling = default(unbounded)), default).volumeCeiling
         }
+
+    /**
+     * [spec], fitting its ceiling, with the build hold its plan takes: a Daniels race plan whose 4-week holds fall short of
+     * the race's needs ([RacePlanFit]) holds each level [ProgressionRule.SHORT_BUILD_HOLD_WEEKS] weeks instead, a level
+     * above the past year's biggest week still 4 (`NewTerritory`), when that plan, at the ceiling [ceilingFor] gives it
+     * (its own default for a blank field), fits and builds further toward them; else [spec] as it is.
+     */
+    private fun withHold(
+        spec: PlanSpec,
+        ceilingFor: (PlanSpec) -> Double,
+    ): PlanSpec {
+        if (spec.method.id != MethodId.DANIELS || spec.goal !is PlanGoal.Race || spec.buildWeeks == 0) return spec
+        if (!PlanGenerator.fitsAt(spec.copy(availability = PlanAvailability.NONE), spec.volumeCeiling)) return spec
+        val held4 = PlanGenerator.generate(spec)
+        if (RacePlanFit.meets(held4)) return spec
+        val unbounded = spec.copy(volumeCeiling = PlanGenerator.LARGEST_CEILING, buildHoldWeeks = ProgressionRule.SHORT_BUILD_HOLD_WEEKS)
+        val short = unbounded.copy(volumeCeiling = ceilingFor(unbounded))
+        if (!PlanGenerator.fitsAt(short.copy(availability = PlanAvailability.NONE), short.volumeCeiling)) return spec
+        return short.takeIf { RacePlanFit.buildsFurther(PlanGenerator.generate(it), held4) } ?: spec
+    }
 
     /**
      * The notice for a [plan] whose ceiling is above [peak], its spec's safe-ramp peak (`PlanGenerator.safeRampPeak`) (SPEC

@@ -163,7 +163,22 @@ class DownWeeksTest {
     fun `a guard-bound ramp guards the weeks after a down week by the week it replaced, with no rule 1 flag (AC 95, 99, 178)`(
         method: TrainingMethod,
     ) {
-        PlanFixtures.forEachStartWeekday(spec(request(method, 30, every = 4))) { spec ->
+        // A Daniels ramp held under 40 mi a week (30 mi, a 6 mi longest run): above it Daniels' Upper band caps every run
+        // at 150 minutes, under the per-run guard, which then never binds ([DanielsBands]).
+        val request =
+            if (method.id == MethodId.DANIELS) {
+                PlanFixtures.request(
+                    method,
+                    weeks = 30,
+                    currentVolume = 30 * METERS_PER_MILE,
+                    recentLongestRun = 6 * METERS_PER_MILE,
+                    ceiling = 39 * METERS_PER_MILE,
+                    downWeekEvery = 4,
+                )
+            } else {
+                request(method, 30, every = 4)
+            }
+        PlanFixtures.forEachStartWeekday(spec(request)) { spec ->
             val (plan, off) = withOff(spec)
             val unit = method.volumeUnit
             val intended = PlanFixtures.perRunGuards(plan, off)

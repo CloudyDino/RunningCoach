@@ -4,6 +4,7 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.DAYS_PER_WEEK
+import com.runningcoach.domain.DanielsBands
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
@@ -12,9 +13,11 @@ import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
+import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
@@ -777,19 +780,19 @@ internal object VolumeRules {
                         it.workout.id !in input.fixedWorkoutIds
                 }.mapNotNull { long ->
                     val rest = weekVolume - long.volume
-                    val target = cap * rest / (1 - cap)
+                    val limit = longRunLimit(input, plan, i, long, weekVolume)
+                    val target = limit.target
                     if (long.volume <= target + VOLUME_EPSILON) return@mapNotNull null
                     val longSteps = checkNotNull(long.workout.doc).steps
                     val needed = long.volume - target
                     // Only top-level easy running shrinks; when it cannot cover the cut, say so rather than claim the cap.
                     val steps =
                         if (needed <= easyVolume(plan, longSteps) + VOLUME_EPSILON) shortened(plan, long, longSteps, needed) else null
-                    if (steps == null) return@mapNotNull longRunAdvisory(method, distanceUnit, long, weekVolume, target, rest, beyond)
+                    if (steps == null) return@mapNotNull longRunAdvisory(method, distanceUnit, long, limit, rest, beyond)
                     RuleDraft(
                         ruleId = RuleIds.rule(2),
                         reason =
-                            "The long run is ${percentageAboveLimit(long.volume / weekVolume, cap)}% of its week, above the " +
-                                "${wholePercent(cap)}% limit.$beyond Shorten it to " +
+                            "The long run is ${limit.over}.$beyond Shorten it to " +
                                 "${formatVolume(method, runningVolume(plan, long, steps), distanceUnit)}.",
                         citation = longRunCitation(method),
                         target = long,
@@ -803,21 +806,81 @@ internal object VolumeRules {
         }
     }
 
+    /** How long a long run may be in its week, and how the long run is over it, for rule 2's reason. */
+    private class LongRunLimit(
+        val target: Double,
+        val over: String,
+    )
+
+    /**
+     * The most [long], a long run of week [i] of [weekVolume], may be: the method's share of the rest of its week, or,
+     * in a 40+ mi week of a Daniels plan built with an Upper week, the Upper band's cap where that is less
+     * ([PlanIntent.upperBandMaxRun], [DanielsBands]): the band's longest run, and, with enough uncapped runs, its share
+     * of the rest of the week, give or take the rounding tolerance the classifier allows.
+     */
+    private fun longRunLimit(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        i: Int,
+        long: ClassifiedWorkout,
+        weekVolume: Double,
+    ): LongRunLimit {
+        val method = plan.method
+        val cap = method.longRunMaxShare
+        val rest = weekVolume - long.volume
+        val share = cap * rest / (1 - cap)
+        val methodLimit =
+            LongRunLimit(
+                share,
+                "${percentageAboveLimit(long.volume / weekVolume, cap)}% of its week, above the ${wholePercent(cap)}% limit",
+            )
+        val maxRun = input.planIntent.upperBandMaxRun
+        if (maxRun == null || method.id != MethodId.DANIELS || weekVolume < DanielsBands.UPPER_FROM_M - VOLUME_EPSILON) return methodLimit
+        val week = plan.week(i)
+        val capped =
+            week.count {
+                it.kind == WorkoutKind.EASY && input.planIntent.capsRun(it.date, it.volume, plan.requestedStartDate, method.volumeUnit)
+            }
+        val upperShare = DanielsBands.UPPER_LONG_RUN_SHARE
+        val bandShare =
+            if (week.size - capped >= DanielsBands.UPPER_SHARE_MIN_RUNS) {
+                (upperShare * rest + ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M)) / (1 - upperShare)
+            } else {
+                Double.POSITIVE_INFINITY
+            }
+        val within = " for a week of ${DanielsBands.UPPER_FROM_MILES} mi or more"
+        return when {
+            maxRun < minOf(share, bandShare) ->
+                LongRunLimit(
+                    maxRun,
+                    "longer than the ${DanielsBands.UPPER_MAX_RUN_SEC / SECONDS_PER_MINUTE} minutes at easy pace " +
+                        "(${formatVolume(method, maxRun, plan.distanceUnit)}) a long run may take$within",
+                )
+            bandShare < share ->
+                LongRunLimit(
+                    bandShare,
+                    "${percentageAboveLimit(
+                        long.volume / weekVolume,
+                        upperShare,
+                    )}% of its week, above the ${wholePercent(upperShare)}% limit$within",
+                )
+            else -> methodLimit
+        }
+    }
+
     private fun longRunAdvisory(
         method: TrainingMethod,
         distanceUnit: DistanceUnit,
         long: ClassifiedWorkout,
-        weekVolume: Double,
-        target: Double,
+        limit: LongRunLimit,
         rest: Double,
         beyond: String,
-    ): RuleDraft =
-        RuleDraft(
+    ): RuleDraft {
+        val target = limit.target
+        return RuleDraft(
             ruleId = RuleIds.rule(2),
             reason =
-                "The long run on ${formatShortDate(long.date)} is " +
-                    "${percentageAboveLimit(long.volume / weekVolume, method.longRunMaxShare)}% of its week, above the " +
-                    "${wholePercent(method.longRunMaxShare)}% limit.$beyond Cutting its easy running can't bring it down to " +
+                "The long run on ${formatShortDate(long.date)} is ${limit.over}.$beyond Cutting its easy running can't bring it down to " +
                     "${formatVolume(method, target, distanceUnit)}, so restructure the run or add easy volume to the week.",
             citation = longRunCitation(method),
             target = null,
@@ -835,6 +898,7 @@ internal object VolumeRules {
             date = long.date,
             subject = long,
         )
+    }
 
     /**
      * Rule 5 (Daniels, with a race date): one advisory when a week out-builds the peak week, the plan's intent's

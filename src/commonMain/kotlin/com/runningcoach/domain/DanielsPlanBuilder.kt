@@ -82,8 +82,18 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
             }
         if (session == null) return emptyList()
         val steps = quality(session, plan, target) ?: return null
+        // A Starter week holds a T session only once it reaches Daniels' minimum of T work ([DanielsBands]).
+        if (session.zone == Zone.T && plan.starterWeek(fullWeek) && workOf(steps) < DanielsBands.MIN_T_WORK_M - VolumeMath.VOLUME_EPSILON) {
+            return emptyList()
+        }
         return List(count) { steps }
     }
+
+    /** The distance a session's reps cover, warm-up, jogs and cool-down left out. */
+    private fun workOf(steps: List<StepNode>): Double =
+        steps.filterIsInstance<RepeatBlock>().sumOf { block ->
+            block.reps * block.steps.filter { it.intensity == StepIntensity.INTERVAL }.sumOf { it.distanceM ?: 0.0 }
+        }
 
     /** Strides on the easy run spaced furthest from the long run and the quality day; a Base plan's from full week 2. */
     override fun extra(

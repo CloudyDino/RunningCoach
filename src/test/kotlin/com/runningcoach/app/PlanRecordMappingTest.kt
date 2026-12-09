@@ -43,6 +43,7 @@ import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -148,6 +149,8 @@ class PlanRecordMappingTest {
                 builtOn = "${PlanFixtures.TODAY}",
                 // Sized in running distance, walks counting none (COR-1).
                 walksCounted = false,
+                // The 60 mi athlete's weeks are in Daniels' Upper band: their longest run, 150 minutes at easy pace.
+                upperBandMaxRunMeters = assertNotNull(plan.intent.upperBandMaxRun),
                 fitnessAnchor =
                     spec.anchor?.let {
                         FitnessAnchorRecord(

@@ -460,7 +460,9 @@ class PlanGeneratorPropertiesTest {
         assertTrue(plan.weeks.none { it.downWeek }, "AC 118 down weeks")
         for (fullWeek in 1..spec.fullWeeks) {
             val index = spec.weekIndex(fullWeek)
-            val expected = minOf(spec.volumeCeiling, spec.currentVolume, spec.runsPerWeek * guards[index])
+            // A Daniels plan's band holds an Upper week's runs to 150 minutes each ([DanielsBands]).
+            val expected =
+                PlanFixtures.bandedTarget(spec, plan.bands, minOf(spec.volumeCeiling, spec.currentVolume, spec.runsPerWeek * guards[index]))
             val volume = PlanFixtures.weekStepVolume(plan, index, unit)
             assertTrue(
                 volume in expected - ProgressionRule.roundingTolerance(unit) - 1e-6..expected + 1e-6,
@@ -717,7 +719,13 @@ class PlanGeneratorPropertiesTest {
         val lead = leadInWeeks(spec)
         val firstWeekGuard = round(current / rounding) * rounding + step
 
-        val week1 = minOf(current, spec.volumeCeiling, spec.runsPerWeek * ProgressionRule.perRunLimit(baseline, 0.0, step))
+        // A Daniels week's band holds it under its target where 150 minutes a run binds, or under 40 mi with 3 runs.
+        val week1 =
+            PlanFixtures.bandedTarget(
+                spec,
+                plan.bands,
+                minOf(current, spec.volumeCeiling, spec.runsPerWeek * ProgressionRule.perRunLimit(baseline, 0.0, step)),
+            )
         assertEquals(week1, volumes[lead], rounding, "AC 44 week 1")
         assertTrue(volumes[lead] <= firstWeekGuard + 1e-6, "AC 45 week 1 ${volumes[lead]}")
         // AC 46 compares full week 1 with the lead-in's unprorated volume, or with current volume when it has no runs.
@@ -743,7 +751,17 @@ class PlanGeneratorPropertiesTest {
         }
 
         val peak = lead + spec.buildWeeks - 1
-        val levels = ProgressionRule.levels(current, spec.basis.establishedVolume, spec.runsPerWeek, step, spec.buildWeeks)
+        // The levels the plan holds, 3 weeks each for a Daniels race plan short of its needs (SHORT_BUILD_HOLD_WEEKS).
+        val levels =
+            ProgressionRule.levels(
+                current,
+                spec.basis.establishedVolume,
+                spec.runsPerWeek,
+                step,
+                spec.buildWeeks,
+                spec.buildHoldWeeks,
+                NewTerritory.peakWeek(spec),
+            )
         val guards = PlanFixtures.perRunGuards(plan, off)
         for (week in 0..raceWeek) {
             val runs =
@@ -757,14 +775,25 @@ class PlanGeneratorPropertiesTest {
             runs.forEach { assertTrue(it <= limit + 1e-6, "AC 56 week $week run $it above $limit") }
             // A down week is sized from the week before it, its long run capped by that week's (SPEC AC 91, 94, 193).
             if (week in lead..peak && !plan.weeks[week].downWeek) {
-                val rule = minOf(spec.volumeCeiling, levels[week - lead], spec.runsPerWeek * limit)
+                val unbanded = minOf(spec.volumeCeiling, levels[week - lead], spec.runsPerWeek * limit)
+                val rule = PlanFixtures.bandedTarget(spec, plan.bands, unbanded)
                 val target = if (week < peak) minOf(rule, volumes[peak]) else rule
                 assertEquals(target, volumes[week], rounding, "AC 144 week ${week - lead + 1}")
                 // A week of enough runs to be held to the share is never split evenly: its long run starts at
-                // LONG_RUN_SHARE of the week, unless the per-run guard caps it.
+                // LONG_RUN_SHARE of the week, unless the per-run guard caps it, or, in a Daniels Upper week, the band's
+                // 25% of the week or 150 minutes ([DanielsBands]).
+                val upper =
+                    if (PlanFixtures.upperBand(spec, unbanded)) {
+                        minOf(
+                            DanielsBands.UPPER_LONG_RUN_SHARE * PlanFixtures.bandVolume(spec, unbanded),
+                            PlanFixtures.upperMaxRun(spec, plan.bands),
+                        )
+                    } else {
+                        Double.POSITIVE_INFINITY
+                    }
                 val long = plan.workouts.singleOrNull { it.weekIndex == week && it.kind == WorkoutKind.LONG }
                 if (long != null) {
-                    val start = minOf(LONG_RUN_SHARE * volumes[week], limit) - ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
+                    val start = minOf(LONG_RUN_SHARE * volumes[week], limit, upper) - ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
                     assertTrue(PlanFixtures.stepVolume(long, unit) >= start - 1e-6, "week $week long run ${long.volume} under $start")
                 }
             }
@@ -1055,10 +1084,12 @@ class PlanGeneratorPropertiesTest {
     @Test
     fun `race week trimmed by its budget keeps the easy days nearest the race, each at the method minimum`() {
         // 6 mi over 5 runs to a half in 6 weeks: race week's budget, half the low peak, holds some of its four easy days,
-        // about a mile each.
+        // about a mile each. Held 4 weeks a level, as the builder holds a plan its 3-week holds would not help, the peak
+        // stays low.
         val method = DanielsMethod()
         val request = PlanFixtures.requestAtMiles(method, 6, weeks = 6, runsPerWeek = 5, raceDistanceM = HALF_MARATHON_M)
-        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+        val spec =
+            assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec.copy(buildHoldWeeks = ProgressionRule.BUILD_HOLD_WEEKS)
         val plan = PlanGenerator.generate(spec)
         val easy = plan.workouts.filter { it.weekIndex == spec.weeks - 1 && it.kind == WorkoutKind.EASY }
         val scheduled = desktopSchedule(spec).raceWeekEasyDays

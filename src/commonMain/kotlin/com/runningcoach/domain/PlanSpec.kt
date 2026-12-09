@@ -37,6 +37,12 @@ data class PlanSpec(
      * (QA-6); a distance plan's runs are sized in tenths of it ([ProgressionRule.roundingUnit]).
      */
     val distanceUnit: DistanceUnit = DistanceUnit.MI,
+    /**
+     * Weeks each build level is held ([ProgressionRule.levels]): [ProgressionRule.BUILD_HOLD_WEEKS], or, for a Daniels
+     * race plan whose 4-week holds fall short of the race's needs, [ProgressionRule.SHORT_BUILD_HOLD_WEEKS]
+     * ([PlanRequestValidator]), a level above the past year's biggest week still held 4.
+     */
+    val buildHoldWeeks: Int = ProgressionRule.BUILD_HOLD_WEEKS,
 ) {
     /** The goal race's day, null for a plan without a race. */
     val raceDate: kotlinx.datetime.LocalDate? get() = (goal as? PlanGoal.Race)?.date

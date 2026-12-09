@@ -76,23 +76,31 @@ object PlanGrid {
         val methods = listOf(DanielsMethod(), SinglesMethod())
         var index = 0
         buildList {
-            for (method in methods) for (distance in DISTANCES) for (runs in RUNS) for (weeks in WEEKS) for (miles in MILES) {
-                for (ceiling in Ceiling.entries) {
-                    val i = index++
-                    add(
-                        Case(
-                            method = method,
-                            distanceM = distance,
-                            runs = runs,
-                            weeks = weeks,
-                            miles = miles,
-                            ceiling = ceiling,
-                            vdot = if (i % 2 == 0) 33.8 else 50.0,
-                            unit = if ((i / 2) % 3 == 0) DistanceUnit.KM else DistanceUnit.MI,
-                            downWeeks = (i / 3) % 2 == 0,
-                            pastPeak = (i / 5) % 3 == 0,
-                        ),
-                    )
+            for (method in methods) {
+                for (distance in DISTANCES) {
+                    for (runs in RUNS) {
+                        for (weeks in WEEKS) {
+                            for (miles in MILES) {
+                                for (ceiling in Ceiling.entries) {
+                                    val i = index++
+                                    add(
+                                        Case(
+                                            method = method,
+                                            distanceM = distance,
+                                            runs = runs,
+                                            weeks = weeks,
+                                            miles = miles,
+                                            ceiling = ceiling,
+                                            vdot = if (i % 2 == 0) 33.8 else 50.0,
+                                            unit = if ((i / 2) % 3 == 0) DistanceUnit.KM else DistanceUnit.MI,
+                                            downWeeks = (i / 3) % 2 == 0,
+                                            pastPeak = (i / 5) % 3 == 0,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -163,7 +171,7 @@ object PlanGrid {
     }
 
     // PlanIntent fields added after b131b522, left out of a fingerprint while they hold no value.
-    private val ADDED_INTENT_FIELDS = emptyList<String>()
+    private val ADDED_INTENT_FIELDS = listOf("upperBandMaxRun")
 
     /** A 64-bit hash of everything a generated plan writes and records. */
     fun fingerprint(outcome: Outcome): String {
@@ -212,7 +220,9 @@ object PlanGrid {
             val week = plan.weeks[workout.weekIndex]
             val bandVolume =
                 if (week.phase == PlanPhaseName.TAPER || week.phase == null) peak else week.volume
-            t > 0.0 && t < 3 * METERS_PER_MILE && bandVolume < 25 * METERS_PER_MILE + ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M)
+            t > 0.0 &&
+                t < 3 * METERS_PER_MILE &&
+                bandVolume < 25 * METERS_PER_MILE + ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M)
         }
     }
 

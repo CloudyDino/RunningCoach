@@ -71,6 +71,21 @@ class PlanDetailsBlockTest {
     }
 
     @Test
+    fun `an Upper-band plan's long-run cap is shared, a block without it reads none, and a non-positive one is rejected`() {
+        val upper = record.copy(upperBandMaxRunMeters = 22048.0)
+        val description = PlanDetailsBlock.descriptionFor(upper, null)
+        assertTrue(description.contains("\"upperBandMaxRunMeters\":22048.0"))
+        assertEquals(
+            22048.0,
+            assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 42)).record.upperBandMaxRunMeters,
+        )
+        val none = PlanDetailsBlock.descriptionFor(record, null)
+        assertFalse(none.contains("upperBandMaxRunMeters"))
+        assertNull(assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(none, "i1", "i2", 42)).record.upperBandMaxRunMeters)
+        assertFailsWith<IllegalArgumentException> { PlanDetailsBlock.descriptionFor(record.copy(upperBandMaxRunMeters = 0.0), null) }
+    }
+
+    @Test
     fun `older v1 blocks read with defaults and the expanded v1 schema shares anchor and ceilings`() {
         val shared =
             record.copy(

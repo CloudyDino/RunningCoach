@@ -99,10 +99,15 @@ class DanielsGeneratorTest {
         val i = weeksByZone[Zone.I].orEmpty()
         val t = weeksByZone[Zone.T].orEmpty()
 
-        assertTrue(t.isNotEmpty(), "T weeks present")
+        // A plan held under 25 mi a week is in Daniels' Starter band, whose weeks never reach 3 mi of T work.
+        if (plan.spec.volumeCeiling < DanielsBands.STARTER_BELOW_M) {
+            assertTrue(t.isEmpty(), "no Starter T week: $t")
+        } else {
+            assertTrue(t.isNotEmpty(), "T weeks present")
+        }
         assertTrue(r.isEmpty() || i.isEmpty() || r.max() < i.min(), "R $r before I $i")
-        assertTrue(i.isEmpty() || i.max() < t.min(), "I $i before T $t")
-        assertTrue(r.isEmpty() || r.max() < t.min(), "R $r before T $t")
+        assertTrue(i.isEmpty() || t.isEmpty() || i.max() < t.min(), "I $i before T $t")
+        assertTrue(r.isEmpty() || t.isEmpty() || r.max() < t.min(), "R $r before T $t")
     }
 
     @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
@@ -118,7 +123,8 @@ class DanielsGeneratorTest {
         val t = weeksByZone[Zone.T].orEmpty().toSet()
         val i = weeksByZone[Zone.I].orEmpty().toSet()
 
-        assertTrue(t.size >= i.size, "T weeks $t, I weeks $i")
+        // A Starter plan drops its T weeks altogether ([DanielsBands]).
+        if (plan.spec.volumeCeiling >= DanielsBands.STARTER_BELOW_M) assertTrue(t.size >= i.size, "T weeks $t, I weeks $i")
     }
 
     @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")

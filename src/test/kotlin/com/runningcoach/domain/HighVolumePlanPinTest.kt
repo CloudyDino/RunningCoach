@@ -81,16 +81,18 @@ class HighVolumePlanPinTest {
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
 
     companion object {
+        // The Daniels pins are of plans in Daniels' Upper band (40+ mi a week), whose runs keep its 25% and 150-minute
+        // caps ([DanielsBands]); the Singles pins are main's.
         private val PINS =
             mapOf(
                 "DANIELS runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY" to
-                    "48ff876121b55b835e732808bd8660d30b6649b07cfe7d9bb2a7e81a08dd6369",
+                    "093df708361005816c3b5830ae7c866ba379df73b922662fd717092ee35b8dad",
                 "DANIELS runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY" to
-                    "caadf07579ef6181ae73aa3d0047237ea6d4d4c3b50a44eb32c8019cbb16c2d1",
+                    "6971946e79c6d1976ea89afe995ff6ff5d46ac72fe8f08e0bae0a9799951a2b6",
                 "DANIELS runs=7 weeks=7 10000.0 m ×3.0 off=[] SATURDAY" to
-                    "f9c315831dfecceba3cbdab49ad0941c7bfe227eadd3e1d11fc934bf4626e565",
+                    "faec19ebf81662cf5af607d20738a3595a6592cfa4b31ea817631417ef941cc2",
                 "DANIELS runs=5 weeks=18 42195.0 m ×1.0 off=[WEDNESDAY, SATURDAY] MONDAY" to
-                    "e727a73406563ffbd9bbf2ef32ff216ad9f8a0915623db6f139f43167f927caf",
+                    "602711a5dd553aa3447aee15f05a154f9eb3e0dfe83b17790232dd10c938296d",
                 "SINGLES runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY" to
                     "b456a12a46174334188f95cfbe6c2a1851d6c0e0e4773d2d3ebda1c3a16da1cf",
                 "SINGLES runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY" to
@@ -100,9 +102,9 @@ class HighVolumePlanPinTest {
                 "SINGLES runs=5 weeks=18 42195.0 m ×1.0 off=[WEDNESDAY, SATURDAY] MONDAY" to
                     "1351fb3e27292cb4af444b040d52d4cdbffdc897aa7ea33bf981ed3e169d5552",
                 "DANIELS runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY down=3" to
-                    "bdbd02f85db00eb977ebba8bf245f534981e48277c0bed47b7d324974f79ddd0",
+                    "e7cbe5f03ec65f3b5610458554b3cdaea94f19af265af735a67099c40dfcc1cb",
                 "DANIELS runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY down=3" to
-                    "da3fea307e6705dd7d97cae75350e8c99f8a93104208cda66979e57dbf761d09",
+                    "c8163074a5ab4ce2d8b9c5bff37c2c6871b385e14a95e139332c110801597989",
                 "SINGLES runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY down=4" to
                     "7f661a78f224f314fb4a012d252ddb34c0cec4ac1387342c20365a2b3ef0be92",
                 "SINGLES runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY down=4" to

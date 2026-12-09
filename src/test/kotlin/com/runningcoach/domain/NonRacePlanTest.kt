@@ -62,7 +62,13 @@ class NonRacePlanTest {
         val rounding = ProgressionRule.roundingTolerance(unit)
         // AC 113: the safe-ramp peak for N build weeks, week N's level or its runs at the per-run guard, landed within
         // the rounding the generator allows a week.
-        val peak = minOf(levels[weeks - 1], spec.runsPerWeek * PlanFixtures.perRunGuards(plan)[spec.weekIndex(weeks)])
+        // A Daniels Upper week holds no run past 150 minutes ([DanielsBands]).
+        val peak =
+            PlanFixtures.bandedTarget(
+                spec,
+                plan.bands,
+                minOf(levels[weeks - 1], spec.runsPerWeek * PlanFixtures.perRunGuards(plan)[spec.weekIndex(weeks)]),
+            )
 
         assertTrue(target in peak - rounding - EPSILON..peak + EPSILON, "AC 113 $target for $peak")
         assertTrue(target > spec.currentVolume, "the default target is above the current volume")

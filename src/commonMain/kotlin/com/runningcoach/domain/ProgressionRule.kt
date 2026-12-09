@@ -36,6 +36,12 @@ object ProgressionRule {
     /** Weeks each build level is held before it rises (AC 47, 48). */
     const val BUILD_HOLD_WEEKS = 4
 
+    /**
+     * The shorter build hold a Daniels race plan may take when its 4-week holds fall short of the race's needs:
+     * Daniels' Running Formula ch. 4 and ch. 13 hold a level "at least 3 or 4 weeks" before raising it.
+     */
+    const val SHORT_BUILD_HOLD_WEEKS = 3
+
     /** Most per-session steps one build rise may add, however many runs a week (AC 47). */
     const val MAX_BUILD_RISE_STEPS = 10
 
@@ -129,7 +135,9 @@ object ProgressionRule {
      * Full-week levels for weeks 1..[buildWeeks], week 1 at [current], with no ceiling or per-run guard. Below
      * [established] each level is held [REGAIN_HOLD_WEEKS] then rises to the next regain tier (AC 49); from
      * [established], or from week 1 without regain, each level is held [BUILD_HOLD_WEEKS] from the week it was first
-     * reached then rises by the build step (AC 47, 48, 50). Empty when [buildWeeks] is not positive.
+     * reached then rises by the build step (AC 47, 48, 50). Empty when [buildWeeks] is not positive. A plan built with
+     * [buildHoldWeeks] holds each build level that long instead, but a level above [fullHoldAbove] (the past year's
+     * biggest week, `NewTerritory`) still [BUILD_HOLD_WEEKS].
      */
     fun levels(
         current: Double,
@@ -137,12 +145,15 @@ object ProgressionRule {
         runsPerWeek: Int,
         perSessionStep: Double,
         buildWeeks: Int,
+        buildHoldWeeks: Int = BUILD_HOLD_WEEKS,
+        fullHoldAbove: Double? = null,
     ): List<Double> {
         val result = mutableListOf<Double>()
         var level = current
         var weeksAtLevel = 0
         repeat(buildWeeks) {
-            val allowed = allowedAfter(level, weeksAtLevel, established, runsPerWeek, perSessionStep)
+            val hold = if (fullHoldAbove != null && level > fullHoldAbove) BUILD_HOLD_WEEKS else buildHoldWeeks
+            val allowed = allowedAfter(level, weeksAtLevel, established, runsPerWeek, perSessionStep, hold)
             if (allowed != level) {
                 level = allowed
                 weeksAtLevel = 0
@@ -157,7 +168,8 @@ object ProgressionRule {
     fun holdWeeks(
         level: Double,
         established: Double?,
-    ): Int = if (regaining(level, established)) REGAIN_HOLD_WEEKS else BUILD_HOLD_WEEKS
+        buildHoldWeeks: Int = BUILD_HOLD_WEEKS,
+    ): Int = if (regaining(level, established)) REGAIN_HOLD_WEEKS else buildHoldWeeks
 
     /**
      * The most the next week may reach after [weeksAtLevel] weeks at [level]: [level] itself until its [holdWeeks]
@@ -169,7 +181,13 @@ object ProgressionRule {
         established: Double?,
         runsPerWeek: Int,
         perSessionStep: Double,
-    ): Double = if (weeksAtLevel >= holdWeeks(level, established)) nextLevel(level, established, runsPerWeek, perSessionStep) else level
+        buildHoldWeeks: Int = BUILD_HOLD_WEEKS,
+    ): Double =
+        if (weeksAtLevel >= holdWeeks(level, established, buildHoldWeeks)) {
+            nextLevel(level, established, runsPerWeek, perSessionStep)
+        } else {
+            level
+        }
 
     /** The per-run cap plus one per-session step: no run may be longer than this (AC 56). */
     fun perRunLimit(

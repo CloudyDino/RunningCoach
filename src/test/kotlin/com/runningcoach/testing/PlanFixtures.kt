@@ -6,6 +6,7 @@ import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.DanielsBands
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.DistanceUnit
@@ -14,6 +15,7 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodBands
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanGenerator
@@ -39,6 +41,7 @@ import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
+import com.runningcoach.domain.VolumeMath
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
@@ -400,6 +403,46 @@ object PlanFixtures {
             if (week.index >= spec.leadInWeeks) earlier = maxOf(earlier, runs.maxOfOrNull { stepVolume(it, unit) } ?: 0.0)
             guard
         }
+    }
+
+    /**
+     * [target], a full week's progression target, as a Daniels plan's mileage band holds it ([DanielsBands]): a plan of
+     * under 4 runs stays under the Upper band, or at its current volume once in it; an Upper week holds no run past
+     * 150 minutes at the slow end of the E band, so its runs at most that each. Every other method's target as it is.
+     */
+    fun bandedTarget(
+        spec: PlanSpec,
+        bands: MethodBands,
+        target: Double,
+    ): Double {
+        if (spec.method.id != MethodId.DANIELS) return target
+        val t = bandVolume(spec, target)
+        return if (upperBand(spec, target)) minOf(t, spec.runsPerWeek * upperMaxRun(spec, bands)) else t
+    }
+
+    /** The volume a Daniels week of [target] reads its band from: under 40 mi for a plan of under 4 runs not yet in it. */
+    fun bandVolume(
+        spec: PlanSpec,
+        target: Double,
+    ): Double {
+        if (spec.runsPerWeek >= DanielsBands.UPPER_SHARE_MIN_RUNS) return target
+        val unit = ProgressionRule.roundingUnit(spec.method.volumeUnit, spec.distanceUnit)
+        return minOf(target, maxOf(DanielsBands.UPPER_FROM_M - unit, spec.currentVolume))
+    }
+
+    /** Whether a Daniels week of [target] is in the Upper band. */
+    fun upperBand(
+        spec: PlanSpec,
+        target: Double,
+    ): Boolean = spec.method.id == MethodId.DANIELS && bandVolume(spec, target) >= DanielsBands.UPPER_FROM_M - 1e-6
+
+    /** The longest run, in whole units, a Daniels plan's Upper week holds ([DanielsBands.upperMaxRun]). */
+    fun upperMaxRun(
+        spec: PlanSpec,
+        bands: MethodBands,
+    ): Double {
+        val unit = ProgressionRule.roundingUnit(spec.method.volumeUnit, spec.distanceUnit)
+        return VolumeMath.wholeUnits(DanielsBands.upperMaxRun(bands.e.slowSecPerMi), unit) * unit
     }
 
     /** No plan-check finding on [plan] (SPEC AC 178) and no FAIL in its pre-write checks (AC 179). */

@@ -884,9 +884,10 @@ class RevisionServiceTest {
                 before.suggestions.filter { it.ruleId in volumeRules }.map { it.reason },
                 "the replaced plan, followed",
             )
-            // The week before the peak keeps the longest run it held before the card: 20.5 mi.
+            // The week before the peak keeps the longest run it held before the card: 13.7 mi, Daniels' 150-minute Upper-band
+            // cap at this runner's easy pace ([DanielsBands]).
             val weekBeforePeak = weekIndexFrom(revisedStart, start.plusWeeks(8))
-            assertEquals(20.5 * METERS_PER_MILE, assertNotNull(record.replacedLongestRuns[weekBeforePeak]), 0.05 * METERS_PER_MILE)
+            assertEquals(13.7 * METERS_PER_MILE, assertNotNull(record.replacedLongestRuns[weekBeforePeak]), 0.05 * METERS_PER_MILE)
             assertEquals(emptyList(), after.suggestions.filter { it.ruleId in volumeRules }.map { it.reason }, "AC 221")
         }
 

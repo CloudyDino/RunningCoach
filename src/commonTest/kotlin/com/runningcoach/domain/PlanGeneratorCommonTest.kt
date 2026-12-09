@@ -51,8 +51,9 @@ class PlanGeneratorCommonTest {
                         .hashCode()
                 }
             }
+        // The 40 mi Daniels Race, Base and Maintenance plans are in Daniels' Upper band ([DanielsBands]).
         assertEquals(
-            listOf(-109381720, 208065808, -197001470, -2077528236, -774816490, -673453718, 476789468, 261245678),
+            listOf(1399632429, 43876128, -995823312, -2077528236, -774816490, -673453718, 476789468, 261245678),
             fingerprints,
         )
     }
