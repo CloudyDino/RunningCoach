@@ -64,9 +64,9 @@ class BrowserSuggestionsWiringTest {
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
+                    val calendar = BrowserSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
                     val journal = BrowserWriteJournal(databaseName, COACH)
-                    val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
+                    val service = browserAcceptService(calendar, journal)
                     val recovery = BrowserAcceptRecoveryController(COACH, store, service)
                     val threshold =
                         BrowserThreshold(
@@ -128,9 +128,9 @@ class BrowserSuggestionsWiringTest {
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
+                    val calendar = BrowserSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
                     val journal = BrowserWriteJournal(databaseName, COACH)
-                    val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
+                    val service = browserAcceptService(calendar, journal)
                     val recovery = BrowserAcceptRecoveryController(COACH, store, service)
                     val threshold =
                         BrowserThreshold(
@@ -193,7 +193,7 @@ class BrowserSuggestionsWiringTest {
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
+                    val calendar = BrowserSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
                     val analysis = AnalysisService(BrowserSummaryAnalysis(calendar, BrowserRecordPresence(databaseName, COACH)))
                     // As the page's own analysis does, a browser with no record cannot analyse; the summary can.
                     assertFailsWith<Exception> { AnalysisService(calendar).analyse(null, null) }
@@ -289,9 +289,9 @@ class BrowserSuggestionsWiringTest {
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
+                    val calendar = BrowserSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
                     val journal = BrowserWriteJournal(databaseName, COACH)
-                    val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
+                    val service = browserAcceptService(calendar, journal)
                     val recovery = BrowserAcceptRecoveryController(COACH, store, service)
                     val record = BrowserRecordPresence(databaseName, COACH)
                     val threshold = BrowserThreshold(calendar, { reads.athleteIds }, { reads.selectedAthleteId.value }, journal, record)
@@ -339,9 +339,9 @@ class BrowserSuggestionsWiringTest {
                         )
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val calendar = BrowserCalendarSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
+                    val calendar = BrowserSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
                     val journal = BrowserWriteJournal(databaseName, COACH)
-                    val service = browserAcceptService(BrowserAcceptSession(calendar), journal)
+                    val service = browserAcceptService(calendar, journal)
                     val threshold =
                         BrowserThreshold(
                             calendar,

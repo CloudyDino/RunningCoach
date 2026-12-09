@@ -28,7 +28,7 @@ internal sealed interface BrowserPlanHistoryResult {
  * devices or before browser data was cleared. The guarded fresh reads also reject incomplete shared plan intent.
  */
 internal class BrowserPlanHistory(
-    private val session: BrowserCalendarSession,
+    private val session: BrowserSession,
     private val store: BrowserPreferencesStore,
 ) {
     suspend fun available(

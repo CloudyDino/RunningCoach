@@ -46,7 +46,7 @@ class BrowserPlanHistoryTest {
                 try {
                     val reads =
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
-                    val session = BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName))
+                    val session = BrowserSession(client, reads, BrowserPreferencesStore(databaseName))
                     assertEquals(LocalDate(2026, 12, 8), session.planFirstChangeableDay(LocalDate(2026, 12, 7), RUNNER))
                 } finally {
                     client.close()
@@ -65,7 +65,7 @@ class BrowserPlanHistoryTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val history = BrowserPlanHistory(BrowserCalendarSession(client, reads, store, now), store)
+                    val history = BrowserPlanHistory(BrowserSession(client, reads, store, now), store)
                     assertEquals(BrowserPlanHistoryResult.Started, history.start(RUNNER, PLAN_FOLDER, MethodId.DANIELS))
                     val snapshot = requireNotNull(store.load(COACH))
                     val external = snapshot.preferences.plans.getValue("$PLAN_FOLDER")
@@ -120,7 +120,7 @@ class BrowserPlanHistoryTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val history = BrowserPlanHistory(BrowserCalendarSession(client, reads, store, now), store)
+                    val history = BrowserPlanHistory(BrowserSession(client, reads, store, now), store)
                     assertIs<BrowserPlanHistoryResult.Refused>(history.start(RUNNER, PLAN_FOLDER))
                     assertNull(store.load(COACH))
                     val record =

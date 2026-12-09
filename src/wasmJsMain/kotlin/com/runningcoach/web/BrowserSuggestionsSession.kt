@@ -19,7 +19,7 @@ import com.runningcoach.ui.WebSuggestionsSession
 import com.runningcoach.ui.WebThreshold
 
 internal class BrowserSuggestionsSession(
-    private val session: BrowserCalendarSession,
+    private val session: BrowserSession,
     private val analysis: AnalysisService,
     private val accepting: AcceptService,
     private val thresholdWriter: WebThreshold,
