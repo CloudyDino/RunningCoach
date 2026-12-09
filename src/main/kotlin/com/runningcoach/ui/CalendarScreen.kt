@@ -48,9 +48,11 @@ fun CalendarScreen(
     val editing by holder.spans.state.collectAsState()
     val editor = editing.editor
     val width = LocalWindowWidth.current
+    // In a phone frame the month is the shared agenda, day by day, and the detail a bottom sheet (PLAN phase 4).
+    val phone = windowClass.compact
     // From the Wide width the detail docks beside the grid; below it, it overlays the grid, whose weeks become strips so
     // the drawer leaves each week's summary in view.
-    val docked = width >= Breakpoints.Wide
+    val docked = !phone && width >= Breakpoints.Wide
     val selection = state.shownSelection(docked)
     // The docked default entry offers its move as a chosen chip does.
     LaunchedEffect(selection, state.selection == null) { holder.showDefault(selection) }
@@ -96,6 +98,13 @@ fun CalendarScreen(
             else -> null
         }
     val month = state.month
+    val athlete by holder.athlete.collectAsState()
+    val agenda = rememberPhoneCalendar(month, state.loading, active = phone, athlete)
+    // As on the grid, empty days and chips take no gesture while a move or delete check is open (AC 9).
+    val gesturesOpen = state.move?.open != true && state.delete?.open != true && state.loose?.open != true
+    val moved =
+        shownMove(state.move, state.weeks, holder::draggable) +
+            shownLooseMove(state.loose, state.weeks) { holder.draggable(it) && holder.looseWorkout(it) }
     Box(Modifier.fillMaxHeight()) {
         Page(
             month?.format(Dates.monthYear) ?: "Calendar",
@@ -105,7 +114,10 @@ fun CalendarScreen(
             titleActions = {
                 IconAction(AppIcons.ChevronLeft, "Previous month", { holder.stepMonth(-1) })
                 IconAction(AppIcons.ChevronRight, "Next month", { holder.stepMonth(1) })
-                AppButton("Today", { holder.showToday() })
+                AppButton("Today", {
+                    holder.showToday()
+                    if (phone) agenda.showToday()
+                })
             },
             actions = {
                 IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading)
@@ -125,20 +137,42 @@ fun CalendarScreen(
                     )
                 }
             },
+            footer =
+                agenda.rangeBar(phone && gesturesOpen && editor == null) { days, kind ->
+                    holder.startRange(days.start)
+                    holder.rangeTo(days.endInclusive)
+                    holder.endRange()
+                    holder.spans.setKind(kind)
+                },
+            // The month, its arrows and Today stay in view over the agenda.
+            pinnedHeader = phone,
+            scrollKey = month,
         ) {
-            // From the Medium width the legend also explains the chip states.
+            // From the Medium width the legend also explains the chip states; the agenda's cards name their zones.
             val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
-            Legend(width >= Breakpoints.Medium, strides)
+            if (!phone) Legend(width >= Breakpoints.Medium, strides)
             state.error?.let { ErrorText(it) }
             state.unfinishedDeletes.forEach { UnfinishedDeleteNotice(it, state.retrying, holder) }
             state.retryError?.let { Notice(it, tone = Tone.DANGER) }
             state.spanNotice?.let { Notice(it, tone = Tone.ATTENTION) }
             if (state.awayUnreadable) Notice(AWAY_UNREADABLE_NOTE, tone = Tone.ATTENTION)
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
+            if (phone) {
+                PhoneCalendarAgenda(
+                    agenda,
+                    previewWeeks(state.weeks, moved),
+                    selection,
+                    gesturesOpen,
+                    holder::draggable,
+                    holder::select,
+                    holder::clickDay,
+                    { entry, day -> holder.drop(entry, day) },
+                    Modifier.fillMaxWidth(),
+                )
+                if (state.weeks.isEmpty() && !state.loading) Muted("Nothing on the calendar for this month.")
+                return@Page
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
-                val moved =
-                    shownMove(state.move, state.weeks, holder::draggable) +
-                        shownLooseMove(state.loose, state.weeks) { holder.draggable(it) && holder.looseWorkout(it) }
                 MonthGridView(
                     // The week column follows the sessions shown on their new dates (QA-20).
                     previewWeeks(state.weeks, moved),
@@ -168,7 +202,9 @@ fun CalendarScreen(
             }
             if (state.weeks.isEmpty() && !state.loading) Muted("Nothing on the calendar for this month.")
         }
-        if (!docked && detail != null) {
+        if (phone && detail != null) {
+            CalendarDetailSheet(detail, holder::escape)
+        } else if (!docked && detail != null) {
             Scrim(holder::clearSelection)
             val pad = pagePadding()
             OverlayDrawer(

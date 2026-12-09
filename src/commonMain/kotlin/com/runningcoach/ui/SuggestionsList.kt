@@ -510,45 +510,62 @@ private fun SuggestionDetail(
     if (!suggestion.writable && showWhy) Notice(advisoryNotice(suggestion), transparent = true)
     val revising = suggestion.writable && suggestion.action is SuggestionAction.ReviseForAway
     if (revising) ApplyRewrites(rows.replace, rows.athleteName)
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-        verticalArrangement = Arrangement.spacedBy(Spacing.m),
-        itemVerticalAlignment = Alignment.Bottom,
-    ) {
-        when (cardButton(suggestion)) {
-            CardButton.ACCEPT ->
-                if (suggestion.writable) {
-                    val unavailable = actions.acceptUnavailable(suggestion)
-                    if (unavailable != null) {
-                        Muted(unavailable)
-                    } else {
-                        // An Away card applies only what its card shows it replaces, once that is read.
-                        val enabled = actions.acceptEnabled && (!revising || rows.replace?.prompt != null)
-                        AppButton(
-                            if (revising) "Apply" else "Accept",
-                            { actions.accept(suggestion) },
-                            kind = ButtonKind.PRIMARY,
-                            enabled = enabled,
-                        )
-                    }
-                }
-            CardButton.NONE -> Unit
+    val unavailable = actions.acceptUnavailable(suggestion).takeIf { suggestion.writable && cardButton(suggestion) == CardButton.ACCEPT }
+    // An Away card applies only what its card shows it replaces, once that is read.
+    val accept: (@Composable (Modifier) -> Unit)? =
+        if (suggestion.writable && cardButton(suggestion) == CardButton.ACCEPT && unavailable == null) {
+            { m ->
+                AppButton(
+                    if (revising) "Apply" else "Accept",
+                    { actions.accept(suggestion) },
+                    m,
+                    kind = ButtonKind.PRIMARY,
+                    enabled = actions.acceptEnabled && (!revising || rows.replace?.prompt != null),
+                )
+            }
+        } else {
+            null
         }
-        // Reject is secondary; an advisory card is only set aside, as it was never going to be written.
+    // Reject is secondary; an advisory card is only set aside, as it was never going to be written.
+    val reject: @Composable (Modifier) -> Unit = { m ->
         AppButton(
             if (suggestion.writable) "Reject" else "Dismiss",
             { actions.reject(suggestion) },
+            m,
             kind = ButtonKind.GHOST,
             enabled = actions.rejectEnabled,
         )
-        // From the Medium width the AI action sits apart, at the row's end.
-        if (LocalWindowWidth.current >= Breakpoints.Medium) Spacer(Modifier.weight(1f))
+    }
+    val copy: @Composable () -> Unit = {
         AppButton(
             "Copy for AI",
             { clipboard.setText(AnnotatedString(aiPrompt(suggestion))) },
             kind = ButtonKind.GHOST,
             icon = AppIcons.Copy,
         )
+    }
+    if (windowClass.compact) {
+        // On a phone the card's foot is one row of Reject and Accept, each half the width and well apart, so the wrong
+        // one is hard to tap; Copy for AI sits under them.
+        unavailable?.let { Muted(it) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
+            reject(Modifier.weight(1f))
+            accept?.invoke(Modifier.weight(1f))
+        }
+        copy()
+        return
+    }
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        verticalArrangement = Arrangement.spacedBy(Spacing.m),
+        itemVerticalAlignment = Alignment.Bottom,
+    ) {
+        unavailable?.let { Muted(it) }
+        accept?.invoke(Modifier)
+        reject(Modifier)
+        // From the Medium width the AI action sits apart, at the row's end.
+        if (LocalWindowWidth.current >= Breakpoints.Medium) Spacer(Modifier.weight(1f))
+        copy()
     }
 }

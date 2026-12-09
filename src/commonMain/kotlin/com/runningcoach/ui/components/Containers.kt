@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -26,6 +27,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,22 +46,40 @@ import androidx.compose.ui.unit.sp
 import com.runningcoach.ui.theme.AvatarSize
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.IconSize
+import com.runningcoach.ui.theme.PhoneSpacing
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.Strokes
+import com.runningcoach.ui.theme.TouchTarget
 import com.runningcoach.ui.theme.TriageSize
 import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.control
 import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.notice
+import com.runningcoach.ui.windowClass
 
-/** A hairline-bordered card, the app's one container. */
+/**
+ * Whether a [Panel] draws bare, as its content alone: inside a phone sheet, whose surface is the card already (PLAN §3,
+ * no panel inside a panel). Nothing provides it at desktop sizes.
+ */
+val LocalPanelBare = compositionLocalOf { false }
+
+/** A hairline-bordered card, the app's one container; a little tighter on a phone, and bare in a sheet ([LocalPanelBare]). */
 @Composable
 fun Panel(
     modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(horizontal = Spacing.section, vertical = Spacing.xxl),
+    padding: PaddingValues =
+        if (windowClass.phone) {
+            PaddingValues(PhoneSpacing.panel)
+        } else {
+            PaddingValues(horizontal = Spacing.section, vertical = Spacing.xxl)
+        },
     spacing: Dp = Spacing.l,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalPanelBare.current) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing), content = content)
+        return
+    }
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
@@ -105,6 +129,14 @@ fun PanelHeader(
     badge: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    // On a phone the period takes its own line under the title, so the title never breaks mid-word (D2).
+    if (windowClass.phone && period != null) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+            PanelHeader(title, null, badge, trailing)
+            Text(period, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
@@ -248,7 +280,9 @@ fun DialogShown() {
 
 /**
  * A modal confirmation on the surface colour with the large shape: [title], [text], a [confirmKind] [confirmLabel] button
- * and Cancel; dismissing it, by Cancel or outside it, calls [onDismiss]. While it shows, the app's shortcuts are off.
+ * and Cancel; dismissing it, by Cancel or outside it, calls [onDismiss]. While it shows, the app's shortcuts are off. In a
+ * phone frame it is a full-screen [AdaptiveSheet], its two buttons stacked full width at its foot, and ✕ or Back
+ * declines as Cancel does.
  */
 @Composable
 fun ConfirmDialog(
@@ -259,6 +293,19 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     confirmKind: ButtonKind = ButtonKind.PRIMARY,
 ) {
+    if (windowClass.compact) {
+        AdaptiveSheet(
+            onDismiss,
+            title,
+            actions = {
+                AppButton(confirmLabel, onConfirm, kind = confirmKind, fullWidth = true)
+                AppButton("Cancel", onDismiss, kind = ButtonKind.GHOST, fullWidth = true)
+            },
+            content = { Text(text, style = MaterialTheme.typography.bodyMedium) },
+            dialog = {},
+        )
+        return
+    }
     DialogShown()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -419,6 +466,7 @@ fun FilterPill(
             .background(if (selected) colors.primary.copy(alpha = SELECTED_TINT_ALPHA) else colors.surface)
             .border(Strokes.hairline, if (selected) colors.primary else ext.hairline, CircleShape)
             .selectable(selected, role = Role.Tab, onClick = onClick)
+            .then(if (windowClass.compact) Modifier.heightIn(min = TouchTarget.button) else Modifier)
             .padding(horizontal = Spacing.ml, vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
@@ -514,5 +562,34 @@ fun Receipt(
             detail?.let { Muted(it) }
         }
         if (actions != null) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), content = actions)
+    }
+}
+
+/**
+ * One line, [title] with a chevron, that shows [text] under it once tapped, and hides it again: on a phone, the notes a
+ * desktop page shows in full, said once and out of the way (G9). It is a whole touch target.
+ */
+@Composable
+fun Disclosure(
+    title: String,
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = TouchTarget.min)
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(role = Role.Button) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        ) {
+            Icon(AppIcons.Info, null, Modifier.size(IconSize.inline), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Muted(title, Modifier.weight(1f), small = false, maxLines = 1)
+            ExpandChevron(open, IconSize.inline)
+        }
+        if (open) Muted(text)
     }
 }

@@ -101,6 +101,8 @@ internal fun LooseWorkoutSection(
                     // Its last day is a year on, so both carry the year.
                     help = "${loose.first.format(Dates.weekdayDayMonthYear)} to ${loose.last.format(Dates.weekdayDayMonthYear)}",
                     refusal = { loose.refusal(it, holder.state.value.today) },
+                    // On a phone "Move to…" opens the date picker at once.
+                    openPicker = windowClass.compact,
                 )
                 AppButton("Cancel", holder::cancelLoose, kind = ButtonKind.GHOST)
             }

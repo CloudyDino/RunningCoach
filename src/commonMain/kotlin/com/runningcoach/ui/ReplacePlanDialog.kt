@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,18 +26,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatShortDate
+import com.runningcoach.ui.components.AdaptiveSheet
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
-import com.runningcoach.ui.components.DialogShown
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.WorkoutChange
 import com.runningcoach.ui.components.firstName
@@ -129,8 +128,16 @@ internal fun ReplacePlanDialog(
     onDecline: () -> Unit,
     review: ReplaceReview = ReplaceReview(),
 ) {
-    DialogShown()
-    Dialog(onDecline, DialogProperties(usePlatformDefaultWidth = false)) {
+    // On a phone, a full-screen sheet with Apply and Cancel stacked in a bar that stays in view; ✕ and Back decline.
+    AdaptiveSheet(
+        onDecline,
+        reviewCaption(review),
+        actions = {
+            AppButton(applyLabel(review), onConfirm, kind = ButtonKind.PRIMARY, fullWidth = true)
+            AppButton("Cancel", onDecline, kind = ButtonKind.SECONDARY, fullWidth = true)
+        },
+        content = { ReviewFacts(info, consequence, review) },
+    ) {
         ReplaceReviewSheet(info, consequence, review, onConfirm, onDecline, Modifier.padding(Spacing.pane))
     }
 }
@@ -149,7 +156,6 @@ internal fun ReplaceReviewSheet(
     onDecline: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var allDays by remember { mutableStateOf(false) }
     Surface(
         modifier.widthIn(max = TriageSize.sheetWidth),
         shape = MaterialTheme.shapes.large,
@@ -162,28 +168,43 @@ internal fun ReplaceReviewSheet(
             verticalArrangement = Arrangement.spacedBy(Spacing.l),
         ) {
             Cap(reviewCaption(review))
-            Text(reviewTitle(review), style = MaterialTheme.typography.titleMedium)
-            review.adds?.let { Fact(AppIcons.Plus, ext.successText) { Text(addsText(it), style = MaterialTheme.typography.bodyMedium) } }
-            Fact(
-                AppIcons.Warning,
-                ext.attentionText,
-            ) { Text(replacePlanText(info, consequence), style = MaterialTheme.typography.bodyMedium) }
-            review.goal?.let { Fact(AppIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant) { Muted(goalMoveText(it), small = false) } }
-            if (review.days.isNotEmpty()) {
-                val shown = if (allDays) review.days else review.days.take(REVIEW_DAYS)
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    shown.forEach { DayChangeRow(it) }
-                }
-                if (review.days.size > REVIEW_DAYS) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                        Muted("Showing ${shown.size} of ${review.days.size} replaced days")
-                        if (!allDays) AppButton("Show all", { allDays = true }, kind = ButtonKind.GHOST)
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            ReviewFacts(info, consequence, review)
+            // Cancel moves under Apply only when the row has no room for both, so neither is ever squeezed (R1).
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 AppButton(applyLabel(review), onConfirm, kind = ButtonKind.PRIMARY)
                 AppButton("Cancel", onDecline, kind = ButtonKind.GHOST)
+            }
+        }
+    }
+}
+
+/**
+ * What the review says: its title, what the plan adds, what replacing deletes ([replacePlanText]) and the goal it moves,
+ * then the days it replaces, the first [REVIEW_DAYS] and all on request.
+ */
+@Composable
+private fun ReviewFacts(
+    info: ReplaceInfo,
+    consequence: String,
+    review: ReplaceReview,
+) {
+    var allDays by remember { mutableStateOf(false) }
+    Text(reviewTitle(review), style = MaterialTheme.typography.titleMedium)
+    review.adds?.let { Fact(AppIcons.Plus, ext.successText) { Text(addsText(it), style = MaterialTheme.typography.bodyMedium) } }
+    Fact(
+        AppIcons.Warning,
+        ext.attentionText,
+    ) { Text(replacePlanText(info, consequence), style = MaterialTheme.typography.bodyMedium) }
+    review.goal?.let { Fact(AppIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant) { Muted(goalMoveText(it), small = false) } }
+    if (review.days.isNotEmpty()) {
+        val shown = if (allDays) review.days else review.days.take(REVIEW_DAYS)
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            shown.forEach { DayChangeRow(it) }
+        }
+        if (review.days.size > REVIEW_DAYS) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                Muted("Showing ${shown.size} of ${review.days.size} replaced days")
+                if (!allDays) AppButton("Show all", { allDays = true }, kind = ButtonKind.GHOST)
             }
         }
     }

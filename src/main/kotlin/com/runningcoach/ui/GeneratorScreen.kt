@@ -49,6 +49,7 @@ fun GeneratorScreen(
             RealignAction(realign, realigning)
             IconAction(AppIcons.Refresh, "Reload athlete data", { holder.load() }, enabled = !state.loading)
         },
+        footer = planActionBar(state, holder),
     ) {
         state.error?.let { ErrorText(it) }
         if (realigning.open || realigning.result != null) RealignCard(realign, athlete?.let(names::nameOf), onViewCalendar)

@@ -48,9 +48,30 @@ the divider. `Hatch.stub` is the height of a hatched chart bar with no volume, `
 suggestions list and the review sheet (the keyboard hint's corner, the sheet's width, the week and day label columns), and `StripSize` the Dashboard's strips
 (the workout profile, the season ribbon and its marker, a readiness range bar and its columns, the verdict badge). The
 season strip's countdown is set in `Typography.countdown`. `FormSize` holds the plan form's input height and stepper
-buttons, `ChecklistSize` the empty preview's checklist marks, `ShortcutSize` the keyboard shortcut list, and `FitnessSize`
-the Fitness card (the form block's width, its zone scale and the chart's height). The card's form is set in
-`Typography.formFigure`.
+buttons, `ChecklistSize` the empty preview's checklist marks, `ShortcutSize` the keyboard shortcut list, `FitnessSize`
+the Fitness card (the form block's width, its zone scale and the chart's height), and `PickerSize` the date picker: Material's
+size, the window it needs before it is constrained, and the constrained dialog's margin and button spacing. The card's form is set in
+`Typography.formFigure`. On a phone (see Phones), `PhoneSpacing` replaces the page padding and section gap,
+`TouchTarget` sets the least size of a control, and `PhoneFrameSize` holds the bottom bar, top bar, sheets and the
+short window's rail; a phone's page title is `Typography.phoneTitle` and a tab's label `Typography.tabLabel`.
+
+## Fonts
+
+Roboto (Light, Regular, Medium, Bold) sets words and JetBrains Mono (Regular, Medium) figures, column heads and
+workout text, on the desktop and the web alike. Every weight is used: Light by `headlineSmall`, Mono Medium by the
+phone tab bar's count badge. They are subset by [scripts/subset-fonts.py](/scripts/subset-fonts.py), which starts from
+the full fonts in the repository's history each time, to U+0000–024F (Basic Latin, Latin-1 Supplement, Latin
+Extended-A and -B), U+02B0–036F (modifier letters and combining marks), U+0370–03FF (Greek), U+0400–052F (Cyrillic and
+its supplement), U+1E00–1EFF (Latin Extended Additional, for Vietnamese), U+2000–206F (General Punctuation), U+20A0–20CF
+(currency), U+2100–214F (letterlike symbols), U+2190–23FF (arrows, mathematical operators, miscellaneous technical),
+U+25A0–25FF, U+2600–27BF, U+FB00–FB06 and U+FFFD, plus every non-ASCII character in the app's sources and text
+resources. Every layout feature, the kern table, hinting and the name records are kept, so desktop renders are
+pixel-identical to the full fonts; only Windows' `LTSH` table, which fontTools can't subset, is dropped. That took the
+six fonts from 2,600,072 to 1,605,832 bytes (799,222 with gzip -9). Athlete, plan and workout names come from
+intervals.icu in any script, so Greek, Cyrillic and Vietnamese stay whole. `BrowserFontCoverageTest` fails when new text
+uses a character neither the subset fonts nor the browser's symbol fallbacks have, or when a font loses any Greek,
+Cyrillic, Vietnamese or combining-mark character its original has; re-run the script after adding one to the ranges. The OFL
+licences stay beside the fonts in `composeResources/files/font`.
 
 ## Dates
 
@@ -288,7 +309,10 @@ Suggestions moves under Today and Readiness, and below the Medium width every ca
   both ends, as it runs a year on; once deleted, the drawer shows the receipt alone, with no action left.
 - Empty day space is for time off: a click (the day number included) opens the span editor in the drawer on that day,
   and a drag past the platform's drag slop marks the days it crosses in the drop-target tint (`DROP_TARGET_ALPHA`) and
-  opens the editor on them when let go. A press on a chip or a span bar stays theirs, so chips still drag to move. The
+  opens the editor on them when let go. A press on a chip or a span bar stays theirs, so chips still drag to move. By
+  touch a tap is the click; a drag needs a long press first (the platform's long-press timeout, the day marked as it
+  lifts), so a swipe over the grid still scrolls the page, and nothing is consumed before it. A chip likewise lifts by
+  touch only after a long press, then moves through the same checked move; the mouse drags both exactly as before. The
   editor is a panel in the drawer: Type and Availability as `Segmented` choices, the first and last day as date fields,
   max minutes only while Limited is chosen, a note, one muted "Overlaps:" line, then Save and Cancel; what a save says
   shows as a notice above the buttons, and a saved span opens in the drawer with a receipt. A span event's detail ends
@@ -314,3 +338,84 @@ Suggestions moves under Today and Readiness, and below the Medium width every ca
   coached athlete, "Coached by you" (QA-29).
 - Below the Expanded width the sidebar becomes an icon rail; its athlete button shows the avatar, the first name
   (ellipsized) and the chevron.
+
+## Phones
+
+The browser has two more window classes (`WindowClass`, from `LocalWindowSize`): **phone**, under 600 dp wide, and
+**short**, under 480 dp tall and wider than tall, as a phone held sideways. The desktop app's minimum window (640×600) is
+neither, so phone layouts never change a desktop render; `Breakpoints` keeps its values. Short counts the window's height
+without the on-screen keyboard (`ScreenInsets.keyboardResize`, where Android's `interactive-widget=resizes-content`
+shortens the page while typing), so a keyboard never swaps an upright phone's bottom bar for the rail, and its field's
+focus with it.
+
+Phone layouts are shared code, chosen by the window's class and never by platform: the desktop app's shell and the
+browser's both use the one `PhoneFrame` (bottom bar or rail, top bar, athlete sheet), the Calendar's agenda pieces
+(`CalendarPhone.kt`), `AdaptiveSheet` and the sign-in page (`SignInFrame`), so a desktop window at a phone's size gets
+them too. Only platform services stay per platform: the browser's safe area and keyboard (`LocalScreenInsets`, zero on
+the desktop), storage, sign-in, and the tooltip primitive (Material's on the web, `TooltipArea` on the desktop). Touch
+is told apart from a mouse in shared code (`PointerKind`), from each press's pointer type.
+
+- On a phone the sidebar and footer give way to a bottom bar of four tabs (Dashboard, Calendar, Plan, Suggestions with
+  its count), each an icon over its label, 56 dp tall above the safe area. A short window has a compact rail instead:
+  the avatar, then the four tabs as icons, scrolling when it is too short, so nothing is clipped.
+- Each page's header becomes a top bar that scrolls with the page: the title, the athlete and plan on one muted line,
+  and the athlete's avatar at its end, with its attention dot when another athlete needs attention. The page's actions
+  sit beside the title when they take little room, else on their own row under it, so none is ever squeezed.
+- The avatar opens the athlete sheet (from the bottom): the athletes to switch between, then Settings, Time off,
+  Download desktop app and Privacy, then the connection status and when the data was last read. Settings opens only
+  from here. "Desktop app recommended" moves to the end of Settings; the Dashboard's note about plan settings known
+  only to the desktop app is one line above the page, which ✕ hides for the session.
+- The page keeps clear of the browser's safe area (`viewport-fit=cover`, read through `env(safe-area-inset-*)`), and the
+  bottom bar gives way while the on-screen keyboard is up or a field has focus, so it never covers what is typed.
+- After a touch, hover tooltips stay off (and any showing closes) until a mouse moves again; a tooltip's text is also
+  its control's accessible name.
+
+In a phone or short window every control is a touch target (G4): at least 48 dp (`TouchTarget.min`), never under
+44 dp (`TouchTarget.floor`).
+
+- `AppButton` is 44 dp tall and 48 dp wide at least, and can fill its row (`fullWidth`); `IconAction` keeps its 36 dp
+  face inside a 48 dp hit area; `Segmented` options are 44 dp tall; `SelectButton` is 44 dp; inputs are 48 dp tall,
+  and a secret field's eye and a date field's calendar icon take a 48 dp area at the field's end.
+- `AppMenu` (so every `Dropdown`) opens as a sheet from the bottom, its rows the full width and 48 dp tall.
+- `AdaptiveSheet` is a dialog at desktop sizes and a full-screen sheet in a phone frame: ✕ and the title at the top, the
+  content scrolling, and its actions stacked full width in a bar pinned at the foot. ✕, Back and Esc decline, as
+  Cancel does. The review before replacing a plan uses it, so Apply and Cancel are always in view.
+- A `DataTable` can be a list (`list`): each row its name, with its tags, over the other cells joined by " · ". Recent
+  runs and the plan builder's hard efforts are lists on a phone, so no cell is cut to a column.
+- On a phone `Panel` padding is 14 dp, the page padding and section gap 16 dp (`PhoneSpacing`), a `PanelHeader`'s period
+  takes its own line under the title, the Dashboard is one column (Today, this week, the season, the weekly chart,
+  readiness, Fitness, then suggestions, recent runs, paces and the week ahead) with a smaller headline figure and
+  countdown, and a bar chart's value labels thin out, counting back from the last bar, rather than meet.
+- A short window's page header is the phone's top bar too, so its actions wrap under the title rather than squeeze.
+- `ConfirmDialog` is a full-screen `AdaptiveSheet` in a phone frame. A page's notes on what the web can't know fold into
+  one `Disclosure` line, "About changes made here". A time-off row keeps its two lines; Edit and Delete are in its ⋮
+  menu, and Delete still asks first.
+- Suggestions: a card's foot is Reject and Accept (or Apply) side by side, half the width each and 12 dp apart, then
+  Copy for AI; the filter pills wrap; the injury report's fields stack full width.
+- The plan builder's form folds into Basics (open), Availability, Volume and Fitness anchor, each a 48 dp row with a
+  one-line summary; a section holding an error stays open. The hard efforts open as a full-screen list. Create only and
+  Create and apply sit in a bar pinned above the bottom tabs (`planActionBar`), with why they can't write yet or the
+  preview's weeks and runs; Create and apply still opens the review before anything is written.
+
+The Calendar in a phone or short window is an agenda, day by day (`CalendarAgenda`), with no month grid and no switch
+to one; a tablet and the desktop keep the grid.
+
+- The top bar keeps the month, ◀ ▶ and Today, pinned above the agenda, which scrolls under it (`Page`'s
+  `pinnedHeader`); Refresh and the plan picker scroll with the agenda. On open, and on Today, today's week is brought to the top of the agenda (unless it is the month's first);
+  another month starts at its top. Each week starts with a header: its days ("7–13 DEC"), its distance done against
+  planned with the bar between, and "1 of 5", "2 missed" or "Rest week".
+- Each day is a row: its weekday over its date, today's in a disc, then its workouts as cards (`AgendaSize`), drawn as
+  the grid's chips are: tinted done with a check, outlined planned, dashed and struck through missed; the zone, title,
+  kind (and any off-target miss, with its warning triangle) and the distance or time. An empty day of a week with a plan
+  says "Rest"; a sick, injured or limited day's workouts are faint, as on the grid. A span's tinted row (its label and
+  days, a chevron) stands before the first of its days each week, and the days it covers carry a stripe of its colour.
+- A tap on a card or a span's row opens its detail in a bottom sheet (`BottomSheet`, whose `Panel`s draw bare through
+  `LocalPanelBare`) in place of the docked or overlaid drawer: the shared workout detail with Move to… and Delete,
+  the span's, or the time-off editor. Move to… opens the date picker at once, then the same checked move with Save and
+  Cancel. A tap outside, Back or Esc first closes an open picker, check or editor, sending nothing, then the sheet.
+- On empty day space a tap opens the day's time-off editor, as a click does; a long press (the platform's timeout,
+  nothing consumed before it, so a swipe still scrolls) then a drag marks days, and once let go a bar pinned under the
+  page offers them: "12–15 Dec · 4 days", **Mark away** (a Holiday), **Injury** and Cancel, the first two opening the
+  editor on those days. A card lifted by a long press and let go on another day's row (tinted while over it) opens the
+  same checked move as a drop on the grid: a loose workout's, or a plan workout's with its plan checks. At a tablet's
+  width the grid's chips lift the same way by touch.

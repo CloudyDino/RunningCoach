@@ -14,6 +14,11 @@ npm run build    # ./gradlew wasmJsBrowserDistribution wasmJsPreviewDistribution
 npm test         # all browsers; --project=webkit for one
 ```
 
+`WEB_TESTS_PORT` moves both local servers (production on it, the preview on the
+next port) when the default 4173 and 4174 are taken, for instance by another
+checkout: Playwright reuses a server already listening there, whatever it serves.
+`RUNNINGCOACH_PRODUCTION_PORT` and `RUNNINGCOACH_PREVIEW_PORT` move each one alone and win over it.
+
 `.github/workflows/web-checks.yml` runs the same steps on `ubuntu-latest` for
 pull requests and manual runs. It uploads the Playwright report, including the
 narrow-screen screenshots, the axe results and the ARIA snapshot. It builds
@@ -38,9 +43,9 @@ look for (the shortcut list) comes from the shared UI.
 
 | Spec | Checks |
 |---|---|
-| `production` | JS and both Wasm modules load from the subpath; `main()` runs under the CSP; the icon link is relative; the policy's directives and no inline script |
+| `production` | JS and both Wasm modules load from the subpath; `main()` runs under the CSP; the icon link is relative; the web app manifest loads under the CSP with its name, start URL, scope, the display documented under "Installed web app and sign-in", colours and 192, 512 and maskable icons, and the 180 px touch icon and both theme colours are there, with no web-app-capable tag; the policy's directives and no inline script |
 | `compose` | Wasm, Skiko and the bundled `composeResources` fonts load from the subpath; nothing outside it; no CSP violation or error |
-| `narrow` | 320, 375 and 768 px wide: screenshot attached, no page-level horizontal scroll, no control laid out beyond the viewport |
+| `narrow` | 320, 375 and 768 px wide: screenshot attached, no page-level horizontal scroll, no control laid out beyond the viewport; signed in to the synthetic upstream at 768 px, the Calendar keeps its month grid |
 | `framing` | Inside a cross-origin frame, `main()` stops before starting and the link opens the app in the top window |
 | `service-worker` | Under a pass-through service worker the app does not install, `main()` stops before starting; a hostile worker could bypass this (Chromium and WebKit; Playwright cannot supply the worker in Firefox) |
 | `server` | The local server answers malformed escapes with 400 and unknown paths with a fixed plain-text 404 |
@@ -49,8 +54,23 @@ look for (the shortcut list) comes from the shared UI.
 | `suggestions-accept` | Synthetic upstream: accept a loose calendar workout suggestion and verify its event update |
 | `keyboard` | Tab/Shift+Tab move a visible focus indicator; ⌘/ or Ctrl+/ opens the shortcut list and Esc closes it |
 | `accessibility` | axe-core on Compose's accessibility DOM, failing on any violation outside a list of known gaps; roles and names exist |
+| `phone` | Phone projects only. Sign-in, Dashboard, Calendar, Plan, Suggestions, the review sheet, the athlete sheet and Settings (opened from it): no control clipped (under 1 px across, or partly beyond the viewport's sides), and no touch target under 44 px beyond the project's allow-list in `tests/phone-targets/` (regenerate with `UPDATE_PHONE_TARGETS=1` when targets are fixed; the lists may only shrink, and are empty) |
+| `phone-frame` | Phone projects only, by touch, synthetic upstream: four tabs in a bottom bar (a rail in the short landscape project) switch pages, with no Settings tab; the athlete avatar opens the sheet with Settings, Time off, the footer's links and the connection, and its Settings opens Settings; no footer on any page; the page keeps at least 85% of a 320×568 screen and 300 px of a landscape one's height; tapping Next month, Previous month and Refresh leaves no tooltip |
+| `phone-calendar` | Phone projects only, by touch, synthetic upstream: the Calendar lists the month day by day with no month grid, today's week in view; a tap on a workout opens its sheet with Move to… and Delete workout in view, and ✕ closes it; Move to… opens the date picker, then the checked move with Save in view; the month, arrows and Today stay pinned while the agenda scrolls; a plan workout lifted by a long press, or moved from its sheet's Move to…, opens its checked move, and at a tablet's width the grid's chip does too; nothing is written |
+| `phone-pages` | Phone projects only, by touch, synthetic upstream: the Plan builder's Create only and Create and apply in view above the tabs without scrolling, its form folding; a suggestion's Reject and Apply side by side, whole touch targets 12 px or more apart, nothing written; the injury report's fields the full width |
+| `phone-p0` | Phone projects only, by touch, synthetic upstream: a tap on an empty day opens its time-off editor; a long press then a drag across the agenda's days offers the range (Mark away, Injury, Cancel), and Injury opens its editor; a swipe over the days or a workout still scrolls; a workout lifted by a long press goes through the checked move; the review sheet's Apply and Cancel, and the date picker's OK, Cancel and every day, are whole inside the viewport |
 
-Every spec runs in Chromium, Firefox and WebKit (Playwright's Safari engine).
+The phone projects emulate touch: `phone-sm` (Chromium, 320×568), `phone`
+(Chromium, 390×844), `phone-webkit` (WebKit with the iPhone 13 profile at
+390×844), `phone-land` (Chromium, 844×390), all with `isMobile` and `hasTouch`,
+and `phone-firefox` (Firefox at 390×844 with `hasTouch`; Firefox has no
+`isMobile`). `tests/upstream.mjs` is the shared synthetic intervals.icu and
+signed-in start; `tests/touch.mjs` holds the touch gestures Playwright has no API
+for (a long press, a drag after it, a swipe): real touch input through the
+DevTools protocol in Chromium, touch pointer events on Compose's canvas in WebKit
+and Firefox.
+
+Every other spec runs in Chromium, Firefox and WebKit (Playwright's Safari engine).
 Checked on 7 December 2026 with Playwright 1.65.2: all pass on macOS.
 Desktop Safari, Chrome and Firefox, mobile browsers, touch input and screen
 readers still need manual checks.
@@ -75,9 +95,19 @@ script-src 'self' 'wasm-unsafe-eval';
 connect-src 'self' https://intervals.icu;
 img-src 'self';
 style-src 'self' 'sha256-Hm/tualSbYtFIS/krGDX1T6/lqsNMaVM5uCgDTlC8o4=';
+manifest-src 'self';
 base-uri 'none'; form-action 'none'; object-src 'none'
 ```
 
+- `manifest-src 'self'` lets the page load its web app manifest
+  (`manifest.webmanifest`), which makes the app installable: name, start URL and
+  scope `/RunningCoach/`, `minimal-ui` display (see "Installed web app and
+  sign-in"), the dark ground as its theme and
+  background colour, and 192 and 512 px icons plus a maskable 512 px one. The
+  icons and the 180 px `apple-touch-icon` are rendered from `icons/icon.svg` and
+  `icons/icon-maskable.svg` by `scripts/web-icons.sh`. There is no service worker
+  and no offline cache; the `theme-color` meta tags follow the system's light or
+  dark scheme.
 - `'wasm-unsafe-eval'` is required: without it, every browser refuses to
   compile the app's Wasm. It allows Wasm compilation only, not JavaScript
   `eval`. The bundle has no inline script, and `'unsafe-eval'` is not needed.
@@ -133,6 +163,53 @@ base-uri 'none'; form-action 'none'; object-src 'none'
   `<meta name="referrer" content="no-referrer">`.
 - Playwright's own ARIA snapshot injects a style that WebKit reports as a
   violation. The checks collect violations before taking one.
+
+## Installed web app and sign-in
+
+The manifest's `display` is `minimal-ui`, so an installed app keeps the sign-in
+round trip to intervals.icu in one browsing context. The `production` check
+reads the value from this sentence and compares the built manifest with it.
+
+Browser sign-in is OAuth with PKCE through a full-page redirect
+(`BrowserOAuthRedirect`). The pending attempt (state, verifier, redirect URI and
+start time, good for 10 minutes and used once) is kept in `sessionStorage`,
+which belongs to one top-level browsing context. The callback must come back
+to that context; anywhere else it finds no attempt and is refused with "This
+sign-in response was already used or does not belong to this tab". That fails
+safely, but sign-in can then never complete.
+
+With `standalone`, intervals.icu lies outside the app's scope (`/RunningCoach/`):
+
+- Chrome on Android (an installed WebAPK) shows an out-of-scope page in the
+  app's own window under a toolbar with its address, and the redirect back
+  into scope continues there, in the same context. Either display works.
+- Safari on iOS and iPadOS has opened out-of-scope pages in the web app's
+  in-app browser since 12.2. A redirect back into scope closes it and loads the
+  callback in the standalone window; the in-app browser shares storage with
+  that window, never with Safari. WebKit does not document whether the window's
+  `sessionStorage` survives the hand-off, and a callback that lands in Safari
+  cannot find the attempt.
+
+`minimal-ui` keeps the app installable in Chrome (a window with back and
+reload) with navigation staying in that window, as in a tab. WebKit does not
+support `minimal-ui` and falls back to `browser`: a Home Screen icon opens a
+Safari tab, which keeps its `sessionStorage` through the redirect like any tab.
+So the page no longer carries `apple-mobile-web-app-capable` or
+`mobile-web-app-capable`, which would open the icon standalone whatever the
+manifest says.
+
+Remaining risk: since iOS and iPadOS 26, any site added to the Home Screen
+opens as a web app by default unless the user turns off "Open as Web App", and
+the manifest cannot change that. There, sign-in relies on WebKit returning the
+in-scope redirect to the window that started it. Before a release, sign in with
+intervals.icu once from a Home Screen web app on a real iPhone; if it is
+refused, sign in from a Safari tab or with an API key.
+
+The attempt is not moved to `localStorage`: that would keep the verifier and
+state past the tab, share them with every tab and with all of the GitHub Pages
+origin, and still not reach a callback that lands in Safari, whose storage the
+web app never shares. The CSP is unchanged: navigating to the authorize page
+is not subject to it, and the token request is already in `connect-src`.
 
 ## Time zones
 

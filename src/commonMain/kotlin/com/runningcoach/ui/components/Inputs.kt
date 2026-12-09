@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -29,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -51,24 +54,33 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.TouchTarget
 import com.runningcoach.ui.theme.control
 import com.runningcoach.ui.theme.ext
+import com.runningcoach.ui.windowClass
 
 /**
  * How many text inputs have focus, so app-wide single-key shortcuts stay quiet while the user types (DESIGN "Keyboard
- * shortcuts").
+ * shortcuts"), and a phone's bottom bar gives way to the on-screen keyboard. Observable in composition. A part of the
+ * window that keeps its own count, as the phone frame does, passes each input on to its [enclosing] one, so the shell's
+ * shortcuts still hear of it.
  */
-class TextFocus {
-    private var count = 0
+class TextFocus(
+    private val enclosing: TextFocus? = null,
+) {
+    private var count by mutableIntStateOf(0)
 
     val focused: Boolean get() = count > 0
 
     internal fun enter() {
         count++
+        enclosing?.enter()
     }
 
     internal fun leave() {
-        count = (count - 1).coerceAtLeast(0)
+        if (count == 0) return
+        count--
+        enclosing?.leave()
     }
 }
 
@@ -114,14 +126,17 @@ fun Input(
     val focused by interaction.collectIsFocusedAsState()
     val textFocus = LocalTextFocus.current
     DisposableEffect(focused, textFocus) {
-        if (focused) textFocus.enter()
-        onDispose { if (focused) textFocus.leave() }
+        // Taken now: `focused` read when the effect is disposed is already the new value.
+        val entered = focused
+        if (entered) textFocus.enter()
+        onDispose { if (entered) textFocus.leave() }
     }
     val blur by rememberUpdatedState(onBlur)
     LaunchedEffect(interaction) {
         interaction.interactions.collect { if (it is FocusInteraction.Unfocus) blur?.invoke() }
     }
     var reveal by remember { mutableStateOf(false) }
+    val phone = windowClass.compact
     val border =
         when {
             isError -> colors.error
@@ -141,7 +156,7 @@ fun Input(
         decorationBox = { inner ->
             Row(
                 Modifier
-                    .height(38.dp)
+                    .height(if (phone) TouchTarget.field else 38.dp)
                     .clip(MaterialTheme.shapes.small)
                     .background(colors.background)
                     .border(if (focused) 1.5.dp else 1.dp, border, MaterialTheme.shapes.small)
@@ -162,12 +177,22 @@ fun Input(
                 }
                 suffix?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
                 if (secret) {
-                    Icon(
-                        if (reveal) AppIcons.EyeOff else AppIcons.Eye,
-                        if (reveal) "Hide" else "Show",
-                        Modifier.size(18.dp).clip(CircleShape).clickable(role = Role.Button) { reveal = !reveal },
-                        tint = colors.onSurfaceVariant,
-                    )
+                    val icon = if (reveal) AppIcons.EyeOff else AppIcons.Eye
+                    val label = if (reveal) "Hide" else "Show"
+                    if (phone) {
+                        // The eye keeps its look in a [TouchTarget.min] hit area at the field's end.
+                        Box(
+                            Modifier.size(TouchTarget.min).clip(CircleShape).clickable(role = Role.Button) { reveal = !reveal },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(icon, label, Modifier.size(TouchTarget.fieldIcon), tint = colors.onSurfaceVariant) }
+                    } else {
+                        Icon(
+                            icon,
+                            label,
+                            Modifier.size(18.dp).clip(CircleShape).clickable(role = Role.Button) { reveal = !reveal },
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
                 }
                 trailing?.invoke()
             }
@@ -180,6 +205,7 @@ fun Input(
  */
 class AppMenuScope internal constructor(
     private val dismiss: () -> Unit,
+    private val sheet: Boolean = false,
 ) {
     /**
      * A choice: [label] with an optional [subtitle] under it, muted unless [subtitleColor] says otherwise, and [leading]
@@ -225,6 +251,13 @@ class AppMenuScope internal constructor(
         leading: (@Composable () -> Unit)?,
     ) {
         val colors = MaterialTheme.colorScheme
+        if (sheet) {
+            SheetMenuRow(label, color, selected, subtitle, subtitleColor, leading) {
+                dismiss()
+                onClick()
+            }
+            return
+        }
         DropdownMenuItem(
             text = {
                 Column {
@@ -260,6 +293,16 @@ fun AppMenu(
     header: String? = null,
     content: @Composable AppMenuScope.() -> Unit,
 ) {
+    // In a phone frame the menu is a sheet from the bottom, its rows the full width and at least [TouchTarget.min] tall.
+    if (windowClass.compact) {
+        if (expanded) {
+            BottomSheet(onDismiss) {
+                header?.let { Cap(it, Modifier.padding(horizontal = Spacing.s, vertical = Spacing.s)) }
+                AppMenuScope(onDismiss, sheet = true).content()
+            }
+        }
+        return
+    }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
@@ -290,6 +333,8 @@ fun <T> Segmented(
     enabled: (T) -> Boolean = { true },
 ) {
     val colors = MaterialTheme.colorScheme
+    // In a phone frame each option is a whole touch target.
+    val phone = windowClass.compact
     FlowRow(
         modifier
             .clip(RoundedCornerShape(10.dp))
@@ -303,11 +348,13 @@ fun <T> Segmented(
             val active = enabled(option)
             Box(
                 Modifier
+                    .then(if (phone) Modifier.heightIn(min = TouchTarget.button).widthIn(min = TouchTarget.min) else Modifier)
                     .clip(RoundedCornerShape(7.dp))
                     .background(if (on) colors.surfaceVariant else Color.Transparent)
                     .clickable(enabled = active && !on, role = Role.Tab) { onSelect(option) }
                     .semantics { this.selected = on }
                     .padding(horizontal = Spacing.l, vertical = Spacing.s),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     labelOf(option),
@@ -360,5 +407,40 @@ fun OptionCard(
             detail?.let { Muted(it) }
         }
         trailing?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant) }
+    }
+}
+
+private val NoFill = Color.Transparent
+
+/** A menu row in a phone's sheet: [leading], [label] over its [subtitle], and a tick when [selected]. */
+@Composable
+private fun SheetMenuRow(
+    label: String,
+    color: Color,
+    selected: Boolean,
+    subtitle: String?,
+    subtitleColor: Color,
+    leading: (@Composable () -> Unit)?,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = TouchTarget.min)
+            .clip(MaterialTheme.shapes.small)
+            .background(if (selected) colors.primaryContainer else NoFill)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = Spacing.l, vertical = Spacing.s),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+    ) {
+        leading?.invoke()
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = color.takeOrElse { colors.onSurface })
+            subtitle?.let { Muted(it, color = subtitleColor.takeOrElse { colors.onSurfaceVariant }) }
+        }
+        if (selected) Icon(AppIcons.Check, null, Modifier.size(IconSize.notice), tint = colors.primary)
     }
 }

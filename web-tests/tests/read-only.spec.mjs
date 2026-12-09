@@ -1,11 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { PRODUCTION_URL, waitForCompose } from "./support.mjs";
+import { inViewport } from "./touch.mjs";
 
 test.use({ timezoneId: "UTC" });
 
 for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 700 }]) {
 test(`connects a synthetic athlete and shows read-only views at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
+    // Below 600 px the phone frame shows: a bottom bar, and Settings only from the athlete sheet.
+    const phone = viewport.width < 600;
     await page.addInitScript(() => {
         window.__persistenceRequests = 0;
         // WebKit can recreate the storage wrapper, losing an override on the instance.
@@ -63,7 +66,7 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     expect(await page.evaluate(() => window.__persistenceRequests)).toBe(1);
     await expect(page.getByText("Synthetic run").first()).toBeVisible();
     expect(await page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name))).not.toContain("runningcoach.preferences.i900002");
-    await expect(page.getByText("For everyday use, the desktop app is recommended.")).toBeVisible();
+    if (!phone) await expect(page.getByText("For everyday use, the desktop app is recommended.")).toBeVisible();
     // The suggestions card, analysed read-only before this browser keeps any record, as the desktop's.
     await expect(page.getByText("Suggestions", { exact: true }).last()).toBeVisible();
     await expect(page.getByText("No plan is applied.", { exact: true })).toBeVisible();
@@ -92,8 +95,16 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     )).toBeVisible();
     await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
     await expect(page.getByText("RunningCoach on the web keeps its own record in this browser; changes made elsewhere aren't known here.")).toBeVisible();
-    await page.getByRole("tab", { name: "Settings" }).click({ force: true });
+    if (phone) {
+        await page.getByRole("button", { name: "Athletes and settings" }).click({ force: true });
+        await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Settings", exact: true }).click({ force: true });
+        await expect(page.getByText("For everyday use, the desktop app is recommended.")).toBeAttached();
+    } else {
+        await page.getByRole("tab", { name: "Settings" }).click({ force: true });
+    }
     if (viewport.width === 1280) {
+        // By mouse at a desktop's size, as in the desktop app; a phone frame or a touch says to press and hold.
         await expect(page.getByText("Add from the Calendar: click a day or drag across days.")).toBeVisible();
         await expect(page.getByText(/New injury and illness reports are shared through intervals\.icu/)).toBeVisible();
         await expect(page.getByRole("tab", { name: "Kilometres", selected: true })).toBeVisible();
@@ -188,8 +199,17 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     const privacy = await page.request.get(new URL("privacy.html", PRODUCTION_URL).href);
     expect(privacy.ok()).toBeTruthy();
     expect(await privacy.text()).toContain("privacy policy");
+    const privacyLink = page.getByRole("button", { name: "Privacy" });
+    if (phone) {
+        // On a phone the sign-in page pins nothing: its links end the form's scroll, under Connect.
+        await page.mouse.move(viewport.width / 2, viewport.height / 2);
+        for (let i = 0; i < 20 && !(await inViewport(page, privacyLink)); i++) {
+            await page.mouse.wheel(0, 300);
+            await page.waitForTimeout(150);
+        }
+    }
     const popup = page.waitForEvent("popup");
-    await page.getByRole("button", { name: "Privacy" }).click({ force: true });
+    await privacyLink.click({ force: true });
     const privacyPage = await popup;
     await expect(privacyPage).toHaveURL(new URL("privacy.html", PRODUCTION_URL).href);
     await expect(privacyPage.getByRole("heading", { name: /privacy policy/i })).toBeVisible();

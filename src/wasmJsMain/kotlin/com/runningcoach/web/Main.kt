@@ -1,12 +1,8 @@
 package com.runningcoach.web
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.window.ComposeViewport
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.BrowserCalendarEdits
@@ -41,19 +38,25 @@ import com.runningcoach.ui.AthleteSummaries
 import com.runningcoach.ui.Brand
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.ConnectScreen
+import com.runningcoach.ui.DESKTOP_DOWNLOAD
+import com.runningcoach.ui.DOWNLOAD_LABEL
+import com.runningcoach.ui.LocalScreenInsets
+import com.runningcoach.ui.LocalWindowSize
+import com.runningcoach.ui.PRIVACY_LABEL
+import com.runningcoach.ui.PRIVACY_PAGE
 import com.runningcoach.ui.ReadOnlyShell
 import com.runningcoach.ui.RealignHolder
 import com.runningcoach.ui.SharedGeneratorHolder
+import com.runningcoach.ui.SignInFrame
 import com.runningcoach.ui.SignInHolder
+import com.runningcoach.ui.SignInLink
+import com.runningcoach.ui.SignInState
 import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.Units
 import com.runningcoach.ui.WebSuggestionsHolder
 import com.runningcoach.ui.WebSuggestionsSummary
 import com.runningcoach.ui.WebTimeOff
 import com.runningcoach.ui.browserReadErrorText
-import com.runningcoach.ui.components.AppButton
-import com.runningcoach.ui.components.ButtonKind
-import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.readLoadErrorText
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
@@ -110,7 +113,8 @@ fun main() {
                 }
             }
             if (fontsReady) {
-                CompositionLocalProvider(LocalUriHandler provides SafeBrowserUriHandler) {
+                val insets by BrowserInsets.state
+                CompositionLocalProvider(LocalUriHandler provides SafeBrowserUriHandler, LocalScreenInsets provides insets) {
                     BrowserApp(signIn)
                 }
             }
@@ -129,6 +133,8 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
     if (session != null) {
         var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
         val scope = remember(session) { signIn.sessionScope(session) }
+        // As the desktop app does: each athlete's name is read again, so a record saved without one shows the name, not the id.
+        LaunchedEffect(session) { signIn.refreshNames() }
         val store = remember(session) { BrowserPreferencesStore("runningcoach.preferences.${session.ownerId}") }
         val editSession = remember(session, store) { BrowserCalendarSession(session.client, session.reads, store, writes = session.writes) }
         val edits =
@@ -325,35 +331,35 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
     val uri = LocalUriHandler.current
     RunningCoachTheme(savedTheme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {
-                    if (state.starting) {
-                        Text("Connecting…", Modifier.padding(Spacing.xxl))
-                    } else {
-                        ConnectScreen(
-                            signIn,
-                            brand = { Brand() },
-                            keyHelp = "Your key is kept in this tab unless you choose to remember it.",
-                            connectingHelp = "Complete sign-in on intervals.icu.",
-                        )
-                    }
-                }
-                Muted(
-                    "For everyday use, the desktop app is recommended.",
-                    Modifier.padding(horizontal = Spacing.l),
-                )
-                FlowRow(
-                    Modifier.fillMaxWidth().padding(Spacing.xs),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-                ) {
-                    AppButton(
-                        "Download desktop app",
-                        { uri.openUri("https://github.com/CloudyDino/RunningCoach/releases") },
-                        kind = ButtonKind.GHOST,
-                    )
-                    AppButton("Privacy", { uri.openUri("privacy.html") }, kind = ButtonKind.GHOST)
-                }
+            // Sign-in sizes its controls for touch in a phone's window too.
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalWindowSize provides DpSize(maxWidth, maxHeight)) { SignInPage(state, signIn, uri) }
             }
+        }
+    }
+}
+
+/** The browser's sign-in page: the shared [SignInFrame] with the desktop app's link and Privacy. */
+@Composable
+private fun SignInPage(
+    state: SignInState<BrowserReadSession>,
+    signIn: SignInHolder<BrowserReadSession>,
+    uri: UriHandler,
+) {
+    SignInFrame(
+        "For everyday use, the desktop app is recommended.",
+        listOf(SignInLink(DOWNLOAD_LABEL) { uri.openUri(DESKTOP_DOWNLOAD) }, SignInLink(PRIVACY_LABEL) { uri.openUri(PRIVACY_PAGE) }),
+    ) { footer ->
+        if (state.starting) {
+            Text("Connecting…", Modifier.padding(Spacing.xxl))
+        } else {
+            ConnectScreen(
+                signIn,
+                brand = { Brand() },
+                keyHelp = "Your key is kept in this tab unless you choose to remember it.",
+                connectingHelp = "Complete sign-in on intervals.icu.",
+                footer = footer,
+            )
         }
     }
 }

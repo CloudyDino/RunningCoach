@@ -3,10 +3,13 @@ package com.runningcoach.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +37,9 @@ import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.topGlow
+import com.runningcoach.ui.components.watchPointerKind
 import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.TouchTarget
 
 /** The width of the connect form's content. */
 private val FormWidth = 440.dp
@@ -44,6 +49,7 @@ private val FormButtonHeight = 42.dp
  * The connect form: OAuth sign-in, or a masked API key and own athlete id. Coached athletes are added in Settings once
  * connected. [brand] heads it; [keyHelp] says where the key is kept and [connectingHelp] what to do while OAuth sign-in
  * waits. Where the platform offers it, an opt-in "remember" choice follows the key; it covers OAuth sign-in too.
+ * [footer] ends the form, inside its scroll ([SignInFrame] puts its links there on a phone).
  */
 @Composable
 fun ConnectScreen(
@@ -51,6 +57,7 @@ fun ConnectScreen(
     brand: @Composable () -> Unit,
     keyHelp: String,
     connectingHelp: String,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val state by holder.state.collectAsState()
     Box(Modifier.fillMaxSize().topGlow().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
@@ -112,7 +119,67 @@ fun ConnectScreen(
                 },
             )
             state.error?.let { ErrorText(it) }
+            footer?.invoke(this)
         }
+    }
+}
+
+/** A link a sign-in page offers beside its form, such as Privacy: its [label] and what it opens. */
+data class SignInLink(
+    val label: String,
+    val onClick: () -> Unit,
+)
+
+/**
+ * The sign-in page on every platform, around [form] (a [ConnectScreen], given the footer to end with), clear of the
+ * window's safe area and the on-screen keyboard. At desktop sizes [note] and [links] are pinned under the form; in a phone
+ * frame ([WindowClass.compact]) nothing is pinned, so nothing covers Connect (S1, S2): they end the form's own scroll,
+ * small, as its footer.
+ */
+@Composable
+fun SignInFrame(
+    note: String?,
+    links: List<SignInLink>,
+    form: @Composable (footer: (@Composable ColumnScope.() -> Unit)?) -> Unit,
+) {
+    val insets = LocalScreenInsets.current
+    val extras = note != null || links.isNotEmpty()
+    Column(
+        Modifier
+            .fillMaxSize()
+            .watchPointerKind()
+            .padding(start = insets.start, top = insets.top, end = insets.end, bottom = maxOf(insets.bottom, insets.keyboard)),
+    ) {
+        if (windowClass.compact) {
+            Box(Modifier.weight(1f)) {
+                form(
+                    if (extras) {
+                        {
+                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                                note?.let { Muted(it) }
+                                SignInLinks(links, Modifier)
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                )
+            }
+            return@Column
+        }
+        Box(Modifier.weight(1f)) { form(null) }
+        note?.let { Muted(it, Modifier.padding(horizontal = Spacing.l)) }
+        if (links.isNotEmpty()) SignInLinks(links, Modifier.fillMaxWidth().padding(Spacing.xs))
+    }
+}
+
+@Composable
+private fun SignInLinks(
+    links: List<SignInLink>,
+    modifier: Modifier,
+) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        links.forEach { AppButton(it.label, it.onClick, kind = ButtonKind.GHOST) }
     }
 }
 
@@ -124,7 +191,10 @@ internal fun RememberChoice(
     onChange: (Boolean) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().toggleable(remember, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
+        Modifier
+            .fillMaxWidth()
+            .then(if (windowClass.compact) Modifier.heightIn(min = TouchTarget.min) else Modifier)
+            .toggleable(remember, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {

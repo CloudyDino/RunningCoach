@@ -109,6 +109,23 @@ object FormSize {
     val stepperButton = 34.dp
 }
 
+/**
+ * The date picker dialog: Material's own width and tallest height, the window it needs around it before it is shown
+ * constrained instead (a phone's width, or a Short window's height; P3), the margin it keeps from the window's edges then,
+ * and its buttons' spacing and padding, as Material's. Constrained, it scrolls, and below [width], which its seven 48 dp
+ * day columns need, it is scaled down rather than cut.
+ */
+object PickerSize {
+    val width = 360.dp
+    val height = 568.dp
+    val fitWidth = 392.dp
+    val fitHeight = 480.dp
+    val margin = 8.dp
+    val buttonGap = 8.dp
+    val buttonsEnd = 6.dp
+    val buttonsBottom = 8.dp
+}
+
 /** The plan builder's empty preview: the round mark before each checklist line. */
 object ChecklistSize {
     val mark = 18.dp
@@ -132,4 +149,72 @@ object FitnessSize {
     val scaleGap = 2.dp
     val scaleMarker = 12.dp
     val chart = 140.dp
+}
+
+/** Spacing on a phone (PLAN §3): the page's side padding, the gap between sections and a card's padding. */
+object PhoneSpacing {
+    val page = 16.dp
+    val section = 16.dp
+    val panel = 14.dp
+
+    /** Above the top bar, under the window's top edge. */
+    val pageTop = 8.dp
+}
+
+/**
+ * Touch targets in a phone frame, a phone or a short window (G4): every control is at least [min] across, never under [floor]; a button is [button]
+ * tall, and an icon or small control draws at [visual] inside its [min] hit area.
+ */
+object TouchTarget {
+    val min = 48.dp
+    val floor = 44.dp
+    val button = 44.dp
+    val visual = 36.dp
+
+    /** A text field's height, the date field's calendar icon and a secret field's eye. */
+    val field = 48.dp
+    val fieldIcon = 22.dp
+}
+
+/**
+ * The phone frame: the bottom tab bar's tab height, the selected tab's pill and its icon, the count badge's least width
+ * and its ring; the top bar's height and avatar; a sheet's corner, its handle, a row's height and its avatar and icon,
+ * the sheet's widest and how much of the window it may cover; and the compact rail's width for a short window.
+ */
+object PhoneFrameSize {
+    val tab = 56.dp
+    val tabBarTop = 4.dp
+    val pillWidth = 56.dp
+    val pillHeight = 32.dp
+    val tabIcon = 22.dp
+    val badgeMin = 18.dp
+    val badgeRing = 2.dp
+    val topBar = 56.dp
+    val topAvatar = 36.dp
+    val sheetCorner = 24.dp
+    val handleWidth = 40.dp
+    val handleHeight = 4.dp
+    val sheetRow = 52.dp
+    val sheetAvatar = 36.dp
+    val sheetIcon = 22.dp
+    val sheetWidth = 640.dp
+    const val SHEET_HEIGHT_FRACTION = 0.92f
+    val rail = 64.dp
+    val statusDot = 8.dp
+}
+
+/**
+ * The phone Calendar's agenda (PLAN phase 4): the date column's width, today's date disc, a day row's least height (a
+ * whole touch target), the stripe a span tints its days with, a workout card's padding, its done check, its zone dot and
+ * the border of the one selected.
+ */
+object AgendaSize {
+    val dateColumn = 44.dp
+    val today = 30.dp
+    val row = 44.dp
+    val spanStripe = 3.dp
+    val cardPadding = 12.dp
+    val check = 18.dp
+    val dot = 8.dp
+    val selected = 2.dp
 }

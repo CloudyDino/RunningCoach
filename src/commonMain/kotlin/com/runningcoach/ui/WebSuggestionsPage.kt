@@ -29,6 +29,7 @@ import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.DateField
+import com.runningcoach.ui.components.Disclosure
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.IconAction
@@ -49,6 +50,9 @@ internal const val APPLIED_PLAN_REQUIRED = "Away revisions require the plan appl
 /** Said once on the web's Suggestions page, as a write elsewhere between its check and its save may be overwritten. */
 internal const val ONE_PLACE_AT_A_TIME =
     "Edit a plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten."
+
+/** On a phone, the one line that opens what the web can't know about changes made elsewhere. */
+internal const val ABOUT_WEB_CHANGES = "About changes made here"
 
 /** Said until the browser keeps its own record of the applied plan's changes. */
 internal const val WEB_RECORD_NOTE =
@@ -147,8 +151,9 @@ internal fun WebSuggestionsPage(
         if (context != null) {
             if (context.record?.sharedDetailsNotice == true) Muted(PlanDetailsBlock.SHARED_DETAILS_NOTICE)
             WriteRule(athleteName)
-            // What the web can't know, said once under the write rule.
-            Muted("$DESKTOP_SETTINGS_UNKNOWN $WEB_TIME_OFF_NOTE $ONE_PLACE_AT_A_TIME")
+            // What the web can't know, said once under the write rule; on a phone folded into one line (G9).
+            val unknown = "$DESKTOP_SETTINGS_UNKNOWN $WEB_TIME_OFF_NOTE $ONE_PLACE_AT_A_TIME"
+            if (windowClass.compact) Disclosure(ABOUT_WEB_CHANGES, unknown) else Muted(unknown)
             context.calendar?.let { CalendarNotice(it) }
             InjuryRow(context, timeOff, reporting, locked || state.loading || state.writing, isReportCurrent, onCloseReport, onOpenReport)
             context.record?.let { record ->
@@ -404,16 +409,19 @@ internal fun WebSuggestionsReportForm(
     Panel(Modifier.fillMaxWidth()) {
         Text(REPORT_INJURY, style = MaterialTheme.typography.titleSmall)
         Muted("Reporting one pauses quality sessions and adds return-to-run suggestions.")
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
-            DateField(
-                "Start date",
-                date,
-                { date = it },
-                { injuryDateSelectable(it, today, null) },
-                Modifier.weight(1f),
-                error = startError,
-            )
-            Field("Note", note, { note = it }, Modifier.weight(2f), placeholder = "For example: sore left calf")
+        val dateField = @Composable { m: Modifier ->
+            DateField("Start date", date, { date = it }, { injuryDateSelectable(it, today, null) }, m, error = startError)
+        }
+        val noteField = @Composable { m: Modifier -> Field("Note", note, { note = it }, m, placeholder = "For example: sore left calf") }
+        if (windowClass.compact) {
+            // On a phone each field takes the whole width, one under the other.
+            dateField(Modifier.fillMaxWidth())
+            noteField(Modifier.fillMaxWidth())
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
+                dateField(Modifier.weight(1f))
+                noteField(Modifier.weight(2f))
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton("Injury", { kind = SpanKind.INJURED }, kind = if (kind == SpanKind.INJURED) ButtonKind.PRIMARY else ButtonKind.GHOST)

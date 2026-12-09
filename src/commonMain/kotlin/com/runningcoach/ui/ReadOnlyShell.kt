@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.PENDING_CALENDAR_EDIT
@@ -53,6 +55,7 @@ import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
+import com.runningcoach.ui.components.Disclosure
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.ExpandChevron
@@ -65,6 +68,7 @@ import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.components.firstName
+import com.runningcoach.ui.components.watchPointerKind
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
@@ -81,8 +85,11 @@ import kotlinx.datetime.format
 import kotlinx.datetime.minusMonth
 import kotlinx.datetime.plusMonth
 import kotlin.time.Clock
+import kotlin.time.Instant
 
-private const val DESKTOP_DOWNLOAD = "https://github.com/CloudyDino/RunningCoach/releases"
+internal const val DESKTOP_DOWNLOAD = "https://github.com/CloudyDino/RunningCoach/releases"
+internal const val PRIVACY_PAGE = "privacy.html"
+private const val DESKTOP_RECOMMENDED = "For everyday use, the desktop app is recommended."
 private val AthleteRailWidth = 48.dp
 private val AthleteBorderWidth = 1.dp
 private val AthleteChevronSize = 12.dp
@@ -394,13 +401,340 @@ internal fun ReadOnlyShell(
         )
     }
 
+    val switchTab: (AppTab) -> Unit = { if (!editLocked()) tab = it }
+    val page: @Composable () -> Unit = {
+        when {
+            tab == AppTab.SETTINGS ->
+                ReadOnlySettings(
+                    signIn,
+                    signInState,
+                    reads,
+                    athletes,
+                    units,
+                    unitsError,
+                    theme,
+                    themeError,
+                    locked,
+                    writing,
+                    {
+                        spanPending()
+                        Muted(WEB_TIME_OFF_NOTE)
+                        TimeOffSection(timeOff.holder)
+                    },
+                    { selected ->
+                        try {
+                            saveUnits(selected)
+                            units = selected
+                            unitsChosen = true
+                            unitsError = null
+                        } catch (e: Exception) {
+                            unitsError = "Could not save distance units in this browser."
+                        }
+                    },
+                    { selected ->
+                        try {
+                            saveTheme(selected)
+                            theme = selected
+                            themeError = null
+                        } catch (e: Exception) {
+                            themeError = "Could not save the theme in this browser."
+                        }
+                    },
+                )
+            tab == AppTab.GENERATE ->
+                WebGenerator(
+                    generator,
+                    generatorSetupState,
+                    planRecoveryState,
+                    athlete,
+                    signInState.nameOf(athlete),
+                    signInState::nameOf,
+                    locked,
+                    { id, pendingAthlete, retry ->
+                        if (!editLocked()) {
+                            sessionScope.launch(
+                                start = CoroutineStart.UNDISPATCHED,
+                            ) {
+                                planRecovery.check(id, pendingAthlete, retry)
+                                if (reads.selectedAthleteId.value == athlete) {
+                                    planRecovery.refresh(athlete, preserveFeedback = true)
+                                    generatorSetup.refresh(athlete)
+                                }
+                            }
+                        }
+                    },
+                    { id, pendingAthlete ->
+                        if (!editLocked()) {
+                            sessionScope.launch(
+                                start = CoroutineStart.UNDISPATCHED,
+                            ) {
+                                planRecovery.abandon(id, pendingAthlete)
+                                if (reads.selectedAthleteId.value == athlete) {
+                                    planRecovery.refresh(athlete, preserveFeedback = true)
+                                    generatorSetup.refresh(athlete)
+                                }
+                            }
+                        }
+                    },
+                    { method ->
+                        if (!editLocked()) {
+                            sessionScope.launch(
+                                start = CoroutineStart.UNDISPATCHED,
+                            ) { generatorSetup.confirm(athlete, method) }
+                        }
+                    },
+                    {
+                        if (!editLocked()) {
+                            sessionScope.launch(
+                                start = CoroutineStart.UNDISPATCHED,
+                            ) { generatorSetup.refresh(athlete) }
+                        }
+                    },
+                    { if (!editLocked()) tab = AppTab.CALENDAR },
+                    realign,
+                    generatorSetupState.athleteId == athlete &&
+                        generatorSetupState.ready &&
+                        !generatorSetupState.busy,
+                )
+            tab == AppTab.SUGGESTIONS ->
+                WebSuggestionsPage(
+                    suggestions,
+                    generatorSetupState,
+                    athlete,
+                    locked,
+                    refresh,
+                    { method ->
+                        if (!editLocked()) {
+                            sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                generatorSetup.confirm(athlete, method)
+                            }
+                        }
+                    },
+                    {
+                        if (!editLocked()) {
+                            sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                generatorSetup.refresh(athlete)
+                                if (reads.selectedAthleteId.value == athlete) refresh++
+                            }
+                        }
+                    },
+                    name ?: signInState.nameOf(athlete),
+                    realign,
+                    { if (!editLocked()) tab = AppTab.CALENDAR },
+                    timeOff = timeOff.holder,
+                    reporting = reportTarget == (athlete to suggestions.selectionEpoch),
+                    isReportCurrent = {
+                        reportTarget == (athlete to suggestions.selectionEpoch) &&
+                            reads.selectedAthleteId.value == athlete
+                    },
+                    onCloseReport = {
+                        if (reportTarget ==
+                            (athlete to suggestions.selectionEpoch)
+                        ) {
+                            reportTarget = null
+                        }
+                    },
+                    onOpenReport = { if (!editLocked()) reportTarget = athlete to suggestions.selectionEpoch },
+                ) {
+                    WebAcceptRecoveryPanel(
+                        acceptRecoveryState,
+                        locked,
+                        signInState::nameOf,
+                        {
+                            if (!editLocked()) {
+                                sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    acceptRecovery.refresh()
+                                    if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
+                                    refresh++
+                                }
+                            }
+                        },
+                        { id ->
+                            if (!editLocked()) {
+                                sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    acceptRecovery.confirmChecked(id)
+                                    if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
+                                    refresh++
+                                }
+                            }
+                        },
+                    )
+                    WebPlanRecoveryPanel(
+                        planRecoveryState.copy(busy = planRecoveryState.busy || locked),
+                        athlete,
+                        signInState::nameOf,
+                        { id, pendingAthlete, retry ->
+                            if (!editLocked()) {
+                                sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    planRecovery.check(id, pendingAthlete, retry)
+                                    if (reads.selectedAthleteId.value == athlete) {
+                                        planRecovery.refresh(athlete, preserveFeedback = true)
+                                        generatorSetup.refresh(athlete)
+                                        refresh++
+                                    }
+                                }
+                            }
+                        },
+                        { id, pendingAthlete ->
+                            if (!editLocked()) {
+                                sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    planRecovery.abandon(id, pendingAthlete)
+                                    if (reads.selectedAthleteId.value == athlete) {
+                                        planRecovery.refresh(athlete, preserveFeedback = true)
+                                        generatorSetup.refresh(athlete)
+                                        refresh++
+                                    }
+                                }
+                            }
+                        },
+                    )
+                    if (acceptRecoveryState.pending.any { it.athleteId == athlete }) {
+                        Muted("A suggestion change is pending. Check the unfinished write above before analysing.")
+                    }
+                    PendingWritesPanel(
+                        "These plan-details changes may still arrive. Check the folder before releasing them.",
+                        detailsRecoveryState,
+                        locked,
+                        signInState::nameOf,
+                        { write ->
+                            if (!editLocked()) {
+                                sessionScope.launch(
+                                    start = CoroutineStart.UNDISPATCHED,
+                                ) {
+                                    detailsRecovery.check(write)
+                                    if (reads.selectedAthleteId.value == athlete) {
+                                        generatorSetup.refresh(athlete)
+                                        refresh++
+                                    }
+                                }
+                            }
+                        },
+                        { write ->
+                            if (!editLocked()) {
+                                sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    detailsRecovery.release(write)
+                                    if (reads.selectedAthleteId.value == athlete) {
+                                        generatorSetup.refresh(athlete)
+                                        refresh++
+                                    }
+                                }
+                            }
+                        },
+                        athlete,
+                        selectedOnly = true,
+                    )
+                    ThresholdRecoveryPanel(
+                        thresholdState,
+                        locked,
+                        signInState::nameOf,
+                        timeOff.threshold,
+                        sessionScope,
+                        athlete,
+                        {
+                            if (reads.selectedAthleteId.value == athlete) {
+                                generatorSetup.refresh(athlete)
+                                refresh++
+                            }
+                        },
+                    )
+                }
+            error != null ->
+                Page("Unable to load", loading = loading, actions = {
+                    IconAction(AppIcons.Refresh, "Refresh", { refresh++ })
+                }) { ErrorText(error.orEmpty()) }
+            tab == AppTab.DASHBOARD && dashboard != null ->
+                DashboardContent(
+                    dashboard!!.state,
+                    shownSuggestions,
+                    name,
+                    { Clock.System.now() },
+                    { if (!editLocked()) refresh++ },
+                    { if (!editLocked()) tab = it },
+                )
+            tab == AppTab.CALENDAR && shownCalendar != null ->
+                ReadOnlyCalendar(
+                    shownCalendar!!,
+                    name,
+                    selection,
+                    { value ->
+                        // The previous grid shown while a month loads can't be chosen from.
+                        calendar?.let { loaded ->
+                            if (!editLocked()) {
+                                timeOff.calendar.selectionChanged()
+                                selection = value
+                                actions.select((value as? CalendarSelection.Entry)?.entry, loaded)
+                            }
+                        }
+                    },
+                    {
+                        if (!editLocked()) {
+                            timeOff.calendar.selectionChanged()
+                            actions.select(null, shownCalendar!!)
+                            month = it
+                        }
+                    },
+                    { if (!editLocked()) refresh++ },
+                    recoveryState,
+                    { if (!editLocked()) sessionScope.launch { recovery.refresh() } },
+                    { edit -> if (!editLocked()) sessionScope.launch { recovery.confirmChecked(edit) } },
+                    actions,
+                    editState,
+                    editStatus,
+                    locked,
+                    signInState::nameOf,
+                    timeOff,
+                    spanPending,
+                    { if (!editLocked()) tab = AppTab.SETTINGS },
+                    loading = calendar == null,
+                    onFolder = { id ->
+                        calendar?.let { loaded ->
+                            if (!editLocked()) {
+                                timeOff.calendar.selectionChanged()
+                                actions.select(null, loaded)
+                                folder = id.takeIf { it != loaded.appliedPlanId }
+                            }
+                        }
+                    },
+                    athlete = athlete,
+                )
+            else -> Page("Loading", loading = true) {}
+        }
+    }
+    // The page keeps its state when the window crosses into or out of the phone frame, as a phone turns sideways.
+    val movablePage = remember { movableContentOf { content: @Composable () -> Unit -> content() } }
+    var phoneNoteDismissed by remember { mutableStateOf(false) }
+    var updatedAt by remember(athlete) { mutableStateOf<Instant?>(null) }
+    LaunchedEffect(dashboard, calendar) { if (dashboard != null || calendar != null) updatedAt = Clock.System.now() }
+    val summaries by (athleteSummaries?.summaries ?: remember { MutableStateFlow(emptyMap<String, AthleteSummary>()) }).collectAsState()
+
     RunningCoachTheme(theme) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.fillMaxSize().watchPointerKind(), color = MaterialTheme.colorScheme.background) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalUnits provides units) {
+                val size = DpSize(maxWidth, maxHeight)
+                val window = WindowClass.of(size, LocalScreenInsets.current.keyboardResize)
+                CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalWindowSize provides size, LocalUnits provides units) {
+                    if (window.compact) {
+                        val dashboardNote = tab == AppTab.DASHBOARD && dashboard?.historyMissing == true && !phoneNoteDismissed
+                        PhoneFrame(
+                            window,
+                            tab,
+                            switchTab,
+                            suggestionCount,
+                            sheetAthletes(athletes, reads.ownerId, summaries, signInState::nameOf),
+                            athlete,
+                            SheetStatus(status, updatedAt),
+                            enabled = !locked,
+                            onSheetOpen = { athleteSummaries?.load() },
+                            onSelectAthlete = { id -> if (!editLocked()) reads.select(id) },
+                            links = FrameLinks({ uri.openUri(DESKTOP_DOWNLOAD) }, { uri.openUri(PRIVACY_PAGE) }),
+                            note = if (dashboardNote) ({ PhoneNote(PLAN_SETTINGS_UNKNOWN) { phoneNoteDismissed = true } }) else null,
+                        ) { movablePage(page) }
+                        return@CompositionLocalProvider
+                    }
+                    val insets = LocalScreenInsets.current
                     val rail = maxWidth < Breakpoints.Expanded
-                    Row(Modifier.fillMaxSize()) {
-                        AppSidebar(tab, { if (!editLocked()) tab = it }, rail, suggestionCount, status) {
+                    Row(Modifier.fillMaxSize().padding(start = insets.start, top = insets.top, end = insets.end, bottom = insets.bottom)) {
+                        AppSidebar(tab, switchTab, rail, suggestionCount, status) {
                             ReadOnlyAthleteSwitcher(
                                 reads,
                                 athletes,
@@ -416,320 +750,21 @@ internal fun ReadOnlyShell(
                         }
                         VerticalDivider(color = MaterialTheme.colorScheme.outline)
                         Column(Modifier.weight(1f).fillMaxHeight()) {
-                            Muted(
-                                "For everyday use, the desktop app is recommended.",
-                                Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s),
-                            )
+                            Muted(DESKTOP_RECOMMENDED, Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s))
                             if (tab == AppTab.DASHBOARD && dashboard?.historyMissing == true) {
                                 Muted(
                                     PLAN_SETTINGS_UNKNOWN,
                                     Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s),
                                 )
                             }
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
-                                when {
-                                    tab == AppTab.SETTINGS ->
-                                        ReadOnlySettings(
-                                            signIn,
-                                            signInState,
-                                            reads,
-                                            athletes,
-                                            units,
-                                            unitsError,
-                                            theme,
-                                            themeError,
-                                            locked,
-                                            writing,
-                                            {
-                                                spanPending()
-                                                Muted(WEB_TIME_OFF_NOTE)
-                                                TimeOffSection(timeOff.holder)
-                                            },
-                                            { selected ->
-                                                try {
-                                                    saveUnits(selected)
-                                                    units = selected
-                                                    unitsChosen = true
-                                                    unitsError = null
-                                                } catch (e: Exception) {
-                                                    unitsError = "Could not save distance units in this browser."
-                                                }
-                                            },
-                                            { selected ->
-                                                try {
-                                                    saveTheme(selected)
-                                                    theme = selected
-                                                    themeError = null
-                                                } catch (e: Exception) {
-                                                    themeError = "Could not save the theme in this browser."
-                                                }
-                                            },
-                                        )
-                                    tab == AppTab.GENERATE ->
-                                        WebGenerator(
-                                            generator,
-                                            generatorSetupState,
-                                            planRecoveryState,
-                                            athlete,
-                                            signInState.nameOf(athlete),
-                                            signInState::nameOf,
-                                            locked,
-                                            { id, pendingAthlete, retry ->
-                                                if (!editLocked()) {
-                                                    sessionScope.launch(
-                                                        start = CoroutineStart.UNDISPATCHED,
-                                                    ) {
-                                                        planRecovery.check(id, pendingAthlete, retry)
-                                                        if (reads.selectedAthleteId.value == athlete) {
-                                                            planRecovery.refresh(athlete, preserveFeedback = true)
-                                                            generatorSetup.refresh(athlete)
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            { id, pendingAthlete ->
-                                                if (!editLocked()) {
-                                                    sessionScope.launch(
-                                                        start = CoroutineStart.UNDISPATCHED,
-                                                    ) {
-                                                        planRecovery.abandon(id, pendingAthlete)
-                                                        if (reads.selectedAthleteId.value == athlete) {
-                                                            planRecovery.refresh(athlete, preserveFeedback = true)
-                                                            generatorSetup.refresh(athlete)
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            { method ->
-                                                if (!editLocked()) {
-                                                    sessionScope.launch(
-                                                        start = CoroutineStart.UNDISPATCHED,
-                                                    ) { generatorSetup.confirm(athlete, method) }
-                                                }
-                                            },
-                                            {
-                                                if (!editLocked()) {
-                                                    sessionScope.launch(
-                                                        start = CoroutineStart.UNDISPATCHED,
-                                                    ) { generatorSetup.refresh(athlete) }
-                                                }
-                                            },
-                                            { if (!editLocked()) tab = AppTab.CALENDAR },
-                                            realign,
-                                            generatorSetupState.athleteId == athlete &&
-                                                generatorSetupState.ready &&
-                                                !generatorSetupState.busy,
-                                        )
-                                    tab == AppTab.SUGGESTIONS ->
-                                        WebSuggestionsPage(
-                                            suggestions,
-                                            generatorSetupState,
-                                            athlete,
-                                            locked,
-                                            refresh,
-                                            { method ->
-                                                if (!editLocked()) {
-                                                    sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                        generatorSetup.confirm(athlete, method)
-                                                    }
-                                                }
-                                            },
-                                            {
-                                                if (!editLocked()) {
-                                                    sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                        generatorSetup.refresh(athlete)
-                                                        if (reads.selectedAthleteId.value == athlete) refresh++
-                                                    }
-                                                }
-                                            },
-                                            name ?: signInState.nameOf(athlete),
-                                            realign,
-                                            { if (!editLocked()) tab = AppTab.CALENDAR },
-                                            timeOff = timeOff.holder,
-                                            reporting = reportTarget == (athlete to suggestions.selectionEpoch),
-                                            isReportCurrent = {
-                                                reportTarget == (athlete to suggestions.selectionEpoch) &&
-                                                    reads.selectedAthleteId.value == athlete
-                                            },
-                                            onCloseReport = {
-                                                if (reportTarget ==
-                                                    (athlete to suggestions.selectionEpoch)
-                                                ) {
-                                                    reportTarget = null
-                                                }
-                                            },
-                                            onOpenReport = { if (!editLocked()) reportTarget = athlete to suggestions.selectionEpoch },
-                                        ) {
-                                            WebAcceptRecoveryPanel(
-                                                acceptRecoveryState,
-                                                locked,
-                                                signInState::nameOf,
-                                                {
-                                                    if (!editLocked()) {
-                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                            acceptRecovery.refresh()
-                                                            if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
-                                                            refresh++
-                                                        }
-                                                    }
-                                                },
-                                                { id ->
-                                                    if (!editLocked()) {
-                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                            acceptRecovery.confirmChecked(id)
-                                                            if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
-                                                            refresh++
-                                                        }
-                                                    }
-                                                },
-                                            )
-                                            WebPlanRecoveryPanel(
-                                                planRecoveryState.copy(busy = planRecoveryState.busy || locked),
-                                                athlete,
-                                                signInState::nameOf,
-                                                { id, pendingAthlete, retry ->
-                                                    if (!editLocked()) {
-                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                            planRecovery.check(id, pendingAthlete, retry)
-                                                            if (reads.selectedAthleteId.value == athlete) {
-                                                                planRecovery.refresh(athlete, preserveFeedback = true)
-                                                                generatorSetup.refresh(athlete)
-                                                                refresh++
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                                { id, pendingAthlete ->
-                                                    if (!editLocked()) {
-                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                            planRecovery.abandon(id, pendingAthlete)
-                                                            if (reads.selectedAthleteId.value == athlete) {
-                                                                planRecovery.refresh(athlete, preserveFeedback = true)
-                                                                generatorSetup.refresh(athlete)
-                                                                refresh++
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                            )
-                                            if (acceptRecoveryState.pending.any { it.athleteId == athlete }) {
-                                                Muted("A suggestion change is pending. Check the unfinished write above before analysing.")
-                                            }
-                                            PendingWritesPanel(
-                                                "These plan-details changes may still arrive. Check the folder before releasing them.",
-                                                detailsRecoveryState,
-                                                locked,
-                                                signInState::nameOf,
-                                                { write ->
-                                                    if (!editLocked()) {
-                                                        sessionScope.launch(
-                                                            start = CoroutineStart.UNDISPATCHED,
-                                                        ) {
-                                                            detailsRecovery.check(write)
-                                                            if (reads.selectedAthleteId.value == athlete) {
-                                                                generatorSetup.refresh(athlete)
-                                                                refresh++
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                                { write ->
-                                                    if (!editLocked()) {
-                                                        sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                            detailsRecovery.release(write)
-                                                            if (reads.selectedAthleteId.value == athlete) {
-                                                                generatorSetup.refresh(athlete)
-                                                                refresh++
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                                athlete,
-                                                selectedOnly = true,
-                                            )
-                                            ThresholdRecoveryPanel(
-                                                thresholdState,
-                                                locked,
-                                                signInState::nameOf,
-                                                timeOff.threshold,
-                                                sessionScope,
-                                                athlete,
-                                                {
-                                                    if (reads.selectedAthleteId.value == athlete) {
-                                                        generatorSetup.refresh(athlete)
-                                                        refresh++
-                                                    }
-                                                },
-                                            )
-                                        }
-                                    error != null ->
-                                        Page("Unable to load", loading = loading, actions = {
-                                            IconAction(AppIcons.Refresh, "Refresh", { refresh++ })
-                                        }) { ErrorText(error.orEmpty()) }
-                                    tab == AppTab.DASHBOARD && dashboard != null ->
-                                        DashboardContent(
-                                            dashboard!!.state,
-                                            shownSuggestions,
-                                            name,
-                                            { Clock.System.now() },
-                                            { if (!editLocked()) refresh++ },
-                                            { if (!editLocked()) tab = it },
-                                        )
-                                    tab == AppTab.CALENDAR && shownCalendar != null ->
-                                        ReadOnlyCalendar(
-                                            shownCalendar!!,
-                                            name,
-                                            selection,
-                                            { value ->
-                                                // The previous grid shown while a month loads can't be chosen from.
-                                                calendar?.let { loaded ->
-                                                    if (!editLocked()) {
-                                                        timeOff.calendar.selectionChanged()
-                                                        selection = value
-                                                        actions.select((value as? CalendarSelection.Entry)?.entry, loaded)
-                                                    }
-                                                }
-                                            },
-                                            {
-                                                if (!editLocked()) {
-                                                    timeOff.calendar.selectionChanged()
-                                                    actions.select(null, shownCalendar!!)
-                                                    month = it
-                                                }
-                                            },
-                                            { if (!editLocked()) refresh++ },
-                                            recoveryState,
-                                            { if (!editLocked()) sessionScope.launch { recovery.refresh() } },
-                                            { edit -> if (!editLocked()) sessionScope.launch { recovery.confirmChecked(edit) } },
-                                            actions,
-                                            editState,
-                                            editStatus,
-                                            locked,
-                                            signInState::nameOf,
-                                            timeOff,
-                                            spanPending,
-                                            { if (!editLocked()) tab = AppTab.SETTINGS },
-                                            loading = calendar == null,
-                                            onFolder = { id ->
-                                                calendar?.let { loaded ->
-                                                    if (!editLocked()) {
-                                                        timeOff.calendar.selectionChanged()
-                                                        actions.select(null, loaded)
-                                                        folder = id.takeIf { it != loaded.appliedPlanId }
-                                                    }
-                                                }
-                                            },
-                                        )
-                                    else -> Page("Loading", loading = true) {}
-                                }
-                            }
+                            Box(Modifier.weight(1f).fillMaxWidth()) { movablePage(page) }
                             Hairline()
                             FlowRow(
                                 Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.xs),
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.m),
                             ) {
-                                AppButton("Download desktop app", { uri.openUri(DESKTOP_DOWNLOAD) }, kind = ButtonKind.GHOST)
-                                AppButton("Privacy", { uri.openUri("privacy.html") }, kind = ButtonKind.GHOST)
+                                AppButton(DOWNLOAD_LABEL, { uri.openUri(DESKTOP_DOWNLOAD) }, kind = ButtonKind.GHOST)
+                                AppButton(PRIVACY_LABEL, { uri.openUri(PRIVACY_PAGE) }, kind = ButtonKind.GHOST)
                             }
                         }
                     }
@@ -858,6 +893,8 @@ private fun ReadOnlySettings(
             DisplayChoices(units, theme, onUnits, onTheme)
         }
         AiAndAboutSections(stacked, signIn.deviceName)
+        // A phone has no line above every page, so the advice sits here.
+        if (windowClass.compact) Muted(DESKTOP_RECOMMENDED)
     }
 }
 
@@ -894,6 +931,7 @@ internal fun ReadOnlyCalendar(
     onManageAway: () -> Unit,
     loading: Boolean = false,
     onFolder: (Long) -> Unit = {},
+    athlete: String? = null,
 ) {
     val month = state.month ?: return
     val spans = timeOff.calendar
@@ -905,9 +943,11 @@ internal fun ReadOnlyCalendar(
     val shownLooseChanges = shownLooseMove(editState.loose, state.weeks) { actions.draggable(it, state) }
     val shownChanges = shownPlanChanges + shownLooseChanges
     val width = LocalWindowWidth.current
+    // In a phone frame the month is an agenda, day by day, and the detail a bottom sheet (PLAN phase 4).
+    val phone = windowClass.compact
     // As on the desktop: from the Wide width the detail docks beside the grid, showing today's or the next workout until
     // one is chosen or it is closed (CA-12); below it, it overlays the grid, whose weeks become strips.
-    val docked = width >= Breakpoints.Wide
+    val docked = !phone && width >= Breakpoints.Wide
     var dismissed by remember(month) { mutableStateOf(false) }
     val shown =
         selection
@@ -934,6 +974,8 @@ internal fun ReadOnlyCalendar(
         }
     }
     val editor = editing.editor
+    // The agenda's long-press range and its bar, and today's week brought into view (PLAN phase 4).
+    val agenda = rememberPhoneCalendar(month, loading, active = phone, athlete)
     val detail: (@Composable () -> Unit)? =
         when {
             editor != null -> {
@@ -971,10 +1013,11 @@ internal fun ReadOnlyCalendar(
                 AppButton(
                     "Today",
                     {
-                        state.today
-                            ?.let { YearMonth(it.year, it.month) }
-                            ?.takeIf { it != month }
-                            ?.let(onMonth)
+                        val today = state.today?.let { YearMonth(it.year, it.month) }
+                        when {
+                            today != null && today != month -> onMonth(today)
+                            phone -> agenda.showToday()
+                        }
                     },
                     enabled = !locked,
                 )
@@ -997,9 +1040,22 @@ internal fun ReadOnlyCalendar(
                     )
                 }
             },
+            footer =
+                agenda.rangeBar(phone && gesturesOpen && editor == null) { days, kind ->
+                    if (gesturesOpen) {
+                        spans.startRange(days.start)
+                        spans.rangeTo(days.endInclusive)
+                        spans.endRange()
+                        spans.spans.setKind(kind)
+                    }
+                },
+            // The month, its arrows and Today stay in view over the agenda, which opens on today's week.
+            pinnedHeader = phone,
+            scrollKey = month,
         ) {
             val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
-            Legend(width >= Breakpoints.Medium, strides)
+            // The agenda's cards name their zones, so a phone has no legend.
+            if (!phone) Legend(width >= Breakpoints.Medium, strides)
             recovery.message?.let { Muted(it) }
             editState.retryError?.let { ErrorText(it) }
             if (shown !is CalendarSelection.Entry) editStatus.error?.let { ErrorText(it) }
@@ -1029,6 +1085,25 @@ internal fun ReadOnlyCalendar(
             if (state.awayUnreadable) Muted(PLAN_SETTINGS_UNKNOWN)
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             state.error?.let { ErrorText(it) }
+            if (phone) {
+                PhoneCalendarAgenda(
+                    agenda,
+                    previewWeeks(state.weeks, shownChanges),
+                    shown,
+                    gesturesOpen,
+                    { actions.draggable(it, state) },
+                    onSelection,
+                    spans::clickDay,
+                    // As a chip dropped on the grid: the workout opens with the move to that day checked.
+                    { entry, date ->
+                        onSelection(CalendarSelection.Entry(entry))
+                        actions.drop(entry, date, state)
+                    },
+                    Modifier.fillMaxWidth(),
+                )
+                if (state.weeks.isEmpty() && !loading) Muted("Nothing on the calendar for this month.")
+                return@Page
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 MonthGridView(
                     previewWeeks(state.weeks, shownChanges),
@@ -1066,7 +1141,10 @@ internal fun ReadOnlyCalendar(
             }
             if (state.weeks.isEmpty() && !loading) Muted("Nothing on the calendar for this month.")
         }
-        if (!docked && detail != null) {
+        if (phone && detail != null) {
+            // A tap outside, Back or Esc closes an open picker, check or editor first, sending nothing, then the sheet.
+            CalendarDetailSheet(detail, escape)
+        } else if (!docked && detail != null) {
             Scrim(close)
             val pad = pagePadding()
             OverlayDrawer(
@@ -1126,13 +1204,14 @@ private fun WebWorkoutDetail(
             AppButton("Continue", { actions.startHistory() })
         }
         if (editState.move?.preview != null || editState.delete?.preview != null) {
-            Muted(
-                "Away periods set only in the desktop app aren't known here. Add them in intervals.icu.",
-            )
-            if (editStatus.external) Muted(DESKTOP_SETTINGS_UNKNOWN)
-            Muted(
-                "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
-            )
+            val notes =
+                listOfNotNull(
+                    "Away periods set only in the desktop app aren't known here. Add them in intervals.icu.",
+                    DESKTOP_SETTINGS_UNKNOWN.takeIf { editStatus.external },
+                    "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
+                )
+            // On a phone they fold into one line over the check (G9).
+            if (windowClass.compact) Disclosure(ABOUT_WEB_CHANGES, notes.joinToString(" ")) else notes.forEach { Muted(it) }
         }
         if (editState.delete?.open != true) editState.move?.let { MoveSection(it, actions) }
         if (editState.move?.open != true) editState.delete?.let { DeleteSection(it, actions) }

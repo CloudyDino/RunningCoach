@@ -50,11 +50,17 @@ import androidx.compose.ui.unit.dp
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Motion
 import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.TouchTarget
+import com.runningcoach.ui.windowClass
 
 /** A button's look; [DANGER_FILLED] confirms a destructive action, [DANGER] offers one. */
 enum class ButtonKind { PRIMARY, SECONDARY, GHOST, DANGER, DANGER_FILLED }
 
-/** The app's one button: 36 dp, 9 dp corners, optional leading icon and busy spinner. */
+/**
+ * The app's one button: 36 dp, 9 dp corners, optional leading icon and busy spinner; in a phone frame
+ * ([WindowClass.compact]) at least [TouchTarget.button] tall and [TouchTarget.min] wide; as wide as its container when
+ * [fullWidth].
+ */
 @Composable
 fun AppButton(
     text: String,
@@ -64,6 +70,7 @@ fun AppButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     busy: Boolean = false,
+    fullWidth: Boolean = false,
 ) {
     val content: @Composable RowScope.() -> Unit = {
         if (busy) {
@@ -76,8 +83,13 @@ fun AppButton(
         Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     val shape = MaterialTheme.shapes.small
-    val padding = PaddingValues(horizontal = Spacing.xl)
-    val height = Modifier.heightIn(min = 36.dp).then(modifier)
+    val phone = windowClass.compact
+    val padding = PaddingValues(horizontal = if (phone) Spacing.xxl else Spacing.xl)
+    val height =
+        when {
+            phone -> Modifier.heightIn(min = TouchTarget.button).widthIn(min = TouchTarget.min)
+            else -> Modifier.heightIn(min = 36.dp)
+        }.then(if (fullWidth) Modifier.fillMaxWidth() else Modifier).then(modifier)
     val colors = MaterialTheme.colorScheme
     when (kind) {
         ButtonKind.PRIMARY, ButtonKind.DANGER_FILLED ->
@@ -142,26 +154,53 @@ fun IconAction(
 ) {
     WithTooltip(tooltip) {
         val colors = MaterialTheme.colorScheme
+        // In a phone frame the 36 dp button sits in a [TouchTarget.min] hit area that takes the press.
+        val phone = windowClass.compact
         Box(
-            Modifier
-                .size(36.dp)
-                .clip(MaterialTheme.shapes.small)
-                .then(
-                    if (bordered) {
-                        Modifier
-                            .border(
-                                1.dp,
-                                colors.outline,
-                                MaterialTheme.shapes.small,
-                            ).background(colors.surface)
-                    } else {
-                        Modifier
-                    },
-                ).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            if (phone) {
+                Modifier
+                    .size(TouchTarget.min)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            } else {
+                Modifier
+            },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, tooltip, Modifier.size(17.dp), tint = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.5f))
+            IconFace(icon, tooltip, if (phone) null else onClick, enabled, bordered)
         }
+    }
+}
+
+/** An [IconAction]'s 36 dp face: bordered on the surface, or bare; clickable unless [onClick] is null (its hit area is). */
+@Composable
+private fun IconFace(
+    icon: ImageVector,
+    tooltip: String,
+    onClick: (() -> Unit)?,
+    enabled: Boolean,
+    bordered: Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(MaterialTheme.shapes.small)
+            .then(
+                if (bordered) {
+                    Modifier
+                        .border(
+                            1.dp,
+                            colors.outline,
+                            MaterialTheme.shapes.small,
+                        ).background(colors.surface)
+                } else {
+                    Modifier
+                },
+            ).then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, tooltip, Modifier.size(17.dp), tint = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.5f))
     }
 }
 
@@ -213,7 +252,7 @@ fun SelectButton(
     Row(
         modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-            .heightIn(min = 36.dp)
+            .heightIn(min = if (windowClass.compact) TouchTarget.button else 36.dp)
             .clip(shape)
             .background(colors.surface)
             .border(1.dp, if (expanded || hovered) colors.primary else colors.outline, shape)

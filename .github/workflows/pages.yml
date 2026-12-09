@@ -1,8 +1,8 @@
 name: Website
 
-# Builds the web app from the `web` branch and publishes it to GitHub Pages at /RunningCoach/.
-# The workflow lives on main because only main may deploy to the github-pages environment.
-# Run it manually (workflow_dispatch) after pushing `web`; it also runs when this file changes on main.
+# Builds the web app from main and publishes it to GitHub Pages at /RunningCoach/.
+# Run it manually (workflow_dispatch) once a change on main has passed the desktop checks; it also runs when this file
+# changes on main.
 on:
   push:
     branches:
@@ -24,7 +24,6 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: web
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:

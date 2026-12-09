@@ -12,10 +12,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
+import com.runningcoach.ui.components.Disclosure
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Muted
@@ -52,7 +54,8 @@ internal fun WebGenerator(
         context = athleteName?.let { "for $it" },
         loading = setup.busy || state.loading,
         actions = {
-            Muted("Uses $LOOKBACK_WEEKS weeks of history")
+            // The note takes what the reload button leaves, so a narrow header shortens it rather than squeezing the button (G5).
+            Muted("Uses $LOOKBACK_WEEKS weeks of history", Modifier.weight(1f, fill = false), maxLines = 1)
             if (realign != null) RealignAction(realign, realigning.copy(enabled = realignEnabled && realigning.enabled))
             IconAction(
                 AppIcons.Refresh,
@@ -61,6 +64,9 @@ internal fun WebGenerator(
                 enabled = !locked && !setup.busy && !state.loading && !state.writing,
             )
         },
+        footer =
+            planActionBar(state.copy(writing = state.writing || locked), holder)
+                .takeIf { setup.athleteId == athleteId && setup.ready && !setup.busy },
     ) {
         WebPlanRecoveryPanel(recovery.copy(busy = recovery.busy || locked), athleteId, nameOf, onCheck, onAbandon)
         if (realign != null && (realigning.open || realigning.result != null)) RealignCard(realign, athleteName, onViewCalendar)
@@ -83,8 +89,13 @@ internal fun WebGenerator(
             AppButton("Continue", { onConfirmHistory(method) }, enabled = !locked && !setup.busy && (!setup.needsMethod || method != null))
         }
         if (setup.athleteId == athleteId && setup.ready && !setup.busy) {
-            Muted("Edit a plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.")
-            Muted(DESKTOP_SETTINGS_UNKNOWN)
+            // On a phone what the web can't know folds into one line (G9).
+            if (windowClass.compact) {
+                Disclosure(ABOUT_WEB_CHANGES, "$ONE_PLACE_AT_A_TIME $DESKTOP_SETTINGS_UNKNOWN")
+            } else {
+                Muted("Edit a plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.")
+                Muted(DESKTOP_SETTINGS_UNKNOWN)
+            }
             state.error?.let { ErrorText(it) }
             val stack = LocalWindowWidth.current < Breakpoints.Expanded
             val displayState = state.copy(writing = state.writing || locked)

@@ -1,8 +1,12 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.runningcoach.domain.PlanValidation
+import com.runningcoach.domain.countOf
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Hairline
@@ -19,6 +24,7 @@ import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.PanelHeader
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.theme.PhoneSpacing
 import com.runningcoach.ui.theme.Spacing
 import kotlinx.datetime.format
 
@@ -27,7 +33,7 @@ import kotlinx.datetime.format
  * plan can be built it teaches: what it has and what it still needs ([previewChecklist]). Create only and Create and
  * apply sit in the card, with why they are disabled beside them ([createBlockedReason]): at its foot while it is short,
  * and under its header once a built preview makes it tall, so they stay in reach; what Create did shows right under
- * them, its receipt offering [onViewCalendar].
+ * them, its receipt offering [onViewCalendar]. In a phone frame they are in [planActionBar] instead.
  */
 @Composable
 internal fun PreviewCard(
@@ -41,7 +47,8 @@ internal fun PreviewCard(
     val checklist = previewChecklist(state) { distanceLabel(it, units) }
     val actions =
         @Composable {
-            CreateActions(state, holder, createBlockedReason(state, checklist), athleteName)
+            // In a phone frame they sit in the bar pinned at the page's foot ([planActionBar]) instead.
+            if (!windowClass.compact) CreateActions(state, holder, createBlockedReason(state, checklist), athleteName)
             // What Create did shows right under its buttons, never below the preview (QA-8).
             state.result?.let { CreateResultView(it, athleteName, state.replaced, state.renamedTo, onViewCalendar) }
         }
@@ -102,5 +109,50 @@ private fun CreateActions(
             enabled = state.createPressable,
             busy = state.writing,
         )
+    }
+}
+
+/**
+ * Create only and Create and apply pinned at the foot of the Plan page in a phone frame, above the bottom bar (PLAN
+ * phase 5), so Create and apply is in reach without scrolling: why they can't write yet ([createBlockedReason]), else the
+ * preview's size, over the two buttons side by side. They are the preview card's own buttons, pressed the same way, so
+ * Create and apply still opens the review before anything is written. Null outside a phone frame.
+ */
+@Composable
+internal fun planActionBar(
+    state: GeneratorState,
+    holder: GeneratorActions,
+): (@Composable () -> Unit)? {
+    if (!windowClass.compact) return null
+    return { PlanActionBar(state, holder) }
+}
+
+@Composable
+private fun PlanActionBar(
+    state: GeneratorState,
+    holder: GeneratorActions,
+) {
+    val units = LocalUnits.current
+    val reason = createBlockedReason(state, previewChecklist(state) { distanceLabel(it, units) })
+    val line = reason ?: state.preview?.let { "${countOf(it.spec.weeks, "week")} · ${countOf(it.workouts.size, "run")}" }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        Hairline(color = MaterialTheme.colorScheme.outline)
+        Column(
+            Modifier.padding(horizontal = PhoneSpacing.page, vertical = Spacing.m),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s),
+        ) {
+            line?.let { Muted(it, maxLines = 2) }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                AppButton("Create only", { holder.createOnly() }, Modifier.weight(1f), enabled = state.createPressable)
+                AppButton(
+                    "Create and apply",
+                    { holder.createAndApply() },
+                    Modifier.weight(1f),
+                    kind = ButtonKind.PRIMARY,
+                    enabled = state.createPressable,
+                    busy = state.writing,
+                )
+            }
+        }
     }
 }

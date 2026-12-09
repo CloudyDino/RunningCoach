@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisService
@@ -60,6 +62,7 @@ import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.TextFocus
 import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.components.firstName
+import com.runningcoach.ui.components.watchPointerKind
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ShortcutSize
 import com.runningcoach.ui.theme.Spacing
@@ -86,9 +89,11 @@ fun App(
     val displayState by display.state.collectAsState()
     RunningCoachTheme(displayState.theme) {
         CompositionLocalProvider(LocalUnits provides displayState.units) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Surface(Modifier.fillMaxSize().watchPointerKind(), color = MaterialTheme.colorScheme.background) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalWindowWidth provides maxWidth) {
+                    // Phone layouts follow the window's class here as in the browser; the desktop's minimum window
+                    // (640×600) is never a phone's today.
+                    CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalWindowSize provides DpSize(maxWidth, maxHeight)) {
                         val session = connectState.session
                         when {
                             session != null -> {
@@ -98,7 +103,8 @@ fun App(
                                 key(session) { Shell(session, connect, display, tab, shortcuts) { tab = it } }
                             }
                             connectState.starting -> LaunchScreen()
-                            else -> ConnectScreen(connect)
+                            // The shared sign-in page; the desktop pins no note or links under it.
+                            else -> SignInFrame(null, emptyList()) { footer -> ConnectScreen(connect, footer) }
                         }
                         connectState.oauthRevokeWarning?.takeIf { !connectState.saving && !connectState.oauthConnecting }?.let { warning ->
                             AlertDialog(
@@ -259,7 +265,31 @@ private fun Shell(
         } else {
             Modifier
         }
+    val screens: @Composable BoxScope.() -> Unit = {
+        when (tab) {
+            AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
+            AppTab.CALENDAR -> CalendarScreen(calendar, athleteName) { onTab(AppTab.SETTINGS) }
+            AppTab.GENERATE -> GeneratorScreen(generator, connect, realign) { onTab(AppTab.CALENDAR) }
+            AppTab.SUGGESTIONS ->
+                SuggestionsScreen(suggestions, realign, athleteName, { onTab(AppTab.CALENDAR) }, timeOff)
+            AppTab.SETTINGS -> SettingsScreen(connect, display, timeOff)
+        }
+        if (shortcuts.helpOpen) {
+            ShortcutList(
+                Modifier.align(Alignment.TopEnd).padding(top = ShortcutSize.listTop, end = pagePadding()),
+                onClose = { shortcuts.helpOpen = false },
+            )
+        }
+    }
+    val window = windowClass
     CompositionLocalProvider(LocalShortcuts provides shortcuts, LocalTextFocus provides textFocus, LocalOpenDialogs provides dialogs) {
+        if (window.compact) {
+            // The shared phone frame, as the browser's: bottom tabs (a rail when short), top bar and athlete sheet.
+            Box(Modifier.fillMaxSize().then(keys)) {
+                PhoneShellFrame(session, connect, summaries, calendar, window, tab, onTab, suggestionCount, screens)
+            }
+            return@CompositionLocalProvider
+        }
         Row(Modifier.fillMaxSize().then(keys)) {
             Sidebar(
                 session,
@@ -274,24 +304,50 @@ private fun Shell(
                     .value.lockHint,
             )
             VerticalDivider(color = MaterialTheme.colorScheme.outline)
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                when (tab) {
-                    AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
-                    AppTab.CALENDAR -> CalendarScreen(calendar, athleteName) { onTab(AppTab.SETTINGS) }
-                    AppTab.GENERATE -> GeneratorScreen(generator, connect, realign) { onTab(AppTab.CALENDAR) }
-                    AppTab.SUGGESTIONS ->
-                        SuggestionsScreen(suggestions, realign, athleteName, { onTab(AppTab.CALENDAR) }, timeOff)
-                    AppTab.SETTINGS -> SettingsScreen(connect, display, timeOff)
-                }
-                if (shortcuts.helpOpen) {
-                    ShortcutList(
-                        Modifier.align(Alignment.TopEnd).padding(top = ShortcutSize.listTop, end = pagePadding()),
-                        onClose = { shortcuts.helpOpen = false },
-                    )
-                }
-            }
+            Box(Modifier.weight(1f).fillMaxHeight(), content = screens)
         }
     }
+}
+
+/**
+ * The desktop shell in a phone-sized window: the shared [PhoneFrame] with the session's athletes, their weeks and the
+ * connection in its athlete sheet, around [screens]. Athletes switch only while no move saves or deletion is sent.
+ */
+@Composable
+private fun PhoneShellFrame(
+    session: AthleteSession,
+    connect: ConnectHolder,
+    summaries: AthleteSummariesHolder,
+    calendar: CalendarHolder,
+    window: WindowClass,
+    tab: AppTab,
+    onTab: (AppTab) -> Unit,
+    suggestionCount: Int,
+    screens: @Composable BoxScope.() -> Unit,
+) {
+    val ids by session.athletes.collectAsState()
+    val selected by session.selectedAthleteId.collectAsState()
+    val names = connect.state.collectAsState().value
+    val weeks by summaries.summaries.collectAsState()
+    val status by session.client.status.collectAsState()
+    val unlocked =
+        calendar.state
+            .collectAsState()
+            .value.lockHint == null
+    PhoneFrame(
+        window,
+        tab,
+        onTab,
+        suggestionCount,
+        sheetAthletes(ids, session.ownerId, weeks, names::nameOf),
+        selected,
+        SheetStatus(status, null),
+        enabled = unlocked,
+        onSheetOpen = summaries::load,
+        onSelectAthlete = { if (unlocked) session.select(it) },
+        links = FrameLinks(),
+        note = null,
+    ) { Box(Modifier.fillMaxSize(), content = screens) }
 }
 
 @Composable

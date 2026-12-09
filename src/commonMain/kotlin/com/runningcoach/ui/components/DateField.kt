@@ -1,9 +1,18 @@
 package com.runningcoach.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -12,6 +21,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -19,13 +29,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.parseDisplayDate
+import com.runningcoach.ui.theme.PickerSize
+import com.runningcoach.ui.theme.TouchTarget
+import com.runningcoach.ui.windowClass
 import kotlinx.datetime.LocalDate
+import kotlin.math.roundToInt
 
 /** What an empty date field says; the picker or a typed date such as `Mon 14 Dec 2026` fills it. */
 internal const val DATE_PLACEHOLDER = "Choose a date"
@@ -136,6 +159,7 @@ internal class DateInputState(
  * shown form passes that date to [onChange] (AC 94); text that is no date, or a date [selectable] refuses, shows an
  * error ([refusal] says why a refused date is) and never reaches [onChange]; blank text changes nothing. The calendar icon opens a picker offering only the
  * dates [selectable] allows (AC 93, 96, 97). A typed error shows once the user leaves the field, and [onBlur] runs then.
+ * With [openPicker] the picker opens as the field first shows, as a phone's "Move to…" does.
  */
 @Composable
 fun DateField(
@@ -148,10 +172,11 @@ fun DateField(
     help: String? = null,
     onBlur: (() -> Unit)? = null,
     refusal: (LocalDate) -> String = { UNAVAILABLE_DATE_MESSAGE },
+    openPicker: Boolean = false,
 ) {
     val input = remember { DateInputState(value) }
     LaunchedEffect(value) { input.sync(value) }
-    var picking by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(openPicker) }
     val shown = input.shownError ?: error
     Labelled(label, modifier, error = shown, help = help) {
         Input(
@@ -166,12 +191,27 @@ fun DateField(
                 onBlur?.invoke()
             },
             trailing = {
-                Icon(
-                    AppIcons.Calendar,
-                    "Pick a date",
-                    Modifier.size(18.dp).clip(CircleShape).clickable(role = Role.Button) { picking = true },
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (windowClass.compact) {
+                    // In a phone frame the calendar icon takes a [TouchTarget.min] hit area at the field's end.
+                    Box(
+                        Modifier.size(TouchTarget.min).clip(CircleShape).clickable(role = Role.Button) { picking = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            AppIcons.Calendar,
+                            "Pick a date",
+                            Modifier.size(TouchTarget.fieldIcon),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    Icon(
+                        AppIcons.Calendar,
+                        "Pick a date",
+                        Modifier.size(18.dp).clip(CircleShape).clickable(role = Role.Button) { picking = true },
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             },
         )
     }
@@ -215,24 +255,92 @@ private fun DatePickerPopup(
     val colors = DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
     val picked = state.selectedDateMillis
     DialogShown()
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            AppButton(
-                "OK",
-                { picked?.let { onPick(pickerDate(it)) } },
-                kind = ButtonKind.PRIMARY,
-                enabled = picked != null,
-            )
-        },
-        dismissButton = { AppButton("Cancel", onDismiss, kind = ButtonKind.GHOST) },
-        shape = MaterialTheme.shapes.large,
-        colors = colors,
-    ) {
-        // The field itself takes typed dates, so the picker's own text-entry mode is left out.
+    val confirm: @Composable () -> Unit = {
+        AppButton(
+            "OK",
+            { picked?.let { onPick(pickerDate(it)) } },
+            kind = ButtonKind.PRIMARY,
+            enabled = picked != null,
+        )
+    }
+    val dismiss: @Composable () -> Unit = { AppButton("Cancel", onDismiss, kind = ButtonKind.GHOST) }
+    // The field itself takes typed dates, so the picker's own text-entry mode is left out.
+    val picker: @Composable () -> Unit = {
         DatePicker(state, dateFormatter = remember { pickerFormatter() }, colors = colors, showModeToggle = false)
     }
+    val window = LocalWindowInfo.current.containerSize
+    val fits = with(LocalDensity.current) { window.width.toDp() >= PickerSize.fitWidth && window.height.toDp() >= PickerSize.fitHeight }
+    if (fits) {
+        DatePickerDialog(
+            onDismissRequest = onDismiss,
+            confirmButton = confirm,
+            dismissButton = dismiss,
+            shape = MaterialTheme.shapes.large,
+            colors = colors,
+        ) { picker() }
+    } else {
+        ConstrainedPickerDialog(onDismiss, colors.containerColor, picker, dismiss, confirm)
+    }
 }
+
+/**
+ * The picker where Material's fixed-size dialog would overflow the window (P3): no wider or taller than the window
+ * leaves inside [PickerSize.margin], or than Material's own size: its [picker] scales down to the width and scrolls when
+ * cut short, so every day column shows and the weekday row never overlaps the weeks, and [dismiss] and [confirm] stay in
+ * view below it, wrapping when they cannot share a row. Any dismissal chooses nothing.
+ */
+@Composable
+private fun ConstrainedPickerDialog(
+    onDismiss: () -> Unit,
+    color: Color,
+    picker: @Composable () -> Unit,
+    dismiss: @Composable () -> Unit,
+    confirm: @Composable () -> Unit,
+) {
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            Modifier.padding(PickerSize.margin).widthIn(max = PickerSize.width).heightIn(max = PickerSize.height),
+            shape = MaterialTheme.shapes.large,
+            color = color,
+        ) {
+            Column {
+                Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    Box(Modifier.shrinkToWidth(PickerSize.width)) { picker() }
+                }
+                FlowRow(
+                    Modifier.align(Alignment.End).padding(end = PickerSize.buttonsEnd, bottom = PickerSize.buttonsBottom),
+                    horizontalArrangement = Arrangement.spacedBy(PickerSize.buttonGap, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(PickerSize.buttonGap),
+                ) {
+                    dismiss()
+                    confirm()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Lays its content out at least [minWidth] wide, so none of it is cut, and scales it down to the width it is given when
+ * that is narrower: Material's picker needs its full [PickerSize.width] for all seven day columns.
+ */
+private fun Modifier.shrinkToWidth(minWidth: Dp): Modifier =
+    layout { measurable, constraints ->
+        val min = minWidth.roundToPx()
+        if (!constraints.hasBoundedWidth || constraints.maxWidth >= min) {
+            val placeable = measurable.measure(constraints)
+            return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
+        val scale = constraints.maxWidth.toFloat() / min
+        val placeable = measurable.measure(constraints.copy(minWidth = min, maxWidth = min, minHeight = 0))
+        layout(constraints.maxWidth, (placeable.height * scale).roundToInt()) {
+            placeable.placeWithLayer(0, 0) {
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(0f, 0f)
+            }
+        }
+    }
 
 private const val MILLIS_PER_DAY = 86_400_000L
 

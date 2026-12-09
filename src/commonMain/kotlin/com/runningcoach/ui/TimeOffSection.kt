@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -12,36 +13,54 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.runningcoach.app.AvailabilityService
 import com.runningcoach.ui.components.AppButton
+import com.runningcoach.ui.components.AppIcons
+import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Hairline
+import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.PointerKind
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
+
+/**
+ * How the Calendar adds time off, on every platform: by tap or a long press and drag in a phone frame or once a touch was
+ * seen ([PointerKind]), else by click or drag (T2).
+ */
+@Composable
+internal fun addFromCalendarHint(): String =
+    if (windowClass.compact || PointerKind.touch.value) TimeOffHolder.ADD_FROM_CALENDAR_ANY_POINTER else TimeOffHolder.ADD_FROM_CALENDAR
 
 /**
  * Settings → Time off and injuries (availability SPEC AC 59–75): where entries are added, why intervals.icu's or the
  * app's could not be read, each on its own (COR-6), the line once an entry changed was gone, one row per entry with Edit
  * and Delete, and the open form or delete confirmation right under its row (COR-7). Rows come current and upcoming
  * first, then those that ended in the last [TimeOffHolder.RECENT_DAYS] days, each under a small heading; older ones sit
- * behind "Show older (N)". It reads the list again whenever it is shown.
+ * behind "Show older (N)". It reads the list again whenever it is shown. [addHint] says how entries are added.
  */
 @Composable
-fun TimeOffSection(holder: TimeOffHolder) {
+fun TimeOffSection(
+    holder: TimeOffHolder,
+    addHint: String = addFromCalendarHint(),
+) {
     val state by holder.state.collectAsState()
     val awayState by holder.away.state.collectAsState()
     val editing by holder.spans.state.collectAsState()
     LaunchedEffect(holder) { holder.load() }
-    Muted(TimeOffHolder.ADD_FROM_CALENDAR)
+    Muted(addHint)
     listOfNotNull(state.eventsError, state.reportsError).forEach { Notice(it, tone = Tone.ATTENTION) }
     state.notice?.let { Notice(it, tone = Tone.ATTENTION) }
     val rows = timeOffRows(state.events, awayState.rows, state.reports)
@@ -146,8 +165,28 @@ private fun TimeOffRowView(
             row.note?.let { Muted(it) }
             if (sportLimits) Muted(AvailabilityService.SPORT_LIMITS)
         }
-        AppButton("Edit", { holder.edit(row) }, kind = ButtonKind.GHOST, enabled = !sportLimits)
-        AppButton("Delete", { holder.delete(row) }, kind = ButtonKind.DANGER)
+        if (windowClass.compact) {
+            // On a phone the row keeps its width for its two lines; Edit and Delete are in its overflow menu (T1).
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                IconAction(AppIcons.More, "Actions for ${row.type} · ${row.dates}", { menu = true }, bordered = false)
+                AppMenu(menu, { menu = false }, header = "${row.type} · ${row.dates}") {
+                    if (!sportLimits) {
+                        MenuRow("Edit", {
+                            menu = false
+                            holder.edit(row)
+                        })
+                    }
+                    MenuAction("Delete") {
+                        menu = false
+                        holder.delete(row)
+                    }
+                }
+            }
+        } else {
+            AppButton("Edit", { holder.edit(row) }, kind = ButtonKind.GHOST, enabled = !sportLimits)
+            AppButton("Delete", { holder.delete(row) }, kind = ButtonKind.DANGER)
+        }
     }
 }
 

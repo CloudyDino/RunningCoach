@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
@@ -60,10 +61,13 @@ private class DesktopConnectPlatform(
 
 /** The desktop connect form, headed by the brand mark; keys and tokens live in the OS keychain. */
 @Composable
-fun ConnectScreen(holder: ConnectHolder) =
-    ConnectScreen(
-        holder,
-        brand = { Brand() },
-        keyHelp = "intervals.icu → Settings → Developer settings. Stored in your OS keychain, never in a file.",
-        connectingHelp = "Complete sign-in in your browser.",
-    )
+fun ConnectScreen(
+    holder: ConnectHolder,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+) = ConnectScreen(
+    holder,
+    brand = { Brand() },
+    keyHelp = "intervals.icu → Settings → Developer settings. Stored in your OS keychain, never in a file.",
+    connectingHelp = "Complete sign-in in your browser.",
+    footer = footer,
+)

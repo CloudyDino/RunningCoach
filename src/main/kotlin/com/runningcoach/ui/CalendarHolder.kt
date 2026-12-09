@@ -80,6 +80,9 @@ class CalendarHolder(
     private val mutableState = MutableStateFlow(CalendarState())
     override val state: StateFlow<CalendarState> = mutableState.asStateFlow()
 
+    /** The athlete whose calendar this is. */
+    val athlete: StateFlow<String> get() = session.selectedAthleteId
+
     private enum class Kind { REFRESH, FOLDER, MONTH, AWAY }
 
     private val statuses = mutableMapOf<Kind, Pair<Boolean, String?>>()

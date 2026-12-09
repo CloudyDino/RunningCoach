@@ -43,7 +43,8 @@ export function expectClean(log, base) {
 
 /** Waits until Compose has drawn into its canvas and published its accessibility tree. */
 export async function waitForCompose(page) {
-    await expect(page.locator("canvas")).toBeVisible();
+    // Wasm start-up can take over the default 5 s while every project runs in parallel.
+    await expect(page.locator("canvas")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button").first()).toBeAttached({ timeout: 30_000 });
 }
 
