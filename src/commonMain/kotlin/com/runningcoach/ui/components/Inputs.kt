@@ -312,7 +312,7 @@ fun AppMenu(
     // In a phone frame the menu is a sheet from the bottom, its rows the full width and at least [TouchTarget.min] tall.
     if (windowClass.compact) {
         if (expanded) {
-            BottomSheet(onDismiss) {
+            BottomSheet(onDismiss, title = header) {
                 header?.let { Cap(it, Modifier.padding(horizontal = Spacing.s, vertical = Spacing.s)) }
                 AppMenuScope(onDismiss, sheet = true).content()
             }

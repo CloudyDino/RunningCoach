@@ -261,6 +261,11 @@ Framework (Compose web), not fixable in RunningCoach:
 - The mirror sets no `aria-level`, so a `heading()` is level 2. The host
   pages carry a visually hidden `<h1>` naming the app, and page, card and
   section titles are the level-2 headings under it.
+- A Compose `Dialog` is mirrored as `role="dialog"` with `aria-modal` and the
+  page behind it `inert`, but with no name: `paneTitle` is not mirrored, and
+  `dialog()` on the content only nests a second dialog. Each sheet and dialog
+  sets its title as the pane title for desktop assistive technology, and its
+  title is a heading inside it.
 
 RunningCoach UI and page (fixable here):
 

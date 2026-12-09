@@ -309,6 +309,7 @@ fun ConfirmDialog(
     DialogShown()
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.modalContent(title, onDismiss),
         shape = MaterialTheme.shapes.large,
         containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(title, Modifier.asHeading(), style = MaterialTheme.typography.titleMedium) },

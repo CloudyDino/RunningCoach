@@ -199,7 +199,7 @@ fun DateField(
                     ) {
                         Icon(
                             AppIcons.Calendar,
-                            "Pick a date",
+                            PICK_A_DATE,
                             Modifier.size(TouchTarget.fieldIcon),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -207,7 +207,7 @@ fun DateField(
                 } else {
                     Icon(
                         AppIcons.Calendar,
-                        "Pick a date",
+                        PICK_A_DATE,
                         Modifier.size(18.dp).clip(CircleShape).clickable(role = Role.Button) { picking = true },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -227,6 +227,9 @@ fun DateField(
         )
     }
 }
+
+/** The date picker's name, as its button and its dialog. */
+internal const val PICK_A_DATE = "Pick a date"
 
 /**
  * The Material date picker in a dialog on the surface colour, starting at [value] and offering only [selectable] dates;
@@ -273,6 +276,7 @@ private fun DatePickerPopup(
     if (fits) {
         DatePickerDialog(
             onDismissRequest = onDismiss,
+            modifier = Modifier.modalContent(PICK_A_DATE, onDismiss),
             confirmButton = confirm,
             dismissButton = dismiss,
             shape = MaterialTheme.shapes.large,
@@ -299,7 +303,11 @@ private fun ConstrainedPickerDialog(
 ) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            Modifier.padding(PickerSize.margin).widthIn(max = PickerSize.width).heightIn(max = PickerSize.height),
+            Modifier
+                .padding(PickerSize.margin)
+                .widthIn(max = PickerSize.width)
+                .heightIn(max = PickerSize.height)
+                .modalContent(PICK_A_DATE, onDismiss),
             shape = MaterialTheme.shapes.large,
             color = color,
         ) {
