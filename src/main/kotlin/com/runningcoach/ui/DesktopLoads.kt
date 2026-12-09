@@ -12,7 +12,7 @@ internal fun LoadRunner(
     scope: CoroutineScope,
     session: AthleteSession,
     setStatus: (loading: Boolean, error: String?) -> Unit,
-): LoadRunner = LoadRunner(scope, { loadErrorText(it, session) }, setStatus)
+): LoadRunner = LoadRunner(scope, { loadErrorText(it, session) }, session.services.logger, setStatus)
 
 /**
  * What a load that [e] stopped says (QA-17): what went wrong in plain words, its HTTP status when there was one, and

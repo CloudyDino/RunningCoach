@@ -1,16 +1,19 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AnalysisService
-import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.AppSession
 import com.runningcoach.app.DASHBOARD_WEEKS
 import com.runningcoach.app.MovedEvents
-import com.runningcoach.app.PreferencesException
-import com.runningcoach.app.prefsIo
+import com.runningcoach.app.PlanDetailsBlock
+import com.runningcoach.app.PlanDetailsRead
+import com.runningcoach.app.planCeiling
+import com.runningcoach.app.trainingMethod
 import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
+import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.EventSpans
@@ -23,6 +26,7 @@ import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wellnessSeries
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,32 +37,45 @@ import kotlinx.datetime.LocalDate
 import kotlin.time.Instant
 
 /**
- * Loads the dashboard for the selected athlete, and again whenever another athlete is selected or a write finishes;
- * [analysis] supplies the chart's effective ceiling.
+ * This device's preferences as the Dashboard reads them for an athlete and the plan applied to them: null when this
+ * device cannot know them, as a browser without a record of the plan's history.
+ */
+fun interface DashboardPreferences {
+    suspend fun load(
+        athleteId: String,
+        planId: Long?,
+    ): AppPreferences?
+}
+
+/**
+ * Loads the dashboard for the selected athlete on every platform, and again whenever another athlete is selected or
+ * [changes] says something it shows may have changed (a plan created or applied, a suggestion accepted, a move saved).
+ * [preferences] are this device's; where it keeps no record of the applied plan, the plan's details come from its
+ * folder, as intervals.icu shares them (SPEC "Storage"). An intervals.icu failure reads as [loadError] says.
  */
 class DashboardHolder(
-    private val session: AthleteSession,
+    private val session: AppSession,
     private val scope: CoroutineScope,
-    private val analysis: AnalysisService = AnalysisService(session),
+    private val preferences: DashboardPreferences,
+    changes: Flow<Any?>,
+    loadError: (IntervalsApiException) -> String,
+    private val log: (String) -> Unit,
 ) {
     private val mutableState = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = mutableState.asStateFlow()
-    private val loads = LoadRunner(scope, session) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
+    private val loads =
+        PortableLoadRunner(scope, loadError, log) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
 
     init {
         refresh()
-        session.onAthleteChange(scope) {
-            // Never show the previous athlete's data under the new selection, even if the reload fails.
-            mutableState.value = DashboardState()
-            refresh()
-        }
-        // A finished write (a plan created or applied, a suggestion accepted, a move saved) may change the applied plan
-        // and the workouts shown.
         scope.launch {
-            session.writes.finishedWrites
-                .drop(1)
-                .collect { refresh() }
+            session.selectedAthleteId.drop(1).collect {
+                // Never show the previous athlete's data under the new selection, even if the reload fails.
+                mutableState.value = DashboardState()
+                refresh()
+            }
         }
+        scope.launch { changes.collect { refresh() } }
     }
 
     /**
@@ -84,70 +101,101 @@ class DashboardHolder(
                     fitness = fitnessView(wellness, today),
                 )
             }
-            val prefs = preferences()
             val planId = trainingPlan.trainingPlanId
-            var workoutsForCeiling: List<PlanWorkout>? = null
+            val known = preferences.load(athleteId, planId)
+            val storedRecord = planId?.let { known?.plans?.get(it.toString()) }
+            val record =
+                storedRecord?.takeIf {
+                    it.folderId == planId && it.ownerId == session.ownerId && it.athleteId == athleteId
+                }
+            // Where this device keeps no record of the plan, its folder's shared details stand in for it.
+            val details = record ?: planId?.let { sharedDetails(it, athleteId) }
+            val prefs =
+                (known ?: AppPreferences()).let { p ->
+                    if (planId != null && record == null && details != null) p.withPlan(planId, details) else p
+                }
             val read =
                 try {
                     val workouts = planId?.let { session.folderWorkouts(it) }.orEmpty()
-                    workoutsForCeiling = workouts
-                    workouts to
-                        planContext(trainingPlan, planId?.let { prefs.plans[it.toString()] }, workouts, today, activities, athleteId)
+                    // As the analysis classifies them, so the season, the easy/harder split and the ceiling agree with Suggestions.
+                    val analysed =
+                        trainingPlan.trainingPlanStartDate?.let {
+                            AnalysisService.classify(
+                                FolderSnapshot(planId ?: 0L, trainingPlan.trainingPlan?.name.orEmpty(), LocalDate.parse(it)),
+                                workouts,
+                                details,
+                            )
+                        }
+                    analysed to planContext(trainingPlan, record, details, workouts, analysed, today, activities, athleteId)
                 } catch (e: IntervalsApiException) {
-                    session.services.logger("Dashboard plan context unavailable: ${e.message}")
+                    log("Dashboard plan context unavailable: HTTP ${e.status ?: "network"}")
                     null
                 }
-            mutableState.update { it.copy(plan = read?.second, planUnavailable = read == null, noPlanApplied = planId == null) }
-            val ceilingWorkouts = workoutsForCeiling
+            mutableState.update {
+                it.copy(
+                    plan = read?.second,
+                    planUnavailable = read == null,
+                    noPlanApplied = planId == null,
+                    localRecordMissing = known == null || (planId != null && record == null),
+                )
+            }
+            val unit = details.trainingMethod.volumeUnit
+            // The athlete's own ceiling shows even when the plan cannot be read; otherwise the plan's, from the classification
+            // the plan context already made, with no further read.
             val ceiling =
-                when {
-                    planId == null || read == null || ceilingWorkouts == null -> prefs.settings(athleteId).volumeCeilingMeters
-                    else -> {
-                        try {
-                            analysis.effectiveCeiling(athleteId, planId, ceilingWorkouts, prefs)
-                        } catch (e: IntervalsApiException) {
-                            session.services.logger("Dashboard ceiling unavailable: ${e.message}")
-                            prefs.settings(athleteId).volumeCeilingMeters
+                if (unit == VolumeUnit.DISTANCE_M) {
+                    Analytics.effectiveCeiling(prefs.athletes[athleteId]?.volumeCeilingMeters, null, null)
+                        ?: read?.let { (analysed, _) ->
+                            // A plan applied with no start date can't be classified; its stored peak still stands.
+                            planCeiling(prefs.settings(athleteId), unit, analysed, applied = true, details) ?: details?.peakCeiling
                         }
-                    }
+                } else {
+                    null
                 }
             mutableState.update {
                 it.copy(
                     ceilingM = ceiling,
-                    loadedAt =
-                        if (read !=
-                            null
-                        ) {
-                            now()
-                        } else {
-                            it.loadedAt
-                        },
+                    loadedAt = if (read != null) now() else it.loadedAt,
                 )
             }
         }
 
-    /** The preferences file; an unreadable one is logged and read as empty, with no stored ceiling or plan record. */
-    private suspend fun preferences(): AppPreferences =
+    /** Plan [planId]'s details as its folder in the owner's library shares them; null when it shares none or is unreadable. */
+    private suspend fun sharedDetails(
+        planId: Long,
+        athleteId: String,
+    ): PlanRecord? =
         try {
-            session.services.prefsIo("read") { it.load() }
-        } catch (e: PreferencesException) {
-            session.services.logger("Dashboard preferences unreadable: ${e.message}")
-            AppPreferences()
+            session
+                .ownerFolders()
+                .firstOrNull { it.id == planId }
+                ?.takeIf { it.athleteId == session.ownerId }
+                ?.let { (PlanDetailsBlock.read(it.description, session.ownerId, athleteId, planId) as? PlanDetailsRead.Found)?.record }
+        } catch (e: IntervalsApiException) {
+            log("Plan details read failed: HTTP ${e.status ?: "network"}")
+            null
         }
+
+    private fun AppPreferences.withPlan(
+        planId: Long,
+        record: PlanRecord,
+    ) = copy(plans = plans + (planId.toString() to record))
 
     /** The session clock's now, which "Updated … ago" is measured to. */
     fun now(): Instant = session.now()
 
     /**
-     * The plan context around [today] for [athleteId]'s [trainingPlan], whose folder holds [workouts] and whose stored
-     * [record] it has; [activities] are the dashboard's, which the plan's workouts are matched to through the events they
-     * are paired with: by their plan link, or for an event whose link a move dropped, by the record's map, as the calendar
+     * The plan context around [today] for [athleteId]'s [trainingPlan], whose folder holds [workouts], whose [record] this
+     * device keeps and whose [details] are known, that record or the folder's shared one, and which [analysed] classifies; [activities] are the dashboard's,
+     * which the plan's workouts are matched to through the events they are paired with: by their plan link, or for an event whose link a move dropped, by the record's map, as the calendar
      * and the analysis match them (move SPEC AC 132, 133).
      */
     private suspend fun planContext(
         trainingPlan: TrainingPlanDto,
         record: PlanRecord?,
+        details: PlanRecord?,
         workouts: List<PlanWorkout>,
+        analysed: AnalysedPlan?,
         today: LocalDate,
         activities: List<RunActivity>,
         athleteId: String,
@@ -162,16 +210,6 @@ class DashboardHolder(
         val moved = MovedEvents.of(record, planId, session.ownerId, athleteId, read)
         val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today, moved, record.walksCountedIn)
         val until = today.plusDays(UPCOMING_DAYS.toLong())
-        val start = trainingPlan.trainingPlanStartDate?.let(LocalDate::parse)
-        val analysed =
-            start?.let {
-                // As the analysis classifies them, so the season and the easy/harder split agree with Suggestions.
-                AnalysisService.classify(
-                    FolderSnapshot(planId ?: 0L, trainingPlan.trainingPlan?.name.orEmpty(), it),
-                    workouts,
-                    record,
-                )
-            }
         val workoutByEvent =
             analysed
                 ?.workouts
@@ -194,12 +232,12 @@ class DashboardHolder(
             planWeek =
                 trainingPlan.trainingPlanStartDate?.let { start ->
                     workouts.maxOfOrNull { it.day }?.let {
-                        planWeek(LocalDate.parse(start), it, today, record?.requestedStartDate?.let(LocalDate::parse))
+                        planWeek(LocalDate.parse(start), it, today, details?.requestedStartDate?.let(LocalDate::parse))
                     }
                 },
-            season = analysed?.let { seasonOf(it, trainingPlan.trainingPlan?.name, record, today) },
+            season = analysed?.let { seasonOf(it, trainingPlan.trainingPlan?.name, details, today) },
             weekSplits = weekSplits(activities) { a -> a.pairedEventId?.let(workoutByEvent::get) },
-            pacesEstimated = record?.pacesEstimated == true,
+            pacesEstimated = details?.pacesEstimated == true,
         )
     }
 

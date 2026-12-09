@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -52,6 +53,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.format
@@ -82,8 +84,9 @@ internal fun ReadOnlyShell(
     realign: RealignHolder,
     initialTab: AppTab,
     onTab: (AppTab) -> Unit,
-    summary: WebSuggestionsSummary,
+    summary: SuggestionsSummary,
     athleteSummaries: AthleteSummaries,
+    dashboard: DashboardHolder,
     events: AppEvents,
     lock: LockState,
 ) {
@@ -123,7 +126,9 @@ internal fun ReadOnlyShell(
     val shownSuggestions = summaryState.suggestions.takeIf { summaryState.athleteId == athlete } ?: SuggestionsState()
     val suggestionCount = actionableCount(shownSuggestions.context?.suggestions.orEmpty())
     var name by remember(athlete) { mutableStateOf<String?>(null) }
-    var dashboard by remember(athlete, refresh) { mutableStateOf<ReadOnlyDashboard?>(null) }
+    val dashboardState by dashboard.state.collectAsState()
+    // Every change made here, a recovery's outcome and Refresh load the Dashboard again, as they read the calendar again.
+    LaunchedEffect(dashboard) { snapshotFlow { refresh }.drop(1).collect { dashboard.refresh() } }
     var calendar by remember(athlete, month, folder, refresh) { mutableStateOf<CalendarState?>(null) }
     // While another month or a refresh loads, the last grid stays under the page's loading line, as on the desktop.
     var lastCalendar by remember(athlete) { mutableStateOf<CalendarState?>(null) }
@@ -261,22 +266,12 @@ internal fun ReadOnlyShell(
 
     LaunchedEffect(reads, athlete, tab, month, folder, refresh) {
         error = null
-        if (tab !in listOf(AppTab.DASHBOARD, AppTab.CALENDAR)) return@LaunchedEffect
-        if (tab == AppTab.DASHBOARD && dashboard != null || tab == AppTab.CALENDAR && calendar != null) return@LaunchedEffect
+        if (tab != AppTab.CALENDAR || calendar != null) return@LaunchedEffect
         loading = true
         try {
-            when (tab) {
-                AppTab.DASHBOARD ->
-                    inSession(sessionScope) { views.dashboard(athlete) }.let {
-                        name = it.athleteName
-                        dashboard = it
-                    }
-                AppTab.CALENDAR ->
-                    inSession(sessionScope) { views.calendar(athlete, month, folder) }.let { (n, state) ->
-                        name = n
-                        calendar = state
-                    }
-                else -> Unit
+            inSession(sessionScope) { views.calendar(athlete, month, folder) }.let { (n, state) ->
+                name = n
+                calendar = state
             }
         } catch (e: CancellationException) {
             throw e
@@ -509,16 +504,16 @@ internal fun ReadOnlyShell(
                         },
                     )
                 }
-            error != null ->
+            error != null && tab == AppTab.CALENDAR ->
                 Page("Unable to load", loading = loading, actions = {
                     IconAction(AppIcons.Refresh, "Refresh", { refresh++ })
                 }) { ErrorText(error.orEmpty()) }
-            tab == AppTab.DASHBOARD && dashboard != null ->
-                DashboardContent(
-                    dashboard!!.state,
-                    shownSuggestions,
-                    name,
-                    { Clock.System.now() },
+            tab == AppTab.DASHBOARD ->
+                DashboardScreen(
+                    dashboard,
+                    summary,
+                    athlete,
+                    signInState.nameOf(athlete),
                     { if (!editLocked()) refresh++ },
                     { if (!editLocked()) tab = it },
                 )
@@ -572,7 +567,9 @@ internal fun ReadOnlyShell(
         }
     }
     var updatedAt by remember(athlete) { mutableStateOf<Instant?>(null) }
-    LaunchedEffect(dashboard, calendar) { if (dashboard != null || calendar != null) updatedAt = Clock.System.now() }
+    LaunchedEffect(dashboardState.loadedAt, calendar) {
+        if (dashboardState.loadedAt != null || calendar != null) updatedAt = Clock.System.now()
+    }
 
     AppShell(
         session,
@@ -584,7 +581,7 @@ internal fun ReadOnlyShell(
         suggestionCount,
         athleteSummaries,
         updatedAt = updatedAt,
-        note = PLAN_SETTINGS_UNKNOWN.takeIf { tab == AppTab.DASHBOARD && dashboard?.historyMissing == true },
+        note = PLAN_SETTINGS_UNKNOWN.takeIf { tab == AppTab.DASHBOARD && dashboardState.localRecordMissing },
         page = page,
     )
 }

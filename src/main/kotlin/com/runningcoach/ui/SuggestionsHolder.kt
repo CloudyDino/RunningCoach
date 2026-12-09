@@ -52,7 +52,7 @@ class SuggestionsHolder(
     private val revisions: RevisionService,
     private val planDetailsWriter: PlanDetailsWriter,
 ) {
-    private val mutableState = MutableStateFlow(SuggestionsState())
+    private val mutableState = MutableStateFlow(SuggestionsState(athleteId = session.selectedAthleteId.value))
     val state: StateFlow<SuggestionsState> = mutableState.asStateFlow()
     private val loads = LoadRunner(scope, session) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
     private val writable = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -95,7 +95,7 @@ class SuggestionsHolder(
         scope.launch { session.writingFlow().collect { writing -> mutableState.update { it.copy(writing = writing) } } }
         session.onAthleteChange(scope) {
             // Never show the previous athlete's suggestions or result; the new athlete starts on its applied plan.
-            mutableState.update { SuggestionsState(writing = it.writing) }
+            mutableState.update { SuggestionsState(athleteId = session.selectedAthleteId.value, writing = it.writing) }
             picked = null
             revisionWrite.clear()
             analyse()
@@ -396,7 +396,16 @@ class SuggestionsHolder(
     private fun analyseWith(methodOverride: MethodId?): Job {
         // This analysis reads the inputs as they are now, so a change marked before it is covered.
         revisionWrite.clear()
-        mutableState.update { it.copy(stale = false) }
+        val selected = session.selectedAthleteId.value
+        mutableState.update {
+            if (it.athleteId == selected) {
+                it.copy(stale = false)
+            } else {
+                // Run for another athlete selected before the switch reset it: nothing of the last athlete's analysis,
+                // its pending confirmation, what its Apply replaces or its picked folder is this one's.
+                it.copy(athleteId = selected, context = null, confirming = null, replace = null, selectedFolderId = null, stale = false)
+            }
+        }
         return loads.launch {
             // Until this analysis succeeds, the previous one's cards belong to another folder or to the plan before a write.
             mutableState.update { it.withoutActions() }
@@ -411,6 +420,7 @@ class SuggestionsHolder(
             // After a write that applied another plan meanwhile ([followApplied]), the next analysis reads what it chose.
             mutableState.update {
                 it.copy(
+                    athleteId = athleteId,
                     context = context,
                     selectedFolderId = if (followed == appliedWrites) context.folderId else it.selectedFolderId,
                     analysedAt = at,

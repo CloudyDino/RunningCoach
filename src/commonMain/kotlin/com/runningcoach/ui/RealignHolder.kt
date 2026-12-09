@@ -55,11 +55,12 @@ class RealignHolder(
     private val onChanged: () -> Unit = {},
     private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
     private val loadError: (IntervalsApiException) -> String = { it.message ?: "Could not read the applied plan." },
+    private val log: (String) -> Unit = {},
 ) {
     private val mutableState = MutableStateFlow(RealignState())
     val state: StateFlow<RealignState> = mutableState.asStateFlow()
     private val loads =
-        PortableLoadRunner(scope, loadError) { loading, error ->
+        PortableLoadRunner(scope, loadError, log) { loading, error ->
             mutableState.update { it.copy(loading = loading, error = error) }
         }
 

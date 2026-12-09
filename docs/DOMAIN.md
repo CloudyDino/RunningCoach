@@ -148,7 +148,7 @@ warns that the earlier request could still arrive after release. A local goal ma
 
 Source: [LayoffRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/LayoffRule.kt),
 [CalendarMonth.kt](/src/commonMain/kotlin/com/runningcoach/ui/CalendarMonth.kt),
-[DashboardHolder.kt](/src/main/kotlin/com/runningcoach/ui/DashboardHolder.kt)
+[DashboardHolder.kt](/src/commonMain/kotlin/com/runningcoach/ui/DashboardHolder.kt)
 Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffRuleTest.kt),
 [MonthGridTest.kt](/src/test/kotlin/com/runningcoach/ui/MonthGridTest.kt),
 [DashboardHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardHolderTest.kt)
@@ -1373,7 +1373,7 @@ compare both days with intervals.icu's Fitness chart, its Form shown as absolute
 mismatch means the card reads another field or rounds differently.
 
 Source: [DashboardFitness.kt](/src/commonMain/kotlin/com/runningcoach/ui/DashboardFitness.kt),
-[DashboardHolder.kt](/src/main/kotlin/com/runningcoach/ui/DashboardHolder.kt)
+[DashboardHolder.kt](/src/commonMain/kotlin/com/runningcoach/ui/DashboardHolder.kt)
 Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFitnessTest.kt),
 [DashboardHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardHolderTest.kt)
 

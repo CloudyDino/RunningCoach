@@ -6,6 +6,7 @@ import com.runningcoach.app.preferenceReadResources
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPendingWriteException
+import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserRecordStore
 import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.EventDto
@@ -14,6 +15,7 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
+import com.runningcoach.testing.WriteHarness
 import com.runningcoach.testing.runHarnessTest
 import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
@@ -22,7 +24,13 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
 import com.runningcoach.testing.withWriteHarness
+import com.runningcoach.web.BrowserSession
 import com.runningcoach.web.initializeTimeZones
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,22 +63,17 @@ class ReadOnlyViewsTest {
                 try {
                     val now = { Instant.parse("2026-12-07T18:00:00Z") }
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
-                    val view = ReadOnlyViews(reads, { _, _ -> null }, now).dashboard(RUNNER)
-                    assertTrue(view.historyMissing)
-                    val plan = assertNotNull(view.state.plan)
+                    val view = dashboard(client, reads, now)
+                    assertTrue(view.localRecordMissing)
+                    val plan = assertNotNull(view.plan)
                     assertNotNull(plan.planWeek)
                     assertTrue(plan.pacesEstimated)
                     assertNotNull(plan.season)
                     assertTrue(plan.plannedWeeks.isNotEmpty())
                     val local = record.copy(pacesEstimated = false)
-                    val localView =
-                        ReadOnlyViews(
-                            reads,
-                            { _, _ -> AppPreferences(plans = mapOf("$PLAN_FOLDER" to local)) },
-                            now,
-                        ).dashboard(RUNNER)
-                    assertTrue(!localView.historyMissing)
-                    assertTrue(localView.state.plan?.pacesEstimated == true)
+                    val localView = dashboard(client, reads, now) { _, _ -> AppPreferences(plans = mapOf("$PLAN_FOLDER" to local)) }
+                    assertTrue(!localView.localRecordMissing)
+                    assertTrue(localView.plan?.pacesEstimated == false)
                 } finally {
                     client.close()
                 }
@@ -99,30 +102,27 @@ class ReadOnlyViewsTest {
                 try {
                     val now = { Instant.parse("2026-12-07T18:00:00Z") }
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
-                    val views =
-                        ReadOnlyViews(
-                            reads,
-                            { athlete, folder ->
-                                try {
-                                    store.load(COACH, preferenceReadResources(athlete, COACH, folder))?.preferences
-                                } catch (_: BrowserPendingWriteException) {
-                                    null
-                                }
-                            },
-                            now,
-                        )
-                    val independentDashboard = views.dashboard(RUNNER)
-                    assertTrue(!independentDashboard.historyMissing)
-                    assertNotNull(independentDashboard.state.plan?.planWeek)
+                    val preferences =
+                        DashboardPreferences { athlete, folder ->
+                            try {
+                                store.load(COACH, preferenceReadResources(athlete, COACH, folder))?.preferences
+                            } catch (_: BrowserPendingWriteException) {
+                                null
+                            }
+                        }
+                    val views = ReadOnlyViews(reads, { athlete, folder -> preferences.load(athlete, folder) }, now)
+                    val independentDashboard = dashboard(client, reads, now, preferences)
+                    assertTrue(!independentDashboard.localRecordMissing)
+                    assertNotNull(independentDashboard.plan?.planWeek)
                     val (_, independentCalendar) = views.calendar(RUNNER, null)
                     assertTrue(!independentCalendar.awayUnreadable)
                     assertTrue(records.finishScoped(requireNotNull(records.load()).revision, intent))
                     val overlapping =
                         BrowserScopedWriteIntent("overlap", "synthetic", listOf(PreferenceResources.athlete(RUNNER)), "synthetic")
                     assertTrue(records.beginScoped(requireNotNull(records.load()).revision, overlapping))
-                    val dashboard = views.dashboard(RUNNER)
-                    assertTrue(dashboard.historyMissing)
-                    assertTrue(dashboard.state.recent.isNotEmpty())
+                    val blocked = dashboard(client, reads, now, preferences)
+                    assertTrue(blocked.localRecordMissing)
+                    assertTrue(blocked.recent.isNotEmpty())
                     val (_, calendar) = views.calendar(RUNNER, null)
                     assertTrue(calendar.awayUnreadable)
                     assertTrue(
@@ -160,10 +160,8 @@ class ReadOnlyViewsTest {
                     val now = { Instant.parse("2026-12-07T18:00:00Z") }
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     val views = ReadOnlyViews(reads, { _, _ -> null }, now)
-                    val view = views.dashboard(RUNNER)
-                    val dashboard = view.state
-                    assertEquals("Synthetic Runner", view.athleteName)
-                    assertTrue(view.historyMissing)
+                    val dashboard = dashboard(client, reads, now)
+                    assertTrue(dashboard.localRecordMissing)
                     assertEquals(TODAY, dashboard.today)
                     assertEquals(PLAN_FOLDER, dashboard.plan?.planId)
                     assertTrue(dashboard.recent.isNotEmpty())
@@ -200,13 +198,12 @@ class ReadOnlyViewsTest {
                             walksCounted = false,
                             pacesEstimated = true,
                         )
-                    val withHistory = ReadOnlyViews(reads, { _, _ -> AppPreferences(plans = mapOf("$PLAN_FOLDER" to record)) }, now)
-                    val recorded = withHistory.dashboard(RUNNER)
-                    assertTrue(!recorded.historyMissing, "history is present")
-                    assertNotNull(recorded.state.plan?.planWeek)
-                    assertTrue(recorded.state.plan?.pacesEstimated == true, "history estimated pace")
+                    val recorded = dashboard(client, reads, now) { _, _ -> AppPreferences(plans = mapOf("$PLAN_FOLDER" to record)) }
+                    assertTrue(!recorded.localRecordMissing, "history is present")
+                    assertNotNull(recorded.plan?.planWeek)
+                    assertTrue(recorded.plan?.pacesEstimated == true, "history estimated pace")
                     assertTrue(
-                        recorded.state.plan
+                        recorded.plan
                             ?.thisWeek
                             ?.any { it.plannedDistanceM == 8000.0 } == true,
                         "history planned distances",
@@ -270,10 +267,12 @@ class ReadOnlyViewsTest {
                     val now = { Instant.parse("2026-12-07T18:00:00Z") }
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     val views = ReadOnlyViews(reads, { _, _ -> null }, now)
-                    val dashboard = views.dashboard(RUNNER).state
+                    val dashboard = dashboard(client, reads, now)
+                    // The Today card says the plan couldn't be read; the page states no error of its own, as on the desktop.
                     assertTrue(dashboard.planUnavailable)
                     assertNull(dashboard.plan)
-                    assertNotNull(dashboard.error)
+                    assertNull(dashboard.error)
+                    assertNull(dashboard.ceilingM)
                     assertTrue(dashboard.recent.isNotEmpty())
                     assertTrue(dashboard.wellness.isNotEmpty())
                     assertNotNull(dashboard.fitness)
@@ -290,4 +289,23 @@ class ReadOnlyViewsTest {
                 }
             }
         }
+
+    /** [RUNNER]'s Dashboard as the shared holder loads it in a browser session on [reads], with [preferences] this device's. */
+    private suspend fun WriteHarness.dashboard(
+        client: IntervalsClient,
+        reads: AthleteReads,
+        now: () -> Instant,
+        preferences: DashboardPreferences = DashboardPreferences { _, _ -> null },
+    ): DashboardState {
+        reads.select(RUNNER)
+        val scope = CoroutineScope(currentCoroutineContext() + Job())
+        try {
+            val session = BrowserSession(client, reads, BrowserPreferencesStore(databaseName), now)
+            val holder = DashboardHolder(session, scope, preferences, emptyFlow(), { readLoadErrorText(it) }, {})
+            holder.refresh().join()
+            return holder.state.value
+        } finally {
+            scope.cancel()
+        }
+    }
 }

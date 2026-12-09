@@ -23,12 +23,13 @@ import kotlinx.datetime.LocalDate
 class AwayPeriodsHolder(
     private val session: TimeOffSession,
     private val scope: CoroutineScope,
+    private val log: (String) -> Unit = {},
     private val onChanged: () -> Unit = {},
 ) {
     private val mutableState = MutableStateFlow(AwayPeriodsState())
     val state: StateFlow<AwayPeriodsState> = mutableState.asStateFlow()
 
-    private val loads = LoadRunner(scope, session::loadErrorText) { _, error -> mutableState.update { it.copy(error = error) } }
+    private val loads = LoadRunner(scope, session::loadErrorText, log) { _, error -> mutableState.update { it.copy(error = error) } }
 
     /** The write in progress; a save or delete while it runs returns it rather than writing twice. */
     private var write: Job? = null

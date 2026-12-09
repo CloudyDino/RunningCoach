@@ -33,7 +33,7 @@ class AthleteSummaries internal constructor(
     private val weekOf: suspend (String) -> WeekProgress?,
     private val log: (String) -> Unit,
 ) {
-    private val loads = LoadRunner(scope, { "" }) { _, _ -> }
+    private val loads = LoadRunner(scope, { "" }, log) { _, _ -> }
 
     // Each athlete's week progress as last read, null for one with no plan applied; an athlete never read is absent.
     private val progress = MutableStateFlow<Map<String, WeekProgress?>>(emptyMap())

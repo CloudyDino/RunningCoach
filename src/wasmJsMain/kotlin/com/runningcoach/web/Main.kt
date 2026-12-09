@@ -26,6 +26,7 @@ import com.runningcoach.ui.AthleteSummaries
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.DESKTOP_DOWNLOAD
 import com.runningcoach.ui.DESKTOP_RECOMMENDED
+import com.runningcoach.ui.DashboardHolder
 import com.runningcoach.ui.LocalScreenInsets
 import com.runningcoach.ui.LockSource
 import com.runningcoach.ui.LockState
@@ -37,10 +38,10 @@ import com.runningcoach.ui.RunningCoachApp
 import com.runningcoach.ui.SAVING
 import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SignInHolder
+import com.runningcoach.ui.SuggestionsSummary
 import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.WEB_REMOVE_DETAIL
 import com.runningcoach.ui.WebSuggestionsHolder
-import com.runningcoach.ui.WebSuggestionsSummary
 import com.runningcoach.ui.WebTimeOff
 import com.runningcoach.ui.browserReadErrorText
 import com.runningcoach.ui.readLoadErrorText
@@ -52,6 +53,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.datetime.plus
 
@@ -159,7 +161,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         graph.availability,
                         errorText,
                     )
-                val holder = TimeOffHolder(timeOffSession, scope) { events.emit(AppEvent.TimeOffChanged) }
+                val holder = TimeOffHolder(timeOffSession, scope, ::println) { events.emit(AppEvent.TimeOffChanged) }
                 WebTimeOff(
                     holder,
                     CalendarSpans(timeOffSession, scope) {
@@ -194,7 +196,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
             remember(session, store) {
                 val database = browserDatabase(session.ownerId)
                 val analysis = AnalysisService(BrowserSummaryAnalysis(editSession, BrowserRecordPresence(database, session.ownerId)))
-                WebSuggestionsSummary(
+                SuggestionsSummary(
                     scope,
                     { athlete ->
                         val epoch = session.reads.selectionEpoch
@@ -237,6 +239,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     },
                     onApplied = { athleteId, _ -> refreshPlanState(athleteId) },
                     loadError = generatorLoadError,
+                    log = ::println,
                 )
             }
         val generator =
@@ -253,6 +256,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         scope.launch { planRecovery.refresh(session.reads.selectedAthleteId.value) }
                     },
                     planDetailsWriter = detailsWriter,
+                    log = ::println,
                 ).also { it.setUnits(display.state.value.units) }
             }
         val actions =
@@ -284,6 +288,22 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                 val loader = BrowserViewPreferences(store, session.ownerId) { athleteId, folderId -> history.start(athleteId, folderId) }
                 loader::load
             }
+        // Loaded again by the shell after every change made here, as the desktop's after every write it finishes.
+        val dashboard =
+            remember(session, store) {
+                DashboardHolder(
+                    session,
+                    scope,
+                    { athleteId, folderId -> preferences(athleteId, folderId) },
+                    emptyFlow(),
+                    { e ->
+                        println("Read failed: IntervalsApiException HTTP ${e.status ?: "network"}")
+                        val names = signIn.state.value
+                        browserReadErrorText(e, names.oauth, session.reads.athleteIds.drop(1), names::nameOf)
+                    },
+                    ::println,
+                )
+            }
         ReadOnlyShell(
             session,
             preferences,
@@ -305,6 +325,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
             onTab,
             summary,
             athleteSummaries,
+            dashboard,
             events = events,
             lock = lock,
         )

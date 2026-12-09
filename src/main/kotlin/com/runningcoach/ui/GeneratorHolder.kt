@@ -36,6 +36,7 @@ class GeneratorHolder(
         onWritten,
         onApplied,
         planDetailsWriter,
+        session.services.logger,
     ) {
     companion object {
         const val FIELD_NAME = SharedGeneratorHolder.FIELD_NAME
