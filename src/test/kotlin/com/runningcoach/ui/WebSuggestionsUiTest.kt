@@ -691,7 +691,7 @@ private fun timeOffFixture(
     val clock = Clock.fixed(Instant.parse("2026-12-08T08:00:00Z"), ZoneOffset.UTC)
     val services = AppServices({ server.engine }, InMemorySecretStore(), preferences, clock, {}, {})
     val session = AthleteSession(testClient(server), "runner", listOf("runner"), services)
-    return TimeOffFixture(session, TimeOffHolder(session, scope, onChanged))
+    return TimeOffFixture(session, TimeOffHolder(session, scope, onChanged = onChanged))
 }
 
 private class MutableInjuryAnalysisSession : WebSuggestionsSession {

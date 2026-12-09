@@ -3,6 +3,8 @@ package com.runningcoach.ui
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.AvailabilityService
+import com.runningcoach.app.SessionGraph
+import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
@@ -14,6 +16,7 @@ import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.RepoFiles
 import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
@@ -141,6 +144,49 @@ class TimeOffHolderTest {
             )
             session.close()
         }
+
+    @Test
+    fun `the desktop's Time off, as the app builds it, logs an unexpected load failure's kind alone`() =
+        runTest {
+            val server = FakeIntervalsServer()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":1,"category":"SICK","start_date_local":"not a date"}]""",
+            )
+            val logged = mutableListOf<String>()
+            val services =
+                AppServices(
+                    { server.engine },
+                    InMemorySecretStore(),
+                    store,
+                    clock,
+                    {},
+                    { logged += it },
+                    StandardTestDispatcher(testScheduler),
+                )
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+            val graph = SessionGraph(session, WriteRecoveries())
+
+            TimeOffHolder(session, backgroundScope, graph.availability).load().join()
+
+            val failures = logged.filter { it.startsWith("Load failed") }
+            assertTrue(failures.isNotEmpty() && failures.all { Regex("Load failed: \\w+").matches(it) }, "$logged")
+            session.close()
+        }
+
+    @Test
+    fun `the desktop builds Time off and away periods only through its factories, which give their loads its logger`() {
+        val direct = Regex("""\b(TimeOffHolder|AwayPeriodsHolder)\(\s*DesktopTimeOffSession""")
+        val bypassing =
+            RepoFiles
+                .kotlinSources()
+                .filter { "/src/main/" in it.file.invariantSeparatorsPath && it.path != "ui/DesktopTimeOff.kt" }
+                .filter { direct.containsMatchIn(it.file.readText()) }
+                .map { it.path }
+        assertEquals(emptyList(), bypassing)
+    }
 
     @Test
     fun `OAuth revoked sign in guidance remains intact in time off`() =

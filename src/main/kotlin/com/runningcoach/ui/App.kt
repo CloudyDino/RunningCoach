@@ -159,10 +159,7 @@ private fun Shell(
     val calendar = remember { calendarHolder(session, sessionScope, graph) }
     val timeOff =
         remember {
-            TimeOffHolder(
-                DesktopTimeOffSession(session, graph.availability),
-                sessionScope,
-            ) { events.emit(AppEvent.TimeOffChanged) }
+            TimeOffHolder(session, sessionScope, graph.availability) { events.emit(AppEvent.TimeOffChanged) }
         }
     DisposableEffect(events) {
         val stop = events.followOnDesktop(suggestions, { generator.load() }, { calendar.reloadAwayPeriods() })

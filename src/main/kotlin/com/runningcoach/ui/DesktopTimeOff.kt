@@ -39,12 +39,13 @@ internal class DesktopTimeOffSession(
     override fun loadErrorText(e: IntervalsApiException): String = loadErrorText(e, session)
 }
 
-/** Settings → Time off and injuries for [session]. */
+/** Settings → Time off and injuries for [session], its spans written through [availability]; loads log to its logger. */
 internal fun TimeOffHolder(
     session: AthleteSession,
     scope: CoroutineScope,
+    availability: AvailabilityService = AvailabilityService(session),
     onChanged: () -> Unit = {},
-): TimeOffHolder = TimeOffHolder(DesktopTimeOffSession(session), scope, session.services.logger, onChanged)
+): TimeOffHolder = TimeOffHolder(DesktopTimeOffSession(session, availability), scope, session.services.logger, onChanged)
 
 /** [session]'s away periods in the preferences file. */
 internal fun AwayPeriodsHolder(
