@@ -139,7 +139,7 @@ fun PanelHeader(
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false).asHeading())
             badge?.invoke()
         }
         period?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -309,9 +309,10 @@ fun ConfirmDialog(
     DialogShown()
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.modalContent(title, onDismiss),
         shape = MaterialTheme.shapes.large,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        title = { Text(title, Modifier.asHeading(), style = MaterialTheme.typography.titleMedium) },
         text = { Text(text, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = { AppButton(confirmLabel, onConfirm, kind = confirmKind) },
         dismissButton = { AppButton("Cancel", onDismiss, kind = ButtonKind.GHOST) },
@@ -514,7 +515,13 @@ fun GroupCard(
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    Modifier.asHeading(),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 count?.let { Text("$it", style = DataStyles.small, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 note?.let { Muted(it) }
                 if (trailing != null) {

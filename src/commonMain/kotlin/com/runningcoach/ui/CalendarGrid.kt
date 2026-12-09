@@ -127,10 +127,6 @@ internal const val AWAY_UNREADABLE_NOTE = "Away periods couldn't be loaded, so t
  */
 internal const val DROP_TARGET_ALPHA = 0.16f
 
-/** Whether a drag across empty day space marks the day; for tests (availability SPEC AC 3). */
-internal val DayMarked = SemanticsPropertyKey<Boolean>("DayMarked")
-private var SemanticsPropertyReceiver.dayMarked by DayMarked
-
 /** How strongly a chip shows in its own cell while a lifted copy of it is dragged or moved away (move SPEC AC 18, 22). */
 internal const val MOVING_ALPHA = 0.35f
 
@@ -149,6 +145,15 @@ internal fun dismissesDrawer(
     key: Key,
     type: KeyEventType,
 ): Boolean = key == Key.Escape && type == KeyEventType.KeyDown
+
+/**
+ * A span bar's piece or agenda row as assistive technology reads it: what the span is and the days it covers, on every
+ * piece, and [SELECTED] while its detail shows.
+ */
+internal fun spanSpokenLabel(
+    entry: SpanEntry,
+    selected: Boolean = false,
+): String = listOfNotNull(entry.label, agendaRange(entry.span.first, entry.span.last), SELECTED.takeIf { selected }).joinToString(", ")
 
 /** The theme's scrim over the page behind the overlaid drawer; a click on it calls [onDismiss]. */
 @Composable
@@ -327,6 +332,7 @@ internal fun MonthGridView(
                             onSelect,
                             dropTarget = day.date == target,
                             marked = marked?.contains(day.date) == true,
+                            onMarkTimeOff = dayGestures.onClick,
                             chipDrag = chipDrag,
                             moving = moving,
                             chips = chips,
@@ -635,6 +641,7 @@ private fun DayCell(
     onSelect: (CalendarSelection) -> Unit,
     dropTarget: Boolean,
     marked: Boolean,
+    onMarkTimeOff: (LocalDate) -> Unit,
     chipDrag: ChipDragging,
     moving: Set<DayEntry>,
     chips: MutableMap<Pair<LocalDate, Long>, Rect>,
@@ -651,7 +658,6 @@ private fun DayCell(
     Column(
         modifier
             .heightIn(min = if (compact) 92.dp else 112.dp)
-            .semantics { dayMarked = marked }
             .background(background)
             .border(0.5.dp, colors.outlineVariant)
             .padding(Spacing.xs),
@@ -659,6 +665,7 @@ private fun DayCell(
     ) {
         Box(
             Modifier
+                .markTimeOff(day, marked, onMarkTimeOff)
                 .size(22.dp)
                 .clip(CircleShape)
                 .background(if (day.isToday) colors.primary else colors.primary.copy(alpha = 0f)),
@@ -678,6 +685,7 @@ private fun DayCell(
         val selectedSpanId = (selection as? CalendarSelection.Span)?.entry?.span?.eventId
         day.spans.forEach { entry ->
             // A day cell cuts the label short, a Limited cap first; hovering any piece of the bar shows all of it.
+            val chosen = entry.span.eventId == selectedSpanId
             WithTooltip(entry.label) {
                 SpanBar(
                     entry.label.takeIf { entry.showsLabel },
@@ -685,9 +693,10 @@ private fun DayCell(
                     starts = entry.starts,
                     ends = entry.ends,
                     modifier = Modifier.fillMaxWidth(),
-                    selected = entry.span.eventId == selectedSpanId,
+                    selected = chosen,
                     light = entry.light,
                     hatched = entry.hatched,
+                    description = spanSpokenLabel(entry, chosen),
                     onClick = { onSelect(CalendarSelection.Span(entry)) },
                 )
             }
@@ -711,9 +720,11 @@ private fun DayCell(
                         .semantics { chipAlpha = alpha }
                         .onGloballyPositioned { bounds ->
                             (entry.workout?.id ?: entry.event?.id)?.let { chips[entry.date to it] = bounds.boundsInRoot() }
-                        }.dragToMove(entry, chipDrag),
+                        }.dragToMove(entry, chipDrag)
+                        .focusesDetailFromKeyboard(entry),
                     compact = compact,
                     selected = entry == selectedEntry,
+                    moving = entry in moving,
                     onClick = { onSelect(CalendarSelection.Entry(entry)) },
                 )
             }

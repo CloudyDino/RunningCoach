@@ -36,7 +36,15 @@ class DashboardFitnessTest {
         assertEquals(4.0, view.projected.last().form, 1e-9)
         assertEquals("Fitness 45 · Fatigue 53", fitnessFatigueText(current))
         assertEquals("Fri 5 Mar, projected: Fitness 44 · Fatigue 40 · Form 4", projectedText(view))
-        assertEquals("Fitness and fatigue, 2 Mar to 5 Mar. Fri 5 Mar, projected: Fitness 44 · Fatigue 40 · Form 4", fitnessChartText(view))
+        assertEquals(
+            "Fitness and fatigue, 2 Mar to 5 Mar. Fitness steady at 45 since 2 Mar. Wed 3 Mar: fitness 45, fatigue 53, form \u22127. " +
+                "Fri 5 Mar, projected: Fitness 44 · Fatigue 40 · Form 4",
+            fitnessChartText(view),
+        )
+        assertEquals(
+            "Thu 4 Mar, projected: fitness 45, fatigue 47, form \u22122",
+            fitnessPointText(view.projected.first(), projected = true),
+        )
     }
 
     @Test
@@ -56,7 +64,10 @@ class DashboardFitnessTest {
         assertEquals(listOf(today.minusDays(2), today), view.days.map { it.date })
         assertTrue(view.projected.isEmpty())
         assertNull(projectedText(view))
-        assertEquals("Fitness and fatigue, 1 Mar to 3 Mar", fitnessChartText(view))
+        assertEquals(
+            "Fitness and fatigue, 1 Mar to 3 Mar. Fitness up from 40 to 42 since 1 Mar. Wed 3 Mar: fitness 42, fatigue 45, form \u22123",
+            fitnessChartText(view),
+        )
     }
 
     @Test

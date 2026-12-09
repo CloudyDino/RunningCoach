@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.Spacing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -37,7 +38,7 @@ internal fun PendingWritesPanel(
     Muted(intro)
     val units = LocalUnits.current
     state.pending.groupBy { it.athleteId }.forEach { (athleteId, pending) ->
-        Text(athleteName(athleteId), style = MaterialTheme.typography.titleSmall)
+        Text(athleteName(athleteId), Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
         val enabled = !state.busy && !locked && (!selectedOnly || athleteId == selected)
         pending.forEach { write ->
             Panel(Modifier.fillMaxWidth()) {

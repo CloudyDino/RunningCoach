@@ -49,6 +49,7 @@ import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.WorkoutProfile
 import com.runningcoach.ui.components.ZoneDot
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.StripSize
@@ -151,7 +152,7 @@ internal fun VolumeCard(
     Panel(Modifier.fillMaxWidth().fillMaxHeight()) {
         if (compactHeader) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Text("Running distance by week", style = MaterialTheme.typography.titleMedium)
+                Text("Running distance by week", Modifier.asHeading(), style = MaterialTheme.typography.titleMedium)
                 period?.let { Muted(it) }
             }
         } else {
