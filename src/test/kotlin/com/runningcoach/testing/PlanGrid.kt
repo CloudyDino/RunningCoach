@@ -250,19 +250,56 @@ object PlanGrid {
      * Whether a Daniels [plan] holds a T session of under 3 mi of T work in a week under 25 mi, a taper or race week
      * judged by the plan's peak: a week Daniels' Starter band may leave without it.
      */
-    fun subMinimumStarterT(plan: GeneratedPlan): Boolean {
-        if (plan.spec.method.volumeUnit != VolumeUnit.DISTANCE_M) return false
+    fun subMinimumStarterT(plan: GeneratedPlan): Boolean = tSessions(plan).any { starterT(it) }
+
+    /** A session of [t] T work on [day], in a week whose band is read from [band]. */
+    data class TSession(
+        val day: Int,
+        val t: Double,
+        val band: Double,
+    )
+
+    /** Whether [session] is under Daniels' 3 mi of T work in a week of the Starter band (under 25 mi). */
+    fun starterT(session: TSession): Boolean =
+        session.t < 3 * METERS_PER_MILE &&
+            session.band < 25 * METERS_PER_MILE + ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M)
+
+    /** [plan]'s T sessions, each with its week's band volume: a taper, race or lead-in week judged by the plan's peak. */
+    fun tSessions(plan: GeneratedPlan): List<TSession> {
+        if (plan.spec.method.volumeUnit != VolumeUnit.DISTANCE_M) return emptyList()
         val peak = peak(plan)
-        return plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.any { workout ->
+        return plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.mapNotNull { workout ->
             val t = PlanFixtures.zoneVolume(workout, Zone.T, plan.bands, VolumeUnit.DISTANCE_M)
             val week = plan.weeks[workout.weekIndex]
-            val bandVolume =
-                if (week.phase == PlanPhaseName.TAPER || week.phase == null) peak else week.volume
-            t > 0.0 &&
-                t < 3 * METERS_PER_MILE &&
-                bandVolume < 25 * METERS_PER_MILE + ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M)
+            val band = if (week.phase == PlanPhaseName.TAPER || week.phase == null) peak else week.volume
+            TSession(workout.day, t, band).takeIf { t > 0.0 }
         }
     }
+
+    /** One week of a plan: its volume and longest run, a hash of its shape and one of its workouts off [tDays]. */
+    data class WeekPin(
+        val index: Int,
+        val volume: Double,
+        val maxRun: Double,
+        val shape: String,
+        val rest: String,
+    )
+
+    /** [plan]'s weeks as [WeekPin]s, the rest hashed off [tDays] (main's T days). */
+    fun weekPins(
+        plan: GeneratedPlan,
+        tDays: Set<Int>,
+    ): List<WeekPin> =
+        plan.weeks.map { week ->
+            val workouts = plan.workouts.filter { it.weekIndex == week.index }
+            WeekPin(
+                week.index,
+                week.volume,
+                workouts.filter { it.kind != WorkoutKind.RACE }.maxOfOrNull { it.volume } ?: 0.0,
+                hash("$week\n" + workouts.joinToString { "${it.day}:${String.format(java.util.Locale.ROOT, "%.6f", it.volume)}" }),
+                hash(workouts.filter { it.day !in tDays }.toString()),
+            )
+        }
 
     const val FINGERPRINTS = "src/test/resources/main-plan-fingerprints.txt"
 
@@ -283,6 +320,8 @@ object PlanGrid {
         val shape: String,
         val rest: String,
         val tWorkouts: Map<Int, String>,
+        val weeks: List<WeekPin>,
+        val tSessions: List<TSession>,
     )
 
     fun pinnedLine(
@@ -302,6 +341,11 @@ object PlanGrid {
             (outcome as? Outcome.Plan)?.let(::shapeHash).orEmpty(),
             plan?.let { workoutsHash(it, days, others = true) }.orEmpty(),
             plan?.let { p -> days.sorted().joinToString(";") { "$it:${workoutsHash(p, setOf(it), others = false)}" } }.orEmpty(),
+            plan
+                ?.let { p ->
+                    weekPins(p, days).joinToString(";") { "${it.index},${it.volume},${it.maxRun},${it.shape},${it.rest}" }
+                }.orEmpty(),
+            plan?.let { p -> tSessions(p).joinToString(";") { "${it.day},${it.t},${it.band}" } }.orEmpty(),
         ).joinToString("|")
     }
 
@@ -330,6 +374,16 @@ object PlanGrid {
                     tWorkouts =
                         f[9].split(";").filter { it.isNotEmpty() }.associate { entry ->
                             entry.substringBefore(":").toInt() to entry.substringAfter(":")
+                        },
+                    weeks =
+                        f[10].split(";").filter { it.isNotEmpty() }.map { entry ->
+                            val w = entry.split(",")
+                            WeekPin(w[0].toInt(), w[1].toDouble(), w[2].toDouble(), w[3], w[4])
+                        },
+                    tSessions =
+                        f[11].split(";").filter { it.isNotEmpty() }.map { entry ->
+                            val t = entry.split(",")
+                            TSession(t[0].toInt(), t[1].toDouble(), t[2].toDouble())
                         },
                 )
             }.associateBy { it.key }
