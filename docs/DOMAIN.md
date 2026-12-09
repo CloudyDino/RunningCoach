@@ -1526,7 +1526,7 @@ Desktop keeps the restore behaviour above. See
 [AcceptWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/AcceptWritePathTest.kt). app default (no book
 source)
 
-Source: [Calendar.kt](/src/main/kotlin/com/runningcoach/domain/Calendar.kt), [FolderCalendar.kt](/src/commonMain/kotlin/com/runningcoach/domain/FolderCalendar.kt), [CalendarEvent.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarEvent.kt), [CalendarSpan.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarSpan.kt), [CalendarMath.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarMath.kt), [DateStretch.kt](/src/commonMain/kotlin/com/runningcoach/domain/DateStretch.kt), [EventStatus.kt](/src/commonMain/kotlin/com/runningcoach/domain/EventStatus.kt)
+Source: [FolderCalendar.kt](/src/commonMain/kotlin/com/runningcoach/domain/FolderCalendar.kt), [CalendarEvent.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarEvent.kt), [CalendarSpan.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarSpan.kt), [CalendarMath.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarMath.kt), [DateStretch.kt](/src/commonMain/kotlin/com/runningcoach/domain/DateStretch.kt), [EventStatus.kt](/src/commonMain/kotlin/com/runningcoach/domain/EventStatus.kt)
 Test: [CalendarTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarTest.kt)
 
 ### Trap: Whole seconds, never fractional minutes

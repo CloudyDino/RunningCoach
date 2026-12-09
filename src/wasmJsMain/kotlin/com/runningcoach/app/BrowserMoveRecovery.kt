@@ -208,17 +208,18 @@ private suspend fun <T> calendarEditChecked(block: suspend () -> T): T =
 
 /**
  * The journal's steps compare the whole record's revision, which an unrelated scoped preference save also moves on. A
- * step refused that way is tried again while its own intents are as it expects; one refused for its own state is not.
+ * step refused that way is tried again for as long as its own intents are as it expects: each such refusal means another
+ * write was stored meanwhile, so a fixed number of tries would let a run of unrelated saves fail a step that nothing
+ * stood in the way of. One refused for its own state is not tried again.
  */
 private suspend fun retried(
     step: suspend () -> Boolean,
     unchanged: suspend () -> Boolean,
 ): Boolean {
-    repeat(JOURNAL_ATTEMPTS - 1) {
+    while (true) {
         if (step()) return true
         if (!unchanged()) return false
     }
-    return step()
 }
 
 internal suspend fun BrowserWriteJournal.upgradeLegacyIntent(
@@ -252,5 +253,3 @@ internal suspend fun BrowserWriteJournal.expandRetried(
         val pending = pending()
         previous in pending && next !in pending && pending.none { it != previous && it.overlaps(next) }
     }
-
-private const val JOURNAL_ATTEMPTS = 3

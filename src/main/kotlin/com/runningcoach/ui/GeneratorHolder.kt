@@ -8,13 +8,12 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.TrainingPlanDto
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.datetime.toKotlinLocalDate
 
 private class DesktopGeneratorSession(
     private val session: AthleteSession,
 ) : GeneratorSession,
     PlanWriteSession by session {
-    override fun generatorToday(plan: TrainingPlanDto) = session.today(plan).toKotlinLocalDate()
+    override fun generatorToday(plan: TrainingPlanDto) = session.today(plan)
 
     override fun generatorLoadError(error: IntervalsApiException) = loadErrorText(error, session)
 

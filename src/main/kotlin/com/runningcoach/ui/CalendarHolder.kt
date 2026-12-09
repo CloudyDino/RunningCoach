@@ -50,9 +50,6 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.plus
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import kotlinx.datetime.toKotlinYearMonth
 import kotlinx.datetime.yearMonth
 
 /**
@@ -134,7 +131,7 @@ class CalendarHolder(
                 first,
                 last,
                 ->
-                EventSpans.spans(session.eventsOverlapping(first.toJavaLocalDate(), last.toJavaLocalDate(), athleteId))
+                EventSpans.spans(session.reads.eventsOverlapping(first, last, athleteId))
             },
         )
 
@@ -190,7 +187,7 @@ class CalendarHolder(
         this@CalendarHolder.records = records.associateBy { it.folderId }
         applyAway(prefs?.settings(athleteId)?.awayPeriods)
         val appliedPlanId = plan.trainingPlanId
-        val today = session.today(plan).toKotlinLocalDate()
+        val today = session.today(plan)
         var selected: Long? = null
         var switched = false
         mutableState.update {
@@ -295,9 +292,7 @@ class CalendarHolder(
     fun stepMonth(by: Long): Job =
         showMonth(
             (
-                state.value.month ?: java.time.YearMonth
-                    .now(session.services.clock)
-                    .toKotlinYearMonth()
+                state.value.month ?: session.deviceToday().let { YearMonth(it.year, it.month) }
             ).plus(by, DateTimeUnit.MONTH),
         )
 
@@ -1065,7 +1060,7 @@ class CalendarHolder(
     /** Today in the athlete's timezone, read once and kept, so every load can build the grid. */
     private suspend fun today(): LocalDate =
         state.value.today
-            ?: session.today().toKotlinLocalDate().also { today -> mutableState.update { it.copy(today = it.today ?: today) } }
+            ?: session.today().also { today -> mutableState.update { it.copy(today = it.today ?: today) } }
 
     /**
      * Reads the events and runs around the month on the grid now and builds it, with the away periods last read; as a
@@ -1077,14 +1072,14 @@ class CalendarHolder(
         val (from, to) = MonthGrid.readSpan(month)
         // The read span's own events, and in a read of their own those that began up to a year before the grid and may
         // still cover it (AC 148).
-        val earlier = session.eventsWithLookback(MonthGrid.span(month).first.toJavaLocalDate(), from.minusDays(1).toJavaLocalDate())
+        val earlier = session.reads.eventsWithLookback(MonthGrid.span(month).first, from.minusDays(1))
         val events =
             CalendarEventRanges.overlapping(
-                (earlier + session.events(from.toJavaLocalDate(), to.toJavaLocalDate())).distinctBy { it.id },
+                (earlier + session.reads.events(from, to)).distinctBy { it.id },
                 from,
                 to,
             )
-        val listed = if (from <= today) session.activities(from.toJavaLocalDate(), minOf(to, today).toJavaLocalDate()) else emptyList()
+        val listed = if (from <= today) session.reads.activities(from, minOf(to, today)) else emptyList()
         val activities = withWorkIntervals(listed, events)
         if (state.value.month != month) return
         monthEvents = events
@@ -1103,7 +1098,7 @@ class CalendarHolder(
         val eventIds = events.filter { it.category == CalendarEvent.WORKOUT }.map { it.id }.toSet()
         val paired = runs.filter { it.pairedEventId in eventIds }.map { it.id }.toSet()
         return try {
-            session.withIntervals(runs, paired)
+            session.reads.withIntervals(runs, paired)
         } catch (e: IntervalsApiException) {
             runs
         }

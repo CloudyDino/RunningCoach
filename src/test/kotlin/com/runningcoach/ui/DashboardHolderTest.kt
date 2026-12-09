@@ -429,7 +429,7 @@ class DashboardHolderTest {
                 MonthGrid
                     .build(
                         YearMonth.of(2027, 3).toKotlinYearMonth(),
-                        session.events(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 7)),
+                        session.reads.events(LocalDate.of(2027, 3, 1).toKotlinLocalDate(), LocalDate.of(2027, 3, 7).toKotlinLocalDate()),
                         emptyList(),
                         session.folderWorkouts(7).associateBy { it.id },
                         today.toKotlinLocalDate(),

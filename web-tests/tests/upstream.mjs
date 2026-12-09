@@ -168,6 +168,17 @@ export async function syntheticUpstream(
     };
 }
 
+/**
+ * Adds to [fake] a plan folder made elsewhere, not applied and with no plan details, holding one workout three days
+ * from now; this browser has no record of it. Returns the folder's name and the workout's.
+ */
+export function addForeignPlan(fake) {
+    const folder = { id: 3010, athlete_id: ATHLETE, name: "Plan from elsewhere", type: "PLAN", start_date_local: `${date(-7)}T00:00:00` };
+    fake.folders.push(folder);
+    fake.workouts.push({ id: 5010, folder_id: folder.id, day: 10, name: "Elsewhere easy", description: "- 6km Z2 Pace", type: "Run" });
+    return { folder: folder.name, workout: "Elsewhere easy" };
+}
+
 /** Opens the production app at [NOW], signed in to the synthetic athlete with a remembered (synthetic) key. */
 export async function openSignedIn(page) {
     await page.clock.setFixedTime(NOW);

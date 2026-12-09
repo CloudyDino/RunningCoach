@@ -2,6 +2,8 @@ package com.runningcoach.web
 
 import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.BrowserCalendarEdits
+import com.runningcoach.app.MoveEntryStatus
+import com.runningcoach.app.MoveService
 import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserPreferencesStore
@@ -66,7 +68,7 @@ class BrowserCalendarActionsTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
                     val views = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now)
@@ -124,6 +126,75 @@ class BrowserCalendarActionsTest {
         }
 
     @Test
+    fun aPickedPlanWithoutABrowserRecordShowsTheDesktopRefusalNotAnError() = pickedPlanWithoutItsRecord(seedOthers = true)
+
+    @Test
+    fun aPickedPlanInABrowserWithNoRecordAtAllShowsTheDesktopRefusalNotAnError() = pickedPlanWithoutItsRecord(seedOthers = false)
+
+    private fun pickedPlanWithoutItsRecord(seedOthers: Boolean) =
+        runHarnessTest {
+            val scope = this
+            initializeTimeZones()
+            withWriteHarness {
+                upstream.edit { state ->
+                    state
+                        .withFolder(COACH, FolderDto(OTHER_PLAN, "Other plan", "PLAN", "2026-12-07T00:00:00", COACH))
+                        .withWorkout(COACH, WorkoutDto(OTHER_WORKOUT, OTHER_PLAN, 3, "Other easy", "- 6km Z2 Pace", "Run"))
+                }
+                if (seedOthers) seedPreferences(calendarEditPreferences())
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserSession(client, reads, store, now)
+                    val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
+                    val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
+                    val calendar =
+                        ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now)
+                            .calendar(RUNNER, null, OTHER_PLAN)
+                            .second
+                    val other =
+                        calendar.weeks
+                            .flatMap { it.days }
+                            .flatMap { it.entries }
+                            .single { it.workout?.id == OTHER_WORKOUT }
+                    assertTrue(other.notApplied)
+
+                    actions.calendarLoaded(calendar)
+                    actions.select(other, calendar)
+                    assertTrue(eventually { !actions.editStatus.value.loading && actions.state.value.move != null })
+                    // As on desktop: the detail with its move refused for want of the plan's record, and no deletion.
+                    assertEquals(null, actions.editStatus.value.error)
+                    assertEquals(
+                        MoveEntryStatus.Disabled(MoveService.NO_RECORD),
+                        actions.state.value.move
+                            ?.status,
+                    )
+                    assertEquals(null, actions.state.value.delete)
+                    actions.openMovePicker()
+                    assertEquals(
+                        false,
+                        actions.state.value.move
+                            ?.picking,
+                    )
+                    assertTrue(upstream.writes().isEmpty())
+                    assertEquals(
+                        if (seedOthers) setOf("$PLAN_FOLDER") else null,
+                        store
+                            .load(COACH)
+                            ?.preferences
+                            ?.plans
+                            ?.keys,
+                    )
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
     fun missingDetailsUsesExplicitExternalMethodAndAllowsPreview() =
         runHarnessTest {
             val scope = this
@@ -135,7 +206,7 @@ class BrowserCalendarActionsTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
                     val calendar = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now).calendar(RUNNER, null).second
@@ -215,7 +286,7 @@ class BrowserCalendarActionsTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val result = BrowserPlanHistory(BrowserCalendarSession(client, reads, store, now), store).start(RUNNER, PLAN_FOLDER)
+                    val result = BrowserPlanHistory(BrowserSession(client, reads, store, now), store).start(RUNNER, PLAN_FOLDER)
                     assertTrue(result is BrowserPlanHistoryResult.Refused)
                     assertEquals(null, store.load(COACH))
                     assertTrue(upstream.writes().isEmpty())
@@ -240,7 +311,7 @@ class BrowserCalendarActionsTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
                     val calendar = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now).calendar(RUNNER, null).second
@@ -292,7 +363,7 @@ class BrowserCalendarActionsTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
                     val calendar = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now).calendar(RUNNER, null).second
@@ -335,7 +406,7 @@ class BrowserCalendarActionsTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
                     val calendar = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now).calendar(RUNNER, null).second
@@ -395,7 +466,7 @@ class BrowserCalendarActionsTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
                     val recovery = BrowserCalendarRecovery(COACH, store, edits, session)
@@ -462,7 +533,7 @@ class BrowserCalendarActionsTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
                     val views = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now)
@@ -601,7 +672,7 @@ class BrowserCalendarActionsTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
                     val views = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now)

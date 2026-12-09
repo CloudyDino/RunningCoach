@@ -37,7 +37,7 @@ class BrowserPlanRecoveryTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val writing = browserPlanWriting(BrowserCalendarSession(client, reads, store, now), databaseName)
+                    val writing = browserPlanWriting(BrowserSession(client, reads, store, now), databaseName)
                     val recovery = BrowserPlanRecovery(writing, store, COACH)
                     upstream.script(ANY_WRITE, behavior = Faults.landThenFail())
                     val failure =
@@ -73,7 +73,7 @@ class BrowserPlanRecoveryTest {
                     val reads =
                         AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store)
+                    val session = BrowserSession(client, reads, store)
                     val recovery = BrowserPlanRecovery(browserPlanWriting(session, databaseName), store, COACH)
                     recovery.refresh(RUNNER)
                     assertEquals(RUNNER, recovery.state.value.athleteId)
@@ -101,7 +101,7 @@ class BrowserPlanRecoveryTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val writing = browserPlanWriting(BrowserCalendarSession(client, reads, store, now), databaseName)
+                    val writing = browserPlanWriting(BrowserSession(client, reads, store, now), databaseName)
                     val recovery = BrowserPlanRecovery(writing, store, COACH)
                     upstream.script(ANY_WRITE, behavior = Faults.serverError(500))
                     val failure =
@@ -162,7 +162,7 @@ class BrowserPlanRecoveryTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val writing = browserPlanWriting(BrowserCalendarSession(client, reads, store, now), databaseName)
+                    val writing = browserPlanWriting(BrowserSession(client, reads, store, now), databaseName)
                     val recovery = BrowserPlanRecovery(writing, store, COACH)
                     upstream.script(ANY_WRITE, behavior = Faults.serverError(500))
                     val failure =
@@ -180,9 +180,12 @@ class BrowserPlanRecoveryTest {
                     recovery.check(id, COACH, retry = true)
                     assertEquals(sent, upstream.writes().size)
                     assertEquals(COACH, recovery.state.value.athleteId)
-                    val pending = recovery.state.value.pending
-                    val shownPending = pending.single()
-                    assertEquals(id, shownPending.id)
+                    assertEquals(
+                        id,
+                        recovery.state.value.pending
+                            .single()
+                            .id,
+                    )
                     assertEquals("This plan write is no longer pending.", recovery.state.value.message)
 
                     recovery.refresh(RUNNER)

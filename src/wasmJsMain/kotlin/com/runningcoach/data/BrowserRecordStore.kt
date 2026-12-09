@@ -12,8 +12,9 @@ import kotlin.uuid.Uuid
 /**
  * Atomic storage for one opaque record. A missing record is never replaced with defaults: callers must explicitly
  * establish that creating one is safe. A cancelled operation may still commit, so its outcome must be read back.
+ * Its compare-and-set writes are open so tests can commit another writer's change just before one.
  */
-internal class BrowserRecordStore(
+internal open class BrowserRecordStore(
     private val databaseName: String,
 ) {
     @Serializable
@@ -30,12 +31,12 @@ internal class BrowserRecordStore(
     suspend fun create(payload: String): Boolean = execute("create", "", Uuid.random().toString(), payload) == "true"
 
     /** Replaces exactly the revision that was read; returns false if another writer changed or removed it. */
-    suspend fun replace(
+    open suspend fun replace(
         revision: String,
         payload: String,
     ): Boolean = execute("replace", revision, Uuid.random().toString(), payload) == "true"
 
-    suspend fun replaceIndependent(
+    open suspend fun replaceIndependent(
         revision: String,
         payload: String,
         resources: Set<String>,
@@ -80,19 +81,19 @@ internal class BrowserRecordStore(
     }
 
     /** Reserves all of an intent's resources atomically, unless any unresolved intent conflicts. */
-    suspend fun beginScoped(
+    open suspend fun beginScoped(
         revision: String,
         intent: BrowserScopedWriteIntent,
     ): Boolean = execute("beginScoped", revision, Uuid.random().toString(), intent.encode()) == "true"
 
     /** Clears only the exact scoped intent that the caller has reconciled. */
-    suspend fun finishScoped(
+    open suspend fun finishScoped(
         revision: String,
         intent: BrowserScopedWriteIntent,
     ): Boolean = execute("finishScoped", revision, Uuid.random().toString(), intent.encode()) == "true"
 
     /** Atomically expands an active reservation without dropping any of its existing resources. */
-    suspend fun expandScoped(
+    open suspend fun expandScoped(
         revision: String,
         previous: BrowserScopedWriteIntent,
         next: BrowserScopedWriteIntent,
@@ -103,7 +104,7 @@ internal class BrowserRecordStore(
     }
 
     /** Replaces safety history while preserving every pending scoped intent. */
-    suspend fun replaceScoped(
+    open suspend fun replaceScoped(
         revision: String,
         payload: String,
         intent: BrowserScopedWriteIntent,

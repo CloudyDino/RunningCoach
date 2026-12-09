@@ -12,6 +12,7 @@ import com.runningcoach.ui.DashboardHolder
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -173,9 +174,9 @@ class AthleteSessionTest {
             session.athlete()
             session.trainingPlan()
             session.today()
-            session.activities(from, to, withIntervalsFor = setOf("a1"))
-            session.wellness(from, to)
-            session.events(from, to)
+            session.reads.activities(from.toKotlinLocalDate(), to.toKotlinLocalDate(), withIntervalsFor = setOf("a1"))
+            session.reads.wellness(from.toKotlinLocalDate(), to.toKotlinLocalDate())
+            session.reads.events(from.toKotlinLocalDate(), to.toKotlinLocalDate())
 
             val paths = server.requests.map { it.path }
             listOf(base, "$base/training-plan", "$base/activities", "$base/activities/a1", "$base/wellness", "$base/events")
@@ -190,7 +191,7 @@ class AthleteSessionTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"Pacific/Auckland"}""")
             val session = session()
 
-            assertEquals(LocalDate.of(2027, 3, 4), session.today())
+            assertEquals(LocalDate.of(2027, 3, 4).toKotlinLocalDate(), session.today())
             assertEquals(LocalDate.of(2027, 3, 4), todayFor("Pacific/Auckland", clock))
             session.close()
         }
@@ -203,9 +204,9 @@ class AthleteSessionTest {
             val session = session()
             val plan = session.trainingPlan()
 
-            assertEquals(LocalDate.of(2027, 3, 4), session.today(plan))
-            assertEquals(LocalDate.of(2027, 3, 4), session.athleteToday(plan))
-            assertEquals(LocalDate.of(2027, 3, 4), session.today())
+            assertEquals(LocalDate.of(2027, 3, 4).toKotlinLocalDate(), session.today(plan))
+            assertEquals(LocalDate.of(2027, 3, 4).toKotlinLocalDate(), session.athleteToday(plan))
+            assertEquals(LocalDate.of(2027, 3, 4).toKotlinLocalDate(), session.today())
             session.close()
         }
 
@@ -215,7 +216,7 @@ class AthleteSessionTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
             val session = session()
 
-            assertEquals(LocalDate.of(2027, 3, 3), session.today())
+            assertEquals(LocalDate.of(2027, 3, 3).toKotlinLocalDate(), session.today())
             assertEquals(LocalDate.of(2027, 3, 3), todayFor(null, clock))
             assertEquals(LocalDate.of(2027, 3, 3), todayFor("Not/AZone", clock))
             assertEquals(LocalDate.of(2027, 3, 3), todayFor("", clock))

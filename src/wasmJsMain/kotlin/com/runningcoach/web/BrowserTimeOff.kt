@@ -61,7 +61,7 @@ import kotlin.uuid.Uuid
  * desktop's preferences file.
  */
 internal class BrowserTimeOffSession(
-    private val session: BrowserCalendarSession,
+    private val session: BrowserSession,
     private val reads: AthleteReads,
     private val store: BrowserPreferencesStore,
     journal: BrowserWriteJournal,

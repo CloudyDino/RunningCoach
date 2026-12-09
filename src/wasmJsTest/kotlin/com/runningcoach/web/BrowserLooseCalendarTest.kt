@@ -72,7 +72,7 @@ class BrowserLooseCalendarTest {
                 try {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
-                    val session = BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName), now)
+                    val session = BrowserSession(client, reads, BrowserPreferencesStore(databaseName), now)
                     val edits = BrowserCalendarEdits(session, journal).loose
                     assertNotNull(loose.begin(RUNNER, COACH, null, 8801, source, destination, listOf(8801), source))
                     assertIs<PendingEditResult.Released>(edits.reconcileLooseEdits().single())
@@ -97,7 +97,7 @@ class BrowserLooseCalendarTest {
                 try {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
-                    val session = BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName), now)
+                    val session = BrowserSession(client, reads, BrowserPreferencesStore(databaseName), now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH)).loose
                     assertIs<MoveEntryStatus.Failure>(edits.entryStatus(8801, source))
                     val missing = assertIs<LoosePreviewResult.Failure>(edits.preview(8801, source, destination))
@@ -130,7 +130,7 @@ class BrowserLooseCalendarTest {
                 try {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
-                    val session = BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName), now)
+                    val session = BrowserSession(client, reads, BrowserPreferencesStore(databaseName), now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH)).loose
                     for (target in listOf(destination, null)) {
                         val preview = assertIs<LoosePreviewResult.Ready>(edits.preview(8801, source, target)).preview
@@ -181,7 +181,7 @@ class BrowserLooseCalendarTest {
                     val journal = BrowserWriteJournal(databaseName, COACH)
                     val edits =
                         BrowserCalendarEdits(
-                            BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName), now),
+                            BrowserSession(client, reads, BrowserPreferencesStore(databaseName), now),
                             journal,
                         ).loose
                     val preview = assertIs<LoosePreviewResult.Ready>(edits.preview(8801, source, destination)).preview
@@ -213,7 +213,7 @@ class BrowserLooseCalendarTest {
                     reads.select(RUNNER)
                     val journal = BrowserWriteJournal(databaseName, COACH)
                     val base = BrowserLooseEditRecovery(journal)
-                    val session = BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName), now)
+                    val session = BrowserSession(client, reads, BrowserPreferencesStore(databaseName), now)
                     for (switchAfterBegin in listOf(true, false)) {
                         val recovery =
                             object : LooseEditRecovery by base {
@@ -269,7 +269,7 @@ class BrowserLooseCalendarTest {
                 try {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
-                    val session = BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName), now)
+                    val session = BrowserSession(client, reads, BrowserPreferencesStore(databaseName), now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH)).loose
                     val preview = assertIs<LoosePreviewResult.Ready>(edits.preview(8801, source, destination)).preview
                     assertTrue(preview.check.hardBlocks.isEmpty())
@@ -302,7 +302,7 @@ class BrowserLooseCalendarTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val calendarEdits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val edits = calendarEdits.loose
                     val recovery = BrowserCalendarRecovery(COACH, store, calendarEdits, session)
@@ -351,7 +351,7 @@ class BrowserLooseCalendarTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val calendarEdits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val edits = calendarEdits.loose
                     val recovery = BrowserCalendarRecovery(COACH, store, calendarEdits, session)
@@ -365,7 +365,7 @@ class BrowserLooseCalendarTest {
                     assertIs<PendingEditResult.Unresolved>(edits.reconcileLooseEdits().single())
                     val otherTab =
                         BrowserCalendarEdits(
-                            BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName), now),
+                            BrowserSession(client, reads, BrowserPreferencesStore(databaseName), now),
                             BrowserWriteJournal(databaseName, COACH),
                         ).loose
                     assertIs<LoosePreviewResult.Failure>(otherTab.preview(8802, destination, source))
@@ -410,7 +410,7 @@ class BrowserLooseCalendarTest {
                 try {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
-                    val session = BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName), now)
+                    val session = BrowserSession(client, reads, BrowserPreferencesStore(databaseName), now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH)).loose
                     val preview = assertIs<LoosePreviewResult.Ready>(edits.preview(8801, source, destination)).preview
                     upstream.edit { it.editEvent(RUNNER, 8801) { event -> event.copy(name = "Changed elsewhere") } }
@@ -440,7 +440,7 @@ class BrowserLooseCalendarTest {
                 try {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
-                    val session = BrowserCalendarSession(client, reads, BrowserPreferencesStore(databaseName), now)
+                    val session = BrowserSession(client, reads, BrowserPreferencesStore(databaseName), now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH)).loose
                     val preview = assertIs<LoosePreviewResult.Ready>(edits.preview(8801, source, null)).preview
                     upstream.script("DELETE", "/athlete/$RUNNER/events/8801", behavior = Faults.landThenDisconnect())
@@ -470,7 +470,7 @@ class BrowserLooseCalendarTest {
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     reads.select(RUNNER)
                     val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val session = BrowserSession(client, reads, store, now)
                     val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
                     val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
                     val calendar =

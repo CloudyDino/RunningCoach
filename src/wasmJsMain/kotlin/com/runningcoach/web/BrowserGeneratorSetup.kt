@@ -17,7 +17,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 internal class BrowserGeneratorSetup(
-    private val session: BrowserCalendarSession,
+    private val session: BrowserSession,
     private val store: BrowserPreferencesStore,
     private val history: BrowserPlanHistory,
     private val loadError: (IntervalsApiException) -> String = { readLoadErrorText(it) },

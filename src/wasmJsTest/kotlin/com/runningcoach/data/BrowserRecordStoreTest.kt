@@ -3,14 +3,20 @@ package com.runningcoach.data
 import com.runningcoach.app.BrowserWriteGuard
 import com.runningcoach.app.BrowserWriteResources
 import com.runningcoach.app.WriteReservations
+import com.runningcoach.app.beginRetried
+import com.runningcoach.app.expandRetried
+import com.runningcoach.app.finishRetried
 import com.runningcoach.app.installFakeLocksIfNeeded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.await
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.datetime.LocalDate
 import kotlin.js.Promise
 import kotlin.test.Test
@@ -20,6 +26,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -1024,6 +1031,175 @@ class BrowserRecordStoreTest {
                 deleteDatabase(name).await()
             }
         }
+
+    @Test
+    fun aScopedUpdateIsAppliedAgainOverARunOfUnrelatedSaves() =
+        interleaved { name ->
+            var saves = 0
+            val records = InterleavedRecords(name, times = 5) { saveName(name, "i3", "Other ${++saves}") }
+            val access = BrowserPreferencesAccess(BrowserPreferencesStore(name, records), "i1")
+            val saved = access.updateScoped(setOf(PreferenceResources.athlete("i2"))) { it.withName("i2", "Mine") }
+            assertEquals(6, records.writes, "Five lost writes, then the one applied to the fresh record")
+            val stored = requireNotNull(BrowserPreferencesStore(name).load("i1")).preferences
+            assertEquals(mapOf("i2" to "Mine", "i3" to "Other 5"), stored.athleteNames)
+            assertEquals(stored, saved)
+        }
+
+    @Test
+    fun aScopedUpdateIsRefusedWhenItsOwnPartitionMovedOnAndKeepsTheOtherWritersValue() =
+        interleaved { name ->
+            val records = InterleavedRecords(name) { saveName(name, "i2", "Other") }
+            val access = BrowserPreferencesAccess(BrowserPreferencesStore(name, records), "i1")
+            assertFailsWith<PreferencesAccessException> {
+                access.updateScoped(setOf(PreferenceResources.athlete("i2"))) { it.withName("i2", "Mine") }
+            }
+            assertEquals(1, records.writes)
+            assertEquals(mapOf("i2" to "Other"), requireNotNull(BrowserPreferencesStore(name).load("i1")).preferences.athleteNames)
+        }
+
+    @Test
+    fun aScopedUpdateIsRefusedWhenAConflictingReservationBeganBeforeItsWrite() =
+        interleaved { name ->
+            val other = BrowserScopedWriteIntent("other", "synthetic", listOf(PreferenceResources.athlete("i2")), "other")
+            val records =
+                InterleavedRecords(name) {
+                    val plain = BrowserRecordStore(name)
+                    assertTrue(plain.beginScoped(requireNotNull(plain.load()).revision, other))
+                }
+            val access = BrowserPreferencesAccess(BrowserPreferencesStore(name, records), "i1")
+            assertFailsWith<PreferencesAccessException> {
+                access.updateScoped(setOf(PreferenceResources.athlete("i2"))) { it.withName("i2", "Mine") }
+            }
+            assertEquals(1, records.writes)
+            val stored = requireNotNull(BrowserRecordStore(name).load())
+            assertEquals(listOf(other.encode()), stored.scoped)
+            assertEquals(preferences, BrowserPreferencesCodec.decode(stored.payload, "i1"))
+        }
+
+    @Test
+    fun aWholeRecordUpdateIsNeverAppliedAgain() =
+        interleaved { name ->
+            val unscoped = InterleavedRecords(name) { saveName(name, "i3", "Other") }
+            assertFailsWith<PreferencesAccessException> {
+                BrowserPreferencesAccess(BrowserPreferencesStore(name, unscoped), "i1").update { it.withName("i2", "Mine") }
+            }
+            assertEquals(1, unscoped.writes)
+            val everything = InterleavedRecords(name) { saveName(name, "i3", "Other again") }
+            assertFailsWith<PreferencesAccessException> {
+                BrowserPreferencesAccess(BrowserPreferencesStore(name, everything), "i1").updateScoped(setOf("*")) {
+                    it.withName("i2", "Mine")
+                }
+            }
+            assertEquals(1, everything.writes)
+            assertEquals(
+                mapOf("i3" to "Other again"),
+                requireNotNull(BrowserPreferencesStore(name).load("i1")).preferences.athleteNames,
+            )
+        }
+
+    @Test
+    fun journalStepsRideOutARunOfUnrelatedSaves() =
+        interleaved { name ->
+            var saves = 0
+            val records = InterleavedRecords(name, times = 15) { saveName(name, "i3", "Other ${++saves}") }
+            val journal = BrowserWriteJournal(name, "i1", records)
+            val expanded = MINE.copy(resources = MINE.resources + WriteReservations.libraryWorkout("i1", 700, 10), details = "after")
+            assertTrue(journal.beginRetried(MINE))
+            assertTrue(journal.expandRetried(MINE, expanded))
+            assertTrue(journal.finishRetried(expanded))
+            assertEquals(15, saves)
+            assertEquals(18, records.writes, "Each step lost five writes to unrelated saves, then landed")
+            assertTrue(journal.pending().isEmpty())
+        }
+
+    @Test
+    fun journalStepsStopRetryingOnceTheirOwnStateChanged() =
+        interleaved { name ->
+            val plain = BrowserRecordStore(name)
+            val overlapping = BrowserScopedWriteIntent("other", "synthetic", MINE.resources, "other")
+            val begin = InterleavedRecords(name) { assertTrue(plain.beginScoped(requireNotNull(plain.load()).revision, overlapping)) }
+            assertFalse(BrowserWriteJournal(name, "i1", begin).beginRetried(MINE))
+            assertEquals(1, begin.writes)
+            assertTrue(plain.finishScoped(requireNotNull(plain.load()).revision, overlapping))
+
+            assertTrue(plain.beginScoped(requireNotNull(plain.load()).revision, MINE))
+            val finishedElsewhere = suspend { assertTrue(plain.finishScoped(requireNotNull(plain.load()).revision, MINE)) }
+            val finish = InterleavedRecords(name, block = finishedElsewhere)
+            assertFalse(BrowserWriteJournal(name, "i1", finish).finishRetried(MINE))
+            assertEquals(1, finish.writes)
+
+            assertTrue(plain.beginScoped(requireNotNull(plain.load()).revision, MINE))
+            val expand = InterleavedRecords(name, block = finishedElsewhere)
+            val expanded = MINE.copy(resources = MINE.resources + WriteReservations.libraryWorkout("i1", 700, 10))
+            assertFalse(BrowserWriteJournal(name, "i1", expand).expandRetried(MINE, expanded))
+            assertEquals(1, expand.writes)
+            assertTrue(BrowserWriteJournal(name, "i1").pending().isEmpty())
+        }
+
+    @Test
+    fun journalStepsAndScopedUpdatesLandWhileAnotherTabKeepsSaving() =
+        interleaved { name ->
+            val other = BrowserPreferencesAccess(BrowserPreferencesStore(name), "i1")
+            val journal = BrowserWriteJournal(name, "i1")
+            val access = BrowserPreferencesAccess(BrowserPreferencesStore(name), "i1")
+            var saves = 0
+            coroutineScope {
+                val saving =
+                    launch {
+                        while (true) {
+                            try {
+                                other.updateScoped(setOf(PreferenceResources.athlete("i3"))) { it.withName("i3", "Other ${++saves}") }
+                            } catch (e: PreferencesAccessException) {
+                                // Lost to this tab's own write; the next one tries again.
+                            }
+                            yield()
+                        }
+                    }
+                repeat(STRESS_ROUNDS) { round ->
+                    val intent = MINE.copy(id = "mine-$round")
+                    val expanded = intent.copy(resources = intent.resources + WriteReservations.libraryWorkout("i1", 700, 10))
+                    assertTrue(journal.beginRetried(intent), "begin $round")
+                    assertTrue(journal.expandRetried(intent, expanded), "expand $round")
+                    withContext(BrowserPendingWriteContext(expanded)) { access.update { it.withName("i2", "Mine $round") } }
+                    assertTrue(journal.finishRetried(expanded), "finish $round")
+                }
+                saving.cancel()
+            }
+            assertTrue(saves > 0)
+            assertTrue(journal.pending().isEmpty())
+            assertEquals(
+                "Mine ${STRESS_ROUNDS - 1}",
+                requireNotNull(BrowserPreferencesStore(name).load("i1")).preferences.athleteNames["i2"],
+            )
+        }
+
+    /** [block] on a fresh database holding [preferences], with a bound on how long it may take. */
+    private fun interleaved(block: suspend (String) -> Unit) =
+        runTest(timeout = 30.seconds) {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                assertTrue(BrowserPreferencesStore(name).createAfterHistoryVerified(preferences))
+                block(name)
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    private suspend fun saveName(
+        name: String,
+        athleteId: String,
+        value: String,
+    ) {
+        BrowserPreferencesAccess(BrowserPreferencesStore(name), "i1").updateScoped(setOf(PreferenceResources.athlete(athleteId))) {
+            it.withName(athleteId, value)
+        }
+    }
+
+    private fun AppPreferences.withName(
+        athleteId: String,
+        value: String,
+    ) = copy(athleteNames = athleteNames + (athleteId to value))
 }
 
 private fun importer(backup: BrowserPreferencesBackup): BrowserPreferencesBackup.Import {
@@ -1143,3 +1319,62 @@ private fun injectQuotaFailure(): JsAny =
     )
 
 private fun restorePut(original: JsAny): Unit = js("{ globalThis.IDBObjectStore.prototype.put = original; }")
+
+private val MINE = BrowserScopedWriteIntent("mine", "synthetic", listOf(PreferenceResources.athlete("i2")), "before")
+
+private const val STRESS_ROUNDS = 20
+
+/**
+ * Records whose compare-and-set writes each first run [block], another writer's change committed between the caller's read
+ * and its write, for the first [times] writes. [writes] counts every write tried.
+ */
+private class InterleavedRecords(
+    name: String,
+    private var times: Int = 1,
+    private val block: suspend () -> Unit,
+) : BrowserRecordStore(name) {
+    var writes = 0
+        private set
+
+    private suspend fun <T> interleaved(write: suspend () -> T): T {
+        writes++
+        if (times > 0) {
+            times--
+            block()
+        }
+        return write()
+    }
+
+    override suspend fun replace(
+        revision: String,
+        payload: String,
+    ) = interleaved { super.replace(revision, payload) }
+
+    override suspend fun replaceIndependent(
+        revision: String,
+        payload: String,
+        resources: Set<String>,
+    ) = interleaved { super.replaceIndependent(revision, payload, resources) }
+
+    override suspend fun beginScoped(
+        revision: String,
+        intent: BrowserScopedWriteIntent,
+    ) = interleaved { super.beginScoped(revision, intent) }
+
+    override suspend fun finishScoped(
+        revision: String,
+        intent: BrowserScopedWriteIntent,
+    ) = interleaved { super.finishScoped(revision, intent) }
+
+    override suspend fun expandScoped(
+        revision: String,
+        previous: BrowserScopedWriteIntent,
+        next: BrowserScopedWriteIntent,
+    ) = interleaved { super.expandScoped(revision, previous, next) }
+
+    override suspend fun replaceScoped(
+        revision: String,
+        payload: String,
+        intent: BrowserScopedWriteIntent,
+    ) = interleaved { super.replaceScoped(revision, payload, intent) }
+}
