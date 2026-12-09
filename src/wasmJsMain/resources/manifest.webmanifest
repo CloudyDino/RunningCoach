@@ -5,7 +5,7 @@
   "description": "Training plans and suggestions on your intervals.icu calendar.",
   "start_url": "/RunningCoach/",
   "scope": "/RunningCoach/",
-  "display": "standalone",
+  "display": "minimal-ui",
   "background_color": "#0F0F1A",
   "theme_color": "#0F0F1A",
   "icons": [

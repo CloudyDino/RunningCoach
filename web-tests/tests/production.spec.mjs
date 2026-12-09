@@ -15,6 +15,14 @@ async function expectPng(page, url, size) {
 
 const DIST = fileURLToPath(new URL("../../build/dist/wasmJs/productionExecutable/", import.meta.url));
 
+/** The manifest's `display` as docs/web-app/RELEASE_CHECKS.md decides it for sign-in ("Installed web app and sign-in"). */
+function documentedDisplay() {
+    const doc = readFileSync(fileURLToPath(new URL("../../docs/web-app/RELEASE_CHECKS.md", import.meta.url)), "utf8");
+    const display = doc.match(/The manifest's `display` is `([a-z-]+)`/)?.[1];
+    expect(display, "the display documented in RELEASE_CHECKS.md").toBeTruthy();
+    return display;
+}
+
 test.describe("production distribution under /RunningCoach/", () => {
     test("loads its JavaScript and Wasm from the subpath and runs under the CSP", async ({ page }) => {
         const log = await watch(page);
@@ -47,7 +55,7 @@ test.describe("production distribution under /RunningCoach/", () => {
             short_name: "RunningCoach",
             start_url: "/RunningCoach/",
             scope: "/RunningCoach/",
-            display: "standalone",
+            display: documentedDisplay(),
             background_color: "#0F0F1A",
             theme_color: "#0F0F1A",
         });
@@ -59,6 +67,8 @@ test.describe("production distribution under /RunningCoach/", () => {
         }
         const touch = await page.locator('link[rel="apple-touch-icon"]').evaluate((link) => link.href);
         await expectPng(page, touch, 180);
+        // Neither web-app-capable tag, which would open an iOS Home Screen icon standalone whatever the display says.
+        await expect(page.locator('meta[name="apple-mobile-web-app-capable"], meta[name="mobile-web-app-capable"]')).toHaveCount(0);
         const colours = await page.locator('meta[name="theme-color"]').evaluateAll((m) => m.map((e) => [e.media, e.content]));
         expect(colours).toEqual([["(prefers-color-scheme: light)", "#FFFFFF"], ["(prefers-color-scheme: dark)", "#0F0F1A"]]);
         expect(log.violations, "CSP violations").toEqual([]);
