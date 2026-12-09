@@ -1315,11 +1315,15 @@ internal class PlanContext(
                 // A run cap stands in for the share; without one, a week of too few runs to be held to the share splits
                 // evenly instead.
                 val even = roles.runCap == null && !spec.method.longRunShareBinds(runs)
-                // An Upper week of enough runs also holds its long run to the band's share of the week.
+                // An Upper week of enough runs also holds its long run to the band's share of the week, rounded up when
+                // runs held to it rounded down could not carry the week (within the tolerance rule 2 allows).
                 val upperShare =
-                    VolumeMath
-                        .wholeUnits(DanielsBands.UPPER_LONG_RUN_SHARE * (target + shakeoutVolume), unit)
-                        .takeIf { upper && runs >= DanielsBands.UPPER_SHARE_MIN_RUNS }
+                    (DanielsBands.UPPER_LONG_RUN_SHARE * (target + shakeoutVolume))
+                        .let { share ->
+                            VolumeMath.wholeUnits(share, unit).let { whole ->
+                                if (whole * runs < wholeUnits(target + shakeoutVolume)) VolumeMath.ceilUnits(share, unit) else whole
+                            }
+                        }.takeIf { upper && runs >= DanielsBands.UPPER_SHARE_MIN_RUNS }
                 val cap = if (even) available else minOf(shareCap, upperShare ?: shareCap)
                 val maxRun = runLimitUnits?.let { minOf(cap, it) } ?: cap
                 // The long run grows past its share only as far as the easy runs need to stay under it.

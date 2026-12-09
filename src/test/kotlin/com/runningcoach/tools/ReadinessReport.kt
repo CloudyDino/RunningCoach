@@ -61,6 +61,8 @@ private val RUNNERS =
         Runner("Slow half at 30 mi/week (5 runs, VDOT 24)", daniels(HALF_MARATHON_M, 5, 16, 30.0, 9.0, 24.0)),
         Runner("Half at 60 mi/week on 4 runs (VDOT 38)", daniels(HALF_MARATHON_M, 4, 16, 60.0, 18.0, 38.0)),
         Runner("Half at 60 mi/week on 3 runs (VDOT 38)", daniels(HALF_MARATHON_M, 3, 16, 60.0, 18.0, 38.0)),
+        Runner("Marathon at 25 mi/week on 4 runs (VDOT 30)", daniels(MARATHON_M, 4, 18, 25.0, 8.0, 30.0)),
+        Runner("Marathon at 60 mi/week on 4 runs (VDOT 30)", daniels(MARATHON_M, 4, 18, 60.0, 15.0, 30.0)),
     )
 
 fun main() {

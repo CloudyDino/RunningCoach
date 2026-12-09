@@ -15,7 +15,8 @@ data class RaceNeeds(
  * figure shown as the need, 10.0 mi, meets it. [paceMaxRun] is, for a Daniels plan, the longest run Daniels allows a
  * 40+ mi week in metres (150 minutes at the slow end of its E band); null for another method. [runCap] is the longest run
  * the plan's own Upper weeks hold ([PlanIntent.danielsMaxRun]; null with none), which is longer than [paceMaxRun]
- * only where holding the [currentVolume] over [runsPerWeek] runs needs it ([capWaived]).
+ * only where holding the [currentVolume] over [runsPerWeek] runs needs it ([capWaived]). [freeDays] is the weekdays not
+ * marked unavailable, the most runs a week the plan could take.
  */
 data class PlanFit(
     val distanceM: Double,
@@ -29,17 +30,18 @@ data class PlanFit(
     val runCap: Double? = null,
     val currentVolume: Double = 0.0,
     val runsPerWeek: Int = 0,
+    val freeDays: Int = 7,
 ) {
     val peakMet: Boolean get() = peak >= neededPeak - tolerance
     val longRunMet: Boolean get() = longest >= neededLongRun - tolerance
     val meets: Boolean get() = peakMet && longRunMet
 
     /**
-     * Whether a run cap is what keeps the long run short of its need (user decision 2026-12-09): the plan's long run is
-     * at its [runCap], which is under the need, so no more mileage, runs or weeks would lengthen it.
+     * Whether a run cap is what keeps the long run short of its need (user decision 2026-12-09): the plan's [runCap] is
+     * under the need, so no more mileage, runs or weeks would lengthen the long run to it, wherever the long run is now.
      */
     val capLimited: Boolean
-        get() = !longRunMet && runCap != null && runCap < neededLongRun - tolerance && longest >= runCap - tolerance
+        get() = !longRunMet && runCap != null && runCap < neededLongRun - tolerance
 
     /** Whether the plan's runs go past Daniels' 150 minutes to hold the current volume ([runCap] past [paceMaxRun]). */
     val capWaived: Boolean get() = runCap != null && paceMaxRun != null && runCap > paceMaxRun + tolerance
@@ -111,6 +113,7 @@ object RacePlanFit {
             runCap = plan.intent.danielsMaxRun.takeIf { method.id == MethodId.DANIELS },
             currentVolume = plan.spec.currentVolume,
             runsPerWeek = plan.spec.runsPerWeek,
+            freeDays = kotlinx.datetime.DayOfWeek.entries.size - plan.spec.unavailableDays.size,
         )
     }
 

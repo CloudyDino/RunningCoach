@@ -119,7 +119,7 @@ data class ReadinessNote(
 
     /**
      * The line for a plan whose runs go past Daniels' 150 minutes to hold the current volume ([PlanFit.capWaived], user
-     * decision 2026-12-09): the runs a week that would keep every run within it.
+     * decision 2026-12-09): the runs a week that would keep every run within it, never more than the athlete's free days.
      */
     private fun waivedCapLine(
         fit: PlanFit,
@@ -127,8 +127,13 @@ data class ReadinessNote(
     ): ReadinessLine? {
         if (!fit.capWaived) return null
         val cap = checkNotNull(fit.paceMaxRun)
-        val runs = fit.runsWithinCap?.takeIf { it <= PlanRequestValidator.RUNS_PER_WEEK.last }
-        val fix = runs?.let { "With $it runs a week, every run could stay within it." } ?: "More runs a week would bring them within it."
+        val runs = fit.runsWithinCap
+        val fix =
+            when {
+                runs == null || runs > PlanRequestValidator.RUNS_PER_WEEK.last -> "More runs a week would bring them within it."
+                runs > fit.freeDays -> "Freeing more days to run would bring them within it."
+                else -> "With $runs runs a week, every run could stay within it."
+            }
         return ReadinessLine(
             "To keep your current ${value(ReadinessSignal.WEEKLY_DISTANCE, fit.currentVolume)} a week on ${fit.runsPerWeek} runs, " +
                 "this plan's runs go past Daniels' ${DanielsBands.MAX_RUN_SEC / SECONDS_PER_MINUTE}-minute cap, " +
@@ -144,8 +149,7 @@ data class ReadinessNote(
      * run short ([PlanFit.capLimited]), at any distance, nothing more would help, and the runner may not finish
      * comfortably: walk breaks, a shorter race or this distance later (user decision 2026-12-09). Otherwise one more run a
      * week when that plan meets the needs; else the earliest later race whose plan does, where one does, a shorter race
-     * (never for the 5K or the mile) and, where it holds the plan back from a need, a higher typed ceiling; and, when
-     * Daniels' 150 minutes at the runner's easy pace is short of the long run the race needs, walk breaks.
+     * (never for the 5K or the mile) and, where it holds the plan back from a need, a higher typed ceiling.
      */
     private fun planFitLine(
         readiness: GeneratedPlanReadiness,
@@ -191,15 +195,15 @@ data class ReadinessNote(
                             )} holds this plan back; raising it, if that's safe for you, lets it build further."
                         },
                         consider(readiness.laterRaceDate),
-                        walkBreaks(fit, needs, value),
                     )
             }
         return ReadinessLine((listOf(status, figures) + fix).joinToString(" "), false)
     }
 
     /**
-     * What a runner can do when Daniels' 150 minutes at their easy pace keeps the long run short of the [needs] (user
-     * decision 2026-12-09): walk breaks, a shorter race (never short of the 5K or the mile), or this distance later.
+     * What a runner can do when the plan's run cap keeps the long run short of the [needs] (user decision 2026-12-09):
+     * walk breaks, a shorter race (never short of the 5K or the mile), or this distance later. The cap named is Daniels'
+     * 150 minutes at the runner's easy pace, or, where holding the current volume waives it, the plan's own.
      */
     private fun capLimitedFix(
         fit: PlanFit,
@@ -215,14 +219,16 @@ data class ReadinessNote(
                 },
                 "come back to this distance once your easy pace is faster",
             )
+        val minutes = DanielsBands.MAX_RUN_SEC / SECONDS_PER_MINUTE
         val cap =
-            fit.paceMaxRun?.let {
-                "Daniels caps a long run at ${DanielsBands.MAX_RUN_SEC / SECONDS_PER_MINUTE} minutes, ${value(
-                    ReadinessSignal.LONGEST_RUN,
-                    it,
-                )} at your easy pace"
+            when {
+                fit.capWaived ->
+                    "This plan's runs go to ${value(ReadinessSignal.LONGEST_RUN, checkNotNull(fit.runCap))}, past Daniels' " +
+                        "$minutes minutes only to hold your current volume"
+                fit.paceMaxRun != null ->
+                    "Daniels caps a long run at $minutes minutes, ${value(ReadinessSignal.LONGEST_RUN, fit.paceMaxRun)} at your easy pace"
+                else -> "This plan's runs are capped"
             }
-                ?: "This plan's runs are capped"
         return "$cap, short of the ${value(ReadinessSignal.LONGEST_RUN, needs.longRunM)} long run a $race needs: " +
             "${options.dropLast(1).joinToString(", ")}, or ${options.last()}."
     }
@@ -239,18 +245,6 @@ data class ReadinessNote(
             )
         if (options.isEmpty()) return null
         return "Consider ${options.joinToString(", or ")}."
-    }
-
-    /** Walk breaks when Daniels' 150-minute long run at the runner's easy pace is short of the [needs]' long run; else null. */
-    private fun walkBreaks(
-        fit: PlanFit,
-        needs: RaceNeeds,
-        value: (ReadinessSignal, Double) -> String,
-    ): String? {
-        val cap = fit.paceMaxRun ?: return null
-        if (cap >= needs.longRunM - fit.tolerance) return null
-        return "Daniels caps a long run at ${DanielsBands.MAX_RUN_SEC / SECONDS_PER_MINUTE} minutes, " +
-            "${value(ReadinessSignal.LONGEST_RUN, cap)} at your easy pace, so plan walk breaks in the race."
     }
 
     private fun completionLine(

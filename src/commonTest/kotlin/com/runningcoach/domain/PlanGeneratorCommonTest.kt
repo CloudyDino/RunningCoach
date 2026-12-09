@@ -51,9 +51,10 @@ class PlanGeneratorCommonTest {
                         .hashCode()
                 }
             }
-        // The 40 mi Daniels Race, Base and Maintenance plans are in Daniels' Upper band ([DanielsBands]).
+        // The 40 mi Daniels Race, Base and Maintenance plans are in Daniels' Upper band ([DanielsBands]); the Race and Base
+        // plans' 4-run weeks round the band's 25% share up so their runs carry the whole week.
         assertEquals(
-            listOf(1399632429, 43876128, -995823312, -2077528236, -774816490, -673453718, 476789468, 261245678),
+            listOf(1706135565, 558404320, -995823312, -2077528236, -774816490, -673453718, 476789468, 261245678),
             fingerprints,
         )
     }

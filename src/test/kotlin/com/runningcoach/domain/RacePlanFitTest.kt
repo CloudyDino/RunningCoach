@@ -178,10 +178,20 @@ class RacePlanFitTest {
     @Test
     fun `a long run a run cap keeps short of its need, at any distance, advises walk breaks, a shorter race or later`() {
         // The marathon at 45 mi a week, VDOT 45: 150 minutes at its easy pace is 15.6 mi, under 16. A slow half, VDOT 24
-        // at 30 mi a week: 150 minutes is under 10 mi.
-        for (case in listOf(case(MARATHON_M, 5, 18, 45.0, 13.5, 45.0), case(HALF_MARATHON_M, 5, 16, 30.0, 9.0, 24.0))) {
+        // at 30 mi a week: 150 minutes is under 10 mi. A marathon at 25 mi on 4 runs, VDOT 30: 150 minutes is 11.3 mi,
+        // and its 11.1 mi long run is under even that, yet nothing would take it to 16.
+        val cases =
+            listOf(
+                case(MARATHON_M, 5, 18, 45.0, 13.5, 45.0),
+                case(HALF_MARATHON_M, 5, 16, 30.0, 9.0, 24.0),
+                case(MARATHON_M, 4, 18, 25.0, 8.0, 30.0),
+            )
+        for (case in cases) {
             val fit = assertNotNull(RacePlanFit.fit(plan(case)))
             assertTrue(fit.capLimited, "$fit")
+            val readiness = assertNotNull(assess(PlanGrid.request(case), plan(case)))
+            assertNull(readiness.moreRuns)
+            assertNull(readiness.laterRaceDate)
             val line = lines(case).single()
             val race = raceName(case.distanceM)
             assertFalse(line.good)
@@ -198,6 +208,19 @@ class RacePlanFitTest {
                 "ceiling",
             ).forEach { assertFalse(it in line.text, line.text) }
         }
+    }
+
+    @Test
+    fun `a long run a waived cap keeps short names the plan's own cap, not the 150 minutes it went past`() {
+        // 60 mi a week on 4 runs at VDOT 30: 150 minutes is about 11.3 mi; holding the volume waives it to 15 mi a run,
+        // still under the marathon's 16.
+        val case = case(MARATHON_M, 4, 18, 60.0, 15.0, 30.0)
+        val fit = assertNotNull(RacePlanFit.fit(plan(case)))
+        assertTrue(fit.capWaived && fit.capLimited, "$fit")
+        val text = lines(case).first { !it.good && "long run" in it.text }.text
+        assertTrue("This plan's runs go to 15 mi, past Daniels' 150 minutes only to hold your current volume" in text, text)
+        assertFalse("Daniels caps a long run at" in text, text)
+        assertTrue(text.endsWith("come back to this distance once your easy pace is faster."), text)
     }
 
     @Test
@@ -218,16 +241,15 @@ class RacePlanFitTest {
 
     @Test
     fun `a later race is offered only where one meets the needs`() {
-        // VDOT 45 at 30 mi a week: the long run is short by volume, and no later date reaches 16 mi under the
-        // 150-minute cap, so only a shorter race is left, and walk breaks.
-        val volume = case(MARATHON_M, 5, 12, 30.0, 9.0, 45.0)
+        // VDOT 65 at 10 mi a week on 3 runs: 150 minutes is past 16 mi, but no plan within the 30-week longest builds to
+        // the marathon's needs, so only a shorter race is left.
+        val volume = case(MARATHON_M, 3, 26, 10.0, 5.0, 65.0)
         val readiness = assertNotNull(assess(PlanGrid.request(volume), plan(volume)))
         assertFalse(readiness.fit.capLimited)
         assertNull(readiness.laterRaceDate)
         val text = lines(volume).single().text
         assertFalse("later race" in text || "on or after" in text, text)
-        assertTrue("Consider a shorter race." in text, text)
-        assertTrue(text.endsWith("so plan walk breaks in the race."), text)
+        assertTrue(text.endsWith("Consider a shorter race."), text)
     }
 
     @Test

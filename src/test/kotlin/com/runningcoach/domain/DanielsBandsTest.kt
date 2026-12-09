@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanGrid
 import org.junit.jupiter.api.Test
+import java.time.DayOfWeek
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -21,6 +22,7 @@ class DanielsBandsTest {
         vdot: Double,
         unit: DistanceUnit = DistanceUnit.MI,
         longestMiles: Double? = null,
+        ceiling: PlanGrid.Ceiling = PlanGrid.Ceiling.BLANK,
     ): GeneratedPlan {
         val case =
             PlanGrid.Case(
@@ -29,7 +31,7 @@ class DanielsBandsTest {
                 runs,
                 weeks,
                 miles,
-                PlanGrid.Ceiling.BLANK,
+                ceiling,
                 vdot,
                 unit,
                 downWeeks = false,
@@ -205,6 +207,21 @@ class DanielsBandsTest {
     }
 
     @Test
+    fun `a 4-run Upper week held to its 25 percent share still builds its whole target, never under current volume`() {
+        // 45 mi a week on 4 runs: a long run of 25% rounded down held every run under a quarter of the week.
+        for ((miles, ceiling) in listOf(
+            45.0 to PlanGrid.Ceiling.TIMES_1_3,
+            45.0 to PlanGrid.Ceiling.BLANK,
+            52.0 to PlanGrid.Ceiling.BLANK,
+        )) {
+            val plan = daniels(HALF_MARATHON_M, 4, 16, miles, 33.8, ceiling = ceiling)
+            val build = (2..plan.spec.buildWeeks).map { plan.weeks[plan.spec.weekIndex(it)].volume }
+            assertTrue(build.all { it >= miles * mile - tolerance }, "$miles $ceiling ${build.map { it / mile }}")
+            PlanFixtures.assertIntentHolds(plan)
+        }
+    }
+
+    @Test
     fun `a plan never builds under its current volume, its runs past 150 minutes only as far as holding it needs`() {
         // 60 mi a week at VDOT 38, whose 150 minutes is about 13.6 mi: 4 runs of it hold 54.6 mi, 3 runs 41 mi.
         for (runs in listOf(4, 3)) {
@@ -216,7 +233,7 @@ class DanielsBandsTest {
             // Every full week from week 2 holds the current volume, give or take an even week's rounding; week 1 keeps the
             // per-run guard of the 18 mi recent long run.
             val build = (2..plan.spec.buildWeeks).map { plan.weeks[plan.spec.weekIndex(it)].volume }
-            assertTrue(build.all { it >= 60 * mile - runs * 0.1 * mile - tolerance }, "r$runs ${build.map { it / mile }}")
+            assertTrue(build.all { it >= 60 * mile - tolerance }, "r$runs ${build.map { it / mile }}")
             plan.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.volume <= cap + 1e-6, "$it over $cap") }
             PlanFixtures.assertIntentHolds(plan)
             // The note asks for the runs that would keep every run within 150 minutes.
@@ -242,4 +259,47 @@ class DanielsBandsTest {
             assertTrue(waiver.endsWith("With 5 runs a week, every run could stay within it."), waiver)
         }
     }
+
+    @Test
+    fun `the waiver line never asks for more runs than the athlete has free days`() {
+        // 60 mi a week on 3 runs, 4 weekdays unavailable: 150 minutes at the fixture's easy pace takes 4 runs.
+        val request =
+            PlanFixtures.request(
+                DanielsMethod(),
+                weeks = 16,
+                runsPerWeek = 3,
+                unavailableDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY),
+                raceDistanceM = HALF_MARATHON_M,
+                ceiling = 60 * mile,
+                currentVolume = 60 * mile,
+                recentLongestRun = 18 * mile,
+            )
+        val plan = assertNotNull(PlanRequestValidator.plan(request))
+        val fit = assertNotNull(RacePlanFit.fit(plan))
+        assertTrue(fit.capWaived, "$fit")
+        assertEquals(3, fit.freeDays)
+        assertTrue(assertNotNull(fit.runsWithinCap) > 3, "$fit")
+        val waiver = waiverLine(plan, fit, 3)
+        assertTrue(waiver.endsWith("Freeing more days to run would bring them within it."), waiver)
+        assertTrue(waiverLine(plan, fit.copy(freeDays = 7), 3).endsWith("runs a week, every run could stay within it."))
+    }
+
+    private fun waiverLine(
+        plan: GeneratedPlan,
+        fit: PlanFit,
+        runs: Int,
+    ): String =
+        RaceReadiness
+            .note(
+                HALF_MARATHON_M,
+                ReadinessSignals(60 * mile, 18 * mile, runs, null, 26),
+                MethodId.DANIELS,
+                plan.spec.startDate,
+                checkNotNull(plan.spec.raceDate),
+                false,
+            ).lines({ _, v -> "${formatDecimal(v / mile)} mi" }, { _, v -> "${formatDecimal(v / mile)} mi" }, {
+                "half marathon"
+            }, PlanReadinessState.Assessed(GeneratedPlanReadiness(fit)))
+            .last()
+            .text
 }
