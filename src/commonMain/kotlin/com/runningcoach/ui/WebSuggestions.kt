@@ -47,11 +47,25 @@ internal interface WebSuggestionsSession {
         athleteId: String,
     ): AcceptResult
 
+    suspend fun acceptForSelection(
+        suggestion: Suggestion,
+        context: AcceptContext,
+        athleteId: String,
+        selectionEpoch: Long,
+    ): AcceptResult = accept(suggestion, context, athleteId)
+
     suspend fun acceptCalendar(
         suggestion: Suggestion,
         check: CalendarCheck,
         athleteId: String,
     ): AcceptResult = AcceptResult.NotWritable("Calendar workout Accept is unavailable.")
+
+    suspend fun acceptCalendarForSelection(
+        suggestion: Suggestion,
+        check: CalendarCheck,
+        athleteId: String,
+        selectionEpoch: Long,
+    ): AcceptResult = acceptCalendar(suggestion, check, athleteId)
 
     suspend fun threshold(
         athleteId: String,
@@ -142,7 +156,7 @@ internal class WebSuggestionsHolder(
         return scope.launch {
             try {
                 val context = if (folderId == null) session.analyse() else session.analyse(folderId)
-                // Only the applied plan is revised here, so only its replacement is read.
+                // Revisions replace the applied plan only, so only its replacement is read.
                 val revising =
                     context.showsAppliedPlan &&
                         context.suggestions.any { it.writable && it.action is SuggestionAction.ReviseForAway }
@@ -199,33 +213,49 @@ internal class WebSuggestionsHolder(
         ) {
             return
         }
-        if (!suggestion.writable || !context.showsAppliedPlan) return
+        if (!suggestion.writable ||
+            (!context.showsAppliedPlan && actionRequiresAppliedPlan(suggestion.action))
+        ) {
+            return
+        }
         when (val action = suggestion.action) {
             is SuggestionAction.WriteThreshold ->
                 mutable.update { it.copy(confirming = PendingThreshold(session.athleteId, action)) }
             SuggestionAction.WorkoutEdit, null -> {
                 if (suggestion.calendarWorkout) return
                 val acceptContext = context.accept ?: return
-                write(current.athleteId, { session.accept(suggestion, acceptContext, current.athleteId) }) { st, result ->
+                val selectionEpoch = current.selectionEpoch
+                write(current.athleteId, {
+                    session.acceptForSelection(suggestion, acceptContext, current.athleteId, selectionEpoch)
+                }) { st, result ->
                     st.copy(result = result)
                 }
             }
             SuggestionAction.CalendarEdit -> {
                 if (!suggestion.calendarWorkout) return
                 val calendar = context.calendar ?: return
-                write(current.athleteId, { session.acceptCalendar(suggestion, calendar, current.athleteId) }) { st, result ->
+                val selectionEpoch = current.selectionEpoch
+                write(current.athleteId, {
+                    session.acceptCalendarForSelection(suggestion, calendar, current.athleteId, selectionEpoch)
+                }) { st, result ->
                     st.copy(result = result)
                 }
             }
             SuggestionAction.TrimWeek -> {
                 if (suggestion.calendarWorkout) {
                     val calendar = context.calendar ?: return
-                    write(current.athleteId, { session.acceptCalendar(suggestion, calendar, current.athleteId) }) { st, result ->
+                    val selectionEpoch = current.selectionEpoch
+                    write(current.athleteId, {
+                        session.acceptCalendarForSelection(suggestion, calendar, current.athleteId, selectionEpoch)
+                    }) { st, result ->
                         st.copy(result = result)
                     }
                 } else {
                     val acceptContext = context.accept ?: return
-                    write(current.athleteId, { session.accept(suggestion, acceptContext, current.athleteId) }) { st, result ->
+                    val selectionEpoch = current.selectionEpoch
+                    write(current.athleteId, {
+                        session.acceptForSelection(suggestion, acceptContext, current.athleteId, selectionEpoch)
+                    }) { st, result ->
                         st.copy(result = result)
                     }
                 }
@@ -236,9 +266,9 @@ internal class WebSuggestionsHolder(
             }
             is SuggestionAction.ReviseForAway -> {
                 val acceptContext = context.accept ?: return
-                val athleteId = current.athleteId ?: return
+                val athleteId = current.athleteId
                 val replacement = current.replace?.applying(athleteId) ?: return
-                val epoch = current.selectionEpoch ?: return
+                val epoch = current.selectionEpoch
                 write(athleteId, {
                     session.reviseAway(suggestion, acceptContext, athleteId, epoch, replacement.token)
                 }) { st, result ->
@@ -309,7 +339,7 @@ internal class WebSuggestionsHolder(
 
     fun setGoal(seconds: Int) {
         val current = state.value
-        val record = current.context?.takeIf { it.showsAppliedPlan }?.record ?: return
+        val record = current.context?.record ?: return
         if (current.loading ||
             current.writing ||
             current.athleteId != session.athleteId ||
@@ -385,10 +415,12 @@ internal class WebSuggestionsHolder(
 }
 
 /**
- * Whether this analysis is of the plan applied to the athlete's calendar, or of no plan: the web accepts only there, as a
- * plan picked that isn't applied is changed in the desktop app.
+ * Whether this analysis is of the plan applied to the athlete's calendar, or of no plan.
  */
 internal val AnalysisContext.showsAppliedPlan: Boolean get() = folderId == null || folderId == appliedFolderId
+
+/** Revisions create a replacement for the applied plan; ordinary edits target the selected folder or athlete. */
+internal fun actionRequiresAppliedPlan(action: SuggestionAction?): Boolean = action is SuggestionAction.ReviseForAway
 
 /** The time now on this device's clock, in its time zone. */
 internal fun localTimeNow(): LocalTime =

@@ -116,12 +116,17 @@ internal class BrowserCalendarActions(
         externalMethod = null
         mutable.value = calendar.copy(move = null, delete = null, loose = null)
         status.value = WebCalendarEditStatus()
-        // A plan that isn't applied is shown, not edited, in the browser: its workouts' moves are made in the desktop app,
-        // and, as on the desktop, it has no deletions.
+        // A picked non-applied plan has no calendar events: its move edits only the folder workout, and it has no deletions.
         if (entry?.notApplied == true) {
-            if (entry.state == EntryState.PLANNED && entry.date >= (calendar.today ?: entry.date)) {
-                status.value = WebCalendarEditStatus(notice = NOT_APPLIED_MOVE)
-            }
+            if (entry.state != EntryState.PLANNED || entry.date < (calendar.today ?: entry.date)) return
+            val folderId = calendar.selectedFolderId ?: return
+            val athlete = session.selectedAthleteId.value
+            val current = generation
+            status.value = WebCalendarEditStatus(loading = true)
+            selectionJob =
+                scope.launch {
+                    safely { prepare(entry, folderId, athlete, current) }
+                }
             return
         }
         val event = entry?.event ?: return
@@ -282,14 +287,14 @@ internal class BrowserCalendarActions(
         entry: DayEntry,
         calendar: CalendarState,
     ): Boolean {
-        val folderId = calendar.appliedPlanId ?: return false
+        val folderId = calendar.selectedFolderId ?: return false
         val today = calendar.today ?: state.value.today ?: return false
-        val event = entry.event ?: return false
         val workout = entry.workout ?: return false
-        return entry.state == EntryState.PLANNED &&
-            !entry.notApplied &&
-            entry.date >= today &&
-            (event.planFolderId == null || event.planFolderId == folderId) &&
+        if (entry.state != EntryState.PLANNED || entry.date < today) return false
+        if (entry.notApplied) return folderId != calendar.appliedPlanId
+        if (folderId != calendar.appliedPlanId) return false
+        val event = entry.event ?: return false
+        return (event.planFolderId == null || event.planFolderId == folderId) &&
             (event.planWorkoutId == null || event.planWorkoutId == workout.id)
     }
 
@@ -302,6 +307,7 @@ internal class BrowserCalendarActions(
         if (date == null ||
             date == entry.date ||
             selected?.date != entry.date ||
+            selected?.workout?.id != entry.workout?.id ||
             selected?.event?.id != entry.event?.id ||
             !draggable(entry, calendar)
         ) {
@@ -406,11 +412,21 @@ internal class BrowserCalendarActions(
         val range = MoveCheck.planRange(read.plan, read.record?.goalRaceDate?.let(LocalDate::parse))
         val first = maxOf(today, range.start)
         val move = MoveState(folderId, workout.id, entry.date, first, range.endInclusive)
-        val delete = DeleteState(folderId, workout.id, entry.title, entry.date)
         val moveStatus = edits.moves.entryStatus(folderId, workout.id, athlete)
-        val deleteStatus = edits.deletes.entryStatus(folderId, workout.id, athlete)
+        val delete =
+            if (entry.notApplied) {
+                null
+            } else {
+                DeleteState(
+                    folderId,
+                    workout.id,
+                    entry.title,
+                    entry.date,
+                    edits.deletes.entryStatus(folderId, workout.id, athlete),
+                )
+            }
         if (current != generation || athlete != session.selectedAthleteId.value) return
-        mutable.update { it.copy(today = today, move = move.copy(status = moveStatus), delete = delete.copy(status = deleteStatus)) }
+        mutable.update { it.copy(today = today, move = move.copy(status = moveStatus), delete = delete) }
         status.value = WebCalendarEditStatus(external = read.record?.external == true)
         val destination = dropDestination
         dropDestination = null
@@ -805,7 +821,3 @@ internal class BrowserCalendarActions(
         }
     }
 }
-
-/** Why a workout of a plan that isn't applied offers no move in the browser. */
-internal const val NOT_APPLIED_MOVE =
-    "This plan isn't applied. Move its workouts in the desktop app, or view the applied plan to edit here."

@@ -264,8 +264,12 @@ remain desktop-only.
 The browser Suggestions page uses the desktop's layout and composables: the header's analysis time, plan picker and
 Analyse again; the write rule; the method question as an attention
 notice, whose choice starts the browser's record with that method; the To review and For information filters; and the
-grouped rows, each opening to its card, with the Realign card standing in for its suggestion. A plan picked that isn't applied is analysed read-only in the browser: its
-cards can be rejected or dismissed, but Accept and goal edits for it stay in the desktop app.
+grouped rows, each opening to its card, with the Realign card standing in for its suggestion. A picked non-applied
+plan can be analysed and edited in the browser: Accept updates its folder workout, goal edits update its local
+record and shared folder details, and Calendar moves update only its folder workout. Each uses the browser's
+journaled recovery and scoped reservations; none re-applies the plan or writes calendar events. Away revisions and
+Realign remain limited to the applied plan, as on desktop. A pending or uncertain write stays visible for Check
+again or explicit release, with a warning that an earlier request could still arrive.
 Reject and Dismiss are stored in the browser's athlete settings, not shared across devices. A pending write keeps
 Analyse again available and checking or releasing an Accept refreshes setup and analysis.
 The shared plan writer records browser plan writes step by step, finishes an

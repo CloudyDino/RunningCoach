@@ -125,6 +125,24 @@ export async function syntheticUpstream(
             const workout = workouts.find(item => item.id === id);
             if (!workout) return route.fulfill({ status: 404, headers, body: "" });
             Object.assign(workout, body);
+            if (body.description) {
+                const distance = body.description.match(/- Easy ([\d.]+)\s*km\b/i);
+                const pace = body.description.match(/(\d+:\d+)\s*\/km-(\d+:\d+)\s*\/km/);
+                if (distance && pace) {
+                    const seconds = value => {
+                        const [minutes, remainder] = value.split(":").map(Number);
+                        return minutes * 60 + remainder;
+                    };
+                    workout.workout_doc = {
+                        steps: [{
+                            text: "Easy",
+                            distance: Number(distance[1]) * 1000,
+                            intensity: "active",
+                            pace: { start: seconds(pace[1]), end: seconds(pace[2]), units: "secs/km" },
+                        }],
+                    };
+                }
+            }
             json = workout;
         } else {
             throw new Error(`Unexpected synthetic request: ${method} ${path}`);

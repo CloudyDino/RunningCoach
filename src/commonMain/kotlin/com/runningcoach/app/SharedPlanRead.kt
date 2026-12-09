@@ -30,7 +30,7 @@ internal suspend fun AnalysisSession.sharedPlanRead(
     athleteId: String,
 ): SharedPlanRead? {
     val planDto = verificationTrainingPlan(athleteId)
-    val folder = ownerFolders().firstOrNull { it.id == folderId } ?: return null
+    val folder = ownerFolders().firstOrNull { it.id == folderId }?.takeIf { it.isOwnedBy(analysisOwnerId) } ?: return null
     val workouts = folderWorkouts(folderId)
     val sharedWith =
         analysisAthleteIds.filter { it != athleteId }.firstOrNull {
