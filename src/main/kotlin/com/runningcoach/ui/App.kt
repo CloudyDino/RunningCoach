@@ -246,7 +246,8 @@ private fun Shell(
                     AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
                     AppTab.CALENDAR -> CalendarScreen(calendar, athleteName) { onTab(AppTab.SETTINGS) }
                     AppTab.GENERATE -> GeneratorScreen(generator, connect, realign) { onTab(AppTab.CALENDAR) }
-                    AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions, realign, athleteName) { onTab(AppTab.CALENDAR) }
+                    AppTab.SUGGESTIONS ->
+                        SuggestionsScreen(suggestions, realign, athleteName, { onTab(AppTab.CALENDAR) }, timeOff)
                     AppTab.SETTINGS -> SettingsPage(connect, session, display, chrome, lock) { TimeOffSection(timeOff) }
                 }
                 if (shortcuts.helpOpen) {
