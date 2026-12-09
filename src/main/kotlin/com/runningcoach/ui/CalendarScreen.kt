@@ -98,7 +98,8 @@ fun CalendarScreen(
             else -> null
         }
     val month = state.month
-    val agenda = rememberPhoneCalendar(month, state.loading, active = phone)
+    val athlete by holder.athlete.collectAsState()
+    val agenda = rememberPhoneCalendar(month, state.loading, active = phone, athlete)
     // As on the grid, empty days and chips take no gesture while a move or delete check is open (AC 9).
     val gesturesOpen = state.move?.open != true && state.delete?.open != true && state.loose?.open != true
     val moved =

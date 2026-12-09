@@ -34,17 +34,22 @@ internal class PhoneCalendarState {
 }
 
 /**
- * The [PhoneCalendarState] of a Calendar showing [month]: a new month drops a marked range, and once [month] has loaded
- * (no longer [loading]) its today's week is brought into view, once a month, while [active].
+ * The [PhoneCalendarState] of a Calendar showing [month] of [athlete]'s: a new month or another athlete drops a marked
+ * range, so its bar never marks the days for the wrong athlete, and once [month] has loaded (no longer [loading]) its
+ * today's week is brought into view, once a month, while [active].
  */
 @Composable
 internal fun rememberPhoneCalendar(
     month: YearMonth?,
     loading: Boolean,
     active: Boolean,
+    athlete: String?,
 ): PhoneCalendarState {
     val state = remember { PhoneCalendarState() }
-    LaunchedEffect(month) { state.range = null }
+    LaunchedEffect(month, athlete) {
+        state.range = null
+        state.ranging = false
+    }
     LaunchedEffect(active, month, loading) {
         if (active && month != null && !loading && state.scrolledMonth != month) {
             state.scrolledMonth = month

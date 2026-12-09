@@ -695,6 +695,7 @@ internal fun ReadOnlyShell(
                             }
                         }
                     },
+                    athlete = athlete,
                 )
             else -> Page("Loading", loading = true) {}
         }
@@ -930,6 +931,7 @@ internal fun ReadOnlyCalendar(
     onManageAway: () -> Unit,
     loading: Boolean = false,
     onFolder: (Long) -> Unit = {},
+    athlete: String? = null,
 ) {
     val month = state.month ?: return
     val spans = timeOff.calendar
@@ -973,7 +975,7 @@ internal fun ReadOnlyCalendar(
     }
     val editor = editing.editor
     // The agenda's long-press range and its bar, and today's week brought into view (PLAN phase 4).
-    val agenda = rememberPhoneCalendar(month, loading, active = phone)
+    val agenda = rememberPhoneCalendar(month, loading, active = phone, athlete)
     val detail: (@Composable () -> Unit)? =
         when {
             editor != null -> {

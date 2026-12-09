@@ -27,6 +27,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.SpanKind
+import com.runningcoach.ui.MoveCalendar.Companion.OWNER
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +57,9 @@ class CalendarAgendaUiTest {
     lateinit var dir: Path
 
     private fun mar(day: Int) = LocalDate(2027, 3, day)
+
+    /** The athlete the shell has chosen, which a test may switch. */
+    private val athlete = mutableStateOf(OWNER)
 
     /** Runs [test] on [MoveCalendar]'s calendar in the browser's phone frame, once its weeks have loaded. */
     private fun onAgenda(test: ComposeUiTest.(CalendarHolder, MoveCalendar, WebTimeOff) -> Unit) {
@@ -128,6 +132,7 @@ class CalendarAgendaUiTest {
                                 timeOff,
                                 {},
                                 {},
+                                athlete = athlete.value,
                             )
                         }
                     }
@@ -260,6 +265,20 @@ class CalendarAgendaUiTest {
         }
 
     @Test
+    fun `switching athletes drops the marked range and its bar`() =
+        onAgenda { _, calendar, _ ->
+            holdTouch(dayNumber(1).center)
+            dragTouchTo(dayNumber(3).center)
+            onNodeWithText(rangeBarLabel(mar(1)..mar(3))).assertExists()
+
+            athlete.value = OTHER_ATHLETE
+            waitForIdle()
+            onNodeWithText(rangeBarLabel(mar(1)..mar(3))).assertDoesNotExist()
+            assertTrue(onAllNodes(SemanticsMatcher.expectValue(DayMarked, true)).fetchSemanticsNodes().isEmpty(), "no day stays marked")
+            assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
     fun `a swipe over the day rows scrolls the page and marks nothing`() =
         onAgenda { _, _, timeOff ->
             val before = dayNumber(4).top
@@ -326,5 +345,7 @@ class CalendarAgendaUiTest {
 
         /** A swipe well past the touch slop. */
         const val SWIPE = 200f
+
+        const val OTHER_ATHLETE = "i2"
     }
 }
