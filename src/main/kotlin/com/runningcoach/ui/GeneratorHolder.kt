@@ -23,6 +23,7 @@ private class DesktopGeneratorSession(
 class GeneratorHolder(
     session: AthleteSession,
     writer: PlanWriter,
+    planDetailsWriter: PlanDetailsWriter,
     scope: CoroutineScope,
     compute: CoroutineDispatcher,
     onWritten: () -> Unit = {},
@@ -34,7 +35,7 @@ class GeneratorHolder(
         compute,
         onWritten,
         onApplied,
-        PlanDetailsWriter(session, null),
+        planDetailsWriter,
     ) {
     companion object {
         const val FIELD_NAME = SharedGeneratorHolder.FIELD_NAME

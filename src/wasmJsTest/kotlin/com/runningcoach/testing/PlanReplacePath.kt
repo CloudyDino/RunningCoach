@@ -286,6 +286,12 @@ internal class PlanReplacePath(
                     newest: LocalDate,
                 ): List<CalendarEvent> =
                     client.getEvents(RUNNER, oldest.minus(EventSpans.READ_LOOKBACK_DAYS, DateTimeUnit.DAY), newest).map(DtoMapping::event)
+
+                override suspend fun analysisInjuryEvents(
+                    oldest: LocalDate,
+                    newest: LocalDate,
+                    athleteId: String,
+                ): List<CalendarEvent> = client.getEvents(athleteId, oldest, newest, setOf("INJURED", "SICK")).map(DtoMapping::event)
             }
         }
     }

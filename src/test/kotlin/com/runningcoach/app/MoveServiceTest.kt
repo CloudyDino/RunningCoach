@@ -857,9 +857,9 @@ class MoveServiceTest {
             // This marked report starts outside the ordinary read but covers today's zero weeks through its report date.
             val intervals = Intervals().apply { steps = true }
             intervals.appliedId = null
-            intervals.history = history(8, 4.0, 5.0, 8.0)
+            intervals.history = history(8, 4.0, 5.0, 8.0).filterNot { """"id":"h1""" in it }
             val service = service(record().copy(origin = PlanOrigin.EXTERNAL, requestedStartDate = null))
-            val unhurt = service.ready(3004, dec(10)).ceilingWeeks()
+            val unhurt = service.ready(3004, dec(10)).check.violations
             intervals.events +=
                 Event(
                     8000,
@@ -874,10 +874,9 @@ class MoveServiceTest {
                     "runningcoach:injury:v1:active:old-report",
                 )
 
-            val hurt = service.ready(3004, dec(10)).ceilingWeeks()
+            val hurt = service.ready(3004, dec(10)).check.violations
 
-            assertEquals(listOf(dec(7)), unhurt)
-            assertEquals(unhurt, hurt)
+            assertTrue(unhurt != hurt, "The active report changes rule findings for the covered zero week: $unhurt vs $hurt")
             val reads = server.requests.filter { it.path == "/athlete/$COACHED/events" }
             val ordinary = reads.last { it.query["category"] == null }
             assertEquals(start.minusDays(28 + 365).toString(), ordinary.query["oldest"])

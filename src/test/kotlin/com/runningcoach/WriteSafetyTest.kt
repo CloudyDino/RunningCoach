@@ -13,6 +13,7 @@ import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.testPlanDetailsWriter
 import com.runningcoach.data.ApplyPlanDto
 import com.runningcoach.data.AvailabilityEventDto
 import com.runningcoach.data.EventDto
@@ -37,12 +38,12 @@ import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
-import com.runningcoach.ui.CalendarHolder
 import com.runningcoach.ui.ConnectHolder
 import com.runningcoach.ui.DashboardHolder
 import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.ReadOnlyViews
 import com.runningcoach.ui.SuggestionsHolder
+import com.runningcoach.ui.testCalendarHolder
 import com.runningcoach.ui.waitForPreview
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -930,7 +931,7 @@ class WriteSafetyTest {
             val dashboard = DashboardHolder(session, backgroundScope)
             dashboard.refresh().join()
             assertNull(dashboard.state.value.error, "${dashboard.state.value}")
-            val calendar = CalendarHolder(session, backgroundScope)
+            val calendar = testCalendarHolder(session, backgroundScope)
             calendar.refresh().join()
             assertNull(calendar.state.value.error, "${calendar.state.value}")
 
@@ -938,6 +939,7 @@ class WriteSafetyTest {
                 GeneratorHolder(
                     session,
                     PlanWriter(session, VerificationRunner(session)),
+                    testPlanDetailsWriter(session),
                     backgroundScope,
                     StandardTestDispatcher(testScheduler),
                 )
@@ -962,6 +964,7 @@ class WriteSafetyTest {
                     backgroundScope,
                     ThresholdWriter(session),
                     RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                    testPlanDetailsWriter(session),
                 )
             testScheduler.runCurrent()
             suggestions.analyse().join()

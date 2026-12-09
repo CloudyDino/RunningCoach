@@ -50,6 +50,7 @@ class SuggestionsHolder(
     private val scope: CoroutineScope,
     private val threshold: ThresholdWriter,
     private val revisions: RevisionService,
+    private val planDetailsWriter: PlanDetailsWriter,
 ) {
     private val mutableState = MutableStateFlow(SuggestionsState())
     val state: StateFlow<SuggestionsState> = mutableState.asStateFlow()
@@ -381,7 +382,7 @@ class SuggestionsHolder(
                 return@launch
             }
             if (saved != null) {
-                val result = PlanDetailsWriter(session, null).updateGoal(saved)
+                val result = planDetailsWriter.updateGoal(saved)
                 if (generation == goalEditGeneration && athleteId == session.selectedAthleteId.value) {
                     mutableState.update {
                         it.copy(planDetailsNotice = PLAN_DETAILS_OUTDATED.takeUnless { result == PlanDetailsWriteResult.Verified })

@@ -133,11 +133,9 @@ internal fun calendarHolder(
     CalendarHolder(
         session,
         scope,
-        graph.moves,
-        graph.deletes,
+        graph,
         onDeleted = { graph.events.emit(AppEvent.CalendarEdited) },
         onSpansChanged = { graph.events.emit(AppEvent.SpansChanged) },
-        looseEdits = graph.looseEdits,
         onMoved = { graph.events.emit(AppEvent.CalendarEdited) },
     )
 
@@ -191,7 +189,15 @@ private fun Shell(
     val events = graph.events
     val suggestions =
         remember {
-            SuggestionsHolder(session, graph.analysis, graph.accept, sessionScope, graph.threshold, graph.revisions).also { it.analyse() }
+            SuggestionsHolder(
+                session,
+                graph.analysis,
+                graph.accept,
+                sessionScope,
+                graph.threshold,
+                graph.revisions,
+                graph.planDetails,
+            ).also { it.analyse() }
         }
     val realign =
         remember {
@@ -215,6 +221,7 @@ private fun Shell(
             GeneratorHolder(
                 session,
                 graph.planWriter,
+                graph.planDetails,
                 sessionScope,
                 Dispatchers.Default,
                 { events.emit(AppEvent.PlanWritten) },

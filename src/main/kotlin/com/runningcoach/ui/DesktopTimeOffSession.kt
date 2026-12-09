@@ -6,13 +6,12 @@ import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.CalendarEvent
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.datetime.LocalDate
 
 /** Time off on desktop: [session]'s reads, and away periods and injury reports in the preferences file. */
 internal class DesktopTimeOffSession(
     private val session: AthleteSession,
-    override val availability: AvailabilityService = AvailabilityService(session),
+    override val availability: AvailabilityService,
 ) : TimeOffSession {
     override val selectedAthleteId get() = session.selectedAthleteId
     override val selectionEpoch get() = session.selectionEpoch
@@ -32,7 +31,7 @@ internal class DesktopTimeOffSession(
         from: LocalDate,
         to: LocalDate,
         athleteId: String,
-    ): List<CalendarEvent> = session.analysisInjuryEvents(from, to)
+    ): List<CalendarEvent> = session.analysisInjuryEvents(from, to, athleteId)
 
     override suspend fun athleteSettings(athleteId: String): AthleteSettings =
         session.services.prefsIo("read") { it.load().settings(athleteId) }
@@ -44,17 +43,3 @@ internal class DesktopTimeOffSession(
 
     override fun loadErrorText(e: IntervalsApiException): String = loadErrorText(e, session)
 }
-
-/** Settings → Time off and injuries for [session]. */
-internal fun TimeOffHolder(
-    session: AthleteSession,
-    scope: CoroutineScope,
-    onChanged: () -> Unit = {},
-): TimeOffHolder = TimeOffHolder(DesktopTimeOffSession(session), scope, onChanged)
-
-/** [session]'s away periods in the preferences file. */
-internal fun AwayPeriodsHolder(
-    session: AthleteSession,
-    scope: CoroutineScope,
-    onChanged: () -> Unit = {},
-): AwayPeriodsHolder = AwayPeriodsHolder(DesktopTimeOffSession(session), scope, onChanged)

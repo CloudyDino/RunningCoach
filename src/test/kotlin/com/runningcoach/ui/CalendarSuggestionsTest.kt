@@ -11,6 +11,7 @@ import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.testPlanDetailsWriter
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CalendarEvent
@@ -196,6 +197,7 @@ class CalendarSuggestionsTest {
             backgroundScope,
             ThresholdWriter(session),
             RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+            testPlanDetailsWriter(session),
         )
     }
 

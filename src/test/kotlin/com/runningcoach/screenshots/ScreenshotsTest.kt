@@ -111,6 +111,7 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.fitnessFigure
 import com.runningcoach.ui.formFigure
+import com.runningcoach.ui.testCalendarHolder
 import com.runningcoach.ui.theme.DarkScheme
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -1327,7 +1328,7 @@ class ScreenshotsTest {
             val services = AppServices({ server.engine }, InMemorySecretStore(), prefs, clock, {}, {}, dispatcher, edits)
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
             val scope = CoroutineScope(coroutineContext + SupervisorJob())
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             val scene =
                 ImageComposeScene(CALENDAR_WIDTH, CALENDAR_HEIGHT, Density(1f), coroutineContext) {
                     RunningCoachTheme(ThemeMode.DARK) {

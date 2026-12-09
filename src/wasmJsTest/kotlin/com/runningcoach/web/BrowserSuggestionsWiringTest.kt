@@ -5,6 +5,7 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.BrowserPlanDetailsRecovery
 import com.runningcoach.app.BrowserWriteCoordinator
+import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.ReplaceToken
@@ -16,6 +17,7 @@ import com.runningcoach.data.BrowserPreferencesAccess
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.SharedPlanDetailsBaseline
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
@@ -208,6 +210,52 @@ class BrowserSuggestionsWiringTest {
                     assertTrue(context.suggestions.filter { it.action !is SuggestionAction.WriteThreshold }.none { it.writable })
                     assertEquals(actionableCount(context.suggestions), summary.pendingWritable.value[RUNNER])
                     assertNull(storedPreferences())
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun summaryAnalysisKeepsAConflictingSharedEditVisibleWithoutWritingPreferences() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness(acceptUpstream()) {
+                val preferences = acceptPreferences()
+                val stored = preferences.plans.getValue("$PLAN_FOLDER")
+                val previous = stored.copy(goalTimeSec = 3600)
+                val local =
+                    stored.copy(
+                        goalTimeSec = 3300,
+                        sharedDetailsBaseline = SharedPlanDetailsBaseline.from(previous),
+                        sharedDetailsPending = setOf(PlanDetailsBlock.GOAL),
+                    )
+                seedPreferences(preferences.copy(plans = preferences.plans + ("$PLAN_FOLDER" to local)))
+                val remote = previous.copy(goalTimeSec = 3500)
+                upstream.edit { state ->
+                    val folder =
+                        state.folders.getValue(COACH).getValue(PLAN_FOLDER).copy(
+                            description = PlanDetailsBlock.descriptionFor(remote, null),
+                        )
+                    state.withFolder(COACH, folder)
+                }
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val reads =
+                        AthleteReads(client, COACH, listOf(COACH, RUNNER), { Instant.parse("2026-12-07T18:00:00Z") }, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val calendar = BrowserSession(client, reads, store, now = { Instant.parse("2026-12-07T18:00:00Z") })
+                    val analysis = AnalysisService(BrowserSummaryAnalysis(calendar, BrowserRecordPresence(databaseName, COACH)))
+
+                    val context = analysis.analyse(null, null)
+
+                    assertEquals(3300, context.record?.goalTimeSec)
+                    assertEquals(setOf(PlanDetailsBlock.GOAL), context.record?.sharedDetailsPending)
+                    assertEquals(SharedPlanDetailsBaseline.from(previous), context.record?.sharedDetailsBaseline)
+                    assertTrue(context.record?.sharedDetailsNotice == true)
+                    assertEquals(local, storedPreferences()?.plans?.get("$PLAN_FOLDER"))
                     assertTrue(upstream.writes().isEmpty())
                 } finally {
                     client.close()

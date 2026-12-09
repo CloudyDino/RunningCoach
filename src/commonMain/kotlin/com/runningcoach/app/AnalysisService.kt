@@ -113,7 +113,7 @@ class AnalysisService(
         val eventsTo = today.plus(ANALYSIS_EVENTS_AHEAD_DAYS, DateTimeUnit.DAY)
         val reportHistoryFrom = today.minus(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, DateTimeUnit.DAY)
         val ordinaryRead = session.analysisEventsWithLookback(eventsFrom, eventsTo)
-        val reportRead = session.analysisInjuryEvents(reportHistoryFrom, today)
+        val reportRead = session.analysisInjuryEvents(reportHistoryFrom, today, athleteId)
         val read = (ordinaryRead + reportRead).distinctBy { it.id }
         val events = CalendarEventRanges.overlapping(read, eventsFrom, eventsTo)
         val awaySpans = DtoMapping.awaySpans(settings.awayPeriods)
@@ -160,7 +160,7 @@ class AnalysisService(
                 a.pairedEventId?.let(workoutIdByEvent::get)?.let { CompletedWorkout(it, a.startDateLocal.date) }
             }
 
-        val injuryReports = sharedInjuryReports(settings, read)
+        val injuryReports = sharedInjuryReports(settings, read, today)
         // Spans of the whole read, so those before the analysis window still cover the weeks current volume counts.
         // Established volume looks back further than the lookback.
         val athleteBasis =
@@ -320,13 +320,11 @@ class AnalysisService(
         workouts: List<PlanWorkout>,
         prefs: AppPreferences,
     ): Double? {
-        if (folderId == null) return null
-        val local = folderId?.let { prefs.plans[it.toString()] }
-        val folder =
-            folderId
-                ?.let { id -> session.ownerFolders().filter { it.id == id }.singleOrNull() }
-                ?.takeIf { it.athleteId == session.analysisOwnerId }
-                ?: return null
+        if (folderId == null) return prefs.settings(athleteId).volumeCeilingMeters
+        val local = prefs.plans[folderId.toString()]
+        val matchingFolders = session.ownerFolders().filter { it.id == folderId }
+        val folder = matchingFolders.singleOrNull() ?: return prefs.settings(athleteId).volumeCeilingMeters
+        if (folder.athleteId != session.analysisOwnerId) return null
         val ownedLocal =
             local?.takeIf { it.folderId == folderId && it.ownerId == session.analysisOwnerId && it.athleteId == athleteId }
         val record = PlanDetailsBlock.withSharedDetails(ownedLocal, folder.description, session.analysisOwnerId, athleteId, folder.id)

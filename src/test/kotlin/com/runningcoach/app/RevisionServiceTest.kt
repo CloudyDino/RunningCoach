@@ -2527,6 +2527,7 @@ class RevisionServiceTest {
             backgroundScope,
             ThresholdWriter(session),
             RevisionService(session, writer),
+            testPlanDetailsWriter(session),
         )
     }
 

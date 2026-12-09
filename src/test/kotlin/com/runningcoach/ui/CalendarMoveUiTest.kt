@@ -328,7 +328,7 @@ class CalendarMoveUiTest {
         val session = calendar.session()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             val actions =
                 object : WebCalendarActions, CalendarEditActions by holder, LooseCalendarActions by holder {
                     override val state get() = holder.state
@@ -426,7 +426,7 @@ class CalendarMoveUiTest {
         val session = calendar.session()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             val actions =
                 object : WebCalendarActions, CalendarEditActions by holder, LooseCalendarActions by holder {
                     override val state get() = holder.state
@@ -573,7 +573,7 @@ class CalendarMoveUiTest {
         val session = calendar.session()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             runBlocking { holder.state.first { s -> !s.loading && s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } } } }
             runComposeUiTest {
                 setContent {
@@ -640,7 +640,7 @@ class CalendarMoveUiTest {
         val session = calendar.session(MoveCalendar.COACHED)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             val connect = ConnectHolder(session.services, scope)
             val summaries = AthleteSummariesHolder(session, scope, MutableStateFlow(emptyMap()))
             runBlocking {
@@ -701,7 +701,7 @@ class CalendarMoveUiTest {
         val session = calendar.session(MoveCalendar.COACHED)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             val connect = ConnectHolder(session.services, scope)
             val summaries = AthleteSummariesHolder(session, scope, MutableStateFlow(emptyMap()))
             runBlocking {
@@ -979,7 +979,7 @@ class CalendarMoveUiTest {
         val session = calendar.session()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = CalendarHolder(session, scope)
+            val holder = testCalendarHolder(session, scope)
             val finding =
                 MoveViolation(
                     "Long run within its share of each week",
@@ -1270,7 +1270,7 @@ class CalendarMoveUiTest {
         session: com.runningcoach.app.AthleteSession,
         scope: CoroutineScope,
     ): WebTimeOff {
-        val timeOff = DesktopTimeOffSession(session)
+        val timeOff = testDesktopTimeOffSession(session)
         val none =
             object : WebThreshold {
                 override val state = MutableStateFlow(PendingWritesState())

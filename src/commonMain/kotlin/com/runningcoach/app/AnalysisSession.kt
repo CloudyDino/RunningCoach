@@ -52,7 +52,8 @@ interface AnalysisSession : VerificationSession {
     suspend fun analysisInjuryEvents(
         oldest: LocalDate,
         newest: LocalDate,
-    ): List<CalendarEvent> = analysisEventsWithLookback(oldest, newest).filter { it.category == "INJURED" || it.category == "SICK" }
+        athleteId: String,
+    ): List<CalendarEvent>
 }
 
 internal class AnalysisWindowActivities(

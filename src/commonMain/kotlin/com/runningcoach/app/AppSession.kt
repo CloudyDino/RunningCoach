@@ -172,7 +172,8 @@ open class AppSession(
     final override suspend fun analysisInjuryEvents(
         oldest: LocalDate,
         newest: LocalDate,
-    ): List<CalendarEvent> = reads.injuryEvents(oldest, newest)
+        athleteId: String,
+    ): List<CalendarEvent> = reads.injuryEvents(oldest, newest, athleteId)
 
     /** [athleteId]'s calendar events from [today] through [FUTURE_EVENT_YEARS] years on. */
     suspend fun futureEvents(

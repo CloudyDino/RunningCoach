@@ -48,7 +48,7 @@ class CalendarDeleteHolderTest {
 
     private suspend fun TestScope.loaded(): CalendarHolder {
         session = calendar.session()
-        val holder = CalendarHolder(session, backgroundScope, onDeleted = { deleted++ })
+        val holder = testCalendarHolder(session, backgroundScope, onDeleted = { deleted++ })
         holder.refresh().join()
         return holder
     }
@@ -348,7 +348,7 @@ class CalendarDeleteHolderTest {
         runTest {
             calendar.refuseWorkoutRemoval = true
             session = calendar.session(COACHED)
-            val holder = CalendarHolder(session, backgroundScope)
+            val holder = testCalendarHolder(session, backgroundScope)
             holder.refresh().join()
             holder.checked(81)
             holder.confirmDelete()!!.join()

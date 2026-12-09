@@ -256,6 +256,39 @@ object PlanDetailsBlock {
                     matchingLocal.volumeCeilingSeconds != baseline?.volumeCeilingSeconds ||
                         matchingLocal.volumeCeilingSecondsConfigured != baseline?.volumeCeilingSecondsConfigured,
                 )
+        val goalConflict =
+            localGoal &&
+                baseline != null &&
+                (
+                    shared.goalTimeSec != baseline.goalTimeSec ||
+                        shared.goalBeforeLayoff != baseline.goalBeforeLayoff
+                ) &&
+                (
+                    matchingLocal?.goalTimeSec != shared.goalTimeSec ||
+                        matchingLocal?.goalBeforeLayoff != shared.goalBeforeLayoff
+                )
+        val metersConflict =
+            localMeters &&
+                baseline != null &&
+                (
+                    shared.volumeCeilingMeters != baseline.volumeCeilingMeters ||
+                        shared.volumeCeilingMetersConfigured != baseline.volumeCeilingMetersConfigured
+                ) &&
+                (
+                    matchingLocal?.volumeCeilingMeters != shared.volumeCeilingMeters ||
+                        matchingLocal?.volumeCeilingMetersConfigured != shared.volumeCeilingMetersConfigured
+                )
+        val secondsConflict =
+            localSeconds &&
+                baseline != null &&
+                (
+                    shared.volumeCeilingSeconds != baseline.volumeCeilingSeconds ||
+                        shared.volumeCeilingSecondsConfigured != baseline.volumeCeilingSecondsConfigured
+                ) &&
+                (
+                    matchingLocal?.volumeCeilingSeconds != shared.volumeCeilingSeconds ||
+                        matchingLocal?.volumeCeilingSecondsConfigured != shared.volumeCeilingSecondsConfigured
+                )
         val pending =
             buildSet {
                 if (localGoal) add(GOAL)
@@ -296,8 +329,15 @@ object PlanDetailsBlock {
             deletedWorkouts = matchingLocal?.deletedWorkouts.orEmpty(),
             browserHistoryStartedOn = matchingLocal?.browserHistoryStartedOn,
             sharedDetailsPending = pending,
-            sharedDetailsBaseline = SharedPlanDetailsBaseline.from(shared),
-            sharedDetailsNotice = legacyDiffers && localPending.isEmpty(),
+            sharedDetailsBaseline =
+                if (pending.isEmpty()) SharedPlanDetailsBaseline.from(shared) else baseline,
+            sharedDetailsNotice =
+                matchingLocal?.sharedDetailsNotice == true ||
+                    legacyDiffers &&
+                    localPending.isEmpty() ||
+                    goalConflict ||
+                    metersConflict ||
+                    secondsConflict,
         )
     }
 
@@ -331,7 +371,7 @@ object PlanDetailsBlock {
     const val VOLUME_CEILING_METERS = "volumeCeilingMeters"
     const val VOLUME_CEILING_SECONDS = "volumeCeilingSeconds"
     const val SHARED_DETAILS_NOTICE =
-        "Shared plan details differed from this device's older record. The shared values were used; review the plan if needed."
+        "Shared plan details changed on another device. Review this plan before saving."
 
     private fun bounds(text: String): Pair<Int, Int>? {
         val start = text.indexOf(PREFIX)

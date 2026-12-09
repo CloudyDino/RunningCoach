@@ -14,6 +14,7 @@ import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.testPlanDetailsWriter
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
@@ -61,6 +62,7 @@ class GoalRowUiTest {
                     scope,
                     ThresholdWriter(session),
                     RevisionService(session, PlanWriter(session, verify)),
+                    testPlanDetailsWriter(session),
                 ),
             )
         } finally {

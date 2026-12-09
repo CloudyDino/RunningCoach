@@ -86,7 +86,7 @@ class TimeOffSectionUiTest {
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = TimeOffHolder(session, scope)
+            val holder = testTimeOffHolder(session, scope)
             runComposeUiTest {
                 setContent { RunningCoachTheme(ThemeMode.DARK) { Column { TimeOffSection(holder) } } }
                 runBlocking {

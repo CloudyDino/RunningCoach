@@ -134,6 +134,12 @@ class BrowserAnalysisServiceTest {
                         ) = client
                             .getEvents(RUNNER, oldest.minus(EventSpans.READ_LOOKBACK_DAYS, DateTimeUnit.DAY), newest)
                             .map(DtoMapping::event)
+
+                        override suspend fun analysisInjuryEvents(
+                            oldest: LocalDate,
+                            newest: LocalDate,
+                            athleteId: String,
+                        ) = client.getEvents(athleteId, oldest, newest, setOf("INJURED", "SICK")).map(DtoMapping::event)
                     }
                 try {
                     val journal = BrowserWriteJournal(databaseName, COACH)

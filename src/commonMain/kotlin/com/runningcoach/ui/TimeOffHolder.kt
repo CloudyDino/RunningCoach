@@ -24,7 +24,8 @@ import kotlinx.datetime.minus
 
 /**
  * Settings → Time off and injuries (availability SPEC AC 59–77): one list of the athlete's sick, injured and holiday
- * events, read from intervals.icu from the report-history limit before today to [DAYS_AHEAD] after it, and the app's away periods
+ * events, read from intervals.icu from [EVENTS_BACK_DAYS] before today to [DAYS_AHEAD] after it, plus marked reports
+ * up to the report-history limit,
  * and injury reports, each with Edit and Delete; adding is the calendar's. Events change through [spans], away periods
  * through [away], and injury reports here. [onChanged] runs after every change for the athlete still selected, so the
  * analysis, the plan builder and the calendar follow it (AC 75).
@@ -116,10 +117,11 @@ class TimeOffHolder(
                     val today = session.today()
                     // Kept even when the events can't be read, so the list groups by the athlete's today, not the computer's.
                     if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(today = today) }
-                    val ordinary = session.eventsOverlapping(today.minusDays(RECENT_DAYS), today.plusDays(DAYS_AHEAD), athleteId)
+                    val ordinary = session.eventsOverlapping(today.minusDays(EVENTS_BACK_DAYS), today.plusDays(DAYS_AHEAD), athleteId)
                     val historicalIllnessEvents =
                         session
                             .injuryEvents(today.minusDays(InjuryCalendarReport.MAX_REPORT_AGE_DAYS), today, athleteId)
+                            .filter { InjuryCalendarReport.isReport(it.externalId) }
                     (ordinary + historicalIllnessEvents).distinctBy { it.id }
                 } catch (e: IntervalsApiException) {
                     if (athleteId == session.selectedAthleteId.value) {
@@ -451,6 +453,9 @@ class TimeOffHolder(
     companion object {
         /** How far ahead of today the list reads span events (availability SPEC D25). */
         const val DAYS_AHEAD = 730L
+
+        /** The ordinary time-off list keeps all calendar events from the previous year. */
+        const val EVENTS_BACK_DAYS = 365L
 
         /** How many days an entry that has ended stays listed before it goes behind "Show older". */
         const val RECENT_DAYS = 90L

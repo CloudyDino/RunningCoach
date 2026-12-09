@@ -951,6 +951,7 @@ class WorkoutDeleteService(
                         session.analysisInjuryEvents(
                             today.minus(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, DateTimeUnit.DAY),
                             today,
+                            athleteId,
                         )
                 ).distinctBy { it.id }
             } else {
@@ -984,7 +985,7 @@ class WorkoutDeleteService(
                             unit,
                             read.settings,
                             historyEvents,
-                            sharedInjuryReports(read.settings, historyEvents),
+                            sharedInjuryReports(read.settings, historyEvents, today),
                         )
                     } else {
                         record.basis?.let(DtoMapping::progressionBasis) ?: ProgressionBasis()

@@ -4,6 +4,7 @@ import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.testPlanDetailsWriter
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanRequestValidator
@@ -72,6 +73,7 @@ internal class GeneratorTestbed(
             GeneratorHolder(
                 session,
                 PlanWriter(session, VerificationRunner(session)),
+                testPlanDetailsWriter(session),
                 holderScope,
                 compute ?: dispatcher,
                 onWritten,

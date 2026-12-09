@@ -306,5 +306,76 @@ class PlanDetailsBlockTest {
         assertEquals(3300, localWins?.goalTimeSec)
         assertEquals(25000.0, localWins?.volumeCeilingMeters)
         assertEquals(setOf(PlanDetailsBlock.GOAL), localWins?.sharedDetailsPending)
+        assertEquals(baseline, localWins?.sharedDetailsBaseline)
+    }
+
+    @Test
+    fun `shared detail merge handles unchanged local and remote edits without losing a concurrent change`() {
+        val previous = record.copy(folderId = 42, goalTimeSec = 3600)
+        val baseline = SharedPlanDetailsBaseline.from(previous)
+        val remote = previous.copy(goalTimeSec = 3500)
+
+        val unchanged =
+            PlanDetailsBlock.withSharedDetails(
+                previous.copy(sharedDetailsBaseline = baseline),
+                PlanDetailsBlock.descriptionFor(previous, null),
+                "i1",
+                "i2",
+                42,
+            )
+        assertEquals(3600, unchanged?.goalTimeSec)
+        assertEquals(emptySet(), unchanged?.sharedDetailsPending)
+        assertEquals(baseline, unchanged?.sharedDetailsBaseline)
+
+        val remoteOnly =
+            PlanDetailsBlock.withSharedDetails(
+                previous.copy(sharedDetailsBaseline = baseline),
+                PlanDetailsBlock.descriptionFor(remote, null),
+                "i1",
+                "i2",
+                42,
+            )
+        assertEquals(3500, remoteOnly?.goalTimeSec)
+        assertEquals(emptySet(), remoteOnly?.sharedDetailsPending)
+        assertEquals(SharedPlanDetailsBaseline.from(remote), remoteOnly?.sharedDetailsBaseline)
+
+        val local = previous.copy(goalTimeSec = 3300, sharedDetailsBaseline = baseline)
+        val localOnly =
+            PlanDetailsBlock.withSharedDetails(
+                local,
+                PlanDetailsBlock.descriptionFor(previous, null),
+                "i1",
+                "i2",
+                42,
+            )
+        assertEquals(3300, localOnly?.goalTimeSec)
+        assertEquals(setOf(PlanDetailsBlock.GOAL), localOnly?.sharedDetailsPending)
+        assertEquals(baseline, localOnly?.sharedDetailsBaseline)
+        assertFalse(localOnly?.sharedDetailsNotice == true)
+
+        val bothChanged =
+            PlanDetailsBlock.withSharedDetails(
+                local,
+                PlanDetailsBlock.descriptionFor(remote, null),
+                "i1",
+                "i2",
+                42,
+            )
+        assertEquals(3300, bothChanged?.goalTimeSec)
+        assertEquals(setOf(PlanDetailsBlock.GOAL), bothChanged?.sharedDetailsPending)
+        assertEquals(baseline, bothChanged?.sharedDetailsBaseline)
+        assertTrue(bothChanged?.sharedDetailsNotice == true)
+
+        val afterGeneratorLoad =
+            PlanDetailsBlock.withSharedDetails(
+                bothChanged,
+                PlanDetailsBlock.descriptionFor(remote, null),
+                "i1",
+                "i2",
+                42,
+            )
+        assertEquals(baseline, afterGeneratorLoad?.sharedDetailsBaseline)
+        assertEquals(setOf(PlanDetailsBlock.GOAL), afterGeneratorLoad?.sharedDetailsPending)
+        assertTrue(afterGeneratorLoad?.sharedDetailsNotice == true)
     }
 }

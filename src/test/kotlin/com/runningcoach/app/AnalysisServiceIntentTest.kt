@@ -259,7 +259,14 @@ class AnalysisServiceIntentTest {
         runTest {
             val shared =
                 PlanDetailsBlock.descriptionFor(
-                    PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name),
+                    PlanRecord(
+                        APPLIED_ID,
+                        OWNER,
+                        OWNER,
+                        MethodId.DANIELS.name,
+                        volumeCeilingMeters = 25000.0,
+                        volumeCeilingMetersConfigured = true,
+                    ),
                     null,
                 )
             appliedFolderOverItsCeiling(folderDescription = shared, folderAthleteId = "i900099")
@@ -305,6 +312,73 @@ class AnalysisServiceIntentTest {
                             java.time.LocalDate.parse(it.query.getValue("oldest")) < started
                     },
                 )
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `analysis does not treat a future-dated active injury marker as current`() =
+        runTest {
+            val starts = today.plusDays(2)
+            val event =
+                """[{"id":92,"category":"INJURED","start_date_local":"${starts}T00:00:00","end_date_local":"${starts.plusDays(
+                    1,
+                )}T00:00:00","name":"Future injury","training_availability":"NORMAL","external_id":"${InjuryCalendarReport.activeId(
+                    "future-report",
+                )}"}]"""
+            appliedFolderOverItsCeiling(events = event)
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+            try {
+                val context = AnalysisService(session).analyse(null, null)
+
+                assertNull(context.activeInjury)
+                assertTrue(context.suggestions.none { it.ruleId == RuleIds.rule(8) })
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `a shared injury report reaches the applied plan realignment input`() =
+        runTest {
+            val start = today.minusDays(2)
+            val event =
+                """[{"id":93,"category":"INJURED","start_date_local":"${start}T00:00:00","end_date_local":"${today.plusDays(
+                    1,
+                )}T00:00:00","name":"Current injury","training_availability":"NORMAL","external_id":"${InjuryCalendarReport.activeId(
+                    "realign-report",
+                )}"}]"""
+            appliedFolderOverItsCeiling(events = event)
+            store.update {
+                it.copy(
+                    plans =
+                        mapOf(
+                            "$APPLIED_ID" to
+                                PlanRecord(
+                                    APPLIED_ID,
+                                    OWNER,
+                                    OWNER,
+                                    MethodId.DANIELS.name,
+                                    peakCeiling = PEAK_M,
+                                    origin = PlanOrigin.GENERATED,
+                                    planType = PlanType.BASE.name,
+                                    runDays = listOf("TUESDAY", "THURSDAY", "SUNDAY"),
+                                    longRunDay = "SUNDAY",
+                                ),
+                        ),
+                )
+            }
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+            try {
+                val input = AnalysisService(session).analyse(null, null).realignableInput
+
+                assertTrue(input?.injuryReports?.any { it.startDate.toString() == start.toString() && it.fromCalendar } == true)
+                assertTrue(input?.athleteBasis?.recentInjury == true)
             } finally {
                 session.close()
             }

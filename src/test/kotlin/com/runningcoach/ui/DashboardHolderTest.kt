@@ -596,6 +596,9 @@ class DashboardHolderTest {
                      {"id":603,"category":"SICK","start_date_local":"2027-03-02T00:00:00","name":"Cold"}]
                     """.trimIndent(),
             )
+            PreferencesStore(dir.resolve("preferences.json")).save(
+                AppPreferences(athletes = mapOf(OWNER to AthleteSettings(volumeCeilingMeters = 40000.0))),
+            )
             val session = session()
             val holder = DashboardHolder(session, backgroundScope)
 
@@ -607,6 +610,7 @@ class DashboardHolderTest {
             assertNull(plan.planId)
             assertEquals(1, weekProgress(plan.thisWeek, today.toKotlinLocalDate(), 0).planned)
             assertEquals(listOf(601L), plan.upcoming.map { it.event?.id })
+            assertEquals(40000.0, state.ceilingM)
             // Yesterday's one-day SICK event no longer covers today.
             assertNull(plan.activeSpan)
             assertTrue(server.requests.none { it.path.endsWith("/workouts") })

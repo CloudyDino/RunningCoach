@@ -16,6 +16,7 @@ import com.runningcoach.app.SpanFields
 import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.testPlanDetailsWriter
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AvailabilityCategory
 import com.runningcoach.data.AwayPeriodRecord
@@ -167,6 +168,7 @@ class SuggestionsHolderTest {
             backgroundScope,
             ThresholdWriter(session),
             RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+            testPlanDetailsWriter(session),
         )
     }
 
@@ -1106,7 +1108,7 @@ class SuggestionsHolderTest {
             holder.analyse().join()
             val before = holder.state.value.context
             // Wired as the app wires them.
-            val away = AwayPeriodsHolder(lastSession, backgroundScope, holder::markStale)
+            val away = testAwayPeriodsHolder(lastSession, backgroundScope, holder::markStale)
             testScheduler.runCurrent()
             away.load().join()
             assertFalse(holder.state.value.stale)

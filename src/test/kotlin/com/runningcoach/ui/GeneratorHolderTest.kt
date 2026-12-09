@@ -11,10 +11,12 @@ import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.testPlanDetailsWriter
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.SharedPlanDetailsBaseline
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
@@ -233,6 +235,49 @@ class GeneratorHolderTest {
             holder.load().join()
 
             assertEquals("", holder.state.value.ceiling.text)
+            session.close()
+        }
+
+    @Test
+    fun `generator load leaves a cross-device conflict notice for the following analysis`() =
+        runTest {
+            ownerActivities(appliedPlanId = 77)
+            val previous = PlanRecord(77, OWNER, OWNER, MethodId.DANIELS.name, goalTimeSec = 3600)
+            val local =
+                previous.copy(
+                    goalTimeSec = 3300,
+                    sharedDetailsBaseline = SharedPlanDetailsBaseline.from(previous),
+                    sharedDetailsPending = setOf(PlanDetailsBlock.GOAL),
+                )
+            val remote = previous.copy(goalTimeSec = 3500)
+            bed.store.update { it.copy(plans = mapOf("77" to local)) }
+            val description = PlanDetailsBlock.descriptionFor(remote, null)
+            val descriptionJson = JsonPrimitive(description).toString()
+            bed.server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body =
+                    """[{"id":77,"athlete_id":"$OWNER","name":"Shared plan","start_date_local":"${bed.start}T00:00:00",""" +
+                        """"description":$descriptionJson}]""",
+            )
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER","timezone":"UTC"}""")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            val (session, holder) = holder()
+
+            holder.load().join()
+
+            val afterGenerator =
+                bed.store
+                    .load()
+                    .plans
+                    .getValue("77")
+            assertEquals(local, afterGenerator, "generator load must not advance or consume the unseen notice")
+            val analysis = AnalysisService(session).analyse(null, null)
+            assertEquals(3300, analysis.record?.goalTimeSec)
+            assertEquals(setOf(PlanDetailsBlock.GOAL), analysis.record?.sharedDetailsPending)
+            assertEquals(SharedPlanDetailsBaseline.from(previous), analysis.record?.sharedDetailsBaseline)
+            assertTrue(analysis.record?.sharedDetailsNotice == true)
             session.close()
         }
 
@@ -696,6 +741,7 @@ class GeneratorHolderTest {
                     backgroundScope,
                     ThresholdWriter(session),
                     RevisionService(session, PlanWriter(session, verify)),
+                    testPlanDetailsWriter(session),
                 )
             markStale = suggestions::markStale
             holder.previewValidPlan()
@@ -728,6 +774,7 @@ class GeneratorHolderTest {
             backgroundScope,
             ThresholdWriter(session),
             RevisionService(session, PlanWriter(session, verify)),
+            testPlanDetailsWriter(session),
         )
     }
 
@@ -2085,7 +2132,7 @@ class GeneratorHolderTest {
             holder.load().join()
             assertEquals(15.0 * METERS_PER_MILE, assertNotNull(holder.state.value.computedCurrentVolume), 1e-6)
             // Wired as the app wires them.
-            val away = AwayPeriodsHolder(session, backgroundScope) { holder.load() }
+            val away = testAwayPeriodsHolder(session, backgroundScope) { holder.load() }
             testScheduler.runCurrent()
             away.load().join()
             val runWeek = mondayOnOrBefore(today).minusWeeks(1)
@@ -2125,7 +2172,7 @@ class GeneratorHolderTest {
                 gate.await()
                 respondJson("{}", HttpStatusCode.BadRequest)
             }
-            val away = AwayPeriodsHolder(session, backgroundScope) { holder.load() }
+            val away = testAwayPeriodsHolder(session, backgroundScope) { holder.load() }
             testScheduler.runCurrent()
             away.load().join()
             away.startAdd()

@@ -153,6 +153,37 @@ class AthleteSessionTest {
         }
 
     @Test
+    fun `analysis injury-event reads use the requested athlete instead of the selected athlete`() =
+        runTest {
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":11,"category":"INJURED","start_date_local":"2027-03-02T00:00:00"}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$COACHED/events",
+                body = """[{"id":22,"category":"SICK","start_date_local":"2027-03-02T00:00:00"}]""",
+            )
+            val session = session(COACHED)
+            val from = kotlinx.datetime.LocalDate(2027, 3, 1)
+            val to = kotlinx.datetime.LocalDate(2027, 3, 4)
+            try {
+                session.select(COACHED)
+                assertEquals(listOf(11L), session.analysisInjuryEvents(from, to, OWNER).map { it.id })
+                assertEquals(listOf(22L), session.analysisInjuryEvents(from, to, COACHED).map { it.id })
+                session.select(OWNER)
+                assertEquals(listOf(22L), session.analysisInjuryEvents(from, to, COACHED).map { it.id })
+                assertEquals(
+                    listOf("/athlete/$OWNER/events", "/athlete/$COACHED/events", "/athlete/$COACHED/events"),
+                    server.requests.map { it.path },
+                )
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
     fun `AC 77 after selecting a coached athlete every athlete-scoped GET path carries the coached id`() =
         runTest {
             val base = "/athlete/$COACHED"

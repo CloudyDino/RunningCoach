@@ -11,6 +11,8 @@ import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.testing.FakeIntervalsServer
@@ -125,7 +127,7 @@ class TimeOffHolderTest {
         store.save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(injuryReports = reports, awayPeriods = away))))
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
         val session = AthleteSession(testClient(server), OWNER, athleteIds, services)
-        val holder = TimeOffHolder(session, backgroundScope) { changes++ }
+        val holder = testTimeOffHolder(session, backgroundScope) { changes++ }
         testScheduler.runCurrent()
         holder.load().join()
         holder.away.load().join()
@@ -157,6 +159,45 @@ class TimeOffHolderTest {
         }
 
     @Test
+    fun `the time off list keeps a full year and reads only marked older injury reports`() =
+        runTest {
+            val today = LocalDate.of(2026, 12, 8)
+            val old = today.minusDays(400)
+            val recent = today.minusDays(200)
+            events +=
+                listOf(
+                    """{"id":51,"category":"INJURED","start_date_local":"${old}T00:00:00","end_date_local":"${old.plusDays(
+                        2,
+                    )}T00:00:00","name":"Old report","external_id":"${InjuryCalendarReport.activeId("old") }"}""",
+                    """{"id":52,"category":"SICK","start_date_local":"${old}T00:00:00","end_date_local":"${old.plusDays(
+                        2,
+                    )}T00:00:00","name":"Unmarked old illness"}""",
+                    """{"id":53,"category":"HOLIDAY","start_date_local":"${recent}T00:00:00","end_date_local":"${recent.plusDays(
+                        2,
+                    )}T00:00:00","name":"Recent holiday"}""",
+                )
+            val (session, holder) = holder(away = emptyList(), reports = emptyList())
+            val listedIds =
+                holder.state.value.events
+                    .map { it.eventId }
+            val requests = server.requests.filter { it.path == "/athlete/$OWNER/events" }
+            val ordinary = requests.single { it.query["category"] == null }
+            val markedReports = requests.single { it.query["category"] == "INJURED,SICK" }
+
+            assertTrue(51L in listedIds, "Old tagged reports remain visible")
+            assertFalse(52L in listedIds, "Old unmarked SICK events are not fetched into the list")
+            assertTrue(53L in listedIds, "Ordinary time off from within the last year remains visible")
+            assertEquals(
+                today.minusDays(TimeOffHolder.EVENTS_BACK_DAYS).minusDays(EventSpans.READ_LOOKBACK_DAYS).toString(),
+                ordinary.query["oldest"],
+            )
+            assertEquals(today.plusDays(TimeOffHolder.DAYS_AHEAD).toString(), ordinary.query["newest"])
+            assertEquals(today.minusDays(InjuryCalendarReport.MAX_REPORT_AGE_DAYS).toString(), markedReports.query["oldest"])
+            assertEquals(today.toString(), markedReports.query["newest"])
+            session.close()
+        }
+
+    @Test
     fun `AC 74 events that cannot be read leave the app's rows listed and say why`() =
         runTest {
             failReads = true
@@ -181,7 +222,7 @@ class TimeOffHolderTest {
                 AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
             val client = IntervalsClient(server.engine, ApiCredentials("synthetic-token", true), IntervalsClient.BASE_URL, {}, {})
             val session = AthleteSession(client, OWNER, listOf(OWNER), services)
-            val holder = TimeOffHolder(session, backgroundScope)
+            val holder = testTimeOffHolder(session, backgroundScope)
             holder.load().join()
 
             assertEquals(
@@ -203,7 +244,7 @@ class TimeOffHolderTest {
             val client = IntervalsClient(server.engine, ApiCredentials("synthetic-token", true), IntervalsClient.BASE_URL, {}, {})
             val session = AthleteSession(client, OWNER, listOf(OWNER, athlete), services) { if (it == athlete) "Alex" else it }
             session.select(athlete)
-            val holder = TimeOffHolder(session, backgroundScope)
+            val holder = testTimeOffHolder(session, backgroundScope)
             holder.load().join()
 
             assertEquals(
@@ -755,7 +796,7 @@ class TimeOffHolderTest {
             val services =
                 AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, other), services)
-            val holder = TimeOffHolder(session, backgroundScope)
+            val holder = testTimeOffHolder(session, backgroundScope)
             testScheduler.runCurrent()
             holder.load().join()
             holder.away.load().join()

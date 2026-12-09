@@ -100,15 +100,16 @@ class DashboardHolder(
             mutableState.update { it.copy(plan = read?.second, planUnavailable = read == null, noPlanApplied = planId == null) }
             val ceilingWorkouts = workoutsForCeiling
             val ceiling =
-                if (planId != null && ceilingWorkouts != null) {
-                    try {
-                        analysis.effectiveCeiling(athleteId, planId, ceilingWorkouts, prefs)
-                    } catch (e: IntervalsApiException) {
-                        session.services.logger("Dashboard ceiling unavailable: ${e.message}")
-                        null
+                when {
+                    planId == null || read == null || ceilingWorkouts == null -> prefs.settings(athleteId).volumeCeilingMeters
+                    else -> {
+                        try {
+                            analysis.effectiveCeiling(athleteId, planId, ceilingWorkouts, prefs)
+                        } catch (e: IntervalsApiException) {
+                            session.services.logger("Dashboard ceiling unavailable: ${e.message}")
+                            prefs.settings(athleteId).volumeCeilingMeters
+                        }
                     }
-                } else {
-                    null
                 }
             mutableState.update {
                 it.copy(

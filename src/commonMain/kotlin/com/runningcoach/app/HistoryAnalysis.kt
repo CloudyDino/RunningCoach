@@ -65,7 +65,7 @@ internal fun historyBasis(
     unit: VolumeUnit,
     settings: AthleteSettings,
     events: List<CalendarEvent>,
-    injuryReports: List<InjuryReport> = sharedInjuryReports(settings, events),
+    injuryReports: List<InjuryReport> = sharedInjuryReports(settings, events, today),
 ): ProgressionBasis =
     EventSpans
         .spans(events)
@@ -83,5 +83,9 @@ internal fun historyBasis(
 internal fun sharedInjuryReports(
     settings: AthleteSettings,
     events: List<CalendarEvent>,
+    today: LocalDate,
 ): List<InjuryReport> =
-    mergeInjuryReports(settings.injuryReports.map(DtoMapping::injuryReport), calendarInjuryReports(EventSpans.spans(events)))
+    mergeInjuryReports(
+        settings.injuryReports.map(DtoMapping::injuryReport),
+        calendarInjuryReports(EventSpans.spans(events)),
+    ).filter { it.startDate <= today }

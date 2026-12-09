@@ -13,7 +13,6 @@ import com.runningcoach.app.analysisWindowActivities
 import com.runningcoach.app.anchorCandidates
 import com.runningcoach.app.ceiling
 import com.runningcoach.app.hasCeilingSetting
-import com.runningcoach.app.persistSharedDetailsBaseline
 import com.runningcoach.app.preferenceReadResources
 import com.runningcoach.app.preferencesIo
 import com.runningcoach.app.withCeiling
@@ -307,9 +306,6 @@ open class SharedGeneratorHolder(
                             )
                     }
                 }
-            if (appliedLocal != null && applied != null) {
-                persistSharedDetailsBaseline(session.verificationPreferences, appliedLocal, applied)
-            }
             val window = session.analysisWindowActivities(athleteId, day, stored.hardEffortActivityIds)
             val history = window.listed + session.analysisActivitiesBefore(window.from, day)
             // Through the plan's last day as the form stands, when that is past the longest plan from the default start.
@@ -319,7 +315,7 @@ open class SharedGeneratorHolder(
                     val eventsFrom = GeneratorDefaults.eventsFrom(day)
                     val reportHistoryFrom = day.minus(InjuryCalendarReport.MAX_REPORT_AGE_DAYS, DateTimeUnit.DAY)
                     val ordinaryRead = session.analysisEventsWithLookback(eventsFrom, through)
-                    val reportRead = session.analysisInjuryEvents(reportHistoryFrom, day)
+                    val reportRead = session.analysisInjuryEvents(reportHistoryFrom, day, athleteId)
                     val read = (ordinaryRead + reportRead).distinctBy { it.id }
                     (
                         CalendarEventRanges.overlapping(read, eventsFrom, through) +
