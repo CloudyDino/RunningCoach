@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -447,7 +448,11 @@ private fun SuggestionRow(
         Modifier
             .bringIntoViewRequester(view)
             .then(if (focused) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = FOCUSED_TINT_ALPHA)) else Modifier)
-            .semantics { selected = focused },
+            // One group, its title, reason and Review read together, selected while J and K have it.
+            .semantics {
+                isTraversalGroup = true
+                selected = focused
+            },
     ) {
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.section, vertical = Spacing.l),
