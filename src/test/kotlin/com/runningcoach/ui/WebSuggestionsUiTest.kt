@@ -26,11 +26,15 @@ import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.AppEvent
 import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AppServices
+import com.runningcoach.app.AthleteSelectionChange
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.CalendarCheck
+import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.REMOVED_WORKOUT
+import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.app.ReplaceToken
 import com.runningcoach.app.SessionGraph
 import com.runningcoach.app.WriteCoordinator
 import com.runningcoach.app.WriteRecoveries
@@ -60,11 +64,14 @@ import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -92,6 +99,342 @@ class WebSuggestionsUiTest {
 
     @TempDir
     lateinit var dir: Path
+
+    @Test
+    fun browserAnalysisWaitsForHistoryAndDoesNotShowTheMethodQuestion() =
+        runComposeUiTest {
+            val session = MutableInjuryAnalysisSession().also { it.methodKnown = false }
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val fixture = timeOffFixture(dir, scope) {}
+            val gateState = MutableStateFlow(PlanHistoryGateState(athleteId = "runner", needsHistory = true))
+            var gateRefreshes = 0
+            val gate =
+                object : PlanHistoryGate {
+                    override val state = gateState
+                    override val partialHistory = true
+
+                    override suspend fun refresh(athleteId: String) {
+                        gateRefreshes++
+                    }
+
+                    override suspend fun confirm(
+                        athleteId: String,
+                        method: MethodId?,
+                    ) = Unit
+                }
+            val holder = SuggestionsHolder(session, scope, BrowserAcceptPolicy)
+            try {
+                setContent {
+                    val compositionScope = rememberCoroutineScope()
+                    val realign =
+                        remember {
+                            RealignHolder(
+                                fixture.session,
+                                SessionGraph(fixture.session, WriteRecoveries()).analysis,
+                                SessionGraph(fixture.session, WriteRecoveries()).revisions,
+                                compositionScope,
+                                Dispatchers.Default,
+                            )
+                        }
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        SuggestionsScreen(
+                            holder,
+                            realign,
+                            gate,
+                            NoSuggestionsRecovery,
+                            LockState(emptyList()),
+                            scope = compositionScope,
+                        )
+                    }
+                }
+                waitForIdle()
+                assertEquals(0, session.analyses)
+                assertEquals(1, gateRefreshes)
+
+                session.select("other")
+                waitUntil(timeoutMillis = 5_000) { holder.state.value.athleteId == "other" }
+                waitUntil(timeoutMillis = 5_000) { gateRefreshes == 2 }
+                assertEquals(0, session.analyses)
+
+                gateState.value = PlanHistoryGateState(athleteId = "other", ready = true)
+                waitUntil(timeoutMillis = 5_000) { session.analyses == 1 }
+                waitForIdle()
+                assertEquals(2, gateRefreshes)
+                assertFalse(shown(methodQuestion(null)))
+            } finally {
+                scope.cancel()
+                fixture.session.close()
+                session.client.close()
+            }
+        }
+
+    @Test
+    fun browserDoesNotAnalyzeUntilRecoverySetupSucceedsAndCanRetry() =
+        runComposeUiTest {
+            val session = MutableInjuryAnalysisSession()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val fixture = timeOffFixture(dir, scope) {}
+            val recovery =
+                object : SuggestionsRecovery {
+                    private val mutableBusy = MutableStateFlow(false)
+                    override val busy = mutableBusy
+                    var refreshes = 0
+
+                    override suspend fun refresh() {
+                        mutableBusy.value = true
+                        try {
+                            refreshes++
+                            if (refreshes == 1) error("unavailable")
+                        } finally {
+                            mutableBusy.value = false
+                        }
+                    }
+                }
+            val holder = SuggestionsHolder(session, scope, BrowserAcceptPolicy)
+            try {
+                setContent {
+                    val compositionScope = rememberCoroutineScope()
+                    val realign =
+                        remember {
+                            RealignHolder(
+                                fixture.session,
+                                SessionGraph(fixture.session, WriteRecoveries()).analysis,
+                                SessionGraph(fixture.session, WriteRecoveries()).revisions,
+                                compositionScope,
+                                Dispatchers.Default,
+                            )
+                        }
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        SuggestionsScreen(
+                            holder,
+                            realign,
+                            AlwaysReadyPlanHistoryGate,
+                            recovery,
+                            LockState(listOf(LockSource(recovery.busy, { it }))),
+                            scope = compositionScope,
+                        )
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { shown("Could not check unfinished writes. Try Refresh.") }
+                assertEquals(0, session.analyses)
+
+                onNodeWithText("Analyse again").performClick()
+
+                waitUntil(timeoutMillis = 5_000) { session.analyses == 1 && holder.state.value.context != null }
+                assertEquals(2, recovery.refreshes)
+            } finally {
+                scope.cancel()
+                fixture.session.close()
+                session.client.close()
+            }
+        }
+
+    @Test
+    fun openingDesktopSuggestionsDoesNotDuplicateItsFinishedAnalysis() =
+        runComposeUiTest {
+            val session = MutableInjuryAnalysisSession()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val fixture = timeOffFixture(dir, scope) {}
+            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
+            try {
+                holder.analyse().join()
+                assertEquals(1, session.analyses)
+                setContent {
+                    val compositionScope = rememberCoroutineScope()
+                    val realign =
+                        remember {
+                            RealignHolder(
+                                fixture.session,
+                                SessionGraph(fixture.session, WriteRecoveries()).analysis,
+                                SessionGraph(fixture.session, WriteRecoveries()).revisions,
+                                compositionScope,
+                                Dispatchers.Default,
+                            )
+                        }
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        SuggestionsScreen(
+                            holder,
+                            realign,
+                            AlwaysReadyPlanHistoryGate,
+                            NoSuggestionsRecovery,
+                            LockState(emptyList()),
+                            scope = compositionScope,
+                        )
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { shown("No suggestions") }
+                assertEquals(1, session.analyses)
+            } finally {
+                scope.cancel()
+                fixture.session.close()
+                session.client.close()
+            }
+        }
+
+    @Test
+    fun openingDesktopSuggestionsDoesNotDiscardAnInFlightAwayReread() =
+        runComposeUiTest {
+            val session = MutableInjuryAnalysisSession()
+            val date = LocalDate(2026, 12, 8)
+            val away =
+                Suggestion(
+                    "away",
+                    "Away period",
+                    "Source",
+                    1,
+                    date,
+                    null,
+                    true,
+                    null,
+                    null,
+                    null,
+                    null,
+                    "away",
+                    SuggestionAction.ReviseForAway(
+                        com.runningcoach.domain.DateStretch(date, date),
+                        emptyList(),
+                        null,
+                    ),
+                )
+            val accept = AcceptContext(1, DanielsMethod(), null, 1, 0, date, emptyList())
+            session.contextOverride =
+                AnalysisContext(
+                    emptyList(),
+                    1,
+                    true,
+                    listOf(away),
+                    accept,
+                    true,
+                    null,
+                    today = date,
+                    appliedFolderId = 1,
+                )
+            session.replacement =
+                CreateResult.NeedsReplaceConfirmation(ReplaceInfo("Plan", 1, date), ReplaceToken(1, listOf(10L)))
+            val changedRead =
+                CreateResult.NeedsReplaceConfirmation(ReplaceInfo("Plan", 0, date), ReplaceToken(1, emptyList()))
+            session.revisionResult = changedRead
+            session.revisionGate = CompletableDeferred()
+            session.revisionStarted = CompletableDeferred()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val fixture = timeOffFixture(dir, scope) {}
+            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
+            try {
+                holder.analyse().join()
+                val applying = holder.accept(away)
+                session.revisionStarted!!.await()
+                val analysisCount = session.analyses
+
+                setContent {
+                    val compositionScope = rememberCoroutineScope()
+                    val realign =
+                        remember {
+                            RealignHolder(
+                                fixture.session,
+                                SessionGraph(fixture.session, WriteRecoveries()).analysis,
+                                SessionGraph(fixture.session, WriteRecoveries()).revisions,
+                                compositionScope,
+                                Dispatchers.Default,
+                            )
+                        }
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        SuggestionsScreen(
+                            holder,
+                            realign,
+                            AlwaysReadyPlanHistoryGate,
+                            NoSuggestionsRecovery,
+                            LockState(emptyList()),
+                            scope = compositionScope,
+                        )
+                    }
+                }
+                waitForIdle()
+                session.revisionGate!!.complete(Unit)
+                applying.join()
+                waitUntil(timeoutMillis = 5_000) {
+                    holder.state.value.replace
+                        ?.changed == true
+                }
+                assertEquals(analysisCount, session.analyses)
+            } finally {
+                scope.cancel()
+                fixture.session.close()
+                session.client.close()
+            }
+        }
+
+    @Test
+    fun switchingAthletesClosesTheOpenReportForm() =
+        runComposeUiTest {
+            val session = MutableInjuryAnalysisSession()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val fixture = timeOffFixture(dir, scope) {}
+            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
+            try {
+                setContent {
+                    val compositionScope = rememberCoroutineScope()
+                    val realign =
+                        remember {
+                            RealignHolder(
+                                fixture.session,
+                                SessionGraph(fixture.session, WriteRecoveries()).analysis,
+                                SessionGraph(fixture.session, WriteRecoveries()).revisions,
+                                compositionScope,
+                                Dispatchers.Default,
+                            )
+                        }
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        SuggestionsScreen(
+                            holder,
+                            realign,
+                            AlwaysReadyPlanHistoryGate,
+                            NoSuggestionsRecovery,
+                            LockState(emptyList()),
+                            timeOff = fixture.holder,
+                            scope = compositionScope,
+                        )
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { holder.state.value.context != null && !holder.state.value.loading }
+                onNodeWithText(REPORT_INJURY).performClick()
+                waitUntil(timeoutMillis = 5_000) { shown("Start date") }
+
+                session.select("other")
+
+                waitUntil(timeoutMillis = 5_000) { holder.state.value.athleteId == "other" && !holder.state.value.loading }
+                assertFalse(shown("Start date"))
+            } finally {
+                scope.cancel()
+                fixture.session.close()
+                session.client.close()
+            }
+        }
+
+    @Test
+    fun lockedSuggestionActionsAreDisabled() =
+        runComposeUiTest {
+            val today = LocalDate(2026, 12, 7)
+            val action = SuggestionAction.WriteThreshold(1, 400.0, AnchorCandidate(AnchorSource.MANUAL, today, 5000.0, 1200.0, null), null)
+            val injury = InjuryReport(today, "sore calf", null)
+            setContent {
+                RunningCoachTheme(ThemeMode.DARK) {
+                    androidx.compose.foundation.layout.Column {
+                        ActiveInjuryNotice(injury, enabled = false) {}
+                        SuggestionsReportAction(false, false, enabled = false) {}
+                        ThresholdConfirm(PendingThreshold("runner", action), {}, {}, enabled = false)
+                    }
+                }
+            }
+            waitForIdle()
+            onNodeWithText("Mark resolved").assertIsNotEnabled()
+            onNodeWithText("Change threshold").assertIsNotEnabled()
+            val report = onAllNodesWithText(REPORT_INJURY).fetchSemanticsNodes()
+            if (report.isEmpty()) {
+                onNode(hasContentDescription(REPORT_INJURY)).assertIsNotEnabled()
+            } else {
+                onNodeWithText(REPORT_INJURY).assertIsNotEnabled()
+            }
+        }
 
     @Test
     fun `desktop Suggestions confirms same-day unmarked injury removal`() = confirmUnmarkedInjuryRemoval(web = false)
@@ -163,6 +506,7 @@ class WebSuggestionsUiTest {
                     graph.revisions,
                 ),
                 scope,
+                DesktopAcceptPolicy,
             )
         try {
             runComposeUiTest {
@@ -230,6 +574,7 @@ class WebSuggestionsUiTest {
                     graph.revisions,
                 ),
                 scope,
+                DesktopAcceptPolicy,
             )
         try {
             runComposeUiTest {
@@ -334,7 +679,7 @@ class WebSuggestionsUiTest {
                     respondJson(body.replaceFirst("{", """{"id":11,"""))
                 }
                 fixture = timeOffFixture(dir, scope, server) { events.emit(AppEvent.TimeOffChanged) }
-                suggestions = SuggestionsHolder(session, scope)
+                suggestions = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
                 setContent {
                     val compositionScope = rememberCoroutineScope()
                     var refresh by remember { mutableIntStateOf(0) }
@@ -394,7 +739,7 @@ class WebSuggestionsUiTest {
             lateinit var suggestions: SuggestionsHolder
             val graph = SessionGraph(fixture.session, WriteRecoveries())
             setContent {
-                suggestions = remember { SuggestionsHolder(session, scope) }
+                suggestions = remember { SuggestionsHolder(session, scope, DesktopAcceptPolicy) }
                 var refresh by remember { mutableIntStateOf(0) }
                 // As the browser's shell follows the session's changes, with the Suggestions page shown.
                 DisposableEffect(events) {
@@ -446,7 +791,7 @@ class WebSuggestionsUiTest {
             lateinit var suggestions: SuggestionsHolder
             try {
                 fixture = timeOffFixture(dir, scope) {}
-                suggestions = SuggestionsHolder(session, scope)
+                suggestions = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
                 setContent {
                     val compositionScope = rememberCoroutineScope()
                     var reporting by remember { mutableStateOf(false) }
@@ -493,7 +838,7 @@ class WebSuggestionsUiTest {
             lateinit var suggestions: SuggestionsHolder
             try {
                 fixture = timeOffFixture(dir, scope) {}
-                suggestions = SuggestionsHolder(session, scope)
+                suggestions = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
                 setContent {
                     val compositionScope = rememberCoroutineScope()
                     var reporting by remember { mutableStateOf(true) }
@@ -662,6 +1007,7 @@ class WebSuggestionsUiTest {
                     override suspend fun reject(
                         athleteId: String,
                         fingerprint: String,
+                        selectionEpoch: Long,
                     ) = Unit
 
                     override suspend fun accept(
@@ -689,11 +1035,9 @@ class WebSuggestionsUiTest {
                         beforeLayoff: GoalBeforeLayoffRecord?,
                     ): PlanDetailsWriteResult = error("Unexpected write")
 
-                    override suspend fun saveGoal(
-                        key: String,
-                        athleteId: String,
-                        transform: (PlanRecord) -> PlanRecord,
-                    ): PlanRecord? = null
+                    override suspend fun afterWrite() = Unit
+
+                    override fun log(message: String) = Unit
 
                     override fun errorText(error: Exception) = error.message.orEmpty()
                 }
@@ -723,7 +1067,6 @@ class WebSuggestionsUiTest {
                             LockState(emptyList()),
                             scope = compositionScope,
                             athleteName = "runner",
-                            policy = BrowserAcceptPolicy,
                         )
                     }
                 }
@@ -767,6 +1110,7 @@ class WebSuggestionsUiTest {
                     override suspend fun reject(
                         athleteId: String,
                         fingerprint: String,
+                        selectionEpoch: Long,
                     ) = Unit
 
                     override suspend fun accept(
@@ -794,18 +1138,16 @@ class WebSuggestionsUiTest {
                         beforeLayoff: GoalBeforeLayoffRecord?,
                     ): PlanDetailsWriteResult = error("Unexpected write")
 
-                    override suspend fun saveGoal(
-                        key: String,
-                        athleteId: String,
-                        transform: (PlanRecord) -> PlanRecord,
-                    ): PlanRecord? = null
+                    override suspend fun afterWrite() = Unit
+
+                    override fun log(message: String) = Unit
 
                     override fun errorText(error: Exception) = error.message.orEmpty()
                 }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val fixture = timeOffFixture(dir, scope) {}
             // The holder is built before the composition, on a scope the test drives, so its opening analysis lands.
-            val holder = SuggestionsHolder(session, scope)
+            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
             try {
                 setContent {
                     val compositionScope = rememberCoroutineScope()
@@ -859,6 +1201,7 @@ class WebSuggestionsUiTest {
                     override suspend fun reject(
                         athleteId: String,
                         fingerprint: String,
+                        selectionEpoch: Long,
                     ) = Unit
 
                     override suspend fun analyse(
@@ -905,20 +1248,16 @@ class WebSuggestionsUiTest {
                         return PlanDetailsWriteResult.Verified
                     }
 
-                    override suspend fun saveGoal(
-                        key: String,
-                        athleteId: String,
-                        transform: (PlanRecord) -> PlanRecord,
-                    ): PlanRecord? =
-                        // The stored record of this owner's for the selected athlete, transformed, as the service does.
-                        record.takeIf { it.ownerId == "coach" && it.athleteId == athleteId }?.let(transform)
+                    override suspend fun afterWrite() = Unit
+
+                    override fun log(message: String) = Unit
 
                     override fun errorText(error: Exception) = error.message.orEmpty()
                 }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val fixture = timeOffFixture(dir, scope) {}
             // The holder is built before the composition, on a scope the test drives, so its opening analysis lands.
-            val holder = SuggestionsHolder(session, scope)
+            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
             try {
                 setContent {
                     val compositionScope = rememberCoroutineScope()
@@ -998,6 +1337,7 @@ class WebSuggestionsUiTest {
                     override suspend fun reject(
                         athleteId: String,
                         fingerprint: String,
+                        selectionEpoch: Long,
                     ) = Unit
 
                     override suspend fun analyse(
@@ -1018,19 +1358,6 @@ class WebSuggestionsUiTest {
                         )
                     }
 
-                    override suspend fun acceptCalendar(
-                        suggestion: Suggestion,
-                        check: CalendarCheck,
-                        athleteId: String,
-                        selectionEpoch: Long,
-                    ): AcceptResult = error("Unexpected write")
-
-                    override suspend fun saveGoal(
-                        key: String,
-                        athleteId: String,
-                        transform: (PlanRecord) -> PlanRecord,
-                    ): PlanRecord? = null
-
                     override suspend fun accept(
                         suggestion: Suggestion,
                         context: AcceptContext,
@@ -1041,10 +1368,21 @@ class WebSuggestionsUiTest {
                         return AcceptResult.Stale
                     }
 
+                    override suspend fun acceptCalendar(
+                        suggestion: Suggestion,
+                        check: CalendarCheck,
+                        athleteId: String,
+                        selectionEpoch: Long,
+                    ): AcceptResult = error("Unexpected write")
+
                     override suspend fun threshold(
                         athleteId: String,
                         write: SuggestionAction.WriteThreshold,
                     ): AcceptResult = error("Unexpected threshold write")
+
+                    override suspend fun afterWrite() = Unit
+
+                    override fun log(message: String) = Unit
 
                     override fun errorText(error: Exception) = error.message.orEmpty()
 
@@ -1058,7 +1396,7 @@ class WebSuggestionsUiTest {
             val fixture = timeOffFixture(dir, scope) {}
             setContent {
                 val compositionScope = rememberCoroutineScope()
-                val holder = remember { SuggestionsHolder(session, compositionScope) }
+                val holder = remember { SuggestionsHolder(session, compositionScope, DesktopAcceptPolicy) }
                 val realign =
                     remember {
                         RealignHolder(
@@ -1114,6 +1452,7 @@ class WebSuggestionsUiTest {
                     override suspend fun reject(
                         athleteId: String,
                         fingerprint: String,
+                        selectionEpoch: Long,
                     ) = Unit
 
                     override suspend fun analyse(
@@ -1149,11 +1488,9 @@ class WebSuggestionsUiTest {
                         beforeLayoff: GoalBeforeLayoffRecord?,
                     ): PlanDetailsWriteResult = error("Unexpected goal write")
 
-                    override suspend fun saveGoal(
-                        key: String,
-                        athleteId: String,
-                        transform: (PlanRecord) -> PlanRecord,
-                    ): PlanRecord? = null
+                    override suspend fun afterWrite() = Unit
+
+                    override fun log(message: String) = Unit
 
                     override fun errorText(error: Exception) = error.message.orEmpty()
                 }
@@ -1161,7 +1498,7 @@ class WebSuggestionsUiTest {
             val fixture = timeOffFixture(dir, scope) {}
             setContent {
                 val compositionScope = rememberCoroutineScope()
-                val holder = remember { SuggestionsHolder(session, compositionScope) }
+                val holder = remember { SuggestionsHolder(session, compositionScope, DesktopAcceptPolicy) }
                 val realign =
                     remember {
                         RealignHolder(
@@ -1217,26 +1554,67 @@ private fun timeOffFixture(
 
 private class MutableInjuryAnalysisSession : SuggestionsSession {
     override val selectedAthleteId = MutableStateFlow("runner")
+    private val selectionEvents = MutableSharedFlow<AthleteSelectionChange>(replay = 1, extraBufferCapacity = 8)
+    override val selectionChanges = selectionEvents.asSharedFlow()
     override val writes = WriteCoordinator()
-    override val selectionEpoch = 0L
+    override var selectionEpoch = 0L
+        private set(value) {
+            field = value
+            selectionEvents.tryEmit(AthleteSelectionChange(selectedAthleteId.value, value))
+        }
     override val athleteIds = listOf("runner")
     override val ownerId = "coach"
     override val client = com.runningcoach.testing.testClient(FakeIntervalsServer())
     var analyses = 0
     var activeInjury: InjuryReport? = null
+    var methodKnown = true
+    var contextOverride: AnalysisContext? = null
+    var replacement: CreateResult = CreateResult.Failure("preflight", "No replacement configured")
+    var revisionResult: CreateResult = CreateResult.Busy
+    var revisionGate: CompletableDeferred<Unit>? = null
+    var revisionStarted: CompletableDeferred<Unit>? = null
+
+    init {
+        selectionEvents.tryEmit(AthleteSelectionChange(selectedAthleteId.value, selectionEpoch))
+    }
+
+    fun select(athleteId: String) {
+        selectedAthleteId.value = athleteId
+        selectionEpoch++
+    }
 
     override suspend fun analyse(
         folderId: Long?,
         method: MethodId?,
     ): AnalysisContext {
         analyses++
-        return AnalysisContext(emptyList(), 1, true, emptyList(), null, false, activeInjury, today = LocalDate(2026, 12, 8))
+        return contextOverride
+            ?: AnalysisContext(emptyList(), 1, methodKnown, emptyList(), null, false, activeInjury, today = LocalDate(2026, 12, 8))
     }
 
     override suspend fun reject(
         athleteId: String,
         fingerprint: String,
+        selectionEpoch: Long,
     ) = Unit
+
+    override suspend fun replacing(
+        context: AcceptContext,
+        athleteId: String,
+        selectionEpoch: Long,
+    ): CreateResult = replacement
+
+    override suspend fun reviseAway(
+        suggestion: Suggestion,
+        context: AcceptContext,
+        athleteId: String,
+        selectionEpoch: Long,
+        token: ReplaceToken?,
+    ): CreateResult {
+        revisionStarted?.complete(Unit)
+        revisionGate?.await()
+        return revisionResult
+    }
 
     override suspend fun accept(
         suggestion: Suggestion,
@@ -1263,11 +1641,9 @@ private class MutableInjuryAnalysisSession : SuggestionsSession {
         beforeLayoff: GoalBeforeLayoffRecord?,
     ): PlanDetailsWriteResult = error("Unexpected write")
 
-    override suspend fun saveGoal(
-        key: String,
-        athleteId: String,
-        transform: (PlanRecord) -> PlanRecord,
-    ): PlanRecord? = null
+    override suspend fun afterWrite() = Unit
+
+    override fun log(message: String) = Unit
 
     override fun errorText(error: Exception) = error.message.orEmpty()
 }

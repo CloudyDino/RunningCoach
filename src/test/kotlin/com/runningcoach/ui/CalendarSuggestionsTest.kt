@@ -201,6 +201,7 @@ class CalendarSuggestionsTest {
                 RevisionService(session, PlanWriter(session, VerificationRunner(session))),
             ),
             backgroundScope,
+            DesktopAcceptPolicy,
         )
     }
 

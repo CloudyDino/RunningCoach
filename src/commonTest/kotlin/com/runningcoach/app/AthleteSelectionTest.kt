@@ -1,5 +1,11 @@
 package com.runningcoach.app
 
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -21,6 +27,28 @@ class AthleteSelectionTest {
         assertEquals(4L, selection.selectionEpoch)
         assertFailsWith<IllegalArgumentException> { selection.select("runner") }
     }
+
+    @Test
+    fun selectionChangesRetainAQuickAwayAndBackTransition() =
+        runTest {
+            val selection = AthleteSelection("owner", listOf("owner", "runner"))
+            val observed = mutableListOf<AthleteSelectionChange>()
+            val collector =
+                launch {
+                    selection.selectionChanges
+                        .drop(1)
+                        .take(2)
+                        .toList(observed)
+                }
+            runCurrent()
+
+            selection.select("runner")
+            selection.select("owner")
+            runCurrent()
+
+            assertEquals(listOf(AthleteSelectionChange("runner", 1), AthleteSelectionChange("owner", 2)), observed)
+            collector.cancel()
+        }
 
     @Test
     fun invalidInitialAthleteListsAreRejected() {

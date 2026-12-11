@@ -832,6 +832,7 @@ class GeneratorHolderTest {
                         RevisionService(session, PlanWriter(session, verify)),
                     ),
                     backgroundScope,
+                    DesktopAcceptPolicy,
                 )
             markStale = suggestions::markStale
             holder.previewValidPlan()
@@ -867,6 +868,7 @@ class GeneratorHolderTest {
                 RevisionService(session, PlanWriter(session, verify)),
             ),
             backgroundScope,
+            DesktopAcceptPolicy,
         )
     }
 

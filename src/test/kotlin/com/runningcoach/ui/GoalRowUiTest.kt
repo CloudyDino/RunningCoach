@@ -65,6 +65,7 @@ class GoalRowUiTest {
                         RevisionService(session, PlanWriter(session, verify)),
                     ),
                     scope,
+                    DesktopAcceptPolicy,
                 ),
             )
         } finally {
@@ -80,7 +81,7 @@ class GoalRowUiTest {
         withHolder { holder ->
             runComposeUiTest {
                 val record = PlanRecord(FOLDER_ID, OWNER, OWNER, "DANIELS", planType = type.name)
-                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder) } }
+                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder::setGoal) } }
 
                 for (text in listOf(NO_GOAL, "Set goal")) {
                     val node = onNodeWithText(text)
@@ -96,7 +97,7 @@ class GoalRowUiTest {
         withHolder { holder ->
             runComposeUiTest {
                 val record = PlanRecord(FOLDER_ID, OWNER, OWNER, "DANIELS", planType = type.name, goalTimeSec = GOAL_SEC)
-                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder) } }
+                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder::setGoal) } }
 
                 for (text in listOf("Race goal", "1:45:00", "Edit goal")) {
                     val node = onNodeWithText(text)
@@ -113,7 +114,7 @@ class GoalRowUiTest {
             runComposeUiTest {
                 val plain = PlanRecord(FOLDER_ID, OWNER, OWNER, "DANIELS", planType = PlanType.RACE.name, goalTimeSec = GOAL_SEC)
                 var record by mutableStateOf(plain)
-                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder) } }
+                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder::setGoal) } }
 
                 onNodeWithText(LAYOFF_LINE).assertDoesNotExist()
                 record = plain.copy(goalBeforeLayoff = GoalBeforeLayoffRecord("2027-03-01", GOAL_SEC - 60))
