@@ -54,6 +54,7 @@ internal class ReplaceWrite<P>(
     private val applies: (payload: P) -> Boolean = { true },
     private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
     private val onReread: (athleteId: String, read: CreateResult.NeedsReplaceConfirmation) -> Unit = { _, _ -> },
+    private val onFinished: suspend () -> Unit = {},
 ) {
     /** A [payload] awaiting the go-ahead for the replace [prompt] raised for [athleteId]. */
     private class Pending<P>(
@@ -107,32 +108,36 @@ internal class ReplaceWrite<P>(
         onLaunch()
         val launched = generation
         return scope.launch {
-            val applying = applies(payload)
-            val stopped = { e: Exception ->
-                // What was written, and whether the plan was applied, is unknown.
-                if (applying) onApplied(athleteId, null)
-                onStopped(athleteId, e)
-            }
-            val result =
-                try {
-                    stoppable(stopped) { write(payload, athleteId, confirmed?.token) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    println("Plan write stopped: ${e::class.simpleName}")
-                    stopped(e)
-                    null
-                } ?: return@launch
-            if (result !is CreateResult.NeedsReplaceConfirmation) {
-                appliedBy(result, applying)?.let { onApplied(athleteId, it.folderId) }
-                onResult(athleteId, result, confirmed?.info)
-            } else if (launched == generation && promptStands()) {
-                if (shown) {
-                    onReread(athleteId, result)
-                } else {
-                    pending = Pending(athleteId, payload, result)
-                    onPrompt(result.info)
+            try {
+                val applying = applies(payload)
+                val stopped = { e: Exception ->
+                    // What was written, and whether the plan was applied, is unknown.
+                    if (applying) onApplied(athleteId, null)
+                    onStopped(athleteId, e)
                 }
+                val result =
+                    try {
+                        stoppable(stopped) { write(payload, athleteId, confirmed?.token) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        println("Plan write stopped: ${e::class.simpleName}")
+                        stopped(e)
+                        null
+                    } ?: return@launch
+                if (result !is CreateResult.NeedsReplaceConfirmation) {
+                    appliedBy(result, applying)?.let { onApplied(athleteId, it.folderId) }
+                    onResult(athleteId, result, confirmed?.info)
+                } else if (launched == generation && promptStands()) {
+                    if (shown) {
+                        onReread(athleteId, result)
+                    } else {
+                        pending = Pending(athleteId, payload, result)
+                        onPrompt(result.info)
+                    }
+                }
+            } finally {
+                onFinished()
             }
         }
     }

@@ -12,11 +12,11 @@ import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
-import com.runningcoach.data.loadScoped
 import com.runningcoach.data.updateScoped
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.ui.SuggestionsRecovery
 import com.runningcoach.ui.SuggestionsSession
 import com.runningcoach.ui.WebThreshold
 
@@ -27,11 +27,13 @@ internal class BrowserSuggestionsSession(
     private val thresholdWriter: WebThreshold,
     private val detailsWriter: PlanDetailsWriter,
     private val revisions: RevisionService? = null,
+    private val recovery: SuggestionsRecovery,
     private val readError: (IntervalsApiException) -> String,
 ) : SuggestionsSession {
     override val selectedAthleteId get() = session.selectedAthleteId
     override val writes get() = session.writes
     override val selectionEpoch get() = session.selectionEpoch
+    override val selectionChanges get() = session.selectionChanges
     override val athleteIds get() = session.athleteIds
     override val ownerId get() = session.ownerId
     override val client get() = session.client
@@ -44,13 +46,11 @@ internal class BrowserSuggestionsSession(
     override suspend fun reject(
         athleteId: String,
         fingerprint: String,
+        selectionEpoch: Long,
     ) {
-        val epoch = session.selectionEpoch
-        require(session.selectedAthleteId.value == athleteId) { "The selected athlete changed. Try again." }
+        requireSelected(athleteId, selectionEpoch)
         session.verificationPreferences.preferences.updateScoped(setOf(PreferenceResources.athlete(athleteId))) { prefs ->
-            require(session.selectedAthleteId.value == athleteId && session.selectionEpoch == epoch) {
-                "The selected athlete changed. Try again."
-            }
+            requireSelected(athleteId, selectionEpoch)
             prefs.withAthlete(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + fingerprint) }
         }
     }
@@ -62,7 +62,7 @@ internal class BrowserSuggestionsSession(
         selectionEpoch: Long,
     ): com.runningcoach.app.AcceptResult {
         requireSelected(athleteId, selectionEpoch)
-        return accepting.accept(suggestion, context, athleteId)
+        return accepting.accept(suggestion, context, athleteId, selectionEpoch)
     }
 
     override suspend fun acceptCalendar(
@@ -72,7 +72,7 @@ internal class BrowserSuggestionsSession(
         selectionEpoch: Long,
     ): com.runningcoach.app.AcceptResult {
         requireSelected(athleteId, selectionEpoch)
-        return accepting.acceptCalendar(suggestion, check, athleteId)
+        return accepting.acceptCalendar(suggestion, check, athleteId, selectionEpoch)
     }
 
     override suspend fun threshold(
@@ -137,28 +137,7 @@ internal class BrowserSuggestionsSession(
         }
     }
 
-    /** [transform] of the stored record [key] names, scoped to the plan's partition, as the browser stores it. */
-    override suspend fun saveGoal(
-        key: String,
-        athleteId: String,
-        transform: (PlanRecord) -> PlanRecord,
-    ): PlanRecord? {
-        val stored =
-            session.verificationPreferences.preferences
-                .loadScoped(setOf(PreferenceResources.plan(key)))
-                .plans[key] ?: return null
-        if (stored.ownerId != session.ownerId || stored.athleteId != athleteId) return stored
-        var saved: PlanRecord? = null
-        session.verificationPreferences.preferences.updateScoped(setOf(PreferenceResources.plan(key))) { p ->
-            val record = p.plans[key]
-            if (record != null && record.ownerId == session.ownerId && record.athleteId == athleteId) {
-                val changed = transform(record)
-                saved = changed
-                p.copy(plans = p.plans + (key to changed))
-            } else {
-                p
-            }
-        }
-        return saved
-    }
+    override suspend fun afterWrite() = recovery.refresh()
+
+    override fun log(message: String) = println(message)
 }

@@ -192,7 +192,6 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     detailsRecovery,
                     planRecovery,
                     { session.reads.selectedAthleteId.value },
-                    generatorSetup,
                 )
             }
         val suggestionsSession =
@@ -203,8 +202,9 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     accepting,
                     timeOff.threshold,
                     detailsWriter,
-                    planWriting.revisions,
-                    generatorLoadError,
+                    revisions = planWriting.revisions,
+                    recovery = suggestionsRecovery,
+                    readError = generatorLoadError,
                 )
             }
         val summary =
@@ -300,6 +300,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         LockSource(acceptRecovery.state, { it.busy }),
                         LockSource(detailsRecovery.state, { it.busy }),
                         LockSource(suggestions.state, { it.writing }),
+                        LockSource(suggestionsRecovery.busy, { it }),
                         LockSource(generatorSetup.state, { it.busy }),
                         LockSource(generator.writeLaunches, { it > 0 }),
                         LockSource(session.writes.inFlight, { it.isNotEmpty() }, { SAVING }),

@@ -292,13 +292,14 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     confirmKind: ButtonKind = ButtonKind.PRIMARY,
+    enabled: Boolean = true,
 ) {
     if (windowClass.compact) {
         AdaptiveSheet(
             onDismiss,
             title,
             actions = {
-                AppButton(confirmLabel, onConfirm, kind = confirmKind, fullWidth = true)
+                AppButton(confirmLabel, onConfirm, kind = confirmKind, fullWidth = true, enabled = enabled)
                 AppButton("Cancel", onDismiss, kind = ButtonKind.GHOST, fullWidth = true)
             },
             content = { Text(text, style = MaterialTheme.typography.bodyMedium) },
@@ -314,7 +315,7 @@ fun ConfirmDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(title, Modifier.asHeading(), style = MaterialTheme.typography.titleMedium) },
         text = { Text(text, style = MaterialTheme.typography.bodyMedium) },
-        confirmButton = { AppButton(confirmLabel, onConfirm, kind = confirmKind) },
+        confirmButton = { AppButton(confirmLabel, onConfirm, kind = confirmKind, enabled = enabled) },
         dismissButton = { AppButton("Cancel", onDismiss, kind = ButtonKind.GHOST) },
     )
 }

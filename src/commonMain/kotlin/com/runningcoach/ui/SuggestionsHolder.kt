@@ -20,15 +20,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.datetime.LocalDate
 
 /** An Away card, [suggestion], to write from [ctx]'s analysis. */
 private class Revision(
     val suggestion: Suggestion,
     val ctx: AcceptContext,
+    val athleteId: String,
+    val selectionEpoch: Long,
 )
 
 /**
@@ -44,7 +44,7 @@ private class Revision(
 internal class SuggestionsHolder(
     private val session: SuggestionsSession,
     private val scope: CoroutineScope,
-    private val policy: AcceptPolicy = DesktopAcceptPolicy,
+    internal val policy: AcceptPolicy,
 ) {
     private val mutableState =
         MutableStateFlow(SuggestionsState(athleteId = session.selectedAthleteId.value, selectionEpoch = session.selectionEpoch))
@@ -61,7 +61,7 @@ internal class SuggestionsHolder(
 
     /** One analysis at a time: a new one cancels the one in progress, so a superseded analysis stops reading (B-2). */
     private val loads =
-        PortableLoadRunner(scope, { loadErrorText(it, session) }) { loading, error ->
+        PortableLoadRunner(scope, { loadErrorText(it, session) }, session::log) { loading, error ->
             mutableState.update { it.copy(loading = loading, error = error) }
         }
 
@@ -73,10 +73,8 @@ internal class SuggestionsHolder(
     /** The folder the user chose with [selectFolder] since the analysis last followed the applied plan, if any (RR-1). */
     private var picked: Long? = null
     private var goalEditGeneration = 0L
-
-    /** Each analysed athlete's writable suggestions in their last analysis, kept across athlete switches (SPEC AC 102). */
-    private val writable = MutableStateFlow<Map<String, Int>>(emptyMap())
-    val pendingWritable: StateFlow<Map<String, Int>> = writable.asStateFlow()
+    private var revisionInFlight: Revision? = null
+    private var analysisGeneration = 0L
 
     private val mutableChanges = MutableStateFlow(0)
 
@@ -92,26 +90,35 @@ internal class SuggestionsHolder(
             scope,
             session,
             { r, athleteId, token ->
-                session.reviseAway(r.suggestion, r.ctx, athleteId, session.selectionEpoch, token)
+                session.reviseAway(r.suggestion, r.ctx, athleteId, r.selectionEpoch, token)
             },
             {},
-            ::showRevision,
+            { athleteId, result, replaced ->
+                revisionInFlight?.let { showRevision(athleteId, it.selectionEpoch, result, replaced) }
+            },
             { athleteId, failure ->
-                // The write ran and stopped, counted in [changes] like any other; its error stays shown, not stale.
-                mutableChanges.update { it + 1 }
-                stopped(athleteId, failure, CHECK_INTERVALS_MESSAGE)
+                // The write ran and stopped; its error stays shown, not stale.
+                revisionInFlight?.let { stopped(athleteId, it.selectionEpoch, failure, CHECK_INTERVALS_MESSAGE) }
             },
             {},
             // Not stale: a stopped revision's error stays shown; a returned result is analysed again by [showRevision].
             onApplied = { athleteId, folderId -> followApplied(athleteId, folderId, markStale = false) },
             onReread = { athleteId, read ->
                 mutableState.update { current ->
-                    if (athleteId == session.selectedAthleteId.value && read.token.planId == current.context?.accept?.folderId) {
+                    if (revisionInFlight?.selectionEpoch == session.selectionEpoch &&
+                        athleteId == session.selectedAthleteId.value &&
+                        read.token.planId == current.context?.accept?.folderId
+                    ) {
                         current.copy(replace = ReplaceRead(athleteId, read, changed = true))
                     } else {
                         current
                     }
                 }
+            },
+            onFinished = {
+                val running = revisionInFlight
+                revisionInFlight = null
+                if (running != null) finishWrite(running.athleteId, running.selectionEpoch, CHECK_INTERVALS_MESSAGE)
             },
         )
 
@@ -120,12 +127,14 @@ internal class SuggestionsHolder(
         // writes, both through [SuggestionsWriting], collected into the state the screen reads.
         scope.launch { writes.writing.collect { writing -> mutableState.update { it.copy(writing = writing) } } }
         scope.launch {
-            session.selectedAthleteId.drop(1).collect { athleteId ->
-                // Never show the previous athlete's suggestions or result; the new athlete starts on its applied plan.
-                mutableState.update { SuggestionsState(athleteId = athleteId, selectionEpoch = session.selectionEpoch) }
-                picked = null
-                revisionWrite.clear()
-                analyse()
+            session.selectionChanges.collect { selection ->
+                if (state.value.athleteId != selection.athleteId || state.value.selectionEpoch != selection.epoch) {
+                    // Never carry one athlete's cards across a selection epoch, even if a quick A→B→A is conflated by StateFlow.
+                    mutableState.update { SuggestionsState(athleteId = selection.athleteId, selectionEpoch = selection.epoch) }
+                    picked = null
+                    revisionWrite.clear()
+                    if (policy !== BrowserAcceptPolicy) analyse()
+                }
             }
         }
     }
@@ -196,7 +205,7 @@ internal class SuggestionsHolder(
         if (!writes.begin()) return completedJob()
         return scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                session.reject(athleteId, s.fingerprint)
+                session.reject(athleteId, s.fingerprint, epoch)
                 if (session.selectedAthleteId.value == athleteId && session.selectionEpoch == epoch) {
                     mutableState.update { st ->
                         st.copy(
@@ -205,9 +214,6 @@ internal class SuggestionsHolder(
                                     c.copy(suggestions = c.suggestions.filter { it.fingerprint != s.fingerprint })
                                 },
                         )
-                    }
-                    state.value.context?.let { c ->
-                        writable.update { it + (athleteId to c.suggestions.count { it.writable }) }
                     }
                 }
             } catch (e: CancellationException) {
@@ -236,13 +242,13 @@ internal class SuggestionsHolder(
         val epoch = session.selectionEpoch
         val current = state.value
         val context = current.context ?: return completedJob()
-        if (!current.isCurrent(epoch)) return completedJob()
+        if (!current.isCurrent(epoch) || s !in context.suggestions) return completedJob()
         if (current.loading || current.writing) return completedJob()
         if (unavailable(s, context) != null) return completedJob()
         return when (val action = s.action) {
             is SuggestionAction.StoreGoal -> {
                 val record = context.record ?: return completedJob()
-                saveGoal(record, action.update.goalSec, DtoMapping.goalBeforeLayoffRecord(action.update.from), epoch)
+                editGoal(record, action.update.goalSec, DtoMapping.goalBeforeLayoffRecord(action.update.from), epoch)
             }
             is SuggestionAction.WriteThreshold -> {
                 mutableState.update { it.copy(confirming = PendingThreshold(session.selectedAthleteId.value, action)) }
@@ -257,8 +263,12 @@ internal class SuggestionsHolder(
                 val read = current.replace?.applying(athleteId)
                 if (ctx == null || read == null) {
                     completedJob()
+                } else if (writes.begin()) {
+                    val revision = Revision(s, ctx, athleteId, epoch)
+                    revisionInFlight = revision
+                    revisionWrite.launch(athleteId, revision, read)
                 } else {
-                    revisionWrite.launch(athleteId, Revision(s, ctx), read)
+                    completedJob()
                 }
             }
             // A Realign card is accepted on its own card, which [RealignHolder] writes.
@@ -290,12 +300,11 @@ internal class SuggestionsHolder(
      */
     private suspend fun showRevision(
         athleteId: String,
+        epoch: Long,
         result: CreateResult,
         replaced: ReplaceInfo?,
     ) {
-        // The write ran whatever it wrote or refused, so the shells hear of it even when the selection moved on.
-        mutableChanges.update { it + 1 }
-        if (athleteId != session.selectedAthleteId.value) return
+        if (athleteId != session.selectedAthleteId.value || epoch != session.selectionEpoch) return
         // A written revision is the applied plan now, and the one to analyse.
         val written = (result as? CreateResult.Success)?.folderId
         if (written != null) picked = null
@@ -351,13 +360,15 @@ internal class SuggestionsHolder(
         return scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
-                val result = stoppable({ e -> stopped(athleteId, e, check) }) { write() } ?: return@launch
-                if (session.selectedAthleteId.value != athleteId) return@launch
+                val result = stoppable({ e -> stopped(athleteId, epoch, e, check) }) { write() } ?: return@launch
+                if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
                 if (showAccepted(result)) analyse().join()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                stopped(athleteId, epoch, e, check)
             } finally {
-                finishWrite()
+                finishWrite(athleteId, epoch, check)
             }
         }
     }
@@ -365,27 +376,31 @@ internal class SuggestionsHolder(
     /** Reports [failure] of a write for [athleteId], after which what was written is unknown, with [check] to look at. */
     private fun stopped(
         athleteId: String,
+        epoch: Long,
         failure: Exception,
         check: String,
     ) {
-        if (athleteId != session.selectedAthleteId.value) return
+        if (athleteId != session.selectedAthleteId.value || epoch != session.selectionEpoch) return
+        session.log("Suggestions write failed: ${failure::class.simpleName}")
         mutableState.update { it.withoutActions().copy(error = "Accepting stopped: ${session.errorText(failure)} $check") }
     }
 
-    /** Ends a write this holder ran, counting it in [changes] whatever it wrote or refused. */
-    private fun finishWrite() {
-        mutableChanges.update { it + 1 }
-        writes.finish()
-    }
-
-    /**
-     * Whether the injury date picker offers [date]: not after today (SPEC AC 97) and, when the analysis has an active
-     * injury to resolve, not before it began; any date before an analysis has run.
-     */
-    fun injuryDateSelectable(date: LocalDate): Boolean {
-        val context = state.value.context ?: return true
-        val began = context.activeInjury?.startDate
-        return date <= context.today && (began == null || date >= began)
+    /** Refreshes recovery while this holder still owns the write lock, then releases it and reports the change. */
+    private suspend fun finishWrite(
+        athleteId: String,
+        epoch: Long,
+        check: String,
+    ) {
+        try {
+            session.afterWrite()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            stopped(athleteId, epoch, e, check)
+        } finally {
+            mutableChanges.update { it + 1 }
+            writes.finish()
+        }
     }
 
     /** Dismisses the threshold confirmation without sending anything. */
@@ -413,91 +428,86 @@ internal class SuggestionsHolder(
      * AC 83, 86); the plan view offers it whenever the plan has a record.
      */
     fun setGoal(seconds: Int): Job {
+        val current = state.value
         val epoch = session.selectionEpoch
-        val key =
-            state.value.context
-                ?.folderId
-                ?.toString() ?: return completedJob()
-        if (!state.value.isCurrent(epoch)) return completedJob()
-        val athleteId = session.selectedAthleteId.value
-        val generation = ++goalEditGeneration
-        if (!writes.begin()) return completedJob()
-        return scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
-                val saved = session.saveGoal(key, athleteId) { current -> current.copy(goalTimeSec = seconds, goalBeforeLayoff = null) }
-                if (generation != goalEditGeneration ||
-                    session.selectedAthleteId.value != athleteId ||
-                    session.selectionEpoch != epoch
-                ) {
-                    return@launch
-                }
-                if (saved == null || saved.ownerId != session.ownerId || saved.athleteId != athleteId) {
-                    mutableState.update { it.copy(error = GOAL_OTHER_ATHLETE) }
-                    return@launch
-                }
-                val result = session.editGoal(saved, seconds, null)
-                val stale = result is PlanDetailsWriteResult.Verified
-                mutableState.update {
-                    it.copy(
-                        planDetailsNotice = PLAN_DETAILS_OUTDATED.takeUnless { stale },
-                        notice = GOAL_SAVED_NOTICE.takeIf { stale && policy.saysGoalSaved },
-                    )
-                }
-                analyse().join()
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                finishWrite()
-            }
-        }
+        val record = current.context?.record ?: return completedJob()
+        if (!current.isCurrent(epoch)) return completedJob()
+        return editGoal(record, seconds, null, epoch)
     }
 
-    /**
-     * Stores [goal] of the plan [record] and syncs its shared folder details, then analyses again; the record of a
-     * plan that is not this owner's for this athlete is not changed, and the refusal is said visibly (B-33).
-     */
-    private fun saveGoal(
+    /** The writer opens recovery before changing the local record, then syncs the shared folder details. */
+    private fun editGoal(
         record: PlanRecord,
         seconds: Int,
         beforeLayoff: GoalBeforeLayoffRecord?,
         epoch: Long,
     ): Job {
         val athleteId = session.selectedAthleteId.value
-        val key = record.folderId.toString()
-        val generation = ++goalEditGeneration
         if (!writes.begin()) return completedJob()
         return scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
-                val saved =
-                    session.saveGoal(
-                        key,
-                        athleteId,
-                    ) { current -> current.copy(goalTimeSec = seconds, goalBeforeLayoff = beforeLayoff) }
-                if (generation != goalEditGeneration ||
-                    session.selectedAthleteId.value != athleteId ||
-                    session.selectionEpoch != epoch
-                ) {
+                if (record.ownerId != session.ownerId || record.athleteId != athleteId) {
+                    mutableState.update { it.copy(error = GOAL_OTHER_ATHLETE) }
                     return@launch
                 }
-                if (saved == null) {
-                    mutableState.update { it.copy(error = GOAL_OTHER_ATHLETE) }
-                } else {
-                    val result = session.editGoal(saved, seconds, beforeLayoff)
-                    val stale = result is PlanDetailsWriteResult.Verified
-                    mutableState.update {
-                        it.copy(
-                            planDetailsNotice = PLAN_DETAILS_OUTDATED.takeUnless { stale },
-                            notice = GOAL_SAVED_NOTICE.takeIf { stale && policy.saysGoalSaved },
-                        )
+                val result = session.editGoal(record, seconds, beforeLayoff)
+                if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
+                when (result) {
+                    PlanDetailsWriteResult.Verified -> {
+                        mutableState.update {
+                            it.copy(
+                                error = null,
+                                planDetailsNotice = null,
+                                notice = GOAL_SAVED_NOTICE.takeIf { policy.saysGoalSaved },
+                            )
+                        }
+                        analyse().join()
                     }
-                    analyse().join()
+                    PlanDetailsWriteResult.Busy -> {
+                        mutableState.update {
+                            if (policy.saysGoalSaved) {
+                                it.copy(
+                                    error = GOAL_BUSY_MESSAGE,
+                                )
+                            } else {
+                                it.copy(planDetailsNotice = PLAN_DETAILS_OUTDATED)
+                            }
+                        }
+                    }
+                    is PlanDetailsWriteResult.Refused -> {
+                        mutableState.update {
+                            if (policy.saysGoalSaved) {
+                                it.copy(
+                                    error = result.message,
+                                )
+                            } else {
+                                it.copy(planDetailsNotice = PLAN_DETAILS_OUTDATED)
+                            }
+                        }
+                    }
+                    is PlanDetailsWriteResult.Uncertain -> {
+                        mutableState.update {
+                            if (policy.saysGoalSaved) {
+                                it.copy(error = null, planDetailsNotice = result.message)
+                            } else {
+                                it.copy(planDetailsNotice = PLAN_DETAILS_OUTDATED)
+                            }
+                        }
+                        analyse().join()
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                if (session.selectedAthleteId.value == athleteId && session.selectionEpoch == epoch) {
+                    session.log("Suggestions write failed: ${e::class.simpleName}")
+                    mutableState.update {
+                        it.withoutActions().copy(error = "Saving the goal stopped: ${session.errorText(e)} $CHECK_PLAN_DETAILS_MESSAGE")
+                    }
+                }
             } finally {
-                finishWrite()
+                finishWrite(athleteId, epoch, CHECK_PLAN_DETAILS_MESSAGE)
             }
         }
     }
@@ -507,6 +517,8 @@ internal class SuggestionsHolder(
         revisionWrite.clear()
         val selected = session.selectedAthleteId.value
         val epoch = session.selectionEpoch
+        val generation = ++analysisGeneration
+        val previousReplace = state.value.replace
         mutableState.update {
             if (it.athleteId == selected) {
                 it.copy(stale = false)
@@ -524,47 +536,84 @@ internal class SuggestionsHolder(
                 )
             }
         }
-        return loads.launch {
-            // Until this analysis succeeds, the previous one's cards belong to another folder or to the plan before a write.
-            mutableState.update { it.withoutActions() }
-            val athleteId = session.selectedAthleteId.value
-            val followed = appliedWrites
-            val context = session.analyse(state.value.selectedFolderId, methodOverride)
-            // What an Away card's Apply replaces is read with the analysis, so the card shows it from the start, only
-            // for a card this device writes: any folder on the desktop, the applied plan's where a picked plan that
-            // isn't applied is refused (B-8, B-12).
-            val ctx = context.accept
-            val revising =
-                context.suggestions.any { s ->
-                    s.writable && s.action is SuggestionAction.ReviseForAway && unavailable(s, context) == null
+        var replacementError: String? = null
+        val load =
+            loads.launch {
+                // Until this analysis succeeds, the previous one's cards belong to another folder or to the plan before a write.
+                mutableState.update { it.withoutActions() }
+                val athleteId = selected
+                val followed = appliedWrites
+                val context = session.analyse(state.value.selectedFolderId, methodOverride)
+                if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
+                // What an Away card's Apply replaces is read with the analysis, so the card shows it from the start, only
+                // for a card this device writes: any folder on the desktop, the applied plan's where a picked plan that
+                // isn't applied is refused (B-8, B-12).
+                val ctx = context.accept
+                val revising =
+                    context.suggestions.any { s ->
+                        s.writable && s.action is SuggestionAction.ReviseForAway && unavailable(s, context) == null
+                    }
+                val freshReplace =
+                    if (ctx != null && revising) {
+                        readReplacement(ctx, athleteId, epoch) { replacementError = it }
+                    } else {
+                        null
+                    }
+                val replace =
+                    freshReplace
+                        ?.takeIf {
+                            previousReplace?.changed == true && previousReplace.prompt?.token == it.prompt?.token
+                        }?.copy(changed = true) ?: freshReplace
+                if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
+                val at = session.now()
+                // After a write that applied another plan meanwhile ([followApplied]), the next analysis reads what it chose.
+                mutableState.update {
+                    it.copy(
+                        athleteId = athleteId,
+                        selectionEpoch = epoch,
+                        context = context,
+                        selectedFolderId = if (followed == appliedWrites) context.folderId else it.selectedFolderId,
+                        analysedAt = at,
+                        replace = replace,
+                    )
                 }
-            val replace = if (ctx != null && revising) readReplacement(ctx, athleteId) else null
-            val at = session.now()
-            // After a write that applied another plan meanwhile ([followApplied]), the next analysis reads what it chose.
-            mutableState.update {
-                it.copy(
-                    athleteId = athleteId,
-                    selectionEpoch = epoch,
-                    context = context,
-                    selectedFolderId = if (followed == appliedWrites) context.folderId else it.selectedFolderId,
-                    analysedAt = at,
-                    replace = replace,
-                )
             }
-            writable.update { it + (athleteId to context.suggestions.count { s -> s.writable }) }
+        load.invokeOnCompletion {
+            val error = replacementError
+            if (error != null &&
+                generation == analysisGeneration &&
+                session.selectedAthleteId.value == selected &&
+                session.selectionEpoch == epoch
+            ) {
+                mutableState.update { it.copy(error = error) }
+            }
         }
+        return load
     }
 
-    /** What the analysis's Away card would replace, read without writing; a read that failed leaves Apply off (B-8). */
+    /** What the analysis's Away card would replace, read without writing; a failure stays visible and keeps Apply off. */
     private suspend fun readReplacement(
         ctx: AcceptContext,
         athleteId: String,
-    ): ReplaceRead =
-        ReplaceRead(
-            athleteId,
-            stoppable({ }) { session.replacing(ctx, athleteId, session.selectionEpoch) }
-                as? CreateResult.NeedsReplaceConfirmation,
-        )
+        epoch: Long,
+        onFailure: (String) -> Unit,
+    ): ReplaceRead {
+        val result =
+            try {
+                session.replacing(ctx, athleteId, epoch)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onFailure("Could not check the applied plan: ${session.errorText(e)}")
+                return ReplaceRead(athleteId, null)
+            }
+        when (result) {
+            is CreateResult.Failure -> onFailure(result.message)
+            CreateResult.Busy -> onFailure("Another plan write is in progress. Try again.")
+            else -> Unit
+        }
+        return ReplaceRead(athleteId, result as? CreateResult.NeedsReplaceConfirmation)
+    }
 
     /** This state without the listed edits, accept context, pending confirmation and what a revision replaces, which may rest on inputs that no longer hold. */
     private fun SuggestionsState.withoutActions() =
@@ -578,6 +627,8 @@ internal class SuggestionsHolder(
         const val GOAL_SAVED_NOTICE = "Goal saved and plan details updated."
         const val GOAL_OTHER_ATHLETE = "This plan's goal belongs to another account or athlete and was not changed."
 
+        const val GOAL_BUSY_MESSAGE = "Another plan-details write is in progress. Try again."
+
         /** [AcceptResult.NotWritable.reason] while the analysed plan's method is unknown (AC 63). */
         const val METHOD_UNKNOWN_REASON = "choose the plan's training method before accepting"
 
@@ -586,6 +637,8 @@ internal class SuggestionsHolder(
         const val CHECK_CALENDAR_MESSAGE = "Check the calendar event in intervals.icu."
 
         const val CHECK_THRESHOLD_MESSAGE = "Check the Run threshold pace in intervals.icu."
+
+        const val CHECK_PLAN_DETAILS_MESSAGE = "Check the plan goal in intervals.icu before retrying."
     }
 }
 
@@ -597,7 +650,4 @@ internal class SuggestionsHolder(
 internal fun loadErrorText(
     e: IntervalsApiException,
     session: SuggestionsSession,
-): String {
-    val nameOf: (String) -> String = if (session is SuggestionNamer) session.athleteName else { id -> id }
-    return readLoadErrorText(e, session.selectedAthleteId.value in session.athleteIds.drop(1), session.athleteIds, nameOf)
-}
+): String = session.errorText(e)

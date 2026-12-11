@@ -79,29 +79,57 @@ internal fun SuggestionsScreen(
     timeOff: TimeOffHolder? = null,
     onViewCalendar: (() -> Unit)? = null,
     scope: CoroutineScope,
-    policy: AcceptPolicy = DesktopAcceptPolicy,
     recoveryPanels: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val state by holder.state.collectAsState()
     val realigning by realign.state.collectAsState()
     val gateState by gate.state.collectAsState()
+    val recoveryBusy by recovery.busy.collectAsState()
     val locked = lock.locked()
-    // The holder analyses on opening, as the page did before; the history check runs beside it, and the page shows
-    // nothing until the check says this device's history is ready.
-    LaunchedEffect(holder) { holder.analyse() }
-    // An analysis whose inputs changed on another tab runs again as soon as it is shown.
-    LaunchedEffect(state.stale) { holder.analyseIfStale() }
-    // The device's unfinished writes are read again when the page opens; leaving drops any confirmation left on it.
+    val policy = holder.policy
+    var setupFor by remember(holder) { mutableStateOf<Pair<String, Long>?>(null) }
+    var setupError by remember(holder) { mutableStateOf<String?>(null) }
+    var requestedFor by remember(holder) { mutableStateOf<Pair<String, Long>?>(null) }
+    LaunchedEffect(gate, recovery, holder.selectedAthleteId, state.selectionEpoch) {
+        val selected = holder.selectedAthleteId
+        val epoch = holder.selectionEpoch
+        setupFor = null
+        setupError = null
+        try {
+            if (policy === BrowserAcceptPolicy) gate.refresh(selected)
+            recovery.refresh()
+            if (holder.selectedAthleteId == selected && holder.selectionEpoch == epoch) setupFor = selected to epoch
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (holder.selectedAthleteId == selected && holder.selectionEpoch == epoch) {
+                setupError = "Could not check unfinished writes. Try Refresh."
+            }
+        }
+    }
+    val ready =
+        gateState.readyFor(holder.selectedAthleteId) &&
+            setupFor == (holder.selectedAthleteId to holder.selectionEpoch) &&
+            !recoveryBusy
+    LaunchedEffect(holder, ready, state.stale, state.context, state.loading, holder.selectedAthleteId, holder.selectionEpoch) {
+        val selected = holder.selectedAthleteId to holder.selectionEpoch
+        if (ready && !state.loading) {
+            when {
+                state.stale -> holder.analyseIfStale()
+                state.context == null && requestedFor != selected -> {
+                    requestedFor = selected
+                    holder.analyse()
+                }
+            }
+        }
+    }
     DisposableEffect(holder) { onDispose { holder.cancelThreshold() } }
-    LaunchedEffect(gate, holder.selectedAthleteId) { gate.refresh(holder.selectedAthleteId) }
-    LaunchedEffect(recovery, holder.selectedAthleteId) { recovery.refresh() }
-    val ready = gateState.readyFor(holder.selectedAthleteId)
     val context = state.context.takeIf { ready && state.athleteId == holder.selectedAthleteId }
     val planName = analysedPlanName(context, state.selectedFolderId)
     // Whether the page shows what this device can't know, from its own capability, never from the platform.
     val unknown = gate.partialHistory
     // Whether the report form is open; a new analysis that shows an injury closes it (B-39).
-    var reporting by remember { mutableStateOf(false) }
+    var reporting by remember(holder.selectedAthleteId, state.selectionEpoch) { mutableStateOf(false) }
     var previousActiveInjury by remember { mutableStateOf(context?.activeInjury) }
     LaunchedEffect(context?.activeInjury) {
         if (previousActiveInjury != context?.activeInjury && context?.activeInjury != null && reporting) reporting = false
@@ -116,7 +144,7 @@ internal fun SuggestionsScreen(
         AppTab.SUGGESTIONS.title,
         context = athleteName,
         contextDetail = planName.takeUnless { planPickerShown(context) },
-        loading = state.loading || state.writing || gateState.busy,
+        loading = state.loading || state.writing || gateState.busy || recoveryBusy,
         actions = {
             SuggestionsHeaderActions(
                 state.analysedAt,
@@ -128,8 +156,17 @@ internal fun SuggestionsScreen(
                     if (!lock.isLocked()) {
                         scope.launch(start = CoroutineStart.UNDISPATCHED) {
                             val athlete = holder.selectedAthleteId
-                            gate.refresh(athlete)
-                            if (holder.selectedAthleteId == athlete) holder.analyse()
+                            val epoch = holder.selectionEpoch
+                            if (policy === BrowserAcceptPolicy) gate.refresh(athlete)
+                            recovery.refresh()
+                            if (holder.selectedAthleteId == athlete && holder.selectionEpoch == epoch) {
+                                setupFor = athlete to epoch
+                                setupError = null
+                                if (gate.state.value.readyFor(athlete)) {
+                                    requestedFor = athlete to epoch
+                                    holder.analyse()
+                                }
+                            }
                         }
                     }
                 },
@@ -138,12 +175,13 @@ internal fun SuggestionsScreen(
             ) {
                 // As before, Report sits in the header once the selected athlete's analysis is shown.
                 if (context != null && timeOff != null) {
-                    SuggestionsReportAction(context.activeInjury != null, reporting) { onOpenReport() }
+                    SuggestionsReportAction(context.activeInjury != null, reporting, enabled = !lock.isLocked()) { onOpenReport() }
                 }
             }
         },
     ) {
         recoveryPanels?.invoke(this)
+        setupError?.let { ErrorText(it) }
         gateState.error?.let {
             ErrorText(
                 if (gateState.pendingWrite) {
@@ -203,7 +241,7 @@ internal fun SuggestionsScreen(
                 val notes = "$DESKTOP_SETTINGS_UNKNOWN $WEB_TIME_OFF_NOTE $ONE_PLACE_AT_A_TIME"
                 if (windowClass.compact) Disclosure(ABOUT_WEB_CHANGES, notes) else Muted(notes)
             }
-            if (context.folderId != null && !context.methodKnown) {
+            if (context.folderId != null && !context.methodKnown && !gate.partialHistory) {
                 MethodQuestion(planName, { if (!lock.isLocked()) holder.chooseMethod(it) }, enabled = !lock.isLocked())
             }
             context.calendar?.let { CalendarNotice(it) }
@@ -227,7 +265,9 @@ internal fun SuggestionsScreen(
         if (context != null && !state.loading) {
             if (realignHere != null) {
                 context.suggestions.filter { it.action is SuggestionAction.Realign }.forEach { suggestion ->
-                    LaunchedEffect(suggestion.fingerprint) { realignHere.show(context, suggestion) }
+                    LaunchedEffect(suggestion.fingerprint, state.selectionEpoch) {
+                        realignHere.show(context, suggestion, state.selectionEpoch ?: holder.selectionEpoch)
+                    }
                 }
             }
             TriageList(
@@ -249,7 +289,7 @@ internal fun SuggestionsScreen(
                             }
                         },
                     ),
-                onRealign = realignHere?.let { card -> { card.show(context, null) } },
+                onRealign = realignHere?.let { card -> { card.show(context, null, state.selectionEpoch ?: holder.selectionEpoch) } },
                 planShown = context.folderId != null,
                 replace = state.replace,
                 athleteName = athleteName,
@@ -270,7 +310,7 @@ internal fun SuggestionsScreen(
         }
     }
     state.confirming?.let {
-        ThresholdConfirm(it, { if (!lock.isLocked()) holder.confirmThreshold() }, holder::cancelThreshold)
+        ThresholdConfirm(it, { if (!lock.isLocked()) holder.confirmThreshold() }, holder::cancelThreshold, enabled = !lock.isLocked())
     }
 }
 
@@ -292,7 +332,7 @@ private fun InjuryRow(
     if (reporting && timeOff != null) {
         InjuryReportForm(timeOff, context.today, context.activeInjury, locked, isCurrent, onClose)
     } else {
-        context.activeInjury?.let { ActiveInjuryNotice(it) { if (!locked) onOpen() } }
+        context.activeInjury?.let { ActiveInjuryNotice(it, enabled = !locked) { if (!locked) onOpen() } }
     }
 }
 
@@ -300,6 +340,7 @@ private fun InjuryRow(
 @Composable
 internal fun ActiveInjuryNotice(
     activeInjury: InjuryReport,
+    enabled: Boolean = true,
     onMarkResolved: () -> Unit,
 ) {
     Notice(
@@ -307,7 +348,7 @@ internal fun ActiveInjuryNotice(
         tone = Tone.ATTENTION,
         icon = AppIcons.Heart,
     ) {
-        AppButton("Mark resolved", onMarkResolved)
+        AppButton("Mark resolved", onMarkResolved, enabled = enabled)
     }
 }
 
@@ -316,13 +357,14 @@ internal fun ActiveInjuryNotice(
 internal fun SuggestionsReportAction(
     activeInjury: Boolean,
     reporting: Boolean,
+    enabled: Boolean = true,
     onReport: () -> Unit,
 ) {
     if (activeInjury || reporting) return
     if (LocalWindowWidth.current >= Breakpoints.Expanded) {
-        AppButton(REPORT_INJURY, onReport, kind = ButtonKind.GHOST, icon = AppIcons.Heart)
+        AppButton(REPORT_INJURY, onReport, kind = ButtonKind.GHOST, icon = AppIcons.Heart, enabled = enabled)
     } else {
-        IconAction(AppIcons.Heart, REPORT_INJURY, onReport)
+        IconAction(AppIcons.Heart, REPORT_INJURY, onReport, enabled = enabled)
     }
 }
 

@@ -89,18 +89,14 @@ internal interface SuggestionsSession : com.runningcoach.app.SelectedAthleteSess
     suspend fun reject(
         athleteId: String,
         fingerprint: String,
+        selectionEpoch: Long,
     )
 
-    /**
-     * The record of the folder [key] names as it is stored now, null when the folder has no record; [transform] runs
-     * under this device's write of its preferences only when the record is this owner's for [athleteId], which is
-     * then stored, so a record another owner's or athlete's is not changed and the holder says why.
-     */
-    suspend fun saveGoal(
-        key: String,
-        athleteId: String,
-        transform: (PlanRecord) -> PlanRecord,
-    ): PlanRecord?
+    /** Re-reads this device's unfinished-write journal before a completed write unlocks the session. */
+    suspend fun afterWrite()
+
+    /** Logs only non-sensitive diagnostic metadata such as an exception class or HTTP status. */
+    fun log(message: String)
 
     /** Says what [e] stopped: a platform's wording, or a generic line after logging any exception it didn't name. */
     fun errorText(e: Exception): String
@@ -209,9 +205,4 @@ internal class SuggestionsWriting(
         local = false
         mutable.update { false }
     }
-}
-
-/** A [SuggestionsSession] whose sign-in knows each athlete's name, for the wording of a coached athlete's refusal. */
-internal interface SuggestionNamer {
-    val athleteName: (String) -> String
 }

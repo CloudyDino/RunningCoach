@@ -8,7 +8,6 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppSession
 import com.runningcoach.app.CalendarCheck
 import com.runningcoach.app.CreateResult
-import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsWriteResult
 import com.runningcoach.app.PlanDetailsWriter
 import com.runningcoach.app.PreferencesException
@@ -41,19 +40,17 @@ internal class DesktopSuggestionsSession(
     private val threshold: ThresholdWriter,
     private val planDetails: PlanDetailsWriter,
     private val revisions: RevisionService,
-) : SuggestionsSession,
-    SuggestionNamer {
+) : SuggestionsSession {
     override val selectedAthleteId get() = session.selectedAthleteId
     override val writes get() = session.writes
     override val selectionEpoch get() = session.selectionEpoch
+    override val selectionChanges get() = session.selectionChanges
     override val athleteIds get() = session.athleteIds
     override val ownerId get() = session.ownerId
     override val client get() = session.client
 
     // As the desktop's holder did before the unification, the header's "Analysed …" reads the session's device clock.
     override fun now(): LocalTime = session.deviceNow().time
-
-    override val athleteName: (String) -> String get() = session.athleteName
 
     override suspend fun analyse(
         folderId: Long?,
@@ -83,7 +80,7 @@ internal class DesktopSuggestionsSession(
         record: PlanRecord,
         seconds: Int,
         beforeLayoff: GoalBeforeLayoffRecord?,
-    ): PlanDetailsWriteResult = planDetails.updateGoal(record)
+    ): PlanDetailsWriteResult = planDetails.editGoal(record, seconds, beforeLayoff)
 
     override suspend fun replacing(
         context: AcceptContext,
@@ -102,46 +99,36 @@ internal class DesktopSuggestionsSession(
     override suspend fun reject(
         athleteId: String,
         fingerprint: String,
+        selectionEpoch: Long,
     ) {
+        requireSelected(athleteId, selectionEpoch)
         session.verificationPreferences.preferencesIo("use") { store ->
             store.updateScoped(setOf(PreferenceResources.athlete(athleteId))) { p ->
+                requireSelected(athleteId, selectionEpoch)
                 p.withAthlete(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + fingerprint) }
             }
         }
     }
 
-    override suspend fun saveGoal(
-        key: String,
+    override suspend fun afterWrite() = Unit
+
+    override fun log(message: String) = session.acceptLog(message)
+
+    private fun requireSelected(
         athleteId: String,
-        transform: (PlanRecord) -> PlanRecord,
-    ): PlanRecord? {
-        val stored = session.verificationPreferences.preferencesIo("read") { it.load() }.plans[key]
-        if (stored != null && (stored.ownerId != session.ownerId || stored.athleteId != athleteId)) return stored
-        var saved: PlanRecord? = null
-        session.verificationPreferences.preferencesIo("use") { store ->
-            store.updateScoped(setOf(PreferenceResources.plan(key))) { p ->
-                val record = p.plans[key]
-                if (record != null && record.ownerId == session.ownerId && record.athleteId == athleteId) {
-                    val changed =
-                        transform(record).copy(
-                            sharedDetailsPending = record.sharedDetailsPending + PlanDetailsBlock.GOAL,
-                        )
-                    saved = changed
-                    p.copy(plans = p.plans + (key to changed))
-                } else {
-                    p
-                }
-            }
+        epoch: Long,
+    ) {
+        require(session.selectedAthleteId.value == athleteId && session.selectionEpoch == epoch) {
+            "The selected athlete changed. Try again."
         }
-        return saved
     }
 
     override fun errorText(e: Exception): String =
         when (e) {
-            is IntervalsApiException -> readLoadErrorText(e, session.client.oauth, session.athleteIds, session.athleteName)
+            is IntervalsApiException -> readLoadErrorText(e, session.client.oauth, session.athleteIds.drop(1), session.athleteName)
             is PreferencesException -> e.message ?: "The preferences file could not be written."
             else -> {
-                println("Suggestions failed: ${e::class.simpleName}")
+                log("Suggestions failed: ${e::class.simpleName}")
                 "Could not read or write Suggestions. Try again."
             }
         }

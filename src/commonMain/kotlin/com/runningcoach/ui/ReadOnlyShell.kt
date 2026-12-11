@@ -151,24 +151,6 @@ internal fun ReadOnlyShell(
         if (tab == AppTab.CALENDAR) inSession(sessionScope) { recovery.refresh() }
     }
 
-    // The plan page reads its own; Suggestions shows the unfinished plan writes too.
-    LaunchedEffect(planRecovery, tab, athlete) {
-        if (tab == AppTab.SUGGESTIONS) inSession(sessionScope) { planRecovery.refresh(athlete) }
-    }
-
-    LaunchedEffect(acceptRecovery, tab, athlete) {
-        if (tab == AppTab.SUGGESTIONS) {
-            inSession(sessionScope) {
-                acceptRecovery.refresh()
-                if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
-            }
-        }
-    }
-
-    LaunchedEffect(detailsRecovery, tab, athlete) {
-        if (tab == AppTab.SUGGESTIONS) inSession(sessionScope) { detailsRecovery.refresh() }
-    }
-
     // A change made on one screen reads the calendar and Dashboard again and marks the analysis out of date.
     DisposableEffect(events) {
         val stop =
@@ -202,16 +184,13 @@ internal fun ReadOnlyShell(
     }
 
     // The page's analysis feeds the summary, keeping the last finished one while the next runs, as the desktop's does.
-    LaunchedEffect(summary, suggestions) {
-        suggestions.state.collect { page -> summary.follow(athlete, page) }
-    }
+    LaunchedEffect(summary, suggestions) { summary.follow(suggestions.state) }
 
     LaunchedEffect(summary, athletes) { summary.keep(athletes) }
 
     LaunchedEffect(timeOff, tab, athlete, refresh) {
         when (tab) {
             AppTab.CALENDAR, AppTab.SETTINGS -> inSession(sessionScope) { timeOff.spanRecovery.refresh() }
-            AppTab.SUGGESTIONS -> inSession(sessionScope) { timeOff.threshold.refresh() }
             else -> Unit
         }
     }
@@ -225,6 +204,7 @@ internal fun ReadOnlyShell(
 
     LaunchedEffect(planRecoveryState.result) {
         if (planRecoveryState.result != null) {
+            suggestions.markStale()
             refresh++
             analysisStale++
         }
@@ -317,7 +297,6 @@ internal fun ReadOnlyShell(
                     athleteName = name ?: signInState.nameOf(athlete),
                     timeOff = timeOff.holder,
                     onViewCalendar = { if (!editLocked()) tab = AppTab.CALENDAR },
-                    policy = BrowserAcceptPolicy,
                 ) {
                     WebAcceptRecoveryPanel(
                         acceptRecoveryState,
@@ -328,6 +307,7 @@ internal fun ReadOnlyShell(
                                 sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
                                     acceptRecovery.refresh()
                                     if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
+                                    suggestions.markStale()
                                     refresh++
                                 }
                             }
@@ -337,6 +317,7 @@ internal fun ReadOnlyShell(
                                 sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
                                     acceptRecovery.confirmChecked(id)
                                     if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
+                                    suggestions.markStale()
                                     refresh++
                                 }
                             }
@@ -353,6 +334,7 @@ internal fun ReadOnlyShell(
                                     if (reads.selectedAthleteId.value == athlete) {
                                         planRecovery.refresh(athlete, preserveFeedback = true)
                                         generatorSetup.refresh(athlete)
+                                        suggestions.markStale()
                                         refresh++
                                     }
                                 }
@@ -365,6 +347,7 @@ internal fun ReadOnlyShell(
                                     if (reads.selectedAthleteId.value == athlete) {
                                         planRecovery.refresh(athlete, preserveFeedback = true)
                                         generatorSetup.refresh(athlete)
+                                        suggestions.markStale()
                                         refresh++
                                     }
                                 }
@@ -387,6 +370,7 @@ internal fun ReadOnlyShell(
                                     detailsRecovery.check(write)
                                     if (reads.selectedAthleteId.value == athlete) {
                                         generatorSetup.refresh(athlete)
+                                        suggestions.markStale()
                                         refresh++
                                     }
                                 }
@@ -398,6 +382,7 @@ internal fun ReadOnlyShell(
                                     detailsRecovery.release(write)
                                     if (reads.selectedAthleteId.value == athlete) {
                                         generatorSetup.refresh(athlete)
+                                        suggestions.markStale()
                                         refresh++
                                     }
                                 }
@@ -416,6 +401,7 @@ internal fun ReadOnlyShell(
                         {
                             if (reads.selectedAthleteId.value == athlete) {
                                 generatorSetup.refresh(athlete)
+                                suggestions.markStale()
                                 refresh++
                             }
                         },

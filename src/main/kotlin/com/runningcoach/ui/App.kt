@@ -22,6 +22,7 @@ import com.runningcoach.app.AppEvent
 import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.DesktopPlanDetailsRecovery
 import com.runningcoach.app.SessionGraph
 import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.ui.components.LocalOpenDialogs
@@ -78,6 +79,13 @@ internal fun calendarHolder(
  * around, so it runs [reloadBuilder] (SPEC D11, COR-2); one changed in Settings also runs [reloadAway], the calendar's
  * away periods.
  */
+internal suspend fun followSuggestionWrites(
+    suggestions: SuggestionsHolder,
+    events: AppEvents,
+) {
+    suggestions.changes.drop(1).collect { events.emit(AppEvent.SuggestionWritten) }
+}
+
 internal fun AppEvents.followOnDesktop(
     suggestions: SuggestionsHolder,
     reloadBuilder: () -> Unit,
@@ -120,13 +128,14 @@ private fun Shell(
 ) {
     val sessionScope = remember { connect.sessionScope(session) }
     // The desktop restores a write on failure rather than journalling it, so its services take no recoveries.
-    val graph = remember { SessionGraph(session, WriteRecoveries()) }
+    val graph = remember { SessionGraph(session, WriteRecoveries(planDetails = DesktopPlanDetailsRecovery)) }
     val events = graph.events
     val suggestions =
         remember {
             SuggestionsHolder(
                 DesktopSuggestionsSession(session, graph.analysis, graph.accept, graph.threshold, graph.planDetails, graph.revisions),
                 sessionScope,
+                DesktopAcceptPolicy,
             ).also { it.analyse() }
         }
     val realign =
@@ -191,7 +200,7 @@ private fun Shell(
     val summary = remember { SuggestionsSummary(sessionScope, { graph.analysis.analyse(null, null) }, { it.message.orEmpty() }) }
     LaunchedEffect(suggestions) { summary.follow(suggestions.state) }
     // Every write the holder ran is told to the session's other screens, as the web's was.
-    LaunchedEffect(suggestions) { suggestions.changes.drop(1).collect { events.emit(AppEvent.SuggestionWritten) } }
+    LaunchedEffect(suggestions) { followSuggestionWrites(suggestions, events) }
     val athletes by session.athletes.collectAsState()
     LaunchedEffect(athletes) { summary.keep(athletes) }
     val summaries = remember { athleteSummaries(session, sessionScope, summary.pendingWritable, session.services.logger) }

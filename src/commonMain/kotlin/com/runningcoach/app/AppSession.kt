@@ -80,6 +80,7 @@ open class AppSession(
      * [selectedAthleteId] alone would not.
      */
     final override val selectionEpoch: Long get() = reads.selectionEpoch
+    final override val selectionChanges get() = reads.selectionChanges
 
     final override fun setCoached(coachedIds: List<String>) = reads.setCoached(coachedIds)
 

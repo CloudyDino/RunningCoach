@@ -1,7 +1,6 @@
 package com.runningcoach.web
 
 import com.runningcoach.ui.PendingWrites
-import com.runningcoach.ui.PlanHistoryGate
 import com.runningcoach.ui.PlanRecovery
 import com.runningcoach.ui.SuggestionsRecovery
 import com.runningcoach.ui.WebAcceptRecovery
@@ -21,7 +20,6 @@ internal class BrowserSuggestionsRecovery(
     private val details: PendingWrites,
     private val plans: PlanRecovery,
     private val selected: () -> String,
-    private val gate: PlanHistoryGate,
 ) : SuggestionsRecovery {
     private val mutable = MutableStateFlow(false)
     override val busy: StateFlow<Boolean> = mutable.asStateFlow()
@@ -33,7 +31,6 @@ internal class BrowserSuggestionsRecovery(
             threshold.refresh()
             details.refresh()
             plans.refresh(selected())
-            if (gate.state.value.ready) gate.refresh(selected())
         } finally {
             mutable.value = false
         }
