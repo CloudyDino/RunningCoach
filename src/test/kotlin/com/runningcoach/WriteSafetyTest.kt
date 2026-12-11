@@ -40,6 +40,7 @@ import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.ConnectHolder
 import com.runningcoach.ui.DashboardHolder
+import com.runningcoach.ui.DesktopSuggestionsSession
 import com.runningcoach.ui.DisplayHolder
 import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.ReadOnlyViews
@@ -970,13 +971,15 @@ class WriteSafetyTest {
 
             val suggestions =
                 SuggestionsHolder(
-                    session,
-                    AnalysisService(session),
-                    AcceptService(session, VerificationRunner(session)),
+                    DesktopSuggestionsSession(
+                        session,
+                        AnalysisService(session),
+                        AcceptService(session, VerificationRunner(session)),
+                        ThresholdWriter(session),
+                        testPlanDetailsWriter(session),
+                        RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                    ),
                     backgroundScope,
-                    ThresholdWriter(session),
-                    RevisionService(session, PlanWriter(session, VerificationRunner(session))),
-                    testPlanDetailsWriter(session),
                 )
             testScheduler.runCurrent()
             suggestions.analyse().join()

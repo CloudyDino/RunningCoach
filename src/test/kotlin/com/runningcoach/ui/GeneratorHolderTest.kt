@@ -823,13 +823,15 @@ class GeneratorHolderTest {
             val verify = VerificationRunner(session)
             val suggestions =
                 SuggestionsHolder(
-                    session,
-                    AnalysisService(session),
-                    AcceptService(session, verify),
+                    DesktopSuggestionsSession(
+                        session,
+                        AnalysisService(session),
+                        AcceptService(session, verify),
+                        ThresholdWriter(session),
+                        testPlanDetailsWriter(session),
+                        RevisionService(session, PlanWriter(session, verify)),
+                    ),
                     backgroundScope,
-                    ThresholdWriter(session),
-                    RevisionService(session, PlanWriter(session, verify)),
-                    testPlanDetailsWriter(session),
                 )
             markStale = suggestions::markStale
             holder.previewValidPlan()
@@ -856,13 +858,15 @@ class GeneratorHolderTest {
     private fun TestScope.suggestionsFor(session: AthleteSession): SuggestionsHolder {
         val verify = VerificationRunner(session)
         return SuggestionsHolder(
-            session,
-            AnalysisService(session),
-            AcceptService(session, verify),
+            DesktopSuggestionsSession(
+                session,
+                AnalysisService(session),
+                AcceptService(session, verify),
+                ThresholdWriter(session),
+                testPlanDetailsWriter(session),
+                RevisionService(session, PlanWriter(session, verify)),
+            ),
             backgroundScope,
-            ThresholdWriter(session),
-            RevisionService(session, PlanWriter(session, verify)),
-            testPlanDetailsWriter(session),
         )
     }
 

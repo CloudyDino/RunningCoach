@@ -162,13 +162,15 @@ class SuggestionsHolderTest {
         val services = AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(prefsFile), clock, {}, {}, io)
         val session = AthleteSession(testClient(server), ATHLETE, athletes, services).also { lastSession = it }
         return SuggestionsHolder(
-            session,
-            AnalysisService(session),
-            AcceptService(session, VerificationRunner(session)),
+            DesktopSuggestionsSession(
+                session,
+                AnalysisService(session),
+                AcceptService(session, VerificationRunner(session)),
+                ThresholdWriter(session),
+                testPlanDetailsWriter(session),
+                RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+            ),
             backgroundScope,
-            ThresholdWriter(session),
-            RevisionService(session, PlanWriter(session, VerificationRunner(session))),
-            testPlanDetailsWriter(session),
         )
     }
 
@@ -791,7 +793,8 @@ class SuggestionsHolderTest {
             val holder = holder()
             holder.analyse().join()
 
-            holder.setGoal(GOAL_SEC - 60).join()
+            val job = holder.setGoal(GOAL_SEC - 60)
+            job.join()
 
             val sent = Json.parseToJsonElement(server.writes().single().body).jsonObject
             assertEquals(setOf("id", "name", "description"), sent.keys)
@@ -806,6 +809,23 @@ class SuggestionsHolderTest {
         }
 
     @Test
+    fun `every write the holder runs is counted in changes, and a plain read is not`() =
+        runTest {
+            storeRecord(goal = GOAL_SEC)
+            val holder = holder()
+            holder.analyse().join()
+            assertEquals(0, holder.changes.value)
+
+            holder.setGoal(GOAL_SEC - 60).join()
+
+            assertEquals(1, holder.changes.value)
+
+            // Reading another folder is not a write, so nothing is told of it.
+            holder.selectFolder(FOLDER_ID).join()
+            assertEquals(1, holder.changes.value)
+        }
+
+    @Test
     fun `failed folder put leaves the local goal and shows a notice`() =
         runTest {
             storeRecord(goal = GOAL_SEC)
@@ -815,7 +835,8 @@ class SuggestionsHolderTest {
             val holder = holder()
             holder.analyse().join()
 
-            holder.setGoal(GOAL_SEC - 60).join()
+            val job = holder.setGoal(GOAL_SEC - 60)
+            job.join()
 
             assertEquals(GOAL_SEC - 60, storedRecord()?.goalTimeSec)
             assertEquals(1, server.writes().size)
@@ -862,7 +883,8 @@ class SuggestionsHolderTest {
             assertTrue(context.suggestions.none { it.ruleId == RuleIds.rule(0) }, "${context.suggestions}")
 
             persistFolderDescriptionOnPut()
-            holder.setGoal(GOAL_SEC - 60).join()
+            val job = holder.setGoal(GOAL_SEC - 60)
+            job.join()
 
             val record = assertNotNull(storedRecord())
             assertEquals(GOAL_SEC - 60, record.goalTimeSec)
@@ -904,6 +926,8 @@ class SuggestionsHolderTest {
             val holder = holder()
             holder.analyse().join()
 
+            val job = holder.setGoal(GOAL_SEC - 60)
+            job.join()
             holder.setGoal(GOAL_SEC - 60).join()
 
             assertEquals(GOAL_SEC, storedRecord()?.goalTimeSec)

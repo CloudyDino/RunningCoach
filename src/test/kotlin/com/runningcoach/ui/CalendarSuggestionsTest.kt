@@ -27,6 +27,7 @@ import com.runningcoach.testing.LooseCalendar
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.syntheticSuggestion
 import com.runningcoach.testing.testClient
+import com.runningcoach.ui.DesktopSuggestionsSession
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -191,13 +192,15 @@ class CalendarSuggestionsTest {
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
         val session = AthleteSession(testClient(server), ATHLETE, listOf(ATHLETE), services)
         return SuggestionsHolder(
-            session,
-            AnalysisService(session),
-            AcceptService(session, VerificationRunner(session)),
+            DesktopSuggestionsSession(
+                session,
+                AnalysisService(session),
+                AcceptService(session, VerificationRunner(session)),
+                ThresholdWriter(session),
+                testPlanDetailsWriter(session),
+                RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+            ),
             backgroundScope,
-            ThresholdWriter(session),
-            RevisionService(session, PlanWriter(session, VerificationRunner(session))),
-            testPlanDetailsWriter(session),
         )
     }
 

@@ -56,13 +56,15 @@ class GoalRowUiTest {
             val verify = VerificationRunner(session)
             block(
                 SuggestionsHolder(
-                    session,
-                    AnalysisService(session),
-                    AcceptService(session, verify),
+                    DesktopSuggestionsSession(
+                        session,
+                        AnalysisService(session),
+                        AcceptService(session, verify),
+                        ThresholdWriter(session),
+                        testPlanDetailsWriter(session),
+                        RevisionService(session, PlanWriter(session, verify)),
+                    ),
                     scope,
-                    ThresholdWriter(session),
-                    RevisionService(session, PlanWriter(session, verify)),
-                    testPlanDetailsWriter(session),
                 ),
             )
         } finally {

@@ -7,6 +7,7 @@ import com.runningcoach.app.SessionGraph
 import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
+import com.runningcoach.ui.DesktopSuggestionsSession
 import com.runningcoach.ui.MoveCalendar.Companion.EVENT_OFFSET
 import com.runningcoach.ui.MoveCalendar.Companion.OWNER
 import com.runningcoach.ui.MoveCalendar.Companion.PLAN
@@ -41,32 +42,36 @@ class CalendarSuggestionsWiringTest {
         val graph = SessionGraph(session, WriteRecoveries())
         val suggestions =
             SuggestionsHolder(
-                session,
-                graph.analysis,
-                graph.accept,
+                DesktopSuggestionsSession(
+                    session,
+                    graph.analysis,
+                    graph.accept,
+                    graph.threshold,
+                    graph.planDetails,
+                    graph.revisions,
+                ),
                 scope,
-                graph.threshold,
-                graph.revisions,
-                graph.planDetails,
             )
         graph.events.followOnDesktop(suggestions, reloadBuilder) {}
         return suggestions to calendarHolder(session, scope, graph)
     }
 
     @Test
-    fun `a suggestion written, an Away revision's plan among them, reloads the plan builder and marks the analysis out of date`() =
+    fun `a suggestion written, an Away revision's plan among them, reloads the plan builder without re-marking the analysis`() =
         runTest {
             val session = calendar.session()
             val graph = SessionGraph(session, WriteRecoveries())
             val suggestions =
                 SuggestionsHolder(
-                    session,
-                    graph.analysis,
-                    graph.accept,
+                    DesktopSuggestionsSession(
+                        session,
+                        graph.analysis,
+                        graph.accept,
+                        graph.threshold,
+                        graph.planDetails,
+                        graph.revisions,
+                    ),
                     backgroundScope,
-                    graph.threshold,
-                    graph.revisions,
-                    graph.planDetails,
                 )
             var reloads = 0
             graph.events.followOnDesktop(suggestions, { reloads++ }) {}
@@ -74,7 +79,9 @@ class CalendarSuggestionsWiringTest {
             graph.events.emit(AppEvent.SuggestionWritten)
 
             assertEquals(1, reloads)
-            assertTrue(suggestions.state.value.stale)
+            // The holder analyses again itself after its own writes, so the event must not mark the analysis stale
+            // and run a second one.
+            assertFalse(suggestions.state.value.stale)
         }
 
     @Test

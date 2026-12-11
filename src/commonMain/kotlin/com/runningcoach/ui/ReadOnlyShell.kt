@@ -79,7 +79,8 @@ internal fun ReadOnlyShell(
     generatorSetup: PlanHistoryGate,
     timeOff: WebTimeOff,
     acceptRecovery: WebAcceptRecovery,
-    suggestions: WebSuggestionsHolder,
+    suggestions: SuggestionsHolder,
+    suggestionsRecovery: SuggestionsRecovery,
     detailsRecovery: PendingWrites,
     realign: RealignHolder,
     initialTab: AppTab,
@@ -120,7 +121,6 @@ internal fun ReadOnlyShell(
     var folder by remember(athlete) { mutableStateOf<Long?>(null) }
     var selection by remember(athlete, month, folder) { mutableStateOf<CalendarSelection?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    var reportTarget by remember(athlete) { mutableStateOf<Pair<String, Long>?>(null) }
     var analysisStale by remember { mutableIntStateOf(0) }
     val summaryState by summary.state.collectAsState()
     val shownSuggestions = summaryState.suggestions.takeIf { summaryState.athleteId == athlete } ?: SuggestionsState()
@@ -173,10 +173,9 @@ internal fun ReadOnlyShell(
     DisposableEffect(events) {
         val stop =
             events.followOnWeb(
-                { athleteId -> if (athleteId == reads.selectedAthleteId.value) suggestions.followApplied() },
-                { suggestions.load() },
+                { athleteId, folderId -> suggestions.followApplied(athleteId, folderId) },
+                { suggestions.markStale() },
                 { generator.reload() },
-                { tab == AppTab.SUGGESTIONS },
             ) { stale ->
                 refresh++
                 if (stale) analysisStale++
@@ -202,16 +201,9 @@ internal fun ReadOnlyShell(
         }
     }
 
-    LaunchedEffect(summary, suggestionsState.context, suggestionsState.loading) {
-        val context = suggestionsState.context
-        if (context != null &&
-            !suggestionsState.loading &&
-            suggestionsState.athleteId == athlete &&
-            suggestionsState.selectionEpoch == reads.selectionEpoch
-        ) {
-            summaryAnalysed = analysisStale
-            summary.show(athlete, context)
-        }
+    // The page's analysis feeds the summary, keeping the last finished one while the next runs, as the desktop's does.
+    LaunchedEffect(summary, suggestions) {
+        suggestions.state.collect { page -> summary.follow(athlete, page) }
     }
 
     LaunchedEffect(summary, athletes) { summary.keep(athletes) }
@@ -315,44 +307,17 @@ internal fun ReadOnlyShell(
                     reloads = refresh,
                 )
             tab == AppTab.SUGGESTIONS ->
-                WebSuggestionsPage(
+                SuggestionsScreen(
                     suggestions,
-                    generatorSetupState,
-                    athlete,
-                    locked,
-                    refresh,
-                    { method ->
-                        if (!editLocked()) {
-                            sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                generatorSetup.confirm(athlete, method)
-                            }
-                        }
-                    },
-                    {
-                        if (!editLocked()) {
-                            sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                generatorSetup.refresh(athlete)
-                                if (reads.selectedAthleteId.value == athlete) refresh++
-                            }
-                        }
-                    },
-                    name ?: signInState.nameOf(athlete),
                     realign,
-                    { if (!editLocked()) tab = AppTab.CALENDAR },
+                    generatorSetup,
+                    suggestionsRecovery,
+                    lock,
+                    scope = sessionScope,
+                    athleteName = name ?: signInState.nameOf(athlete),
                     timeOff = timeOff.holder,
-                    reporting = reportTarget == (athlete to suggestions.selectionEpoch),
-                    isReportCurrent = {
-                        reportTarget == (athlete to suggestions.selectionEpoch) &&
-                            reads.selectedAthleteId.value == athlete
-                    },
-                    onCloseReport = {
-                        if (reportTarget ==
-                            (athlete to suggestions.selectionEpoch)
-                        ) {
-                            reportTarget = null
-                        }
-                    },
-                    onOpenReport = { if (!editLocked()) reportTarget = athlete to suggestions.selectionEpoch },
+                    onViewCalendar = { if (!editLocked()) tab = AppTab.CALENDAR },
+                    policy = BrowserAcceptPolicy,
                 ) {
                     WebAcceptRecoveryPanel(
                         acceptRecoveryState,
@@ -540,29 +505,32 @@ internal fun ReadOnlyShell(
 
 /**
  * How the browser's screens follow a change made on one of them: each reads the calendar and Dashboard again
- * ([reload]), and marks the analysis out of date unless it was run again at once. A plan applied for an athlete is the
- * one Suggestions follows for them ([followApplied]; RR-1); time off, the calendar's spans or a suggestion written
- * read the plan builder's inputs again ([reloadBuilder], C-G4); a Realign change analyses again at once
- * ([analyse]), as on the desktop, unless the Suggestions page is shown ([pageShown]), which [reload] reads again itself.
+ * ([reload]), and marks the analysis out of date ([markStale]) so the Suggestions page shown re-analyses at once, as
+ * the page's own reload did before. A plan applied for an athlete is the one Suggestions follows for them
+ * ([followApplied]; RR-1); time off, the calendar's spans or a suggestion written read the plan builder's inputs again
+ * ([reloadBuilder], C-G4); a holder's own write re-analyses by itself, so [markStale] never marks that one.
  */
 internal fun AppEvents.followOnWeb(
-    followApplied: (athleteId: String) -> Unit,
-    analyse: () -> Unit,
+    followApplied: (athleteId: String, folderId: Long?) -> Unit,
+    markStale: () -> Unit,
     reloadBuilder: () -> Unit,
-    pageShown: () -> Boolean,
     reload: (stale: Boolean) -> Unit,
 ): () -> Unit =
     subscribe { event ->
         when (event) {
             is AppEvent.PlanApplied -> {
-                followApplied(event.athleteId)
+                followApplied(event.athleteId, event.folderId)
                 reload(false)
             }
+            // A Realign change marks the analysis out of date; the page shown reads itself again on the reload.
             AppEvent.RealignChanged -> {
-                if (!pageShown()) analyse()
+                markStale()
                 reload(false)
             }
+            // Time off, the calendar's spans or a plan written elsewhere marks the analysis out of date, as on the
+            // desktop, so the Suggestions page shown re-analyses at once; the holder re-analyses its own writes itself.
             AppEvent.TimeOffChanged, AppEvent.SpansChanged -> {
+                markStale()
                 reloadBuilder()
                 reload(true)
             }
@@ -572,7 +540,10 @@ internal fun AppEvents.followOnWeb(
                 reloadBuilder()
                 reload(true)
             }
-            AppEvent.CalendarEdited, AppEvent.PlanWritten -> reload(true)
+            AppEvent.CalendarEdited, AppEvent.PlanWritten -> {
+                markStale()
+                reload(true)
+            }
         }
     }
 

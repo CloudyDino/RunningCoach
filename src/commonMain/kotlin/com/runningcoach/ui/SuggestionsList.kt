@@ -323,6 +323,13 @@ internal fun GoalRow(
     }
 }
 
+/** [GoalRow] saving with [holder]. */
+@Composable
+internal fun GoalRow(
+    record: PlanRecord,
+    holder: SuggestionsHolder,
+) = GoalRow(record, { holder.setGoal(it) })
+
 /** An `h:mm:ss` or `m:ss` field storing the plan's goal with [onSave], starting from [goalSec]; [onDone] closes it. */
 @Composable
 private fun GoalEditor(

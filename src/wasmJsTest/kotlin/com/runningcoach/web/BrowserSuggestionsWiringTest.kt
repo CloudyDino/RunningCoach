@@ -19,6 +19,7 @@ import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.SharedPlanDetailsBaseline
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.testing.acceptPreferences
@@ -35,11 +36,15 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUN_SETTINGS
 import com.runningcoach.testing.withWriteHarness
+import com.runningcoach.ui.BrowserAcceptPolicy
 import com.runningcoach.ui.PendingWritesState
+import com.runningcoach.ui.SuggestionsHolder
+import com.runningcoach.ui.SuggestionsSession
 import com.runningcoach.ui.SuggestionsSummary
-import com.runningcoach.ui.WebSuggestionsHolder
-import com.runningcoach.ui.WebSuggestionsSession
 import com.runningcoach.ui.actionableCount
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.TimeZone
@@ -99,11 +104,15 @@ class BrowserSuggestionsWiringTest {
                             action,
                         )
                     val session =
-                        object : WebSuggestionsSession by real {
-                            override suspend fun analyse() = real.analyse().copy(suggestions = listOf(card))
+                        object : SuggestionsSession by real {
+                            override suspend fun analyse(
+                                folderId: Long?,
+                                method: MethodId?,
+                            ) = real.analyse(folderId, method).copy(suggestions = listOf(card))
                         }
-                    val holder = WebSuggestionsHolder(session, scope) { recovery.refresh() }
-                    holder.load().join()
+                    val holderScope = CoroutineScope(scope.coroutineContext + Job())
+                    val holder = SuggestionsHolder(session, holderScope, BrowserAcceptPolicy)
+                    holder.analyse().join()
                     holder.accept(card)
                     assertNotNull(holder.state.value.confirming)
                     assertTrue(upstream.writes().isEmpty())
@@ -111,6 +120,7 @@ class BrowserSuggestionsWiringTest {
                     val state = withTimeout(10_000) { holder.state.first { !it.writing && (it.result != null || it.error != null) } }
                     assertIs<AcceptResult.Success>(state.result, state.error)
                     assertTrue(upstream.writes().isNotEmpty())
+                    holderScope.cancel()
                 } finally {
                     client.close()
                 }
@@ -146,15 +156,21 @@ class BrowserSuggestionsWiringTest {
                     val real = BrowserSuggestionsSession(calendar, AnalysisService(calendar), service, threshold, details) { "Read failed" }
                     val review = acceptReview(calendar)
                     val session =
-                        object : WebSuggestionsSession by real {
-                            override suspend fun analyse() = real.analyse().copy(suggestions = listOf(review.suggestion))
+                        object : SuggestionsSession by real {
+                            override suspend fun analyse(
+                                folderId: Long?,
+                                method: MethodId?,
+                            ) = real.analyse(folderId, method).copy(suggestions = listOf(review.suggestion))
                         }
-                    val holder = WebSuggestionsHolder(session, scope) { recovery.refresh() }
-                    holder.load().join()
+                    val holderScope = CoroutineScope(scope.coroutineContext + Job())
+                    val holder = SuggestionsHolder(session, holderScope, BrowserAcceptPolicy)
+                    holder.analyse().join()
                     upstream.script(ANY_WRITE, skip = 1, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
                     holder.accept(review.suggestion)
                     val failed = withTimeout(10_000) { holder.state.first { !it.writing && it.result != null } }
                     assertTrue(assertIs<AcceptResult.Failure>(failed.result).pending)
+                    // As the shell reads the device's unfinished writes after a write, so the panel sees the pending accept.
+                    recovery.refresh()
                     assertTrue(
                         recovery.state.value.pending
                             .isNotEmpty(),
@@ -173,10 +189,11 @@ class BrowserSuggestionsWiringTest {
                         recovery.state.value.pending
                             .isEmpty(),
                     )
-                    holder.load().join()
+                    holder.analyse().join()
                     assertIs<com.runningcoach.app.AnalysisContext>(holder.state.value.context, holder.state.value.error)
                     real.reject(RUNNER, "test-rejected")
                     assertTrue(checkNotNull(storedPreferences()).settings(RUNNER).rejectedFingerprints.contains("test-rejected"))
+                    holderScope.cancel()
                 } finally {
                     client.close()
                 }
@@ -347,11 +364,15 @@ class BrowserSuggestionsWiringTest {
                     val real = BrowserSuggestionsSession(calendar, AnalysisService(calendar), service, threshold, details) { "Read failed" }
                     val review = acceptReview(calendar)
                     val session =
-                        object : WebSuggestionsSession by real {
-                            override suspend fun analyse() = real.analyse().copy(suggestions = listOf(review.suggestion))
+                        object : SuggestionsSession by real {
+                            override suspend fun analyse(
+                                folderId: Long?,
+                                method: MethodId?,
+                            ) = real.analyse(folderId, method).copy(suggestions = listOf(review.suggestion))
                         }
-                    val holder = WebSuggestionsHolder(session, scope) { recovery.refresh() }
-                    holder.load().join()
+                    val holderScope = CoroutineScope(scope.coroutineContext + Job())
+                    val holder = SuggestionsHolder(session, holderScope, BrowserAcceptPolicy)
+                    holder.analyse().join()
                     assertIs<com.runningcoach.app.AnalysisContext>(holder.state.value.context, holder.state.value.error)
                     assertIs<com.runningcoach.app.AcceptContext>(
                         holder.state.value.context
@@ -363,6 +384,7 @@ class BrowserSuggestionsWiringTest {
                     assertIs<AcceptResult.Success>(state.result)
                     assertTrue(journal.pending().isEmpty())
                     assertTrue(upstream.writes().isNotEmpty())
+                    holderScope.cancel()
                 } finally {
                     client.close()
                 }

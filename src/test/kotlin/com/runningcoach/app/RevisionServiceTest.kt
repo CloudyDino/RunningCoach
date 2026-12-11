@@ -67,6 +67,7 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
+import com.runningcoach.ui.DesktopSuggestionsSession
 import com.runningcoach.ui.RealignHolder
 import com.runningcoach.ui.RealignState
 import com.runningcoach.ui.SuggestionsHolder
@@ -2522,13 +2523,15 @@ class RevisionServiceTest {
         session = AthleteSession(testClient(server), OWNER, athletes, services())
         val writer = PlanWriter(session, VerificationRunner(session))
         return SuggestionsHolder(
-            session,
-            AnalysisService(session),
-            AcceptService(session, VerificationRunner(session)),
+            DesktopSuggestionsSession(
+                session,
+                AnalysisService(session),
+                AcceptService(session, VerificationRunner(session)),
+                ThresholdWriter(session),
+                testPlanDetailsWriter(session),
+                RevisionService(session, writer),
+            ),
             backgroundScope,
-            ThresholdWriter(session),
-            RevisionService(session, writer),
-            testPlanDetailsWriter(session),
         )
     }
 

@@ -12,10 +12,12 @@ import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
+import com.runningcoach.data.loadScoped
 import com.runningcoach.data.updateScoped
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
-import com.runningcoach.ui.WebSuggestionsSession
+import com.runningcoach.ui.SuggestionsSession
 import com.runningcoach.ui.WebThreshold
 
 internal class BrowserSuggestionsSession(
@@ -26,13 +28,18 @@ internal class BrowserSuggestionsSession(
     private val detailsWriter: PlanDetailsWriter,
     private val revisions: RevisionService? = null,
     private val readError: (IntervalsApiException) -> String,
-) : WebSuggestionsSession {
-    override val athleteId get() = session.selectedAthleteId.value
+) : SuggestionsSession {
+    override val selectedAthleteId get() = session.selectedAthleteId
+    override val writes get() = session.writes
     override val selectionEpoch get() = session.selectionEpoch
+    override val athleteIds get() = session.athleteIds
+    override val ownerId get() = session.ownerId
+    override val client get() = session.client
 
-    override suspend fun analyse() = analyse(null)
-
-    override suspend fun analyse(folderId: Long?) = analysis.analyse(folderId, null)
+    override suspend fun analyse(
+        folderId: Long?,
+        method: MethodId?,
+    ) = analysis.analyse(folderId, method)
 
     override suspend fun reject(
         athleteId: String,
@@ -52,32 +59,20 @@ internal class BrowserSuggestionsSession(
         suggestion: Suggestion,
         context: AcceptContext,
         athleteId: String,
-    ) = acceptForSelection(suggestion, context, athleteId, session.selectionEpoch)
-
-    override suspend fun acceptForSelection(
-        suggestion: Suggestion,
-        context: AcceptContext,
-        athleteId: String,
         selectionEpoch: Long,
     ): com.runningcoach.app.AcceptResult {
         requireSelected(athleteId, selectionEpoch)
-        return accepting.accept(suggestion, context, athleteId, selectionEpoch)
+        return accepting.accept(suggestion, context, athleteId)
     }
 
     override suspend fun acceptCalendar(
         suggestion: Suggestion,
         check: com.runningcoach.app.CalendarCheck,
         athleteId: String,
-    ) = acceptCalendarForSelection(suggestion, check, athleteId, session.selectionEpoch)
-
-    override suspend fun acceptCalendarForSelection(
-        suggestion: Suggestion,
-        check: com.runningcoach.app.CalendarCheck,
-        athleteId: String,
         selectionEpoch: Long,
     ): com.runningcoach.app.AcceptResult {
         requireSelected(athleteId, selectionEpoch)
-        return accepting.acceptCalendar(suggestion, check, athleteId, selectionEpoch)
+        return accepting.acceptCalendar(suggestion, check, athleteId)
     }
 
     override suspend fun threshold(
@@ -109,7 +104,7 @@ internal class BrowserSuggestionsSession(
         context: AcceptContext,
         athleteId: String,
         selectionEpoch: Long,
-        token: ReplaceToken,
+        token: ReplaceToken?,
     ): CreateResult {
         requireSelected(athleteId, selectionEpoch)
         return (revisions ?: return CreateResult.Failure("preflight", "Plan revisions are unavailable."))
@@ -140,5 +135,30 @@ internal class BrowserSuggestionsSession(
         require(session.selectedAthleteId.value == athleteId && session.selectionEpoch == selectionEpoch) {
             "The selected athlete changed. Try again."
         }
+    }
+
+    /** [transform] of the stored record [key] names, scoped to the plan's partition, as the browser stores it. */
+    override suspend fun saveGoal(
+        key: String,
+        athleteId: String,
+        transform: (PlanRecord) -> PlanRecord,
+    ): PlanRecord? {
+        val stored =
+            session.verificationPreferences.preferences
+                .loadScoped(setOf(PreferenceResources.plan(key)))
+                .plans[key] ?: return null
+        if (stored.ownerId != session.ownerId || stored.athleteId != athleteId) return stored
+        var saved: PlanRecord? = null
+        session.verificationPreferences.preferences.updateScoped(setOf(PreferenceResources.plan(key))) { p ->
+            val record = p.plans[key]
+            if (record != null && record.ownerId == session.ownerId && record.athleteId == athleteId) {
+                val changed = transform(record)
+                saved = changed
+                p.copy(plans = p.plans + (key to changed))
+            } else {
+                p
+            }
+        }
+        return saved
     }
 }
