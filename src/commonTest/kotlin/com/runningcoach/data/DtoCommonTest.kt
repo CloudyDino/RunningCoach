@@ -8,6 +8,18 @@ import kotlin.test.assertFalse
 
 class DtoCommonTest {
     @Test
+    fun activitySummaryReadsIntervalsTrainingLoadFromTheUpstreamField() {
+        val activity =
+            IntervalsJson.decodeFromString<ActivityDto>(
+                """{"id":"run","start_date_local":"2026-03-02T07:00:00","icu_training_load":42.5}""",
+            )
+
+        assertEquals(42.5, activity.icuTrainingLoad)
+        val encoded = IntervalsJson.parseToJsonElement(IntervalsJson.encodeToString(ActivityDto.serializer(), activity)).jsonObject
+        assertEquals(42.5, encoded["icu_training_load"]?.toString()?.toDouble())
+    }
+
+    @Test
     fun eventUpdateKeepsPlanLinksAndOmitsUnchangedFields() {
         val body = EventUpdateDto(startDateLocal = "2026-03-02T00:00:00", planFolderId = 12, planWorkoutId = 34)
         val json = IntervalsJson.parseToJsonElement(IntervalsJson.encodeToString(EventUpdateDto.serializer(), body)).jsonObject

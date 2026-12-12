@@ -18,6 +18,8 @@ data class RunActivity(
     val intervals: List<ActivityInterval> = emptyList(),
     val name: String? = null,
     val averageHeartrate: Double? = null,
+    /** Intervals.icu's `icu_training_load` pace/heart-rate load when the activity summary includes it. */
+    val icuTrainingLoad: Double? = null,
 )
 
 /** The run's average moving pace in seconds per mile, or null without a positive distance and a moving time. */

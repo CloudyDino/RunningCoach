@@ -30,6 +30,7 @@ import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.CalendarEventRanges
+import com.runningcoach.domain.FitnessProjection
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.InjuryCalendarReport
@@ -42,9 +43,12 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.SafeBuildWarning
+import com.runningcoach.domain.TrainingLoad
+import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.methodFor
+import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.planWeeks
 import com.runningcoach.ui.components.firstName
 import kotlinx.coroutines.CoroutineDispatcher
@@ -52,7 +56,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -356,6 +362,9 @@ open class SharedGeneratorHolder(
                 validation = null,
                 warning = null,
                 checks = emptyList(),
+                workoutLoads = emptyMap(),
+                fitnessProjection = emptyList(),
+                loadCalibration = null,
                 replacePrompt = null,
                 planReadiness = PlanReadinessState.Pending.takeIf { _ -> raceFormReads(it) },
             )
@@ -393,6 +402,15 @@ open class SharedGeneratorHolder(
             val history = window.listed + session.analysisActivitiesBefore(window.from, day)
             // Through the plan's last day as the form stands, when that is past the longest plan from the default start.
             val through = GeneratorDefaults.eventsThrough(day, GeneratorRequest.lastDay(state.value, day))
+            var wellnessAvailable = true
+            val wellness =
+                try {
+                    session.analysisWellness(day.minus(FITNESS_WEEKS_BACK, DateTimeUnit.WEEK), through)
+                } catch (e: IntervalsApiException) {
+                    wellnessAvailable = false
+                    session.generatorLog("${e::class.simpleName ?: "IntervalsApiException"} HTTP ${e.status ?: "none"}")
+                    emptyList()
+                }
             val events =
                 try {
                     val eventsFrom = GeneratorDefaults.eventsFrom(day)
@@ -414,7 +432,10 @@ open class SharedGeneratorHolder(
                 }
             // A coached athlete's default plan name carries their first name.
             val coached = profile?.name?.let(::firstName)?.takeIf { it.isNotBlank() && athleteId != session.analysisOwnerId }
-            val inputs = LoadedInputs.of(day, stored, history, events, through, applied, weekdays).copy(athleteFirstName = coached)
+            val inputs =
+                LoadedInputs
+                    .of(day, stored, history, events, through, applied, weekdays, wellness, wellnessAvailable)
+                    .copy(athleteFirstName = coached)
             // A load for an athlete no longer selected fills in nothing of the one now shown.
             if (athleteId != session.selectedAthleteId.value) return@launch
             loaded = inputs
@@ -432,6 +453,9 @@ open class SharedGeneratorHolder(
                         validation = null,
                         warning = null,
                         checks = emptyList(),
+                        workoutLoads = emptyMap(),
+                        fitnessProjection = emptyList(),
+                        loadCalibration = null,
                         defaultCeiling = null,
                         replacePrompt = null,
                         recentRuns = runs,
@@ -723,6 +747,18 @@ open class SharedGeneratorHolder(
         perUnit: Double,
     ) = edit { it.copy(currentVolume = if (text.isBlank()) VolumeInput() else VolumeInput.typed(text, perUnit)) }
 
+    override fun setStartingFitness(text: String) {
+        touch(Prefill.STARTING_FITNESS, keepDefault = true) {
+            it.copy(startingFitness = text, startingFitnessSource = null)
+        }
+    }
+
+    override fun setStartingFatigue(text: String) {
+        touch(Prefill.STARTING_FATIGUE, keepDefault = true) {
+            it.copy(startingFatigue = text, startingFatigueSource = null)
+        }
+    }
+
     /** Marks or unmarks run [activityId] as a hard effort for the selected athlete, then reloads the anchors. */
     override fun toggleHardEffort(activityId: String): Job {
         val athleteId = session.selectedAthleteId.value
@@ -814,6 +850,9 @@ open class SharedGeneratorHolder(
                     preview = null,
                     warning = null,
                     checks = emptyList(),
+                    workoutLoads = emptyMap(),
+                    fitnessProjection = emptyList(),
+                    loadCalibration = null,
                     planReadiness = null,
                 )
             }
@@ -829,7 +868,55 @@ open class SharedGeneratorHolder(
                 val plan = (validation as? PlanValidation.Ok)?.let { PlanGenerator.generate(it.spec) }
                 // The safe-build notice names the safe-ramp peak, which the default may stop short of (NewTerritory).
                 val warning = plan?.let { PlanRequestValidator.safeBuildWarning(it, PlanGenerator.safeRampPeak(it.spec)) }
-                PreviewOutcome(validation, plan, warning, plan?.let { checkRows(it, warning, day) }.orEmpty())
+                val context = currentCoroutineContext()
+                val calibration: com.runningcoach.domain.TrainingLoadCalibration?
+                val workoutLoads: Map<com.runningcoach.domain.PlannedWorkout, com.runningcoach.domain.WorkoutLoadEstimate>
+                val fitnessProjection: List<com.runningcoach.domain.FitnessProjectionDay>
+                if (plan == null) {
+                    calibration = null
+                    workoutLoads = emptyMap()
+                    fitnessProjection = emptyList()
+                } else {
+                    val thresholdPaceSecPerMi = Vdot.zones(plan.spec.anchorVdot).t.midSecPerMi
+                    val calibrated = TrainingLoad.calibrate(form.recentRuns, thresholdPaceSecPerMi)
+                    val loads = linkedMapOf<com.runningcoach.domain.PlannedWorkout, com.runningcoach.domain.WorkoutLoadEstimate>()
+                    plan.workouts.forEach { workout ->
+                        context.ensureActive()
+                        loads[workout] = TrainingLoad.estimate(workout.steps, thresholdPaceSecPerMi, calibrated.scale)
+                    }
+                    calibration = calibrated
+                    workoutLoads = loads
+                    val fitness = form.startingFitnessValue
+                    val fatigue = form.startingFatigueValue
+                    val anchorDate = form.startingFitnessDate
+                    fitnessProjection =
+                        if (fitness != null && fatigue != null && anchorDate != null) {
+                            val dailyLoads =
+                                loads.entries
+                                    .groupBy { it.key.date }
+                                    .mapValues { (_, entries) -> entries.sumOf { it.value.load } }
+                            FitnessProjection.project(
+                                plan.spec.startDate,
+                                plan.spec.endDate,
+                                anchorDate,
+                                fitness,
+                                fatigue,
+                                dailyLoads,
+                            )
+                        } else {
+                            emptyList()
+                        }
+                    context.ensureActive()
+                }
+                PreviewOutcome(
+                    validation,
+                    plan,
+                    warning,
+                    plan?.let { checkRows(it, warning, day) }.orEmpty(),
+                    workoutLoads,
+                    fitnessProjection,
+                    calibration,
+                )
             }
         // The form or the athlete changed while generating: this preview no longer matches them.
         if (version != inputVersion || athleteId != session.selectedAthleteId.value) return
@@ -841,6 +928,9 @@ open class SharedGeneratorHolder(
                 preview = outcome.plan,
                 warning = outcome.warning,
                 checks = outcome.checks,
+                workoutLoads = outcome.workoutLoads,
+                fitnessProjection = outcome.fitnessProjection,
+                loadCalibration = outcome.calibration,
                 planReadiness = it.planReadiness.takeIf { outcome.plan?.spec?.goal is PlanGoal.Race },
                 selectedWeek = outcome.plan?.let { plan -> it.selectedWeek.coerceAtMost(plan.spec.weeks - 1) } ?: it.selectedWeek,
             )
@@ -873,6 +963,9 @@ open class SharedGeneratorHolder(
         val plan: GeneratedPlan?,
         val warning: SafeBuildWarning?,
         val checks: List<CheckRow>,
+        val workoutLoads: Map<com.runningcoach.domain.PlannedWorkout, com.runningcoach.domain.WorkoutLoadEstimate>,
+        val fitnessProjection: List<com.runningcoach.domain.FitnessProjectionDay>,
+        val calibration: com.runningcoach.domain.TrainingLoadCalibration?,
     )
 
     /** Writes the preview to the owner's library only; every field's error shows from now on. */
@@ -961,6 +1054,9 @@ open class SharedGeneratorHolder(
                 validation = null,
                 warning = null,
                 checks = emptyList(),
+                workoutLoads = emptyMap(),
+                fitnessProjection = emptyList(),
+                loadCalibration = null,
                 planReadiness = null,
                 result = null,
                 renamedTo = null,
@@ -987,7 +1083,9 @@ open class SharedGeneratorHolder(
     private fun readsPastEvents(form: GeneratorState): Boolean {
         val through = loaded.eventsThrough ?: return false
         val day = loaded.today ?: return false
-        return GeneratorRequest.lastDay(form, day)?.let { it > through } == true
+        val start = form.startDate ?: PlanRequestValidator.defaultStartDate(day)
+        val fitnessThrough = if (start > day) start.minus(1, DateTimeUnit.DAY) else day
+        return GeneratorRequest.lastDay(form, day)?.let { it > through } == true || fitnessThrough > through
     }
 
     /**

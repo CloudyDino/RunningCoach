@@ -74,6 +74,7 @@ data class ActivityDto(
     @SerialName("paired_event_id") val pairedEventId: Long? = null,
     val name: String? = null,
     @SerialName("average_heartrate") val averageHeartrate: Double? = null,
+    @SerialName("icu_training_load") val icuTrainingLoad: Double? = null,
 )
 
 /** Activity with its recorded intervals, from `GET /athlete/{id}/activities/{ids}?intervals=true`. */

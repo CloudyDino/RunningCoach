@@ -590,6 +590,40 @@ class GeneratorHolderTest {
     }
 
     @Test
+    fun `preview estimates every workout and replaces the fitness curve when its editable anchor changes`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+
+            val before = holder.state.value
+            val plan = assertNotNull(before.preview)
+            assertEquals(plan.workouts.toSet(), before.workoutLoads.keys)
+            assertEquals(0, assertNotNull(before.loadCalibration).sampleCount)
+            assertTrue(before.fitnessProjection.size > 2)
+
+            holder.setStartingFitness("40")
+            assertNull(holder.state.value.preview)
+            assertTrue(
+                holder.state.value.workoutLoads
+                    .isEmpty(),
+            )
+            assertTrue(
+                holder.state.value.fitnessProjection
+                    .isEmpty(),
+                "the previous chart is never shown for edited inputs",
+            )
+            waitForPreview()
+
+            val after = holder.state.value
+            assertEquals(plan, after.preview, "starting Fitness is display-only and does not change generated plans")
+            assertEquals(40.0, after.fitnessProjection.first().fitness)
+            assertTrue(after.fitnessProjection.last().fitness > before.fitnessProjection.last().fitness)
+            assertEquals(plan.workouts.toSet(), after.workoutLoads.keys)
+            session.close()
+        }
+
+    @Test
     fun `QA-6 a kilometre user's preview is titled and written in km, and the record keeps the unit`() =
         runTest {
             ownerActivities()

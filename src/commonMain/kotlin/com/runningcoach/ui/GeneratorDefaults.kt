@@ -14,6 +14,7 @@ import com.runningcoach.domain.DAYS_PER_WEEK
 import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.FitnessProjection
 import com.runningcoach.domain.GoalPrediction
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.InjuryReport
@@ -34,7 +35,9 @@ import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.UpcomingRace
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.calendarInjuryReports
+import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.mergeInjuryReports
 import com.runningcoach.domain.methodFor
@@ -50,7 +53,7 @@ import kotlin.math.ln
  * pattern with its available and limited days, the plan type, Down weeks, the race distance, race date, plan name and
  * goal time. Setting one marks it touched, and a later load or edit leaves it as set.
  */
-enum class Prefill { RUN_PATTERN, PLAN_TYPE, DOWN_WEEKS, RACE_DISTANCE, RACE_DATE, NAME, GOAL }
+enum class Prefill { RUN_PATTERN, PLAN_TYPE, DOWN_WEEKS, RACE_DISTANCE, RACE_DATE, NAME, GOAL, STARTING_FITNESS, STARTING_FATIGUE }
 
 /**
  * The form fields (`FIELD_` keys) [this] prefill sets, whose errors show at once while it stands, untouched: a run pattern
@@ -66,6 +69,7 @@ val Prefill.fields: Set<String>
             Prefill.RACE_DATE -> setOf(PlanRequestValidator.FIELD_RACE_DATE)
             Prefill.NAME -> setOf(GeneratorFields.NAME)
             Prefill.GOAL -> setOf(GeneratorFields.GOAL_TIME)
+            Prefill.STARTING_FITNESS, Prefill.STARTING_FATIGUE -> emptySet()
         }
 
 /**
@@ -92,6 +96,8 @@ data class LoadedInputs(
     val pattern: RunPattern? = null,
     val athleteFirstName: String? = null,
     val takenNames: Set<String> = emptySet(),
+    val wellnessRecords: List<WellnessRecord> = emptyList(),
+    val wellnessAvailable: Boolean = true,
 ) {
     companion object {
         val EMPTY = LoadedInputs()
@@ -108,6 +114,8 @@ data class LoadedInputs(
             eventsThrough: LocalDate,
             appliedRecord: PlanRecord?,
             weekdays: Map<DayOfWeek, DayAvailability>?,
+            wellnessRecords: List<WellnessRecord> = emptyList(),
+            wellnessAvailable: Boolean = true,
         ): LoadedInputs {
             val spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(settings.awayPeriods)
             val runs = history.filter { it.type in RUN_TYPES }
@@ -145,6 +153,8 @@ data class LoadedInputs(
                 readiness = readiness,
                 weekdays = weekdays,
                 pattern = pattern,
+                wellnessRecords = wellnessRecords,
+                wellnessAvailable = wellnessAvailable,
             )
         }
     }
@@ -188,7 +198,31 @@ internal object GeneratorDefaults {
                 computedCurrentVolume = loaded.bases[method.volumeUnit]?.currentVolume,
             )
         // The notes read the goal, so it is prefilled first.
-        return withDefaultName(withNotes(withGoal(withRecentRace(next, loaded), loaded, touched), loaded, touched), touched, loaded)
+        val named = withDefaultName(withNotes(withGoal(withRecentRace(next, loaded), loaded, touched), loaded, touched), touched, loaded)
+        return withStartingFitness(named, loaded, touched)
+    }
+
+    /** Prefills untouched CTL/ATL anchors for the current plan start; a manual edit keeps winning later loads. */
+    internal fun withStartingFitness(
+        form: GeneratorState,
+        loaded: LoadedInputs,
+        touched: Set<Prefill>,
+    ): GeneratorState {
+        val today = loaded.today ?: return form
+        val start = form.startDate ?: PlanRequestValidator.defaultStartDate(today)
+        val values = FitnessProjection.startingValues(loaded.wellnessRecords, today, start, loaded.wellnessAvailable)
+        val next =
+            form
+                .copy(
+                    startingFitness = if (Prefill.STARTING_FITNESS in touched) form.startingFitness else formatDecimal(values.fitness),
+                    startingFatigue = if (Prefill.STARTING_FATIGUE in touched) form.startingFatigue else formatDecimal(values.fatigue),
+                    startingFitnessSource = values.source.takeUnless { Prefill.STARTING_FITNESS in touched },
+                    startingFatigueSource = values.source.takeUnless { Prefill.STARTING_FATIGUE in touched },
+                    startingFitnessDate = values.date,
+                )
+        return next
+            .let { if (Prefill.STARTING_FITNESS in touched) it else it.withPrefilled(Prefill.STARTING_FITNESS, true) }
+            .let { if (Prefill.STARTING_FATIGUE in touched) it else it.withPrefilled(Prefill.STARTING_FATIGUE, true) }
     }
 
     /**
