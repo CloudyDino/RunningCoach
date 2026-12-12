@@ -40,8 +40,10 @@ import com.runningcoach.app.WriteCoordinator
 import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.GoalBeforeLayoffRecord
+import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.data.SecretStore
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
@@ -67,6 +69,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -154,6 +157,247 @@ class WebSuggestionsUiTest {
                 scope.cancel()
                 fixture.session.close()
                 session.client.close()
+            }
+        }
+
+    @Test
+    fun readOnlyShellFollowsItsSuggestionsAndRefreshesAfterAcceptRecovery() =
+        runComposeUiTest {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val fixture = timeOffFixture(dir, scope) {}
+            val graph = SessionGraph(fixture.session, WriteRecoveries())
+            val suggestionSession = MutableInjuryAnalysisSession()
+            val context =
+                AnalysisContext(
+                    emptyList(),
+                    1,
+                    true,
+                    emptyList(),
+                    null,
+                    false,
+                    null,
+                    today = LocalDate(2026, 12, 8),
+                )
+            suggestionSession.contextOverride = context
+            val suggestions =
+                SuggestionsHolder(
+                    suggestionSession,
+                    scope,
+                    BrowserAcceptPolicy,
+                    AlwaysReadyPlanHistoryGate,
+                )
+            val gate = ShellFakePlanHistoryGate()
+            val pending =
+                object : WebAcceptRecovery {
+                    private val mutable =
+                        MutableStateFlow(
+                            WebAcceptRecoveryState(
+                                pending = listOf(PendingWebAccept("write-1", "runner", "Easy run")),
+                            ),
+                        )
+                    override val state = mutable
+                    var confirmed = 0
+
+                    override suspend fun refresh() = Unit
+
+                    override suspend fun confirmChecked(id: String) {
+                        assertEquals("write-1", id)
+                        confirmed++
+                        mutable.value = mutable.value.copy(pending = emptyList())
+                    }
+                }
+            val summary =
+                SuggestionsSummary(
+                    scope,
+                    { error("The shell should follow page analysis, not load another one") },
+                    { it.message.orEmpty() },
+                )
+            val signInPlatform =
+                object : ConnectPlatform<com.runningcoach.app.AthleteSession> {
+                    override val secretStore: SecretStore = InMemorySecretStore()
+                    override val ioDispatcher = Dispatchers.Unconfined
+                    override val logger: (String) -> Unit = {}
+
+                    override fun clientFor(
+                        key: String,
+                        oauth: Boolean,
+                    ): IntervalsClient = fixture.session.client
+
+                    override fun openSession(
+                        client: IntervalsClient,
+                        ownerId: String,
+                        athleteIds: List<String>,
+                        athleteName: (String) -> String,
+                    ) = fixture.session
+
+                    override suspend fun loadAccount() = AppPreferences()
+
+                    override suspend fun updateAccount(transform: (AppPreferences) -> AppPreferences) = transform(AppPreferences())
+                }
+            val signIn = SignInHolder(signInPlatform, scope, "", { error("OAuth is not used in this test") })
+            val display =
+                DisplayHolder(
+                    object : DisplayStore {
+                        override val place = "test"
+
+                        override fun load() = SavedDisplay()
+
+                        override suspend fun save(
+                            units: Units?,
+                            theme: ThemeMode,
+                        ) = Unit
+                    },
+                    scope,
+                )
+            val calendarRecovery =
+                object : CalendarRecovery {
+                    override val state = MutableStateFlow(CalendarRecoveryState())
+
+                    override suspend fun refresh() = Unit
+
+                    override suspend fun confirmChecked(edit: CalendarPendingEdit) = Unit
+                }
+            val actions =
+                object : WebCalendarActions {
+                    override val state = MutableStateFlow(CalendarState())
+                    override val editStatus = MutableStateFlow(WebCalendarEditStatus())
+                    override val changes = MutableStateFlow(0)
+
+                    override fun openMovePicker() = Unit
+
+                    override fun chooseMoveDate(date: LocalDate): Job? = null
+
+                    override fun cancelMove() = Unit
+
+                    override fun setDeviationAccepted(accepted: Boolean) = Unit
+
+                    override fun setDeviationReason(reason: String) = Unit
+
+                    override fun saveMove(): Job? = null
+
+                    override fun openDeleteCheck(): Job? = null
+
+                    override fun cancelDelete() = Unit
+
+                    override fun confirmDelete(): Job? = null
+
+                    override fun retryDelete(workoutId: Long): Job? = null
+
+                    override fun checkDeletes(): Job? = null
+
+                    override fun openLoosePicker() = Unit
+
+                    override fun chooseLooseDate(date: LocalDate): Job? = null
+
+                    override fun openLooseDelete(): Job? = null
+
+                    override fun cancelLoose() = Unit
+
+                    override fun saveLoose(): Job? = null
+
+                    override fun select(
+                        entry: DayEntry?,
+                        calendar: CalendarState,
+                    ) = Unit
+
+                    override fun calendarLoaded(calendar: CalendarState) = Unit
+
+                    override fun startHistory(): Job? = null
+
+                    override fun chooseMethod(method: MethodId) = Unit
+
+                    override fun draggable(
+                        entry: DayEntry,
+                        calendar: CalendarState,
+                    ) = false
+
+                    override fun drop(
+                        entry: DayEntry,
+                        date: LocalDate?,
+                        calendar: CalendarState,
+                    ) = Unit
+                }
+            val spanRecovery = ShellPendingWrites()
+            val timeOff =
+                WebTimeOff(
+                    fixture.holder,
+                    CalendarSpans(DesktopTimeOffSession(fixture.session), scope) {},
+                    spanRecovery,
+                    ShellWebThreshold(),
+                )
+            val generator =
+                SharedGeneratorHolder(
+                    AppGeneratorSession(fixture.session, { it.message.orEmpty() }, {}),
+                    graph.planWriter,
+                    scope,
+                    Dispatchers.Default,
+                    planDetailsWriter = graph.planDetails,
+                )
+            val detailsRecovery = ShellPendingWrites()
+            val realign = RealignHolder(fixture.session, graph.analysis, graph.revisions, scope, Dispatchers.Default)
+            val dashboard =
+                DashboardHolder(
+                    fixture.session,
+                    scope,
+                    { _, _ -> null },
+                    kotlinx.coroutines.flow.emptyFlow(),
+                    { it.message.orEmpty() },
+                    {},
+                )
+            val athletes =
+                AthleteSummaries(
+                    scope,
+                    { fixture.session.athleteIds },
+                    fixture.session.athletes,
+                    summary.pendingWritable,
+                    { null },
+                    {},
+                )
+            try {
+                setContent {
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        ReadOnlyShell(
+                            fixture.session,
+                            { _, _ -> null },
+                            scope,
+                            signIn,
+                            display,
+                            PlatformChrome("key help", "connecting", "browser", "remove"),
+                            calendarRecovery,
+                            actions,
+                            NoPlanRecovery,
+                            generator,
+                            gate,
+                            timeOff,
+                            pending,
+                            suggestions,
+                            NoSuggestionsRecovery,
+                            detailsRecovery,
+                            realign,
+                            AppTab.SUGGESTIONS,
+                            {},
+                            summary,
+                            athletes,
+                            dashboard,
+                            AppEvents(),
+                            LockState(emptyList()),
+                        )
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { suggestionSession.analyses == 1 }
+                waitUntil(timeoutMillis = 5_000) { summary.state.value.suggestions.context == context }
+                val refreshesBeforeCheck = gate.refreshes
+
+                onNodeWithText("I've checked intervals.icu — release").performClick()
+
+                waitUntil(timeoutMillis = 5_000) {
+                    pending.confirmed == 1 && gate.refreshes > refreshesBeforeCheck && suggestionSession.analyses == 2
+                }
+                assertEquals(context, summary.state.value.suggestions.context)
+            } finally {
+                scope.cancel()
+                fixture.session.close()
+                suggestionSession.client.close()
             }
         }
 
@@ -1754,6 +1998,45 @@ private class ComposeFakeHistoryGate(
     fun setReady(athleteId: String) {
         mutable.value = PlanHistoryGateState(athleteId = athleteId, ready = true)
     }
+}
+
+private class ShellFakePlanHistoryGate : PlanHistoryGate {
+    private val mutable = MutableStateFlow(PlanHistoryGateState(athleteId = "runner", ready = true))
+    override val state = mutable
+    override val partialHistory = false
+    var refreshes = 0
+        private set
+
+    override suspend fun refresh(athleteId: String) {
+        refreshes++
+        mutable.value = PlanHistoryGateState(athleteId = athleteId, ready = true)
+    }
+
+    override suspend fun confirm(
+        athleteId: String,
+        method: MethodId?,
+    ) = Unit
+}
+
+private open class ShellPendingWrites(
+    initial: PendingWritesState = PendingWritesState(),
+) : PendingWrites {
+    override val state = MutableStateFlow(initial)
+
+    override suspend fun refresh() = Unit
+
+    override suspend fun check(write: PendingWrite) = Unit
+
+    override suspend fun release(write: PendingWrite) = Unit
+}
+
+private class ShellWebThreshold :
+    ShellPendingWrites(),
+    WebThreshold {
+    override suspend fun write(
+        athleteId: String,
+        action: SuggestionAction.WriteThreshold,
+    ) = AcceptResult.Busy
 }
 
 private const val SETTLE_MS = 500L
