@@ -833,6 +833,7 @@ class GeneratorHolderTest {
                     ),
                     backgroundScope,
                     DesktopAcceptPolicy,
+                    com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 )
             markStale = suggestions::markStale
             holder.previewValidPlan()
@@ -869,6 +870,7 @@ class GeneratorHolderTest {
             ),
             backgroundScope,
             DesktopAcceptPolicy,
+            com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
         )
     }
 

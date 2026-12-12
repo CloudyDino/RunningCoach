@@ -2540,6 +2540,7 @@ class RevisionServiceTest {
             ),
             backgroundScope,
             DesktopAcceptPolicy,
+            com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
         )
     }
 

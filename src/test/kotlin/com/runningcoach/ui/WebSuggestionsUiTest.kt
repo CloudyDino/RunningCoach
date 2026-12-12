@@ -101,28 +101,14 @@ class WebSuggestionsUiTest {
     lateinit var dir: Path
 
     @Test
-    fun browserAnalysisWaitsForHistoryAndDoesNotShowTheMethodQuestion() =
+    fun aPartialHistoryGateRefreshesBeforeAnalysisRegardlessOfAcceptPolicy() =
         runComposeUiTest {
             val session = MutableInjuryAnalysisSession().also { it.methodKnown = false }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val fixture = timeOffFixture(dir, scope) {}
-            val gateState = MutableStateFlow(PlanHistoryGateState(athleteId = "runner", needsHistory = true))
-            var gateRefreshes = 0
-            val gate =
-                object : PlanHistoryGate {
-                    override val state = gateState
-                    override val partialHistory = true
-
-                    override suspend fun refresh(athleteId: String) {
-                        gateRefreshes++
-                    }
-
-                    override suspend fun confirm(
-                        athleteId: String,
-                        method: MethodId?,
-                    ) = Unit
-                }
-            val holder = SuggestionsHolder(session, scope, BrowserAcceptPolicy)
+            val gate = ComposeFakeHistoryGate(partialHistory = true, readyInitially = false)
+            val customPolicy = object : AcceptPolicy by DesktopAcceptPolicy {}
+            val holder = SuggestionsHolder(session, scope, customPolicy, gate)
             try {
                 setContent {
                     val compositionScope = rememberCoroutineScope()
@@ -149,18 +135,21 @@ class WebSuggestionsUiTest {
                 }
                 waitForIdle()
                 assertEquals(0, session.analyses)
-                assertEquals(1, gateRefreshes)
+                assertEquals(1, gate.refreshCalls)
 
                 session.select("other")
                 waitUntil(timeoutMillis = 5_000) { holder.state.value.athleteId == "other" }
-                waitUntil(timeoutMillis = 5_000) { gateRefreshes == 2 }
+                waitUntil(timeoutMillis = 5_000) { gate.refreshCalls == 2 }
                 assertEquals(0, session.analyses)
 
-                gateState.value = PlanHistoryGateState(athleteId = "other", ready = true)
+                gate.setReady("other")
                 waitUntil(timeoutMillis = 5_000) { session.analyses == 1 }
                 waitForIdle()
-                assertEquals(2, gateRefreshes)
+                assertEquals(2, gate.refreshCalls)
                 assertFalse(shown(methodQuestion(null)))
+
+                onNodeWithText("Analyse again").performClick()
+                waitUntil(timeoutMillis = 5_000) { gate.refreshCalls == 3 && session.analyses == 2 }
             } finally {
                 scope.cancel()
                 fixture.session.close()
@@ -190,7 +179,7 @@ class WebSuggestionsUiTest {
                         }
                     }
                 }
-            val holder = SuggestionsHolder(session, scope, BrowserAcceptPolicy)
+            val holder = SuggestionsHolder(session, scope, BrowserAcceptPolicy, AlwaysReadyPlanHistoryGate)
             try {
                 setContent {
                     val compositionScope = rememberCoroutineScope()
@@ -230,12 +219,86 @@ class WebSuggestionsUiTest {
         }
 
     @Test
+    fun suggestionsCardsStayVisibleWhileRecoveryRefreshHoldsTheWriteLock() =
+        runComposeUiTest {
+            val today = LocalDate(2026, 12, 7)
+            val card =
+                Suggestion(
+                    ruleId = "review",
+                    reason = "Keep this workout",
+                    citation = "Source",
+                    targetWorkoutId = 1,
+                    targetDate = today,
+                    groupId = null,
+                    writable = true,
+                    before = WorkoutSnapshot("Run", null, "Before"),
+                    after = WorkoutSnapshot("Run", null, "After"),
+                    currentValue = null,
+                    proposedValue = null,
+                    fingerprint = "review",
+                    action = SuggestionAction.WorkoutEdit,
+                )
+            val accept = AcceptContext(1, DanielsMethod(), null, 1, 0, today, emptyList())
+            val session =
+                MutableInjuryAnalysisSession().also {
+                    it.contextOverride =
+                        AnalysisContext(emptyList(), 1, true, listOf(card), accept, true, null, today = today)
+                }
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val fixture = timeOffFixture(dir, scope) {}
+            val recoveryBusy = MutableStateFlow(false)
+            val recovery =
+                object : SuggestionsRecovery {
+                    override val busy = recoveryBusy
+
+                    override suspend fun refresh() = Unit
+                }
+            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy, AlwaysReadyPlanHistoryGate)
+            try {
+                holder.analyse().join()
+                setContent {
+                    val compositionScope = rememberCoroutineScope()
+                    val realign =
+                        remember {
+                            RealignHolder(
+                                fixture.session,
+                                SessionGraph(fixture.session, WriteRecoveries()).analysis,
+                                SessionGraph(fixture.session, WriteRecoveries()).revisions,
+                                compositionScope,
+                                Dispatchers.Default,
+                            )
+                        }
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        SuggestionsScreen(
+                            holder,
+                            realign,
+                            AlwaysReadyPlanHistoryGate,
+                            recovery,
+                            LockState(listOf(LockSource(recovery.busy, { it }))),
+                            scope = compositionScope,
+                        )
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { shown("Review") }
+
+                recoveryBusy.value = true
+                waitForIdle()
+
+                assertTrue(shown("Review"))
+            } finally {
+                scope.cancel()
+                fixture.session.close()
+                session.client.close()
+            }
+        }
+
+    @Test
     fun openingDesktopSuggestionsDoesNotDuplicateItsFinishedAnalysis() =
         runComposeUiTest {
             val session = MutableInjuryAnalysisSession()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val fixture = timeOffFixture(dir, scope) {}
-            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
+            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
             try {
                 holder.analyse().join()
                 assertEquals(1, session.analyses)
@@ -318,7 +381,7 @@ class WebSuggestionsUiTest {
             session.revisionStarted = CompletableDeferred()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val fixture = timeOffFixture(dir, scope) {}
-            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
+            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
             try {
                 holder.analyse().join()
                 val applying = holder.accept(away)
@@ -369,7 +432,7 @@ class WebSuggestionsUiTest {
             val session = MutableInjuryAnalysisSession()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val fixture = timeOffFixture(dir, scope) {}
-            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
+            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
             try {
                 setContent {
                     val compositionScope = rememberCoroutineScope()
@@ -507,6 +570,7 @@ class WebSuggestionsUiTest {
                 ),
                 scope,
                 DesktopAcceptPolicy,
+                com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
             )
         try {
             runComposeUiTest {
@@ -575,6 +639,7 @@ class WebSuggestionsUiTest {
                 ),
                 scope,
                 DesktopAcceptPolicy,
+                com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
             )
         try {
             runComposeUiTest {
@@ -679,7 +744,7 @@ class WebSuggestionsUiTest {
                     respondJson(body.replaceFirst("{", """{"id":11,"""))
                 }
                 fixture = timeOffFixture(dir, scope, server) { events.emit(AppEvent.TimeOffChanged) }
-                suggestions = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
+                suggestions = SuggestionsHolder(session, scope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
                 setContent {
                     val compositionScope = rememberCoroutineScope()
                     var refresh by remember { mutableIntStateOf(0) }
@@ -739,7 +804,8 @@ class WebSuggestionsUiTest {
             lateinit var suggestions: SuggestionsHolder
             val graph = SessionGraph(fixture.session, WriteRecoveries())
             setContent {
-                suggestions = remember { SuggestionsHolder(session, scope, DesktopAcceptPolicy) }
+                suggestions =
+                    remember { SuggestionsHolder(session, scope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate) }
                 var refresh by remember { mutableIntStateOf(0) }
                 // As the browser's shell follows the session's changes, with the Suggestions page shown.
                 DisposableEffect(events) {
@@ -791,7 +857,7 @@ class WebSuggestionsUiTest {
             lateinit var suggestions: SuggestionsHolder
             try {
                 fixture = timeOffFixture(dir, scope) {}
-                suggestions = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
+                suggestions = SuggestionsHolder(session, scope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
                 setContent {
                     val compositionScope = rememberCoroutineScope()
                     var reporting by remember { mutableStateOf(false) }
@@ -838,7 +904,7 @@ class WebSuggestionsUiTest {
             lateinit var suggestions: SuggestionsHolder
             try {
                 fixture = timeOffFixture(dir, scope) {}
-                suggestions = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
+                suggestions = SuggestionsHolder(session, scope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
                 setContent {
                     val compositionScope = rememberCoroutineScope()
                     var reporting by remember { mutableStateOf(true) }
@@ -1044,7 +1110,7 @@ class WebSuggestionsUiTest {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val fixture = timeOffFixture(dir, scope) {}
             // The holder and the page share the browser's policy, as on the web.
-            val holder = SuggestionsHolder(session, scope, BrowserAcceptPolicy)
+            val holder = SuggestionsHolder(session, scope, BrowserAcceptPolicy, AlwaysReadyPlanHistoryGate)
             try {
                 setContent {
                     val compositionScope = rememberCoroutineScope()
@@ -1147,7 +1213,7 @@ class WebSuggestionsUiTest {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val fixture = timeOffFixture(dir, scope) {}
             // The holder is built before the composition, on a scope the test drives, so its opening analysis lands.
-            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
+            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
             try {
                 setContent {
                     val compositionScope = rememberCoroutineScope()
@@ -1257,7 +1323,7 @@ class WebSuggestionsUiTest {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val fixture = timeOffFixture(dir, scope) {}
             // The holder is built before the composition, on a scope the test drives, so its opening analysis lands.
-            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy)
+            val holder = SuggestionsHolder(session, scope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
             try {
                 setContent {
                     val compositionScope = rememberCoroutineScope()
@@ -1396,7 +1462,15 @@ class WebSuggestionsUiTest {
             val fixture = timeOffFixture(dir, scope) {}
             setContent {
                 val compositionScope = rememberCoroutineScope()
-                val holder = remember { SuggestionsHolder(session, compositionScope, DesktopAcceptPolicy) }
+                val holder =
+                    remember {
+                        SuggestionsHolder(
+                            session,
+                            compositionScope,
+                            DesktopAcceptPolicy,
+                            com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
+                        )
+                    }
                 val realign =
                     remember {
                         RealignHolder(
@@ -1498,7 +1572,15 @@ class WebSuggestionsUiTest {
             val fixture = timeOffFixture(dir, scope) {}
             setContent {
                 val compositionScope = rememberCoroutineScope()
-                val holder = remember { SuggestionsHolder(session, compositionScope, DesktopAcceptPolicy) }
+                val holder =
+                    remember {
+                        SuggestionsHolder(
+                            session,
+                            compositionScope,
+                            DesktopAcceptPolicy,
+                            com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
+                        )
+                    }
                 val realign =
                     remember {
                         RealignHolder(
@@ -1646,6 +1728,32 @@ private class MutableInjuryAnalysisSession : SuggestionsSession {
     override fun log(message: String) = Unit
 
     override fun errorText(error: Exception) = error.message.orEmpty()
+}
+
+private class ComposeFakeHistoryGate(
+    override val partialHistory: Boolean,
+    private val readyInitially: Boolean = true,
+) : PlanHistoryGate {
+    private val mutable = MutableStateFlow(PlanHistoryGateState(ready = readyInitially))
+    override val state = mutable
+    var refreshCalls = 0
+        private set
+
+    override suspend fun refresh(athleteId: String) {
+        refreshCalls++
+        mutable.value = mutable.value.copy(athleteId = athleteId)
+    }
+
+    override suspend fun confirm(
+        athleteId: String,
+        method: MethodId?,
+    ) {
+        setReady(athleteId)
+    }
+
+    fun setReady(athleteId: String) {
+        mutable.value = PlanHistoryGateState(athleteId = athleteId, ready = true)
+    }
 }
 
 private const val SETTLE_MS = 500L

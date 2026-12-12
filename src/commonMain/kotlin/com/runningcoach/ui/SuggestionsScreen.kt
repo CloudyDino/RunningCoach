@@ -96,21 +96,30 @@ internal fun SuggestionsScreen(
         setupFor = null
         setupError = null
         try {
-            if (policy === BrowserAcceptPolicy) gate.refresh(selected)
-            recovery.refresh()
-            if (holder.selectedAthleteId == selected && holder.selectionEpoch == epoch) setupFor = selected to epoch
+            refreshSuggestionsSetup(
+                gate,
+                recovery,
+                selected,
+                selectionIsCurrent = { holder.selectedAthleteId == selected && holder.selectionEpoch == epoch },
+                onReady = { setupFor = selected to epoch },
+            )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
             if (holder.selectedAthleteId == selected && holder.selectionEpoch == epoch) {
-                setupError = "Could not check unfinished writes. Try Refresh."
+                setupError = SuggestionsHolder.CHECK_UNFINISHED_WRITES
             }
         }
     }
-    val ready =
-        gateState.readyFor(holder.selectedAthleteId) &&
-            setupFor == (holder.selectedAthleteId to holder.selectionEpoch) &&
-            !recoveryBusy
+    val availability =
+        suggestionsAvailability(
+            gateReady = gateState.readyFor(holder.selectedAthleteId),
+            setupIsCurrent = setupFor == (holder.selectedAthleteId to holder.selectionEpoch),
+            holderLoading = state.loading,
+            gateBusy = gateState.busy,
+            recoveryBusy = recoveryBusy,
+        )
+    val ready = availability.contentReady
     LaunchedEffect(holder, ready, state.stale, state.context, state.loading, holder.selectedAthleteId, holder.selectionEpoch) {
         val selected = holder.selectedAthleteId to holder.selectionEpoch
         if (ready && !state.loading) {
@@ -144,7 +153,7 @@ internal fun SuggestionsScreen(
         AppTab.SUGGESTIONS.title,
         context = athleteName,
         contextDetail = planName.takeUnless { planPickerShown(context) },
-        loading = state.loading || state.writing || gateState.busy || recoveryBusy,
+        loading = availability.loading || state.writing,
         actions = {
             SuggestionsHeaderActions(
                 state.analysedAt,
@@ -157,16 +166,20 @@ internal fun SuggestionsScreen(
                         scope.launch(start = CoroutineStart.UNDISPATCHED) {
                             val athlete = holder.selectedAthleteId
                             val epoch = holder.selectionEpoch
-                            if (policy === BrowserAcceptPolicy) gate.refresh(athlete)
-                            recovery.refresh()
-                            if (holder.selectedAthleteId == athlete && holder.selectionEpoch == epoch) {
-                                setupFor = athlete to epoch
-                                setupError = null
-                                if (gate.state.value.readyFor(athlete)) {
-                                    requestedFor = athlete to epoch
-                                    holder.analyse()
-                                }
-                            }
+                            refreshSuggestionsSetup(
+                                gate,
+                                recovery,
+                                athlete,
+                                selectionIsCurrent = { holder.selectedAthleteId == athlete && holder.selectionEpoch == epoch },
+                                onReady = {
+                                    setupFor = athlete to epoch
+                                    setupError = null
+                                    if (gate.state.value.readyFor(athlete)) {
+                                        requestedFor = athlete to epoch
+                                        holder.analyse()
+                                    }
+                                },
+                            )
                         }
                     }
                 },
@@ -266,7 +279,7 @@ internal fun SuggestionsScreen(
             if (realignHere != null) {
                 context.suggestions.filter { it.action is SuggestionAction.Realign }.forEach { suggestion ->
                     LaunchedEffect(suggestion.fingerprint, state.selectionEpoch) {
-                        realignHere.show(context, suggestion, state.selectionEpoch ?: holder.selectionEpoch)
+                        realignHere.show(context, suggestion, realignSelectionEpoch(state.selectionEpoch, holder.selectionEpoch))
                     }
                 }
             }
@@ -289,7 +302,10 @@ internal fun SuggestionsScreen(
                             }
                         },
                     ),
-                onRealign = realignHere?.let { card -> { card.show(context, null, state.selectionEpoch ?: holder.selectionEpoch) } },
+                onRealign =
+                    realignHere?.let { card ->
+                        { card.show(context, null, realignSelectionEpoch(state.selectionEpoch, holder.selectionEpoch)) }
+                    },
                 planShown = context.folderId != null,
                 replace = state.replace,
                 athleteName = athleteName,

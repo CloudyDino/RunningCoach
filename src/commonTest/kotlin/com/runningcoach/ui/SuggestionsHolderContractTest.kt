@@ -7,6 +7,7 @@ import com.runningcoach.app.AthleteSelectionChange
 import com.runningcoach.app.CalendarCheck
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.ReplaceToken
@@ -39,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -94,7 +96,7 @@ class SuggestionsHolderContractTest {
         for (platform in SuggestionsFakeProfile.entries) {
             val session = ContractSession(platform)
             session.analyses = { _, _ -> context }
-            val holder = SuggestionsHolder(session, backgroundScope, platform.policy)
+            val holder = SuggestionsHolder(session, backgroundScope, platform.policy, session.historyGate)
             Profile(session, holder, platform).body()
         }
     }
@@ -173,7 +175,7 @@ class SuggestionsHolderContractTest {
             val card = edit.copy(action = SuggestionAction.CalendarEdit, calendarWorkout = true)
             val check = CalendarCheck(0, emptyList(), false, AthleteSettings(), analysedToday = today)
             session.analyses = { _, _ -> context.copy(calendar = check, suggestions = listOf(card)) }
-            val holder = SuggestionsHolder(session, backgroundScope, BrowserAcceptPolicy)
+            val holder = SuggestionsHolder(session, backgroundScope, BrowserAcceptPolicy, session.historyGate)
             holder.analyse().join()
             holder.accept(card).join()
             runCurrent()
@@ -211,27 +213,150 @@ class SuggestionsHolderContractTest {
         runTest {
             val web = ContractSession(SuggestionsFakeProfile.BROWSER)
             val desktop = ContractSession(SuggestionsFakeProfile.DESKTOP)
-            assertTrue(web.historyGate.partialHistory)
-            assertFalse(desktop.historyGate.partialHistory)
-            assertTrue(SuggestionsFakeProfile.BROWSER.athleteZoneRequired)
-            assertFalse(SuggestionsFakeProfile.DESKTOP.athleteZoneRequired)
-
             val record = PlanRecord(1, "coach", "runner", "DANIELS", goalTimeSec = 3000)
-            web.editGoal(record, 3300, null)
-            desktop.editGoal(record, 3300, null)
+            web.analyses = { _, _ -> context.copy(record = record) }
+            desktop.analyses = { _, _ -> context.copy(record = record) }
+            val webHolder = SuggestionsHolder(web, backgroundScope, BrowserAcceptPolicy, web.historyGate)
+            val desktopHolder = SuggestionsHolder(desktop, backgroundScope, DesktopAcceptPolicy, desktop.historyGate)
+            webHolder.analyse().join()
+            desktopHolder.analyse().join()
+            webHolder.setGoal(3300).join()
+            desktopHolder.setGoal(3300).join()
             assertEquals(listOf("pending:goal", "sent:goal"), web.journal.entries)
             assertTrue(desktop.journal.entries.isEmpty())
 
             val loose = edit.copy(action = SuggestionAction.CalendarEdit, calendarWorkout = true)
             val check = CalendarCheck(0, emptyList(), false, AthleteSettings(), analysedToday = today)
-            val refused = web.acceptCalendar(loose, check, "runner", web.selectionEpoch)
-            assertIs<AcceptResult.NotWritable>(refused)
+            web.analyses = { _, _ -> context.copy(record = record, calendar = check, suggestions = listOf(loose)) }
+            desktop.analyses = { _, _ -> context.copy(record = record, calendar = check, suggestions = listOf(loose)) }
+            webHolder.analyse().join()
+            desktopHolder.analyse().join()
+            webHolder.accept(loose).join()
+            runCurrent()
+            assertIs<AcceptResult.NotWritable>(webHolder.state.value.result)
             assertEquals(listOf("pending:goal", "sent:goal"), web.journal.entries)
+            assertTrue(web.writesLog.isEmpty())
             web.athleteZoneConfigured = true
-            web.acceptCalendar(loose, check, "runner", web.selectionEpoch)
+            webHolder.analyse().join()
+            webHolder.accept(loose).join()
+            runCurrent()
             assertEquals(listOf("pending:goal", "sent:goal", "pending:calendar", "sent:calendar"), web.journal.entries)
-            desktop.acceptCalendar(loose, check, "runner", desktop.selectionEpoch)
+            desktopHolder.accept(loose).join()
+            runCurrent()
             assertTrue(desktop.journal.entries.isEmpty())
+            assertTrue(web.historyGate.partialHistory)
+            assertFalse(desktop.historyGate.partialHistory)
+            assertTrue(SuggestionsFakeProfile.BROWSER.athleteZoneRequired)
+            assertFalse(SuggestionsFakeProfile.DESKTOP.athleteZoneRequired)
+        }
+
+    @Test
+    fun aPartialHistoryGateControlsSelectionAnalysisInsteadOfTheAcceptPolicy() =
+        runTest {
+            val session = ContractSession(SuggestionsFakeProfile.DESKTOP)
+            session.analyses = { _, _ -> context }
+            val customPolicy = object : AcceptPolicy by DesktopAcceptPolicy {}
+            val notReadyGate = ContractHistoryGate(partialHistory = true, ready = false)
+            val holder = SuggestionsHolder(session, backgroundScope, customPolicy, notReadyGate)
+            runCurrent()
+
+            session.athlete.value = "other"
+            session.epoch++
+            runCurrent()
+
+            assertTrue(session.folders.isEmpty())
+            assertEquals(1L, holder.state.value.selectionEpoch)
+            assertTrue(notReadyGate.partialHistory)
+        }
+
+    @Test
+    fun shellSummaryFollowerTracksTheHolderAnalysisForEachAthlete() =
+        runTest {
+            val session = ContractSession(SuggestionsFakeProfile.BROWSER)
+            session.analyses = { _, _ -> context }
+            val holder = SuggestionsHolder(session, backgroundScope, BrowserAcceptPolicy, session.historyGate)
+            val summary = SuggestionsSummary(backgroundScope, { error("The holder supplies this analysis") }, { it.message.orEmpty() })
+            val follower = backgroundScope.launch { followSuggestionsSummary(summary, holder) }
+
+            holder.analyse().join()
+            runCurrent()
+            assertEquals("runner", summary.state.value.athleteId)
+
+            session.athlete.value = "other"
+            session.epoch++
+            holder.analyse().join()
+            runCurrent()
+
+            assertEquals("other", summary.state.value.athleteId)
+            assertEquals(context, summary.state.value.suggestions.context)
+            follower.cancel()
+        }
+
+    @Test
+    fun aLostAcceptResponseIsReconciledBeforeTheHolderReanalyses() =
+        runTest {
+            val session = ContractSession(SuggestionsFakeProfile.BROWSER)
+            session.analyses = { _, _ -> context }
+            session.acceptFailure = IntervalsApiException("PUT", "/athlete/runner/workouts/1", 503, "response lost")
+            val holder = SuggestionsHolder(session, backgroundScope, BrowserAcceptPolicy, session.historyGate)
+            holder.analyse().join()
+
+            holder.accept(edit).join()
+            runCurrent()
+
+            assertEquals(listOf("pending:workout", "settled:workout"), session.journal.entries)
+            assertEquals(2, session.folders.size)
+            assertNull(holder.state.value.error)
+            assertEquals(
+                context.suggestions,
+                holder.state.value.context
+                    ?.suggestions,
+            )
+        }
+
+    @Test
+    fun aRecoveryRefreshFailureKeepsTheSuccessfulWriteCards() =
+        runTest {
+            val session = ContractSession(SuggestionsFakeProfile.BROWSER)
+            session.analyses = { _, _ -> context }
+            session.afterWriteAction = { throw IllegalStateException("private recovery detail") }
+            val holder = SuggestionsHolder(session, backgroundScope, BrowserAcceptPolicy, session.historyGate)
+            holder.analyse().join()
+
+            holder.accept(edit).join()
+            runCurrent()
+
+            assertEquals(
+                context.suggestions,
+                holder.state.value.context
+                    ?.suggestions,
+            )
+            assertEquals(SuggestionsHolder.CHECK_UNFINISHED_WRITES, holder.state.value.error)
+            assertTrue(session.logMessages.any { it.contains("IllegalStateException") })
+            assertFalse(session.logMessages.any { it.contains("private recovery detail") })
+        }
+
+    @Test
+    fun aDesktopNotAppliedReplaceReadLeavesApplyDisabledWithoutAnError() =
+        runTest {
+            val session = ContractSession(SuggestionsFakeProfile.DESKTOP)
+            session.analyses = { _, _ -> context.copy(suggestions = listOf(away)) }
+            session.replacementResult = CreateResult.Failure("POST", PlanWriter.NOT_APPLIED)
+            val holder = SuggestionsHolder(session, backgroundScope, DesktopAcceptPolicy, session.historyGate)
+
+            holder.analyse().join()
+            runCurrent()
+
+            assertNull(holder.state.value.error)
+            assertNull(
+                holder.state.value.replace
+                    ?.prompt,
+            )
+            assertEquals(
+                listOf(away),
+                holder.state.value.context
+                    ?.suggestions,
+            )
         }
 
     @Test
@@ -245,6 +370,29 @@ class SuggestionsHolderContractTest {
         }
 
     @Test
+    fun anUnexpectedLoadFailureLogsOnlyItsClassOnBothProfiles() =
+        runTest {
+            bothProfiles {
+                session.analyses = { _, _ -> throw IllegalStateException("private analysis detail") }
+
+                holder.analyse().join()
+
+                assertEquals(LOAD_FAILED, holder.state.value.error)
+                assertTrue(session.logMessages.any { it == "Load failed: IllegalStateException" })
+                assertFalse(session.logMessages.any { it.contains("private analysis detail") })
+            }
+        }
+
+    @Test
+    fun injuryDatePickerBoundsAreSharedAcrossPlatforms() {
+        val began = today.minusDays(5)
+        assertTrue(injuryDateSelectable(began, today, began))
+        assertTrue(injuryDateSelectable(today, today, began))
+        assertFalse(injuryDateSelectable(began.minusDays(1), today, began))
+        assertFalse(injuryDateSelectable(today.plusDays(1), today, began))
+    }
+
+    @Test
     fun onlyAReviewedCardCanBeAccepted() =
         runTest {
             bothProfiles {
@@ -254,6 +402,61 @@ class SuggestionsHolderContractTest {
                 runCurrent()
                 assertTrue(session.writesLog.isEmpty())
                 assertEquals(0, holder.changes.value)
+            }
+        }
+
+    @Test
+    fun rejectRemovesOnlyTheReviewedCardForTheCurrentSelection() =
+        runTest {
+            bothProfiles {
+                holder.analyse().join()
+                runCurrent()
+
+                holder.reject(edit).join()
+
+                assertEquals(
+                    listOf(thresholdCard),
+                    holder.state.value.context
+                        ?.suggestions,
+                )
+                assertEquals(listOf("runner" to edit.fingerprint), session.rejected)
+            }
+        }
+
+    @Test
+    fun aFailedRejectLeavesTheReviewedCardVisible() =
+        runTest {
+            bothProfiles {
+                holder.analyse().join()
+                runCurrent()
+                session.rejectFailure = IllegalStateException("reject failed")
+
+                holder.reject(edit).join()
+
+                assertEquals(
+                    context.suggestions,
+                    holder.state.value.context
+                        ?.suggestions,
+                )
+                assertEquals("reject failed", holder.state.value.error)
+            }
+        }
+
+    @Test
+    fun rejectRefusesASelectionChangeBeforeThePreferencesTransform() =
+        runTest {
+            bothProfiles {
+                holder.analyse().join()
+                runCurrent()
+                session.rejectChangesEpoch = true
+                session.suppressSelectionEvents = true
+
+                holder.reject(edit).join()
+
+                assertTrue(session.rejected.isEmpty())
+                assertEquals(0L, holder.state.value.selectionEpoch)
+                assertEquals(1L, session.epoch)
+                assertNull(holder.state.value.error)
             }
         }
 
@@ -386,11 +589,20 @@ class SuggestionsHolderContractTest {
                 session.acceptFailure = IllegalStateException("private failure detail")
                 holder.accept(edit).join()
                 runCurrent()
-                assertContains(
-                    holder.state.value.error
-                        .orEmpty(),
-                    SuggestionsHolder.CHECK_INTERVALS_MESSAGE,
-                )
+                if (policy === BrowserAcceptPolicy) {
+                    assertNull(holder.state.value.error)
+                    assertEquals(
+                        context.suggestions,
+                        holder.state.value.context
+                            ?.suggestions,
+                    )
+                } else {
+                    assertContains(
+                        holder.state.value.error
+                            .orEmpty(),
+                        SuggestionsHolder.CHECK_INTERVALS_MESSAGE,
+                    )
+                }
                 assertTrue(session.logMessages.any { it.contains("IllegalStateException") })
                 assertFalse(session.logMessages.any { it.contains("private failure detail") })
                 assertFalse(holder.state.value.writing)
@@ -402,11 +614,20 @@ class SuggestionsHolderContractTest {
                 session.thresholdFailure = IllegalStateException("private threshold detail")
                 holder.confirmThreshold().join()
                 runCurrent()
-                assertContains(
-                    holder.state.value.error
-                        .orEmpty(),
-                    SuggestionsHolder.CHECK_THRESHOLD_MESSAGE,
-                )
+                if (policy === BrowserAcceptPolicy) {
+                    assertNull(holder.state.value.error)
+                    assertEquals(
+                        context.suggestions,
+                        holder.state.value.context
+                            ?.suggestions,
+                    )
+                } else {
+                    assertContains(
+                        holder.state.value.error
+                            .orEmpty(),
+                        SuggestionsHolder.CHECK_THRESHOLD_MESSAGE,
+                    )
+                }
                 assertTrue(session.logMessages.any { it.contains("IllegalStateException") })
                 assertFalse(session.logMessages.any { it.contains("private threshold detail") })
                 assertFalse(holder.state.value.writing)
@@ -435,6 +656,30 @@ class SuggestionsHolderContractTest {
         }
 
     @Test
+    fun desktopBusyAndRefusedGoalsAreErrorsBeforeAnyLocalSave() =
+        runTest {
+            val record = PlanRecord(1, "coach", "runner", "DANIELS", goalTimeSec = 3000)
+            val results =
+                listOf(
+                    PlanDetailsWriteResult.Busy to SuggestionsHolder.GOAL_BUSY_MESSAGE,
+                    PlanDetailsWriteResult.Refused("The folder is not writable.") to "The folder is not writable.",
+                )
+            for ((result, message) in results) {
+                val session = ContractSession(SuggestionsFakeProfile.DESKTOP)
+                session.analyses = { _, _ -> context.copy(record = record) }
+                session.goalResult = result
+                val holder = SuggestionsHolder(session, backgroundScope, DesktopAcceptPolicy, session.historyGate)
+                holder.analyse().join()
+
+                holder.setGoal(3300).join()
+
+                assertNull(session.goal)
+                assertEquals(message, holder.state.value.error)
+                assertNull(holder.state.value.planDetailsNotice)
+            }
+        }
+
+    @Test
     fun browserGoalOutcomesHaveDistinctMessagesAndMissingRecordsAreNotForeign() =
         runTest {
             val record = PlanRecord(1, "coach", "runner", "DANIELS", goalTimeSec = 3000)
@@ -448,7 +693,7 @@ class SuggestionsHolderContractTest {
                 val session = ContractSession(SuggestionsFakeProfile.BROWSER)
                 session.analyses = { _, _ -> context.copy(record = record) }
                 session.goalResult = result
-                val holder = SuggestionsHolder(session, backgroundScope, BrowserAcceptPolicy)
+                val holder = SuggestionsHolder(session, backgroundScope, BrowserAcceptPolicy, session.historyGate)
                 holder.analyse().join()
                 holder.setGoal(3300).join()
                 runCurrent()
@@ -456,7 +701,7 @@ class SuggestionsHolderContractTest {
             }
             val missing = ContractSession(SuggestionsFakeProfile.BROWSER)
             missing.analyses = { _, _ -> context.copy(record = null) }
-            val holder = SuggestionsHolder(missing, backgroundScope, BrowserAcceptPolicy)
+            val holder = SuggestionsHolder(missing, backgroundScope, BrowserAcceptPolicy, missing.historyGate)
             holder.analyse().join()
             holder.setGoal(3300).join()
             assertNull(holder.state.value.error)
@@ -982,15 +1227,22 @@ private class FakeSuggestionsJournal(
     fun sent(operation: String) {
         if (enabled) entries += "sent:$operation"
     }
+
+    fun settled(operation: String) {
+        if (enabled) entries += "settled:$operation"
+    }
 }
 
-private class FakeHistoryGate(
+internal class ContractHistoryGate(
     override val partialHistory: Boolean,
+    ready: Boolean = true,
 ) : PlanHistoryGate {
-    private val mutable = MutableStateFlow(PlanHistoryGateState(ready = true))
+    private val mutable = MutableStateFlow(PlanHistoryGateState(ready = ready))
     override val state: StateFlow<PlanHistoryGateState> = mutable
+    var refreshCalls = 0
 
     override suspend fun refresh(athleteId: String) {
+        refreshCalls++
         mutable.value = PlanHistoryGateState(athleteId = athleteId, ready = true)
     }
 
@@ -1033,7 +1285,7 @@ private class ContractSession(
     override val athleteIds = listOf("coach", "runner")
     override val ownerId = "coach"
     val journal = FakeSuggestionsJournal(platform.journalWrites)
-    val historyGate = FakeHistoryGate(platform.partialHistory)
+    val historyGate = ContractHistoryGate(platform.partialHistory)
     var athleteZoneConfigured = false
 
     var analyses: suspend (Long?, MethodId?) -> AnalysisContext = { _, _ -> error("the test sets analyses") }
@@ -1047,6 +1299,7 @@ private class ContractSession(
     var thresholdFailure: Exception? = null
     var thresholdResult: AcceptResult = AcceptResult.Stale
     var replacementFailure: Exception? = null
+    var replacementResult: CreateResult? = null
     var revisionGate: CompletableDeferred<Unit>? = null
     var revisionChangesEpoch = false
     var revisionFailure: Exception? = null
@@ -1060,7 +1313,9 @@ private class ContractSession(
     var revisionResult: CreateResult = CreateResult.Busy
     val rejected = mutableListOf<Pair<String, String>>()
     var rejectFailure: Exception? = null
+    var rejectChangesEpoch = false
     var acceptGate: CompletableDeferred<Unit>? = null
+    private var unreconciledAccept = false
 
     init {
         changes.tryEmit(AthleteSelectionChange(athlete.value, epoch))
@@ -1070,6 +1325,7 @@ private class ContractSession(
         folderId: Long?,
         method: MethodId?,
     ): AnalysisContext {
+        check(!unreconciledAccept) { "An earlier browser write must be reconciled." }
         folders += folderId
         return analyses(folderId, method).let { analysed ->
             folderId?.let { analysed.copy(folderId = it, accept = analysed.accept?.copy(folderId = it)) } ?: analysed
@@ -1081,6 +1337,7 @@ private class ContractSession(
         fingerprint: String,
         selectionEpoch: Long,
     ) {
+        if (rejectChangesEpoch) epoch++
         require(athleteId == selectedAthleteId.value && selectionEpoch == epoch) { "stale rejection" }
         rejectFailure?.let { throw it }
         rejected += athleteId to fingerprint
@@ -1092,12 +1349,18 @@ private class ContractSession(
         athleteId: String,
         selectionEpoch: Long,
     ): AcceptResult {
-        if (platform.journalWrites) journal.before("workout")
+        if (platform.journalWrites) {
+            journal.before("workout")
+            unreconciledAccept = true
+        }
         writesLog += "workout:$athleteId"
         acceptGate?.await()
         if (acceptChangesEpoch) epoch++
         acceptFailure?.let { throw it }
-        if (platform.journalWrites) journal.sent("workout")
+        if (platform.journalWrites) {
+            journal.sent("workout")
+            unreconciledAccept = false
+        }
         return AcceptResult.Stale
     }
 
@@ -1134,7 +1397,7 @@ private class ContractSession(
     ): CreateResult {
         require(athleteId == selectedAthleteId.value && selectionEpoch == epoch) { "stale replacement read" }
         replacementFailure?.let { throw it }
-        return replacePrompt ?: CreateResult.Failure("preflight", "No prompt")
+        return replacementResult ?: replacePrompt ?: CreateResult.Failure("preflight", "No prompt")
     }
 
     override suspend fun reviseAway(
@@ -1160,13 +1423,19 @@ private class ContractSession(
     ): PlanDetailsWriteResult {
         if (platform.journalWrites) journal.before("goal")
         goalFailure?.let { throw it }
-        goal = Triple(record, seconds, beforeLayoff)
+        if (goalResult != PlanDetailsWriteResult.Busy && goalResult !is PlanDetailsWriteResult.Refused) {
+            goal = Triple(record, seconds, beforeLayoff)
+        }
         if (platform.journalWrites) journal.sent("goal")
         return goalResult
     }
 
     override suspend fun afterWrite() {
         afterWriteAction()
+        if (unreconciledAccept) {
+            journal.settled("workout")
+            unreconciledAccept = false
+        }
         afterWriteCalls++
     }
 

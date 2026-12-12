@@ -48,6 +48,7 @@ import com.runningcoach.ui.WebTimeOff
 import com.runningcoach.ui.browserReadErrorText
 import com.runningcoach.ui.followPlanRecovery
 import com.runningcoach.ui.readLoadErrorText
+import com.runningcoach.ui.suggestionsRecoveryLock
 import com.runningcoach.ui.theme.preloadBundledFonts
 import com.runningcoach.ui.theme.preloadSymbolFallbacks
 import com.runningcoach.ui.weekProgress
@@ -234,6 +235,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     suggestionsSession,
                     scope,
                     BrowserAcceptPolicy,
+                    generatorSetup,
                 )
             }
         val generator =
@@ -300,7 +302,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         LockSource(acceptRecovery.state, { it.busy }),
                         LockSource(detailsRecovery.state, { it.busy }),
                         LockSource(suggestions.state, { it.writing }),
-                        LockSource(suggestionsRecovery.busy, { it }),
+                        suggestionsRecoveryLock(suggestionsRecovery.busy),
                         LockSource(generatorSetup.state, { it.busy }),
                         LockSource(generator.writeLaunches, { it > 0 }),
                         LockSource(session.writes.inFlight, { it.isNotEmpty() }, { SAVING }),

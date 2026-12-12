@@ -1313,6 +1313,7 @@ class AcceptServiceTest {
                     ),
                     backgroundScope,
                     DesktopAcceptPolicy,
+                    com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 )
             val plan = PlanFixtures.plan(PlanFixtures.request(method), 1.2)
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
@@ -1374,6 +1375,7 @@ class AcceptServiceTest {
                     ),
                     backgroundScope,
                     DesktopAcceptPolicy,
+                    com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 )
             val generator =
                 GeneratorHolder(

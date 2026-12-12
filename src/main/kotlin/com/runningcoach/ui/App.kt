@@ -71,6 +71,13 @@ internal fun calendarHolder(
         onMoved = { graph.events.emit(AppEvent.CalendarEdited) },
     )
 
+internal suspend fun followSuggestionWrites(
+    suggestions: SuggestionsHolder,
+    events: AppEvents,
+) {
+    suggestions.changes.drop(1).collect { events.emit(AppEvent.SuggestionWritten) }
+}
+
 /**
  * How the desktop's screens follow a change made on another (until the screens are shared, each platform's own): a plan
  * written, a move saved, a workout deleted or time off changed marks [suggestions]' analysis out of date (availability
@@ -79,13 +86,6 @@ internal fun calendarHolder(
  * around, so it runs [reloadBuilder] (SPEC D11, COR-2); one changed in Settings also runs [reloadAway], the calendar's
  * away periods.
  */
-internal suspend fun followSuggestionWrites(
-    suggestions: SuggestionsHolder,
-    events: AppEvents,
-) {
-    suggestions.changes.drop(1).collect { events.emit(AppEvent.SuggestionWritten) }
-}
-
 internal fun AppEvents.followOnDesktop(
     suggestions: SuggestionsHolder,
     reloadBuilder: () -> Unit,
@@ -136,6 +136,7 @@ private fun Shell(
                 DesktopSuggestionsSession(session, graph.analysis, graph.accept, graph.threshold, graph.planDetails, graph.revisions),
                 sessionScope,
                 DesktopAcceptPolicy,
+                AlwaysReadyPlanHistoryGate,
             ).also { it.analyse() }
         }
     val realign =
@@ -198,7 +199,7 @@ private fun Shell(
     // The Suggestions holder's analysis feeds the sidebar's count, the switcher's flags and the Dashboard's card, which keep
     // the last finished one while the next runs (SPEC AC 101, 102).
     val summary = remember { SuggestionsSummary(sessionScope, { graph.analysis.analyse(null, null) }, { it.message.orEmpty() }) }
-    LaunchedEffect(suggestions) { summary.follow(suggestions.state) }
+    LaunchedEffect(suggestions) { followSuggestionsSummary(summary, suggestions) }
     // Every write the holder ran is told to the session's other screens, as the web's was.
     LaunchedEffect(suggestions) { followSuggestionWrites(suggestions, events) }
     val athletes by session.athletes.collectAsState()

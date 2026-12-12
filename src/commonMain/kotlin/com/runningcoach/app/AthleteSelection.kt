@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +16,12 @@ internal class AthleteSelection(
     private val ids = MutableStateFlow(athleteIds)
     private val selected = MutableStateFlow(ownerId)
     private var epoch = 0L
-    private val changes = MutableSharedFlow<AthleteSelectionChange>(replay = 1, extraBufferCapacity = 16)
+    private val changes =
+        MutableSharedFlow<AthleteSelectionChange>(
+            replay = 1,
+            extraBufferCapacity = 16,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
 
     init {
         requireValidIds(athleteIds)

@@ -202,6 +202,7 @@ class CalendarSuggestionsTest {
             ),
             backgroundScope,
             DesktopAcceptPolicy,
+            com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
         )
     }
 

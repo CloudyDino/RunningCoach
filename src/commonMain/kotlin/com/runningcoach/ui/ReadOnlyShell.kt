@@ -184,7 +184,7 @@ internal fun ReadOnlyShell(
     }
 
     // The page's analysis feeds the summary, keeping the last finished one while the next runs, as the desktop's does.
-    LaunchedEffect(summary, suggestions) { summary.follow(suggestions.state) }
+    LaunchedEffect(summary, suggestions) { followSuggestionsSummary(summary, suggestions) }
 
     LaunchedEffect(summary, athletes) { summary.keep(athletes) }
 
@@ -305,20 +305,32 @@ internal fun ReadOnlyShell(
                         {
                             if (!editLocked()) {
                                 sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    acceptRecovery.refresh()
-                                    if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
-                                    suggestions.markStale()
-                                    refresh++
+                                    afterSuggestionsRecoveryAction(
+                                        action = { acceptRecovery.refresh() },
+                                        selectionIsCurrent = { reads.selectedAthleteId.value == athlete },
+                                        refresh = { generatorSetup.refresh(athlete) },
+                                        markStale = {
+                                            suggestions.markStale()
+                                            refresh++
+                                        },
+                                        markStaleWhenSelectionMoved = true,
+                                    )
                                 }
                             }
                         },
                         { id ->
                             if (!editLocked()) {
                                 sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    acceptRecovery.confirmChecked(id)
-                                    if (reads.selectedAthleteId.value == athlete) generatorSetup.refresh(athlete)
-                                    suggestions.markStale()
-                                    refresh++
+                                    afterSuggestionsRecoveryAction(
+                                        action = { acceptRecovery.confirmChecked(id) },
+                                        selectionIsCurrent = { reads.selectedAthleteId.value == athlete },
+                                        refresh = { generatorSetup.refresh(athlete) },
+                                        markStale = {
+                                            suggestions.markStale()
+                                            refresh++
+                                        },
+                                        markStaleWhenSelectionMoved = true,
+                                    )
                                 }
                             }
                         },
@@ -330,26 +342,36 @@ internal fun ReadOnlyShell(
                         { id, pendingAthlete, retry ->
                             if (!editLocked()) {
                                 sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    planRecovery.check(id, pendingAthlete, retry)
-                                    if (reads.selectedAthleteId.value == athlete) {
-                                        planRecovery.refresh(athlete, preserveFeedback = true)
-                                        generatorSetup.refresh(athlete)
-                                        suggestions.markStale()
-                                        refresh++
-                                    }
+                                    afterSuggestionsRecoveryAction(
+                                        action = { planRecovery.check(id, pendingAthlete, retry) },
+                                        selectionIsCurrent = { reads.selectedAthleteId.value == athlete },
+                                        refresh = {
+                                            planRecovery.refresh(athlete, preserveFeedback = true)
+                                            generatorSetup.refresh(athlete)
+                                        },
+                                        markStale = {
+                                            suggestions.markStale()
+                                            refresh++
+                                        },
+                                    )
                                 }
                             }
                         },
                         { id, pendingAthlete ->
                             if (!editLocked()) {
                                 sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    planRecovery.abandon(id, pendingAthlete)
-                                    if (reads.selectedAthleteId.value == athlete) {
-                                        planRecovery.refresh(athlete, preserveFeedback = true)
-                                        generatorSetup.refresh(athlete)
-                                        suggestions.markStale()
-                                        refresh++
-                                    }
+                                    afterSuggestionsRecoveryAction(
+                                        action = { planRecovery.abandon(id, pendingAthlete) },
+                                        selectionIsCurrent = { reads.selectedAthleteId.value == athlete },
+                                        refresh = {
+                                            planRecovery.refresh(athlete, preserveFeedback = true)
+                                            generatorSetup.refresh(athlete)
+                                        },
+                                        markStale = {
+                                            suggestions.markStale()
+                                            refresh++
+                                        },
+                                    )
                                 }
                             }
                         },
@@ -367,24 +389,30 @@ internal fun ReadOnlyShell(
                                 sessionScope.launch(
                                     start = CoroutineStart.UNDISPATCHED,
                                 ) {
-                                    detailsRecovery.check(write)
-                                    if (reads.selectedAthleteId.value == athlete) {
-                                        generatorSetup.refresh(athlete)
-                                        suggestions.markStale()
-                                        refresh++
-                                    }
+                                    afterSuggestionsRecoveryAction(
+                                        action = { detailsRecovery.check(write) },
+                                        selectionIsCurrent = { reads.selectedAthleteId.value == athlete },
+                                        refresh = { generatorSetup.refresh(athlete) },
+                                        markStale = {
+                                            suggestions.markStale()
+                                            refresh++
+                                        },
+                                    )
                                 }
                             }
                         },
                         { write ->
                             if (!editLocked()) {
                                 sessionScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    detailsRecovery.release(write)
-                                    if (reads.selectedAthleteId.value == athlete) {
-                                        generatorSetup.refresh(athlete)
-                                        suggestions.markStale()
-                                        refresh++
-                                    }
+                                    afterSuggestionsRecoveryAction(
+                                        action = { detailsRecovery.release(write) },
+                                        selectionIsCurrent = { reads.selectedAthleteId.value == athlete },
+                                        refresh = { generatorSetup.refresh(athlete) },
+                                        markStale = {
+                                            suggestions.markStale()
+                                            refresh++
+                                        },
+                                    )
                                 }
                             }
                         },

@@ -196,7 +196,7 @@ class SuggestionsHolderTest {
                     method: MethodId?,
                 ): AnalysisContext = decorate(desktop.analyse(folderId, method))
             }
-        return SuggestionsHolder(reviewed, backgroundScope, DesktopAcceptPolicy)
+        return SuggestionsHolder(reviewed, backgroundScope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
     }
 
     private lateinit var lastSession: AthleteSession
@@ -232,7 +232,7 @@ class SuggestionsHolderTest {
                         method: MethodId?,
                     ): AnalysisContext = throw IllegalStateException("private load detail")
                 }
-            val holder = SuggestionsHolder(failing, backgroundScope, DesktopAcceptPolicy)
+            val holder = SuggestionsHolder(failing, backgroundScope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
 
             holder.analyse().join()
 

@@ -983,6 +983,7 @@ class WriteSafetyTest {
                     ),
                     backgroundScope,
                     DesktopAcceptPolicy,
+                    com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 )
             testScheduler.runCurrent()
             suggestions.analyse().join()
@@ -1121,71 +1122,41 @@ class WriteSafetyTest {
         fingerprint = "owner-path",
     )
 
-    @Test
-    fun `web shell follows the Suggestions athlete and locks on recovery refresh`() {
-        val shell = productionSource("ui/ReadOnlyShell.kt")
-        val main = productionSource("web/Main.kt")
-        val screen = productionSource("ui/SuggestionsScreen.kt")
-        assertTrue("summary.follow(suggestions.state)" in shell)
-        assertTrue("LockSource(suggestionsRecovery.busy, { it })" in main)
-        assertTrue("remember(holder.selectedAthleteId, state.selectionEpoch)" in screen)
-        assertTrue("state.selectionEpoch ?: holder.selectionEpoch" in screen)
-    }
-
     private fun productionSource(suffix: String): String = sourcesBySet().single { it.second.endsWith(suffix) }.third
 
     @Test
-    fun `Suggestions wires policy recovery epoch and desktop logging explicitly`() {
-        val holder = productionSource("ui/SuggestionsHolder.kt")
-        val screen = productionSource("ui/SuggestionsScreen.kt")
+    fun `obsolete Suggestions recovery effects remain deleted`() {
         val shell = productionSource("ui/ReadOnlyShell.kt")
-        val browser = productionSource("web/BrowserSuggestionsSession.kt")
-        val browserRecovery = productionSource("web/BrowserSuggestionsRecovery.kt")
-        val main = productionSource("web/Main.kt")
-        val app = productionSource("ui/App.kt")
-        val desktop = productionSource("ui/DesktopSuggestionsSession.kt")
-
-        assertTrue("session::log" in holder)
-        assertTrue("session.selectionChanges.collect" in holder)
-        assertTrue("session.selectionChanges" in browser)
-        assertTrue("session.selectionChanges" in desktop)
-        assertTrue("realignHere.show(context, suggestion, state.selectionEpoch" in screen)
-        assertTrue("card.show(context, null, state.selectionEpoch" in screen)
-        assertTrue("summary.follow(suggestions.state)" in shell)
-        assertTrue("accepting.accept(suggestion, context, athleteId, selectionEpoch)" in browser)
-        assertTrue("accepting.acceptCalendar(suggestion, check, athleteId, selectionEpoch)" in browser)
-        assertTrue("LockSource(suggestionsRecovery.busy, { it })" in main)
-        assertTrue("threshold.refresh()" in browserRecovery)
-        assertTrue("followSuggestionWrites(suggestions, events)" in app)
-        assertTrue("session.acceptLog(message)" in desktop)
-        assertEquals(2, Regex(Regex.escape("gate.refresh(")).findAll(screen).count())
         assertFalse("LaunchedEffect(acceptRecovery, tab, athlete)" in shell)
         assertFalse("LaunchedEffect(planRecovery, tab, athlete)" in shell)
         assertFalse("LaunchedEffect(detailsRecovery, tab, athlete)" in shell)
-        assertFalse("timeOff.threshold.refresh()" in shell)
-        assertTrue(Regex("""acceptRecovery\.confirmChecked\(id\)[\s\S]{0,180}suggestions\.markStale\(\)""").containsMatchIn(shell))
-        assertTrue(
-            Regex("""planRecovery\.check\(id, pendingAthlete, retry\)[\s\S]{0,300}suggestions\.markStale\(\)""").containsMatchIn(shell),
-        )
-        assertTrue(Regex("""detailsRecovery\.release\(write\)[\s\S]{0,400}suggestions\.markStale\(\)""").containsMatchIn(shell))
-        assertFalse("PlanHistoryGate" in browserRecovery)
-        assertTrue("WriteRecoveries(planDetails = DesktopPlanDetailsRecovery)" in app)
     }
 
     @Test
-    fun `Suggestions policies have no desktop fail-open defaults and obsolete seams stay deleted`() {
-        val holder = productionSource("ui/SuggestionsHolder.kt")
-        val screen = productionSource("ui/SuggestionsScreen.kt")
+    fun `obsolete Suggestions seams stay deleted`() {
         val contract = productionSource("ui/SuggestionsSession.kt")
         val list = productionSource("ui/SuggestionsList.kt")
+        val holder = productionSource("ui/SuggestionsHolder.kt")
 
-        assertTrue("internal val policy: AcceptPolicy" in holder)
-        assertFalse("policy: AcceptPolicy = DesktopAcceptPolicy" in holder)
-        assertFalse("policy: AcceptPolicy = DesktopAcceptPolicy" in screen)
         assertFalse("saveGoal(" in contract)
         assertFalse("pendingWritable:" in holder)
         assertFalse("fun injuryDateSelectable(date:" in holder)
         assertFalse("holder: SuggestionsHolder" in list)
+    }
+
+    @Test
+    fun `desktop event listener documentation stays with its declaration`() {
+        val app =
+            RepoFiles
+                .kotlinSources()
+                .single { it.path.endsWith("ui/App.kt") }
+                .file
+                .readText()
+        assertTrue(
+            Regex(
+                """/\*\*[\s\S]*?How the desktop's screens follow a change made on another[\s\S]*?\*/\s*internal fun AppEvents\.followOnDesktop""",
+            ).containsMatchIn(app),
+        )
     }
 
     private companion object {

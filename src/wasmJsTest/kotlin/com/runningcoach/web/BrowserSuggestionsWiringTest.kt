@@ -131,7 +131,13 @@ class BrowserSuggestionsWiringTest {
                             ) = real.analyse(folderId, method).copy(suggestions = listOf(card))
                         }
                     val holderScope = CoroutineScope(scope.coroutineContext + Job())
-                    val holder = SuggestionsHolder(session, holderScope, BrowserAcceptPolicy)
+                    val holder =
+                        SuggestionsHolder(
+                            session,
+                            holderScope,
+                            BrowserAcceptPolicy,
+                            com.runningcoach.ui.ContractHistoryGate(partialHistory = true),
+                        )
                     holder.analyse().join()
                     holder.accept(card)
                     assertNotNull(holder.state.value.confirming)
@@ -279,7 +285,13 @@ class BrowserSuggestionsWiringTest {
                             ) = real.analyse(folderId, method).copy(suggestions = listOf(review.suggestion))
                         }
                     val holderScope = CoroutineScope(scope.coroutineContext + Job())
-                    val holder = SuggestionsHolder(session, holderScope, BrowserAcceptPolicy)
+                    val holder =
+                        SuggestionsHolder(
+                            session,
+                            holderScope,
+                            BrowserAcceptPolicy,
+                            com.runningcoach.ui.ContractHistoryGate(partialHistory = true),
+                        )
                     holder.analyse().join()
                     upstream.script(ANY_WRITE, skip = 1, times = Int.MAX_VALUE, behavior = Faults.serverError(500))
                     holder.accept(review.suggestion)
@@ -385,7 +397,13 @@ class BrowserSuggestionsWiringTest {
                             recovery = NoSuggestionsRecovery,
                         ) { "Read failed" }
                     val holderScope = CoroutineScope(coroutineContext + Job())
-                    val holder = SuggestionsHolder(session, holderScope, BrowserAcceptPolicy)
+                    val holder =
+                        SuggestionsHolder(
+                            session,
+                            holderScope,
+                            BrowserAcceptPolicy,
+                            com.runningcoach.ui.ContractHistoryGate(partialHistory = true),
+                        )
                     holder.analyse().join()
                     val before = assertNotNull(storedPreferences()).plans.getValue("$PLAN_FOLDER")
 
@@ -440,7 +458,13 @@ class BrowserSuggestionsWiringTest {
                             recovery = NoSuggestionsRecovery,
                         ) { "Read failed" }
                     val holderScope = CoroutineScope(scope.coroutineContext + Job())
-                    val holder = SuggestionsHolder(session, holderScope, BrowserAcceptPolicy)
+                    val holder =
+                        SuggestionsHolder(
+                            session,
+                            holderScope,
+                            BrowserAcceptPolicy,
+                            com.runningcoach.ui.ContractHistoryGate(partialHistory = true),
+                        )
                     holder.analyse().join()
                     val original = assertNotNull(storedPreferences()).plans.getValue("$PLAN_FOLDER")
 
@@ -611,7 +635,13 @@ class BrowserSuggestionsWiringTest {
                             ) = real.analyse(folderId, method).copy(suggestions = listOf(review.suggestion))
                         }
                     val holderScope = CoroutineScope(scope.coroutineContext + Job())
-                    val holder = SuggestionsHolder(session, holderScope, BrowserAcceptPolicy)
+                    val holder =
+                        SuggestionsHolder(
+                            session,
+                            holderScope,
+                            BrowserAcceptPolicy,
+                            com.runningcoach.ui.ContractHistoryGate(partialHistory = true),
+                        )
                     holder.analyse().join()
                     assertIs<com.runningcoach.app.AnalysisContext>(holder.state.value.context, holder.state.value.error)
                     assertIs<com.runningcoach.app.AcceptContext>(

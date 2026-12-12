@@ -66,6 +66,7 @@ class GoalRowUiTest {
                     ),
                     scope,
                     DesktopAcceptPolicy,
+                    com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 ),
             )
         } finally {

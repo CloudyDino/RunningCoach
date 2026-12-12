@@ -6,6 +6,7 @@ import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PlanDetailsWriteResult
+import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.IntervalsApiException
@@ -45,6 +46,7 @@ internal class SuggestionsHolder(
     private val session: SuggestionsSession,
     private val scope: CoroutineScope,
     internal val policy: AcceptPolicy,
+    private val gate: PlanHistoryGate,
 ) {
     private val mutableState =
         MutableStateFlow(SuggestionsState(athleteId = session.selectedAthleteId.value, selectionEpoch = session.selectionEpoch))
@@ -74,6 +76,7 @@ internal class SuggestionsHolder(
     private var picked: Long? = null
     private var goalEditGeneration = 0L
     private var revisionInFlight: Revision? = null
+    private var revisionNeedsAnalysis = false
     private var analysisGeneration = 0L
 
     private val mutableChanges = MutableStateFlow(0)
@@ -117,8 +120,12 @@ internal class SuggestionsHolder(
             },
             onFinished = {
                 val running = revisionInFlight
+                val analyseAfterRecovery = revisionNeedsAnalysis
                 revisionInFlight = null
-                if (running != null) finishWrite(running.athleteId, running.selectionEpoch, CHECK_INTERVALS_MESSAGE)
+                revisionNeedsAnalysis = false
+                if (running != null) {
+                    finishWrite(running.athleteId, running.selectionEpoch, CHECK_INTERVALS_MESSAGE, analyseAfterRecovery)
+                }
             },
         )
 
@@ -133,7 +140,7 @@ internal class SuggestionsHolder(
                     mutableState.update { SuggestionsState(athleteId = selection.athleteId, selectionEpoch = selection.epoch) }
                     picked = null
                     revisionWrite.clear()
-                    if (policy !== BrowserAcceptPolicy) analyse()
+                    if (!gate.partialHistory) analyse()
                 }
             }
         }
@@ -309,7 +316,7 @@ internal class SuggestionsHolder(
         val written = (result as? CreateResult.Success)?.folderId
         if (written != null) picked = null
         mutableState.update { it.copy(revision = result, replaced = replaced, selectedFolderId = written ?: it.selectedFolderId) }
-        if (result !is CreateResult.Busy) analyse().join()
+        revisionNeedsAnalysis = result !is CreateResult.Busy
     }
 
     private fun acceptEdit(
@@ -358,17 +365,23 @@ internal class SuggestionsHolder(
         mutableState.update { it.copy(error = null, result = null, revision = null) }
         if (!writes.begin()) return completedJob()
         return scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var analyseAfterRecovery = false
             try {
                 if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
-                val result = stoppable({ e -> stopped(athleteId, epoch, e, check) }) { write() } ?: return@launch
+                val result = stoppable({ e -> stopped(athleteId, epoch, e, check) }) { write() }
+                if (result == null) {
+                    analyseAfterRecovery = gate.partialHistory
+                    return@launch
+                }
                 if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
-                if (showAccepted(result)) analyse().join()
+                analyseAfterRecovery = showAccepted(result)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 stopped(athleteId, epoch, e, check)
+                analyseAfterRecovery = gate.partialHistory
             } finally {
-                finishWrite(athleteId, epoch, check)
+                finishWrite(athleteId, epoch, check, analyseAfterRecovery)
             }
         }
     }
@@ -390,17 +403,34 @@ internal class SuggestionsHolder(
         athleteId: String,
         epoch: Long,
         check: String,
+        analyseAfterRecovery: Boolean = false,
     ) {
         try {
             session.afterWrite()
+            if (analyseAfterRecovery &&
+                session.selectedAthleteId.value == athleteId &&
+                session.selectionEpoch == epoch
+            ) {
+                analyse().join()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            stopped(athleteId, epoch, e, check)
+            recoveryFailed(athleteId, epoch, e)
         } finally {
             mutableChanges.update { it + 1 }
             writes.finish()
         }
+    }
+
+    private fun recoveryFailed(
+        athleteId: String,
+        epoch: Long,
+        failure: Exception,
+    ) {
+        if (athleteId != session.selectedAthleteId.value || epoch != session.selectionEpoch) return
+        session.log("Suggestions recovery refresh failed: ${failure::class.simpleName}")
+        mutableState.update { it.copy(error = CHECK_UNFINISHED_WRITES) }
     }
 
     /** Dismisses the threshold confirmation without sending anything. */
@@ -445,6 +475,7 @@ internal class SuggestionsHolder(
         val athleteId = session.selectedAthleteId.value
         if (!writes.begin()) return completedJob()
         return scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var analyseAfterRecovery = false
             try {
                 if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
                 if (record.ownerId != session.ownerId || record.athleteId != athleteId) {
@@ -462,29 +493,13 @@ internal class SuggestionsHolder(
                                 notice = GOAL_SAVED_NOTICE.takeIf { policy.saysGoalSaved },
                             )
                         }
-                        analyse().join()
+                        analyseAfterRecovery = true
                     }
                     PlanDetailsWriteResult.Busy -> {
-                        mutableState.update {
-                            if (policy.saysGoalSaved) {
-                                it.copy(
-                                    error = GOAL_BUSY_MESSAGE,
-                                )
-                            } else {
-                                it.copy(planDetailsNotice = PLAN_DETAILS_OUTDATED)
-                            }
-                        }
+                        mutableState.update { it.copy(error = GOAL_BUSY_MESSAGE) }
                     }
                     is PlanDetailsWriteResult.Refused -> {
-                        mutableState.update {
-                            if (policy.saysGoalSaved) {
-                                it.copy(
-                                    error = result.message,
-                                )
-                            } else {
-                                it.copy(planDetailsNotice = PLAN_DETAILS_OUTDATED)
-                            }
-                        }
+                        mutableState.update { it.copy(error = result.message) }
                     }
                     is PlanDetailsWriteResult.Uncertain -> {
                         mutableState.update {
@@ -494,7 +509,7 @@ internal class SuggestionsHolder(
                                 it.copy(planDetailsNotice = PLAN_DETAILS_OUTDATED)
                             }
                         }
-                        analyse().join()
+                        analyseAfterRecovery = true
                     }
                 }
             } catch (e: CancellationException) {
@@ -507,7 +522,7 @@ internal class SuggestionsHolder(
                     }
                 }
             } finally {
-                finishWrite(athleteId, epoch, CHECK_PLAN_DETAILS_MESSAGE)
+                finishWrite(athleteId, epoch, CHECK_PLAN_DETAILS_MESSAGE, analyseAfterRecovery)
             }
         }
     }
@@ -608,7 +623,8 @@ internal class SuggestionsHolder(
                 return ReplaceRead(athleteId, null)
             }
         when (result) {
-            is CreateResult.Failure -> onFailure(result.message)
+            is CreateResult.Failure ->
+                if (!(policy.acceptsNonApplied && result.message == PlanWriter.NOT_APPLIED)) onFailure(result.message)
             CreateResult.Busy -> onFailure("Another plan write is in progress. Try again.")
             else -> Unit
         }
@@ -639,6 +655,8 @@ internal class SuggestionsHolder(
         const val CHECK_THRESHOLD_MESSAGE = "Check the Run threshold pace in intervals.icu."
 
         const val CHECK_PLAN_DETAILS_MESSAGE = "Check the plan goal in intervals.icu before retrying."
+
+        const val CHECK_UNFINISHED_WRITES = "Could not check unfinished writes. Try Refresh."
     }
 }
 

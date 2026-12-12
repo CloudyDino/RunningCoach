@@ -55,6 +55,7 @@ class CalendarSuggestionsWiringTest {
                 ),
                 scope,
                 DesktopAcceptPolicy,
+                com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
             )
         graph.events.followOnDesktop(suggestions, reloadBuilder) {}
         return suggestions to calendarHolder(session, scope, graph)
@@ -77,6 +78,7 @@ class CalendarSuggestionsWiringTest {
                     ),
                     backgroundScope,
                     DesktopAcceptPolicy,
+                    com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 )
             var reloads = 0
             graph.events.followOnDesktop(suggestions, { reloads++ }) {}
@@ -124,7 +126,8 @@ class CalendarSuggestionsWiringTest {
                         appliedFolderId = PLAN,
                     )
                 }
-            val suggestions = SuggestionsHolder(suggestionsSession, backgroundScope, DesktopAcceptPolicy)
+            val suggestions =
+                SuggestionsHolder(suggestionsSession, backgroundScope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
             var builderReloads = 0
             graph.events.followOnDesktop(suggestions, { builderReloads++ }) {}
             backgroundScope.launch { followSuggestionWrites(suggestions, graph.events) }

@@ -1,5 +1,7 @@
 package com.runningcoach.app
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -47,6 +49,32 @@ class AthleteSelectionTest {
             runCurrent()
 
             assertEquals(listOf(AthleteSelectionChange("runner", 1), AthleteSelectionChange("owner", 2)), observed)
+            collector.cancel()
+        }
+
+    @Test
+    fun sustainedSelectionChangesKeepTheNewestEpochForASlowCollector() =
+        runTest {
+            val selection = AthleteSelection("owner", listOf("owner", "runner"))
+            val release = CompletableDeferred<Unit>()
+            val observed = mutableListOf<AthleteSelectionChange>()
+            val collector =
+                launch {
+                    selection.selectionChanges
+                        .drop(1)
+                        .collect { change ->
+                            if (observed.isEmpty()) release.await()
+                            observed += change
+                        }
+                }
+            runCurrent()
+
+            repeat(24) { selection.select(if (it % 2 == 0) "runner" else "owner") }
+            release.complete(Unit)
+            runCurrent()
+
+            assertEquals(24L, observed.last().epoch)
+            assertEquals("owner", observed.last().athleteId)
             collector.cancel()
         }
 
