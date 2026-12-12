@@ -10,6 +10,7 @@ import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.CalendarWorkouts
 import com.runningcoach.domain.DAYS_PER_WEEK
 import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.EventSpans
@@ -26,6 +27,7 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PostRace
 import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.ProjectedHistoryBuilder
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RaceReadiness
 import com.runningcoach.domain.ReadinessSignals
@@ -82,10 +84,13 @@ data class LoadedInputs(
     val settings: AthleteSettings = AthleteSettings(),
     val bases: Map<VolumeUnit, ProgressionBasis> = emptyMap(),
     val spans: List<CalendarSpan> = emptyList(),
+    val calendarEvents: List<CalendarEvent> = emptyList(),
     val eventsThrough: LocalDate? = null,
     val historyRuns: List<RunActivity> = emptyList(),
     val reports: List<InjuryReport> = emptyList(),
     val appliedRecord: PlanRecord? = null,
+    val appliedFolderId: Long? = null,
+    val appliedMovedEvents: Map<Long, Long> = emptyMap(),
     val upcomingRace: CalendarEvent? = null,
     val readiness: ReadinessSignals? = null,
     val weekdays: Map<DayOfWeek, DayAvailability>? = null,
@@ -108,6 +113,8 @@ data class LoadedInputs(
             eventsThrough: LocalDate,
             appliedRecord: PlanRecord?,
             weekdays: Map<DayOfWeek, DayAvailability>?,
+            appliedFolderId: Long? = appliedRecord?.folderId,
+            appliedMovedEvents: Map<Long, Long> = emptyMap(),
         ): LoadedInputs {
             val spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(settings.awayPeriods)
             val runs = history.filter { it.type in RUN_TYPES }
@@ -137,10 +144,13 @@ data class LoadedInputs(
                 settings = settings,
                 bases = bases,
                 spans = spans,
+                calendarEvents = events.orEmpty(),
                 eventsThrough = eventsThrough,
                 historyRuns = runs,
                 reports = reports,
                 appliedRecord = appliedRecord,
+                appliedFolderId = appliedFolderId,
+                appliedMovedEvents = appliedMovedEvents,
                 upcomingRace = UpcomingRace.find(events.orEmpty(), today),
                 readiness = readiness,
                 weekdays = weekdays,
@@ -168,7 +178,7 @@ internal object GeneratorDefaults {
         touched: Set<Prefill>,
     ): GeneratorState {
         val day = loaded.today ?: return refresh(form, loaded, touched)
-        val prefilled = withPlanTypeOffer(withRaceFields(withRunPattern(form, loaded, touched), loaded, touched), loaded, touched, day)
+        val prefilled = withPlanTypeOffer(withRaceFields(form, loaded, touched), loaded, touched, day)
         return refresh(prefilled, loaded, touched)
     }
 
@@ -181,14 +191,104 @@ internal object GeneratorDefaults {
         loaded: LoadedInputs,
         touched: Set<Prefill>,
     ): GeneratorState {
+        val recentRace = withRecentRace(form, loaded)
         val method = methodFor(form.method)
+        val projection = projectedFigures(recentRace, loaded)
+        val baseAnchor =
+            if (recentRace.selectedAnchor?.source == AnchorSource.PROJECTED) {
+                recentRace.projectedFigures?.baseAnchor
+            } else {
+                recentRace.selectedAnchor
+            }
+        val selectedAnchor =
+            if (recentRace.anchorEdited) {
+                recentRace.selectedAnchor
+            } else {
+                projection?.projectedAnchor ?: baseAnchor
+            }
+        val basis = projection?.basis ?: loaded.bases[method.volumeUnit]
         val next =
-            form.copy(
-                downWeekEvery = if (Prefill.DOWN_WEEKS in touched) form.downWeekEvery else method.defaultDownWeekEvery,
-                computedCurrentVolume = loaded.bases[method.volumeUnit]?.currentVolume,
+            recentRace.copy(
+                downWeekEvery = if (Prefill.DOWN_WEEKS in touched) recentRace.downWeekEvery else method.defaultDownWeekEvery,
+                computedCurrentVolume = basis?.currentVolume,
+                computedRecentLongestRun = basis?.recentLongestRun,
+                selectedAnchor = selectedAnchor,
+                projectedFigures = projection,
             )
+        val projectedPattern = projection?.pattern ?: loaded.pattern
+        val patterned = withRunPattern(next, loaded.copy(pattern = projectedPattern), touched)
         // The notes read the goal, so it is prefilled first.
-        return withDefaultName(withNotes(withGoal(withRecentRace(next, loaded), loaded, touched), loaded, touched), touched, loaded)
+        return withDefaultName(withNotes(withGoal(patterned, loaded, touched), loaded, touched), touched, loaded)
+    }
+
+    /**
+     * The plan's starting figures when its start week is after this week: completed history plus calendar run workouts
+     * through the day before the start, measured at the end of that partial week.
+     */
+    internal fun projectedFigures(
+        form: GeneratorState,
+        loaded: LoadedInputs,
+    ): ProjectedStartingFigures? {
+        val today = loaded.today ?: return null
+        val start = form.startDate ?: PlanRequestValidator.defaultStartDate(today)
+        if (!ProjectedHistoryBuilder.isFutureStart(today, start)) return null
+        val baseAnchor =
+            if (form.selectedAnchor?.source == AnchorSource.PROJECTED) {
+                form.projectedFigures?.baseAnchor
+            } else {
+                form.selectedAnchor
+            }
+        val method = methodFor(form.method)
+        val bands = baseAnchor?.let { method.bands(AnchorSelector.anchorVdot(it)) }
+        val history =
+            ProjectedHistoryBuilder.build(
+                loaded.historyRuns,
+                projectionEvents(loaded),
+                today,
+                start,
+                method,
+                bands,
+                loaded.spans,
+            ) ?: return null
+        val basis =
+            if (history.plannedRuns == 0) {
+                loaded.bases[method.volumeUnit]
+                    ?: Analytics.volumeBasis(history.activities, history.asOf, method.volumeUnit, loaded.reports, loaded.spans)
+            } else {
+                Analytics.volumeBasis(history.activities, history.asOf, method.volumeUnit, loaded.reports, loaded.spans)
+            }
+        return ProjectedStartingFigures(
+            startDate = start,
+            plannedRuns = history.plannedRuns,
+            qualityWeeks = history.qualityWeeks,
+            basis = basis,
+            pattern =
+                if (history.plannedRuns == 0) {
+                    loaded.pattern ?: Analytics.recentRunPattern(history.activities, history.asOf, loaded.spans)
+                } else {
+                    Analytics.recentRunPattern(history.activities, history.asOf, loaded.spans)
+                },
+            baseAnchor = baseAnchor,
+            projectedAnchor = ProjectedHistoryBuilder.projectedAnchor(baseAnchor, history.qualityWeeks, start),
+        )
+    }
+
+    /** The applied plan and the loose runs the calendar presents; other plan folders are not starting history. */
+    private fun projectionEvents(loaded: LoadedInputs): List<CalendarEvent> {
+        val moved = loaded.appliedMovedEvents
+        val folderId = loaded.appliedFolderId
+        val deleted = loaded.appliedRecord?.recordedDeletions.orEmpty()
+        return loaded.calendarEvents.filter { event ->
+            val isApplied =
+                (folderId != null && event.planFolderId == folderId) ||
+                    event.id in moved
+            if (isApplied) {
+                val workoutId = if (event.planFolderId == folderId) event.planWorkoutId else moved[event.id]
+                workoutId?.let { it !in deleted } ?: true
+            } else {
+                CalendarWorkouts.isLoose(event, moved.keys)
+            }
+        }
     }
 
     /**

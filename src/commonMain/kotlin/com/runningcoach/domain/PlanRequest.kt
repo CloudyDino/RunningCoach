@@ -6,7 +6,8 @@ import kotlinx.datetime.LocalDate
 /**
  * What the user asked for; [startDate] null means the default start, [volumeCeiling] is in the method's unit.
  * [basis] holds the athlete volumes the progression builds from, in the method's unit too (SPEC AC 40, 43, 56, 150):
- * its current volume is the one typed when [ProgressionBasis.currentVolumeEdited], else the computed one.
+ * its current volume is the one typed when [ProgressionBasis.currentVolumeEdited], else the computed one, and its recent
+ * longest run is likewise the typed value or computed history.
  * [goalTimeSec] is the optional race goal, which only the plan's record keeps (SPEC AC 83). [downWeekEvery] is the down-week interval N, null for Off (AC 87).
  * [availability] is each plan date's resolved availability (SPEC AC 24); [limitedWeekdays] are the run pattern's LIMITED
  * weekdays, each with its cap in seconds or null for none (AC 58). The [goal] says what the plan builds toward, with

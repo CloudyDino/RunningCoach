@@ -456,6 +456,28 @@ See [QualityRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/Quali
 How far a plan may build each week, and the history figures it builds from. Every item names its book source (book
 and chapter) or is marked as the app's own choice.
 
+- **Future-start projection**: when a plan starts in a week after the current week, its starting history includes completed
+  activities through today and the run workouts on the athlete's intervals.icu calendar from today through the day before
+  the start. Calendar events are authoritative: moved workouts use their new dates and deleted workouts are absent;
+  applied-plan workouts and loose planned runs both count. An event paired to an activity already completed today is not
+  counted twice. Projected runs are measured like completed runs, then current and established volume, the recent longest
+  run, recent injury and the run pattern use the same history rules below; calendar SICK, INJURED, HOLIDAY and away spans
+  therefore keep their existing effects. A partial week containing the last day before the start is treated as completed,
+  with unscheduled days at zero. If no planned run workouts remain before the start, the app keeps today's completed
+  history instead of inferring weeks of zero running. These partial-week and no-scheduled-run choices are app default
+  (no book source). Today's-week and earlier starts use today's history without projection.
+- **Projected starting fields**: the current weekly volume and longest recent run fields show the projected values as
+  hints, and remain editable; a typed value overrides its projected value. The run-pattern fields use the projected
+  pattern until the user edits them. The form says how many calendar runs it assumes will be completed and by what start
+  date. If the user selects a measured anchor, that selection is used as-is. app default (no book source)
+- **Projected VDOT**: Daniels' Running Formula, 4th ed., ch. 2, “The Principles of Training,” advises raising VDOT by
+  about one point only once the current paces feel comfortable, generally after 4–6 weeks. The app cannot know whether
+  workouts feel comfortable, so its conservative app default is to show at most a one-point projected increase after six
+  distinct planned quality-training weeks before the start; weeks overlapped by a restricting span do not count. It never
+  compounds multiple increases from one plan, never raises an easy-run estimate, and never raises VDOT without a real
+  fitness anchor. The candidate is labelled projected,
+  not measured, and the user may choose another anchor. The six-week cutoff, one-point cap and assumption of comfortable
+  planned quality workouts are app default (no book source).
 - **Current volume**: the mean weekly volume, in the method's unit, of the last 4 completed Monday–Sunday weeks. A
   week that overlaps a LIMITED or UNAVAILABLE span (an away period, or a sick, injured or holiday event of the
   intervals.icu calendar) is left out whatever its volume, and so is a zero week that overlaps an in-app injury report.

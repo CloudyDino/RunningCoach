@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.OTHER_SELECTED_ATHLETE
 import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsWriteResult
@@ -407,6 +408,11 @@ open class SharedGeneratorHolder(
                 } catch (e: IntervalsApiException) {
                     null
                 }
+            val movedEvents =
+                events
+                    ?.let {
+                        MovedEvents.of(applied, planDto.trainingPlanId, session.analysisOwnerId, athleteId, it)
+                    }.orEmpty()
             val profile = readAthlete()
             val weekdays =
                 profile?.let {
@@ -414,7 +420,19 @@ open class SharedGeneratorHolder(
                 }
             // A coached athlete's default plan name carries their first name.
             val coached = profile?.name?.let(::firstName)?.takeIf { it.isNotBlank() && athleteId != session.analysisOwnerId }
-            val inputs = LoadedInputs.of(day, stored, history, events, through, applied, weekdays).copy(athleteFirstName = coached)
+            val inputs =
+                LoadedInputs
+                    .of(
+                        day,
+                        stored,
+                        history,
+                        events,
+                        through,
+                        applied,
+                        weekdays,
+                        appliedFolderId = planDto.trainingPlanId,
+                        appliedMovedEvents = movedEvents,
+                    ).copy(athleteFirstName = coached)
             // A load for an athlete no longer selected fills in nothing of the one now shown.
             if (athleteId != session.selectedAthleteId.value) return@launch
             loaded = inputs
@@ -444,6 +462,8 @@ open class SharedGeneratorHolder(
                         selectedAnchor =
                             AnchorSelector.defaultAnchor(candidates, day)
                                 ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day, hrFloor),
+                        anchorEdited = false,
+                        projectedFigures = null,
                         ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored, applied)),
                     )
                 withNameErrors(GeneratorDefaults.apply(form, inputs, touched))
@@ -480,6 +500,7 @@ open class SharedGeneratorHolder(
         return form.copy(
             method = method,
             currentVolume = if (sameUnit) form.currentVolume else VolumeInput(),
+            recentLongestRun = if (sameUnit) form.recentLongestRun else VolumeInput(),
             ceiling = VolumeInput(ceilingFor(session.selectedAthleteId.value, method, loaded.settings, loaded.appliedRecord)),
         )
     }
@@ -603,7 +624,7 @@ open class SharedGeneratorHolder(
         touch(Prefill.RUN_PATTERN, transform = transform)
     }
 
-    override fun selectAnchor(anchor: AnchorCandidate) = edit { it.copy(selectedAnchor = anchor) }
+    override fun selectAnchor(anchor: AnchorCandidate) = edit { it.copy(selectedAnchor = anchor, anchorEdited = true) }
 
     /** Whether the start-date picker offers [date]: today or later (SPEC AC 96); any date before the first load. */
     override fun startSelectable(date: LocalDate): Boolean = state.value.today?.let { date >= it } ?: true
@@ -723,6 +744,11 @@ open class SharedGeneratorHolder(
         perUnit: Double,
     ) = edit { it.copy(currentVolume = if (text.isBlank()) VolumeInput() else VolumeInput.typed(text, perUnit)) }
 
+    override fun setRecentLongestRunIn(
+        text: String,
+        perUnit: Double,
+    ) = edit { it.copy(recentLongestRun = if (text.isBlank()) VolumeInput() else VolumeInput.typed(text, perUnit)) }
+
     /** Marks or unmarks run [activityId] as a hard effort for the selected athlete, then reloads the anchors. */
     override fun toggleHardEffort(activityId: String): Job {
         val athleteId = session.selectedAthleteId.value
@@ -748,14 +774,17 @@ open class SharedGeneratorHolder(
             if (!updateSettings(athleteId) { it.copy(manualRaceResults = it.manualRaceResults + record) }) return@launch
             // Another athlete's anchors are on screen now; they reload their own candidates.
             if (athleteId != session.selectedAthleteId.value) return@launch
-            val day = state.value.today ?: return@launch
-            val candidates = anchorCandidates(state.value.recentRuns, loaded.settings, day)
+            val current = state.value
+            val day = current.today ?: return@launch
+            val candidates = anchorCandidates(current.recentRuns, loaded.settings, day)
             // A first real anchor replaces an estimate from the easy runs (QA-1).
-            val chosen = state.value.selectedAnchor?.takeUnless { it.source == AnchorSource.EASY_RUNS }
-            val anchor = chosen ?: AnchorSelector.defaultAnchor(candidates, day) ?: state.value.selectedAnchor
+            val chosen =
+                current.selectedAnchor?.takeIf { current.anchorEdited }
+                    ?: current.selectedAnchor?.takeUnless { it.source == AnchorSource.EASY_RUNS || it.source == AnchorSource.PROJECTED }
+            val anchor = chosen ?: AnchorSelector.defaultAnchor(candidates, day) ?: current.selectedAnchor
             // A first anchor is an input change: the preview is stale and the default ceiling can now be computed.
-            if (anchor != state.value.selectedAnchor) {
-                edit { it.copy(candidates = candidates, selectedAnchor = anchor) }
+            if (anchor != current.selectedAnchor) {
+                edit { it.copy(candidates = candidates, selectedAnchor = anchor, anchorEdited = current.anchorEdited) }
             } else {
                 mutableState.update { it.copy(candidates = candidates) }
             }

@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
@@ -71,7 +72,12 @@ internal fun FormCard(
     val units = LocalUnits.current
     val compact = windowClass.compact
     val availabilityErrors = listOf(PlanRequestValidator.FIELD_RUNS_PER_WEEK, PlanRequestValidator.FIELD_LONG_RUN_DAY)
-    val volumeErrors = listOf(GeneratorFields.CURRENT_VOLUME, PlanRequestValidator.FIELD_VOLUME_CEILING)
+    val volumeErrors =
+        listOf(
+            GeneratorFields.CURRENT_VOLUME,
+            GeneratorFields.RECENT_LONGEST_RUN,
+            PlanRequestValidator.FIELD_VOLUME_CEILING,
+        )
     Panel(Modifier.fillMaxWidth(), spacing = Spacing.xl) {
         FormSection(
             compact,
@@ -134,13 +140,26 @@ internal fun FormCard(
         FormSection(
             compact,
             "Fitness anchor",
-            state.selectedAnchor?.let { "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(it))}" } ?: "None yet",
+            state.selectedAnchor?.let {
+                "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(it))}" +
+                    if (it.source == AnchorSource.PROJECTED) " · Projected" else ""
+            } ?: "None yet",
         ) {
             if (!compact) Text("Fitness anchor", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
             when {
                 state.candidates.isNotEmpty() -> Unit
                 estimate != null -> Notice(estimatedAnchorText(estimate, state.typicalEasyPace, units))
                 else -> Muted(PlanRequestValidator.NO_ANCHOR_MESSAGE)
+            }
+            state.projectedFigures?.projectedAnchor?.let { projected ->
+                OptionCard(
+                    "Projected fitness anchor",
+                    state.selectedAnchor == projected,
+                    { holder.selectAnchor(projected) },
+                    detail =
+                        "After ${countOf(state.projectedFigures.qualityWeeks, "planned quality week")} at your current VDOT",
+                    trailing = "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(projected))} · Projected",
+                )
             }
             state.candidates.forEach { c ->
                 OptionCard(
@@ -275,17 +294,19 @@ private fun volumeSummary(
     val perUnit = if (distance) units.metres else SECONDS_PER_MINUTE.toDouble()
     val suffix = if (distance) units.distanceLabel else "min"
     val current = state.currentVolumeText(perUnit).ifBlank { state.currentVolumeHint(perUnit).orEmpty() }
+    val longest = state.recentLongestRun.display(perUnit).ifBlank { state.recentLongestRunHint(perUnit).orEmpty() }
     val ceiling = state.ceilingText(perUnit).ifBlank { state.ceilingHint(perUnit).orEmpty() }
     return listOfNotNull(
         current.takeIf { it.isNotBlank() }?.let { "$it $suffix" },
+        longest.takeIf { it.isNotBlank() }?.let { "longest $it $suffix" },
         ceiling.takeIf { it.isNotBlank() && ceilingLabel(state.planType) != null }?.let { "ceiling $it" },
     ).joinToString(" → ").ifEmpty { "Not set" }
 }
 
 /**
- * The current weekly volume the plan starts from and the weekly ceiling beside it, in the display unit (distance
- * plans) or minutes (time plans); the holder converts and keeps the typed text. A calendar that could not be read is
- * noted under them.
+ * The current weekly volume and longest recent run the plan starts from, plus its weekly ceiling, in the display unit
+ * (distance plans) or minutes (time plans); the holder converts and keeps typed text. A calendar that could not be read
+ * is noted under them.
  */
 @Composable
 private fun VolumeFields(
@@ -325,8 +346,46 @@ private fun VolumeFields(
             }
         },
     )
+    Field(
+        "Longest recent run",
+        state.recentLongestRun.display(perUnit),
+        { holder.setRecentLongestRunIn(it, perUnit) },
+        placeholder = state.recentLongestRunHint(perUnit),
+        suffix = suffix,
+        error = state.shownErrors[GeneratorFields.RECENT_LONGEST_RUN],
+        onBlur = { holder.leave(GeneratorFields.RECENT_LONGEST_RUN) },
+    )
     state.calendarNote?.let { Muted(it) }
+    state.projectedFigures?.let { projection ->
+        val distance = methodFor(state.method).volumeUnit == VolumeUnit.DISTANCE_M
+        val perUnit = if (distance) units.metres else SECONDS_PER_MINUTE.toDouble()
+        val suffix = if (distance) units.distanceLabel else "min"
+        Notice(projectedStartingNote(projection, perUnit, suffix))
+    }
 }
+
+/** The accessible note below the starting figures, which names its date and projected VDOT explicitly. */
+internal fun projectedStartingNote(
+    projection: ProjectedStartingFigures,
+    perUnit: Double,
+    suffix: String,
+): String =
+    buildList {
+        val date = projection.startDate.format(Dates.dayMonthYear)
+        if (projection.plannedRuns > 0) {
+            add("Assumes you complete ${countOf(projection.plannedRuns, "planned run")} before $date.")
+            add("Current volume, longest run and pattern use projected history through the day before the start.")
+        } else {
+            add("No remaining planned runs are on the calendar before $date; starting figures use completed history.")
+        }
+        projection.basis.recentLongestRun?.let {
+            val label = if (projection.plannedRuns > 0) "Projected longest recent run" else "Longest recent run"
+            add("$label: ${entryText(it, perUnit)} $suffix.")
+        }
+        projection.projectedAnchor?.let {
+            add("Suggested projected VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(it))}.")
+        }
+    }.joinToString(" ")
 
 /** A hand-entered race result: date, standard distance and finish time (`h:mm:ss` or `m:ss`). */
 @Composable

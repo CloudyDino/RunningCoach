@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanGoalInput
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
@@ -43,6 +44,10 @@ internal object GeneratorRequest {
             }
         val ceiling = if (hasCeiling) number(form.ceiling, PlanRequestValidator.FIELD_VOLUME_CEILING, "weekly volume ceiling") else null
         number(form.currentVolume, GeneratorFields.CURRENT_VOLUME, "current weekly volume")
+        val recentLongestRun = number(form.recentLongestRun, GeneratorFields.RECENT_LONGEST_RUN, "longest recent run")
+        if (recentLongestRun != null && recentLongestRun > PlanGenerator.LARGEST_CEILING) {
+            errors[GeneratorFields.RECENT_LONGEST_RUN] = "The longest recent run is too large to plan for."
+        }
         val currentVolume = form.currentVolumeValue
         if (hasCeiling && form.currentVolume.text.isBlank() && currentVolume == null) {
             errors[GeneratorFields.CURRENT_VOLUME] = PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE
@@ -50,7 +55,7 @@ internal object GeneratorRequest {
         }
         val day = loaded.today
         if (goal == null || day == null) return null to errors
-        val basis = loaded.bases[method.volumeUnit] ?: ProgressionBasis()
+        val basis = form.projectedFigures?.basis ?: loaded.bases[method.volumeUnit] ?: ProgressionBasis()
         val start = form.startDate ?: PlanRequestValidator.defaultStartDate(day)
         val request =
             PlanRequest(
@@ -64,7 +69,12 @@ internal object GeneratorRequest {
                 longRunDay = form.longRunDay,
                 volumeCeiling = ceiling,
                 today = day,
-                basis = basis.copy(currentVolume = currentVolume, currentVolumeEdited = form.currentVolume.text.isNotBlank()),
+                basis =
+                    basis.copy(
+                        currentVolume = currentVolume,
+                        recentLongestRun = form.recentLongestRunValue,
+                        currentVolumeEdited = form.currentVolume.text.isNotBlank(),
+                    ),
                 goalTimeSec = if (goal is PlanGoalInput.Race) parseGoalTime(form.goalTime) else null,
                 downWeekEvery = form.downWeekEvery.takeIf { goal.type.hasDownWeeks },
                 limitedWeekdays = form.limitedWeekdays,

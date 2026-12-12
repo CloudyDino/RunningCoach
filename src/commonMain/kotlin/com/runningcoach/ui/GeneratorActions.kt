@@ -59,6 +59,11 @@ interface GeneratorActions {
         perUnit: Double,
     )
 
+    fun setRecentLongestRunIn(
+        text: String,
+        perUnit: Double,
+    )
+
     fun toggleHardEffort(activityId: String): Job
 
     fun addManualRace(

@@ -17,8 +17,10 @@ import com.runningcoach.domain.PlanReadinessState
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
+import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ReadinessNote
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.SafeBuildWarning
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDecimal
@@ -82,8 +84,9 @@ internal fun goalTimeError(text: String): String? =
  * The generator form for the selected athlete. [raceDate] is null until chosen, and so is [startDate] until a load
  * fills in the default; [goalTime] is an optional `h:mm:ss` or `m:ss` race goal. A blank [ceiling] stands for
  * [defaultCeiling], the default for the inputs as they stand once computed (null while they change); a blank
- * [currentVolume] stands for [computedCurrentVolume], the method's current volume from history (null without one,
- * or before a load). Neither default is ever written into its field. [warning] is the preview's
+ * [currentVolume] stands for [computedCurrentVolume], and [recentLongestRun] for [computedRecentLongestRun]; future
+ * starts compute both from the projected calendar history. Neither default is ever written into its field.
+ * [warning] is the preview's
  * safe-build notice and [checks] its Checks card; [selectedWeek] is the week the preview peeks at.
  * [thresholdHrFloor] is the floor in bpm of the athlete's running threshold heart-rate zone, null without one.
  * [calendarNote] says when calendar events could not be read. [recentRuns] are the lookback's runs, newest first, as
@@ -130,7 +133,9 @@ data class GeneratorState(
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
     val ceiling: VolumeInput = VolumeInput(),
     val currentVolume: VolumeInput = VolumeInput(),
+    val recentLongestRun: VolumeInput = VolumeInput(),
     val computedCurrentVolume: Double? = null,
+    val computedRecentLongestRun: Double? = null,
     val defaultCeiling: Double? = null,
     val hardEffortIds: Set<String> = emptySet(),
     val thresholdHrFloor: Double? = null,
@@ -138,6 +143,8 @@ data class GeneratorState(
     val recentRuns: List<RunActivity> = emptyList(),
     val today: LocalDate? = null,
     val selectedAnchor: AnchorCandidate? = null,
+    val anchorEdited: Boolean = false,
+    val projectedFigures: ProjectedStartingFigures? = null,
     val validation: PlanValidation? = null,
     val fieldErrors: Map<String, String> = emptyMap(),
     val preview: GeneratedPlan? = null,
@@ -175,6 +182,10 @@ data class GeneratorState(
 
     /** The current volume the plan builds from: the typed one, or the computed one while the field is blank. */
     val currentVolumeValue: Double? get() = if (currentVolume.text.isBlank()) computedCurrentVolume else currentVolume.number
+
+    /** The recent longest run the plan builds from: the typed one, or the computed one while the field is blank. */
+    val recentLongestRunValue: Double?
+        get() = if (recentLongestRun.text.isBlank()) computedRecentLongestRun else recentLongestRun.number
 
     /**
      * Whether "Create only" and "Create and apply" are enabled: a preview to write, a plan name to write it under, no
@@ -225,6 +236,17 @@ data class HardEffortRows(
     val hidden: Int,
 )
 
+/** Projected starting figures for a future-start plan, kept alongside its editable form inputs. */
+data class ProjectedStartingFigures(
+    val startDate: LocalDate,
+    val plannedRuns: Int,
+    val qualityWeeks: Int,
+    val basis: ProgressionBasis,
+    val pattern: RunPattern?,
+    val baseAnchor: AnchorCandidate?,
+    val projectedAnchor: AnchorCandidate?,
+)
+
 /** How [day]'s toggle reads when it is a limited weekday, "Limited" or "Limited ≤ 45 min"; null when it is not (SPEC AC 60). */
 fun GeneratorState.limitedLabel(day: DayOfWeek): String? {
     if (day !in limitedWeekdays) return null
@@ -249,6 +271,10 @@ fun GeneratorState.currentVolumeText(perUnit: Double): String = currentVolume.di
  */
 fun GeneratorState.currentVolumeHint(perUnit: Double): String? =
     computedCurrentVolume?.takeIf { currentVolume.text.isBlank() }?.let { entryText(it, perUnit) }
+
+/** The blank longest-run field's hint, the computed starting run in a display unit, null without one or when typed. */
+fun GeneratorState.recentLongestRunHint(perUnit: Double): String? =
+    computedRecentLongestRun?.takeIf { recentLongestRun.text.isBlank() }?.let { entryText(it, perUnit) }
 
 /**
  * The start date's help: the full weeks to race day, `11 weeks`, plus the days of a partial first week before them,
@@ -279,6 +305,9 @@ object GeneratorFields {
 
     /** The current weekly volume, which the form reads before validation. */
     const val CURRENT_VOLUME = "currentVolume"
+
+    /** The longest recent run used for the plan's per-run progression guard. */
+    const val RECENT_LONGEST_RUN = "recentLongestRun"
 
     /** The optional goal time, which only the plan record keeps. */
     const val GOAL_TIME = "goalTime"

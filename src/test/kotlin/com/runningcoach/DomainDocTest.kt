@@ -157,6 +157,9 @@ class DomainDocTest {
         const val APP_DEFAULT = "app default (no book source)"
         val PROGRESSION_TOPICS =
             setOf(
+                "Future-start projection",
+                "Projected starting fields",
+                "Projected VDOT",
                 "Current volume",
                 "Established volume",
                 "Recent run pattern",
