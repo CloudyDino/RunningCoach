@@ -9,7 +9,7 @@ import kotlin.math.abs
  * Where a fitness anchor comes from: a race, a run marked as a hard effort, a result entered by hand, or, with none of
  * those, an estimate from the athlete's recent easy running ([EASY_RUNS], [AnchorSelector.easyRunEstimate]; QA-1).
  */
-enum class AnchorSource { RACE, HARD_EFFORT, MANUAL, EASY_RUNS }
+enum class AnchorSource { RACE, HARD_EFFORT, MANUAL, EASY_RUNS, PROJECTED }
 
 /** How an anchor's source is shown, and names an anchor that has no activity name of its own. */
 val AnchorSource.label: String
@@ -19,6 +19,7 @@ val AnchorSource.label: String
             AnchorSource.HARD_EFFORT -> "Hard effort"
             AnchorSource.MANUAL -> "Entered by hand"
             AnchorSource.EASY_RUNS -> "Estimated from your easy runs"
+            AnchorSource.PROJECTED -> "Projected from planned training"
         }
 
 /** A race-quality effort that can set the athlete's VDOT; [activityId] is null for a manual result. */
