@@ -660,7 +660,7 @@ class GeneratorHolderTest {
             bed.server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/wellness",
-                body = """[{"id":"$today","ctl":50.0,"atl":60.0}]""",
+                body = """[{"id":"${today.minusDays(1)}","ctl":45.0,"atl":55.0},{"id":"$today","ctl":50.0,"atl":60.0}]""",
             )
             val (session, holder) = holder()
             try {
@@ -683,10 +683,12 @@ class GeneratorHolderTest {
                         .sumOf { it.load }
                 assertTrue(plan.workouts.any { it.date == start }, "the test plan has a workout today")
                 assertTrue(expectedLoad > 0.0)
+                assertEquals("50", state.startingFitness)
+                assertEquals("60", state.startingFatigue)
                 assertEquals(start.minus(1, kotlinx.datetime.DateTimeUnit.DAY), state.fitnessProjection.first().date)
                 assertEquals(start, state.fitnessProjection[1].date)
-                assertEquals(50.0, state.fitnessProjection.first().fitness)
-                assertEquals(60.0, state.fitnessProjection.first().fatigue)
+                assertEquals(45.0, state.fitnessProjection.first().fitness)
+                assertEquals(55.0, state.fitnessProjection.first().fatigue)
                 assertEquals(expectedLoad, state.fitnessProjection[1].load, 0.0001)
             } finally {
                 session.close()

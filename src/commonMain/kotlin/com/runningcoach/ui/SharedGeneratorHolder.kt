@@ -855,13 +855,30 @@ open class SharedGeneratorHolder(
         val athleteId = session.selectedAthleteId.value
         val current = state.value
         val plan = current.preview ?: return
-        val fitness = current.startingFitnessValue ?: return
-        val fatigue = current.startingFatigueValue ?: return
-        val anchorDate =
-            if (plan.spec.startDate == current.today) {
-                plan.spec.startDate.minus(1, DateTimeUnit.DAY)
+        val startsToday = plan.spec.startDate == current.today
+        val anchorDate = if (startsToday) plan.spec.startDate.minus(1, DateTimeUnit.DAY) else current.startingFitnessDate ?: return
+        val priorDayValues =
+            if (startsToday) {
+                FitnessProjection.startingValues(
+                    loaded.wellnessRecords,
+                    anchorDate,
+                    anchorDate,
+                    loaded.wellnessAvailable,
+                )
             } else {
-                current.startingFitnessDate ?: return
+                null
+            }
+        val fitness =
+            if (priorDayValues != null && Prefill.STARTING_FITNESS !in touched) {
+                priorDayValues.fitness
+            } else {
+                current.startingFitnessValue ?: return
+            }
+        val fatigue =
+            if (priorDayValues != null && Prefill.STARTING_FATIGUE !in touched) {
+                priorDayValues.fatigue
+            } else {
+                current.startingFatigueValue ?: return
             }
         val workoutLoads = current.workoutLoads
         fitnessProjectionJob =

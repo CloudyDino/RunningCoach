@@ -115,7 +115,7 @@ internal fun FitnessProjectionView(
 internal fun loadEstimateCaption(calibration: TrainingLoadCalibration?): String =
     if (calibration?.calibrated == true) {
         val error = formatOneDecimal(calibration.medianAbsoluteErrorPercent ?: 0.0)
-        "Load calibrated from ${calibration.sampleCount} recent runs · in-sample fit $error%."
+        "Load calibrated from ${calibration.sampleCount} recent runs · in-sample median error $error%."
     } else {
         "Uncalibrated pace-load estimate · fewer than three recent runs with load data."
     }

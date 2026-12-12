@@ -165,7 +165,7 @@ internal fun FitnessChart(
                     role = Role.Image
                     contentDescription =
                         if (formOnly) {
-                            "Form estimate. ${fitnessChartText(view.copy(includeFormZonesInText = true))}"
+                            formChartText(view)
                         } else {
                             fitnessChartText(view)
                         }

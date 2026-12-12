@@ -219,7 +219,8 @@ class SharedSemanticsUiTest {
         runComposeUiTest {
             show { FitnessProjectionView(projection, TrainingLoadCalibration(1.0, 0, null)) }
             onAllNodes(role(Role.Image)).assertCountEquals(2)
-            onNode(role(Role.Image) and hasContentDescription("Form estimate", substring = true)).assertExists()
+            onNode(role(Role.Image) and hasContentDescription("Form, 3 Mar to 7 Mar. Form zones:", substring = true))
+                .assertExists()
             onNodeWithText("Uncalibrated pace-load estimate · fewer than three recent runs with load data.").assertExists()
         }
     }

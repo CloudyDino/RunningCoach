@@ -65,10 +65,21 @@ class FitnessChartProjectionTest {
                 includeFormZonesInText = true,
             )
         val description = fitnessChartText(view)
+        val formDescription = formChartText(view)
 
         assertTrue(description.contains("start high risk"))
         assertTrue(description.contains("peak transition"))
         assertTrue(description.contains("end optimal"))
+        assertTrue(formDescription.startsWith("Form, 10 Dec to 12 Dec. Form zones:"))
+        assertTrue(formDescription.contains("start high risk"))
+        assertTrue(!formDescription.startsWith("Fitness and fatigue"))
+    }
+
+    @Test
+    fun `form point text names the grey zone once`() {
+        val day = FitnessDay(LocalDate(2026, 12, 10), fitness = 50.0, fatigue = 52.0)
+
+        assertTrue(fitnessPointText(day, projected = false, includeFormZone = true).endsWith("(grey zone)"))
     }
 
     @Test
@@ -111,7 +122,10 @@ class FitnessChartProjectionTest {
                 ),
             ).contains("Intervals.icu projection"),
         )
-        assertTrue(loadEstimateCaption(com.runningcoach.domain.TrainingLoadCalibration(1.8, 3, 20.0)).contains("in-sample fit"))
+        assertTrue(
+            loadEstimateCaption(com.runningcoach.domain.TrainingLoadCalibration(1.8, 3, 20.0))
+                .contains("in-sample median error 20.0%"),
+        )
         assertTrue(loadEstimateCaption(null).contains("Uncalibrated"))
     }
 
