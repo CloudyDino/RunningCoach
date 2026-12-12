@@ -75,7 +75,8 @@ val Prefill.fields: Set<String>
 /**
  * What a load read for the selected athlete as of [today] (null: nothing read yet): their stored [settings]; the
  * progression basis in each volume unit ([bases], `Analytics.volumeBasis`); the calendar and away [spans] from
- * [eventsFrom] through [eventsThrough]; the counted [historyRuns] and in-app injury [reports]; the applied plan's
+ * [eventsFrom] through [eventsThrough]; the wellness values through [wellnessThrough]; the counted [historyRuns] and
+ * in-app injury [reports]; the applied plan's
  * [appliedRecord] (null: none, or none stored); the [upcomingRace] (SPEC AC 150); the [readiness] signals (AC 153); the
  * intervals.icu [weekdays] availability (null: unread) and the recent run [pattern]; the selected athlete's
  * [athleteFirstName] in coach mode (null for the owner, or unread) and the names of the owner's folders, [takenNames],
@@ -98,6 +99,7 @@ data class LoadedInputs(
     val takenNames: Set<String> = emptySet(),
     val wellnessRecords: List<WellnessRecord> = emptyList(),
     val wellnessAvailable: Boolean = true,
+    val wellnessThrough: LocalDate? = null,
 ) {
     companion object {
         val EMPTY = LoadedInputs()
@@ -116,6 +118,7 @@ data class LoadedInputs(
             weekdays: Map<DayOfWeek, DayAvailability>?,
             wellnessRecords: List<WellnessRecord> = emptyList(),
             wellnessAvailable: Boolean = true,
+            wellnessThrough: LocalDate = eventsThrough,
         ): LoadedInputs {
             val spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(settings.awayPeriods)
             val runs = history.filter { it.type in RUN_TYPES }
@@ -155,6 +158,7 @@ data class LoadedInputs(
                 pattern = pattern,
                 wellnessRecords = wellnessRecords,
                 wellnessAvailable = wellnessAvailable,
+                wellnessThrough = wellnessThrough,
             )
         }
     }

@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlin.math.exp
 import kotlin.test.Test
@@ -34,17 +35,18 @@ class FitnessProjectionTest {
     fun `missing projection decays latest complete pair with distinct ctl and atl constants`() {
         val today = LocalDate(2026, 12, 10)
         val latest = LocalDate(2026, 12, 12)
-        val target = LocalDate(2026, 12, 15)
+        val planStart = LocalDate(2026, 12, 15)
+        val projectionDate = planStart.minus(1, kotlinx.datetime.DateTimeUnit.DAY)
         val result =
             FitnessProjection.startingValues(
                 listOf(record(today, 40.0, 50.0), record(latest, 42.0, 56.0)),
                 today,
-                target,
+                planStart,
             )
 
-        assertEquals(target, result.date)
-        assertEquals(42.0 * exp(-3.0 / 42.0), result.fitness, 0.0001)
-        assertEquals(56.0 * exp(-3.0 / 7.0), result.fatigue, 0.0001)
+        assertEquals(projectionDate, result.date)
+        assertEquals(42.0 * exp(-2.0 / 42.0), result.fitness, 0.0001)
+        assertEquals(56.0 * exp(-2.0 / 7.0), result.fatigue, 0.0001)
         assertEquals(FitnessStartSource.DECAYED, result.source)
     }
 

@@ -177,7 +177,7 @@ internal fun FormCard(
                         "Fitness (CTL)",
                         state.startingFitness,
                         holder::setStartingFitness,
-                        error = "Enter a non-negative number.".takeIf { state.startingFitnessValue == null },
+                        error = startingFitnessFieldError(state, Prefill.STARTING_FITNESS, state.startingFitnessValue),
                     )
                 },
                 {
@@ -185,7 +185,7 @@ internal fun FormCard(
                         "Fatigue (ATL)",
                         state.startingFatigue,
                         holder::setStartingFatigue,
-                        error = "Enter a non-negative number.".takeIf { state.startingFatigueValue == null },
+                        error = startingFitnessFieldError(state, Prefill.STARTING_FATIGUE, state.startingFatigueValue),
                     )
                 },
             )
@@ -211,6 +211,7 @@ private fun startingFitnessSummary(state: GeneratorState): String =
     ).joinToString(" · ").ifBlank { "Not set" }
 
 internal fun startingFitnessSourceText(state: GeneratorState): String {
+    if (state.today == null) return "Loading…".takeIf { state.loading }.orEmpty()
     val date = state.startingFitnessDate?.format(Dates.dayMonthYear)
     if (state.startingFitnessSource == null && state.startingFatigueSource == null) return "Edited by you."
     if (state.startingFitnessSource == state.startingFatigueSource) {
@@ -236,6 +237,15 @@ internal fun startingFitnessSourceText(state: GeneratorState): String {
         }
     return "Fitness ${source(state.startingFitnessSource)} · Fatigue ${source(state.startingFatigueSource)}."
 }
+
+internal fun startingFitnessFieldError(
+    state: GeneratorState,
+    field: Prefill,
+    value: Double?,
+): String? =
+    "Enter a non-negative number.".takeIf {
+        state.today != null && field !in state.prefilled && value == null
+    }
 
 /**
  * One part of the plan form. At desktop sizes ([compact] false) just its [content], as it always was; in a phone frame a

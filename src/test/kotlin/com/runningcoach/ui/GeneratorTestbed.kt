@@ -66,6 +66,7 @@ internal class GeneratorTestbed(
         holderScope: CoroutineScope = scope.backgroundScope,
         onWritten: () -> Unit = {},
         onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
+        onPlanGenerated: () -> Unit = {},
     ): Pair<AthleteSession, GeneratorHolder> {
         val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, dispatcher)
@@ -79,6 +80,7 @@ internal class GeneratorTestbed(
                 compute ?: dispatcher,
                 onWritten,
                 onApplied,
+                onPlanGenerated,
             )
         // Starts the athlete-change and write-lock collectors before the test acts.
         scope.testScheduler.runCurrent()

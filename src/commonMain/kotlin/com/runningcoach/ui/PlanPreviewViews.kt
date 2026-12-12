@@ -270,7 +270,7 @@ private fun AllWeeks(
 private fun workoutLoadMeta(
     workout: PlannedWorkout,
     loads: Map<PlannedWorkout, WorkoutLoadEstimate>,
-): String? = loads[workout]?.load?.let { "Load ~${it.roundToLong()}" }
+): String? = loads[workout]?.load?.let { "Est. load ~${it.roundToLong()}" }
 
 /** A planned workout's chip colour: the race's, else its main zone's. */
 @Composable

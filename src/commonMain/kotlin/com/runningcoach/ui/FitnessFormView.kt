@@ -39,7 +39,7 @@ private const val SCALE_OTHER_ALPHA = 0.38f
 
 /** A form zone's bright colour, for the zone scale and its pill. */
 @Composable
-private fun formZoneFill(zone: FormZone): Color =
+internal fun formZoneFill(zone: FormZone): Color =
     when (zone) {
         FormZone.TRANSITION -> ext.attention
         FormZone.FRESH -> ext.data1
@@ -50,7 +50,7 @@ private fun formZoneFill(zone: FormZone): Color =
 
 /** A form zone's colour as words, which stays legible on the light surfaces. */
 @Composable
-private fun formZoneText(zone: FormZone): Color =
+internal fun formZoneText(zone: FormZone): Color =
     when (zone) {
         FormZone.TRANSITION -> ext.attentionText
         FormZone.FRESH -> ext.figure

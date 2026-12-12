@@ -1449,7 +1449,8 @@ Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFi
 The plan builder adds editable starting Fitness (CTL) and Fatigue (ATL) fields and an estimate-only Fitness/Fatigue/Form
 chart. For a future start it uses intervals.icu's complete `ctl`/`atl` wellness pair on the day before the plan starts;
 for a start today or earlier it uses today's pair. If that exact day is missing, it decays the latest complete pair on or
-before the plan start date without training: `value × exp(−days / τ)`, with `τ = 42` days for CTL and `τ = 7` days for ATL.
+before that target date without training (day before a future start, today otherwise): `value × exp(−days / τ)`, with
+`τ = 42` days for CTL and `τ = 7` days for ATL.
 With no complete pair in the wellness data read, or if that read fails, both fields default to `0` and are labelled
 respectively as no history or unavailable. The form fields are user-editable; an edit replaces that field's default and
 never changes the generated plan or its Checks.
@@ -1468,9 +1469,16 @@ writes.
 
 Starting from the fields, the chart applies each plan day's total estimated workout load with the exponential recurrence
 `next = previous + (daily load − previous) × (1 − exp(−1 / τ))`, using the same 42-day CTL and 7-day ATL constants.
+When the plan starts today, the fields still use today's intervals.icu values, but the chart's anchor date is yesterday so
+today's estimated workout load is included in its first projected step.
 Fitness and Fatigue share a chart; Form (CTL − ATL) is plotted beneath in a second chart with its own value range, so
 the difference remains legible rather than being compressed against CTL and ATL. Estimated days use the Fitness chart's
-dashed style.
+dashed style. The Form plot uses the existing `FormZone` boundaries and draws tinted horizontal bands from High risk
+below −30 through Optimal, Grey zone, Fresh and Transition above +25; its range starts at least at −35..+30 and expands
+for wider values. Each Form line segment is split and colored by its zone at interpolated threshold crossings, using the
+theme's existing error, success, neutral, data and attention roles. The chart legend names every band and its
+screen-reader description gives the zone at the start, highest-Form day and end. The Dashboard keeps its existing
+Fitness/Fatigue graph and Form scale; it does not draw this Form line chart.
 
 These are app defaults (no book source). Source: [TrainingLoad.kt](/src/commonMain/kotlin/com/runningcoach/domain/TrainingLoad.kt),
 [SharedGeneratorHolder.kt](/src/commonMain/kotlin/com/runningcoach/ui/SharedGeneratorHolder.kt).

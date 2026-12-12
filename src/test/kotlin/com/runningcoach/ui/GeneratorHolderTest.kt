@@ -61,6 +61,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -74,6 +75,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.format
+import kotlinx.datetime.minus
 import kotlinx.datetime.toJavaDayOfWeek
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
@@ -99,6 +101,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** The run pattern's fields, which every edit to it leaves together. */
@@ -140,7 +143,10 @@ class GeneratorHolderTest {
     private val miles: (Double) -> String = { Units.MILES.volume(VolumeUnit.DISTANCE_M, it) }
 
     /** The testbed's holder, generating on [compute] when given. */
-    private fun TestScope.holder(compute: CoroutineDispatcher? = null): Pair<AthleteSession, GeneratorHolder> = bed.holder(this, compute)
+    private fun TestScope.holder(
+        compute: CoroutineDispatcher? = null,
+        onPlanGenerated: () -> Unit = {},
+    ): Pair<AthleteSession, GeneratorHolder> = bed.holder(this, compute, onPlanGenerated = onPlanGenerated)
 
     /**
      * The owner's lookback: the 4 completed weeks before today's hold 20, 20, 15 and 23 km (10 + 8 km + a 5 km race),
@@ -603,11 +609,8 @@ class GeneratorHolderTest {
             assertTrue(before.fitnessProjection.size > 2)
 
             holder.setStartingFitness("40")
-            assertNull(holder.state.value.preview)
-            assertTrue(
-                holder.state.value.workoutLoads
-                    .isEmpty(),
-            )
+            assertSame(plan, holder.state.value.preview, "starting Fitness does not invalidate the generated plan")
+            assertEquals(before.workoutLoads, holder.state.value.workoutLoads)
             assertTrue(
                 holder.state.value.fitnessProjection
                     .isEmpty(),
@@ -621,6 +624,73 @@ class GeneratorHolderTest {
             assertTrue(after.fitnessProjection.last().fitness > before.fitnessProjection.last().fitness)
             assertEquals(plan.workouts.toSet(), after.workoutLoads.keys)
             session.close()
+        }
+
+    @Test
+    fun `editing starting Fitness or Fatigue only reprojects the current plan`() =
+        runTest {
+            ownerActivities()
+            var generated = 0
+            val (session, holder) = holder(onPlanGenerated = { generated++ })
+            holder.previewValidPlan()
+
+            val before = holder.state.value
+            val plan = assertNotNull(before.preview)
+            assertEquals(1, generated)
+
+            holder.setStartingFitness("35")
+            holder.setStartingFatigue("72")
+            assertSame(plan, holder.state.value.preview)
+            assertEquals(before.checks, holder.state.value.checks)
+            assertEquals(before.workoutLoads, holder.state.value.workoutLoads)
+            waitForPreview()
+
+            val after = holder.state.value
+            assertEquals(1, generated, "starting fields must not regenerate the plan or rerun race readiness")
+            assertSame(plan, after.preview)
+            assertEquals(35.0, after.fitnessProjection.first().fitness)
+            assertEquals(72.0, after.fitnessProjection.first().fatigue)
+            session.close()
+        }
+
+    @Test
+    fun `a same-day plan applies that day's workout after a yesterday chart anchor`() =
+        runTest {
+            ownerActivities()
+            bed.server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/wellness",
+                body = """[{"id":"$today","ctl":50.0,"atl":60.0}]""",
+            )
+            val (session, holder) = holder()
+            try {
+                holder.load().join()
+                holder.fillValidForm()
+                holder.setStartDate(today.toKotlinLocalDate())
+                holder.state.value.unavailableDays
+                    .toList()
+                    .forEach(holder::toggleUnavailableDay)
+                holder.setRunsPerWeek(DayOfWeek.entries.size)
+                waitForPreview()
+
+                val state = holder.state.value
+                val plan = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
+                val start = today.toKotlinLocalDate()
+                val expectedLoad =
+                    state.workoutLoads
+                        .filterKeys { it.date == start }
+                        .values
+                        .sumOf { it.load }
+                assertTrue(plan.workouts.any { it.date == start }, "the test plan has a workout today")
+                assertTrue(expectedLoad > 0.0)
+                assertEquals(start.minus(1, kotlinx.datetime.DateTimeUnit.DAY), state.fitnessProjection.first().date)
+                assertEquals(start, state.fitnessProjection[1].date)
+                assertEquals(50.0, state.fitnessProjection.first().fitness)
+                assertEquals(60.0, state.fitnessProjection.first().fatigue)
+                assertEquals(expectedLoad, state.fitnessProjection[1].load, 0.0001)
+            } finally {
+                session.close()
+            }
         }
 
     @Test
@@ -1217,6 +1287,51 @@ class GeneratorHolderTest {
                     .query["oldest"]
             assertEquals(monday.minus(LOOKBACK_WEEKS.toLong(), ChronoUnit.WEEKS).toString(), oldest)
             session.close()
+        }
+
+    @Test
+    fun `a start forty weeks away with no race date extends wellness once and finishes loading`() =
+        runTest {
+            ownerActivities()
+            var wellnessReads = 0
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/wellness") {
+                wellnessReads++
+                if (wellnessReads >= 3) awaitCancellation()
+                respondJson("[]")
+            }
+            val (session, holder) = holder()
+            try {
+                holder.load().join()
+                assertEquals(1, wellnessReads)
+                val initiallyReadThrough =
+                    bed.server.requests
+                        .last { it.path == "/athlete/$OWNER/wellness" }
+                        .query["newest"]
+                val futureStart = bed.start.plusWeeks(40).toKotlinLocalDate()
+                assertEquals(
+                    GeneratorDefaults.eventsThrough(today.toKotlinLocalDate(), null).toString(),
+                    initiallyReadThrough,
+                    "the initial Race has no race date, so the load uses the default bound",
+                )
+                val target = futureStart.minus(1, kotlinx.datetime.DateTimeUnit.DAY)
+                assertTrue(target.toString() > initiallyReadThrough.orEmpty(), "$target > $initiallyReadThrough")
+
+                holder.setStartDate(futureStart)
+                assertEquals(futureStart, holder.state.value.startDate)
+                settle { wellnessReads >= 2 && !holder.state.value.loading }
+
+                assertEquals(
+                    2,
+                    wellnessReads,
+                    "the extended wellness bound is fetched once, not reloaded forever; start=$futureStart, " +
+                        "initial bound=$initiallyReadThrough",
+                )
+                assertEquals(2, bed.server.requests.count { it.path == "/athlete/$OWNER/training-plan" })
+                assertFalse(holder.state.value.loading)
+                assertNull(holder.state.value.preview, "a Race without a race date is still incomplete")
+            } finally {
+                session.close()
+            }
         }
 
     @Test

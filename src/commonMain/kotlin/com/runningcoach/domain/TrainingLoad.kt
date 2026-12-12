@@ -162,21 +162,20 @@ object FitnessProjection {
                 return FitnessStartValues(date, pair.first, pair.second, source)
             }
 
-        val targetDate = if (startDate > today) startDate else today
         val latest =
             records
                 .asSequence()
-                .filter { it.date <= targetDate }
+                .filter { it.date <= projectionDate }
                 .mapNotNull { record -> values(record)?.let { record.date to it } }
                 .maxByOrNull { it.first }
         if (latest == null) {
             val source = if (wellnessAvailable) FitnessStartSource.NO_HISTORY else FitnessStartSource.UNAVAILABLE
-            return FitnessStartValues(targetDate, 0.0, 0.0, source)
+            return FitnessStartValues(projectionDate, 0.0, 0.0, source)
         }
 
-        val days = latest.first.daysUntil(targetDate).coerceAtLeast(0)
+        val days = latest.first.daysUntil(projectionDate).coerceAtLeast(0)
         return FitnessStartValues(
-            targetDate,
+            projectionDate,
             decay(latest.second.first, days, CTL_DAYS),
             decay(latest.second.second, days, ATL_DAYS),
             FitnessStartSource.DECAYED,

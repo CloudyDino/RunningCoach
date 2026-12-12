@@ -201,7 +201,7 @@ class SharedSemanticsUiTest {
                     onSelectWeek = {},
                 )
             }
-            onAllNodesWithText("Load ~25")
+            onAllNodesWithText("Est. load ~25")
                 .assertCountEquals(plan.workouts.count { it.weekIndex == selectedWeek })
         }
 
