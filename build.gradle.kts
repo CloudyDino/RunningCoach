@@ -137,7 +137,7 @@ tasks.withType<Test>().configureEach {
 
 // The development-only UI preview, served as plain ES modules without webpack: its optimized module, Skiko, the app's
 // Compose resources and js-joda's ES module, which preview.html maps the bare `@js-joda/core` import to.
-val wasmJsPreviewDistribution by tasks.registering(Sync::class) {
+tasks.register<Sync>("wasmJsPreviewDistribution") {
     group = "kotlin browser"
     description = "Assembles the development-only UI preview in build/dist/wasmJs/preview; never part of a release."
     val optimize = tasks.named("compilePreviewProductionExecutableKotlinWasmJsOptimize")
