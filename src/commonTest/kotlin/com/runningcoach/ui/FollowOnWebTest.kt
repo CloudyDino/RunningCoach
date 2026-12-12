@@ -11,7 +11,11 @@ class FollowOnWebTest {
         val events = AppEvents()
         val seen = mutableListOf<String>()
         var pageShown = false
-        events.followOnWeb({ seen += "follow $it" }, { seen += "analyse" }, { seen += "builder" }, { pageShown }) { stale ->
+        events.followOnWeb(
+            { athleteId, folderId -> seen += "follow $athleteId $folderId" },
+            { seen += "stale" },
+            { seen += "builder" },
+        ) { stale ->
             seen += "reload $stale"
         }
 
@@ -24,24 +28,29 @@ class FollowOnWebTest {
         events.emit(AppEvent.CalendarEdited)
         // An Away revision accepted on Suggestions applies a plan the builder reads again.
         events.emit(AppEvent.SuggestionWritten)
-        // The Suggestions page shown reads itself again on the reload: no second analysis.
+        // A Realign change marks the analysis out of date whatever tab is shown; the page reads itself again.
         pageShown = true
         events.emit(AppEvent.RealignChanged)
 
         assertEquals(
             listOf(
+                "stale",
                 "reload true",
-                "follow a",
+                "follow a 7",
                 "reload false",
-                "analyse",
+                "stale",
                 "reload false",
+                "stale",
                 "builder",
                 "reload true",
+                "stale",
                 "builder",
                 "reload true",
+                "stale",
                 "reload true",
                 "builder",
                 "reload true",
+                "stale",
                 "reload false",
             ),
             seen,

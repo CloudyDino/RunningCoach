@@ -22,6 +22,7 @@ import com.runningcoach.app.AppEvent
 import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.DesktopPlanDetailsRecovery
 import com.runningcoach.app.SessionGraph
 import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.ui.components.LocalOpenDialogs
@@ -31,6 +32,7 @@ import com.runningcoach.ui.components.TextFocus
 import com.runningcoach.ui.theme.ShortcutSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 
 /**
  * The root composable: a neutral launch screen while the stored connection is checked, then Connect or the app shell
@@ -69,6 +71,13 @@ internal fun calendarHolder(
         onMoved = { graph.events.emit(AppEvent.CalendarEdited) },
     )
 
+internal suspend fun followSuggestionWrites(
+    suggestions: SuggestionsHolder,
+    events: AppEvents,
+) {
+    suggestions.changes.drop(1).collect { events.emit(AppEvent.SuggestionWritten) }
+}
+
 /**
  * How the desktop's screens follow a change made on another (until the screens are shared, each platform's own): a plan
  * written, a move saved, a workout deleted or time off changed marks [suggestions]' analysis out of date (availability
@@ -85,11 +94,9 @@ internal fun AppEvents.followOnDesktop(
     subscribe { event ->
         when (event) {
             AppEvent.CalendarEdited, AppEvent.PlanWritten -> suggestions.markStale()
-            // An Away revision accepted on Suggestions creates and applies a plan, which the builder reads again.
-            AppEvent.SuggestionWritten -> {
-                suggestions.markStale()
-                reloadBuilder()
-            }
+            // A suggestion write the holder ran creates and may apply a plan, which the builder reads again; the holder
+            // analyses again itself after its own writes, so this only reloads the builder, never re-marks the analysis.
+            AppEvent.SuggestionWritten -> reloadBuilder()
             AppEvent.SpansChanged -> {
                 suggestions.markStale()
                 reloadBuilder()
@@ -121,18 +128,15 @@ private fun Shell(
 ) {
     val sessionScope = remember { connect.sessionScope(session) }
     // The desktop restores a write on failure rather than journalling it, so its services take no recoveries.
-    val graph = remember { SessionGraph(session, WriteRecoveries()) }
+    val graph = remember { SessionGraph(session, WriteRecoveries(planDetails = DesktopPlanDetailsRecovery)) }
     val events = graph.events
     val suggestions =
         remember {
             SuggestionsHolder(
-                session,
-                graph.analysis,
-                graph.accept,
+                DesktopSuggestionsSession(session, graph.analysis, graph.accept, graph.threshold, graph.planDetails, graph.revisions),
                 sessionScope,
-                graph.threshold,
-                graph.revisions,
-                graph.planDetails,
+                DesktopAcceptPolicy,
+                AlwaysReadyPlanHistoryGate,
             ).also { it.analyse() }
         }
     val realign =
@@ -195,7 +199,9 @@ private fun Shell(
     // The Suggestions holder's analysis feeds the sidebar's count, the switcher's flags and the Dashboard's card, which keep
     // the last finished one while the next runs (SPEC AC 101, 102).
     val summary = remember { SuggestionsSummary(sessionScope, { graph.analysis.analyse(null, null) }, { it.message.orEmpty() }) }
-    LaunchedEffect(suggestions) { summary.follow(suggestions.state) }
+    LaunchedEffect(suggestions) { followSuggestionsSummary(summary, suggestions) }
+    // Every write the holder ran is told to the session's other screens, as the web's was.
+    LaunchedEffect(suggestions) { followSuggestionWrites(suggestions, events) }
     val athletes by session.athletes.collectAsState()
     LaunchedEffect(athletes) { summary.keep(athletes) }
     val summaries = remember { athleteSummaries(session, sessionScope, summary.pendingWritable, session.services.logger) }
@@ -289,7 +295,17 @@ private fun Shell(
                             changes,
                         )
                     AppTab.SUGGESTIONS ->
-                        SuggestionsScreen(suggestions, realign, athleteName, { onTab(AppTab.CALENDAR) }, timeOff)
+                        SuggestionsScreen(
+                            suggestions,
+                            realign,
+                            AlwaysReadyPlanHistoryGate,
+                            NoSuggestionsRecovery,
+                            lock,
+                            athleteName = athleteName,
+                            timeOff = timeOff,
+                            onViewCalendar = { onTab(AppTab.CALENDAR) },
+                            scope = sessionScope,
+                        )
                     AppTab.SETTINGS -> SettingsPage(connect, session, display, chrome, lock) { TimeOffSection(timeOff) }
                 }
                 if (shortcuts.helpOpen) {

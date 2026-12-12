@@ -2,16 +2,20 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AppEvent
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.DesktopPlanDetailsRecovery
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.SessionGraph
 import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
+import com.runningcoach.ui.DesktopSuggestionsSession
 import com.runningcoach.ui.MoveCalendar.Companion.EVENT_OFFSET
 import com.runningcoach.ui.MoveCalendar.Companion.OWNER
 import com.runningcoach.ui.MoveCalendar.Companion.PLAN
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
@@ -41,32 +45,40 @@ class CalendarSuggestionsWiringTest {
         val graph = SessionGraph(session, WriteRecoveries())
         val suggestions =
             SuggestionsHolder(
-                session,
-                graph.analysis,
-                graph.accept,
+                DesktopSuggestionsSession(
+                    session,
+                    graph.analysis,
+                    graph.accept,
+                    graph.threshold,
+                    graph.planDetails,
+                    graph.revisions,
+                ),
                 scope,
-                graph.threshold,
-                graph.revisions,
-                graph.planDetails,
+                DesktopAcceptPolicy,
+                com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
             )
         graph.events.followOnDesktop(suggestions, reloadBuilder) {}
         return suggestions to calendarHolder(session, scope, graph)
     }
 
     @Test
-    fun `a suggestion written, an Away revision's plan among them, reloads the plan builder and marks the analysis out of date`() =
+    fun `a suggestion written, an Away revision's plan among them, reloads the plan builder without re-marking the analysis`() =
         runTest {
             val session = calendar.session()
             val graph = SessionGraph(session, WriteRecoveries())
             val suggestions =
                 SuggestionsHolder(
-                    session,
-                    graph.analysis,
-                    graph.accept,
+                    DesktopSuggestionsSession(
+                        session,
+                        graph.analysis,
+                        graph.accept,
+                        graph.threshold,
+                        graph.planDetails,
+                        graph.revisions,
+                    ),
                     backgroundScope,
-                    graph.threshold,
-                    graph.revisions,
-                    graph.planDetails,
+                    DesktopAcceptPolicy,
+                    com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 )
             var reloads = 0
             graph.events.followOnDesktop(suggestions, { reloads++ }) {}
@@ -74,7 +86,61 @@ class CalendarSuggestionsWiringTest {
             graph.events.emit(AppEvent.SuggestionWritten)
 
             assertEquals(1, reloads)
-            assertTrue(suggestions.state.value.stale)
+            // The holder analyses again itself after its own writes, so the event must not mark the analysis stale
+            // and run a second one.
+            assertFalse(suggestions.state.value.stale)
+        }
+
+    @Test
+    fun `the App translates a holder write into SuggestionWritten for the plan builder`() =
+        runTest {
+            val session = calendar.session()
+            val graph = SessionGraph(session, WriteRecoveries(planDetails = DesktopPlanDetailsRecovery))
+            val desktop =
+                DesktopSuggestionsSession(
+                    session,
+                    graph.analysis,
+                    graph.accept,
+                    graph.threshold,
+                    graph.planDetails,
+                    graph.revisions,
+                )
+            val suggestionsSession =
+                object : SuggestionsSession by desktop {
+                    override suspend fun analyse(
+                        folderId: Long?,
+                        method: com.runningcoach.domain.MethodId?,
+                    ) = com.runningcoach.app.AnalysisContext(
+                        emptyList(),
+                        PLAN,
+                        true,
+                        emptyList(),
+                        null,
+                        true,
+                        null,
+                        record = calendar.record(),
+                        today =
+                            java.time.LocalDate
+                                .of(2027, 3, 3)
+                                .toKotlinLocalDate(),
+                        appliedFolderId = PLAN,
+                    )
+                }
+            val suggestions =
+                SuggestionsHolder(suggestionsSession, backgroundScope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
+            var builderReloads = 0
+            graph.events.followOnDesktop(suggestions, { builderReloads++ }) {}
+            backgroundScope.launch { followSuggestionWrites(suggestions, graph.events) }
+            runCurrent()
+            suggestions.analyse().join()
+
+            suggestions.setGoal(3_600).join()
+            runCurrent()
+
+            assertEquals(1, suggestions.changes.value, "${suggestions.state.value}")
+            assertEquals(1, builderReloads)
+            assertFalse(suggestions.state.value.stale)
+            session.close()
         }
 
     @Test

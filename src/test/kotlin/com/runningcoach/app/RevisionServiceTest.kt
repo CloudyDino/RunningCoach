@@ -67,6 +67,8 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
+import com.runningcoach.ui.DesktopAcceptPolicy
+import com.runningcoach.ui.DesktopSuggestionsSession
 import com.runningcoach.ui.RealignHolder
 import com.runningcoach.ui.RealignState
 import com.runningcoach.ui.SuggestionsHolder
@@ -1387,7 +1389,7 @@ class RevisionServiceTest {
         }
 
     @Test
-    fun `a late calendar changed reread cannot replace another folder's analysis`() =
+    fun `a late calendar changed reread cannot replace the analysis while its revision holds the write lock`() =
         runTest {
             val library = Library()
             library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00", OWNER)
@@ -1404,29 +1406,35 @@ class RevisionServiceTest {
             assertEquals(NAME, shown.info.currentPlanName)
             assertEquals(replacedDeletes().size, shown.info.futureWorkoutEventCount)
 
-            // Make Apply's fresh calendar count differ from the card's read, then hold its preflight read while the user
-            // selects and finishes analysing a different folder.
+            // Hold the replacement read while an attempted folder selection meets the revision's write lock.
             library.deletedEvents += replacedDeletes().first().substringAfterLast('/').toLong()
             val hold = Hold()
             heldTrainingPlan = hold
             val applying = async { holder.accept(card).join() }
             hold.reached.await()
+            testScheduler.runCurrent()
+            assertTrue(holder.state.value.writing)
 
             holder.selectFolder(SPARE_ID).join()
-            val selected = assertNotNull(holder.state.value.context)
-            assertEquals(SPARE_ID, selected.folderId)
-            assertEquals("Other plan", selected.folders.single { it.id == SPARE_ID }.name)
-            assertNull(holder.state.value.replace)
+            assertEquals(
+                OLD_ID,
+                holder.state.value.context
+                    ?.folderId,
+            )
+            assertEquals(OLD_ID, holder.state.value.selectedFolderId)
 
             hold.release.complete(Unit)
             applying.await()
 
             assertEquals(
-                SPARE_ID,
+                OLD_ID,
                 holder.state.value.context
                     ?.folderId,
             )
-            assertNull(holder.state.value.replace, "the late re-read belongs to the old plan and must not show its count or name")
+            assertTrue(
+                holder.state.value.replace
+                    ?.changed == true,
+            )
             assertNull(holder.state.value.revision)
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
@@ -2522,13 +2530,17 @@ class RevisionServiceTest {
         session = AthleteSession(testClient(server), OWNER, athletes, services())
         val writer = PlanWriter(session, VerificationRunner(session))
         return SuggestionsHolder(
-            session,
-            AnalysisService(session),
-            AcceptService(session, VerificationRunner(session)),
+            DesktopSuggestionsSession(
+                session,
+                AnalysisService(session),
+                AcceptService(session, VerificationRunner(session)),
+                ThresholdWriter(session),
+                testPlanDetailsWriter(session),
+                RevisionService(session, writer),
+            ),
             backgroundScope,
-            ThresholdWriter(session),
-            RevisionService(session, writer),
-            testPlanDetailsWriter(session),
+            DesktopAcceptPolicy,
+            com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
         )
     }
 

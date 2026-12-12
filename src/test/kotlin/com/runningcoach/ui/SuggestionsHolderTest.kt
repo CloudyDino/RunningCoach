@@ -7,26 +7,35 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.AvailabilityService
+import com.runningcoach.app.DesktopPlanDetailsRecovery
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
+import com.runningcoach.app.SessionGraph
 import com.runningcoach.app.SpanFields
 import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.app.testPlanDetailsWriter
+import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AvailabilityCategory
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.DesktopPreferencesAccess
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.InjuryReportRecord
+import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesAccess
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.StepDto
@@ -72,10 +81,12 @@ import com.runningcoach.testing.weekEdits
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.toJavaDayOfWeek
@@ -156,23 +167,79 @@ class SuggestionsHolderTest {
         server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/wellness", body = """[{"id":"$today","injury":$INJURY_SCORE}]""")
     }
 
-    /** A new store, session and holder on [prefsFile], as after an app restart. */
-    private fun TestScope.holder(athletes: List<String> = listOf(ATHLETE)): SuggestionsHolder {
+    /** A new desktop session on [prefsFile], as after an app restart. */
+    private fun TestScope.desktopSession(athletes: List<String> = listOf(ATHLETE)): AthleteSession {
         val io = StandardTestDispatcher(testScheduler)
         val services = AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(prefsFile), clock, {}, {}, io)
-        val session = AthleteSession(testClient(server), ATHLETE, athletes, services).also { lastSession = it }
-        return SuggestionsHolder(
-            session,
-            AnalysisService(session),
-            AcceptService(session, VerificationRunner(session)),
-            backgroundScope,
-            ThresholdWriter(session),
-            RevisionService(session, PlanWriter(session, VerificationRunner(session))),
-            testPlanDetailsWriter(session),
-        )
+        return AthleteSession(testClient(server), ATHLETE, athletes, services).also { lastSession = it }
+    }
+
+    /** A new holder on the desktop session, optionally decorating only the analysed card list. */
+    private fun TestScope.holder(
+        athletes: List<String> = listOf(ATHLETE),
+        decorate: suspend (AnalysisContext) -> AnalysisContext = { it },
+    ): SuggestionsHolder {
+        val session = desktopSession(athletes)
+        val desktop =
+            DesktopSuggestionsSession(
+                session,
+                AnalysisService(session),
+                AcceptService(session, VerificationRunner(session)),
+                ThresholdWriter(session),
+                testPlanDetailsWriter(session),
+                RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+            )
+        val reviewed =
+            object : SuggestionsSession by desktop {
+                override suspend fun analyse(
+                    folderId: Long?,
+                    method: MethodId?,
+                ): AnalysisContext = decorate(desktop.analyse(folderId, method))
+            }
+        return SuggestionsHolder(reviewed, backgroundScope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
     }
 
     private lateinit var lastSession: AthleteSession
+
+    @Test
+    fun `desktop Suggestions logs unexpected load failure class only`() =
+        runTest {
+            val logs = mutableListOf<String>()
+            val services =
+                AppServices(
+                    { server.engine },
+                    InMemorySecretStore(),
+                    PreferencesStore(dir.resolve("load-log.json")),
+                    clock,
+                    {},
+                    { logs += it },
+                    StandardTestDispatcher(testScheduler),
+                )
+            val session = AthleteSession(testClient(server), ATHLETE, listOf(ATHLETE), services)
+            val desktop =
+                DesktopSuggestionsSession(
+                    session,
+                    AnalysisService(session),
+                    AcceptService(session, VerificationRunner(session)),
+                    ThresholdWriter(session),
+                    testPlanDetailsWriter(session),
+                    RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                )
+            val failing =
+                object : SuggestionsSession by desktop {
+                    override suspend fun analyse(
+                        folderId: Long?,
+                        method: MethodId?,
+                    ): AnalysisContext = throw IllegalStateException("private load detail")
+                }
+            val holder = SuggestionsHolder(failing, backgroundScope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
+
+            holder.analyse().join()
+
+            assertEquals(LOAD_FAILED, holder.state.value.error)
+            assertEquals(listOf("Load failed: IllegalStateException"), logs)
+            session.close()
+        }
 
     /** Plan workout [WORKOUT_ID]'s one calendar event, linked to it and holding its text as [workoutsJson] lists it. */
     private fun workoutEventJson(): String {
@@ -303,9 +370,9 @@ class SuggestionsHolderTest {
                     ?.activeInjury,
             )
 
-            assertTrue(holder.injuryDateSelectable(today.toKotlinLocalDate()))
-            assertTrue(holder.injuryDateSelectable(today.minusYears(1).toKotlinLocalDate()))
-            assertFalse(holder.injuryDateSelectable(today.plusDays(1).toKotlinLocalDate()))
+            assertTrue(injuryDateSelectable(today.toKotlinLocalDate(), today.toKotlinLocalDate(), null))
+            assertTrue(injuryDateSelectable(today.minusYears(1).toKotlinLocalDate(), today.toKotlinLocalDate(), null))
+            assertFalse(injuryDateSelectable(today.plusDays(1).toKotlinLocalDate(), today.toKotlinLocalDate(), null))
 
             val began = today.minusDays(5)
             PreferencesStore(prefsFile).update {
@@ -325,10 +392,96 @@ class SuggestionsHolderTest {
                     ?.toJavaLocalDate(),
                 "${holder.state.value}",
             )
-            assertTrue(holder.injuryDateSelectable(began.toKotlinLocalDate()))
-            assertTrue(holder.injuryDateSelectable(today.toKotlinLocalDate()))
-            assertFalse(holder.injuryDateSelectable(began.minusDays(1).toKotlinLocalDate()))
-            assertFalse(holder.injuryDateSelectable(today.plusDays(1).toKotlinLocalDate()))
+            assertTrue(injuryDateSelectable(began.toKotlinLocalDate(), today.toKotlinLocalDate(), began.toKotlinLocalDate()))
+            assertTrue(injuryDateSelectable(today.toKotlinLocalDate(), today.toKotlinLocalDate(), began.toKotlinLocalDate()))
+            assertFalse(injuryDateSelectable(began.minusDays(1).toKotlinLocalDate(), today.toKotlinLocalDate(), began.toKotlinLocalDate()))
+            assertFalse(injuryDateSelectable(today.plusDays(1).toKotlinLocalDate(), today.toKotlinLocalDate(), began.toKotlinLocalDate()))
+        }
+
+    @Test
+    fun `desktop Suggestions load errors use the account credential and coached athlete ids`() =
+        runTest {
+            val services = AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(prefsFile), clock, {}, {})
+            val client = IntervalsClient(server.engine, ApiCredentials("oauth-token", oauth = true), IntervalsClient.BASE_URL, {}, {})
+            val session =
+                AthleteSession(
+                    client,
+                    ATHLETE,
+                    listOf(ATHLETE, OTHER_ATHLETE),
+                    services,
+                    athleteName = { if (it == OTHER_ATHLETE) "Synthetic Runner" else "Coach" },
+                )
+            val graph = SessionGraph(session, WriteRecoveries(planDetails = DesktopPlanDetailsRecovery))
+            val desktop =
+                DesktopSuggestionsSession(
+                    session,
+                    graph.analysis,
+                    graph.accept,
+                    graph.threshold,
+                    graph.planDetails,
+                    graph.revisions,
+                )
+            val coached = IntervalsApiException("GET", "/athlete/$OTHER_ATHLETE/events", 403, "private response")
+            val owner = IntervalsApiException("GET", "/athlete/$ATHLETE/events", 403, "private response")
+
+            assertTrue(loadErrorText(coached, desktop).contains("Synthetic Runner hasn't allowed apps"))
+            assertFalse(loadErrorText(owner, desktop).contains("Coach hasn't allowed apps"))
+            session.close()
+        }
+
+    @Test
+    fun `desktop rejection refuses a selection change before the preferences transform`() =
+        runTest {
+            val store = PreferencesStore(dir.resolve("reject-epoch.json"))
+            lateinit var session: AthleteSession
+            val base = DesktopPreferencesAccess(store, Dispatchers.Unconfined)
+            val switchingPreferences =
+                object : PreferencesAccess by base {
+                    override suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences {
+                        session.select(ATHLETE)
+                        return base.update(transform)
+                    }
+                }
+            val services =
+                AppServices(
+                    { server.engine },
+                    InMemorySecretStore(),
+                    store,
+                    clock,
+                    {},
+                    {},
+                    ioDispatcher = Dispatchers.Unconfined,
+                    preferences = switchingPreferences,
+                )
+            session = AthleteSession(testClient(server), ATHLETE, listOf(ATHLETE, OTHER_ATHLETE), services)
+            session.select(OTHER_ATHLETE)
+            val graph = SessionGraph(session, WriteRecoveries(planDetails = DesktopPlanDetailsRecovery))
+            val suggestions =
+                DesktopSuggestionsSession(
+                    session,
+                    graph.analysis,
+                    graph.accept,
+                    graph.threshold,
+                    graph.planDetails,
+                    graph.revisions,
+                )
+
+            var refused = false
+            try {
+                suggestions.reject(OTHER_ATHLETE, "reviewed", session.selectionEpoch)
+            } catch (_: IllegalArgumentException) {
+                refused = true
+            }
+            assertTrue(refused)
+            assertTrue(
+                store
+                    .load()
+                    .athletes[OTHER_ATHLETE]
+                    ?.rejectedFingerprints
+                    .orEmpty()
+                    .isEmpty(),
+            )
+            session.close()
         }
 
     @Test
@@ -365,13 +518,6 @@ class SuggestionsHolderTest {
         runTest {
             val record = PlanRecord(folderId = FOLDER_ID, ownerId = ATHLETE, athleteId = ATHLETE, method = MethodId.DANIELS.name)
             PreferencesStore(prefsFile).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
-            val holder = holder()
-            holder.analyse().join()
-            assertNotNull(
-                holder.state.value.context
-                    ?.accept,
-                "${holder.state.value}",
-            )
             val yesterday =
                 Suggestion(
                     ruleId = RuleIds.rule(1),
@@ -387,6 +533,13 @@ class SuggestionsHolderTest {
                     proposedValue = null,
                     fingerprint = "yesterday",
                 )
+            val holder = holder(decorate = { it.copy(suggestions = it.suggestions + yesterday) })
+            holder.analyse().join()
+            assertNotNull(
+                holder.state.value.context
+                    ?.accept,
+                "${holder.state.value}",
+            )
 
             holder.accept(yesterday).join()
 
@@ -765,7 +918,7 @@ class SuggestionsHolderTest {
                 record.goalBeforeLayoff,
             )
             assertEquals(
-                listOf("/athlete/$ATHLETE/folders", "/athlete/$ATHLETE/folders/$FOLDER_ID") + analysisReads,
+                listOf("/athlete/$ATHLETE/folders", "/athlete/$ATHLETE/folders", "/athlete/$ATHLETE/folders/$FOLDER_ID") + analysisReads,
                 server.requests.drop(sent).map { it.path },
             )
             assertEquals(listOf("/athlete/$ATHLETE/folders/$FOLDER_ID"), server.writes().map { it.path })
@@ -791,7 +944,8 @@ class SuggestionsHolderTest {
             val holder = holder()
             holder.analyse().join()
 
-            holder.setGoal(GOAL_SEC - 60).join()
+            val job = holder.setGoal(GOAL_SEC - 60)
+            job.join()
 
             val sent = Json.parseToJsonElement(server.writes().single().body).jsonObject
             assertEquals(setOf("id", "name", "description"), sent.keys)
@@ -806,6 +960,23 @@ class SuggestionsHolderTest {
         }
 
     @Test
+    fun `every write the holder runs is counted in changes, and a plain read is not`() =
+        runTest {
+            storeRecord(goal = GOAL_SEC)
+            val holder = holder()
+            holder.analyse().join()
+            assertEquals(0, holder.changes.value)
+
+            holder.setGoal(GOAL_SEC - 60).join()
+
+            assertEquals(1, holder.changes.value)
+
+            // Reading another folder is not a write, so nothing is told of it.
+            holder.selectFolder(FOLDER_ID).join()
+            assertEquals(1, holder.changes.value)
+        }
+
+    @Test
     fun `failed folder put leaves the local goal and shows a notice`() =
         runTest {
             storeRecord(goal = GOAL_SEC)
@@ -815,7 +986,8 @@ class SuggestionsHolderTest {
             val holder = holder()
             holder.analyse().join()
 
-            holder.setGoal(GOAL_SEC - 60).join()
+            val job = holder.setGoal(GOAL_SEC - 60)
+            job.join()
 
             assertEquals(GOAL_SEC - 60, storedRecord()?.goalTimeSec)
             assertEquals(1, server.writes().size)
@@ -862,7 +1034,8 @@ class SuggestionsHolderTest {
             assertTrue(context.suggestions.none { it.ruleId == RuleIds.rule(0) }, "${context.suggestions}")
 
             persistFolderDescriptionOnPut()
-            holder.setGoal(GOAL_SEC - 60).join()
+            val job = holder.setGoal(GOAL_SEC - 60)
+            job.join()
 
             val record = assertNotNull(storedRecord())
             assertEquals(GOAL_SEC - 60, record.goalTimeSec)
@@ -901,9 +1074,12 @@ class SuggestionsHolderTest {
                 val record = checkNotNull(prefs.plans[FOLDER_ID.toString()])
                 prefs.copy(plans = prefs.plans + (FOLDER_ID.toString() to record.copy(athleteId = "other-athlete")))
             }
-            val holder = holder()
+            val foreignRecord = PreferencesStore(prefsFile).load().plans.getValue(FOLDER_ID.toString())
+            val holder = holder(decorate = { it.copy(record = foreignRecord) })
             holder.analyse().join()
 
+            val job = holder.setGoal(GOAL_SEC - 60)
+            job.join()
             holder.setGoal(GOAL_SEC - 60).join()
 
             assertEquals(GOAL_SEC, storedRecord()?.goalTimeSec)
@@ -1166,16 +1342,21 @@ class SuggestionsHolderTest {
     fun `the athlete's pending writable count follows analysis and rejects, and survives switching athletes (SPEC AC 102)`() =
         runTest {
             val holder = overCeilingHolder()
+            val summary = SuggestionsSummary(backgroundScope, { error("No summary load expected") }, { it.message.orEmpty() })
+            backgroundScope.launch { summary.follow(holder.state) }
             val suggestions = assertNotNull(holder.state.value.context, "${holder.state.value}").suggestions
             val writable = suggestions.filter { it.writable }
             // Advisory cards, such as the injury question, are not counted.
             assertTrue(writable.isNotEmpty() && writable.size < suggestions.size, "$suggestions")
-            assertEquals(mapOf(ATHLETE to writable.size), holder.pendingWritable.value)
+            runCurrent()
+            assertEquals(mapOf(ATHLETE to writable.size), summary.pendingWritable.value)
 
             holder.reject(writable.first()).join()
-            assertEquals(mapOf(ATHLETE to writable.size - 1), holder.pendingWritable.value)
+            runCurrent()
+            assertEquals(mapOf(ATHLETE to writable.size - 1), summary.pendingWritable.value)
             holder.reject(suggestions.first { !it.writable }).join()
-            assertEquals(mapOf(ATHLETE to writable.size - 1), holder.pendingWritable.value)
+            runCurrent()
+            assertEquals(mapOf(ATHLETE to writable.size - 1), summary.pendingWritable.value)
         }
 
     @Test
@@ -1185,12 +1366,15 @@ class SuggestionsHolderTest {
             // Stores the plan, ceiling and workouts the first athlete is analysed with.
             overCeilingHolder()
             val holder = holder(athletes = listOf(ATHLETE, OTHER_ATHLETE))
+            val summary = SuggestionsSummary(backgroundScope, { error("No summary load expected") }, { it.message.orEmpty() })
+            backgroundScope.launch { summary.follow(holder.state) }
             holder.analyse().join()
-            val count = assertNotNull(holder.pendingWritable.value[ATHLETE])
+            runCurrent()
+            val count = assertNotNull(summary.pendingWritable.value[ATHLETE])
 
-            // Selecting the other athlete analyses them.
+            // Selecting the other athlete analyses them while the summary keeps the first athlete's count.
             lastSession.select(OTHER_ATHLETE)
-            val counts = holder.pendingWritable.first { OTHER_ATHLETE in it }
+            val counts = summary.pendingWritable.first { OTHER_ATHLETE in it }
 
             assertEquals(count, counts[ATHLETE])
         }
@@ -1310,10 +1494,12 @@ class SuggestionsHolderTest {
                 """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":${folderStart.until(today).days},""" +
                 """"name":"Easy 5.0 mi","description":"- Easy 50m"}]"""
             serveWorkoutEvent()
-            val holder = holder(athletes = listOf(ATHLETE, OTHER_ATHLETE))
+            val reviewedEdit = edit(today)
+            val holder =
+                holder(athletes = listOf(ATHLETE, OTHER_ATHLETE), decorate = { it.copy(suggestions = it.suggestions + reviewedEdit) })
             holder.analyse().join()
 
-            val job = holder.accept(edit(today))
+            val job = holder.accept(reviewedEdit)
             lastSession.select(OTHER_ATHLETE)
             job.join()
 
@@ -1333,8 +1519,6 @@ class SuggestionsHolderTest {
                 """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":${folderStart.until(today).days},""" +
                 """"name":"Easy 5.0 mi","description":"- Easy 50m"}]"""
             serveWorkoutEvent()
-            val holder = holder()
-            holder.analyse().join()
             // Cut to a paced 4 mi, which reads back with its title and pace target.
             val after = WorkoutSnapshot("Easy 4.0 mi", null, "- easy 4mi 9:20/mi-9:40/mi Pace")
             val card =
@@ -1357,6 +1541,8 @@ class SuggestionsHolderTest {
                             ),
                         ),
                 )
+            val holder = holder(decorate = { it.copy(suggestions = it.suggestions + card) })
+            holder.analyse().join()
 
             holder.accept(card).join()
 
@@ -1393,7 +1579,8 @@ class SuggestionsHolderTest {
                 respondJson("""{"id":$WORKOUT_ID}""")
             }
             serveWorkoutEvent()
-            val holder = holder()
+            val reviewedEdit = edit(today)
+            val holder = holder(decorate = { it.copy(suggestions = it.suggestions + reviewedEdit) })
             holder.analyse().join()
             assertNull(checkNotNull(holder.state.value.context).accept)
 
@@ -1402,7 +1589,7 @@ class SuggestionsHolderTest {
             val stored = assertNotNull(PreferencesStore(prefsFile).load().plans[FOLDER_ID.toString()])
             assertEquals(PlanOrigin.EXTERNAL, stored.origin)
 
-            holder.accept(edit(today)).join()
+            holder.accept(reviewedEdit).join()
 
             val report =
                 when (val result = holder.state.value.result) {
@@ -1448,13 +1635,14 @@ class SuggestionsHolderTest {
                 """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":${folderStart.until(today).days},""" +
                 """"name":"Easy 5.0 mi","description":"- Easy 50m"}]"""
             eventsJson = workoutEventJson()
-            val holder = holder()
+            val reviewedEdit = edit(today)
+            val holder = holder(decorate = { it.copy(suggestions = it.suggestions + reviewedEdit) })
             holder.analyse().join()
             val wellnessReads = { server.requests.count { it.path == "/athlete/$ATHLETE/wellness" } }
             val before = wellnessReads()
 
             // The event PUT is unrouted, so it fails after the workout PUT went through, which is then restored.
-            holder.accept(edit(today)).join()
+            holder.accept(reviewedEdit).join()
 
             assertIs<AcceptResult.Failure>(holder.state.value.result, "${holder.state.value}")
             assertEquals(2, server.writes().count { it.path == "/athlete/$ATHLETE/workouts/$WORKOUT_ID" }, "${server.writes()}")

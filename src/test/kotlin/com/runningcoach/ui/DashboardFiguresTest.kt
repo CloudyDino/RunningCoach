@@ -33,6 +33,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
+import com.runningcoach.ui.DesktopSuggestionsSession
 import com.runningcoach.ui.components.BarKind
 import com.runningcoach.ui.theme.Spacing
 import kotlinx.datetime.LocalDate

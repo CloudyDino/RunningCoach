@@ -913,7 +913,9 @@ class DashboardHolderTest {
                 )
             var status: String? = null
 
-            LoadRunner(backgroundScope, session) { _, error -> status = error }.launch { error("unreadable") }.join()
+            LoadRunner(backgroundScope, {
+                loadErrorText(it)
+            }, session.services.logger) { _, error -> status = error }.launch { error("unreadable") }.join()
 
             assertEquals(LOAD_FAILED, status)
             assertEquals(listOf("Load failed: IllegalStateException"), logged)

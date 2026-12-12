@@ -13,9 +13,11 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.data.updateScoped
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
-import com.runningcoach.ui.WebSuggestionsSession
+import com.runningcoach.ui.SuggestionsRecovery
+import com.runningcoach.ui.SuggestionsSession
 import com.runningcoach.ui.WebThreshold
 
 internal class BrowserSuggestionsSession(
@@ -25,36 +27,35 @@ internal class BrowserSuggestionsSession(
     private val thresholdWriter: WebThreshold,
     private val detailsWriter: PlanDetailsWriter,
     private val revisions: RevisionService? = null,
+    private val recovery: SuggestionsRecovery,
     private val readError: (IntervalsApiException) -> String,
-) : WebSuggestionsSession {
-    override val athleteId get() = session.selectedAthleteId.value
+) : SuggestionsSession {
+    override val selectedAthleteId get() = session.selectedAthleteId
+    override val writes get() = session.writes
     override val selectionEpoch get() = session.selectionEpoch
+    override val selectionChanges get() = session.selectionChanges
+    override val athleteIds get() = session.athleteIds
+    override val ownerId get() = session.ownerId
+    override val client get() = session.client
 
-    override suspend fun analyse() = analyse(null)
-
-    override suspend fun analyse(folderId: Long?) = analysis.analyse(folderId, null)
+    override suspend fun analyse(
+        folderId: Long?,
+        method: MethodId?,
+    ) = analysis.analyse(folderId, method)
 
     override suspend fun reject(
         athleteId: String,
         fingerprint: String,
+        selectionEpoch: Long,
     ) {
-        val epoch = session.selectionEpoch
-        require(session.selectedAthleteId.value == athleteId) { "The selected athlete changed. Try again." }
+        requireSelected(athleteId, selectionEpoch)
         session.verificationPreferences.preferences.updateScoped(setOf(PreferenceResources.athlete(athleteId))) { prefs ->
-            require(session.selectedAthleteId.value == athleteId && session.selectionEpoch == epoch) {
-                "The selected athlete changed. Try again."
-            }
+            requireSelected(athleteId, selectionEpoch)
             prefs.withAthlete(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + fingerprint) }
         }
     }
 
     override suspend fun accept(
-        suggestion: Suggestion,
-        context: AcceptContext,
-        athleteId: String,
-    ) = acceptForSelection(suggestion, context, athleteId, session.selectionEpoch)
-
-    override suspend fun acceptForSelection(
         suggestion: Suggestion,
         context: AcceptContext,
         athleteId: String,
@@ -65,12 +66,6 @@ internal class BrowserSuggestionsSession(
     }
 
     override suspend fun acceptCalendar(
-        suggestion: Suggestion,
-        check: com.runningcoach.app.CalendarCheck,
-        athleteId: String,
-    ) = acceptCalendarForSelection(suggestion, check, athleteId, session.selectionEpoch)
-
-    override suspend fun acceptCalendarForSelection(
         suggestion: Suggestion,
         check: com.runningcoach.app.CalendarCheck,
         athleteId: String,
@@ -109,7 +104,7 @@ internal class BrowserSuggestionsSession(
         context: AcceptContext,
         athleteId: String,
         selectionEpoch: Long,
-        token: ReplaceToken,
+        token: ReplaceToken?,
     ): CreateResult {
         requireSelected(athleteId, selectionEpoch)
         return (revisions ?: return CreateResult.Failure("preflight", "Plan revisions are unavailable."))
@@ -141,4 +136,8 @@ internal class BrowserSuggestionsSession(
             "The selected athlete changed. Try again."
         }
     }
+
+    override suspend fun afterWrite() = recovery.refresh()
+
+    override fun log(message: String) = println(message)
 }

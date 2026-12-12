@@ -124,3 +124,8 @@ internal class SuggestionsSummary(
     /** Forgets the athletes no longer listed. */
     fun keep(athleteIds: List<String>) = writable.update { it.filterKeys { id -> id in athleteIds } }
 }
+
+internal suspend fun followSuggestionsSummary(
+    summary: SuggestionsSummary,
+    holder: SuggestionsHolder,
+) = summary.follow(holder.state)

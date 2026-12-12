@@ -24,6 +24,7 @@ import com.runningcoach.data.WebStorage
 import com.runningcoach.ui.AppGeneratorSession
 import com.runningcoach.ui.AppPlatform
 import com.runningcoach.ui.AthleteSummaries
+import com.runningcoach.ui.BrowserAcceptPolicy
 import com.runningcoach.ui.CalendarSpans
 import com.runningcoach.ui.DESKTOP_DOWNLOAD
 import com.runningcoach.ui.DESKTOP_RECOMMENDED
@@ -39,14 +40,15 @@ import com.runningcoach.ui.RunningCoachApp
 import com.runningcoach.ui.SAVING
 import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SignInHolder
+import com.runningcoach.ui.SuggestionsHolder
 import com.runningcoach.ui.SuggestionsSummary
 import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.WEB_REMOVE_DETAIL
-import com.runningcoach.ui.WebSuggestionsHolder
 import com.runningcoach.ui.WebTimeOff
 import com.runningcoach.ui.browserReadErrorText
 import com.runningcoach.ui.followPlanRecovery
 import com.runningcoach.ui.readLoadErrorText
+import com.runningcoach.ui.suggestionsRecoveryLock
 import com.runningcoach.ui.theme.preloadBundledFonts
 import com.runningcoach.ui.theme.preloadSymbolFallbacks
 import com.runningcoach.ui.weekProgress
@@ -183,6 +185,16 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     ),
                 )
             }
+        val suggestionsRecovery =
+            remember(session, store) {
+                BrowserSuggestionsRecovery(
+                    acceptRecovery,
+                    timeOff.threshold,
+                    detailsRecovery,
+                    planRecovery,
+                    { session.reads.selectedAthleteId.value },
+                )
+            }
         val suggestionsSession =
             remember(session, store) {
                 BrowserSuggestionsSession(
@@ -191,8 +203,9 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     accepting,
                     timeOff.threshold,
                     detailsWriter,
-                    planWriting.revisions,
-                    generatorLoadError,
+                    revisions = planWriting.revisions,
+                    recovery = suggestionsRecovery,
+                    readError = generatorLoadError,
                 )
             }
         val summary =
@@ -218,15 +231,12 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
             }
         val suggestions =
             remember(session, store) {
-                WebSuggestionsHolder(
+                SuggestionsHolder(
                     suggestionsSession,
                     scope,
-                ) {
-                    acceptRecovery.refresh()
-                    timeOff.threshold.refresh()
-                    detailsRecovery.refresh()
-                    planRecovery.refresh(session.reads.selectedAthleteId.value)
-                }
+                    BrowserAcceptPolicy,
+                    generatorSetup,
+                )
             }
         val generator =
             remember(session, store) {
@@ -292,6 +302,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         LockSource(acceptRecovery.state, { it.busy }),
                         LockSource(detailsRecovery.state, { it.busy }),
                         LockSource(suggestions.state, { it.writing }),
+                        suggestionsRecoveryLock(suggestionsRecovery.busy),
                         LockSource(generatorSetup.state, { it.busy }),
                         LockSource(generator.writeLaunches, { it > 0 }),
                         LockSource(session.writes.inFlight, { it.isNotEmpty() }, { SAVING }),
@@ -334,6 +345,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
             timeOff,
             acceptRecovery,
             suggestions,
+            suggestionsRecovery,
             detailsRecovery,
             realign,
             tab,

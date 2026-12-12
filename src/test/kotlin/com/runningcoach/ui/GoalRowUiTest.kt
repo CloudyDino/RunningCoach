@@ -56,13 +56,17 @@ class GoalRowUiTest {
             val verify = VerificationRunner(session)
             block(
                 SuggestionsHolder(
-                    session,
-                    AnalysisService(session),
-                    AcceptService(session, verify),
+                    DesktopSuggestionsSession(
+                        session,
+                        AnalysisService(session),
+                        AcceptService(session, verify),
+                        ThresholdWriter(session),
+                        testPlanDetailsWriter(session),
+                        RevisionService(session, PlanWriter(session, verify)),
+                    ),
                     scope,
-                    ThresholdWriter(session),
-                    RevisionService(session, PlanWriter(session, verify)),
-                    testPlanDetailsWriter(session),
+                    DesktopAcceptPolicy,
+                    com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 ),
             )
         } finally {
@@ -78,7 +82,7 @@ class GoalRowUiTest {
         withHolder { holder ->
             runComposeUiTest {
                 val record = PlanRecord(FOLDER_ID, OWNER, OWNER, "DANIELS", planType = type.name)
-                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder) } }
+                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder::setGoal) } }
 
                 for (text in listOf(NO_GOAL, "Set goal")) {
                     val node = onNodeWithText(text)
@@ -94,7 +98,7 @@ class GoalRowUiTest {
         withHolder { holder ->
             runComposeUiTest {
                 val record = PlanRecord(FOLDER_ID, OWNER, OWNER, "DANIELS", planType = type.name, goalTimeSec = GOAL_SEC)
-                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder) } }
+                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder::setGoal) } }
 
                 for (text in listOf("Race goal", "1:45:00", "Edit goal")) {
                     val node = onNodeWithText(text)
@@ -111,7 +115,7 @@ class GoalRowUiTest {
             runComposeUiTest {
                 val plain = PlanRecord(FOLDER_ID, OWNER, OWNER, "DANIELS", planType = PlanType.RACE.name, goalTimeSec = GOAL_SEC)
                 var record by mutableStateOf(plain)
-                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder) } }
+                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder::setGoal) } }
 
                 onNodeWithText(LAYOFF_LINE).assertDoesNotExist()
                 record = plain.copy(goalBeforeLayoff = GoalBeforeLayoffRecord("2027-03-01", GOAL_SEC - 60))

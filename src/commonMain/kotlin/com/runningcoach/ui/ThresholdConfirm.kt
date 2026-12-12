@@ -9,6 +9,7 @@ internal fun ThresholdConfirm(
     pending: PendingThreshold,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
+    enabled: Boolean = true,
 ) {
     ConfirmDialog(
         "Change the Run threshold pace?",
@@ -16,5 +17,6 @@ internal fun ThresholdConfirm(
         "Change threshold",
         onConfirm,
         onCancel,
+        enabled = enabled,
     )
 }

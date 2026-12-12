@@ -42,6 +42,8 @@ import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.syntheticSuggestion
 import com.runningcoach.testing.testClient
+import com.runningcoach.ui.DesktopAcceptPolicy
+import com.runningcoach.ui.DesktopSuggestionsSession
 import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.SuggestionsHolder
 import io.ktor.http.HttpMethod
@@ -1301,13 +1303,17 @@ class AcceptServiceTest {
             val writer = PlanWriter(session, VerificationRunner(session))
             val holder =
                 SuggestionsHolder(
-                    session,
-                    AnalysisService(session),
-                    accept,
+                    DesktopSuggestionsSession(
+                        session,
+                        AnalysisService(session),
+                        accept,
+                        ThresholdWriter(session),
+                        testPlanDetailsWriter(session),
+                        RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                    ),
                     backgroundScope,
-                    ThresholdWriter(session),
-                    RevisionService(session, PlanWriter(session, VerificationRunner(session))),
-                    testPlanDetailsWriter(session),
+                    DesktopAcceptPolicy,
+                    com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 )
             val plan = PlanFixtures.plan(PlanFixtures.request(method), 1.2)
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
@@ -1359,13 +1365,17 @@ class AcceptServiceTest {
             val writer = PlanWriter(session, VerificationRunner(session))
             val suggestions =
                 SuggestionsHolder(
-                    session,
-                    AnalysisService(session),
-                    accept,
+                    DesktopSuggestionsSession(
+                        session,
+                        AnalysisService(session),
+                        accept,
+                        ThresholdWriter(session),
+                        testPlanDetailsWriter(session),
+                        RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                    ),
                     backgroundScope,
-                    ThresholdWriter(session),
-                    RevisionService(session, PlanWriter(session, VerificationRunner(session))),
-                    testPlanDetailsWriter(session),
+                    DesktopAcceptPolicy,
+                    com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 )
             val generator =
                 GeneratorHolder(

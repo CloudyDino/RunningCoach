@@ -34,6 +34,7 @@ class AthleteReads(
     val athleteIds: List<String> get() = selection.athleteIds
     val selectedAthleteId: StateFlow<String> = selection.selectedAthleteId
     val selectionEpoch: Long get() = selection.selectionEpoch
+    val selectionChanges = selection.selectionChanges
 
     fun select(athleteId: String) = selection.select(athleteId)
 

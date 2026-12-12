@@ -40,6 +40,8 @@ import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.ConnectHolder
 import com.runningcoach.ui.DashboardHolder
+import com.runningcoach.ui.DesktopAcceptPolicy
+import com.runningcoach.ui.DesktopSuggestionsSession
 import com.runningcoach.ui.DisplayHolder
 import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.ReadOnlyViews
@@ -72,6 +74,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -970,13 +973,17 @@ class WriteSafetyTest {
 
             val suggestions =
                 SuggestionsHolder(
-                    session,
-                    AnalysisService(session),
-                    AcceptService(session, VerificationRunner(session)),
+                    DesktopSuggestionsSession(
+                        session,
+                        AnalysisService(session),
+                        AcceptService(session, VerificationRunner(session)),
+                        ThresholdWriter(session),
+                        testPlanDetailsWriter(session),
+                        RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                    ),
                     backgroundScope,
-                    ThresholdWriter(session),
-                    RevisionService(session, PlanWriter(session, VerificationRunner(session))),
-                    testPlanDetailsWriter(session),
+                    DesktopAcceptPolicy,
+                    com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 )
             testScheduler.runCurrent()
             suggestions.analyse().join()
@@ -1114,6 +1121,43 @@ class WriteSafetyTest {
         proposedValue = null,
         fingerprint = "owner-path",
     )
+
+    private fun productionSource(suffix: String): String = sourcesBySet().single { it.second.endsWith(suffix) }.third
+
+    @Test
+    fun `obsolete Suggestions recovery effects remain deleted`() {
+        val shell = productionSource("ui/ReadOnlyShell.kt")
+        assertFalse("LaunchedEffect(acceptRecovery, tab, athlete)" in shell)
+        assertFalse("LaunchedEffect(planRecovery, tab, athlete)" in shell)
+        assertFalse("LaunchedEffect(detailsRecovery, tab, athlete)" in shell)
+    }
+
+    @Test
+    fun `obsolete Suggestions seams stay deleted`() {
+        val contract = productionSource("ui/SuggestionsSession.kt")
+        val list = productionSource("ui/SuggestionsList.kt")
+        val holder = productionSource("ui/SuggestionsHolder.kt")
+
+        assertFalse("saveGoal(" in contract)
+        assertFalse("pendingWritable:" in holder)
+        assertFalse("fun injuryDateSelectable(date:" in holder)
+        assertFalse("holder: SuggestionsHolder" in list)
+    }
+
+    @Test
+    fun `desktop event listener documentation stays with its declaration`() {
+        val app =
+            RepoFiles
+                .kotlinSources()
+                .single { it.path.endsWith("ui/App.kt") }
+                .file
+                .readText()
+        assertTrue(
+            Regex(
+                """/\*\*[\s\S]*?How the desktop's screens follow a change made on another[\s\S]*?\*/\s*internal fun AppEvents\.followOnDesktop""",
+            ).containsMatchIn(app),
+        )
+    }
 
     private companion object {
         const val OWNER = "i900021"
