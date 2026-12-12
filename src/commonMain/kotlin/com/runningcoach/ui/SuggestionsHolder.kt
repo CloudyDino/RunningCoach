@@ -366,9 +366,10 @@ internal class SuggestionsHolder(
         if (!writes.begin()) return completedJob()
         return scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var analyseAfterRecovery = false
+            var stoppedMessage: String? = null
             try {
                 if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
-                val result = stoppable({ e -> stopped(athleteId, epoch, e, check) }) { write() }
+                val result = stoppable({ e -> stoppedMessage = stopped(athleteId, epoch, e, check) }) { write() }
                 if (result == null) {
                     analyseAfterRecovery = gate.partialHistory
                     return@launch
@@ -378,10 +379,10 @@ internal class SuggestionsHolder(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                stopped(athleteId, epoch, e, check)
+                stoppedMessage = stopped(athleteId, epoch, e, check)
                 analyseAfterRecovery = gate.partialHistory
             } finally {
-                finishWrite(athleteId, epoch, check, analyseAfterRecovery)
+                finishWrite(athleteId, epoch, check, analyseAfterRecovery, stoppedMessage)
             }
         }
     }
@@ -392,10 +393,12 @@ internal class SuggestionsHolder(
         epoch: Long,
         failure: Exception,
         check: String,
-    ) {
-        if (athleteId != session.selectedAthleteId.value || epoch != session.selectionEpoch) return
+    ): String? {
+        if (athleteId != session.selectedAthleteId.value || epoch != session.selectionEpoch) return null
         session.log("Suggestions write failed: ${failure::class.simpleName}")
-        mutableState.update { it.withoutActions().copy(error = "Accepting stopped: ${session.errorText(failure)} $check") }
+        val message = "Accepting stopped: ${session.errorText(failure)} $check"
+        mutableState.update { it.withoutActions().copy(error = message) }
+        return message
     }
 
     /** Refreshes recovery while this holder still owns the write lock, then releases it and reports the change. */
@@ -404,6 +407,7 @@ internal class SuggestionsHolder(
         epoch: Long,
         check: String,
         analyseAfterRecovery: Boolean = false,
+        restoreError: String? = null,
     ) {
         try {
             session.afterWrite()
@@ -412,6 +416,12 @@ internal class SuggestionsHolder(
                 session.selectionEpoch == epoch
             ) {
                 analyse().join()
+            }
+            if (restoreError != null &&
+                session.selectedAthleteId.value == athleteId &&
+                session.selectionEpoch == epoch
+            ) {
+                mutableState.update { it.copy(error = restoreError) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -476,6 +486,7 @@ internal class SuggestionsHolder(
         if (!writes.begin()) return completedJob()
         return scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var analyseAfterRecovery = false
+            var restoreError: String? = null
             try {
                 if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) return@launch
                 if (record.ownerId != session.ownerId || record.athleteId != athleteId) {
@@ -500,6 +511,8 @@ internal class SuggestionsHolder(
                     }
                     is PlanDetailsWriteResult.Refused -> {
                         mutableState.update { it.copy(error = result.message) }
+                        restoreError = result.message
+                        analyseAfterRecovery = true
                     }
                     is PlanDetailsWriteResult.Uncertain -> {
                         mutableState.update {
@@ -522,7 +535,7 @@ internal class SuggestionsHolder(
                     }
                 }
             } finally {
-                finishWrite(athleteId, epoch, CHECK_PLAN_DETAILS_MESSAGE, analyseAfterRecovery)
+                finishWrite(athleteId, epoch, CHECK_PLAN_DETAILS_MESSAGE, analyseAfterRecovery, restoreError)
             }
         }
     }

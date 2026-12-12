@@ -306,7 +306,11 @@ class SuggestionsHolderContractTest {
 
             assertEquals(listOf("pending:workout", "settled:workout"), session.journal.entries)
             assertEquals(2, session.folders.size)
-            assertNull(holder.state.value.error)
+            assertContains(
+                holder.state.value.error
+                    .orEmpty(),
+                SuggestionsHolder.CHECK_INTERVALS_MESSAGE,
+            )
             assertEquals(
                 context.suggestions,
                 holder.state.value.context
@@ -589,20 +593,11 @@ class SuggestionsHolderContractTest {
                 session.acceptFailure = IllegalStateException("private failure detail")
                 holder.accept(edit).join()
                 runCurrent()
-                if (policy === BrowserAcceptPolicy) {
-                    assertNull(holder.state.value.error)
-                    assertEquals(
-                        context.suggestions,
-                        holder.state.value.context
-                            ?.suggestions,
-                    )
-                } else {
-                    assertContains(
-                        holder.state.value.error
-                            .orEmpty(),
-                        SuggestionsHolder.CHECK_INTERVALS_MESSAGE,
-                    )
-                }
+                assertContains(
+                    holder.state.value.error
+                        .orEmpty(),
+                    SuggestionsHolder.CHECK_INTERVALS_MESSAGE,
+                )
                 assertTrue(session.logMessages.any { it.contains("IllegalStateException") })
                 assertFalse(session.logMessages.any { it.contains("private failure detail") })
                 assertFalse(holder.state.value.writing)
@@ -614,24 +609,36 @@ class SuggestionsHolderContractTest {
                 session.thresholdFailure = IllegalStateException("private threshold detail")
                 holder.confirmThreshold().join()
                 runCurrent()
-                if (policy === BrowserAcceptPolicy) {
-                    assertNull(holder.state.value.error)
-                    assertEquals(
-                        context.suggestions,
-                        holder.state.value.context
-                            ?.suggestions,
-                    )
-                } else {
-                    assertContains(
-                        holder.state.value.error
-                            .orEmpty(),
-                        SuggestionsHolder.CHECK_THRESHOLD_MESSAGE,
-                    )
-                }
+                assertContains(
+                    holder.state.value.error
+                        .orEmpty(),
+                    SuggestionsHolder.CHECK_THRESHOLD_MESSAGE,
+                )
                 assertTrue(session.logMessages.any { it.contains("IllegalStateException") })
                 assertFalse(session.logMessages.any { it.contains("private threshold detail") })
                 assertFalse(holder.state.value.writing)
             }
+        }
+
+    @Test
+    fun acceptKeepsTheCapturedAthleteWhenSelectionChangesDuringTheWrite() =
+        runTest {
+            val session = ContractSession(SuggestionsFakeProfile.DESKTOP)
+            session.analyses = { _, _ -> context }
+            session.acceptGate = CompletableDeferred()
+            val holder = SuggestionsHolder(session, backgroundScope, DesktopAcceptPolicy, session.historyGate)
+            holder.analyse().join()
+
+            val write = holder.accept(edit)
+            runCurrent()
+            session.athlete.value = "other"
+            session.epoch++
+            runCurrent()
+            session.acceptGate!!.complete(Unit)
+            write.join()
+
+            assertEquals(listOf("workout:runner"), session.writesLog)
+            assertNull(holder.state.value.result)
         }
 
     @Test
@@ -706,6 +713,46 @@ class SuggestionsHolderContractTest {
             holder.setGoal(3300).join()
             assertNull(holder.state.value.error)
             assertFalse(holder.state.value.error == SuggestionsHolder.GOAL_OTHER_ATHLETE)
+        }
+
+    @Test
+    fun aRefusedGoalReanalysesLocalChangesButBusyDoesNot() =
+        runTest {
+            val record = PlanRecord(1, "coach", "runner", "DANIELS", goalTimeSec = 3000)
+            for (profile in SuggestionsFakeProfile.entries) {
+                val session = ContractSession(profile)
+                session.analyses = { _, _ ->
+                    context.copy(record = session.goal?.let { it.first.copy(goalTimeSec = it.second) } ?: record)
+                }
+                session.goalResult = PlanDetailsWriteResult.Refused("The folder reread failed.")
+                session.goalSavesBeforeRefused = true
+                val holder = SuggestionsHolder(session, backgroundScope, profile.policy, session.historyGate)
+                holder.analyse().join()
+
+                holder.setGoal(3300).join()
+                runCurrent()
+
+                assertEquals(2, session.folders.size)
+                assertEquals(
+                    3300,
+                    holder.state.value.context
+                        ?.record
+                        ?.goalTimeSec,
+                )
+                assertEquals("The folder reread failed.", holder.state.value.error)
+
+                val busy = ContractSession(profile)
+                busy.analyses = { _, _ -> context.copy(record = record) }
+                busy.goalResult = PlanDetailsWriteResult.Busy
+                val busyHolder = SuggestionsHolder(busy, backgroundScope, profile.policy, busy.historyGate)
+                busyHolder.analyse().join()
+
+                busyHolder.setGoal(3300).join()
+                runCurrent()
+
+                assertEquals(1, busy.folders.size)
+                assertEquals(SuggestionsHolder.GOAL_BUSY_MESSAGE, busyHolder.state.value.error)
+            }
         }
 
     @Test
@@ -1045,6 +1092,28 @@ class SuggestionsHolderContractTest {
         }
 
     @Test
+    fun thresholdConfirmationIsDroppedWhenAnotherAthleteIsSelected() =
+        runTest {
+            bothProfiles {
+                holder.analyse().join()
+                holder.accept(thresholdCard).join()
+                assertEquals(
+                    threshold,
+                    holder.state.value.confirming
+                        ?.write,
+                )
+
+                session.athlete.value = "other"
+                session.epoch++
+                runCurrent()
+                holder.confirmThreshold().join()
+
+                assertNull(holder.state.value.confirming)
+                assertTrue(session.writesLog.isEmpty())
+            }
+        }
+
+    @Test
     fun workoutAndConfirmedThresholdUseTheirOwnWritePaths() =
         runTest {
             bothProfiles {
@@ -1294,6 +1363,7 @@ private class ContractSession(
     val writesLog = mutableListOf<String>()
     var goal: Triple<PlanRecord, Int, GoalBeforeLayoffRecord?>? = null
     var goalResult: PlanDetailsWriteResult = PlanDetailsWriteResult.Verified
+    var goalSavesBeforeRefused = false
     var goalFailure: Exception? = null
     var acceptFailure: Exception? = null
     var thresholdFailure: Exception? = null
@@ -1423,7 +1493,9 @@ private class ContractSession(
     ): PlanDetailsWriteResult {
         if (platform.journalWrites) journal.before("goal")
         goalFailure?.let { throw it }
-        if (goalResult != PlanDetailsWriteResult.Busy && goalResult !is PlanDetailsWriteResult.Refused) {
+        if (goalResult != PlanDetailsWriteResult.Busy &&
+            (goalResult !is PlanDetailsWriteResult.Refused || goalSavesBeforeRefused)
+        ) {
             goal = Triple(record, seconds, beforeLayoff)
         }
         if (platform.journalWrites) journal.sent("goal")

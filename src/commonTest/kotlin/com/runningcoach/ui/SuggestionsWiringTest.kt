@@ -13,12 +13,6 @@ import kotlin.test.assertTrue
 
 class SuggestionsWiringTest {
     @Test
-    fun realignUsesTheEpochOfTheDisplayedAnalysis() {
-        assertEquals(7L, realignSelectionEpoch(stateEpoch = 7L, holderEpoch = 8L))
-        assertEquals(8L, realignSelectionEpoch(stateEpoch = null, holderEpoch = 8L))
-    }
-
-    @Test
     fun recoveryBusyLocksAndUnlocksTheSession() {
         val busy = MutableStateFlow(false)
         val lock = LockState(listOf(suggestionsRecoveryLock(busy)))

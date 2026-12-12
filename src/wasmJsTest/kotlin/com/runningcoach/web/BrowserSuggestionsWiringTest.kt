@@ -61,6 +61,7 @@ import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -68,6 +69,22 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class BrowserSuggestionsWiringTest {
+    @Test
+    fun browserSessionLockIncludesSuggestionRecoveryBusyState() {
+        val busy = MutableStateFlow(false)
+        val recovery =
+            object : SuggestionsRecovery {
+                override val busy = busy
+
+                override suspend fun refresh() = Unit
+            }
+        val lock = browserLockState(emptyList(), recovery)
+
+        assertFalse(lock.isLocked())
+        busy.value = true
+        assertTrue(lock.isLocked())
+    }
+
     @Test
     fun thresholdNeedsConfirmationBeforeTheBrowserWrites() =
         runHarnessTest {

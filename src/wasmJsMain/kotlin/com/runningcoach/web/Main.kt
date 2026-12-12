@@ -41,6 +41,7 @@ import com.runningcoach.ui.SAVING
 import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SignInHolder
 import com.runningcoach.ui.SuggestionsHolder
+import com.runningcoach.ui.SuggestionsRecovery
 import com.runningcoach.ui.SuggestionsSummary
 import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.WEB_REMOVE_DETAIL
@@ -61,6 +62,11 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.datetime.plus
+
+internal fun browserLockState(
+    otherSources: List<LockSource<*>>,
+    suggestionsRecovery: SuggestionsRecovery,
+): LockState = LockState(otherSources + suggestionsRecoveryLock(suggestionsRecovery.busy))
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
@@ -294,7 +300,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
         // While a write, a recovery check or a setup step runs, nothing that would change what it applies to may start.
         val lock =
             remember(session, store) {
-                LockState(
+                browserLockState(
                     listOf(
                         LockSource(actions.state, { it.lockHint != null || it.retrying || it.loose?.saving == true }, { it.lockHint }),
                         LockSource(actions.editStatus, { it.loading }),
@@ -302,11 +308,11 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         LockSource(acceptRecovery.state, { it.busy }),
                         LockSource(detailsRecovery.state, { it.busy }),
                         LockSource(suggestions.state, { it.writing }),
-                        suggestionsRecoveryLock(suggestionsRecovery.busy),
                         LockSource(generatorSetup.state, { it.busy }),
                         LockSource(generator.writeLaunches, { it > 0 }),
                         LockSource(session.writes.inFlight, { it.isNotEmpty() }, { SAVING }),
                     ),
+                    suggestionsRecovery,
                 )
             }
         val preferences: suspend (String, Long?) -> AppPreferences? =

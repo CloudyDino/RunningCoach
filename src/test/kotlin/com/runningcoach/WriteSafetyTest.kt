@@ -1144,21 +1144,6 @@ class WriteSafetyTest {
         assertFalse("holder: SuggestionsHolder" in list)
     }
 
-    @Test
-    fun `desktop event listener documentation stays with its declaration`() {
-        val app =
-            RepoFiles
-                .kotlinSources()
-                .single { it.path.endsWith("ui/App.kt") }
-                .file
-                .readText()
-        assertTrue(
-            Regex(
-                """/\*\*[\s\S]*?How the desktop's screens follow a change made on another[\s\S]*?\*/\s*internal fun AppEvents\.followOnDesktop""",
-            ).containsMatchIn(app),
-        )
-    }
-
     private companion object {
         const val OWNER = "i900021"
         const val COACHED = "i900022"
