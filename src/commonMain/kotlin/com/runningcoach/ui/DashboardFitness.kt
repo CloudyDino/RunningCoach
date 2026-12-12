@@ -31,6 +31,8 @@ data class FitnessDay(
 data class FitnessView(
     val today: LocalDate,
     val days: List<FitnessDay>,
+    val anchorLabel: String = "Today",
+    val projectionLabel: String = "Projected",
 ) {
     val past: List<FitnessDay> get() = days.filter { it.date <= today }
     val projected: List<FitnessDay> get() = days.filter { it.date > today }
@@ -69,7 +71,8 @@ fun fitnessFatigueText(day: FitnessDay): String = "Fitness ${fitnessFigure(day.f
 /** The last projected day's figures, which manual check M6 compares with intervals.icu; null with no projection. */
 fun projectedText(view: FitnessView): String? =
     view.projected.lastOrNull()?.let {
-        "${it.date.format(Dates.weekdayDayMonth)}, projected: ${fitnessFatigueText(it)} · Form ${fitnessFigure(it.form)}"
+        val date = it.date.format(Dates.weekdayDayMonth)
+        "$date, ${view.projectionLabel.lowercase()}: ${fitnessFatigueText(it)} · Form ${fitnessFigure(it.form)}"
     }
 
 /**
@@ -96,7 +99,7 @@ fun fitnessChartText(view: FitnessView): String {
         } else {
             null
         }
-    val now = current?.let { fitnessPointText(it, projected = false) }
+    val now = current?.let { fitnessPointText(it, projected = false, projectedLabel = view.projectionLabel.lowercase()) }
     return listOfNotNull(span, trend, now, projectedText(view)).joinToString(". ")
 }
 
@@ -104,8 +107,9 @@ fun fitnessChartText(view: FitnessView): String {
 fun fitnessPointText(
     day: FitnessDay,
     projected: Boolean,
+    projectedLabel: String = "projected",
 ): String =
-    "${day.date.format(Dates.weekdayDayMonth)}${if (projected) ", projected" else ""}: " +
+    "${day.date.format(Dates.weekdayDayMonth)}${if (projected) ", $projectedLabel" else ""}: " +
         "fitness ${fitnessFigure(day.fitness)}, fatigue ${fitnessFigure(day.fatigue)}, form ${formFigure(day.form)}"
 
 /** intervals.icu's form zones, highest first: each holds a form from its [floor] up to the next zone's. */

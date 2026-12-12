@@ -1444,6 +1444,41 @@ Source: [DashboardFitness.kt](/src/commonMain/kotlin/com/runningcoach/ui/Dashboa
 Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFitnessTest.kt),
 [DashboardHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardHolderTest.kt)
 
+## Plan builder estimate
+
+The plan builder adds editable starting Fitness (CTL) and Fatigue (ATL) fields and an estimate-only Fitness/Fatigue/Form
+chart. For a future start it uses intervals.icu's complete `ctl`/`atl` wellness pair on the day before the plan starts;
+for a start today or earlier it uses today's pair. If that exact day is missing, it decays the latest complete pair on or
+before the plan start date without training: `value × exp(−days / τ)`, with `τ = 42` days for CTL and `τ = 7` days for ATL.
+With no complete pair in the wellness data read, or if that read fails, both fields default to `0` and are labelled
+respectively as no history or unavailable. The form fields are user-editable; an edit replaces that field's default and
+never changes the generated plan or its Checks.
+
+Intervals.icu cannot calculate load for these not-yet-written workouts, so each preview workout gets an app estimate from
+its generated steps. A time step uses its stated duration; a distance step derives duration from its distance and target
+pace. Target paces come from the plan's VDOT bands, and the threshold reference is that VDOT's T pace (also for Singles
+plans). Each step contributes `duration in hours × (T pace / step pace)² × 100`; workout steps and repeat counts are
+summed. The intervals.icu OpenAPI `Activity` schema exposes `icu_training_load` on activity summaries. The app calibrates
+raw estimates by the median of
+`intervals.icu icu_training_load / raw pace-load estimate` for recent completed running activities with distance, moving
+time and an upstream load. At least three valid runs are required; below that the app uses the unscaled estimate and
+labels it uncalibrated. The displayed median absolute percentage error is in-sample calibration fit, not a held-out
+accuracy guarantee. Planned workout load and the projected chart are estimates, not inputs to plan generation, checks or
+writes.
+
+Starting from the fields, the chart applies each plan day's total estimated workout load with the exponential recurrence
+`next = previous + (daily load − previous) × (1 − exp(−1 / τ))`, using the same 42-day CTL and 7-day ATL constants.
+Fitness and Fatigue share a chart; Form (CTL − ATL) is plotted beneath in a second chart with its own value range, so
+the difference remains legible rather than being compressed against CTL and ATL. Estimated days use the Fitness chart's
+dashed style.
+
+These are app defaults (no book source). Source: [TrainingLoad.kt](/src/commonMain/kotlin/com/runningcoach/domain/TrainingLoad.kt),
+[SharedGeneratorHolder.kt](/src/commonMain/kotlin/com/runningcoach/ui/SharedGeneratorHolder.kt).
+Tests: [TrainingLoadTest.kt](/src/commonTest/kotlin/com/runningcoach/domain/TrainingLoadTest.kt),
+[FitnessProjectionTest.kt](/src/commonTest/kotlin/com/runningcoach/domain/FitnessProjectionTest.kt),
+[GeneratorPrefillTest.kt](/src/test/kotlin/com/runningcoach/ui/GeneratorPrefillTest.kt),
+[GeneratorHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/GeneratorHolderTest.kt).
+
 ## Plan writes in the browser
 
 Creating, applying, replacing, revising or realigning a plan is many requests: the folder, each workout, the apply,

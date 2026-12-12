@@ -37,6 +37,7 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.WorkoutLoadEstimate
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.wholeMinutes
 import com.runningcoach.ui.components.AppButton
@@ -118,6 +119,7 @@ private const val CHECK_TINT_ALPHA = 0.18f
 internal fun PlanPreview(
     plan: GeneratedPlan,
     selectedWeek: Int,
+    workoutLoads: Map<PlannedWorkout, WorkoutLoadEstimate> = emptyMap(),
     onSelectWeek: (Int) -> Unit,
 ) {
     val units = LocalUnits.current
@@ -165,10 +167,10 @@ internal fun PlanPreview(
         if (timeOffWeeks.any { it }) LegendItem("Time off", colors.spanHoliday, LegendMark.HATCHED)
     }
     Hairline()
-    WeekPeek(plan, selectedWeek, ::volume, volumeUnit)
+    WeekPeek(plan, selectedWeek, ::volume, volumeUnit, workoutLoads)
     var allWeeks by remember { mutableStateOf(false) }
     AppButton(if (allWeeks) "Hide the other weeks" else "Show all weeks", { allWeeks = !allWeeks }, kind = ButtonKind.GHOST)
-    if (allWeeks) AllWeeks(plan, ::volume, volumeUnit)
+    if (allWeeks) AllWeeks(plan, ::volume, volumeUnit, workoutLoads)
 }
 
 /** The width of the weekday column of the week peek. */
@@ -184,6 +186,7 @@ private fun WeekPeek(
     week: Int,
     volume: (Double) -> String,
     volumeUnit: String,
+    workoutLoads: Map<PlannedWorkout, WorkoutLoadEstimate>,
 ) {
     val units = LocalUnits.current
     val spec = plan.spec
@@ -217,7 +220,7 @@ private fun WeekPeek(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     day.forEach { w ->
-                        WorkoutChip(w.name, meta = null, workoutColor(w), ChipLook.PLANNED, singleLine = true)
+                        WorkoutChip(w.name, meta = workoutLoadMeta(w, workoutLoads), workoutColor(w), ChipLook.PLANNED, singleLine = true)
                         // A one-step workout's title already says what its step does.
                         stepRows(WorkoutDoc(w.steps), units).takeIf { it.size > 1 }?.let(::oneLine)?.let { Muted(it) }
                     }
@@ -233,6 +236,7 @@ private fun AllWeeks(
     plan: GeneratedPlan,
     volume: (Double) -> String,
     volumeUnit: String,
+    workoutLoads: Map<PlannedWorkout, WorkoutLoadEstimate>,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.ml)) {
         emptyLeadInLabel(plan)?.let { label ->
@@ -251,7 +255,7 @@ private fun AllWeeks(
                     workouts.forEach { w ->
                         WorkoutChip(
                             "${dayLabel(w.date.dayOfWeek)} · ${w.name}",
-                            meta = null,
+                            meta = workoutLoadMeta(w, workoutLoads),
                             color = workoutColor(w),
                             look = ChipLook.PLANNED,
                             singleLine = true,
@@ -262,6 +266,11 @@ private fun AllWeeks(
         }
     }
 }
+
+private fun workoutLoadMeta(
+    workout: PlannedWorkout,
+    loads: Map<PlannedWorkout, WorkoutLoadEstimate>,
+): String? = loads[workout]?.load?.let { "Load ~${it.roundToLong()}" }
 
 /** A planned workout's chip colour: the race's, else its main zone's. */
 @Composable

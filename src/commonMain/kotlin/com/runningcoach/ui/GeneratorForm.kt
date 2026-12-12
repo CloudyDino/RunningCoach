@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.FitnessStartSource
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.SECONDS_PER_MINUTE
@@ -163,6 +164,33 @@ internal fun FormCard(
             }
             ManualRaceForm(holder)
         }
+        FormSection(
+            compact,
+            "Starting fitness",
+            startingFitnessSummary(state),
+            initiallyOpen = compact,
+        ) {
+            if (!compact) Text("Starting fitness", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
+            FieldRow(
+                {
+                    Field(
+                        "Fitness (CTL)",
+                        state.startingFitness,
+                        holder::setStartingFitness,
+                        error = "Enter a non-negative number.".takeIf { state.startingFitnessValue == null },
+                    )
+                },
+                {
+                    Field(
+                        "Fatigue (ATL)",
+                        state.startingFatigue,
+                        holder::setStartingFatigue,
+                        error = "Enter a non-negative number.".takeIf { state.startingFatigueValue == null },
+                    )
+                },
+            )
+            Muted(startingFitnessSourceText(state))
+        }
         if (compact) {
             HardEffortsSheet(state, holder)
         } else {
@@ -174,6 +202,39 @@ internal fun FormCard(
             HardEfforts(state, holder::toggleHardEffort)
         }
     }
+}
+
+private fun startingFitnessSummary(state: GeneratorState): String =
+    listOfNotNull(
+        state.startingFitnessValue?.let { "Fitness ${formatOneDecimal(it)}" },
+        state.startingFatigueValue?.let { "Fatigue ${formatOneDecimal(it)}" },
+    ).joinToString(" · ").ifBlank { "Not set" }
+
+internal fun startingFitnessSourceText(state: GeneratorState): String {
+    val date = state.startingFitnessDate?.format(Dates.dayMonthYear)
+    if (state.startingFitnessSource == null && state.startingFatigueSource == null) return "Edited by you."
+    if (state.startingFitnessSource == state.startingFatigueSource) {
+        return when (state.startingFitnessSource) {
+            FitnessStartSource.PROJECTED -> "Intervals.icu projection for ${date ?: "the day before plan start"}."
+            FitnessStartSource.TODAY -> "Today's intervals.icu values."
+            FitnessStartSource.DECAYED ->
+                "No projection for ${date ?: "the start date"}; the latest known values are decayed assuming no training."
+            FitnessStartSource.NO_HISTORY -> "No Fitness/Fatigue history; starting at 0."
+            FitnessStartSource.UNAVAILABLE -> "Wellness is unavailable; starting at 0."
+            null -> "Edited by you."
+        }
+    }
+
+    fun source(source: FitnessStartSource?): String =
+        when (source) {
+            FitnessStartSource.PROJECTED -> "projected"
+            FitnessStartSource.TODAY -> "from today"
+            FitnessStartSource.DECAYED -> "decayed with no training"
+            FitnessStartSource.NO_HISTORY -> "defaulted to 0"
+            FitnessStartSource.UNAVAILABLE -> "unavailable; defaulted to 0"
+            null -> "edited"
+        }
+    return "Fitness ${source(state.startingFitnessSource)} · Fatigue ${source(state.startingFatigueSource)}."
 }
 
 /**

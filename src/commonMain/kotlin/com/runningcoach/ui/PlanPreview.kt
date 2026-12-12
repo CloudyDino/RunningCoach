@@ -14,8 +14,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.runningcoach.domain.FitnessProjectionDay
 import com.runningcoach.domain.PlanValidation
+import com.runningcoach.domain.TrainingLoadCalibration
 import com.runningcoach.domain.countOf
+import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Hairline
@@ -24,6 +27,7 @@ import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.PanelHeader
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.components.asHeading
 import com.runningcoach.ui.theme.PhoneSpacing
 import com.runningcoach.ui.theme.Spacing
 import kotlinx.datetime.format
@@ -76,10 +80,45 @@ internal fun PreviewCard(
         Hairline()
         // The plan is built either way; the notice says how far below the ceiling it peaks (SPEC AC 60).
         state.warning?.let { warning -> Notice(warning.message { units.volume(plan.spec.method.volumeUnit, it) }, tone = Tone.ATTENTION) }
-        PlanPreview(plan, state.selectedWeek, holder::selectWeek)
+        PlanPreview(plan, state.selectedWeek, state.workoutLoads, holder::selectWeek)
+        if (state.fitnessProjection.isNotEmpty()) {
+            Hairline()
+            FitnessProjectionView(state.fitnessProjection, state.loadCalibration)
+        }
     }
     if (state.checks.isNotEmpty()) ChecksCard(state.checks)
 }
+
+@Composable
+internal fun FitnessProjectionView(
+    days: List<FitnessProjectionDay>,
+    calibration: TrainingLoadCalibration?,
+) {
+    if (days.isEmpty()) return
+    val anchorDate = days.first().date
+    val view =
+        FitnessView(
+            today = anchorDate,
+            days = days.map { FitnessDay(it.date, it.fitness, it.fatigue) },
+            anchorLabel = "Start",
+            projectionLabel = "Estimated",
+        )
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        Text("Fitness projection", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
+        Muted(loadEstimateCaption(calibration))
+        FitnessChart(view)
+        Text("Form", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
+        FitnessChart(view, series = fitnessChartSeries(formOnly = true))
+    }
+}
+
+internal fun loadEstimateCaption(calibration: TrainingLoadCalibration?): String =
+    if (calibration?.calibrated == true) {
+        val error = formatOneDecimal(calibration.medianAbsoluteErrorPercent ?: 0.0)
+        "Load calibrated from ${calibration.sampleCount} recent runs · median error $error%."
+    } else {
+        "Uncalibrated pace-load estimate · fewer than three recent runs with load data."
+    }
 
 /**
  * Create only and the primary Create and apply, with a muted line before them: [reason] while they cannot write, else

@@ -52,10 +52,6 @@ private const val FUTURE_TINT_ALPHA = 0.045f
 /** The share of the lines' range left above and below them, so a line never touches the plot's edge. */
 private const val RANGE_PAD = 0.08
 
-/** The labels the chart draws either side of today. */
-private const val TODAY_LABEL = "Today"
-private const val PROJECTED_CAPTION = "Projected"
-
 /** The series the Fitness chart draws, each with its value on a day. */
 internal enum class FitnessSeries(
     val label: String,
@@ -63,7 +59,11 @@ internal enum class FitnessSeries(
 ) {
     FITNESS("Fitness", FitnessDay::fitness),
     FATIGUE("Fatigue", FitnessDay::fatigue),
+    FORM("Form", FitnessDay::form),
 }
+
+internal fun fitnessChartSeries(formOnly: Boolean = false): List<FitnessSeries> =
+    if (formOnly) listOf(FitnessSeries.FORM) else listOf(FitnessSeries.FITNESS, FitnessSeries.FATIGUE)
 
 /** The colour each series is drawn in: intervals.icu's blue and violet roles. */
 @Composable
@@ -71,6 +71,7 @@ internal fun fitnessColor(series: FitnessSeries): Color =
     when (series) {
         FitnessSeries.FITNESS -> ext.data1
         FitnessSeries.FATIGUE -> ext.data2
+        FitnessSeries.FORM -> ext.data3
     }
 
 /** The colour a series' figure is written in: its line's hue, as legible text on the card. */
@@ -79,6 +80,7 @@ internal fun fitnessTextColor(series: FitnessSeries): Color =
     when (series) {
         FitnessSeries.FITNESS -> ext.figure
         FitnessSeries.FATIGUE -> ext.data2
+        FitnessSeries.FORM -> MaterialTheme.colorScheme.onSurface
     }
 
 /**
@@ -90,21 +92,23 @@ internal fun fitnessTextColor(series: FitnessSeries): Color =
 internal fun FitnessChart(
     view: FitnessView,
     modifier: Modifier = Modifier,
+    series: List<FitnessSeries> = fitnessChartSeries(),
 ) {
     val measurer = rememberTextMeasurer()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = FUTURE_TINT_ALPHA)
     val labelStyle = MaterialTheme.typography.caption.copy(color = muted, lineHeight = TextUnit.Unspecified)
-    val lines = FitnessSeries.entries.associateWith { fitnessColor(it) }
-    val words = FitnessSeries.entries.associateWith { fitnessTextColor(it) }
-    val description = fitnessChartText(view)
+    val lines = series.associateWith { fitnessColor(it) }
+    val words = series.associateWith { fitnessTextColor(it) }
+    val description =
+        if (series == listOf(FitnessSeries.FORM)) "Form estimate. ${fitnessChartText(view)}" else fitnessChartText(view)
     Box(modifier.fillMaxWidth().height(FitnessSize.chart)) {
         Canvas(
             Modifier.matchParentSize().semantics {
                 role = Role.Image
                 contentDescription = description
             },
-        ) { drawFitness(view, measurer, labelStyle, lines, words, tint, muted) }
+        ) { drawFitness(view, measurer, labelStyle, series, lines, words, tint, muted) }
         FitnessPoints(view, Modifier.matchParentSize())
     }
 }
@@ -120,7 +124,7 @@ private fun FitnessPoints(
 ) {
     Row(modifier) {
         view.days.forEach { day ->
-            val text = fitnessPointText(day, projected = day.date > view.today)
+            val text = fitnessPointText(day, projected = day.date > view.today, projectedLabel = view.projectionLabel.lowercase())
             Box(Modifier.weight(1f).fillMaxHeight().semantics { this.text = AnnotatedString(text) })
         }
     }
@@ -131,6 +135,7 @@ private fun DrawScope.drawFitness(
     view: FitnessView,
     measurer: TextMeasurer,
     labelStyle: TextStyle,
+    seriesToDraw: List<FitnessSeries>,
     lines: Map<FitnessSeries, Color>,
     words: Map<FitnessSeries, Color>,
     tint: Color,
@@ -139,15 +144,16 @@ private fun DrawScope.drawFitness(
     val days = view.days
     if (days.size < 2) return
     val end = days.last()
-    val ends = FitnessSeries.entries.map { it to "${it.label} ${fitnessFigure(it.value(end))}" }
-    val labelHeight = measurer.measure(TODAY_LABEL, labelStyle).size.height
+    val ends = seriesToDraw.map { it to "${it.label} ${fitnessFigure(it.value(end))}" }
+    val labelHeight = measurer.measure(view.anchorLabel, labelStyle).size.height
     val left = TodayDot.toPx()
     val right = size.width - endLabelsWidth(ends.map { it.second }, measurer, labelStyle) - Spacing.s.toPx()
     val plot = Rect(left, labelHeight + Spacing.xs.toPx(), right, size.height - labelHeight - Spacing.s.toPx())
     val first = days.first().date
     val span = first.daysTo(end.date).toFloat()
-    val low = days.minOf { minOf(it.fitness, it.fatigue) }
-    val high = days.maxOf { maxOf(it.fitness, it.fatigue) }
+    val values = seriesToDraw.flatMap { series -> days.map(series.value) }
+    val low = values.minOrNull() ?: return
+    val high = values.maxOrNull() ?: return
     val pad = (high - low).takeIf { it > 0 }?.times(RANGE_PAD) ?: 1.0
 
     fun x(date: LocalDate): Float = left + (right - left) * first.daysTo(date) / span
@@ -155,9 +161,19 @@ private fun DrawScope.drawFitness(
     fun y(value: Double): Float = plot.bottom - plot.height * ((value - low + pad) / (high - low + 2 * pad)).toFloat()
 
     if (view.today in first..end.date) {
-        futureRegion(x(view.today), plot, view.projected.isNotEmpty(), tint, muted, measurer, labelStyle)
+        futureRegion(
+            x(view.today),
+            plot,
+            view.projected.isNotEmpty(),
+            view.anchorLabel,
+            view.projectionLabel,
+            tint,
+            muted,
+            measurer,
+            labelStyle,
+        )
     }
-    FitnessSeries.entries.forEach { series ->
+    seriesToDraw.forEach { series ->
         val color = lines.getValue(series)
 
         fun point(day: FitnessDay) = Offset(x(day.date), y(series.value(day)))
@@ -203,13 +219,15 @@ private fun DrawScope.mondayLabels(
 }
 
 /**
- * The days after today at [todayX] tinted with [tint] over [plot]'s right part when [projected], a hairline in [line]
- * at today, and "Today" and "Projected" above the plot either side of it.
+ * The days after the anchor at [todayX] tinted with [tint] over [plot]'s right part when [projected], a hairline in
+ * [line] at the anchor, and the two labels above the plot either side of it.
  */
 private fun DrawScope.futureRegion(
     todayX: Float,
     plot: Rect,
     projected: Boolean,
+    anchorLabel: String,
+    projectionLabel: String,
     tint: Color,
     line: Color,
     measurer: TextMeasurer,
@@ -218,12 +236,14 @@ private fun DrawScope.futureRegion(
     if (projected) drawRect(tint, Offset(todayX, plot.top), Size(plot.right - todayX, plot.height))
     drawLine(line, Offset(todayX, plot.top), Offset(todayX, plot.bottom), Strokes.hairline.toPx())
     val gap = Spacing.xs.toPx()
-    val today = measurer.measure(TODAY_LABEL, style)
-    val labelY = plot.top - today.size.height - Spacing.xxs.toPx()
-    drawText(today, topLeft = Offset((todayX - gap - today.size.width).coerceAtLeast(plot.left), labelY))
+    val anchor = measurer.measure(anchorLabel, style)
+    val anchorX = (todayX - gap - anchor.size.width).coerceAtLeast(plot.left)
+    val labelY = plot.top - anchor.size.height - Spacing.xxs.toPx()
+    drawText(anchor, topLeft = Offset(anchorX, labelY))
     if (projected) {
-        val caption = measurer.measure(PROJECTED_CAPTION, style)
-        if (todayX + gap + caption.size.width <= plot.right) drawText(caption, topLeft = Offset(todayX + gap, labelY))
+        val caption = measurer.measure(projectionLabel, style)
+        val captionX = maxOf(todayX + gap, anchorX + anchor.size.width + gap)
+        if (captionX + caption.size.width <= plot.right) drawText(caption, topLeft = Offset(captionX, labelY))
     }
 }
 

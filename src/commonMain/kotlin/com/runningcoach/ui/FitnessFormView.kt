@@ -101,7 +101,7 @@ private fun FitnessFatigueLine(day: FitnessDay) {
     val colors = FitnessSeries.entries.associateWith { fitnessTextColor(it) }
     val text =
         buildAnnotatedString {
-            FitnessSeries.entries.forEachIndexed { i, series ->
+            FitnessSeries.entries.filter { it != FitnessSeries.FORM }.forEachIndexed { i, series ->
                 if (i > 0) append(" · ")
                 append("${series.label} ")
                 withStyle(SpanStyle(color = colors.getValue(series))) { append(fitnessFigure(series.value(day))) }
