@@ -39,7 +39,11 @@ class GeneratorProjectionHolderTest {
                 val base = assertNotNull(holder.state.value.baseAnchor)
                 assertTrue(holder.state.value.anchorProjected)
 
-                // This is the action the projected Fitness anchor card calls.
+                holder.selectAnchor(base)
+                assertEquals(base, holder.state.value.selectedAnchor)
+                assertFalse(holder.state.value.anchorProjected)
+
+                // This is the action the projected Fitness anchor card calls after choosing the measured anchor.
                 holder.selectAnchor(projected)
                 assertEquals(projected, holder.state.value.selectedAnchor)
                 assertTrue(holder.state.value.anchorEdited)
@@ -48,6 +52,7 @@ class GeneratorProjectionHolderTest {
                 holder.reload().join()
 
                 assertEquals(projected, holder.state.value.selectedAnchor, "the current projected card choice stays selected")
+                assertTrue(holder.state.value.anchorEdited, "the user's projected-card choice remains explicit")
                 assertTrue(holder.state.value.anchorProjected)
 
                 holder.setStartDate(bed.today.toKotlinLocalDate())
