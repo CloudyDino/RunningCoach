@@ -11,6 +11,7 @@ import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -20,6 +21,63 @@ import kotlin.test.assertTrue
 class GeneratorProjectionHolderTest {
     @TempDir
     lateinit var dir: Path
+
+    @Test
+    fun coachedAthleteUsesCompletedAndContiguousPlannedWeeksForStartingVolume() =
+        runTest {
+            val today = LocalDate.of(2026, 12, 13)
+            val bed = GeneratorTestbed(dir, today)
+            assertEquals(today, bed.today)
+            bed.athlete(OWNER)
+
+            var runId = 0
+            fun completedWeek(
+                monday: LocalDate,
+                vararg miles: Double,
+            ) = miles.mapIndexed { day, distance ->
+                val date = monday.plusDays(day.toLong())
+                date to
+                    """{"id":"farah-${runId++}","start_date_local":"${date}T07:00:00","type":"Run","distance":${distance * METERS_PER_MILE},"moving_time":${(distance * GeneratorTestbed.EASY_SEC_PER_MILE).toInt()}}"""
+            }
+
+            val completedRuns =
+                completedWeek(LocalDate.of(2026, 11, 16), 2.0, 2.0, 2.4) +
+                    completedWeek(LocalDate.of(2026, 11, 23), 3.0, 3.0, 4.0) +
+                    completedWeek(LocalDate.of(2026, 11, 30), 3.0, 3.0, 4.0) +
+                    completedWeek(LocalDate.of(2026, 12, 7), 3.0, 3.0, 3.9)
+            val plannedRuns =
+                listOf(3.0, 3.0, 4.1).mapIndexed { index, miles ->
+                    val date = LocalDate.of(2026, 12, 14).plusDays((index * 2).toLong())
+                    """{"id":${700 + index},"category":"WORKOUT","start_date_local":"${date}T07:00:00","name":"Planned run","type":"Run","distance_target":${miles * METERS_PER_MILE}}"""
+                }.joinToString(",", "[", "]")
+            bed.athlete(
+                COACHED,
+                events = plannedRuns,
+                activityRecords = completedRuns,
+                profile = """{"id":"$COACHED","name":"Farah"}""",
+                race = false,
+            )
+            val (session, holder) = bed.holder(this)
+            try {
+                session.select(COACHED)
+                testScheduler.runCurrent()
+                holder.load().join()
+                assertEquals(COACHED, session.selectedAthleteId.value)
+                assertEquals(today.toKotlinLocalDate(), holder.state.value.today)
+                assertEquals(12, holder.state.value.recentRuns.size)
+                assertEquals(6.6 * METERS_PER_MILE, holder.state.value.computedCurrentVolume!!, 0.01)
+
+                holder.setStartDate(LocalDate.of(2026, 12, 28).toKotlinLocalDate())
+                holder.load().join()
+
+                val projected = holder.state.value
+                assertEquals(10.0 * METERS_PER_MILE, projected.computedCurrentVolume!!, 0.01)
+                assertEquals(4.1 * METERS_PER_MILE, projected.computedRecentLongestRun!!, 0.01)
+                assertTrue(projected.projectedFigures?.usesProjection == true)
+            } finally {
+                session.close()
+            }
+        }
 
     @Test
     fun projectedCardSelectionRecomputesOnStartChangesAndSurvivesReload() =
@@ -114,5 +172,6 @@ class GeneratorProjectionHolderTest {
     private companion object {
         const val APPLIED_FOLDER = 881L
         const val OWNER = GeneratorTestbed.OWNER
+        const val COACHED = GeneratorTestbed.COACHED
     }
 }

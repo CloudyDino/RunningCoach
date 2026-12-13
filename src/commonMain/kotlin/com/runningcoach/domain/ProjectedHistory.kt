@@ -13,19 +13,16 @@ data class ProjectedHistory(
     val activities: List<RunActivity>,
     val plannedRuns: Int,
     val qualityWeeks: Int,
-    val coveredRunWeeks: Int,
+    val coveredFutureWeeks: Int,
     val asOf: LocalDate,
     /** Pending workouts before the start week, paired with dates for estimated CTL/ATL loads. */
     val plannedWorkouts: List<Pair<LocalDate, PlanWorkout>>,
 ) {
-    val hasEnoughCoverage: Boolean get() = coveredRunWeeks >= ProjectedHistoryBuilder.MIN_COVERED_RUN_WEEKS
+    val hasFutureCoverage: Boolean get() = coveredFutureWeeks > 0
 }
 
 /** Builds projected history from completed activities and the athlete's current calendar. */
 object ProjectedHistoryBuilder {
-    /** A full four-week current-volume window is the minimum useful future calendar coverage (app default). */
-    const val MIN_COVERED_RUN_WEEKS = 4
-
     /** A start is future only when its Monday–Sunday week is after the current week. */
     fun isFutureStart(
         today: LocalDate,
@@ -124,14 +121,32 @@ object ProjectedHistoryBuilder {
                     name = event.name,
                 )
             }
-        val lastMeasuredDay =
+        val currentWeek = mondayOnOrBefore(today)
+        val completedRunWeeks =
+            history
+                .filter { it.startDateLocal.date <= today && Analytics.countsForVolume(it) }
+                .map { mondayOnOrBefore(it.startDateLocal.date) }
+                .toSet()
+        val plannedRunWeeks =
             projectedActivities
-                .filter { Analytics.countsForVolume(it) }
-                .maxOfOrNull { it.startDateLocal.date }
+                .filter(Analytics::countsForVolume)
+                .map { mondayOnOrBefore(it.startDateLocal.date) }
+                .toSet()
+        val currentWeekCovered = currentWeek in completedRunWeeks || currentWeek in plannedRunWeeks
+        var coveredFutureWeeks = 0
+        var lastCoveredWeek = currentWeek
+        var week = currentWeek.plus(1, DateTimeUnit.WEEK)
+        while (currentWeekCovered && week < startWeek && week in plannedRunWeeks) {
+            coveredFutureWeeks++
+            lastCoveredWeek = week
+            week = week.plus(1, DateTimeUnit.WEEK)
+        }
         val asOf =
-            lastMeasuredDay?.let {
-                minOf(historyAsOf(start), mondayOnOrBefore(it).plus(1, DateTimeUnit.WEEK))
-            } ?: today
+            if (coveredFutureWeeks > 0) {
+                minOf(historyAsOf(start), lastCoveredWeek.plus(1, DateTimeUnit.WEEK))
+            } else {
+                today
+            }
         val qualityWeeks =
             classified
                 .filter { it.kind == WorkoutKind.QUALITY }
@@ -140,19 +155,11 @@ object ProjectedHistoryBuilder {
                 .filterNot { restrictedWeek(spans, it) }
                 .distinct()
                 .size
-        val coveredRunWeeks =
-            projectedActivities
-                .filter { Analytics.countsForVolume(it) }
-                .map { mondayOnOrBefore(it.startDateLocal.date) }
-                .filter { it < asOf }
-                .filterNot { restrictedWeek(spans, it) }
-                .distinct()
-                .size
         return ProjectedHistory(
             activities = history.filter { it.startDateLocal.date <= today } + projectedActivities,
             plannedRuns = pending.size,
             qualityWeeks = qualityWeeks,
-            coveredRunWeeks = coveredRunWeeks,
+            coveredFutureWeeks = coveredFutureWeeks,
             asOf = asOf,
             plannedWorkouts =
                 pending.mapNotNull { event ->

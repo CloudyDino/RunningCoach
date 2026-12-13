@@ -463,16 +463,19 @@ and chapter) or is marked as the app's own choice.
   applied-plan workouts and loose planned runs both count. An event paired to an activity already completed today is not
   counted twice. Projected runs are measured like completed runs, then current and established volume, the recent longest
   run, recent injury and the run pattern use the same history rules below; calendar SICK, INJURED, HOLIDAY and away spans
-  therefore keep their existing effects. History is measured as of the Monday on or before the start, dropping that
-  partial start week. Its coverage ends with the week of the last measurable scheduled run; later weeks are unknown, not
-  zeros. At least 4 covered run weeks are required before the app uses projected figures; otherwise it falls back to
-  today's history. This four-week coverage threshold and the partial-week choice are app default (no book source).
+  therefore keep their existing effects. History   is measured as of the Monday on or before the start, dropping that
+  partial start week. Coverage is contiguous from the current week: it counts when completed or planned runs exist,
+  and each following week extends coverage only when planned runs exist. The Monday after the last such week is the
+  projection's as-of date, capped at the Monday on or before the plan start; an empty week stops coverage, so later runs
+  remain unknown rather than filling intervening weeks with zeros. At least one future week must be covered to use the
+  projection; otherwise the app falls back to today's history. Completed and planned weeks can therefore combine in the
+  four-week current-volume window. This contiguous-coverage rule and the partial-week choice are app default (no book source).
   When applying a later-starting plan, the replace confirmation uses the Monday on or before its requested start as the
   delete boundary, except that today's first changeable day takes precedence when later. Earlier workouts stay on the
   calendar so the athlete can complete them first; their calendar chips say "From <old plan name>" and remain uneditable.
   Today's-week and earlier starts use today's history without projection.
-- **Projected current volume**: for a future start with enough calendar coverage, the current weekly volume field shows
-  the projected value as a hint and remains editable; a typed value overrides it. The longest recent run is calculated
+- **Projected current volume**: for a future start with at least one contiguous covered future week, the current weekly
+  volume field shows the projected value as a hint and remains editable; a typed value overrides it. The longest recent run is calculated
   from the same history and used by the per-run progression guard and plan basis, with no user input. The run-pattern
   fields use the projected pattern until the user edits them. If the user selects a measured anchor, that selection is
   used as-is. A stored projected anchor keeps the measured anchor's source and has a separate `projected` flag, default

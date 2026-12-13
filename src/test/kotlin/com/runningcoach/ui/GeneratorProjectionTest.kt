@@ -27,6 +27,7 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RaceReadiness
+import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.Vdot
@@ -37,6 +38,8 @@ import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.midSecPerMi
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.plus
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -56,6 +59,17 @@ class GeneratorProjectionTest {
     private val baseAnchor =
         AnchorCandidate(AnchorSource.RACE, today, FIVE_K_M, Vdot.raceTimeSec(40.0, FIVE_K_M), "race")
     private val method = methodFor(MethodId.DANIELS)
+    private val currentWeekRun =
+        RunActivity(
+            id = "current-week",
+            startDateLocal = LocalDateTime(com.runningcoach.domain.mondayOnOrBefore(today).plus(1, DateTimeUnit.DAY), LocalTime(8, 0)),
+            type = "Run",
+            distanceM = 5 * METERS_PER_MILE,
+            movingTimeSec = 2700,
+            elapsedTimeSec = 2700,
+            race = false,
+            pairedEventId = null,
+        )
     private val events =
         (0 until 6).flatMap { week ->
             val monday =
@@ -110,7 +124,7 @@ class GeneratorProjectionTest {
             settings = AthleteSettings(),
             calendarEvents = events,
             eventsThrough = start,
-            historyRuns = emptyList(),
+            historyRuns = listOf(currentWeekRun),
             appliedFolderId = 12,
         )
 
@@ -149,7 +163,7 @@ class GeneratorProjectionTest {
         assertEquals(41.0, AnchorSelector.anchorVdot(form.selectedAnchor!!), 0.02)
         assertEquals(20 * METERS_PER_MILE, form.projectedFigures?.readiness?.weeklyDistanceM!!, 0.001)
         assertEquals(5 * METERS_PER_MILE, form.projectedFigures?.readiness?.longestRunM!!, 0.001)
-        assertEquals(6, form.projectedFigures?.readiness?.weeksWithRuns)
+        assertEquals(7, form.projectedFigures?.readiness?.weeksWithRuns)
         assertEquals(20 * METERS_PER_MILE, request.basis.currentVolume!!, 0.001)
         assertEquals(5 * METERS_PER_MILE, request.basis.recentLongestRun!!, 0.001)
         assertEquals(AnchorSource.RACE, request.anchor?.source)
@@ -172,7 +186,7 @@ class GeneratorProjectionTest {
         val readiness = assertNotNull(form.projectedFigures?.readiness)
         val expected = RaceReadiness.suggest(readiness, MethodId.DANIELS)
 
-        assertEquals(6, readiness.weeksWithRuns)
+        assertEquals(7, readiness.weeksWithRuns)
         assertNotEquals(FIVE_K_M, expected)
         assertEquals(expected, form.raceDistanceM)
     }
@@ -198,6 +212,33 @@ class GeneratorProjectionTest {
         assertEquals(FitnessStartSource.PROJECTED_RUNS, form.startingFatigueSource)
         assertTrue(assertNotNull(form.startingFitness) > decayed.fitness)
         assertTrue(assertNotNull(form.startingFatigue) > decayed.fatigue)
+    }
+
+    @Test
+    fun startingFitnessUsesTheSameContiguousCoverageRule() {
+        val wellness = listOf(WellnessRecord(today, mapOf("ctl" to 40.0, "atl" to 50.0)))
+
+        fun form(calendarEvents: List<CalendarEvent>) =
+            GeneratorDefaults.refresh(
+                GeneratorState(
+                    today = today,
+                    startDate = start,
+                    planType = PlanType.MAINTENANCE,
+                    selectedAnchor = baseAnchor,
+                ),
+                loaded.copy(wellnessRecords = wellness, calendarEvents = calendarEvents),
+                emptySet(),
+            )
+
+        val oneContiguousWeek = form(events.take(4))
+        assertTrue(oneContiguousWeek.projectedFigures?.usesProjection == true)
+        assertEquals(FitnessStartSource.PROJECTED_RUNS, oneContiguousWeek.startingFitnessSource)
+        assertEquals(FitnessStartSource.PROJECTED_RUNS, oneContiguousWeek.startingFatigueSource)
+
+        val distantRunAfterGap = form(listOf(events.last()))
+        assertFalse(distantRunAfterGap.projectedFigures?.usesProjection == true)
+        assertEquals(FitnessStartSource.DECAYED, distantRunAfterGap.startingFitnessSource)
+        assertEquals(FitnessStartSource.DECAYED, distantRunAfterGap.startingFatigueSource)
     }
 
     @Test
@@ -248,9 +289,10 @@ class GeneratorProjectionTest {
         val bands = method.bands(AnchorSelector.anchorVdot(baseAnchor))
         val thresholdPace = assertNotNull(bands.t).midSecPerMi
         val easyPace = bands.e.midSecPerMi
+        val loadScale = com.runningcoach.domain.TrainingLoad.calibrate(inputs.historyRuns, thresholdPace).scale
         val intensitySquared = (thresholdPace / easyPace) * (thresholdPace / easyPace)
-        val expectedTimeLoad = 45.0 / 60 * intensitySquared * 100
-        val expectedDistanceLoad = (5 * easyPace) / 3600 * intensitySquared * 100
+        val expectedTimeLoad = 45.0 / 60 * intensitySquared * 100 * loadScale
+        val expectedDistanceLoad = (5 * easyPace) / 3600 * intensitySquared * 100 * loadScale
 
         assertEquals(expectedTimeLoad, loads.getValue(timeEvent.date), 0.0001)
         assertEquals(expectedDistanceLoad, loads.getValue(distanceEvent.date), 0.0001)
@@ -411,7 +453,7 @@ class GeneratorProjectionTest {
     }
 
     @Test
-    fun oneLooseCalendarRunFallsBackToTheCompletedWeeklyVolume() {
+    fun oneLooseCalendarRunInTheNextWeekExtendsContiguousCoverage() {
         val historical = com.runningcoach.domain.ProgressionBasis(currentVolume = 20 * METERS_PER_MILE)
         val oneRun =
             loaded.copy(
@@ -430,8 +472,8 @@ class GeneratorProjectionTest {
                 emptySet(),
             )
 
-        assertEquals(20 * METERS_PER_MILE, form.computedCurrentVolume)
-        assertFalse(form.projectedFigures?.usesProjection == true)
+        assertTrue(form.projectedFigures?.usesProjection == true)
+        assertEquals(5 * METERS_PER_MILE, form.computedRecentLongestRun)
     }
 
     @Test

@@ -68,14 +68,14 @@ class ProjectedHistoryCommonTest {
         assertEquals(16, projection.plannedRuns)
         assertEquals(16, projection.plannedWorkouts.size)
         assertTrue(projection.plannedWorkouts.all { it.first < LocalDate(2026, 2, 2) })
-        assertEquals(4, projection.coveredRunWeeks)
-        assertTrue(projection.hasEnoughCoverage)
+        assertEquals(3, projection.coveredFutureWeeks)
+        assertTrue(projection.hasFutureCoverage)
         assertEquals(20 * METERS_PER_MILE, basis.currentVolume!!, 0.001)
         assertEquals(5 * METERS_PER_MILE, basis.recentLongestRun!!, 0.001)
     }
 
     @Test
-    fun oneScheduledRunIsTooLittleCoverageToReplaceTheCompletedHistory() {
+    fun aCurrentWeekRunAloneDoesNotProvideFutureCoverage() {
         val projection =
             ProjectedHistoryBuilder.build(
                 emptyList(),
@@ -86,8 +86,49 @@ class ProjectedHistoryCommonTest {
                 null,
             )!!
 
-        assertEquals(1, projection.coveredRunWeeks)
-        assertFalse(projection.hasEnoughCoverage)
+        assertEquals(0, projection.coveredFutureWeeks)
+        assertFalse(projection.hasFutureCoverage)
+        assertEquals(today, projection.asOf)
+    }
+
+    @Test
+    fun oneContiguousFutureRunWeekIsEnoughCoverage() {
+        val projection =
+            ProjectedHistoryBuilder.build(
+                emptyList(),
+                listOf(
+                    calendarRun(1, today.plus(2, kotlinx.datetime.DateTimeUnit.DAY), 5 * METERS_PER_MILE),
+                    calendarRun(2, today.plus(9, kotlinx.datetime.DateTimeUnit.DAY), 5 * METERS_PER_MILE),
+                ),
+                today,
+                LocalDate(2026, 4, 6),
+                method,
+                null,
+            )!!
+
+        assertEquals(1, projection.coveredFutureWeeks)
+        assertTrue(projection.hasFutureCoverage)
+        assertEquals(LocalDate(2026, 1, 19), projection.asOf)
+    }
+
+    @Test
+    fun loneDistantRunAfterAnEmptyWeekDoesNotExtendCoverage() {
+        val projection =
+            ProjectedHistoryBuilder.build(
+                emptyList(),
+                listOf(
+                    calendarRun(1, today.plus(2, kotlinx.datetime.DateTimeUnit.DAY), 5 * METERS_PER_MILE),
+                    calendarRun(2, today.plus(23, kotlinx.datetime.DateTimeUnit.DAY), 5 * METERS_PER_MILE),
+                ),
+                today,
+                LocalDate(2026, 2, 2),
+                method,
+                null,
+            )!!
+
+        assertEquals(0, projection.coveredFutureWeeks)
+        assertFalse(projection.hasFutureCoverage)
+        assertEquals(today, projection.asOf)
     }
 
     @Test

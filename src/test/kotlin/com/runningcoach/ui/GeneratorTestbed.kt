@@ -43,9 +43,10 @@ import java.time.temporal.TemporalAdjusters
  */
 internal class GeneratorTestbed(
     dir: Path,
+    today: LocalDate = PlanFixtures.TODAY,
 ) {
     val server = FakeIntervalsServer()
-    val today: LocalDate = PlanFixtures.TODAY
+    val today: LocalDate = today
     val store = PreferencesStore(Files.createDirectories(dir).resolve("preferences.json"))
     private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
 
@@ -128,6 +129,7 @@ internal class GeneratorTestbed(
         weeklyRuns: Int = 4,
         runMiles: Double = 5.0,
         weeks: Int = 8,
+        activityRecords: List<Pair<LocalDate, String>>? = null,
         longRunMiles: Double? = null,
         events: String? = "[]",
         profile: String? = null,
@@ -164,7 +166,7 @@ internal class GeneratorTestbed(
         )
         server.on(HttpMethod.Get, "/athlete/$athleteId/activities") { request ->
             val range = LocalDate.parse(request.url.parameters["oldest"])..LocalDate.parse(request.url.parameters["newest"])
-            respondJson((runs + races).filter { it.first in range }.joinToString(",", "[", "]") { it.second })
+            respondJson((activityRecords ?: (runs + races)).filter { it.first in range }.joinToString(",", "[", "]") { it.second })
         }
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities/.+", body = """[{"id":"race","icu_intervals":[]}]""")
         if (!skipEvents) {

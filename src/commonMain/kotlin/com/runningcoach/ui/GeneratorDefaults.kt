@@ -289,7 +289,7 @@ internal object GeneratorDefaults {
                 bands,
                 loaded.spans,
             ) ?: return null
-        val usesProjection = history.hasEnoughCoverage
+        val usesProjection = history.hasFutureCoverage
         val bases =
             if (usesProjection) {
                 VolumeUnit.entries.associateWith {
@@ -329,6 +329,7 @@ internal object GeneratorDefaults {
                     ?.let { thresholdPace ->
                         val scale = TrainingLoad.calibrate(loaded.historyRuns, thresholdPace).scale
                         history.plannedWorkouts
+                            .filter { (date, _) -> date < history.asOf }
                             .groupBy({ it.first }, { it.second })
                             .mapValues { (_, workouts) ->
                                 workouts.sumOf { workout ->
