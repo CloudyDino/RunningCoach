@@ -15,6 +15,7 @@ import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
@@ -307,24 +308,28 @@ class GeneratorProjectionTest {
                     ),
             )
 
-        fun plan(inputs: LoadedInputs, startDate: LocalDate) =
-            GeneratorDefaults.refresh(
-                GeneratorState(
-                    today = today,
-                    startDate = startDate,
-                    planType = PlanType.MAINTENANCE,
-                    ceiling = VolumeInput.typed("20", METERS_PER_MILE),
-                    selectedAnchor = baseAnchor,
-                ),
-                inputs,
-                emptySet(),
-            ).let { form ->
-                assertNull(form.projectedFigures)
-                val (request, errors) = GeneratorRequest.read(form, inputs)
-                assertEquals(emptyMap(), errors)
-                val valid = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(assertNotNull(request)))
-                PlanGenerator.generate(valid.spec)
-            }
+        fun plan(
+            inputs: LoadedInputs,
+            startDate: LocalDate,
+        ): GeneratedPlan {
+            val form =
+                GeneratorDefaults.refresh(
+                    GeneratorState(
+                        today = today,
+                        startDate = startDate,
+                        planType = PlanType.MAINTENANCE,
+                        ceiling = VolumeInput.typed("20", METERS_PER_MILE),
+                        selectedAnchor = baseAnchor,
+                    ),
+                    inputs,
+                    emptySet(),
+                )
+            assertNull(form.projectedFigures)
+            val (request, errors) = GeneratorRequest.read(form, inputs)
+            assertEquals(emptyMap(), errors)
+            val valid = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(assertNotNull(request)))
+            return PlanGenerator.generate(valid.spec)
+        }
 
         for (startDate in listOf(today, today.plus(1, DateTimeUnit.DAY))) {
             assertEquals(
