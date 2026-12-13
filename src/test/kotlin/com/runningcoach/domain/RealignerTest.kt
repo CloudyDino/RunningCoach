@@ -166,6 +166,37 @@ class RealignerTest {
     }
 
     @Test
+    fun `realigning a not-yet-started plan keeps its recorded basis`() {
+        val futurePlan = plan(start = today.plusDays(7))
+        val recordedBasis =
+            ProgressionBasis(
+                currentVolume = 20 * METERS_PER_MILE,
+                establishedVolume = 24 * METERS_PER_MILE,
+                recentLongestRun = 8 * METERS_PER_MILE,
+                peakWeek = 30 * METERS_PER_MILE,
+            )
+        val todayBasis =
+            ProgressionBasis(
+                currentVolume = 10 * METERS_PER_MILE,
+                establishedVolume = 12 * METERS_PER_MILE,
+                recentLongestRun = 4 * METERS_PER_MILE,
+                peakWeek = 15 * METERS_PER_MILE,
+            )
+        val analysis = input(futurePlan, basis = todayBasis).copy(planBasis = recordedBasis)
+
+        val proposal = Realigner.propose(analysis, raceDate = today.plusWeeks(16).toKotlinLocalDate())
+
+        assertEquals(recordedBasis, proposal.basis)
+        assertEquals(
+            recordedBasis.currentVolume,
+            proposal.plan
+                ?.spec
+                ?.basis
+                ?.currentVolume,
+        )
+    }
+
+    @Test
     fun `AC 135, 228 after the accepted 10-16 Mar away period the runs to 23 Mar are easy halves then three quarters of V_pre`() {
         val away = DateStretch(LocalDate.of(2027, 3, 10), LocalDate.of(2027, 3, 16))
         val plan = plan(availability = PlanFixtures.away(away.first.toJavaLocalDate()..away.last.toJavaLocalDate()))

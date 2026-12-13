@@ -689,6 +689,32 @@ class RevisionServiceTest {
             }
         }
 
+    @Test
+    fun `an Away revision of a not-yet-started plan keeps its recorded basis`() =
+        runTest {
+            today = start.minusDays(1)
+            val recordedBasis =
+                ProgressionBasis(
+                    currentVolume = 14 * METERS_PER_MILE,
+                    establishedVolume = 18 * METERS_PER_MILE,
+                    recentLongestRun = 5 * METERS_PER_MILE,
+                    peakWeek = 24 * METERS_PER_MILE,
+                )
+            replacedRecord = replacedRecord.copy(basis = DtoMapping.progressionBasisRecord(recordedBasis))
+            Library()
+            storePrefs()
+
+            val (context, _, result) = accepted(revisions())
+
+            assertIs<CreateResult.Success>(result)
+            val written = store.load().plans.getValue("$REVISED_ID")
+            assertEquals(replacedRecord.basis, written.basis)
+            assertNotEquals(
+                context.accept?.athleteBasis?.currentVolume,
+                DtoMapping.progressionBasis(checkNotNull(written.basis)).currentVolume,
+            )
+        }
+
     /** The discriminating fixture of AC 220/221: today [day] days from the folder start, away Tuesday to Thursday of week 6. */
     private fun shortTrip(day: Int) {
         today = start.plusDays(day.toLong())

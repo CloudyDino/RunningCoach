@@ -166,10 +166,12 @@ object Realigner {
      */
     private fun basis(
         input: AnalysisInput,
+        plan: AnalysedPlan,
         method: TrainingMethod,
         layoff: DateStretch?,
     ): ProgressionBasis {
-        val todays = input.athleteBasis
+        val preStart = plan.requestedStartDate?.let { it > input.today } == true
+        val todays = if (preStart) input.planBasis ?: input.athleteBasis else input.athleteBasis
         val window = layoff?.let(GradedReturn::window) ?: return todays
         val vPre = LayoffRule.preBreakMean(input, method, layoff.first) ?: return todays
         val returning = vPre * checkNotNull(GradedReturn.share(window, window.first))
@@ -246,7 +248,7 @@ object Realigner {
                         }
                     known?.let { stretch.first to it }
                 }.toMap()
-        val basis = basis(input, plan.method, layoff)
+        val basis = basis(input, plan, plan.method, layoff)
         val request =
             PlanRequest(
                 name = plan.folder.name,
@@ -406,7 +408,7 @@ object Realigner {
                 first,
                 last,
             )
-        val basis = basis(input, plan.method, layoff)
+        val basis = basis(input, plan, plan.method, layoff)
         val intent = shiftedIntent(input, plan, layoff, resolved, basis, start, first, last, shift)
         var encodable = true
         val edited = { analysed: AnalysedPlan, drafts: List<RuleDraft> ->

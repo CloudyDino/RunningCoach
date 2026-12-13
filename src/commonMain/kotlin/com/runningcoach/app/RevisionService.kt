@@ -80,6 +80,12 @@ class RevisionService(
             val revised = PlanRevision.workouts(dated, action.ops, first.minus(1, DateTimeUnit.DAY), start)
             val plan = analysed(ctx, folder, replaced)
             val carry = PlanDeviations.carry(DtoMapping.acceptedDeviations(replaced), plan, revised)
+            val storedBasis =
+                replaced.requestedStartDate
+                    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    ?.takeIf { it > today }
+                    ?.let { replaced.basis?.let(DtoMapping::progressionBasis) }
+            val revisionBasis = storedBasis ?: ctx.athleteBasis
             FolderToWrite(
                 name = folder.name,
                 folderStart = start,
@@ -97,7 +103,7 @@ class RevisionService(
                         today,
                         revised,
                         action,
-                        ctx.athleteBasis,
+                        revisionBasis,
                         ctx.runsPerWeek,
                         athleteId,
                         ownerId,
