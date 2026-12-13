@@ -92,7 +92,7 @@ class PhonePagesUiTest {
             assertTrue(onAllNodes(hasText("Runs per week and available days")).fetchSemanticsNodes().isEmpty())
             onNodeWithText("Availability").performScrollTo().performClick()
             onNodeWithText("Runs per week and available days").assertExists()
-            onNodeWithText("Current weekly volume").assertExists()
+            onNodeWithText("Starting weekly volume").assertExists()
 
             // The hard efforts open as a full-screen list, closed by Done.
             onNodeWithText("None ticked").performScrollTo().performClick()

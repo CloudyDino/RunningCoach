@@ -283,7 +283,7 @@ private fun HardEffortsSheet(
 
 private const val HARD_EFFORTS = "Hard efforts"
 
-/** The volume section's summary: the current weekly volume and, when there is one, the ceiling, in the display unit. */
+/** The volume section's summary: the starting weekly volume and, when there is one, the ceiling, in the display unit. */
 private fun volumeSummary(
     state: GeneratorState,
     units: Units,
@@ -300,7 +300,7 @@ private fun volumeSummary(
 }
 
 /**
- * The current weekly volume and weekly ceiling in the display unit (distance plans) or minutes (time plans); a calendar
+ * The starting weekly volume and ceiling in the display unit (distance plans) or minutes (time plans); a calendar
  * that could not be read is noted under them.
  */
 @Composable
@@ -317,7 +317,7 @@ private fun VolumeFields(
     FieldRow(
         {
             Field(
-                "Current weekly volume",
+                "Starting weekly volume",
                 state.currentVolumeText(perUnit),
                 { holder.setCurrentVolumeIn(it, perUnit) },
                 placeholder = state.currentVolumeHint(perUnit),

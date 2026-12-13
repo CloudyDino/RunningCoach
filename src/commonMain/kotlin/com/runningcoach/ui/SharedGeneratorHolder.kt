@@ -553,7 +553,7 @@ open class SharedGeneratorHolder(
 
     /**
      * Switches the method. The ceiling becomes the new unit's draft or stored value, else blank for that method's
-     * default (AC 74); a typed current volume is kept only while the unit stays the same. Down weeks follow the method's
+     * default (AC 74); a typed starting weekly volume is kept only while the unit stays the same. Down weeks follow the method's
      * default until the user picks one (SPEC AC 85, [GeneratorDefaults.refresh]). The race distance and date stay as they
      * are, suggested or chosen: the race the runner aims at does not depend on the method (QA-2); the goal and the notes
      * follow the new method.
@@ -812,7 +812,7 @@ open class SharedGeneratorHolder(
     }
 
     /**
-     * Sets the current weekly volume from [text] typed in a display unit of [perUnit] metres or seconds; the generator
+     * Sets the starting weekly volume from [text] typed in a display unit of [perUnit] metres or seconds; the generator
      * receives it in place of the computed one (AC 65), and the text is kept as typed. Blank text goes back to the
      * computed value, which the blank field shows as its hint.
      */

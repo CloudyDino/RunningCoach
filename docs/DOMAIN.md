@@ -166,7 +166,7 @@ applied generated plan, a Settings ceiling remains local and is the fallback whe
 override. Never use the athlete's past maximum. The allowed volume depends on the plan:
 
 - A plan the app generated stores the progression basis it was built from: current volume, established volume,
-  whether a recent injury turned regain off, the longest recent run and whether the user typed the current volume.
+  whether a recent injury turned regain off, the longest recent run and whether the user typed the starting weekly volume.
   Rule 1 rebuilds the generator's levels from that basis, holds included, from full week 1, so the app's own
   step-ups are never flagged, and later changes in the athlete's history (an established block ageing out of the
   read, an edited current volume) cannot flag them either.
@@ -474,7 +474,7 @@ and chapter) or is marked as the app's own choice.
   delete boundary, except that today's first changeable day takes precedence when later. Earlier workouts stay on the
   calendar so the athlete can complete them first; their calendar chips say "From <old plan name>" and remain uneditable.
   Today's-week and earlier starts use today's history without projection.
-- **Projected current volume**: for a future start with at least one contiguous covered future week, the current weekly
+- **Starting weekly volume**: for a future start with at least one contiguous covered future week, the Starting weekly
   volume field shows the projected value as a hint and remains editable; a typed value overrides it. The longest recent run is calculated
   from the same history and used by the per-run progression guard and plan basis, with no user input. The run-pattern
   fields use the projected pattern until the user edits them. If the user selects a measured anchor, that selection is
@@ -605,7 +605,7 @@ and chapter) or is marked as the app's own choice.
   A run held to a limited day's or a return window's cap counts as a run fewer, so a week left with two uncapped runs
   splits evenly too, and carries no strides or hill sprints on them. app default (no book source)
 - **Low-volume per-run baseline**: the per-run baseline is never under the method minimum, whatever the recent
-  longest run; with no recent run, or a typed current volume, it is also at least current volume over runs per week.
+  longest run; with no recent run, or a typed starting weekly volume, it is also at least current volume over runs per week.
   app default (no book source)
 - **Low-volume race week**: race week's easy days share its budget as a training week's do: as many as keep the
   method minimum each, those nearest the race; a budget under one minimum run leaves race week shakeouts at the method

@@ -25,7 +25,7 @@ data class ChecklistItem(
 /**
  * What the plan needs before its preview can build, in form order, each done or still needed: the method; a Race
  * plan's race distance and race date, a Base plan's weeks, a Post-race plan's race run and race day; the start; the
- * fitness anchor, "estimated from your easy runs" for an estimate (QA-1); and, for a plan with a ceiling, the current weekly volume while none is known. [distanceName] names a
+ * fitness anchor, "estimated from your easy runs" for an estimate (QA-1); and, for a plan with a ceiling, the starting weekly volume while none is known. [distanceName] names a
  * distance, such as an anchor's, in the display unit.
  */
 fun previewChecklist(
@@ -65,7 +65,7 @@ fun previewChecklist(
         }
     items += ChecklistItem("Fitness anchor", anchor, "a race result or a hard effort")
     if (state.planType != PlanType.POST_RACE && state.currentVolume.text.isBlank() && state.currentVolumeValue == null) {
-        items += ChecklistItem("Current weekly volume", null, "your current weekly volume")
+        items += ChecklistItem("Starting weekly volume", null, "your starting weekly volume")
     }
     return items
 }

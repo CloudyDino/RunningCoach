@@ -47,7 +47,7 @@ object PlanRequestValidator {
     const val NO_ANCHOR_MESSAGE =
         "Mark an activity as a hard effort or enter a recent race result, so the plan has a fitness anchor."
     const val NO_CEILING_MESSAGE = "Enter a weekly volume ceiling, so the plan knows how much volume it may build to."
-    const val NO_CURRENT_VOLUME_MESSAGE = "Enter your current weekly volume, so the plan has a starting volume."
+    const val NO_CURRENT_VOLUME_MESSAGE = "Enter your starting weekly volume to build this plan."
     const val NO_FITTING_CEILING_MESSAGE = "No weekly volume ceiling fits this plan."
 
     /** The runs per week a plan may have (SPEC "Generator input limits and constraints"). */

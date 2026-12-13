@@ -158,7 +158,7 @@ class DomainDocTest {
         val PROGRESSION_TOPICS =
             setOf(
                 "Future-start projection",
-                "Projected current volume",
+                "Starting weekly volume",
                 "Projected VDOT",
                 "Current volume",
                 "Established volume",

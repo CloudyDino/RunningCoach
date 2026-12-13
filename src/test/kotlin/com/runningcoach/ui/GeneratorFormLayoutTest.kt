@@ -166,7 +166,7 @@ class GeneratorFormLayoutTest {
             listOf("Starting fitness", "Fitness (CTL)", "Fatigue (ATL)", "Longest recent run").forEach {
                 assertFalse(it in shown, "'$it' should not be shown")
             }
-            assertTrue("Current weekly volume" in shown)
+            assertTrue("Starting weekly volume" in shown)
             assertTrue("Fitness anchor" in shown)
             assertFalse(shown.any { it.contains("No remaining planned runs") })
             assertFalse(shown.any { it.contains("Projected longest recent run") })

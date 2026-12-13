@@ -55,7 +55,7 @@ test("the phone Plan form omits computed starting inputs and projection notice",
         await expect(page.getByText(label, { exact: true }), `${label} is not shown`).toHaveCount(0);
     }
     await press(page, page.getByRole("button", { name: /^Volume/ }));
-    await expect(page.getByText("Current weekly volume", { exact: true })).toBeAttached();
+    await expect(page.getByText("Starting weekly volume", { exact: true })).toBeAttached();
     await expect(page.getByText("Longest recent run", { exact: true })).toHaveCount(0);
     await expect(page.getByText(/No remaining planned runs are on the calendar/)).toHaveCount(0);
     await expect(page.getByText(/Projected longest recent run/)).toHaveCount(0);

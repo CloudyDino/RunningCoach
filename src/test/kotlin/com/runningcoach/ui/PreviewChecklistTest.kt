@@ -46,7 +46,7 @@ class PreviewChecklistTest {
     @Test
     fun `without an anchor or a current volume both are still needed, and a post-race plan needs its race day`() {
         val bare = form.copy(selectedAnchor = null, computedCurrentVolume = null, raceDate = LocalDate(2027, 3, 21))
-        assertEquals(listOf("· Fitness anchor", "· Current weekly volume"), lines(bare).filter { it.startsWith("·") })
+        assertEquals(listOf("· Fitness anchor", "· Starting weekly volume"), lines(bare).filter { it.startsWith("·") })
         assertEquals(
             "Add a race result or a hard effort to create the plan.",
             createBlockedReason(bare, previewChecklist(bare, names)),

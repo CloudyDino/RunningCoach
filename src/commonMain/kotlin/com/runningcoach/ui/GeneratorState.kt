@@ -290,7 +290,7 @@ fun GeneratorState.ceilingHint(perUnit: Double): String? = defaultCeiling?.let {
 fun GeneratorState.currentVolumeText(perUnit: Double): String = currentVolume.display(perUnit)
 
 /**
- * The blank current-volume field's hint, the computed volume it stands for as [ceilingHint] shows a volume; null without
+ * The blank starting-volume field's hint, the computed volume it stands for as [ceilingHint] shows a volume; null without
  * one, or once a volume is typed.
  */
 fun GeneratorState.currentVolumeHint(perUnit: Double): String? =
@@ -323,7 +323,7 @@ object GeneratorFields {
     /** The plan (folder) name, which the request validator does not check. */
     const val NAME = "name"
 
-    /** The current weekly volume, which the form reads before validation. */
+    /** The starting weekly volume, which the form reads before validation. */
     const val CURRENT_VOLUME = "currentVolume"
 
     /** The optional goal time, which only the plan record keeps. */

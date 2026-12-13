@@ -42,7 +42,7 @@ internal object GeneratorRequest {
                 if (it == null && input.text.isNotBlank()) errors[field] = "Enter the $name as a positive number."
             }
         val ceiling = if (hasCeiling) number(form.ceiling, PlanRequestValidator.FIELD_VOLUME_CEILING, "weekly volume ceiling") else null
-        number(form.currentVolume, GeneratorFields.CURRENT_VOLUME, "current weekly volume")
+        number(form.currentVolume, GeneratorFields.CURRENT_VOLUME, "starting weekly volume")
         val currentVolume = form.currentVolumeValue
         if (hasCeiling && form.currentVolume.text.isBlank() && currentVolume == null) {
             errors[GeneratorFields.CURRENT_VOLUME] = PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE

@@ -581,7 +581,7 @@ internal object VolumeRules {
 
     /**
      * The per-run limits of [plan]'s weeks (AC 56, 79): each week's [limits], [ProgressionRule.perRunLimit] of [basis]'s
-     * recent-run [baseline] (floored as the generator floors it for a typed current volume) and every earlier week's
+     * recent-run [baseline] (floored as the generator floors it for a typed starting weekly volume) and every earlier week's
      * [longest] run, and the runs from today, race excluded, longer than their week's limit ([over]), each with it, as
      * rule 1's advisories judge them. Without a current volume there is no baseline, so a week is checked only against
      * earlier plan weeks, and the first week with runs not at all. A down week the plan's intent names stands for the week
