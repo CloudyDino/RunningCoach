@@ -296,6 +296,33 @@ class GeneratorProjectionTest {
     }
 
     @Test
+    fun startingFitnessLoadsDoNotCrossAnUncoveredWeek() {
+        val wellness = listOf(WellnessRecord(today, mapOf("ctl" to 40.0, "atl" to 50.0)))
+        val contiguousWeek = events.take(4)
+        val distantRun = events[8]
+
+        fun startingValues(calendarEvents: List<CalendarEvent>): GeneratorState =
+            GeneratorDefaults.refresh(
+                GeneratorState(
+                    today = today,
+                    startDate = start,
+                    planType = PlanType.MAINTENANCE,
+                    selectedAnchor = baseAnchor,
+                ),
+                loaded.copy(wellnessRecords = wellness, calendarEvents = calendarEvents),
+                emptySet(),
+            )
+
+        val withDistantRun = startingValues(contiguousWeek + distantRun)
+        val withoutDistantRun = startingValues(contiguousWeek)
+
+        assertTrue(withDistantRun.projectedFigures?.usesProjection == true)
+        assertEquals(FitnessStartSource.PROJECTED_RUNS, withDistantRun.startingFitnessSource)
+        assertEquals(withoutDistantRun.startingFitness, withDistantRun.startingFitness)
+        assertEquals(withoutDistantRun.startingFatigue, withDistantRun.startingFatigue)
+    }
+
+    @Test
     fun futureFitnessLoadsUseClassifiedPacesForUnpacedSteps() {
         val timeEvent = events.first { it.id == 0L }
         val distanceEvent = events.first { it.id == 1L }
