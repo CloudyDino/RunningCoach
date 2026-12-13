@@ -19,8 +19,8 @@ import com.runningcoach.domain.PlanReadinessState
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
-import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.PlannedWorkout
+import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ReadinessNote
 import com.runningcoach.domain.ReadinessSignals
 import com.runningcoach.domain.RunActivity
