@@ -1180,8 +1180,26 @@ class CalendarHolder(
         appliedMovedEvents = movedOf(st.appliedPlanId).keys
         // The selected plan's chips measured as its record says, so its week totals agree with its checks (COR-1).
         val walksCounted = folderId?.let(records::get).walksCountedIn
+        val priorPlanCutoff =
+            st.appliedPlanId
+                ?.let(records::get)
+                ?.requestedStartDate
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         val weeks =
-            MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans, unapplied, movedEvents, walksCounted)
+            MonthGrid.build(
+                month,
+                monthEvents,
+                monthActivities,
+                folderWorkouts,
+                today,
+                awaySpans,
+                unapplied,
+                movedEvents,
+                walksCounted,
+                appliedFolderId = st.appliedPlanId,
+                priorPlanNames = st.folders.associate { it.id to it.name },
+                priorPlanCutoff = priorPlanCutoff,
+            )
         writes?.let { rereadSeen = maxOf(rereadSeen, it) }
         mutableState.update { s0 ->
             val s = writes?.let { s0.reread(it) } ?: s0

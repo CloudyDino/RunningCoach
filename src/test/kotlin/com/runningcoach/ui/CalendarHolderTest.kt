@@ -100,6 +100,64 @@ class CalendarHolderTest {
         }
 
     @Test
+    fun `kept prior-plan workouts on the desktop calendar show their source and stay uneditable`() =
+        runTest {
+            val requestedStart = LocalDate.of(2027, 3, 10)
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/training-plan",
+                body = """{"training_plan_id":9,"training_plan_start_date":"2027-03-08","timezone":"UTC"}""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body =
+                    """[{"id":8,"name":"Base plan","start_date_local":"2027-03-01T00:00:00"},{"id":9,"name":"New plan","start_date_local":"2027-03-08T00:00:00"}]""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = """[{"id":91,"folder_id":9,"day":2,"name":"New easy"}]""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body =
+                    """
+                    [
+                      {"id":601,"category":"WORKOUT","start_date_local":"2027-03-04T00:00:00","name":"Old easy","plan_folder_id":8,"plan_workout_id":81,"type":"Run"},
+                      {"id":602,"category":"WORKOUT","start_date_local":"2027-03-10T00:00:00","name":"New easy","plan_folder_id":9,"plan_workout_id":91,"type":"Run"}
+                    ]
+                    """.trimIndent(),
+            )
+            PreferencesStore(dir.resolve("preferences.json")).save(
+                AppPreferences(
+                    plans =
+                        mapOf(
+                            "9" to
+                                PlanRecord(
+                                    9,
+                                    OWNER,
+                                    OWNER,
+                                    MethodId.DANIELS.name,
+                                    requestedStartDate = requestedStart.toString(),
+                                ),
+                        ),
+                ),
+            )
+            val session = session()
+            val holder = testCalendarHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val kept =
+                holder.state.value
+                    .entries()
+                    .single { it.event?.id == 601L }
+            assertEquals("From Base plan · Old easy", kept.title)
+            assertNull(kept.workout)
+            assertFalse(kept.notApplied)
+            session.close()
+        }
+
+    @Test
     fun `switching athlete reloads the calendar on the new athlete's applied plan`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")

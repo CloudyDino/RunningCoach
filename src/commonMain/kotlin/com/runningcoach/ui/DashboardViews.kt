@@ -348,7 +348,13 @@ internal fun PacesCard(plan: PlanContext?) {
     val units = LocalUnits.current
     val card = paceCard(paces)
     Panel(Modifier.fillMaxWidth()) {
-        PanelHeader("Current paces") {
+        val title =
+            if (plan?.pacesBeforeStart == true) {
+                "Paces from ${checkNotNull(plan.pacesStartDate).format(Dates.weekdayDayMonthYear)}"
+            } else {
+                "Current paces"
+            }
+        PanelHeader(title) {
             val qualifier = fitnessVdotQualifier(plan?.pacesProjected == true, plan?.pacesEstimated == true)?.let { " · $it" }.orEmpty()
             Text(
                 card.vdot?.let { "VDOT ${formatOneDecimal(it)}$qualifier" } ?: "No anchor",

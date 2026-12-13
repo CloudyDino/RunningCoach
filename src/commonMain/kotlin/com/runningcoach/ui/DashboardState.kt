@@ -23,7 +23,8 @@ const val UPCOMING_DAYS = 7
  * Only planned workouts count as planned runs; notes and other calendar events never do. [season] is the plan's season
  * strip, null without a start date or workouts, and [weekSplits] the easy and harder running, by week's Monday, of the
  * runs paired with the plan's workouts. [pacesEstimated] marks a plan whose record says its paces were estimated from the
- * easy runs (QA-1).
+ * easy runs (QA-1). [pacesStartDate] and [pacesBeforeStart] let the paces card distinguish a plan whose requested start
+ * is still in the future.
  */
 data class PlanContext(
     val planId: Long?,
@@ -38,6 +39,8 @@ data class PlanContext(
     val weekSplits: Map<LocalDate, WeekSplit> = emptyMap(),
     val pacesEstimated: Boolean = false,
     val pacesProjected: Boolean = false,
+    val pacesStartDate: LocalDate? = null,
+    val pacesBeforeStart: Boolean = false,
 ) {
     val plannedDistanceThisWeekM: Double get() = thisWeek.sumOf { it.plannedDistanceM ?: 0.0 }
 }

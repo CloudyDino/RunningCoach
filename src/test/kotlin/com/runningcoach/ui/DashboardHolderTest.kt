@@ -558,7 +558,14 @@ class DashboardHolderTest {
                 "/athlete/$OWNER/folders",
                 body = """[{"id":7,"athlete_id":"$OWNER","name":"Synthetic plan","type":"PLAN"}]""",
             )
-            val record = PlanRecord(folderId = 7, ownerId = OWNER, athleteId = OWNER, method = MethodId.DANIELS.name)
+            val record =
+                PlanRecord(
+                    folderId = 7,
+                    ownerId = OWNER,
+                    athleteId = OWNER,
+                    method = MethodId.DANIELS.name,
+                    requestedStartDate = "2027-03-10",
+                )
             val prefs = PreferencesStore(dir.resolve("preferences.json"))
             val session = session()
             val holder = DashboardHolder(session, backgroundScope)
@@ -581,6 +588,15 @@ class DashboardHolderTest {
             prefs.save(AppPreferences(plans = mapOf("7" to record.copy(fitnessAnchor = projected))))
             holder.refresh().join()
             assertTrue(assertNotNull(holder.state.value.plan).pacesProjected)
+            assertEquals(
+                LocalDate.of(2027, 3, 10).toKotlinLocalDate(),
+                holder.state.value.plan
+                    ?.pacesStartDate,
+            )
+            assertTrue(
+                holder.state.value.plan
+                    ?.pacesBeforeStart == true,
+            )
             session.close()
         }
 

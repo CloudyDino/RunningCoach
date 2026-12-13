@@ -18,8 +18,10 @@ import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.Vdot
+import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.CLOSE_SHEET
 import com.runningcoach.ui.components.ConfirmDialog
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -144,6 +146,30 @@ class PhonePagesUiTest {
             onNodeWithText("Projected fitness anchor").assertExists().performClick()
 
             assertEquals(listOf("selectAnchor"), pressed.names)
+        }
+
+    @Test
+    fun dashboardPacesCardNamesTheFuturePlanStart() =
+        runDesktopComposeUiTest(900, 600) {
+            val start = kotlinx.datetime.LocalDate(2026, 12, 14)
+            val plan =
+                PlanContext(
+                    planId = 7,
+                    planName = "Future plan",
+                    thisWeek = emptyList(),
+                    upcoming = emptyList(),
+                    plannedWeeks = emptyList(),
+                    paces = mapOf(Zone.T to PaceBand(500.0, 520.0)),
+                    pacesStartDate = start,
+                    pacesBeforeStart = true,
+                )
+            setContent {
+                RunningCoachTheme(ThemeMode.DARK) {
+                    PacesCard(plan)
+                }
+            }
+
+            onNodeWithText("Paces from Mon 14 Dec 2026").assertIsDisplayed()
         }
 
     @Test

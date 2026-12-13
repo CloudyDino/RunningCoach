@@ -19,9 +19,11 @@ import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.testing.WriteHarness
 import com.runningcoach.testing.runHarnessTest
+import com.runningcoach.testing.upstream.AppliedPlan
 import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import com.runningcoach.testing.upstream.SyntheticIntervals.OTHER_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
@@ -33,7 +35,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -70,6 +74,56 @@ class ReadOnlyViewsTest {
                             .flatMap { it.entries }
                             .none { it.workout?.id == 5004L },
                     )
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun calendarLabelsKeptPriorPlanWorkoutsWithoutMakingThemPlanWorkouts() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                val requestedStart = TODAY.plus(1, DateTimeUnit.WEEK)
+                upstream.edit { state ->
+                    val appliedFolder =
+                        state.folders
+                            .getValue(COACH)
+                            .getValue(OTHER_FOLDER)
+                            .copy(type = "PLAN", startDateLocal = "${requestedStart}T00:00:00")
+                    state
+                        .withFolder(COACH, appliedFolder)
+                        .withAppliedPlan(RUNNER, AppliedPlan(OTHER_FOLDER, requestedStart.toString()))
+                }
+                val record =
+                    PlanRecord(
+                        folderId = OTHER_FOLDER,
+                        ownerId = COACH,
+                        athleteId = RUNNER,
+                        method = "DANIELS",
+                        requestedStartDate = requestedStart.toString(),
+                    )
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    val views =
+                        ReadOnlyViews(
+                            reads,
+                            { _, _ -> AppPreferences(ownerAthleteId = COACH, plans = mapOf("$OTHER_FOLDER" to record)) },
+                            now,
+                        )
+                    val (_, calendar) = views.calendar(RUNNER, null)
+                    val kept =
+                        calendar.weeks
+                            .flatMap { it.days }
+                            .flatMap { it.entries }
+                            .single { it.event?.id == 6_004L }
+
+                    assertEquals("From Synthetic 10K plan · Easy 8 km", kept.title)
+                    assertNull(kept.workout)
+                    assertTrue(!kept.notApplied)
                 } finally {
                     client.close()
                 }

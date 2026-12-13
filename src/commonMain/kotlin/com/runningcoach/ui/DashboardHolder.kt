@@ -235,6 +235,8 @@ class DashboardHolder(
             weekSplits = weekSplits(activities) { a -> a.pairedEventId?.let(workoutByEvent::get) },
             pacesEstimated = details?.pacesEstimated == true,
             pacesProjected = details?.fitnessAnchor?.projected == true,
+            pacesStartDate = details?.requestedStartDate?.let(LocalDate::parse),
+            pacesBeforeStart = details?.requestedStartDate?.let(LocalDate::parse)?.let { it > today } == true,
         )
     }
 

@@ -132,6 +132,11 @@ internal class ReadOnlyViews(
                         MovedEvents.of(appliedRecord, planId, reads.ownerId, athleteId, events).keys,
                     )
                 }
+        val priorPlanCutoff =
+            appliedRecord
+                ?.takeIf { onApplied }
+                ?.requestedStartDate
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         val weeks =
             MonthGrid
                 .build(
@@ -144,6 +149,9 @@ internal class ReadOnlyViews(
                     unapplied,
                     moved = moved,
                     walksCounted = record.walksCountedIn,
+                    appliedFolderId = planId,
+                    priorPlanNames = folders.orEmpty().associate { it.id to it.name },
+                    priorPlanCutoff = priorPlanCutoff,
                 )
         return (athlete.name ?: athlete.id) to
             CalendarState(

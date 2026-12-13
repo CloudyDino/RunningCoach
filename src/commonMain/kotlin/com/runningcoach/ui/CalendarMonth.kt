@@ -219,6 +219,9 @@ object MonthGrid {
         unapplied: UnappliedPlan? = null,
         moved: Map<Long, Long> = emptyMap(),
         walksCounted: Boolean = false,
+        appliedFolderId: Long? = unapplied?.appliedFolderId,
+        priorPlanNames: Map<Long, String> = emptyMap(),
+        priorPlanCutoff: LocalDate? = null,
     ): List<CalendarWeek> {
         val (first, last) = span(month)
         val hidden =
@@ -240,7 +243,17 @@ object MonthGrid {
             }
         // A run of a left-out workout event is still that workout done, not a run off the plan.
         val runs =
-            entries(shown, activities, workouts, today, moved, walksCounted).map { entry ->
+            entries(
+                shown,
+                activities,
+                workouts,
+                today,
+                moved,
+                walksCounted,
+                appliedFolderId,
+                priorPlanNames,
+                priorPlanCutoff,
+            ).map { entry ->
                 val event = entry.activity?.pairedEventId?.let(hidden::get)
                 if (entry.state != EntryState.UNPLANNED || event == null) {
                     entry
@@ -305,6 +318,8 @@ object MonthGrid {
         moved: Map<Long, Long> = emptyMap(),
         walksCounted: Boolean = false,
         appliedFolderId: Long? = null,
+        priorPlanNames: Map<Long, String> = emptyMap(),
+        priorPlanCutoff: LocalDate? = null,
     ): List<DayEntry> {
         val pairedIds = events.map { it.id }.toSet()
         val spans = EventSpans.spans(events)
@@ -313,9 +328,15 @@ object MonthGrid {
             eventStatuses(events.filter { it.id !in spanIds }, activities, today).map { status ->
                 val event = status.event
                 val workout = (event.planWorkoutId ?: moved[event.id])?.let(workouts::get)
+                val title =
+                    event.name.ifBlank { workout?.name ?: if (event.category == CalendarEvent.WORKOUT) "Workout" else "Note" }
+                val priorPlanName =
+                    event.planFolderId
+                        ?.takeIf { it != appliedFolderId && priorPlanCutoff?.let { cutoff -> event.date < cutoff } == true }
+                        ?.let(priorPlanNames::get)
                 workoutEntry(
                     date = event.date,
-                    title = event.name.ifBlank { workout?.name ?: if (event.category == CalendarEvent.WORKOUT) "Workout" else "Note" },
+                    title = priorPlanName?.let { "From $it · $title" } ?: title,
                     state =
                         when {
                             event.category != CalendarEvent.WORKOUT -> EntryState.NOTE

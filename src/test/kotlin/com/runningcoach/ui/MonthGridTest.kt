@@ -10,6 +10,7 @@ import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.PaceBand
@@ -155,6 +156,40 @@ class MonthGridTest {
         assertEquals(1, week.missed)
         assertEquals(0, week.done)
         assertEquals(6000.0, week.plannedDistanceM, 1e-6)
+    }
+
+    @Test
+    fun `kept prior-plan workouts show their source without becoming movable`() {
+        val kept =
+            CalendarEvent(
+                40,
+                CalendarEvent.WORKOUT,
+                today.plusDays(4),
+                "Easy 5 mi",
+                99,
+                501,
+                type = "Run",
+                distanceM = 5 * METERS_PER_MILE,
+            )
+        val lingeringAfterStart = kept.copy(id = 41, date = today.plusDays(6), name = "Tempo")
+        val cutoff = today.plusDays(5)
+        val weeks =
+            MonthGrid.build(
+                YearMonth(2026, 12),
+                listOf(kept, lingeringAfterStart),
+                emptyList(),
+                emptyMap(),
+                today,
+                appliedFolderId = 7,
+                priorPlanNames = mapOf(99L to "Base plan"),
+                priorPlanCutoff = cutoff,
+            )
+        val entries = weeks.flatMap { it.days }.flatMap { it.entries }.associateBy { it.event?.id }
+
+        assertEquals("From Base plan · Easy 5 mi", entries.getValue(40).title)
+        assertNull(entries.getValue(40).workout)
+        assertFalse(entries.getValue(40).notApplied)
+        assertEquals("Tempo", entries.getValue(41).title, "events on or after the replacement boundary aren't kept old-plan chips")
     }
 
     @Test
