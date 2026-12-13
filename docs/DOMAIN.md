@@ -1516,11 +1516,11 @@ history. Without a usable history projection, it decays the latest complete pair
 the wellness read fails and no projection is usable, both values default to `0`. These fallback choices are app defaults
 (no book source).
 
-When the builder creates a folder, it sends those same calculated CTL/ATL values as the intervals.icu folder fields
+When the builder creates a folder, it sends the calculated CTL/ATL values as the intervals.icu folder fields
 `starting_ctl` and `starting_atl`. The OpenAPI `Folder` and `CreateFolderDTO` schemas for
 `POST /api/v1/athlete/{id}/folders` define both fields as integers
 ([OpenAPI](https://intervals.icu/api/v1/docs)). The schema does not specify a rounding direction, so the app rounds
-these values to the nearest integer before sending. If an anchor is marked unavailable, omit its key. The app includes
+these values directly to the nearest integer before sending. If an anchor is marked unavailable, omit its key. The app includes
 these fields only on the folder-creation POST; it does not rewrite
 the full folder document, so rollout settings and other existing folder fields stay untouched. Away and Realign
 replacements read wellness again and calculate the values for their requested start date with `FitnessProjection`,
