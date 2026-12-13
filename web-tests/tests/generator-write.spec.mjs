@@ -17,6 +17,19 @@ async function openGenerator(page) {
     await expect(page.getByRole("button", { name: "Create and apply" })).toBeEnabled({ timeout: 30_000 });
 }
 
+test("the plan form omits automatically calculated starting inputs and the projection notice", async ({ page }) => {
+    await syntheticUpstream(page);
+    await openGenerator(page);
+
+    for (const label of ["Starting fitness", "Fitness (CTL)", "Fatigue (ATL)", "Longest recent run"]) {
+        await expect(page.getByText(label, { exact: true }), `${label} is not an input`).toHaveCount(0);
+    }
+    await expect(page.getByText("Current weekly volume", { exact: true })).toBeAttached();
+    await expect(page.getByText("Fitness anchor", { exact: true })).toBeAttached();
+    await expect(page.getByText(/No remaining planned runs are on the calendar/)).toHaveCount(0);
+    await expect(page.getByText(/Projected longest recent run/)).toHaveCount(0);
+});
+
 test("reviewed replacement keeps earlier workouts and deletes events from the new start", async ({ page }) => {
     const fake = await syntheticUpstream(page, {
         extraEvents: [{

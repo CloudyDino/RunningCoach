@@ -283,8 +283,6 @@ class GoalPrefillTest {
                 Prefill.RACE_DATE -> state.raceDate to marked
                 Prefill.NAME -> state.name to marked
                 Prefill.GOAL -> state.goalTime to marked
-                Prefill.STARTING_FITNESS -> state.startingFitness to marked
-                Prefill.STARTING_FATIGUE -> state.startingFatigue to marked
             }
         }
 
@@ -308,8 +306,6 @@ class GoalPrefillTest {
             Prefill.RACE_DATE -> holder.setRaceDate(bed.raceDate.plusWeeks(1).toKotlinLocalDate())
             Prefill.NAME -> holder.setName("")
             Prefill.GOAL -> holder.setGoalTime(TYPED)
-            Prefill.STARTING_FITNESS -> holder.setStartingFitness("72.5")
-            Prefill.STARTING_FATIGUE -> holder.setStartingFatigue("81.5")
         }
     }
 

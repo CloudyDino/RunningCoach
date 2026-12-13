@@ -19,6 +19,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -32,6 +33,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Path
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -137,6 +139,37 @@ class GeneratorFormLayoutTest {
             for (label in SHOWN.values.flatten().toSet()) {
                 assertEquals(label in expected, label in shown, "$type: '$label'")
             }
+            session.close()
+        }
+
+    @Test
+    fun `computed starting values and projected-history notice are not form inputs or notices`() =
+        runTest {
+            val (session, holder) = GeneratorTestbed(dir).holder(this)
+            val state =
+                GeneratorState(
+                    planType = PlanType.MAINTENANCE,
+                    today = LocalDate.of(2026, 12, 12).toKotlinLocalDate(),
+                    projectedFigures =
+                        ProjectedStartingFigures(
+                            qualityWeeks = 0,
+                            usesProjection = false,
+                            basis = ProgressionBasis(recentLongestRun = 4.5 * METERS_PER_MILE),
+                            pattern = null,
+                            readiness = null,
+                            projectedAnchor = null,
+                        ),
+                )
+
+            val shown = texts(state, holder)
+
+            listOf("Starting fitness", "Fitness (CTL)", "Fatigue (ATL)", "Longest recent run").forEach {
+                assertFalse(it in shown, "'$it' should not be shown")
+            }
+            assertTrue("Current weekly volume" in shown)
+            assertTrue("Fitness anchor" in shown)
+            assertFalse(shown.any { it.contains("No remaining planned runs") })
+            assertFalse(shown.any { it.contains("Projected longest recent run") })
             session.close()
         }
 

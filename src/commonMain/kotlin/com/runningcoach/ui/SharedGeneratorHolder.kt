@@ -175,8 +175,6 @@ open class SharedGeneratorHolder(
         val mode: CreateMode,
         val inputVersion: Long,
         val selectionEpoch: Long,
-        val startingFitnessText: String,
-        val startingFatigueText: String,
         val startingFitness: Double?,
         val startingFatigue: Double?,
     )
@@ -570,7 +568,6 @@ open class SharedGeneratorHolder(
         return form.copy(
             method = method,
             currentVolume = if (sameUnit) form.currentVolume else VolumeInput(),
-            recentLongestRun = if (sameUnit) form.recentLongestRun else VolumeInput(),
             ceiling = VolumeInput(ceilingFor(session.selectedAthleteId.value, method, loaded.settings, loaded.appliedRecord)),
         )
     }
@@ -824,38 +821,6 @@ open class SharedGeneratorHolder(
         perUnit: Double,
     ) = edit { it.copy(currentVolume = if (text.isBlank()) VolumeInput() else VolumeInput.typed(text, perUnit)) }
 
-    override fun setRecentLongestRunIn(
-        text: String,
-        perUnit: Double,
-    ) = edit { it.copy(recentLongestRun = if (text.isBlank()) VolumeInput() else VolumeInput.typed(text, perUnit)) }
-
-    override fun setStartingFitness(text: String) {
-        touched += Prefill.STARTING_FITNESS
-        updateFitnessAnchor(Prefill.STARTING_FITNESS) {
-            it.copy(startingFitness = text, startingFitnessSource = null)
-        }
-    }
-
-    override fun setStartingFatigue(text: String) {
-        touched += Prefill.STARTING_FATIGUE
-        updateFitnessAnchor(Prefill.STARTING_FATIGUE) {
-            it.copy(startingFatigue = text, startingFatigueSource = null)
-        }
-    }
-
-    /** A CTL/ATL text edit keeps the generated plan and reprojects only its display estimate. */
-    private fun updateFitnessAnchor(
-        field: Prefill,
-        transform: (GeneratorState) -> GeneratorState,
-    ) {
-        mutableState.update { current ->
-            transform(current)
-                .withPrefilled(field, false)
-                .copy(fitnessProjection = emptyList())
-        }
-        scheduleFitnessProjection(AUTO_PREVIEW_DELAY_MS)
-    }
-
     /** Marks or unmarks run [activityId] as a hard effort for the selected athlete, then reloads the anchors. */
     override fun toggleHardEffort(activityId: String): Job {
         val athleteId = session.selectedAthleteId.value
@@ -950,18 +915,8 @@ open class SharedGeneratorHolder(
             } else {
                 null
             }
-        val fitness =
-            if (priorDayValues != null && Prefill.STARTING_FITNESS !in touched) {
-                priorDayValues.fitness
-            } else {
-                current.startingFitnessValue ?: return
-            }
-        val fatigue =
-            if (priorDayValues != null && Prefill.STARTING_FATIGUE !in touched) {
-                priorDayValues.fatigue
-            } else {
-                current.startingFatigueValue ?: return
-            }
+        val fitness = priorDayValues?.fitness ?: current.startingFitness ?: return
+        val fatigue = priorDayValues?.fatigue ?: current.startingFatigue ?: return
         val workoutLoads = current.workoutLoads
         fitnessProjectionJob =
             scope.launch {
@@ -1186,10 +1141,8 @@ open class SharedGeneratorHolder(
                 mode,
                 version,
                 session.selectionEpoch,
-                current.startingFitness,
-                current.startingFatigue,
-                current.folderStartingValue(Prefill.STARTING_FITNESS),
-                current.folderStartingValue(Prefill.STARTING_FATIGUE),
+                current.folderStartingFitness(),
+                current.folderStartingFatigue(),
             )
         return planWrite.launch(athleteId, draft) {
             draftIsCurrent(draft) && athleteId == session.selectedAthleteId.value
@@ -1199,10 +1152,8 @@ open class SharedGeneratorHolder(
     private fun draftIsCurrent(draft: Draft): Boolean {
         val current = state.value
         return draft.inputVersion == inputVersion &&
-            draft.startingFitnessText == current.startingFitness &&
-            draft.startingFatigueText == current.startingFatigue &&
-            draft.startingFitness == current.folderStartingValue(Prefill.STARTING_FITNESS) &&
-            draft.startingFatigue == current.folderStartingValue(Prefill.STARTING_FATIGUE)
+            draft.startingFitness == current.folderStartingFitness() &&
+            draft.startingFatigue == current.folderStartingFatigue()
     }
 
     /** Shows [outcome] when its athlete is selected, else keeps it until that athlete is selected again. */

@@ -471,10 +471,10 @@ and chapter) or is marked as the app's own choice.
   delete boundary, except that today's first changeable day takes precedence when later. Earlier workouts stay on the
   calendar so the athlete can complete them first; their calendar chips say "From <old plan name>" and remain uneditable.
   Today's-week and earlier starts use today's history without projection.
-- **Projected starting fields**: the current weekly volume and longest recent run fields show the projected values as
-  hints, and remain editable; a typed value overrides its projected value. The run-pattern fields use the projected
-  pattern until the user edits them. The form says how many calendar runs it assumes will be completed and by what start
-  date, and when coverage is too short to use the projection. If the user selects a measured anchor, that selection is
+- **Projected current volume**: for a future start with enough calendar coverage, the current weekly volume field shows
+  the projected value as a hint and remains editable; a typed value overrides it. The longest recent run is calculated
+  from the same history and used by the per-run progression guard and plan basis, with no user input. The run-pattern
+  fields use the projected pattern until the user edits them. If the user selects a measured anchor, that selection is
   used as-is. A stored projected anchor keeps the measured anchor's source and has a separate `projected` flag, default
   false. app default (no book source)
 - **Projected VDOT**: Daniels' Running Formula, 4th ed., ch. 2, “The Principles of Training,” advises raising VDOT by
@@ -1502,23 +1502,23 @@ Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFi
 
 ## Plan builder estimate
 
-The plan builder adds editable starting Fitness (CTL) and Fatigue (ATL) fields and an estimate-only Fitness/Fatigue/Form
-chart. For a future start it uses intervals.icu's complete `ctl`/`atl` wellness pair on the day before the plan starts;
+The plan builder automatically calculates starting Fitness (CTL) and Fatigue (ATL) values and shows them in an
+estimate-only Fitness/Fatigue/Form chart. For a future start it uses intervals.icu's complete `ctl`/`atl` wellness pair
+on the day before the plan starts;
 for a start today or earlier it uses today's pair. If that exact future day is missing and projected history has enough calendar coverage, it carries the latest complete
 pair forward using the estimated loads of those same projected calendar runs. With no complete pair, it starts at zero
 and applies those estimated loads. The form names this assumption, and keeps wellness-unavailable distinct from no
 history. Without a usable history projection, it decays the latest complete pair without training:
 `value × exp(−days / τ)`, with `τ = 42` days for CTL and `τ = 7` days for ATL. With no pair and no projected loads, or if
-the wellness read fails and no projection is usable, both fields default to `0` and are labelled respectively as no
-history or unavailable. These fallback choices are app defaults (no book source). The form fields are user-editable; an
-edit replaces that field's default and never changes the generated plan or its Checks.
+the wellness read fails and no projection is usable, both values default to `0`. These fallback choices are app defaults
+(no book source).
 
-When the builder creates a folder, it sends those same post-edit CTL/ATL values as the intervals.icu folder fields
+When the builder creates a folder, it sends those same calculated CTL/ATL values as the intervals.icu folder fields
 `starting_ctl` and `starting_atl`. The OpenAPI `Folder` and `CreateFolderDTO` schemas for
 `POST /api/v1/athlete/{id}/folders` define both fields as integers
 ([OpenAPI](https://intervals.icu/api/v1/docs)). The schema does not specify a rounding direction, so the app rounds
-these edited values to the nearest integer before sending. If an untouched anchor is marked unavailable, omit its key;
-a user-edited value is still sent. The app includes these fields only on the folder-creation POST; it does not rewrite
+these values to the nearest integer before sending. If an anchor is marked unavailable, omit its key. The app includes
+these fields only on the folder-creation POST; it does not rewrite
 the full folder document, so rollout settings and other existing folder fields stay untouched. Away and Realign
 replacements read wellness again and calculate the values for their requested start date with `FitnessProjection`,
 falling back field-by-field to the source folder's values, then omitting a missing field.

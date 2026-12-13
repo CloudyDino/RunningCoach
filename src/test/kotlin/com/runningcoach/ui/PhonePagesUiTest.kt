@@ -118,16 +118,11 @@ class PhonePagesUiTest {
                     candidates = listOf(base),
                     projectedFigures =
                         ProjectedStartingFigures(
-                            startDate = start,
-                            coverageThrough = kotlinx.datetime.LocalDate(2026, 12, 13),
-                            plannedRuns = 24,
                             qualityWeeks = 6,
-                            coverageWeeks = 6,
                             usesProjection = true,
                             basis =
                                 ProgressionBasis(
                                     currentVolume = 20 * METERS_PER_MILE,
-                                    recentLongestRun = 5 * METERS_PER_MILE,
                                 ),
                             pattern = null,
                             readiness = null,

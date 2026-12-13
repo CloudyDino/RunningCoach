@@ -20,10 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.FIVE_K_M
-import com.runningcoach.domain.FitnessStartSource
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.SECONDS_PER_MINUTE
@@ -76,7 +74,6 @@ internal fun FormCard(
     val volumeErrors =
         listOf(
             GeneratorFields.CURRENT_VOLUME,
-            GeneratorFields.RECENT_LONGEST_RUN,
             PlanRequestValidator.FIELD_VOLUME_CEILING,
         )
     Panel(Modifier.fillMaxWidth(), spacing = Spacing.xl) {
@@ -183,33 +180,6 @@ internal fun FormCard(
             }
             ManualRaceForm(holder)
         }
-        FormSection(
-            compact,
-            "Starting fitness",
-            startingFitnessSummary(state),
-            initiallyOpen = compact,
-        ) {
-            if (!compact) Text("Starting fitness", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
-            FieldRow(
-                {
-                    Field(
-                        "Fitness (CTL)",
-                        state.startingFitness,
-                        holder::setStartingFitness,
-                        error = startingFitnessFieldError(state, Prefill.STARTING_FITNESS, state.startingFitnessValue),
-                    )
-                },
-                {
-                    Field(
-                        "Fatigue (ATL)",
-                        state.startingFatigue,
-                        holder::setStartingFatigue,
-                        error = startingFitnessFieldError(state, Prefill.STARTING_FATIGUE, state.startingFatigueValue),
-                    )
-                },
-            )
-            Muted(startingFitnessSourceText(state))
-        }
         if (compact) {
             HardEffortsSheet(state, holder)
         } else {
@@ -222,58 +192,6 @@ internal fun FormCard(
         }
     }
 }
-
-private fun startingFitnessSummary(state: GeneratorState): String =
-    listOfNotNull(
-        state.startingFitnessValue?.let { "Fitness ${formatOneDecimal(it)}" },
-        state.startingFatigueValue?.let { "Fatigue ${formatOneDecimal(it)}" },
-    ).joinToString(" · ").ifBlank { "Not set" }
-
-internal fun startingFitnessSourceText(state: GeneratorState): String {
-    if (state.today == null) return "Loading…".takeIf { state.loading }.orEmpty()
-    val date = state.startingFitnessDate?.format(Dates.dayMonthYear)
-    if (state.startingFitnessSource == null && state.startingFatigueSource == null) return "Edited by you."
-    if (state.startingFitnessSource == state.startingFatigueSource) {
-        return when (state.startingFitnessSource) {
-            FitnessStartSource.PROJECTED -> "Intervals.icu projection for ${date ?: "the day before plan start"}."
-            FitnessStartSource.PROJECTED_RUNS ->
-                "No exact intervals.icu values for ${date ?: "the day before plan start"}; estimated loads from projected calendar runs carry the latest values forward."
-            FitnessStartSource.PROJECTED_RUNS_NO_HISTORY ->
-                "No Fitness/Fatigue history; starts at 0 and uses estimated loads from projected calendar runs."
-            FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE ->
-                "Wellness is unavailable; starts at 0 and uses estimated loads from projected calendar runs."
-            FitnessStartSource.TODAY -> "Today's intervals.icu values."
-            FitnessStartSource.DECAYED ->
-                "No projection for ${date ?: "the start date"}; the latest known values are decayed assuming no training."
-            FitnessStartSource.NO_HISTORY -> "No Fitness/Fatigue history; starting at 0."
-            FitnessStartSource.UNAVAILABLE -> "Wellness is unavailable; starting at 0."
-            null -> "Edited by you."
-        }
-    }
-
-    fun source(source: FitnessStartSource?): String =
-        when (source) {
-            FitnessStartSource.PROJECTED -> "projected"
-            FitnessStartSource.PROJECTED_RUNS -> "carried forward with projected-run loads"
-            FitnessStartSource.PROJECTED_RUNS_NO_HISTORY -> "started at 0 with projected-run loads"
-            FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE -> "unavailable; started at 0 with projected-run loads"
-            FitnessStartSource.TODAY -> "from today"
-            FitnessStartSource.DECAYED -> "decayed with no training"
-            FitnessStartSource.NO_HISTORY -> "defaulted to 0"
-            FitnessStartSource.UNAVAILABLE -> "unavailable; defaulted to 0"
-            null -> "edited"
-        }
-    return "Fitness ${source(state.startingFitnessSource)} · Fatigue ${source(state.startingFatigueSource)}."
-}
-
-internal fun startingFitnessFieldError(
-    state: GeneratorState,
-    field: Prefill,
-    value: Double?,
-): String? =
-    "Enter a non-negative number.".takeIf {
-        state.today != null && field !in state.prefilled && value == null
-    }
 
 /**
  * One part of the plan form. At desktop sizes ([compact] false) just its [content], as it always was; in a phone frame a
@@ -374,19 +292,16 @@ private fun volumeSummary(
     val perUnit = if (distance) units.metres else SECONDS_PER_MINUTE.toDouble()
     val suffix = if (distance) units.distanceLabel else "min"
     val current = state.currentVolumeText(perUnit).ifBlank { state.currentVolumeHint(perUnit).orEmpty() }
-    val longest = state.recentLongestRun.display(perUnit).ifBlank { state.recentLongestRunHint(perUnit).orEmpty() }
     val ceiling = state.ceilingText(perUnit).ifBlank { state.ceilingHint(perUnit).orEmpty() }
     return listOfNotNull(
         current.takeIf { it.isNotBlank() }?.let { "$it $suffix" },
-        longest.takeIf { it.isNotBlank() }?.let { "longest $it $suffix" },
         ceiling.takeIf { it.isNotBlank() && ceilingLabel(state.planType) != null }?.let { "ceiling $it" },
     ).joinToString(" → ").ifEmpty { "Not set" }
 }
 
 /**
- * The current weekly volume and longest recent run the plan starts from, plus its weekly ceiling, in the display unit
- * (distance plans) or minutes (time plans); the holder converts and keeps typed text. A calendar that could not be read
- * is noted under them.
+ * The current weekly volume and weekly ceiling in the display unit (distance plans) or minutes (time plans); a calendar
+ * that could not be read is noted under them.
  */
 @Composable
 private fun VolumeFields(
@@ -426,55 +341,8 @@ private fun VolumeFields(
             }
         },
     )
-    Field(
-        "Longest recent run",
-        state.recentLongestRun.display(perUnit),
-        { holder.setRecentLongestRunIn(it, perUnit) },
-        placeholder = state.recentLongestRunHint(perUnit),
-        suffix = suffix,
-        error = state.shownErrors[GeneratorFields.RECENT_LONGEST_RUN],
-        onBlur = { holder.leave(GeneratorFields.RECENT_LONGEST_RUN) },
-    )
     state.calendarNote?.let { Muted(it) }
-    state.projectedFigures?.let { projection ->
-        val distance = methodFor(state.method).volumeUnit == VolumeUnit.DISTANCE_M
-        val perUnit = if (distance) units.metres else SECONDS_PER_MINUTE.toDouble()
-        val suffix = if (distance) units.distanceLabel else "min"
-        Notice(projectedStartingNote(projection, perUnit, suffix))
-    }
 }
-
-/** The accessible note below the starting figures, which names its date and projected VDOT explicitly. */
-internal fun projectedStartingNote(
-    projection: ProjectedStartingFigures,
-    perUnit: Double,
-    suffix: String,
-): String =
-    buildList {
-        val date = projection.startDate.format(Dates.dayMonthYear)
-        when {
-            projection.plannedRuns == 0 ->
-                add("No remaining planned runs are on the calendar before $date; starting figures use completed history.")
-            projection.usesProjection -> {
-                add("Assumes you complete ${countOf(projection.plannedRuns, "planned run")} before $date.")
-                val through = projection.coverageThrough?.format(Dates.dayMonthYear) ?: date
-                add("Starting figures use projected calendar history through $through; later weeks remain unknown.")
-            }
-            else -> {
-                add(
-                    "The calendar covers ${countOf(projection.coverageWeeks, "run week")}; " +
-                        "starting figures use completed history until it covers ${Analytics.CURRENT_VOLUME_WEEKS} weeks.",
-                )
-            }
-        }
-        projection.basis.recentLongestRun?.let {
-            val label = if (projection.usesProjection) "Projected longest recent run" else "Longest recent run"
-            add("$label: ${entryText(it, perUnit)} $suffix.")
-        }
-        projection.projectedAnchor?.let {
-            add("Suggested projected VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(it))}.")
-        }
-    }.joinToString(" ")
 
 /** A hand-entered race result: date, standard distance and finish time (`h:mm:ss` or `m:ss`). */
 @Composable

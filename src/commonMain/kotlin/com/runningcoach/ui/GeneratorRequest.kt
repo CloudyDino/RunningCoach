@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanGoalInput
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
@@ -44,20 +43,7 @@ internal object GeneratorRequest {
             }
         val ceiling = if (hasCeiling) number(form.ceiling, PlanRequestValidator.FIELD_VOLUME_CEILING, "weekly volume ceiling") else null
         number(form.currentVolume, GeneratorFields.CURRENT_VOLUME, "current weekly volume")
-        val recentLongestRun = number(form.recentLongestRun, GeneratorFields.RECENT_LONGEST_RUN, "longest recent run")
-        if (recentLongestRun != null && recentLongestRun > PlanGenerator.LARGEST_CEILING) {
-            errors[GeneratorFields.RECENT_LONGEST_RUN] = "The longest recent run is too large to plan for."
-        }
         val currentVolume = form.currentVolumeValue
-        val startingVolume = (goal as? PlanGoalInput.PostRace)?.vRace ?: currentVolume
-        if (
-            form.recentLongestRun.text.isNotBlank() &&
-            recentLongestRun != null &&
-            startingVolume != null &&
-            recentLongestRun > startingVolume
-        ) {
-            errors[GeneratorFields.RECENT_LONGEST_RUN] = "The longest recent run can't exceed your starting weekly volume."
-        }
         if (hasCeiling && form.currentVolume.text.isBlank() && currentVolume == null) {
             errors[GeneratorFields.CURRENT_VOLUME] = PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE
             if (form.ceiling.text.isBlank()) errors[PlanRequestValidator.FIELD_VOLUME_CEILING] = PlanRequestValidator.NO_CEILING_MESSAGE
@@ -81,7 +67,7 @@ internal object GeneratorRequest {
                 basis =
                     basis.copy(
                         currentVolume = currentVolume,
-                        recentLongestRun = form.recentLongestRunValue,
+                        recentLongestRun = form.computedRecentLongestRun,
                         currentVolumeEdited = form.currentVolume.text.isNotBlank(),
                     ),
                 goalTimeSec = if (goal is PlanGoalInput.Race) parseGoalTime(form.goalTime) else null,

@@ -597,64 +597,6 @@ class GeneratorHolderTest {
     }
 
     @Test
-    fun `preview estimates every workout and replaces the fitness curve when its editable anchor changes`() =
-        runTest {
-            ownerActivities()
-            val (session, holder) = holder()
-            holder.previewValidPlan()
-
-            val before = holder.state.value
-            val plan = assertNotNull(before.preview)
-            assertEquals(plan.workouts.toSet(), before.workoutLoads.keys)
-            assertEquals(0, assertNotNull(before.loadCalibration).sampleCount)
-            assertTrue(before.fitnessProjection.size > 2)
-
-            holder.setStartingFitness("40")
-            assertSame(plan, holder.state.value.preview, "starting Fitness does not invalidate the generated plan")
-            assertEquals(before.workoutLoads, holder.state.value.workoutLoads)
-            assertTrue(
-                holder.state.value.fitnessProjection
-                    .isEmpty(),
-                "the previous chart is never shown for edited inputs",
-            )
-            waitForPreview()
-
-            val after = holder.state.value
-            assertEquals(plan, after.preview, "starting Fitness is display-only and does not change generated plans")
-            assertEquals(40.0, after.fitnessProjection.first().fitness)
-            assertTrue(after.fitnessProjection.last().fitness > before.fitnessProjection.last().fitness)
-            assertEquals(plan.workouts.toSet(), after.workoutLoads.keys)
-            session.close()
-        }
-
-    @Test
-    fun `editing starting Fitness or Fatigue only reprojects the current plan`() =
-        runTest {
-            ownerActivities()
-            var generated = 0
-            val (session, holder) = holder(onPlanGenerated = { generated++ })
-            holder.previewValidPlan()
-
-            val before = holder.state.value
-            val plan = assertNotNull(before.preview)
-            assertEquals(1, generated)
-
-            holder.setStartingFitness("35")
-            holder.setStartingFatigue("72")
-            assertSame(plan, holder.state.value.preview)
-            assertEquals(before.checks, holder.state.value.checks)
-            assertEquals(before.workoutLoads, holder.state.value.workoutLoads)
-            waitForPreview()
-
-            val after = holder.state.value
-            assertEquals(1, generated, "starting fields must not regenerate the plan or rerun race readiness")
-            assertSame(plan, after.preview)
-            assertEquals(35.0, after.fitnessProjection.first().fitness)
-            assertEquals(72.0, after.fitnessProjection.first().fatigue)
-            session.close()
-        }
-
-    @Test
     fun `a same-day plan applies that day's workout after a yesterday chart anchor`() =
         runTest {
             ownerActivities()
@@ -684,8 +626,8 @@ class GeneratorHolderTest {
                         .sumOf { it.load }
                 assertTrue(plan.workouts.any { it.date == start }, "the test plan has a workout today")
                 assertTrue(expectedLoad > 0.0)
-                assertEquals("50", state.startingFitness)
-                assertEquals("60", state.startingFatigue)
+                assertEquals(50.0, state.startingFitness)
+                assertEquals(60.0, state.startingFatigue)
                 assertEquals(start.minus(1, kotlinx.datetime.DateTimeUnit.DAY), state.fitnessProjection.first().date)
                 assertEquals(start, state.fitnessProjection[1].date)
                 assertEquals(45.0, state.fitnessProjection.first().fitness)
@@ -697,15 +639,21 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `plan creation sends the edited starting CTL and ATL in the folder POST`() =
+    fun `plan creation sends the automatically calculated starting CTL and ATL in the folder POST`() =
         runTest {
             ownerActivities()
+            val start = bed.start.minusDays(1)
+            bed.server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/wellness",
+                body = """[{"id":"$start","ctl":51.6,"atl":47.4}]""",
+            )
             ownerWrites()
             val (session, holder) = holder()
             try {
                 holder.previewValidPlan()
-                holder.setStartingFitness("51.6")
-                holder.setStartingFatigue("47.4")
+                assertEquals(51.6, holder.state.value.startingFitness)
+                assertEquals(47.4, holder.state.value.startingFatigue)
                 holder.createOnly().join()
 
                 assertIs<CreateResult.Success>(holder.state.value.result)
@@ -737,7 +685,7 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `wellness failure omits untouched starting CTL and ATL from the folder POST`() =
+    fun `wellness failure omits unavailable starting CTL and ATL from the folder POST`() =
         runTest {
             ownerActivities()
             bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", HttpStatusCode.ServiceUnavailable, "{}")
@@ -768,7 +716,7 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `both unavailable prefill sources omit folder anchors but edited values remain writable`() {
+    fun `unavailable values are omitted from folders while calculated values remain writable`() {
         val unavailableSources =
             listOf(
                 FitnessStartSource.UNAVAILABLE,
@@ -777,25 +725,24 @@ class GeneratorHolderTest {
         unavailableSources.forEach { source ->
             val untouched =
                 GeneratorState(
-                    startingFitness = "0",
-                    startingFatigue = "0",
+                    startingFitness = 0.0,
+                    startingFatigue = 0.0,
                     startingFitnessSource = source,
                     startingFatigueSource = source,
-                    prefilled = setOf(Prefill.STARTING_FITNESS, Prefill.STARTING_FATIGUE),
                 )
-            assertNull(untouched.folderStartingValue(Prefill.STARTING_FITNESS), "$source")
-            assertNull(untouched.folderStartingValue(Prefill.STARTING_FATIGUE), "$source")
+            assertNull(untouched.folderStartingFitness(), "$source")
+            assertNull(untouched.folderStartingFatigue(), "$source")
         }
 
-        val edited =
+        val calculated =
             GeneratorState(
-                startingFitness = "12.5",
-                startingFatigue = "8.5",
-                startingFitnessSource = null,
-                startingFatigueSource = null,
+                startingFitness = 12.5,
+                startingFatigue = 8.5,
+                startingFitnessSource = FitnessStartSource.TODAY,
+                startingFatigueSource = FitnessStartSource.TODAY,
             )
-        assertEquals(12.5, edited.folderStartingValue(Prefill.STARTING_FITNESS))
-        assertEquals(8.5, edited.folderStartingValue(Prefill.STARTING_FATIGUE))
+        assertEquals(12.5, calculated.folderStartingFitness())
+        assertEquals(8.5, calculated.folderStartingFatigue())
     }
 
     @Test

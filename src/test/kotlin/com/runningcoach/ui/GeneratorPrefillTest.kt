@@ -74,7 +74,7 @@ class GeneratorPrefillTest {
     ) = event(id, "RACE_A", date, name = name, extra = ""","type":"Run"""" + (distanceM?.let { ""","distance":$it""" } ?: ""))
 
     @Test
-    fun `projected fitness and fatigue prefill for the plan start and manual edits win`() =
+    fun `starting fitness and fatigue are calculated for the plan start and refreshed on start changes`() =
         runTest {
             bed.athlete(OWNER)
             val firstTarget = bed.start.minusDays(1)
@@ -94,23 +94,19 @@ class GeneratorPrefillTest {
 
             holder.load().join()
             val initial = holder.state.value
-            assertEquals(47.5, initial.startingFitnessValue)
-            assertEquals(54.5, initial.startingFatigueValue)
+            assertEquals(47.5, initial.startingFitness)
+            assertEquals(54.5, initial.startingFatigue)
             assertEquals(firstTarget.toKotlinLocalDate(), initial.startingFitnessDate)
             assertEquals(com.runningcoach.domain.FitnessStartSource.PROJECTED, initial.startingFitnessSource)
             assertEquals(com.runningcoach.domain.FitnessStartSource.PROJECTED, initial.startingFatigueSource)
 
             holder.setStartDate(nextStart.toKotlinLocalDate())
-            assertEquals(49.5, holder.state.value.startingFitnessValue)
-            assertEquals(57.5, holder.state.value.startingFatigueValue)
-            holder.setStartingFitness("72.5")
-            assertEquals(72.5, holder.state.value.startingFitnessValue)
-            assertNull(holder.state.value.startingFitnessSource)
-            assertEquals(57.5, holder.state.value.startingFatigueValue)
+            assertEquals(49.5, holder.state.value.startingFitness)
+            assertEquals(57.5, holder.state.value.startingFatigue)
 
             holder.load().join()
-            assertEquals(72.5, holder.state.value.startingFitnessValue, "the manual Fitness value survives reload")
-            assertEquals(57.5, holder.state.value.startingFatigueValue, "the untouched Fatigue default refreshes")
+            assertEquals(49.5, holder.state.value.startingFitness, "the computed Fitness value survives reload")
+            assertEquals(57.5, holder.state.value.startingFatigue, "the computed Fatigue value refreshes")
             session.close()
         }
 
@@ -407,8 +403,6 @@ class GeneratorPrefillTest {
             Prefill.RACE_DATE to { it.raceDate },
             Prefill.NAME to { it.name },
             Prefill.GOAL to { it.goalTime },
-            Prefill.STARTING_FITNESS to { it.startingFitness },
-            Prefill.STARTING_FATIGUE to { it.startingFatigue },
         )
 
     /** The user's edit of [field], and the value it leaves on the form as it is before any load. */
@@ -429,8 +423,6 @@ class GeneratorPrefillTest {
                     .also(holder::setRaceDate)
             Prefill.NAME -> holder.setName("").let { "" }
             Prefill.GOAL -> holder.setGoalTime(TYPED_GOAL).let { TYPED_GOAL }
-            Prefill.STARTING_FITNESS -> holder.setStartingFitness("72.5").let { "72.5" }
-            Prefill.STARTING_FATIGUE -> holder.setStartingFatigue("81.5").let { "81.5" }
         }
 
     /**

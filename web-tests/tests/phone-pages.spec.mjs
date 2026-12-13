@@ -43,6 +43,24 @@ test("the Plan builder keeps Create only and Create and apply in view, above the
     await expect(page.getByText("Runs per week and available days")).toBeAttached();
 });
 
+test("the phone Plan form omits computed starting inputs and projection notice", async ({ page }) => {
+    await syntheticUpstream(page);
+    await openSignedIn(page);
+    await press(page, page.getByRole("tab", { name: "Plan", exact: true }));
+    await press(page, button(page, "Daniels"));
+    await press(page, button(page, "Continue"));
+    await press(page, page.getByText("Maintenance", { exact: true }));
+
+    for (const label of ["Starting fitness", "Fitness (CTL)", "Fatigue (ATL)"]) {
+        await expect(page.getByText(label, { exact: true }), `${label} is not shown`).toHaveCount(0);
+    }
+    await press(page, page.getByRole("button", { name: /^Volume/ }));
+    await expect(page.getByText("Current weekly volume", { exact: true })).toBeAttached();
+    await expect(page.getByText("Longest recent run", { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/No remaining planned runs are on the calendar/)).toHaveCount(0);
+    await expect(page.getByText(/Projected longest recent run/)).toHaveCount(0);
+});
+
 test("a suggestion's card ends in Reject and Apply side by side, and the injury report's fields take the width", async ({ page }) => {
     const fake = await syntheticUpstream(page);
     await openSignedIn(page);

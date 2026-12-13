@@ -90,8 +90,8 @@ internal fun goalTimeError(text: String): String? =
  * The generator form for the selected athlete. [raceDate] is null until chosen, and so is [startDate] until a load
  * fills in the default; [goalTime] is an optional `h:mm:ss` or `m:ss` race goal. A blank [ceiling] stands for
  * [defaultCeiling], the default for the inputs as they stand once computed (null while they change); a blank
- * [currentVolume] stands for [computedCurrentVolume], and [recentLongestRun] for [computedRecentLongestRun]; future
- * starts compute both from the projected calendar history. Neither default is ever written into its field.
+ * [currentVolume] stands for [computedCurrentVolume], and [computedRecentLongestRun] comes from recent or projected
+ * history and is used by the plan basis. Future starts compute both from projected calendar history.
  * [warning] is the preview's
  * safe-build notice and [checks] its Checks card; [selectedWeek] is the week the preview peeks at.
  * [thresholdHrFloor] is the floor in bpm of the athlete's running threshold heart-rate zone, null without one.
@@ -139,7 +139,6 @@ data class GeneratorState(
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
     val ceiling: VolumeInput = VolumeInput(),
     val currentVolume: VolumeInput = VolumeInput(),
-    val recentLongestRun: VolumeInput = VolumeInput(),
     val computedCurrentVolume: Double? = null,
     val computedRecentLongestRun: Double? = null,
     val defaultCeiling: Double? = null,
@@ -181,9 +180,9 @@ data class GeneratorState(
     val raceSuggestedFor: MethodId? = null,
     /** The unit the plan is written in: the display unit (QA-6). */
     val distanceUnit: DistanceUnit = DistanceUnit.MI,
-    /** Editable CTL/ATL anchor values for the estimate-only fitness projection. */
-    val startingFitness: String = "",
-    val startingFatigue: String = "",
+    /** Automatically calculated CTL/ATL anchors for the estimate-only projection and the new plan folder. */
+    val startingFitness: Double? = null,
+    val startingFatigue: Double? = null,
     val startingFitnessSource: FitnessStartSource? = null,
     val startingFatigueSource: FitnessStartSource? = null,
     val startingFitnessDate: LocalDate? = null,
@@ -200,10 +199,6 @@ data class GeneratorState(
 
     /** The current volume the plan builds from: the typed one, or the computed one while the field is blank. */
     val currentVolumeValue: Double? get() = if (currentVolume.text.isBlank()) computedCurrentVolume else currentVolume.number
-
-    /** The recent longest run the plan builds from: the typed one, or the computed one while the field is blank. */
-    val recentLongestRunValue: Double?
-        get() = if (recentLongestRun.text.isBlank()) computedRecentLongestRun else recentLongestRun.number
 
     /**
      * Whether "Create only" and "Create and apply" are enabled: a preview to write, a plan name to write it under, no
@@ -236,30 +231,17 @@ data class GeneratorState(
     /** Whether the selected anchor is estimated from the athlete's easy runs, with no race or hard effort (QA-1). */
     val anchorEstimated: Boolean get() = selectedAnchor?.source == AnchorSource.EASY_RUNS
 
-    /** A non-negative finite Fitness anchor, or null while it is blank or invalid. */
-    val startingFitnessValue: Double? get() = nonNegativeFinite(startingFitness)
-
-    /** A non-negative finite Fatigue anchor, or null while it is blank or invalid. */
-    val startingFatigueValue: Double? get() = nonNegativeFinite(startingFatigue)
 }
 
-internal fun GeneratorState.folderStartingValue(field: Prefill): Double? {
-    val value: Double?
-    val source: FitnessStartSource?
-    when (field) {
-        Prefill.STARTING_FITNESS -> {
-            value = startingFitnessValue
-            source = startingFitnessSource
-        }
-        Prefill.STARTING_FATIGUE -> {
-            value = startingFatigueValue
-            source = startingFatigueSource
-        }
-        else -> return null
+internal fun GeneratorState.folderStartingFitness(): Double? =
+    startingFitness.takeUnless {
+        startingFitnessSource == FitnessStartSource.UNAVAILABLE || startingFitnessSource == FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE
     }
-    val unavailable = source == FitnessStartSource.UNAVAILABLE || source == FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE
-    return value.takeUnless { field in prefilled && unavailable }
-}
+
+internal fun GeneratorState.folderStartingFatigue(): Double? =
+    startingFatigue.takeUnless {
+        startingFatigueSource == FitnessStartSource.UNAVAILABLE || startingFatigueSource == FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE
+    }
 
 /**
  * The plan after a Post-race plan's recovery, whose [lastRecoveryDay] is near (SPEC AC 130): it starts on [startDate],
@@ -280,11 +262,7 @@ data class HardEffortRows(
 
 /** Projected starting figures and, when usable, daily loads for a future-start plan's Fitness/Fatigue estimate. */
 data class ProjectedStartingFigures(
-    val startDate: LocalDate,
-    val coverageThrough: LocalDate?,
-    val plannedRuns: Int,
     val qualityWeeks: Int,
-    val coverageWeeks: Int,
     val usesProjection: Boolean,
     val basis: ProgressionBasis,
     val pattern: RunPattern?,
@@ -318,10 +296,6 @@ fun GeneratorState.currentVolumeText(perUnit: Double): String = currentVolume.di
 fun GeneratorState.currentVolumeHint(perUnit: Double): String? =
     computedCurrentVolume?.takeIf { currentVolume.text.isBlank() }?.let { entryText(it, perUnit) }
 
-/** The blank longest-run field's hint, the computed starting run in a display unit, null without one or when typed. */
-fun GeneratorState.recentLongestRunHint(perUnit: Double): String? =
-    computedRecentLongestRun?.takeIf { recentLongestRun.text.isBlank() }?.let { entryText(it, perUnit) }
-
 /**
  * The start date's help: the full weeks to race day, `11 weeks`, plus the days of a partial first week before them,
  * `11 weeks + 3 days`, when the start is not a Monday (SPEC AC 128); null until both dates are set, race after start. A
@@ -344,8 +318,6 @@ fun GeneratorState.weeksHelp(): String? {
 /** [text] as a positive finite number, or null. */
 private fun positiveOrNull(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
 
-private fun nonNegativeFinite(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
-
 /** The form's own [GeneratorState.fieldErrors] keys, beside the request validator's. */
 object GeneratorFields {
     /** The plan (folder) name, which the request validator does not check. */
@@ -353,9 +325,6 @@ object GeneratorFields {
 
     /** The current weekly volume, which the form reads before validation. */
     const val CURRENT_VOLUME = "currentVolume"
-
-    /** The longest recent run used for the plan's per-run progression guard. */
-    const val RECENT_LONGEST_RUN = "recentLongestRun"
 
     /** The optional goal time, which only the plan record keeps. */
     const val GOAL_TIME = "goalTime"

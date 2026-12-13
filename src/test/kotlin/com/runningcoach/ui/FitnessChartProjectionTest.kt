@@ -15,7 +15,6 @@ import org.jetbrains.skia.Bitmap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FitnessChartProjectionTest {
@@ -344,53 +343,11 @@ class FitnessChartProjectionTest {
     }
 
     @Test
-    fun `starting values and uncalibrated load both explain their estimates`() {
-        val start = LocalDate(2026, 12, 10)
-        val decayed =
-            startingFitnessSourceText(
-                GeneratorState(
-                    today = start,
-                    startingFitnessSource = com.runningcoach.domain.FitnessStartSource.DECAYED,
-                    startingFatigueSource = com.runningcoach.domain.FitnessStartSource.DECAYED,
-                    startingFitnessDate = start,
-                ),
-            )
-
-        assertTrue(decayed.contains("decayed assuming no training"))
-        assertTrue(
-            startingFitnessSourceText(
-                GeneratorState(
-                    today = start,
-                    startingFitnessSource = com.runningcoach.domain.FitnessStartSource.PROJECTED,
-                    startingFatigueSource = com.runningcoach.domain.FitnessStartSource.PROJECTED,
-                    startingFitnessDate = start,
-                ),
-            ).contains("Intervals.icu projection"),
-        )
+    fun `uncalibrated load explains its estimate`() {
         assertTrue(
             loadEstimateCaption(com.runningcoach.domain.TrainingLoadCalibration(1.8, 3, 20.0))
                 .contains("in-sample median error 20.0%"),
         )
         assertTrue(loadEstimateCaption(null).contains("Uncalibrated"))
-    }
-
-    @Test
-    fun `starting field errors wait until touch and loading has no edited label`() {
-        val today = LocalDate(2026, 12, 10)
-        val untouched =
-            GeneratorState(
-                today = today,
-                prefilled = setOf(Prefill.STARTING_FITNESS, Prefill.STARTING_FATIGUE),
-            )
-        val touched = untouched.copy(prefilled = emptySet())
-        val loading = GeneratorState(loading = true)
-
-        assertNull(startingFitnessFieldError(untouched, Prefill.STARTING_FITNESS, untouched.startingFitnessValue))
-        assertEquals(
-            "Enter a non-negative number.",
-            startingFitnessFieldError(touched, Prefill.STARTING_FITNESS, touched.startingFitnessValue),
-        )
-        assertNull(startingFitnessFieldError(loading, Prefill.STARTING_FITNESS, loading.startingFitnessValue))
-        assertEquals("Loading…", startingFitnessSourceText(loading))
     }
 }

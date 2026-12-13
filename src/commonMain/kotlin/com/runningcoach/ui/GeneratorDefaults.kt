@@ -44,7 +44,6 @@ import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.calendarInjuryReports
-import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.mergeInjuryReports
@@ -64,7 +63,7 @@ import kotlin.math.ln
  * pattern with its available and limited days, the plan type, Down weeks, the race distance, race date, plan name and
  * goal time. Setting one marks it touched, and a later load or edit leaves it as set.
  */
-enum class Prefill { RUN_PATTERN, PLAN_TYPE, DOWN_WEEKS, RACE_DISTANCE, RACE_DATE, NAME, GOAL, STARTING_FITNESS, STARTING_FATIGUE }
+enum class Prefill { RUN_PATTERN, PLAN_TYPE, DOWN_WEEKS, RACE_DISTANCE, RACE_DATE, NAME, GOAL }
 
 /**
  * The form fields (`FIELD_` keys) [this] prefill sets, whose errors show at once while it stands, untouched: a run pattern
@@ -80,7 +79,6 @@ val Prefill.fields: Set<String>
             Prefill.RACE_DATE -> setOf(PlanRequestValidator.FIELD_RACE_DATE)
             Prefill.NAME -> setOf(GeneratorFields.NAME)
             Prefill.GOAL -> setOf(GeneratorFields.GOAL_TIME)
-            Prefill.STARTING_FITNESS, Prefill.STARTING_FATIGUE -> emptySet()
         }
 
 /**
@@ -264,12 +262,7 @@ internal object GeneratorDefaults {
                 touched,
                 effectiveLoaded,
             )
-        return withStartingFitness(
-            named,
-            loaded,
-            touched,
-            projection?.takeIf { it.usesProjection }?.fitnessLoads,
-        )
+        return withStartingFitness(named, loaded, projection?.takeIf { it.usesProjection }?.fitnessLoads)
     }
 
     /**
@@ -361,11 +354,7 @@ internal object GeneratorDefaults {
                 null
             }
         return ProjectedStartingFigures(
-            startDate = start,
-            coverageThrough = history.asOf.minus(1, DateTimeUnit.DAY).takeIf { usesProjection },
-            plannedRuns = history.plannedRuns,
             qualityWeeks = history.qualityWeeks,
-            coverageWeeks = history.coveredRunWeeks,
             usesProjection = usesProjection,
             basis = bases[method.volumeUnit] ?: ProgressionBasis(),
             pattern = pattern,
@@ -414,11 +403,10 @@ internal object GeneratorDefaults {
         }
     }
 
-    /** Prefills untouched CTL/ATL anchors for the current plan start; a manual edit keeps winning later loads. */
+    /** Calculates the CTL/ATL anchors for the current plan start. */
     internal fun withStartingFitness(
         form: GeneratorState,
         loaded: LoadedInputs,
-        touched: Set<Prefill>,
         projectedLoads: Map<LocalDate, Double>? = null,
     ): GeneratorState {
         val today = loaded.today ?: return form
@@ -434,15 +422,13 @@ internal object GeneratorDefaults {
         val next =
             form
                 .copy(
-                    startingFitness = if (Prefill.STARTING_FITNESS in touched) form.startingFitness else formatDecimal(values.fitness),
-                    startingFatigue = if (Prefill.STARTING_FATIGUE in touched) form.startingFatigue else formatDecimal(values.fatigue),
-                    startingFitnessSource = values.source.takeUnless { Prefill.STARTING_FITNESS in touched },
-                    startingFatigueSource = values.source.takeUnless { Prefill.STARTING_FATIGUE in touched },
+                    startingFitness = values.fitness,
+                    startingFatigue = values.fatigue,
+                    startingFitnessSource = values.source,
+                    startingFatigueSource = values.source,
                     startingFitnessDate = values.date,
                 )
         return next
-            .let { if (Prefill.STARTING_FITNESS in touched) it else it.withPrefilled(Prefill.STARTING_FITNESS, true) }
-            .let { if (Prefill.STARTING_FATIGUE in touched) it else it.withPrefilled(Prefill.STARTING_FATIGUE, true) }
     }
 
     /**

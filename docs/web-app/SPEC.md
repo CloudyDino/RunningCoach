@@ -360,7 +360,7 @@ by the lock.
 |---|---|---|
 | Dashboard | Fitness, Form, race, weekly volume, workout, readiness, suggestions | Same information, units, Form display choice and failure/empty states |
 | Calendar | Month navigation, details, move/swap/delete, sick/injured/holiday spans | Same decisions and reviews; mouse, touch and keyboard-accessible alternatives, including drag-to-move plan workouts |
-| Plan | Daniels/Singles; Race, Base, Maintenance, Recovery; preview/apply/replace | Same inputs, plan output, safety checks, review and receipt; editable starting CTL/ATL and estimate-only workout load plus Fitness/Fatigue/Form preview with solid estimated lines, evenly spaced Monday ticks and no Start/Estimated chart callouts |
+| Plan | Daniels/Singles; Race, Base, Maintenance, Recovery; preview/apply/replace | Same inputs, plan output, safety checks, review and receipt; automatically calculated starting CTL/ATL, estimate-only workout load, and Fitness/Fatigue/Form preview with solid estimated lines, evenly spaced Monday ticks and no Start/Estimated chart callouts |
 | Suggestions | Rule-based review, reject/accept, Away, Limited and Realign | Same content, selection, stale-review safeguards and write behavior |
 | Settings | Athlete/coach, units, theme, Form shown as, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
 | Persistence | File and OS keyring | IndexedDB safety records, optional saved credentials, export/import and failure recovery |
@@ -463,8 +463,8 @@ Wasm.
     plan preview, including non-positive CTL, percentage zone boundaries,
     legends, labels, accessible text and persistence.
 11. New plan folders send the builder's starting CTL/ATL through intervals.icu's
-    integer `starting_ctl`/`starting_atl` fields, omitting unavailable untouched
-    anchors. Revisions and replacements recompute them from wellness at the new
+    integer `starting_ctl`/`starting_atl` fields, omitting unavailable values.
+    Revisions and replacements recompute them from wellness at the new
     start and fall back to the source folder's values. The plan preview keeps its
     estimated lines solid and its Monday ticks at one fitting cadence of 1, 2,
     or a multiple of 4 weeks.
