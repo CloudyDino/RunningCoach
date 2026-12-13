@@ -26,7 +26,17 @@ object WireFields {
             "distance_target",
             "external_id",
         )
-    val FOLDER_WRITE = setOf("type", "name", "description", "start_date_local", "activity_types", "workout_targets")
+    val FOLDER_WRITE =
+        setOf(
+            "type",
+            "name",
+            "description",
+            "start_date_local",
+            "activity_types",
+            "workout_targets",
+            "starting_ctl",
+            "starting_atl",
+        )
     val FOLDER_DOCUMENT =
         setOf(
             "athlete_id",
