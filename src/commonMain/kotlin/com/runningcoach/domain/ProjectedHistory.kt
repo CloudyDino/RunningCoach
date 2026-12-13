@@ -132,13 +132,26 @@ object ProjectedHistoryBuilder {
                 .filter(Analytics::countsForVolume)
                 .map { mondayOnOrBefore(it.startDateLocal.date) }
                 .toSet()
-        val currentWeekCovered = currentWeek in completedRunWeeks || currentWeek in plannedRunWeeks
         var coveredFutureWeeks = 0
         var lastCoveredWeek = currentWeek
-        var week = currentWeek.plus(1, DateTimeUnit.WEEK)
-        while (currentWeekCovered && week < startWeek && week in plannedRunWeeks) {
-            coveredFutureWeeks++
-            lastCoveredWeek = week
+        var week = currentWeek
+        while (week < startWeek) {
+            val hasPlannedRun = week in plannedRunWeeks
+            if (restrictedWeek(spans, week)) {
+                if (week > currentWeek && hasPlannedRun) {
+                    coveredFutureWeeks++
+                    lastCoveredWeek = week
+                }
+                week = week.plus(1, DateTimeUnit.WEEK)
+                continue
+            }
+            if (week == currentWeek) {
+                if (week !in completedRunWeeks && !hasPlannedRun) break
+            } else {
+                if (!hasPlannedRun) break
+                coveredFutureWeeks++
+                lastCoveredWeek = week
+            }
             week = week.plus(1, DateTimeUnit.WEEK)
         }
         val asOf =

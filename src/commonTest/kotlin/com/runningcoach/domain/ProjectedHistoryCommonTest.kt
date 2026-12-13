@@ -132,6 +132,88 @@ class ProjectedHistoryCommonTest {
     }
 
     @Test
+    fun coverageContinuesAcrossAnEmptyHolidayWeek() {
+        val holiday =
+            restrictedSpan(
+                70,
+                SpanKind.HOLIDAY,
+                LocalDate(2026, 1, 12),
+                LocalDate(2026, 1, 18),
+            )
+        val projection =
+            ProjectedHistoryBuilder.build(
+                emptyList(),
+                listOf(
+                    calendarRun(1, LocalDate(2026, 1, 7), 5 * METERS_PER_MILE),
+                    calendarRun(2, LocalDate(2026, 1, 21), 5 * METERS_PER_MILE),
+                ),
+                today,
+                start,
+                method,
+                null,
+                listOf(holiday),
+            )!!
+
+        assertEquals(1, projection.coveredFutureWeeks)
+        assertTrue(projection.hasFutureCoverage)
+        assertEquals(LocalDate(2026, 1, 26), projection.asOf)
+    }
+
+    @Test
+    fun awayCurrentWeekDoesNotPreventTheFollowingPlannedWeekFromStartingCoverage() {
+        val away =
+            restrictedSpan(
+                71,
+                SpanKind.AWAY,
+                LocalDate(2026, 1, 5),
+                LocalDate(2026, 1, 11),
+            )
+        val projection =
+            ProjectedHistoryBuilder.build(
+                emptyList(),
+                listOf(calendarRun(1, LocalDate(2026, 1, 14), 5 * METERS_PER_MILE)),
+                today,
+                start,
+                method,
+                null,
+                listOf(away),
+            )!!
+
+        assertEquals(1, projection.coveredFutureWeeks)
+        assertTrue(projection.hasFutureCoverage)
+        assertEquals(LocalDate(2026, 1, 19), projection.asOf)
+    }
+
+    @Test
+    fun plannedRunsInARestrictedWeekStillCountAsCoverage() {
+        val holiday =
+            restrictedSpan(
+                72,
+                SpanKind.HOLIDAY,
+                LocalDate(2026, 1, 12),
+                LocalDate(2026, 1, 18),
+            )
+        val projection =
+            ProjectedHistoryBuilder.build(
+                emptyList(),
+                listOf(
+                    calendarRun(1, LocalDate(2026, 1, 7), 5 * METERS_PER_MILE),
+                    calendarRun(2, LocalDate(2026, 1, 14), 5 * METERS_PER_MILE),
+                    calendarRun(3, LocalDate(2026, 1, 21), 5 * METERS_PER_MILE),
+                ),
+                today,
+                start,
+                method,
+                null,
+                listOf(holiday),
+            )!!
+
+        assertEquals(2, projection.coveredFutureWeeks)
+        assertTrue(projection.hasFutureCoverage)
+        assertEquals(LocalDate(2026, 1, 26), projection.asOf)
+    }
+
+    @Test
     fun durationOnlyWorkoutWithoutAPaceDoesNotAddAZeroDistancePatternDay() {
         val events =
             (0 until 4).flatMap { week ->
@@ -349,5 +431,20 @@ class ProjectedHistoryCommonTest {
         type = "Run",
         distanceM = distanceM,
         doc = doc,
+    )
+
+    private fun restrictedSpan(
+    id: Long,
+    kind: SpanKind,
+    first: LocalDate,
+    last: LocalDate,
+    ) = CalendarSpan(
+    eventId = id,
+    kind = kind,
+    first = first,
+    last = last,
+    name = kind.name.lowercase(),
+    note = null,
+    availability = Availability.UNAVAILABLE,
     )
 }
