@@ -1469,9 +1469,13 @@ the owner's setting and is stored only on this device (desktop preferences file 
 change intervals.icu. Selecting Follow again resumes the owner's preference.
 
 In Percent of fitness mode, Form is `(ctl − atl) / ctl × 100`; where `ctl ≤ 0`, Form is `—` on the card/text and that
-day is omitted from the Form plot and zone scale. The five percentage zones are Transition `> +20%`, Fresh `+5%…+20%`,
-Grey zone `−10%…+5%`, Optimal `−30%…−10%`, and High risk `< −30%`. The exact percentage cutoffs are listed in the
-Intervals.icu forum post
+day is omitted from the Form plot and zone scale. The chart caps plotted points at ±100%; the card, labels and
+accessible text keep the true value. Form is rounded to a whole percent before zone classification, matching the
+displayed number; the bands and colored line split at the corresponding half-point boundaries. The five percentage
+zones are Transition `> +20%`, Fresh `+5%…+20%`,
+Grey zone `−10%…+5%`, Optimal `−30%…−10%`, and High risk `< −30%`. Since classification uses the displayed whole
+percent, the continuous chart bands and line splits fall at the corresponding half-point boundaries: +20.5, +4.5,
+−10.5 and −30.5. The exact percentage cutoffs are listed in the Intervals.icu forum post
 ([post 49](https://forum.intervals.icu/t/any-reviews-or-comparisons-of-the-wealth-of-ai-tools-for-intervals/123739/49));
 Intervals.icu's author also confirms that its Form % uses the same zone cutoffs as absolute Form
 ([reply 2](https://forum.intervals.icu/t/zones-of-form-in-fitness-chart/3623/2)). The user's `icu_form_as_percent`
@@ -1513,9 +1517,11 @@ When the builder creates a folder, it sends those same post-edit CTL/ATL values 
 `starting_ctl` and `starting_atl`. The OpenAPI `Folder` and `CreateFolderDTO` schemas for
 `POST /api/v1/athlete/{id}/folders` define both fields as integers
 ([OpenAPI](https://intervals.icu/api/v1/docs)). The schema does not specify a rounding direction, so the app rounds
-these edited values to the nearest integer before sending. The app includes them only on the folder-creation POST; it does not
-rewrite the full folder document, so rollout settings and other existing folder fields stay untouched. Away, Realign and
-other replacement folders carry the values read from the source folder.
+these edited values to the nearest integer before sending. If an untouched anchor is marked unavailable, omit its key;
+a user-edited value is still sent. The app includes these fields only on the folder-creation POST; it does not rewrite
+the full folder document, so rollout settings and other existing folder fields stay untouched. Away and Realign
+replacements read wellness again and calculate the values for their requested start date with `FitnessProjection`,
+falling back field-by-field to the source folder's values, then omitting a missing field.
 
 Intervals.icu cannot calculate load for these not-yet-written workouts, so each preview workout gets an app estimate from
 its generated steps. A time step uses its stated duration; a distance step derives duration from its distance and target
@@ -1536,12 +1542,13 @@ today's estimated workout load is included in its first projected step.
 Fitness and Fatigue share a chart; Form is plotted beneath in a second chart with its own value range, so the difference
 remains legible rather than being compressed against CTL and ATL. The Dashboard keeps its dashed style for future
 projection days. The plan preview draws its estimated lines solid and omits the Start/Estimated callouts above its
-charts; its load-estimate caption remains. Its x-axis selects one fitting cadence—weekly, every two weeks, or the first
-Monday of each month for a longer/narrower chart—and labels every selected Monday tick without overlap.
+charts; its load-estimate caption remains. Its x-axis selects one fitting cadence—weekly, every two weeks, then every
+four weeks or a wider multiple of four—and labels every selected Monday tick without overlap.
 
 The plan preview follows the same device-local Form display choice as the Dashboard: absolute mode keeps the existing
 `ctl − atl` values, bands and range exactly; percentage mode uses `(ctl − atl) / ctl × 100`, skips points with
-`ctl ≤ 0`, and draws the percentage bands at −30, −10, +5 and +20. Its legend runs from Transition down to High risk
+`ctl ≤ 0`, caps plotted percentage points at ±100% while keeping their displayed values exact, and draws the percentage
+bands at the rounded-zone transition boundaries. Its legend runs from Transition down to High risk
 and names the selected mode's bands. Each Form line segment is split and colored by its selected mode's zone at
 interpolated threshold crossings, using the theme's existing error, success, neutral, data and attention roles. Its
 screen-reader description uses the same mode and gives the zone at the start, highest-Form day and end. The Dashboard

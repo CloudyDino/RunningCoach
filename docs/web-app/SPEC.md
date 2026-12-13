@@ -463,10 +463,11 @@ Wasm.
     plan preview, including non-positive CTL, percentage zone boundaries,
     legends, labels, accessible text and persistence.
 11. New plan folders send the builder's starting CTL/ATL through intervals.icu's
-    integer `starting_ctl`/`starting_atl` fields. A revision or replacement
-    carries those fields from the source folder. The plan preview keeps its
-    estimated lines solid and its Monday ticks at one fitting weekly,
-    fortnightly or monthly cadence.
+    integer `starting_ctl`/`starting_atl` fields, omitting unavailable untouched
+    anchors. Revisions and replacements recompute them from wellness at the new
+    start and fall back to the source folder's values. The plan preview keeps its
+    estimated lines solid and its Monday ticks at one fitting cadence of 1, 2,
+    or a multiple of 4 weeks.
 
 ## Estimate and risks
 
