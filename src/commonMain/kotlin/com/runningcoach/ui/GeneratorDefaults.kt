@@ -331,20 +331,28 @@ internal object GeneratorDefaults {
         )
     }
 
-    /** The applied plan and the loose runs the calendar presents; other plan folders are not starting history. */
+    /** The applied plan, loose runs and prior-plan workouts retained on the calendar before this plan's requested start. */
     private fun projectionEvents(loaded: LoadedInputs): List<CalendarEvent> {
         val moved = loaded.appliedMovedEvents
         val folderId = loaded.appliedFolderId
         val deleted = loaded.appliedRecord?.recordedDeletions.orEmpty()
+        val appliedStartDate =
+            loaded.appliedRecord
+                ?.requestedStartDate
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         return loaded.calendarEvents.filter { event ->
             val isApplied =
                 (folderId != null && event.planFolderId == folderId) ||
                     event.id in moved
+            val isKeptFromPriorPlan =
+                event.planFolderId != null &&
+                    event.planFolderId != folderId &&
+                    appliedStartDate?.let { event.date < it } == true
             if (isApplied) {
                 val workoutId = if (event.planFolderId == folderId) event.planWorkoutId else moved[event.id]
                 workoutId?.let { it !in deleted } ?: true
             } else {
-                CalendarWorkouts.isLoose(event, moved.keys)
+                isKeptFromPriorPlan || CalendarWorkouts.isLoose(event, moved.keys)
             }
         }
     }

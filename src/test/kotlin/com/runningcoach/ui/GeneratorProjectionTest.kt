@@ -449,7 +449,7 @@ class GeneratorProjectionTest {
     }
 
     @Test
-    fun projectionIncludesAppliedMovedAndLooseRunsButNotOtherFoldersOrRecordedDeletions() {
+    fun projectionIncludesKeptEarlierOtherFolderRunsButNotLaterOrRecordedDeletions() {
         val moved = events.first().copy(planFolderId = null, planWorkoutId = null)
         val unrelated = events[2].copy(planFolderId = 99)
         val loose = events[3].copy(id = 77, planFolderId = null, planWorkoutId = null)
@@ -459,6 +459,7 @@ class GeneratorProjectionTest {
                 ownerId = "owner",
                 athleteId = "athlete",
                 method = MethodId.DANIELS.name,
+                requestedStartDate = start.toString(),
                 deletedWorkouts =
                     mapOf(
                         1L to DeletedWorkoutRecord(today.toString(), "athlete", 1, DeletionState.EVENT_REMOVED),
@@ -479,6 +480,31 @@ class GeneratorProjectionTest {
 
         val projection = assertNotNull(GeneratorDefaults.projectedFigures(form, inputs))
 
-        assertEquals(23, projection.plannedRuns)
+        assertEquals(24, projection.plannedRuns)
+    }
+
+    @Test
+    fun futureProjectionAfterApplyIncludesKeptOldPlanRunsBeforeTheNewStart() {
+        val oldPlanEvents = events.map { it.copy(planFolderId = 99) }
+        val appliedAfterStart = events.first().copy(id = 90, date = start.plus(1, DateTimeUnit.DAY), planFolderId = 12)
+        val record =
+            PlanRecord(
+                folderId = 12,
+                ownerId = "owner",
+                athleteId = "athlete",
+                method = MethodId.DANIELS.name,
+                requestedStartDate = start.toString(),
+            )
+        val inputs =
+            loaded.copy(
+                calendarEvents = oldPlanEvents + appliedAfterStart,
+                appliedRecord = record,
+            )
+
+        val projection = assertNotNull(GeneratorDefaults.projectedFigures(GeneratorState(today = today, startDate = start), inputs))
+
+        assertTrue(projection.usesProjection)
+        assertEquals(24, projection.plannedRuns)
+        assertEquals(20 * METERS_PER_MILE, projection.basis.currentVolume!!, 0.001)
     }
 }
