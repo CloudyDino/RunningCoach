@@ -65,6 +65,9 @@ class ProjectedHistoryCommonTest {
         val basis = Analytics.volumeBasis(projection.activities, projection.asOf, VolumeUnit.DISTANCE_M, emptyList(), emptyList())
 
         assertEquals(LocalDate(2026, 2, 2), projection.asOf)
+        assertEquals(16, projection.plannedRuns)
+        assertEquals(16, projection.plannedWorkouts.size)
+        assertTrue(projection.plannedWorkouts.all { it.first < LocalDate(2026, 2, 2) })
         assertEquals(4, projection.coveredRunWeeks)
         assertTrue(projection.hasEnoughCoverage)
         assertEquals(20 * METERS_PER_MILE, basis.currentVolume!!, 0.001)

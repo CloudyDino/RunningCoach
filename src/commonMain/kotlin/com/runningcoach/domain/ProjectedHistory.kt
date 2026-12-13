@@ -15,7 +15,7 @@ data class ProjectedHistory(
     val qualityWeeks: Int,
     val coveredRunWeeks: Int,
     val asOf: LocalDate,
-    /** Pending planned workouts before the start, paired with their calendar dates for estimated CTL/ATL loads. */
+    /** Pending workouts before the start week, paired with dates for estimated CTL/ATL loads. */
     val plannedWorkouts: List<Pair<LocalDate, PlanWorkout>>,
 ) {
     val hasEnoughCoverage: Boolean get() = coveredRunWeeks >= ProjectedHistoryBuilder.MIN_COVERED_RUN_WEEKS
@@ -46,12 +46,13 @@ object ProjectedHistoryBuilder {
     ): ProjectedHistory? {
         if (!isFutureStart(today, start)) return null
 
+        val startWeek = mondayOnOrBefore(start)
         val planned =
             events.filter {
                 it.category == CalendarEvent.WORKOUT &&
                     it.type in RUN_TYPES &&
                     it.date >= today &&
-                    it.date < start
+                    it.date < startWeek
             }
         val completedEvents =
             history
