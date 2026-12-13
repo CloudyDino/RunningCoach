@@ -79,8 +79,9 @@ always write them. Only a fully labelled plan gets writable suggestions. Any oth
 hand-edited) is external: every suggestion on it is advisory, with a note that the app did not build it. A fully
 labelled plan whose paces were changed by hand still reads by its labels, and edits use the plan's own labelled
 paces. A generated plan's shared details store the chosen anchor (source, date, effort and VDOT); analysis uses that
-anchor and VDOT for pace advice and the threshold card on every device. Hard-effort ticks and manual results remain
-local and are used by the plan builder. Older blocks and external plans without an anchor retain the previous local
+anchor and VDOT for plan pace advice. A projected anchor is retained for Realign, while threshold advice and writes keep
+using a current real effort. Before the requested start, the Dashboard paces card says "Paces from <start date>".
+Hard-effort ticks and manual results remain local and are used by the plan builder. Older blocks and external plans without an anchor retain the previous local
 anchor behaviour. Verification after an Accept checks labels, structure and units, not anchor bands. See
 [WorkoutClassifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/WorkoutClassifier.kt) and
 [WorkoutClassifierTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutClassifierTest.kt).
@@ -468,7 +469,7 @@ and chapter) or is marked as the app's own choice.
   today's history. This four-week coverage threshold and the partial-week choice are app default (no book source).
   When applying a later-starting plan, the replace confirmation uses the Monday on or before its requested start as the
   delete boundary, except that today's first changeable day takes precedence when later. Earlier workouts stay on the
-  calendar so the athlete can complete them first.
+  calendar so the athlete can complete them first; their calendar chips say "From <old plan name>" and remain uneditable.
   Today's-week and earlier starts use today's history without projection.
 - **Projected starting fields**: the current weekly volume and longest recent run fields show the projected values as
   hints, and remain editable; a typed value overrides its projected value. The run-pattern fields use the projected
@@ -1476,12 +1477,14 @@ Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFi
 
 The plan builder adds editable starting Fitness (CTL) and Fatigue (ATL) fields and an estimate-only Fitness/Fatigue/Form
 chart. For a future start it uses intervals.icu's complete `ctl`/`atl` wellness pair on the day before the plan starts;
-for a start today or earlier it uses today's pair. If that exact day is missing, it decays the latest complete pair on or
-before that target date without training (day before a future start, today otherwise): `value × exp(−days / τ)`, with
-`τ = 42` days for CTL and `τ = 7` days for ATL.
-With no complete pair in the wellness data read, or if that read fails, both fields default to `0` and are labelled
-respectively as no history or unavailable. The form fields are user-editable; an edit replaces that field's default and
-never changes the generated plan or its Checks.
+for a start today or earlier it uses today's pair. If that exact future day is missing and projected history has enough calendar coverage, it carries the latest complete
+pair forward using the estimated loads of those same projected calendar runs. With no complete pair, it starts at zero
+and applies those estimated loads. The form names this assumption, and keeps wellness-unavailable distinct from no
+history. Without a usable history projection, it decays the latest complete pair without training:
+`value × exp(−days / τ)`, with `τ = 42` days for CTL and `τ = 7` days for ATL. With no pair and no projected loads, or if
+the wellness read fails and no projection is usable, both fields default to `0` and are labelled respectively as no
+history or unavailable. These fallback choices are app defaults (no book source). The form fields are user-editable; an
+edit replaces that field's default and never changes the generated plan or its Checks.
 
 Intervals.icu cannot calculate load for these not-yet-written workouts, so each preview workout gets an app estimate from
 its generated steps. A time step uses its stated duration; a distance step derives duration from its distance and target

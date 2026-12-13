@@ -129,20 +129,22 @@ object TrainingLoad {
     private const val PACE_LOAD_SCALE = 100.0
 }
 
-/** Exponentially smoothed CTL/ATL estimates; the initial values are from intervals.icu or a documented decay fallback. */
+/** Exponentially smoothed CTL/ATL estimates; initial values use intervals.icu or projected calendar-run loads. */
 object FitnessProjection {
     const val CTL_DAYS = 42.0
     const val ATL_DAYS = 7.0
 
     /**
      * Selects the projected value on the day before a future plan, or today's value when the plan starts today or earlier.
-     * Missing values decay the latest complete CTL/ATL pair without training; no history defaults to zero.
+     * Missing values use [projectedLoads] after the latest complete pair when supplied; otherwise they decay without
+     * training. No history defaults to zero, with projected loads still applied when supplied.
      */
     fun startingValues(
         records: List<WellnessRecord>,
         today: kotlinx.datetime.LocalDate,
         startDate: kotlinx.datetime.LocalDate,
         wellnessAvailable: Boolean = true,
+        projectedLoads: Map<kotlinx.datetime.LocalDate, Double>? = null,
     ): FitnessStartValues {
         val projectionDate = if (startDate > today) startDate.minus(1, kotlinx.datetime.DateTimeUnit.DAY) else today
 
@@ -168,6 +170,29 @@ object FitnessProjection {
                 .filter { it.date <= projectionDate }
                 .mapNotNull { record -> values(record)?.let { record.date to it } }
                 .maxByOrNull { it.first }
+        if (projectedLoads != null) {
+            val anchor =
+                latest ?: (today.minus(1, kotlinx.datetime.DateTimeUnit.DAY) to (0.0 to 0.0))
+            val projected =
+                project(
+                    startDate = anchor.first.plus(1, kotlinx.datetime.DateTimeUnit.DAY),
+                    endDate = projectionDate,
+                    anchorDate = anchor.first,
+                    startingFitness = anchor.second.first,
+                    startingFatigue = anchor.second.second,
+                    dailyLoads = projectedLoads,
+                ).last()
+            return FitnessStartValues(
+                projectionDate,
+                projected.fitness,
+                projected.fatigue,
+                when {
+                    latest != null -> FitnessStartSource.PROJECTED_RUNS
+                    wellnessAvailable -> FitnessStartSource.PROJECTED_RUNS_NO_HISTORY
+                    else -> FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE
+                },
+            )
+        }
         if (latest == null) {
             val source = if (wellnessAvailable) FitnessStartSource.NO_HISTORY else FitnessStartSource.UNAVAILABLE
             return FitnessStartValues(projectionDate, 0.0, 0.0, source)
@@ -226,4 +251,13 @@ data class FitnessStartValues(
     val source: FitnessStartSource,
 )
 
-enum class FitnessStartSource { PROJECTED, TODAY, DECAYED, NO_HISTORY, UNAVAILABLE }
+enum class FitnessStartSource {
+    PROJECTED,
+    PROJECTED_RUNS,
+    PROJECTED_RUNS_NO_HISTORY,
+    PROJECTED_RUNS_UNAVAILABLE,
+    TODAY,
+    DECAYED,
+    NO_HISTORY,
+    UNAVAILABLE,
+}

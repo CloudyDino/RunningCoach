@@ -260,7 +260,7 @@ data class HardEffortRows(
     val hidden: Int,
 )
 
-/** Projected starting figures for a future-start plan, kept alongside its editable form inputs. */
+/** Projected starting figures and, when usable, daily loads for a future-start plan's Fitness/Fatigue estimate. */
 data class ProjectedStartingFigures(
     val startDate: LocalDate,
     val coverageThrough: LocalDate?,
@@ -272,6 +272,7 @@ data class ProjectedStartingFigures(
     val pattern: RunPattern?,
     val readiness: ReadinessSignals?,
     val projectedAnchor: AnchorCandidate?,
+    val fitnessLoads: Map<LocalDate, Double>? = null,
 )
 
 /** How [day]'s toggle reads when it is a limited weekday, "Limited" or "Limited ≤ 45 min"; null when it is not (SPEC AC 60). */

@@ -15,6 +15,8 @@ import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.FitnessProjection
+import com.runningcoach.domain.FitnessStartSource
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
@@ -29,6 +31,7 @@ import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.methodFor
 import kotlinx.datetime.DateTimeUnit
@@ -182,6 +185,30 @@ class GeneratorProjectionTest {
         assertEquals(6, readiness.weeksWithRuns)
         assertNotEquals(FIVE_K_M, expected)
         assertEquals(expected, form.raceDistanceM)
+    }
+
+    @Test
+    fun futureFitnessStartUsesProjectedCalendarLoadsWhenTheExactWellnessDayIsMissing() {
+        val wellness = listOf(WellnessRecord(today, mapOf("ctl" to 40.0, "atl" to 50.0)))
+        val inputs = loaded.copy(wellnessRecords = wellness)
+        val form =
+            GeneratorDefaults.refresh(
+                GeneratorState(
+                    today = today,
+                    startDate = start,
+                    planType = PlanType.MAINTENANCE,
+                    selectedAnchor = baseAnchor,
+                ),
+                inputs,
+                emptySet(),
+            )
+        val decayed = FitnessProjection.startingValues(wellness, today, start)
+
+        assertEquals(FitnessStartSource.PROJECTED_RUNS, form.startingFitnessSource)
+        assertEquals(FitnessStartSource.PROJECTED_RUNS, form.startingFatigueSource)
+        assertTrue(assertNotNull(form.startingFitnessValue) > decayed.fitness)
+        assertTrue(assertNotNull(form.startingFatigueValue) > decayed.fatigue)
+        assertTrue(startingFitnessSourceText(form).contains("estimated loads from projected calendar runs"))
     }
 
     @Test
@@ -388,6 +415,9 @@ class GeneratorProjectionTest {
         assertEquals(20 * METERS_PER_MILE, form.computedCurrentVolume)
         assertEquals(1, form.projectedFigures?.coverageWeeks)
         assertFalse(form.projectedFigures?.usesProjection == true)
+        val note = projectedStartingNote(assertNotNull(form.projectedFigures), METERS_PER_MILE, "mi")
+        assertTrue(note.contains("The calendar covers 1 run week"))
+        assertFalse(note.contains("Assumes you complete"))
     }
 
     @Test

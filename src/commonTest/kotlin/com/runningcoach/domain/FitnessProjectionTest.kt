@@ -51,6 +51,72 @@ class FitnessProjectionTest {
     }
 
     @Test
+    fun `missing start-day wellness carries latest values with estimated loads from projected runs`() {
+        val today = LocalDate(2026, 12, 10)
+        val latest = LocalDate(2026, 12, 11)
+        val start = LocalDate(2026, 12, 15)
+        val target = start.minus(1, kotlinx.datetime.DateTimeUnit.DAY)
+        val loads =
+            mapOf(
+                LocalDate(2026, 12, 12) to 30.0,
+                LocalDate(2026, 12, 13) to 10.0,
+                LocalDate(2026, 12, 14) to 40.0,
+            )
+        val expected =
+            FitnessProjection
+                .project(
+                    startDate = latest.plus(1, kotlinx.datetime.DateTimeUnit.DAY),
+                    endDate = target,
+                    anchorDate = latest,
+                    startingFitness = 42.0,
+                    startingFatigue = 56.0,
+                    dailyLoads = loads,
+                ).last()
+
+        val result =
+            FitnessProjection.startingValues(
+                listOf(record(today, 40.0, 50.0), record(latest, 42.0, 56.0)),
+                today,
+                start,
+                projectedLoads = loads,
+            )
+
+        assertEquals(target, result.date)
+        assertEquals(expected.fitness, result.fitness, 0.0001)
+        assertEquals(expected.fatigue, result.fatigue, 0.0001)
+        assertEquals(FitnessStartSource.PROJECTED_RUNS, result.source)
+    }
+
+    @Test
+    fun `projected loads start from zero when there is no wellness history`() {
+        val today = LocalDate(2026, 12, 10)
+        val start = LocalDate(2026, 12, 15)
+        val target = start.minus(1, kotlinx.datetime.DateTimeUnit.DAY)
+        val loads = mapOf(LocalDate(2026, 12, 12) to 30.0, LocalDate(2026, 12, 14) to 40.0)
+        val expected =
+            FitnessProjection
+                .project(
+                    startDate = today,
+                    endDate = target,
+                    anchorDate = today.minus(1, kotlinx.datetime.DateTimeUnit.DAY),
+                    startingFitness = 0.0,
+                    startingFatigue = 0.0,
+                    dailyLoads = loads,
+                ).last()
+
+        val result = FitnessProjection.startingValues(emptyList(), today, start, projectedLoads = loads)
+
+        assertEquals(expected.fitness, result.fitness, 0.0001)
+        assertEquals(expected.fatigue, result.fatigue, 0.0001)
+        assertEquals(FitnessStartSource.PROJECTED_RUNS_NO_HISTORY, result.source)
+
+        val unavailable = FitnessProjection.startingValues(emptyList(), today, start, wellnessAvailable = false, projectedLoads = loads)
+        assertEquals(FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE, unavailable.source)
+        assertEquals(expected.fitness, unavailable.fitness, 0.0001)
+        assertEquals(expected.fatigue, unavailable.fatigue, 0.0001)
+    }
+
+    @Test
     fun `no wellness history defaults both starts to zero and identifies that source`() {
         val today = LocalDate(2026, 12, 10)
         val result = FitnessProjection.startingValues(emptyList(), today, LocalDate(2026, 12, 15))

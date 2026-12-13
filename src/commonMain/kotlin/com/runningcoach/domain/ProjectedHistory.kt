@@ -15,6 +15,8 @@ data class ProjectedHistory(
     val qualityWeeks: Int,
     val coveredRunWeeks: Int,
     val asOf: LocalDate,
+    /** Pending planned workouts before the start, paired with their calendar dates for estimated CTL/ATL loads. */
+    val plannedWorkouts: List<Pair<LocalDate, PlanWorkout>>,
 ) {
     val hasEnoughCoverage: Boolean get() = coveredRunWeeks >= ProjectedHistoryBuilder.MIN_COVERED_RUN_WEEKS
 }
@@ -151,6 +153,10 @@ object ProjectedHistoryBuilder {
             qualityWeeks = qualityWeeks,
             coveredRunWeeks = coveredRunWeeks,
             asOf = asOf,
+            plannedWorkouts =
+                pending.mapNotNull { event ->
+                    classifiedById[event.id]?.workout?.let { event.date to it }
+                },
         )
     }
 

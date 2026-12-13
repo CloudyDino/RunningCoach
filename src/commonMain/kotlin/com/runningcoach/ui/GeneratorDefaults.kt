@@ -35,14 +35,18 @@ import com.runningcoach.domain.ReadinessSignals
 import com.runningcoach.domain.RecoveryRace
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.RunPattern
+import com.runningcoach.domain.TrainingLoad
 import com.runningcoach.domain.UpcomingRace
+import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.calendarInjuryReports
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.leaves
 import com.runningcoach.domain.mergeInjuryReports
 import com.runningcoach.domain.methodFor
+import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.parseGoalTime
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
@@ -257,7 +261,12 @@ internal object GeneratorDefaults {
                 touched,
                 effectiveLoaded,
             )
-        return withStartingFitness(named, loaded, touched)
+        return withStartingFitness(
+            named,
+            loaded,
+            touched,
+            projection?.takeIf { it.usesProjection }?.fitnessLoads,
+        )
     }
 
     /**
@@ -317,6 +326,21 @@ internal object GeneratorDefaults {
             } else {
                 loaded.readiness
             }
+        val fitnessLoads =
+            if (usesProjection) {
+                baseAnchor
+                    ?.let { Vdot.zones(AnchorSelector.anchorVdot(it)).t.midSecPerMi }
+                    ?.let { thresholdPace ->
+                        val scale = TrainingLoad.calibrate(loaded.historyRuns, thresholdPace).scale
+                        history.plannedWorkouts
+                            .groupBy({ it.first }, { it.second })
+                            .mapValues { (_, workouts) ->
+                                workouts.sumOf { TrainingLoad.estimate(it.doc?.leaves().orEmpty(), thresholdPace, scale).load }
+                            }
+                    }
+            } else {
+                null
+            }
         return ProjectedStartingFigures(
             startDate = start,
             coverageThrough = history.asOf.minus(1, DateTimeUnit.DAY).takeIf { usesProjection },
@@ -328,6 +352,7 @@ internal object GeneratorDefaults {
             pattern = pattern,
             readiness = readiness,
             projectedAnchor = if (usesProjection) ProjectedHistoryBuilder.projectedAnchor(baseAnchor, history.qualityWeeks) else null,
+            fitnessLoads = fitnessLoads,
         )
     }
 
@@ -362,10 +387,18 @@ internal object GeneratorDefaults {
         form: GeneratorState,
         loaded: LoadedInputs,
         touched: Set<Prefill>,
+        projectedLoads: Map<LocalDate, Double>? = null,
     ): GeneratorState {
         val today = loaded.today ?: return form
         val start = form.startDate ?: PlanRequestValidator.defaultStartDate(today)
-        val values = FitnessProjection.startingValues(loaded.wellnessRecords, today, start, loaded.wellnessAvailable)
+        val values =
+            FitnessProjection.startingValues(
+                loaded.wellnessRecords,
+                today,
+                start,
+                loaded.wellnessAvailable,
+                projectedLoads,
+            )
         val next =
             form
                 .copy(

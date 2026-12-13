@@ -236,6 +236,12 @@ internal fun startingFitnessSourceText(state: GeneratorState): String {
     if (state.startingFitnessSource == state.startingFatigueSource) {
         return when (state.startingFitnessSource) {
             FitnessStartSource.PROJECTED -> "Intervals.icu projection for ${date ?: "the day before plan start"}."
+            FitnessStartSource.PROJECTED_RUNS ->
+                "No exact intervals.icu values for ${date ?: "the day before plan start"}; estimated loads from projected calendar runs carry the latest values forward."
+            FitnessStartSource.PROJECTED_RUNS_NO_HISTORY ->
+                "No Fitness/Fatigue history; starts at 0 and uses estimated loads from projected calendar runs."
+            FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE ->
+                "Wellness is unavailable; starts at 0 and uses estimated loads from projected calendar runs."
             FitnessStartSource.TODAY -> "Today's intervals.icu values."
             FitnessStartSource.DECAYED ->
                 "No projection for ${date ?: "the start date"}; the latest known values are decayed assuming no training."
@@ -248,6 +254,9 @@ internal fun startingFitnessSourceText(state: GeneratorState): String {
     fun source(source: FitnessStartSource?): String =
         when (source) {
             FitnessStartSource.PROJECTED -> "projected"
+            FitnessStartSource.PROJECTED_RUNS -> "carried forward with projected-run loads"
+            FitnessStartSource.PROJECTED_RUNS_NO_HISTORY -> "started at 0 with projected-run loads"
+            FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE -> "unavailable; started at 0 with projected-run loads"
             FitnessStartSource.TODAY -> "from today"
             FitnessStartSource.DECAYED -> "decayed with no training"
             FitnessStartSource.NO_HISTORY -> "defaulted to 0"
@@ -452,7 +461,6 @@ internal fun projectedStartingNote(
                 add("Starting figures use projected calendar history through $through; later weeks remain unknown.")
             }
             else -> {
-                add("Assumes you complete ${countOf(projection.plannedRuns, "planned run")} before $date.")
                 add(
                     "The calendar covers ${countOf(projection.coverageWeeks, "run week")}; " +
                         "starting figures use completed history until it covers ${Analytics.CURRENT_VOLUME_WEEKS} weeks.",
