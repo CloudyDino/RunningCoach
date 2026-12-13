@@ -44,6 +44,7 @@ data class FitnessView(
     val includeFormZonesInText: Boolean = false,
     val formAsPercent: Boolean = false,
     val showProjectionLabels: Boolean = true,
+    val dashProjected: Boolean = true,
 ) {
     val past: List<FitnessDay> get() = days.filter { it.date <= today }
     val projected: List<FitnessDay> get() = days.filter { it.date > today }

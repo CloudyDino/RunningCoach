@@ -104,6 +104,7 @@ internal fun FitnessProjectionView(
             projectionLabel = "Estimated",
             formAsPercent = LocalFormAsPercent.current,
             showProjectionLabels = false,
+            dashProjected = false,
         )
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Text("Fitness projection", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)

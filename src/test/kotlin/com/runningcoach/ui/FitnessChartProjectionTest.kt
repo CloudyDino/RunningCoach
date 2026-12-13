@@ -4,6 +4,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -21,6 +22,23 @@ class FitnessChartProjectionTest {
 
         assertEquals(listOf("Start", "Estimated"), fitnessProjectionLabels(view))
         assertEquals(emptyList(), fitnessProjectionLabels(view.copy(showProjectionLabels = false)))
+    }
+
+    @Test
+    fun `plan projection has solid lines while Dashboard projections retain their dashed style`() {
+        val start = LocalDate(2026, 12, 10)
+        val view =
+            FitnessView(
+                today = start,
+                days =
+                    listOf(
+                        FitnessDay(start, 50.0, 60.0),
+                        FitnessDay(start.plus(1, kotlinx.datetime.DateTimeUnit.DAY), 51.0, 59.0),
+                    ),
+            )
+
+        assertTrue(projectionIsDashed(view))
+        assertFalse(projectionIsDashed(view.copy(dashProjected = false)))
     }
 
     @Test

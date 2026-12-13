@@ -75,6 +75,8 @@ internal enum class FitnessSeries(
 internal fun fitnessChartSeries(formOnly: Boolean = false): List<FitnessSeries> =
     if (formOnly) listOf(FitnessSeries.FORM) else listOf(FitnessSeries.FITNESS, FitnessSeries.FATIGUE)
 
+internal fun projectionIsDashed(view: FitnessView): Boolean = view.dashProjected
+
 internal data class FormChartPoint(
     val x: Double,
     val value: Double,
@@ -297,7 +299,7 @@ private fun DrawScope.drawFitness(
             formChartSegments(days, view.formAsPercent).forEach { segment ->
                 val points = segment.points.map { Offset(x(it.x), y(it.value)) }
                 val color = formWords.getValue(segment.zone)
-                val dashed = view.projected.isNotEmpty()
+                val dashed = view.projected.isNotEmpty() && projectionIsDashed(view)
                 seriesLine(
                     points,
                     color.copy(alpha = if (dashed) PROJECTED_ALPHA else 1f),
@@ -317,7 +319,12 @@ private fun DrawScope.drawFitness(
             seriesLine(view.past.map(::point), color, null)
             if (view.projected.isNotEmpty()) {
                 val projected = (view.past.takeLast(1) + view.projected).map(::point)
-                seriesLine(projected, color.copy(alpha = PROJECTED_ALPHA), PathEffect.dashPathEffect(ProjectedDash))
+                val dashed = projectionIsDashed(view)
+                seriesLine(
+                    projected,
+                    color.copy(alpha = if (dashed) PROJECTED_ALPHA else 1f),
+                    PathEffect.dashPathEffect(ProjectedDash).takeIf { dashed },
+                )
             }
             view.current?.let { drawCircle(color, TodayDot.toPx(), point(it)) }
         }
