@@ -239,7 +239,13 @@ class GeneratorDefaultsTest {
     @Test
     fun `availability with fewer days than the minimum keeps the available count`() {
         val openDays = setOf(MONDAY, WEDNESDAY)
-        val weekdays = weekdays(*DayOfWeek.entries.filter { it !in openDays }.map { it to off }.toTypedArray())
+        val weekdays =
+            weekdays(
+                *DayOfWeek.entries
+                    .filter { it !in openDays }
+                    .map { it to off }
+                    .toTypedArray(),
+            )
 
         val state = apply(loaded(weekdays, pattern = null))
 

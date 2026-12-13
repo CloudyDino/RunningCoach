@@ -75,7 +75,6 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingLoad
-import com.runningcoach.domain.TrainingLoadCalibration
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.Zone
@@ -1578,7 +1577,6 @@ class ScreenshotsTest {
                         start.plus(20, DateTimeUnit.DAY) to 60.0,
                     ),
             )
-        val calibration = TrainingLoadCalibration(scale = 1.12, sampleCount = 12, medianAbsoluteErrorPercent = 8.4)
         for (theme in ThemeMode.entries.filter { it != ThemeMode.SYSTEM }) {
             for (formAsPercent in listOf(false, true)) {
                 val suffix = if (formAsPercent) "-percent" else ""
@@ -1588,7 +1586,7 @@ class ScreenshotsTest {
                             CompositionLocalProvider(LocalFormAsPercent provides formAsPercent) {
                                 Surface(color = MaterialTheme.colorScheme.background) {
                                     Panel(Modifier.padding(Spacing.l)) {
-                                        FitnessProjectionView(projection, calibration)
+                                        FitnessProjectionView(projection)
                                     }
                                 }
                             }

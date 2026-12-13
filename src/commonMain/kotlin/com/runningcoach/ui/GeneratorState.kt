@@ -26,7 +26,6 @@ import com.runningcoach.domain.ReadinessSignals
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.SafeBuildWarning
-import com.runningcoach.domain.TrainingLoadCalibration
 import com.runningcoach.domain.WorkoutLoadEstimate
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDecimal
@@ -189,7 +188,6 @@ data class GeneratorState(
     /** Estimates belong to the same input version as [preview]. */
     val workoutLoads: Map<PlannedWorkout, WorkoutLoadEstimate> = emptyMap(),
     val fitnessProjection: List<FitnessProjectionDay> = emptyList(),
-    val loadCalibration: TrainingLoadCalibration? = null,
 ) {
     /**
      * The errors the form shows (DESIGN "Forms"): of the fields the user has left, of the prefilled ones they have not
@@ -230,7 +228,6 @@ data class GeneratorState(
 
     /** Whether the selected anchor is estimated from the athlete's easy runs, with no race or hard effort (QA-1). */
     val anchorEstimated: Boolean get() = selectedAnchor?.source == AnchorSource.EASY_RUNS
-
 }
 
 internal fun GeneratorState.folderStartingFitness(): Double? =

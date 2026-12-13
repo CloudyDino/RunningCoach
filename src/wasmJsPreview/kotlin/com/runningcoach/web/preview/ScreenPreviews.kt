@@ -15,8 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.runningcoach.domain.Zone
 import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.ui.AppTab
 import com.runningcoach.ui.Breakpoints

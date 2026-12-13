@@ -16,9 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.runningcoach.domain.FitnessProjectionDay
 import com.runningcoach.domain.PlanValidation
-import com.runningcoach.domain.TrainingLoadCalibration
 import com.runningcoach.domain.countOf
-import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Hairline
@@ -83,25 +81,25 @@ internal fun PreviewCard(
         PlanPreview(plan, state.selectedWeek, state.workoutLoads, holder::selectWeek)
         if (state.fitnessProjection.isNotEmpty()) {
             Hairline()
-            FitnessProjectionView(state.fitnessProjection, state.loadCalibration)
+            FitnessProjectionView(state.fitnessProjection)
         }
     }
     if (state.checks.isNotEmpty()) ChecksCard(state.checks)
 }
 
 @Composable
-internal fun FitnessProjectionView(
-    days: List<FitnessProjectionDay>,
-    calibration: TrainingLoadCalibration?,
-) {
+internal fun FitnessProjectionView(days: List<FitnessProjectionDay>) {
     if (days.isEmpty()) return
     val view = fitnessProjectionChartView(days, LocalFormAsPercent.current)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-        Text("Fitness projection", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
-        Muted(loadEstimateCaption(calibration))
-        FitnessChart(view)
-        Text("Form", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
-        FitnessChart(view.copy(includeFormZonesInText = true), series = fitnessChartSeries(formOnly = true))
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            Text("Fitness projection", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
+            FitnessChart(view)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            Text("Form", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
+            FitnessChart(view.copy(includeFormZonesInText = true), series = fitnessChartSeries(formOnly = true))
+        }
     }
 }
 
@@ -121,14 +119,6 @@ internal fun fitnessProjectionChartView(
         regularXAxisTicks = true,
     )
 }
-
-internal fun loadEstimateCaption(calibration: TrainingLoadCalibration?): String =
-    if (calibration?.calibrated == true) {
-        val error = formatOneDecimal(calibration.medianAbsoluteErrorPercent ?: 0.0)
-        "Load calibrated from ${calibration.sampleCount} recent runs · in-sample median error $error%."
-    } else {
-        "Uncalibrated pace-load estimate · fewer than three recent runs with load data."
-    }
 
 /**
  * Create only and the primary Create and apply, with a muted line before them: [reason] while they cannot write, else

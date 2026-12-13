@@ -382,7 +382,6 @@ open class SharedGeneratorHolder(
                 checks = emptyList(),
                 workoutLoads = emptyMap(),
                 fitnessProjection = emptyList(),
-                loadCalibration = null,
                 replacePrompt = null,
                 planReadiness = PlanReadinessState.Pending.takeIf { _ -> raceFormReads(it) },
             )
@@ -519,7 +518,6 @@ open class SharedGeneratorHolder(
                         checks = emptyList(),
                         workoutLoads = emptyMap(),
                         fitnessProjection = emptyList(),
-                        loadCalibration = null,
                         defaultCeiling = null,
                         replacePrompt = null,
                         recentRuns = runs,
@@ -662,8 +660,7 @@ open class SharedGeneratorHolder(
         if (readsPastLoadedRanges(state.value)) load()
     }
 
-    override fun setRunsPerWeek(runs: Int) =
-        setRunPattern { it.copy(runsPerWeek = runs.coerceIn(PlanRequestValidator.RUNS_PER_WEEK)) }
+    override fun setRunsPerWeek(runs: Int) = setRunPattern { it.copy(runsPerWeek = runs.coerceIn(PlanRequestValidator.RUNS_PER_WEEK)) }
 
     /**
      * Sets the goal as typed: blank text clears it, so the plan has no goal; either way no later change re-prefills it
@@ -987,7 +984,6 @@ open class SharedGeneratorHolder(
                     checks = emptyList(),
                     workoutLoads = emptyMap(),
                     fitnessProjection = emptyList(),
-                    loadCalibration = null,
                     planReadiness = null,
                 )
             }
@@ -1007,20 +1003,17 @@ open class SharedGeneratorHolder(
                 // The safe-build notice names the safe-ramp peak, which the default may stop short of (NewTerritory).
                 val warning = plan?.let { PlanRequestValidator.safeBuildWarning(it, PlanGenerator.safeRampPeak(it.spec)) }
                 val context = currentCoroutineContext()
-                val calibration: com.runningcoach.domain.TrainingLoadCalibration?
                 val workoutLoads: Map<com.runningcoach.domain.PlannedWorkout, com.runningcoach.domain.WorkoutLoadEstimate>
                 if (plan == null) {
-                    calibration = null
                     workoutLoads = emptyMap()
                 } else {
                     val thresholdPaceSecPerMi = Vdot.zones(plan.spec.anchorVdot).t.midSecPerMi
-                    val calibrated = TrainingLoad.calibrate(form.recentRuns, thresholdPaceSecPerMi)
+                    val scale = TrainingLoad.calibrate(form.recentRuns, thresholdPaceSecPerMi).scale
                     val loads = linkedMapOf<com.runningcoach.domain.PlannedWorkout, com.runningcoach.domain.WorkoutLoadEstimate>()
                     plan.workouts.forEach { workout ->
                         context.ensureActive()
-                        loads[workout] = TrainingLoad.estimate(workout.steps, thresholdPaceSecPerMi, calibrated.scale)
+                        loads[workout] = TrainingLoad.estimate(workout.steps, thresholdPaceSecPerMi, scale)
                     }
-                    calibration = calibrated
                     workoutLoads = loads
                 }
                 context.ensureActive()
@@ -1030,7 +1023,6 @@ open class SharedGeneratorHolder(
                     warning,
                     plan?.let { checkRows(it, warning, day) }.orEmpty(),
                     workoutLoads,
-                    calibration,
                 )
             }
         // The form or the athlete changed while generating: this preview no longer matches them.
@@ -1045,7 +1037,6 @@ open class SharedGeneratorHolder(
                 checks = outcome.checks,
                 workoutLoads = outcome.workoutLoads,
                 fitnessProjection = emptyList(),
-                loadCalibration = outcome.calibration,
                 planReadiness = it.planReadiness.takeIf { outcome.plan?.spec?.goal is PlanGoal.Race },
                 selectedWeek = outcome.plan?.let { plan -> it.selectedWeek.coerceAtMost(plan.spec.weeks - 1) } ?: it.selectedWeek,
             )
@@ -1080,7 +1071,6 @@ open class SharedGeneratorHolder(
         val warning: SafeBuildWarning?,
         val checks: List<CheckRow>,
         val workoutLoads: Map<com.runningcoach.domain.PlannedWorkout, com.runningcoach.domain.WorkoutLoadEstimate>,
-        val calibration: com.runningcoach.domain.TrainingLoadCalibration?,
     )
 
     /** Writes the preview to the owner's library only; every field's error shows from now on. */
@@ -1190,7 +1180,6 @@ open class SharedGeneratorHolder(
                 checks = emptyList(),
                 workoutLoads = emptyMap(),
                 fitnessProjection = emptyList(),
-                loadCalibration = null,
                 planReadiness = null,
                 result = null,
                 renamedTo = null,

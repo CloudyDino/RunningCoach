@@ -62,7 +62,13 @@ class GeneratorProjectionTest {
     private val currentWeekRun =
         RunActivity(
             id = "current-week",
-            startDateLocal = LocalDateTime(com.runningcoach.domain.mondayOnOrBefore(today).plus(1, DateTimeUnit.DAY), LocalTime(8, 0)),
+            startDateLocal =
+                LocalDateTime(
+                    com.runningcoach.domain
+                        .mondayOnOrBefore(today)
+                        .plus(1, DateTimeUnit.DAY),
+                    LocalTime(8, 0),
+                ),
             type = "Run",
             distanceM = 5 * METERS_PER_MILE,
             movingTimeSec = 2700,
@@ -337,7 +343,10 @@ class GeneratorProjectionTest {
         val bands = method.bands(AnchorSelector.anchorVdot(baseAnchor))
         val thresholdPace = assertNotNull(bands.t).midSecPerMi
         val easyPace = bands.e.midSecPerMi
-        val loadScale = com.runningcoach.domain.TrainingLoad.calibrate(inputs.historyRuns, thresholdPace).scale
+        val loadScale =
+            com.runningcoach.domain.TrainingLoad
+                .calibrate(inputs.historyRuns, thresholdPace)
+                .scale
         val intensitySquared = (thresholdPace / easyPace) * (thresholdPace / easyPace)
         val expectedTimeLoad = 45.0 / 60 * intensitySquared * 100 * loadScale
         val expectedDistanceLoad = (5 * easyPace) / 3600 * intensitySquared * 100 * loadScale

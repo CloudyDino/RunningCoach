@@ -341,13 +341,4 @@ class FitnessChartProjectionTest {
         assertTrue(fitnessChartText(plan).contains("estimated:"))
         assertTrue(fitnessPointText(estimated, projected = true, projectedLabel = "estimated").contains(", estimated:"))
     }
-
-    @Test
-    fun `uncalibrated load explains its estimate`() {
-        assertTrue(
-            loadEstimateCaption(com.runningcoach.domain.TrainingLoadCalibration(1.8, 3, 20.0))
-                .contains("in-sample median error 20.0%"),
-        )
-        assertTrue(loadEstimateCaption(null).contains("Uncalibrated"))
-    }
 }

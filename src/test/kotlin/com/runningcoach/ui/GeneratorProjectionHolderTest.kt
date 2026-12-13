@@ -31,6 +31,7 @@ class GeneratorProjectionHolderTest {
             bed.athlete(OWNER)
 
             var runId = 0
+
             fun completedWeek(
                 monday: LocalDate,
                 vararg miles: Double,
@@ -46,10 +47,11 @@ class GeneratorProjectionHolderTest {
                     completedWeek(LocalDate.of(2026, 11, 30), 3.0, 3.0, 4.0) +
                     completedWeek(LocalDate.of(2026, 12, 7), 3.0, 3.0, 3.9)
             val plannedRuns =
-                listOf(3.0, 3.0, 4.1).mapIndexed { index, miles ->
-                    val date = LocalDate.of(2026, 12, 14).plusDays((index * 2).toLong())
-                    """{"id":${700 + index},"category":"WORKOUT","start_date_local":"${date}T07:00:00","name":"Planned run","type":"Run","distance_target":${miles * METERS_PER_MILE}}"""
-                }.joinToString(",", "[", "]")
+                listOf(3.0, 3.0, 4.1)
+                    .mapIndexed { index, miles ->
+                        val date = LocalDate.of(2026, 12, 14).plusDays((index * 2).toLong())
+                        """{"id":${700 + index},"category":"WORKOUT","start_date_local":"${date}T07:00:00","name":"Planned run","type":"Run","distance_target":${miles * METERS_PER_MILE}}"""
+                    }.joinToString(",", "[", "]")
             bed.athlete(
                 COACHED,
                 events = plannedRuns,

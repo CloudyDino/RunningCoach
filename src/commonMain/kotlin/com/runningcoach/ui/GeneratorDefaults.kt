@@ -50,7 +50,6 @@ import com.runningcoach.domain.mergeInjuryReports
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.parseGoalTime
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.format

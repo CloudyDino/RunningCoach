@@ -53,7 +53,6 @@ import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.FitnessProjection
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.SpanKind
-import com.runningcoach.domain.TrainingLoadCalibration
 import com.runningcoach.domain.WorkoutLoadEstimate
 import com.runningcoach.domain.Zone
 import com.runningcoach.testing.PlanFixtures
@@ -217,11 +216,10 @@ class SharedSemanticsUiTest {
                 mapOf(start to 20.0, start.plus(2, kotlinx.datetime.DateTimeUnit.DAY) to 22.0),
             )
         runComposeUiTest {
-            show { FitnessProjectionView(projection, TrainingLoadCalibration(1.0, 0, null)) }
+            show { FitnessProjectionView(projection) }
             onAllNodes(role(Role.Image)).assertCountEquals(2)
             onNode(role(Role.Image) and hasContentDescription("Form, 3 Mar to 7 Mar. Form zones:", substring = true))
                 .assertExists()
-            onNodeWithText("Uncalibrated pace-load estimate · fewer than three recent runs with load data.").assertExists()
         }
     }
 
