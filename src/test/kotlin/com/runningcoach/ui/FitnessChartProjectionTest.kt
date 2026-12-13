@@ -9,6 +9,21 @@ import kotlin.test.assertTrue
 
 class FitnessChartProjectionTest {
     @Test
+    fun `plan projection hides start and estimated labels while dashboard keeps them`() {
+        val start = LocalDate(2026, 12, 10)
+        val view =
+            FitnessView(
+                today = start,
+                days = listOf(FitnessDay(start, 50.0, 60.0), FitnessDay(start.plus(1, kotlinx.datetime.DateTimeUnit.DAY), 51.0, 59.0)),
+                anchorLabel = "Start",
+                projectionLabel = "Estimated",
+            )
+
+        assertEquals(listOf("Start", "Estimated"), fitnessProjectionLabels(view))
+        assertEquals(emptyList(), fitnessProjectionLabels(view.copy(showProjectionLabels = false)))
+    }
+
+    @Test
     fun `form zone boundaries belong to the higher zone at each threshold`() {
         assertEquals(
             listOf(

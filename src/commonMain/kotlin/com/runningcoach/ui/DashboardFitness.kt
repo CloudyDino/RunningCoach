@@ -43,6 +43,7 @@ data class FitnessView(
     val projectionLabel: String = "Projected",
     val includeFormZonesInText: Boolean = false,
     val formAsPercent: Boolean = false,
+    val showProjectionLabels: Boolean = true,
 ) {
     val past: List<FitnessDay> get() = days.filter { it.date <= today }
     val projected: List<FitnessDay> get() = days.filter { it.date > today }
@@ -50,6 +51,13 @@ data class FitnessView(
     /** The day the card's figures are: today, or the latest day before it on record. */
     val current: FitnessDay? get() = past.lastOrNull()
 }
+
+internal fun fitnessProjectionLabels(view: FitnessView): List<String> =
+    if (!view.showProjectionLabels) {
+        emptyList()
+    } else {
+        listOfNotNull(view.anchorLabel, view.projectionLabel.takeIf { view.projected.isNotEmpty() })
+    }
 
 /** The days the Fitness card shows around [today], the athlete's today. */
 fun fitnessWindow(today: LocalDate): ClosedRange<LocalDate> = today.minusWeeks(FITNESS_WEEKS_BACK)..today.plusWeeks(FITNESS_WEEKS_AHEAD)

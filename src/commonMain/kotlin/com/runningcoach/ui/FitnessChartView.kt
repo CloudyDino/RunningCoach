@@ -279,12 +279,13 @@ private fun DrawScope.drawFitness(
         drawFormBands(plot, ::y, formColors, view.formAsPercent)
     }
     if (view.today in first..end.date) {
+        val projectionLabels = fitnessProjectionLabels(view)
         futureRegion(
             x(view.today),
             plot,
             view.projected.isNotEmpty(),
-            view.anchorLabel,
-            view.projectionLabel,
+            projectionLabels.getOrNull(0),
+            projectionLabels.getOrNull(1),
             tint,
             muted,
             measurer,
@@ -401,8 +402,8 @@ private fun DrawScope.futureRegion(
     todayX: Float,
     plot: Rect,
     projected: Boolean,
-    anchorLabel: String,
-    projectionLabel: String,
+    anchorLabel: String?,
+    projectionLabel: String?,
     tint: Color,
     line: Color,
     measurer: TextMeasurer,
@@ -410,12 +411,13 @@ private fun DrawScope.futureRegion(
 ) {
     if (projected) drawRect(tint, Offset(todayX, plot.top), Size(plot.right - todayX, plot.height))
     drawLine(line, Offset(todayX, plot.top), Offset(todayX, plot.bottom), Strokes.hairline.toPx())
+    if (anchorLabel == null) return
     val gap = Spacing.xs.toPx()
     val anchor = measurer.measure(anchorLabel, style)
     val anchorX = (todayX - gap - anchor.size.width).coerceAtLeast(plot.left)
     val labelY = plot.top - anchor.size.height - Spacing.xxs.toPx()
     drawText(anchor, topLeft = Offset(anchorX, labelY))
-    if (projected) {
+    if (projected && projectionLabel != null) {
         val caption = measurer.measure(projectionLabel, style)
         val captionX = maxOf(todayX + gap, anchorX + anchor.size.width + gap)
         if (captionX + caption.size.width <= plot.right) drawText(caption, topLeft = Offset(captionX, labelY))
