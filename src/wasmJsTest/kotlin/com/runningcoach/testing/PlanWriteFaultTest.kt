@@ -17,6 +17,10 @@ class PlanWriteFaultTest {
     fun recordStoreFailingAfterTheApplyIsFinishedLater() = runHarnessTest { scenarios.recordStoreFailingAfterTheApplyIsFinishedLater() }
 
     @Test
+    fun recoveryKeepsAConfirmedWorkoutMovedBeforeTheReplacementStart() =
+        runHarnessTest { scenarios.recoveryKeepsAConfirmedWorkoutMovedBeforeTheReplacementStart() }
+
+    @Test
     fun abandonWaitsForALiveWrite() = runHarnessTest { scenarios.abandonWaitsForALiveWrite() }
 
     @Test

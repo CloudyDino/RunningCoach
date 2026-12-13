@@ -44,6 +44,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -110,6 +111,77 @@ internal class PlanWriteFaultScenarios(
             assertEquals(PlanReplacePath.WRITES, upstream.writes().size)
             path.verifySucceeded(this, path.review(tab("A")))
         }
+
+    /** Recovery rechecks a confirmed event against the saved new-plan start before deleting it. */
+    suspend fun recoveryKeepsAConfirmedWorkoutMovedBeforeTheReplacementStart() {
+        val replacementStart = TODAY.plus(1, DateTimeUnit.WEEK)
+        val eventId = 6_100L
+        val oldPlanRun = {
+            EventDto(
+                id = eventId,
+                category = "WORKOUT",
+                startDateLocal = "${replacementStart.plus(2, DateTimeUnit.DAY)}T00:00:00",
+                name = "Old plan run",
+                planFolderId = PLAN_FOLDER,
+                planWorkoutId = 5_001,
+                type = "Run",
+            )
+        }
+        val beforeStart = "${replacementStart.minus(1, DateTimeUnit.DAY)}T00:00:00"
+
+        scenario {
+            val recoveryPath = PlanReplacePath(replacementStartDate = replacementStart)
+            upstream.edit {
+                it.withEvent(RUNNER, oldPlanRun())
+            }
+            val reviewed = recoveryPath.review(tab("A"))
+            assertEquals(setOf(eventId), reviewed.eventIds)
+            val pending =
+                assertIs<CreateResult.Failure>(
+                    withWriter(recoveryPath, { FailingUpdates(it, 1) }) { writer ->
+                        writer.write(PlanReplacePath.folder(replacementStart), CreateMode.CREATE_AND_APPLY, RUNNER, reviewed)
+                    },
+                )
+            val pendingId = assertNotNull(pending.pendingWriteId)
+            assertEquals(replacementStart, storedPlanWrites(this).single().replacementStartDate)
+            assertTrue(upstream.state.eventsOf(RUNNER).any { it.id == eventId }, "the failed record store must leave the event available")
+
+            upstream.edit { it.editEvent(RUNNER, eventId) { event -> event.copy(startDateLocal = beforeStart) } }
+            assertIs<CreateResult.Success>(checkAgain(recoveryPath))
+            assertTrue(upstream.writes().none { it.method == "DELETE" })
+            assertTrue(upstream.state.eventsOf(RUNNER).any { it.id == eventId })
+        }
+
+        scenario {
+            val recoveryPath = PlanReplacePath(replacementStartDate = replacementStart)
+            upstream.edit { it.withEvent(RUNNER, oldPlanRun()) }
+            val reviewed = recoveryPath.review(tab("A"))
+            upstream.script(
+                "DELETE",
+                route = "/athlete/$RUNNER/events/$eventId",
+                behavior = Faults.serverError(503),
+            )
+            val pending =
+                assertIs<CreateResult.Failure>(
+                    withWriter(recoveryPath) { writer ->
+                        writer.write(PlanReplacePath.folder(replacementStart), CreateMode.CREATE_AND_APPLY, RUNNER, reviewed)
+                    },
+                )
+            val pendingId = assertNotNull(pending.pendingWriteId)
+            assertEquals(replacementStart, storedPlanWrites(this).single().replacementStartDate)
+            val deletesBeforeRecovery = upstream.writes().count { it.method == "DELETE" }
+            upstream.clearScripts()
+            upstream.edit { it.editEvent(RUNNER, eventId) { event -> event.copy(startDateLocal = beforeStart) } }
+
+            val result =
+                assertIs<CreateResult.Failure>(
+                    withWriter(recoveryPath, tab = tab("Recovery")) { it.resume(pendingId, retryUnresolved = true) },
+                )
+            assertEquals(pendingId, result.pendingWriteId)
+            assertEquals(deletesBeforeRecovery, upstream.writes().count { it.method == "DELETE" })
+            assertTrue(upstream.state.eventsOf(RUNNER).any { it.id == eventId })
+        }
+    }
 
     /** Another tab's write is running: abandoning it from here is refused and changes nothing, and that write finishes. */
     suspend fun abandonWaitsForALiveWrite() {

@@ -68,6 +68,7 @@ internal class PlanReplacePath(
     private val retry: Boolean = false,
     private val selectionEpoch: Long? = null,
     val day: SyntheticDay = SyntheticDay(),
+    private val replacementStartDate: LocalDate = TODAY,
 ) : WritePathUnderTest<ReplaceToken> {
     override val athleteId: String = RUNNER
 
@@ -75,7 +76,12 @@ internal class PlanReplacePath(
         harness.seedPreferences(AppPreferences(ownerAthleteId = COACH))
     }
 
-    override suspend fun review(tab: HarnessTab): ReplaceToken = ReplaceToken(PLAN_FOLDER, replacedEvents(tab.harness.upstream.state))
+    override suspend fun review(tab: HarnessTab): ReplaceToken =
+        ReplaceToken(
+            PLAN_FOLDER,
+            replacedEvents(tab.harness.upstream.state, replacementStartDate),
+            replacementStartDate = replacementStartDate,
+        )
 
     override suspend fun write(
         tab: HarnessTab,
@@ -85,7 +91,7 @@ internal class PlanReplacePath(
             val pending = writer.pendingWrites(RUNNER)
             val result =
                 if (pending.isEmpty()) {
-                    writer.write(folder(), CreateMode.CREATE_AND_APPLY, RUNNER, reviewed, selectionEpoch)
+                    writer.write(folder(replacementStartDate), CreateMode.CREATE_AND_APPLY, RUNNER, reviewed, selectionEpoch)
                 } else {
                     writer.resume(pending.single().id, retry)
                 }
@@ -184,12 +190,12 @@ internal class PlanReplacePath(
         /** The writes of one successful replace: folder, workouts, apply and the two replaced workouts removed. */
         const val WRITES = 7
 
-        fun folder(): FolderToWrite =
+        fun folder(startDate: LocalDate = TODAY): FolderToWrite =
             FolderToWrite(
                 name = FOLDER_NAME,
-                folderStart = TODAY,
-                startDate = TODAY,
-                workouts = WORKOUTS,
+                folderStart = mondayOnOrBefore(startDate),
+                startDate = startDate,
+                workouts = WORKOUTS.map { it.copy(date = mondayOnOrBefore(startDate).plus(it.day, DateTimeUnit.DAY)) },
                 method = methodFor(MethodId.DANIELS),
                 raceDate = null,
                 record = { PlanRecord(folderId = it, ownerId = COACH, athleteId = RUNNER, method = MethodId.DANIELS.name) },

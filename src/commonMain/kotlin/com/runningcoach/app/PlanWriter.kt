@@ -707,6 +707,7 @@ class PlanWriter internal constructor(
                 confirmedPlan = confirmed?.planId?.takeIf { applying },
                 confirmedEvents = if (applying) confirmed?.eventIds.orEmpty().sorted() else emptyList(),
                 confirmedEventDates = if (applying) confirmed?.eventDates.orEmpty() else emptyMap(),
+                replacementStartDate = confirmed?.replacementStartDate?.takeIf { applying },
                 workouts = order.map { folder.workouts[it].let { w -> PendingPlanWorkout(w.day, w.name, w.description) } },
                 record = template.copy(acceptedDeviations = emptyList()),
                 deviations = deviations,
@@ -984,7 +985,11 @@ class PlanWriter internal constructor(
                     session.analysisAthleteToday(session.verificationTrainingPlan(athleteId))
                         ?: return Found(p.copy(toRemove = emptyList(), keptNotice = TIMEZONE_UNKNOWN))
                 if (p.confirmedEvents.isEmpty()) return Found(p.copy(toRemove = emptyList()))
-                val events = recovery.withPending(stored) { replacedWorkouts(athleteId, replaced, today) }.events
+                val events =
+                    recovery
+                        .withPending(stored) {
+                            replacedWorkouts(athleteId, replaced, today, p.replacementStartDate)
+                        }.events
                 removalsChecked = true
                 Found(p.copy(toRemove = matching.removals(p, events.map { it.id }), removeFrom = today))
             } catch (e: IntervalsApiException) {
@@ -1023,7 +1028,12 @@ class PlanWriter internal constructor(
         private suspend fun eligibleRemovals(p: PendingPlanWrite): Pair<LocalDate?, List<Long>?> {
             val today = session.analysisAthleteToday(session.verificationTrainingPlan(athleteId)) ?: return null to null
             val replaced = checkNotNull(p.confirmedPlan)
-            return today to recovery.withPending(stored) { replacedWorkouts(athleteId, replaced, today) }.events.map { it.id }
+            return today to
+                recovery
+                    .withPending(stored) {
+                        replacedWorkouts(athleteId, replaced, today, p.replacementStartDate)
+                    }.events
+                    .map { it.id }
         }
 
         /** Reads [p]'s writes back, verifies the folder and, when every write reads back as sent, releases its intent. */

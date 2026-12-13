@@ -21,8 +21,9 @@ data class PendingPlanWorkout(
  *
  * It holds everything needed to finish without the reviewed plan: the folder [folderName] from [folderStart], its
  * [workouts], whether to [apply] it, the plan the user confirmed replacing ([confirmedPlan]) and the events that prompt
- * counted ([confirmedEvents]), the [record] to store (its folder id a placeholder) and its [deviations] (workout ids
- * are positions in [workouts]). Progress so far: the created [folderId] and [workoutIds], whether it was [applied],
+ * counted ([confirmedEvents]) and the replacement boundary ([replacementStartDate]), the [record] to store (its folder
+ * id a placeholder) and its [deviations] (workout ids are positions in [workouts]). Progress so far: the created [folderId]
+ * and [workoutIds], whether it was [applied],
  * the replaced events to remove ([toRemove], judged on [removeFrom] once the record is stored) and those [removed], those
  * a later run kept because their day had passed or they were run ([keptPassed]) or the athlete's time zone was unknown
  * ([keptNoZone]), and a [keptNotice] for the user. [sent] means the next request was sent and its outcome is not known.
@@ -42,6 +43,7 @@ data class PendingPlanWrite(
     val confirmedPlan: Long? = null,
     val confirmedEvents: List<Long> = emptyList(),
     val confirmedEventDates: Map<Long, LocalDate> = emptyMap(),
+    val replacementStartDate: LocalDate? = null,
     val workouts: List<PendingPlanWorkout>,
     val record: PlanRecord,
     val deviations: List<AcceptedDeviationRecord> = emptyList(),
