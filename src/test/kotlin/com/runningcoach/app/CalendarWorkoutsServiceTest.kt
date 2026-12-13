@@ -584,6 +584,7 @@ class CalendarWorkoutsServiceTest {
         override suspend fun save(
             units: Units?,
             theme: ThemeMode,
+            formDisplay: com.runningcoach.ui.FormDisplay,
         ) = Unit
     }
 }

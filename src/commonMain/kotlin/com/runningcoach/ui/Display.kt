@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -12,17 +13,33 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+/** Whether form uses the device's intervals.icu preference or a local override. */
+enum class FormDisplay { FOLLOW_INTERVALS, PERCENT_OF_FITNESS, ABSOLUTE }
+
+/** The shared effective choice used by the Dashboard and plan preview. */
+val LocalFormAsPercent = staticCompositionLocalOf { false }
 
 /** The display choices in effect. */
 data class DisplayState(
     val units: Units = Units.MILES,
     val theme: ThemeMode = ThemeMode.SYSTEM,
-)
+    val formDisplay: FormDisplay = FormDisplay.FOLLOW_INTERVALS,
+    val ownerFormAsPercent: Boolean = false,
+) {
+    val formAsPercent: Boolean
+        get() =
+            when (formDisplay) {
+                FormDisplay.FOLLOW_INTERVALS -> ownerFormAsPercent
+                FormDisplay.PERCENT_OF_FITNESS -> true
+                FormDisplay.ABSOLUTE -> false
+            }
+}
 
 /** What a [DisplayStore] holds: [units] null until chosen; [error] what to show when they could not be read. */
 data class SavedDisplay(
     val units: Units? = null,
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    val formDisplay: FormDisplay = FormDisplay.FOLLOW_INTERVALS,
     val error: String? = null,
 )
 
@@ -34,10 +51,11 @@ interface DisplayStore {
     /** The saved choices, read at once so the first frame has the saved theme (SPEC AC 103). */
     fun load(): SavedDisplay
 
-    /** Saves [units] (none chosen when null) and [theme]; throws when they could not be saved. */
+    /** Saves [units] (none chosen when null), [theme] and [formDisplay]; throws when they could not be saved. */
     suspend fun save(
         units: Units?,
         theme: ThemeMode,
+        formDisplay: FormDisplay,
     )
 }
 
@@ -45,12 +63,14 @@ interface DisplayStore {
 data class DisplayErrors(
     val units: String? = null,
     val theme: String? = null,
+    val form: String? = null,
 )
 
 /**
  * The display choices of this device, from [store]. Until units are chosen they follow the connected owner's
- * intervals.icu preference ([followOwnerUnits]). A choice shows once saved; one that could not be saved stays as it was,
- * with the reason in [errors]. Removing all local data ([cleared]) goes back to the defaults.
+ * intervals.icu preference ([followOwnerUnits]). Form follows the owner's `icu_form_as_percent` preference until
+ * overridden. A choice shows once saved; one that could not be saved stays as it was, with the reason in [errors].
+ * Removing all local data ([cleared]) goes back to the defaults.
  */
 class DisplayHolder(
     private val store: DisplayStore,
@@ -75,39 +95,48 @@ class DisplayHolder(
     private fun read() {
         val saved = store.load()
         unitsChosen = saved.units != null
-        mutableState.value = DisplayState(saved.units ?: Units.MILES, saved.theme)
+        mutableState.value = DisplayState(saved.units ?: Units.MILES, saved.theme, saved.formDisplay)
         mutableErrors.value = DisplayErrors(units = saved.error)
     }
 
     fun setUnits(units: Units): Job =
-        save(units, state.value.theme) {
+        save(units, state.value.theme, state.value.formDisplay) {
             unitsChosen = true
             mutableState.update { it.copy(units = units) }
             mutableErrors.update { it.copy(units = null) }
         }
 
     fun setTheme(theme: ThemeMode): Job =
-        save(units = null, theme) {
+        save(units = null, theme, state.value.formDisplay) {
             mutableState.update { it.copy(theme = theme) }
             mutableErrors.update { it.copy(theme = null) }
+        }
+
+    fun setFormDisplay(formDisplay: FormDisplay): Job =
+        save(units = null, state.value.theme, formDisplay) {
+            mutableState.update { it.copy(formDisplay = formDisplay) }
+            mutableErrors.update { it.copy(form = null) }
         }
 
     private fun save(
         units: Units?,
         theme: ThemeMode,
+        formDisplay: FormDisplay,
         saved: () -> Unit,
     ): Job =
         scope.launch {
             try {
-                store.save(units ?: state.value.units.takeIf { unitsChosen }, theme)
+                store.save(units ?: state.value.units.takeIf { unitsChosen }, theme, formDisplay)
                 saved()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                log(e.message.orEmpty())
+                log("Could not save display preferences: ${e::class.simpleName}")
                 mutableErrors.update {
                     if (units != null) {
                         it.copy(units = "Could not save distance units ${store.place}.")
+                    } else if (formDisplay != state.value.formDisplay) {
+                        it.copy(form = "Could not save form display ${store.place}.")
                     } else {
                         it.copy(theme = "Could not save the theme ${store.place}.")
                     }
@@ -123,9 +152,21 @@ class DisplayHolder(
         }
     }
 
+    /** The owner's intervals.icu Form display preference, used until a device-local choice is saved. */
+    fun followOwnerForm(asPercent: Boolean?) {
+        if (state.value.formDisplay == FormDisplay.FOLLOW_INTERVALS) {
+            mutableState.update { it.copy(ownerFormAsPercent = asPercent == true) }
+            clearOwnerFormUnread()
+        }
+    }
+
     /** The owner's units could not be read: until units are chosen, say so beside them. */
     fun ownerUnitsUnread() {
         if (!unitsChosen) mutableErrors.update { it.copy(units = OWNER_UNITS_UNREAD) }
+    }
+
+    fun ownerFormUnread() {
+        if (state.value.formDisplay == FormDisplay.FOLLOW_INTERVALS) mutableErrors.update { it.copy(form = OWNER_FORM_UNREAD) }
     }
 
     /**
@@ -134,12 +175,17 @@ class DisplayHolder(
      */
     fun sessionStarted() {
         if (!unitsChosen) mutableState.update { it.copy(units = DisplayState().units) }
+        if (state.value.formDisplay == FormDisplay.FOLLOW_INTERVALS) mutableState.update { it.copy(ownerFormAsPercent = false) }
         clearOwnerUnitsUnread()
+        clearOwnerFormUnread()
     }
 
     private fun clearOwnerUnitsUnread() = mutableErrors.update { if (it.units == OWNER_UNITS_UNREAD) it.copy(units = null) else it }
 
+    private fun clearOwnerFormUnread() = mutableErrors.update { if (it.form == OWNER_FORM_UNREAD) it.copy(form = null) else it }
+
     private companion object {
         const val OWNER_UNITS_UNREAD = "Could not read your distance units from intervals.icu; choose them here."
+        const val OWNER_FORM_UNREAD = "Could not read your Form display preference from intervals.icu; choose it here."
     }
 }

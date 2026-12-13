@@ -63,12 +63,14 @@ data class AppPreferences(
 
 /**
  * How the app shows itself; [units] is `MILES` or `KILOMETRES`, null until chosen, when the owner's intervals.icu
- * preference applies; [theme] is `SYSTEM`, `LIGHT` or `DARK`.
+ * preference applies; [theme] is `SYSTEM`, `LIGHT` or `DARK`; [formDisplay] is `FOLLOW_INTERVALS`,
+ * `PERCENT_OF_FITNESS` or `ABSOLUTE`.
  */
 @Serializable
 data class DisplayPrefs(
     val units: String? = null,
     val theme: String = "SYSTEM",
+    val formDisplay: String = "FOLLOW_INTERVALS",
 )
 
 /** Per-athlete settings and history kept by the app. */

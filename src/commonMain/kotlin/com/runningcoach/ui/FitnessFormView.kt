@@ -67,17 +67,19 @@ internal fun formZoneText(zone: FormZone): Color =
 internal fun FormBlock(
     current: FitnessDay,
     modifier: Modifier = Modifier,
+    formAsPercent: Boolean = false,
 ) {
+    val form = current.formValue(formAsPercent)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Cap("Form")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
-                Text(formFigure(current.form), style = MaterialTheme.typography.formFigure, maxLines = 1)
-                ZonePill(FormZone.of(current.form))
+                Text(form?.let { formFigure(it, formAsPercent) } ?: "—", style = MaterialTheme.typography.formFigure, maxLines = 1)
+                form?.let { ZonePill(FormZone.of(it, formAsPercent)) }
             }
             FitnessFatigueLine(current)
         }
-        FormScale(current.form)
+        form?.let { FormScale(it, formAsPercent) }
     }
 }
 
@@ -121,7 +123,10 @@ private fun FitnessFatigueLine(day: FitnessDay) {
  * [form] is in drawn fully, with a marker at [form].
  */
 @Composable
-private fun FormScale(form: Double) {
+private fun FormScale(
+    form: Double,
+    formAsPercent: Boolean,
+) {
     val measurer = rememberTextMeasurer()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val ink = MaterialTheme.colorScheme.onSurface
@@ -129,7 +134,8 @@ private fun FormScale(form: Double) {
     val style = MaterialTheme.typography.caption.copy(color = muted, lineHeight = TextUnit.Unspecified)
     val fills = FormZone.entries.associateWith { formZoneFill(it) }
     val words = FormZone.entries.associateWith { formZoneText(it) }
-    val zone = FormZone.of(form)
+    val zones = formZones(formAsPercent)
+    val zone = FormZone.of(form, formAsPercent)
     Canvas(Modifier.fillMaxWidth().height(FitnessSize.scale)) {
         val width = size.width
         val bar = FitnessSize.scaleBar.toPx()
@@ -138,11 +144,11 @@ private fun FormScale(form: Double) {
         val barTop = radius
         val barY = barTop + bar / 2
 
-        fun x(value: Double) = (width * formScalePosition(value)).coerceIn(radius, width - radius)
+        fun x(value: Double) = (width * formScalePosition(value, formAsPercent)).coerceIn(radius, width - radius)
         var labelEnd = 0f
-        formScaleZones.forEachIndexed { i, (each, range) ->
-            val x0 = width * formScalePosition(range.start) + if (i == 0) 0f else gap / 2
-            val x1 = width * formScalePosition(range.endInclusive) - if (i == formScaleZones.lastIndex) 0f else gap / 2
+        zones.forEachIndexed { i, (each, range) ->
+            val x0 = width * formScalePosition(range.start, formAsPercent) + if (i == 0) 0f else gap / 2
+            val x1 = width * formScalePosition(range.endInclusive, formAsPercent) - if (i == zones.lastIndex) 0f else gap / 2
             val fill = fills.getValue(each)
             drawRoundRect(
                 if (each == zone) fill else fill.copy(alpha = SCALE_OTHER_ALPHA),

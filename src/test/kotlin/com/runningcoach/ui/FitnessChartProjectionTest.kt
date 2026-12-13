@@ -49,6 +49,34 @@ class FitnessChartProjectionTest {
     }
 
     @Test
+    fun `percent form segments use percent thresholds and omit days without positive fitness`() {
+        val start = LocalDate(2026, 12, 10)
+        val days =
+            listOf(
+                FitnessDay(start, 100.0, 95.0),
+                FitnessDay(start.plus(1, kotlinx.datetime.DateTimeUnit.DAY), 0.0, 10.0),
+                FitnessDay(start.plus(2, kotlinx.datetime.DateTimeUnit.DAY), 100.0, 75.0),
+            )
+
+        val segments = formChartSegments(days, formAsPercent = true)
+
+        assertEquals(listOf(FormZone.FRESH, FormZone.TRANSITION), segments.map { it.zone })
+        assertEquals(listOf(0.0, 2.0), listOf(segments.first().points.first().x, segments.last().points.last().x))
+        assertEquals(20.0, segments.first().points.last().value, 1e-8)
+    }
+
+    @Test
+    fun `percent form scale places bands at percentage boundaries without changing absolute scale`() {
+        assertEquals(
+            listOf(FormZone.HIGH_RISK to -40.0..-30.0, FormZone.OPTIMAL to -30.0..-10.0, FormZone.GREY to -10.0..5.0) +
+                listOf(FormZone.FRESH to 5.0..20.0, FormZone.TRANSITION to 20.0..30.0),
+            formZones(asPercent = true),
+        )
+        assertEquals(0.5f, formScalePosition(-5.0, asPercent = true), 1e-6f)
+        assertEquals(formScalePosition(-10.0), formScalePosition(-10.0, asPercent = false))
+    }
+
+    @Test
     fun `form chart text alternative reports start peak and end zones`() {
         val start = LocalDate(2026, 12, 10)
         val view =

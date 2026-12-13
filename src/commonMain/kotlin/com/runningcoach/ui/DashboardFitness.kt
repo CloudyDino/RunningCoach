@@ -24,6 +24,14 @@ data class FitnessDay(
     val form: Double get() = fitness - fatigue
 }
 
+/** Form in the selected display unit; percentage is undefined without positive Fitness. */
+fun FitnessDay.formValue(asPercent: Boolean): Double? =
+    if (!asPercent) {
+        form
+    } else {
+        fitness.takeIf { it.isFinite() && it > 0.0 }?.let { (form / it) * 100.0 }?.takeIf { it.isFinite() }
+    }
+
 /**
  * The Fitness card as of [today]: the [days] with both fitness and fatigue in [fitnessWindow], oldest first; those
  * after today are intervals.icu's projection.
@@ -34,6 +42,7 @@ data class FitnessView(
     val anchorLabel: String = "Today",
     val projectionLabel: String = "Projected",
     val includeFormZonesInText: Boolean = false,
+    val formAsPercent: Boolean = false,
 ) {
     val past: List<FitnessDay> get() = days.filter { it.date <= today }
     val projected: List<FitnessDay> get() = days.filter { it.date > today }
@@ -73,7 +82,7 @@ fun fitnessFatigueText(day: FitnessDay): String = "Fitness ${fitnessFigure(day.f
 fun projectedText(view: FitnessView): String? =
     view.projected.lastOrNull()?.let {
         val date = it.date.format(Dates.weekdayDayMonth)
-        "$date, ${view.projectionLabel.lowercase()}: ${fitnessFatigueText(it)} · Form ${fitnessFigure(it.form)}"
+        "$date, ${view.projectionLabel.lowercase()}: ${fitnessFatigueText(it)} · Form ${formText(it, view.formAsPercent)}"
     }
 
 /**
@@ -107,6 +116,7 @@ fun fitnessChartText(view: FitnessView): String {
                 projected = false,
                 projectedLabel = view.projectionLabel.lowercase(),
                 includeFormZone = view.includeFormZonesInText,
+                formAsPercent = view.formAsPercent,
             )
         }
     val zones = formZoneSummary(view).takeIf { view.includeFormZonesInText }
@@ -117,7 +127,8 @@ fun fitnessChartText(view: FitnessView): String {
 internal fun formChartText(view: FitnessView): String {
     val span =
         view.days.takeIf { it.isNotEmpty() }?.let {
-            "Form, ${it.first().date.format(Dates.dayMonth)} to ${it.last().date.format(Dates.dayMonth)}"
+            "Form${if (view.formAsPercent) " percent" else ""}, " +
+                "${it.first().date.format(Dates.dayMonth)} to ${it.last().date.format(Dates.dayMonth)}"
         }
     return listOfNotNull(span, formZoneSummary(view)).joinToString(". ")
 }
@@ -128,49 +139,92 @@ fun fitnessPointText(
     projected: Boolean,
     projectedLabel: String = "projected",
     includeFormZone: Boolean = false,
+    formAsPercent: Boolean = false,
 ): String {
+    val value = day.formValue(formAsPercent)
     val dayText =
         "${day.date.format(Dates.weekdayDayMonth)}${if (projected) ", $projectedLabel" else ""}: " +
-            "fitness ${fitnessFigure(day.fitness)}, fatigue ${fitnessFigure(day.fatigue)}, form ${formFigure(day.form)}"
-    return if (includeFormZone) "$dayText (${FormZone.of(day.form).label.lowercase()})" else dayText
+            "fitness ${fitnessFigure(day.fitness)}, fatigue ${fitnessFigure(day.fatigue)}, form ${value?.let { formFigure(it, formAsPercent) } ?: "—"}"
+    return if (includeFormZone && value != null) "$dayText (${FormZone.of(value, formAsPercent).label.lowercase()})" else dayText
 }
 
 /** The Form chart's text alternative names the zone at the start, highest-form day, and end of the estimate. */
 internal fun formZoneSummary(view: FitnessView): String? {
-    val start = view.days.firstOrNull() ?: return null
-    val peak = view.days.maxByOrNull { it.form } ?: return null
-    val end = view.days.last()
+    val points = view.days.mapNotNull { day -> day.formValue(view.formAsPercent)?.let { day to it } }
+    val (start, startValue) = points.firstOrNull() ?: return null
+    val (peak, peakValue) = points.maxByOrNull { it.second } ?: return null
+    val (end, endValue) = points.last()
 
     fun point(
         label: String,
         day: FitnessDay,
-    ) = "$label ${FormZone.of(day.form).label.lowercase()} on ${day.date.format(Dates.weekdayDayMonth)}"
+        value: Double,
+    ) = "$label ${FormZone.of(value, view.formAsPercent).label.lowercase()} on ${day.date.format(Dates.weekdayDayMonth)}"
 
-    return "Form zones: ${point("start", start)}; ${point("peak", peak)}; ${point("end", end)}"
+    return "Form${if (view.formAsPercent) " percent" else ""} zones: ${point("start", start, startValue)}; " +
+        "${point("peak", peak, peakValue)}; ${point("end", end, endValue)}"
 }
+
+internal fun formLegendLabel(
+    zone: FormZone,
+    asPercent: Boolean,
+): String =
+    if (!asPercent) {
+        zone.label
+    } else {
+        when (zone) {
+            FormZone.TRANSITION -> "Transition > +20%"
+            FormZone.FRESH -> "Fresh +5%…+20%"
+            FormZone.GREY -> "Grey zone −10%…+5%"
+            FormZone.OPTIMAL -> "Optimal −30%…−10%"
+            FormZone.HIGH_RISK -> "High risk < −30%"
+        }
+    }
 
 /** intervals.icu's form zones, highest first: each holds a form from its [floor] up to the next zone's. */
 enum class FormZone(
     val label: String,
     val floor: Double,
+    val percentFloor: Double,
 ) {
-    TRANSITION("Transition", 25.0),
-    FRESH("Fresh", 5.0),
-    GREY("Grey zone", -10.0),
-    OPTIMAL("Optimal", -30.0),
-    HIGH_RISK("High risk", Double.NEGATIVE_INFINITY),
+    TRANSITION("Transition", 25.0, 20.0),
+    FRESH("Fresh", 5.0, 5.0),
+    GREY("Grey zone", -10.0, -10.0),
+    OPTIMAL("Optimal", -30.0, -30.0),
+    HIGH_RISK("High risk", Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
     ;
 
+    fun floor(asPercent: Boolean): Double = if (asPercent) percentFloor else floor
+
     companion object {
-        fun of(form: Double): FormZone = entries.first { form >= it.floor }
+        fun of(
+            form: Double,
+            asPercent: Boolean = false,
+        ): FormZone {
+            if (asPercent && form > TRANSITION.percentFloor) return TRANSITION
+            return entries.drop(if (asPercent) 1 else 0).first { form >= it.floor(asPercent) }
+        }
     }
 }
 
 /** A form as a headline writes it: a whole number with a true minus sign, as in "−7". */
 fun formFigure(value: Double): String = fitnessFigure(value).replace('-', '\u2212')
 
+/** A form figure with its selected unit, as in "−7" or "12%". */
+fun formFigure(
+    value: Double,
+    asPercent: Boolean,
+): String = formFigure(value) + if (asPercent) "%" else ""
+
+internal fun formText(
+    day: FitnessDay,
+    asPercent: Boolean,
+): String =
+    day.formValue(asPercent)?.let { if (asPercent) formFigure(it, true) else fitnessFigure(it) } ?: "—"
+
 /** The form the summary's zone scale spans; a form beyond it sits at its end. */
 val FORM_SCALE: ClosedFloatingPointRange<Double> = -40.0..35.0
+private val FORM_PERCENT_SCALE: ClosedFloatingPointRange<Double> = -40.0..30.0
 
 /** Each zone's share of [FORM_SCALE] as its low and high form, lowest first. */
 val formScaleZones: List<Pair<FormZone, ClosedFloatingPointRange<Double>>> =
@@ -183,6 +237,24 @@ val formScaleZones: List<Pair<FormZone, ClosedFloatingPointRange<Double>>> =
 /** Where [form] sits along [FORM_SCALE], from 0 at its low end to 1 at its high end. */
 fun formScalePosition(form: Double): Float =
     ((form.coerceIn(FORM_SCALE) - FORM_SCALE.start) / (FORM_SCALE.endInclusive - FORM_SCALE.start)).toFloat()
+
+internal fun formZones(asPercent: Boolean): List<Pair<FormZone, ClosedFloatingPointRange<Double>>> {
+    if (!asPercent) return formScaleZones
+    val scale = FORM_PERCENT_SCALE
+    return FormZone.entries
+        .reversed()
+        .zipWithNext()
+        .map { (zone, above) -> zone to zone.floor(true).coerceAtLeast(scale.start)..above.floor(true) } +
+        (FormZone.TRANSITION to FormZone.TRANSITION.floor(true)..scale.endInclusive)
+}
+
+internal fun formScalePosition(
+    form: Double,
+    asPercent: Boolean,
+): Float {
+    val scale = if (asPercent) FORM_PERCENT_SCALE else FORM_SCALE
+    return ((form.coerceIn(scale) - scale.start) / (scale.endInclusive - scale.start)).toFloat()
+}
 
 /** What the Fitness card says with no day to show: that it could not be read, is being read, or holds nothing. */
 internal fun fitnessEmptyText(state: DashboardState): String =

@@ -58,6 +58,8 @@ private const val FUTURE_TINT_ALPHA = 0.045f
 private const val RANGE_PAD = 0.08
 private const val FORM_CHART_MIN = -35.0
 private const val FORM_CHART_MAX = 30.0
+private const val FORM_PERCENT_CHART_MIN = -35.0
+private const val FORM_PERCENT_CHART_MAX = 25.0
 private const val FORM_ZONE_BAND_ALPHA = 0.12f
 
 /** The series the Fitness chart draws, each with its value on a day. */
@@ -84,18 +86,21 @@ internal data class FormChartSegment(
 )
 
 /** Splits a time series at every Form-zone threshold, retaining each exact crossing in both adjacent segments. */
-internal fun formChartSegments(days: List<FitnessDay>): List<FormChartSegment> {
-    val samples = days.filter { it.form.isFinite() }
+internal fun formChartSegments(
+    days: List<FitnessDay>,
+    formAsPercent: Boolean = false,
+): List<FormChartSegment> {
+    val samples = days.mapNotNull { day -> day.formValue(formAsPercent)?.takeIf { it.isFinite() }?.let { day to it } }
     val first = samples.firstOrNull() ?: return emptyList()
-    val points = samples.map { FormChartPoint(first.date.daysTo(it.date).toDouble(), it.form) }
+    val points = samples.map { (day, value) -> FormChartPoint(first.first.date.daysTo(day.date).toDouble(), value) }
     val thresholds =
         FormZone.entries
-            .map { it.floor }
+            .map { it.floor(formAsPercent) }
             .filter { it.isFinite() }
             .distinct()
             .sorted()
     val segments = mutableListOf<FormChartSegment>()
-    var zone = FormZone.of(points.first().value)
+    var zone = FormZone.of(points.first().value, formAsPercent)
     var segment = mutableListOf(points.first())
 
     points.zipWithNext().forEach { (from, to) ->
@@ -110,7 +115,7 @@ internal fun formChartSegments(days: List<FitnessDay>): List<FormChartSegment> {
             val crossing = FormChartPoint(from.x + (to.x - from.x) * fraction, threshold)
             segment += crossing
             segments += FormChartSegment(zone, segment.toList())
-            zone = FormZone.of(if (to.value > from.value) threshold else threshold - 1e-9)
+            zone = FormZone.of(if (to.value > from.value) threshold + 1e-9 else threshold - 1e-9, formAsPercent)
             segment = mutableListOf(crossing)
         }
         segment += to
@@ -180,7 +185,9 @@ internal fun FitnessChart(
         Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             chart()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                FormZone.entries.reversed().forEach { zone -> LegendItem(zone.label, formColors.getValue(zone)) }
+                FormZone.entries.reversed().forEach { zone ->
+                    LegendItem(formLegendLabel(zone, view.formAsPercent), formColors.getValue(zone))
+                }
             }
         }
     } else {
@@ -205,6 +212,7 @@ private fun FitnessPoints(
                     projected = day.date > view.today,
                     projectedLabel = view.projectionLabel.lowercase(),
                     includeFormZone = view.includeFormZonesInText,
+                    formAsPercent = view.formAsPercent,
                 )
             Box(Modifier.weight(1f).fillMaxHeight().semantics { this.text = AnnotatedString(text) })
         }
@@ -212,6 +220,12 @@ private fun FitnessPoints(
 }
 
 /** The Fitness chart's lines, today's mark and labels for [view] (see [FitnessChart]). */
+private fun chartValue(
+    series: FitnessSeries,
+    day: FitnessDay,
+    formAsPercent: Boolean,
+): Double? = if (series == FitnessSeries.FORM) day.formValue(formAsPercent) else series.value(day)
+
 private fun DrawScope.drawFitness(
     view: FitnessView,
     measurer: TextMeasurer,
@@ -227,16 +241,32 @@ private fun DrawScope.drawFitness(
     val days = view.days
     if (days.size < 2) return
     val end = days.last()
-    val ends = seriesToDraw.map { it to "${it.label} ${fitnessFigure(it.value(end))}" }
+    val endValues =
+        seriesToDraw.mapNotNull { series ->
+            val value = chartValue(series, end, view.formAsPercent) ?: return@mapNotNull null
+            Triple(
+                series,
+                "${series.label} ${
+                    if (series == FitnessSeries.FORM && view.formAsPercent) formFigure(value, true) else fitnessFigure(value)
+                }",
+                value,
+            )
+        }
     val labelHeight = measurer.measure(view.anchorLabel, labelStyle).size.height
     val left = TodayDot.toPx()
-    val right = size.width - endLabelsWidth(ends.map { it.second }, measurer, labelStyle) - Spacing.s.toPx()
+    val right = size.width - endLabelsWidth(endValues.map { it.second }, measurer, labelStyle) - Spacing.s.toPx()
     val plot = Rect(left, labelHeight + Spacing.xs.toPx(), right, size.height - labelHeight - Spacing.s.toPx())
     val first = days.first().date
     val span = first.daysTo(end.date).toFloat()
-    val values = seriesToDraw.flatMap { series -> days.map(series.value) }
-    val low = values.minOrNull()?.let { if (FitnessSeries.FORM in seriesToDraw) minOf(it, FORM_CHART_MIN) else it } ?: return
-    val high = values.maxOrNull()?.let { if (FitnessSeries.FORM in seriesToDraw) maxOf(it, FORM_CHART_MAX) else it } ?: return
+    val values = seriesToDraw.flatMap { series -> days.mapNotNull { chartValue(series, it, view.formAsPercent) } }
+    val low =
+        values.minOrNull()?.let {
+            if (FitnessSeries.FORM in seriesToDraw) minOf(it, if (view.formAsPercent) FORM_PERCENT_CHART_MIN else FORM_CHART_MIN) else it
+        } ?: return
+    val high =
+        values.maxOrNull()?.let {
+            if (FitnessSeries.FORM in seriesToDraw) maxOf(it, if (view.formAsPercent) FORM_PERCENT_CHART_MAX else FORM_CHART_MAX) else it
+        } ?: return
     val pad = (high - low).takeIf { it > 0 }?.times(RANGE_PAD) ?: 1.0
 
     fun x(date: LocalDate): Float = left + (right - left) * first.daysTo(date) / span
@@ -246,7 +276,7 @@ private fun DrawScope.drawFitness(
     fun y(value: Double): Float = plot.bottom - plot.height * ((value - low + pad) / (high - low + 2 * pad)).toFloat()
 
     if (FitnessSeries.FORM in seriesToDraw) {
-        drawFormBands(plot, ::y, formColors)
+        drawFormBands(plot, ::y, formColors, view.formAsPercent)
     }
     if (view.today in first..end.date) {
         futureRegion(
@@ -263,7 +293,7 @@ private fun DrawScope.drawFitness(
     }
     seriesToDraw.forEach { series ->
         if (series == FitnessSeries.FORM) {
-            formChartSegments(days).forEach { segment ->
+            formChartSegments(days, view.formAsPercent).forEach { segment ->
                 val points = segment.points.map { Offset(x(it.x), y(it.value)) }
                 val color = formWords.getValue(segment.zone)
                 val dashed = view.projected.isNotEmpty()
@@ -274,8 +304,10 @@ private fun DrawScope.drawFitness(
                 )
             }
             view.current?.let { current ->
-                val color = formWords.getValue(FormZone.of(current.form))
-                drawCircle(color, TodayDot.toPx(), Offset(x(current.date), y(current.form)))
+                current.formValue(view.formAsPercent)?.let { form ->
+                    val color = formWords.getValue(FormZone.of(form, view.formAsPercent))
+                    drawCircle(color, TodayDot.toPx(), Offset(x(current.date), y(form)))
+                }
             }
         } else {
             val color = lines.getValue(series)
@@ -290,14 +322,14 @@ private fun DrawScope.drawFitness(
         }
     }
     endLabels(
-        ends.map { (series, text) ->
+        endValues.map { (series, text, value) ->
             val color =
                 if (series == FitnessSeries.FORM) {
-                    formWords.getValue(FormZone.of(end.form))
+                    formWords.getValue(FormZone.of(value, view.formAsPercent))
                 } else {
                     words.getValue(series)
                 }
-            EndLabel(text, y(series.value(end)), color)
+            EndLabel(text, y(value), color)
         },
         right + Spacing.s.toPx(),
         0f,
@@ -313,7 +345,10 @@ private fun DrawScope.drawFormBands(
     plot: Rect,
     y: (Double) -> Float,
     colors: Map<FormZone, Color>,
+    formAsPercent: Boolean,
 ) {
+    fun threshold(zone: FormZone) = zone.floor(formAsPercent)
+
     fun band(
         zone: FormZone,
         top: Float,
@@ -328,11 +363,11 @@ private fun DrawScope.drawFormBands(
         }
     }
 
-    band(FormZone.TRANSITION, plot.top, y(FormZone.TRANSITION.floor))
-    band(FormZone.FRESH, y(FormZone.TRANSITION.floor), y(FormZone.FRESH.floor))
-    band(FormZone.GREY, y(FormZone.FRESH.floor), y(FormZone.GREY.floor))
-    band(FormZone.OPTIMAL, y(FormZone.GREY.floor), y(FormZone.OPTIMAL.floor))
-    band(FormZone.HIGH_RISK, y(FormZone.OPTIMAL.floor), plot.bottom)
+    band(FormZone.TRANSITION, plot.top, y(threshold(FormZone.TRANSITION)))
+    band(FormZone.FRESH, y(threshold(FormZone.TRANSITION)), y(threshold(FormZone.FRESH)))
+    band(FormZone.GREY, y(threshold(FormZone.FRESH)), y(threshold(FormZone.GREY)))
+    band(FormZone.OPTIMAL, y(threshold(FormZone.GREY)), y(threshold(FormZone.OPTIMAL)))
+    band(FormZone.HIGH_RISK, y(threshold(FormZone.OPTIMAL)), plot.bottom)
 }
 
 /** Each Monday in [dates] labelled along the canvas's bottom edge at [x], between [left] and [right], skipping any that would meet. */

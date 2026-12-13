@@ -290,8 +290,10 @@ private fun AddAthlete(
 internal fun DisplayChoices(
     units: Units,
     theme: ThemeMode,
+    formDisplay: FormDisplay,
     onUnits: (Units) -> Unit,
     onTheme: (ThemeMode) -> Unit,
+    onFormDisplay: (FormDisplay) -> Unit,
 ) {
     Labelled("Units") {
         Segmented(Units.entries, units, { if (it == Units.MILES) "Miles" else "Kilometres" }, onUnits)
@@ -308,6 +310,20 @@ internal fun DisplayChoices(
                 }
             },
             onTheme,
+        )
+    }
+    Labelled("Form shown as") {
+        Segmented(
+            FormDisplay.entries,
+            formDisplay,
+            {
+                when (it) {
+                    FormDisplay.FOLLOW_INTERVALS -> "Follow intervals.icu"
+                    FormDisplay.PERCENT_OF_FITNESS -> "Percent of fitness"
+                    FormDisplay.ABSOLUTE -> "Absolute"
+                }
+            },
+            onFormDisplay,
         )
     }
 }

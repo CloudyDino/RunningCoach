@@ -25,18 +25,22 @@ internal class PreferencesDisplayStore(
                 SavedDisplay(
                     Units.entries.firstOrNull { it.name == saved.units },
                     ThemeMode.entries.firstOrNull { it.name == saved.theme } ?: ThemeMode.SYSTEM,
+                    FormDisplay.entries.firstOrNull { it.name == saved.formDisplay } ?: FormDisplay.FOLLOW_INTERVALS,
                 )
             }
         } catch (e: PreferencesException) {
-            services.logger(e.message.orEmpty())
+            services.logger("Could not read the preferences file: ${e::class.simpleName}")
             SavedDisplay()
         }
 
     override suspend fun save(
         units: Units?,
         theme: ThemeMode,
+        formDisplay: FormDisplay,
     ) {
-        services.prefsIo("save") { p -> p.update { it.copy(display = DisplayPrefs(units?.name, theme.name)) } }
+        services.prefsIo("save") { p ->
+            p.update { it.copy(display = DisplayPrefs(units?.name, theme.name, formDisplay.name)) }
+        }
     }
 }
 

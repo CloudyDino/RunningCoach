@@ -102,6 +102,7 @@ internal fun FitnessProjectionView(
             days = days.map { FitnessDay(it.date, it.fitness, it.fatigue) },
             anchorLabel = "Start",
             projectionLabel = "Estimated",
+            formAsPercent = LocalFormAsPercent.current,
         )
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Text("Fitness projection", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)

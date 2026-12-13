@@ -22,6 +22,8 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.STRANGER
 import com.runningcoach.ui.OAuthRedirect
+import com.runningcoach.ui.FormDisplay
+import com.runningcoach.ui.DisplayHolder
 import com.runningcoach.ui.SignInHolder
 import com.runningcoach.ui.Units
 import com.runningcoach.ui.theme.ThemeMode
@@ -45,6 +47,19 @@ import kotlin.test.assertTrue
  * engine, and the fake intervals.icu behind a network-blocked `fetch`. Every credential is synthetic.
  */
 class BrowserSignInTest {
+    @Test
+    fun browserDisplayStorePersistsFormChoice() =
+        runHarnessTest {
+            val display = BrowserDisplay(FakeStorage())
+            val store = BrowserDisplayStore(display)
+            val holder = DisplayHolder(store, this)
+
+            holder.setFormDisplay(FormDisplay.PERCENT_OF_FITNESS).join()
+
+            assertEquals(FormDisplay.PERCENT_OF_FITNESS, store.load().formDisplay)
+            assertEquals("PERCENT_OF_FITNESS", display.formDisplay().name)
+        }
+
     private val pages = "https://cloudydino.github.io/RunningCoach/"
     private val freshToken = "synthetic-fresh-token-not-real"
     private val unknownId = "i999999"
@@ -126,6 +141,7 @@ class BrowserSignInTest {
                 val display = BrowserDisplay(profile.persistent)
                 display.saveUnits(Units.KILOMETRES)
                 display.saveTheme(ThemeMode.DARK)
+                display.saveFormDisplay(FormDisplay.PERCENT_OF_FITNESS)
                 val tab = profile.tab(pages)
                 tab.holder.onApiKey(API_KEY)
                 tab.holder.onOwnId(COACH)
@@ -133,6 +149,7 @@ class BrowserSignInTest {
                 tab.holder.logout(clearLocalData = false).join()
                 assertEquals(Units.KILOMETRES, display.units())
                 assertEquals(ThemeMode.DARK, display.theme())
+                assertEquals(FormDisplay.PERCENT_OF_FITNESS, display.formDisplay())
                 tab.holder.onApiKey(API_KEY)
                 tab.holder.save().join()
                 assertNotNull(tab.holder.state.value.session)
@@ -141,6 +158,7 @@ class BrowserSignInTest {
                 assertNull(tab.holder.state.value.error)
                 assertNull(display.units())
                 assertEquals(ThemeMode.SYSTEM, display.theme())
+                assertEquals(FormDisplay.FOLLOW_INTERVALS, display.formDisplay())
             }
         }
 

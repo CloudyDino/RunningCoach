@@ -34,6 +34,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Clock
 import kotlin.coroutines.ContinuationInterceptor
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -41,6 +42,42 @@ import kotlin.test.assertTrue
 class SettingsLayoutTest {
     @TempDir
     lateinit var dir: Path
+
+    @Test
+    fun `settings exposes the local form display choice and saves the selection`() =
+        runBlocking {
+            val prefs = PreferencesStore(dir.resolve("preferences.json")).apply { save(AppPreferences(ownerAthleteId = OWNER)) }
+            val secrets = InMemorySecretStore().apply { entries[API_KEY_ACCOUNT] = TEST_API_KEY }
+            val server = FakeIntervalsServer()
+            val main = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+            val holders = CoroutineScope(coroutineContext + SupervisorJob())
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}, main)
+            val connect = ConnectHolder(services, holders).also { it.restore().join() }
+            val display = DisplayHolder(services, holders)
+            val scene =
+                ImageComposeScene(1440, 960, Density(1f), coroutineContext) {
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            SettingsScreen(connect, display)
+                        }
+                    }
+                }
+            try {
+                settle(scene)
+                scene.bounds("Form shown as")
+                scene.bounds("Follow intervals.icu")
+                scene.click(scene.bounds("Percent of fitness").center)
+                settle(scene)
+
+                assertEquals(FormDisplay.PERCENT_OF_FITNESS, display.state.value.formDisplay)
+                assertTrue(display.state.value.formAsPercent)
+                assertEquals("PERCENT_OF_FITNESS", prefs.load().display.formDisplay)
+            } finally {
+                scene.close()
+                connect.state.value.session?.close()
+                holders.cancel()
+            }
+        }
 
     /** The log-out confirmation opens below the account row, left-aligned in its column, not in the row (SPEC AC 122). */
     @Test

@@ -219,7 +219,7 @@ internal fun ReadinessCard(
  */
 @Composable
 internal fun FitnessCard(state: DashboardState) {
-    val view = state.fitness
+    val view = state.fitness?.copy(formAsPercent = LocalFormAsPercent.current)
     val current = view?.current
     val stack = LocalWindowWidth.current < Breakpoints.Medium
     Panel(Modifier.fillMaxWidth()) {
@@ -235,11 +235,11 @@ internal fun FitnessCard(state: DashboardState) {
             return@Panel
         }
         if (stack) {
-            FormBlock(current, Modifier.fillMaxWidth())
+            FormBlock(current, Modifier.fillMaxWidth(), view.formAsPercent)
             FitnessChart(view)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.page)) {
-                FormBlock(current, Modifier.width(FitnessSize.formBlock))
+                FormBlock(current, Modifier.width(FitnessSize.formBlock), view.formAsPercent)
                 FitnessChart(view, Modifier.weight(1f))
             }
         }

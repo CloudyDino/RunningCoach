@@ -273,7 +273,15 @@ internal fun SettingsPage(
         Section("Display", null, stacked) {
             errors.units?.let { ErrorText(it) }
             errors.theme?.let { ErrorText(it) }
-            DisplayChoices(displayState.units, displayState.theme, { display.setUnits(it) }, { display.setTheme(it) })
+            errors.form?.let { ErrorText(it) }
+            DisplayChoices(
+                displayState.units,
+                displayState.theme,
+                displayState.formDisplay,
+                { display.setUnits(it) },
+                { display.setTheme(it) },
+                { display.setFormDisplay(it) },
+            )
         }
         AiAndAboutSections(stacked, chrome.aboutLocation)
         // A phone has no line above every page, so a platform's note sits here.

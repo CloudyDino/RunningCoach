@@ -245,6 +245,7 @@ class WebSuggestionsUiTest {
                         override suspend fun save(
                             units: Units?,
                             theme: ThemeMode,
+                            formDisplay: FormDisplay,
                         ) = Unit
                     },
                     scope,

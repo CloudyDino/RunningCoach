@@ -44,7 +44,7 @@ fun <S : AppSession> RunningCoachApp(
     val displayState by display.state.collectAsState()
     val chrome = platform.chrome
     RunningCoachTheme(displayState.theme) {
-        CompositionLocalProvider(LocalUnits provides displayState.units) {
+        CompositionLocalProvider(LocalUnits provides displayState.units, LocalFormAsPercent provides displayState.formAsPercent) {
             Surface(Modifier.fillMaxSize().watchPointerKind(), color = MaterialTheme.colorScheme.background) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalWindowSize provides DpSize(maxWidth, maxHeight)) {
@@ -101,16 +101,19 @@ internal suspend fun followOwnerUnits(
     log: (String) -> Unit,
 ) {
     display.sessionStarted()
-    if (display.unitsChosen) return
+    if (display.unitsChosen && display.state.value.formDisplay != FormDisplay.FOLLOW_INTERVALS) return
     try {
-        display.followOwnerUnits(session.reads.athlete(session.ownerId).measurementPreference)
+        val owner = session.reads.athlete(session.ownerId)
+        display.followOwnerUnits(owner.measurementPreference)
+        display.followOwnerForm(owner.formAsPercent)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         // A read cut off by a log out or a key replace says nothing about the owner's units.
         if (session.closed) return
-        log("Could not read owner units: ${e::class.simpleName}")
+        log("Could not read owner display preferences: ${e::class.simpleName}")
         display.ownerUnitsUnread()
+        display.ownerFormUnread()
     }
 }
 

@@ -1458,19 +1458,42 @@ The Dashboard's Fitness card shows intervals.icu's own figures, never the app's:
 from the wellness records of today − 6 weeks through today + 2 weeks, today being the athlete's, read with the
 readiness tiles' wellness in one request. Form is `ctl` − `atl`. Days after today are intervals.icu's projection from
 the planned workouts, drawn dashed; a day without both `ctl` and `atl` is left out, so with no projection the chart
-ends at today. Figures round as intervals.icu writes them: whole numbers (Form rounded after the subtraction). Form
-zones: Transition from +25, Fresh from +5, Grey zone from −10, Optimal from −30, High risk below. Display only: no
-rule or suggestion reads them. app default (no book source)
+ends at today. Figures round to whole numbers after calculation. Settings → Display → **Form shown as** offers
+**Follow intervals.icu** (default), **Percent of fitness**, and **Absolute**. Follow reads the owner's
+`icu_form_as_percent` boolean from the athlete profile; that is the actual field in the
+[OpenAPI](https://intervals.icu/api/v1/docs) `GET /api/v1/athlete/{id}` response schema (`WithSportSettings`), not
+`measurement_preference`. The [Fitness page guide](https://forum.intervals.icu/t/fitness-page-a-guide-to-getting-started/17702)
+describes choosing absolute or percentage of Fitness. If the profile field
+is missing or cannot be read, Follow safely shows Absolute until a later successful read. An explicit choice overrides
+the owner's setting and is stored only on this device (desktop preferences file or browser local storage); it does not
+change intervals.icu. Selecting Follow again resumes the owner's preference.
+
+In Percent of fitness mode, Form is `(ctl − atl) / ctl × 100`; where `ctl ≤ 0`, Form is `—` on the card/text and that
+day is omitted from the Form plot and zone scale. The five percentage zones are Transition `> +20%`, Fresh `+5%…+20%`,
+Grey zone `−10%…+5%`, Optimal `−30%…−10%`, and High risk `< −30%`. The exact percentage cutoffs are listed in the
+Intervals.icu forum post
+([post 49](https://forum.intervals.icu/t/any-reviews-or-comparisons-of-the-wealth-of-ai-tools-for-intervals/123739/49));
+Intervals.icu's author also confirms that its Form % uses the same zone cutoffs as absolute Form
+([reply 2](https://forum.intervals.icu/t/zones-of-form-in-fitness-chart/3623/2)). The user's `icu_form_as_percent`
+setting is evidence for choosing the display, not for thresholds.
+
+Absolute mode retains today's `ctl − atl` values and zone boundaries exactly: Transition from +25, Fresh from +5,
+Grey zone from −10, Optimal from −30, High risk below. The setting is display-only: no rule or suggestion reads Form.
+The Dashboard card, chart text/point alternatives and plan-builder projection (including its line colors, band labels,
+and text alternatives) use the same selected mode.
 
 **Manual check M6** (for the user to run against intervals.icu's Fitness page; never run by the tests): on the
 Dashboard, note the Fitness card's Fitness, Fatigue, Form and form zone for today, and the figures of its last
-projected day (the chart's end labels for Fitness and Fatigue; Form is their difference);
-compare both days with intervals.icu's Fitness chart, its Form shown as absolute values rather than a percentage. A
-mismatch means the card reads another field or rounds differently.
+projected day (the chart's end labels for Fitness and Fatigue); compare the displayed Form and zone with intervals.icu
+using the same selected Form display. In percent mode, check the ratio and percentage zone cutoffs above. A mismatch
+means the card reads another field or rounds differently.
 
 Source: [DashboardFitness.kt](/src/commonMain/kotlin/com/runningcoach/ui/DashboardFitness.kt),
-[DashboardHolder.kt](/src/commonMain/kotlin/com/runningcoach/ui/DashboardHolder.kt)
+[DashboardHolder.kt](/src/commonMain/kotlin/com/runningcoach/ui/DashboardHolder.kt),
+[Display.kt](/src/commonMain/kotlin/com/runningcoach/ui/Display.kt),
+[AthleteDto](/src/commonMain/kotlin/com/runningcoach/data/Dtos.kt)
 Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFitnessTest.kt),
+[FitnessChartProjectionTest.kt](/src/test/kotlin/com/runningcoach/ui/FitnessChartProjectionTest.kt),
 [DashboardHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardHolderTest.kt)
 
 ## Plan builder estimate
@@ -1502,16 +1525,17 @@ Starting from the fields, the chart applies each plan day's total estimated work
 `next = previous + (daily load − previous) × (1 − exp(−1 / τ))`, using the same 42-day CTL and 7-day ATL constants.
 When the plan starts today, the fields still use today's intervals.icu values, but the chart's anchor date is yesterday so
 today's estimated workout load is included in its first projected step.
-Fitness and Fatigue share a chart; Form (CTL − ATL) is plotted beneath in a second chart with its own value range, so
-the difference remains legible rather than being compressed against CTL and ATL. Estimated days use the Fitness chart's
-dashed style. The Form plot uses the existing `FormZone` boundaries and draws tinted horizontal bands from High risk
-below −30 through Optimal, Grey zone, Fresh and Transition above +25; its range starts at least at −35..+30 and expands
-for wider values. Each Form line segment is split and colored by its zone at interpolated threshold crossings, using the
-theme's existing error, success, neutral, data and attention roles. The chart legend names every band and its
-screen-reader description gives the zone at the start, highest-Form day and end. The Dashboard keeps its existing
-Fitness/Fatigue graph and Form scale; it does not draw this Form line chart.
+Fitness and Fatigue share a chart; Form is plotted beneath in a second chart with its own value range, so the difference
+remains legible rather than being compressed against CTL and ATL. Estimated days use the Fitness chart's dashed style.
+The plan preview follows the same device-local Form display choice as the Dashboard: absolute mode keeps the existing
+`ctl − atl` values, bands and range exactly; percentage mode uses `(ctl − atl) / ctl × 100`, skips points with
+`ctl ≤ 0`, and draws the percentage bands at −30, −10, +5 and +20. The legend names these percentage ranges, and each
+Form line segment is split and colored by its selected mode's zone at interpolated threshold crossings, using the
+theme's existing error, success, neutral, data and attention roles. Its screen-reader description uses the same mode
+and gives the zone at the start, highest-Form day and end. The Dashboard keeps its existing Fitness/Fatigue graph and
+Form scale; it does not draw this Form line chart.
 
-These are app defaults (no book source). Source: [TrainingLoad.kt](/src/commonMain/kotlin/com/runningcoach/domain/TrainingLoad.kt),
+Load-estimation choices above are app defaults (no book source). Source: [TrainingLoad.kt](/src/commonMain/kotlin/com/runningcoach/domain/TrainingLoad.kt),
 [SharedGeneratorHolder.kt](/src/commonMain/kotlin/com/runningcoach/ui/SharedGeneratorHolder.kt).
 Tests: [TrainingLoadTest.kt](/src/commonTest/kotlin/com/runningcoach/domain/TrainingLoadTest.kt),
 [FitnessProjectionTest.kt](/src/commonTest/kotlin/com/runningcoach/domain/FitnessProjectionTest.kt),

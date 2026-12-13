@@ -101,7 +101,9 @@ import com.runningcoach.ui.CreateResultView
 import com.runningcoach.ui.DayChange
 import com.runningcoach.ui.DayEntry
 import com.runningcoach.ui.FitnessProjectionView
+import com.runningcoach.ui.FormDisplay
 import com.runningcoach.ui.KeyPress
+import com.runningcoach.ui.LocalFormAsPercent
 import com.runningcoach.ui.LocalWindowWidth
 import com.runningcoach.ui.NEW_PLAN_REPLACES
 import com.runningcoach.ui.PlanPreview
@@ -203,6 +205,18 @@ class ScreenshotsTest {
         val launch = render("dark-1440-launch", 1440, 960, "DARK", AppTab.DASHBOARD, settle = false)
         // The scene's system theme is light, so a dark ground on the first frame is the saved theme's (SPEC AC 103).
         assertEquals(DarkScheme.background.toArgb(), Bitmap.makeFromImage(launch).getColor(1, 1))
+    }
+
+    @Test
+    fun `render percent form on the dashboard`() {
+        render(
+            "percent-dashboard",
+            1440,
+            960,
+            "DARK",
+            AppTab.DASHBOARD,
+            formDisplay = FormDisplay.PERCENT_OF_FITNESS,
+        )
     }
 
     /** The shared menu with its header, tint and divider (AC 100), Inset rows (AC 124) and the footer per status (AC 125). */
@@ -1562,21 +1576,26 @@ class ScreenshotsTest {
             )
         val calibration = TrainingLoadCalibration(scale = 1.12, sampleCount = 12, medianAbsoluteErrorPercent = 8.4)
         for (theme in ThemeMode.entries.filter { it != ThemeMode.SYSTEM }) {
-            val scene =
-                ImageComposeScene(960, 470, Density(1f)) {
-                    RunningCoachTheme(theme) {
-                        Surface(color = MaterialTheme.colorScheme.background) {
-                            Panel(Modifier.padding(Spacing.l)) {
-                                FitnessProjectionView(projection, calibration)
+            for (formAsPercent in listOf(false, true)) {
+                val suffix = if (formAsPercent) "-percent" else ""
+                val scene =
+                    ImageComposeScene(960, 470, Density(1f)) {
+                        RunningCoachTheme(theme) {
+                            CompositionLocalProvider(LocalFormAsPercent provides formAsPercent) {
+                                Surface(color = MaterialTheme.colorScheme.background) {
+                                    Panel(Modifier.padding(Spacing.l)) {
+                                        FitnessProjectionView(projection, calibration)
+                                    }
+                                }
                             }
                         }
                     }
+                try {
+                    val png = scene.render().encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
+                    Files.write(out.resolve("${theme.name.lowercase()}-plan-fitness-projection$suffix.png"), png.bytes)
+                } finally {
+                    scene.close()
                 }
-            try {
-                val png = scene.render().encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
-                Files.write(out.resolve("${theme.name.lowercase()}-plan-fitness-projection.png"), png.bytes)
-            } finally {
-                scene.close()
             }
         }
     }
@@ -1598,6 +1617,7 @@ class ScreenshotsTest {
         until: (ImageComposeScene) -> Boolean = { true },
         normalize: suspend (ImageComposeScene, suspend () -> Unit) -> Unit = { _, _ -> },
         after: (FakeIntervalsServer, PreferencesStore) -> Unit = { _, _ -> },
+        formDisplay: FormDisplay = FormDisplay.FOLLOW_INTERVALS,
         inspect: (ImageComposeScene) -> Unit = {},
     ): Image {
         val dir = Files.createTempDirectory(temp, name)
@@ -1608,12 +1628,12 @@ class ScreenshotsTest {
                     ownerAthleteId = OWNER,
                     coachedAthleteIds = listOf(COACHED_A, COACHED_B),
                     athleteNames = NAMES,
-                    display = DisplayPrefs(theme = theme),
+                    display = DisplayPrefs(theme = theme, formDisplay = formDisplay.name),
                     athletes = mapOf(OWNER to ownerSettings),
                     plans = plans,
                 )
             } else {
-                AppPreferences(display = DisplayPrefs(theme = theme))
+                AppPreferences(display = DisplayPrefs(theme = theme, formDisplay = formDisplay.name))
             },
         )
         val secrets = InMemorySecretStore().apply { if (connected) entries[API_KEY_ACCOUNT] = TEST_API_KEY }

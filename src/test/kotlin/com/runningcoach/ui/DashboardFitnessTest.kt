@@ -103,6 +103,63 @@ class DashboardFitnessTest {
     }
 
     @Test
+    fun `percent form is fitness minus fatigue as a percent of fitness and is unavailable without positive fitness`() {
+        val day = FitnessDay(today, fitness = 50.0, fatigue = 44.0)
+        val noFitness = FitnessDay(today.plusDays(1), fitness = 0.0, fatigue = 4.0)
+
+        assertEquals(6.0, day.formValue(asPercent = false))
+        assertEquals(12.0, day.formValue(asPercent = true))
+        assertEquals("12%", formText(day, asPercent = true))
+        assertNull(noFitness.formValue(asPercent = true))
+        assertEquals("—", formText(noFitness, asPercent = true))
+        assertTrue(fitnessPointText(noFitness, projected = false, formAsPercent = true).endsWith("form —"))
+    }
+
+    @Test
+    fun `percent zones use intervals thresholds and preserve the exact twenty-percent boundary in Fresh`() {
+        assertEquals(
+            listOf(
+                FormZone.TRANSITION,
+                FormZone.FRESH,
+                FormZone.FRESH,
+                FormZone.GREY,
+                FormZone.GREY,
+                FormZone.OPTIMAL,
+                FormZone.OPTIMAL,
+                FormZone.HIGH_RISK,
+            ),
+            listOf(20.01, 20.0, 5.0, 4.99, -10.0, -10.01, -30.0, -30.01).map { FormZone.of(it, asPercent = true) },
+        )
+        assertEquals("Transition > +20%", formLegendLabel(FormZone.TRANSITION, asPercent = true))
+        assertEquals("High risk < −30%", formLegendLabel(FormZone.HIGH_RISK, asPercent = true))
+    }
+
+    @Test
+    fun `percent display text alternatives and projected summaries show percent and skip invalid zone data`() {
+        val view =
+            FitnessView(
+                today = today,
+                days =
+                    listOf(
+                        FitnessDay(today, 100.0, 80.0),
+                        FitnessDay(today.plusDays(1), 0.0, 10.0),
+                        FitnessDay(today.plusDays(2), 100.0, 75.0),
+                    ),
+                includeFormZonesInText = true,
+                formAsPercent = true,
+            )
+
+        assertEquals(
+            "Fri 5 Mar, projected: Fitness 100 · Fatigue 75 · Form 25%",
+            projectedText(view),
+        )
+        assertTrue(fitnessChartText(view).contains("form 20%"))
+        assertTrue(fitnessChartText(view).contains("Form percent zones:"))
+        assertTrue(formChartText(view).startsWith("Form percent,"))
+        assertTrue(formChartText(view).contains("peak transition"))
+    }
+
+    @Test
     fun `the zone scale spans each zone in proportion from -40 to 35 and holds a form beyond it at its end`() {
         assertEquals(
             listOf(FormZone.HIGH_RISK to -40.0..-30.0, FormZone.OPTIMAL to -30.0..-10.0, FormZone.GREY to -10.0..5.0) +

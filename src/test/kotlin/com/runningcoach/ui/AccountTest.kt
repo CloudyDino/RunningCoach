@@ -331,6 +331,8 @@ class AccountTest {
 
             assertEquals(Units.MILES, display.state.value.units)
             assertNotNull(display.errors.value.units)
+            assertFalse(display.state.value.formAsPercent)
+            assertNotNull(display.errors.value.form)
         }
 
     @Test
@@ -383,9 +385,45 @@ class AccountTest {
 
             display.setUnits(Units.KILOMETRES).join()
             display.setTheme(com.runningcoach.ui.theme.ThemeMode.DARK).join()
+            display.setFormDisplay(FormDisplay.PERCENT_OF_FITNESS).join()
             val reloaded = DisplayHolder(services, this)
 
-            assertEquals(DisplayState(Units.KILOMETRES, com.runningcoach.ui.theme.ThemeMode.DARK), reloaded.state.value)
+            assertEquals(
+                DisplayState(
+                    Units.KILOMETRES,
+                    com.runningcoach.ui.theme.ThemeMode.DARK,
+                    FormDisplay.PERCENT_OF_FITNESS,
+                ),
+                reloaded.state.value,
+            )
+            assertEquals("PERCENT_OF_FITNESS", prefs.load().display.formDisplay)
+        }
+
+    @Test
+    fun `following intervals form reads the owner's actual profile preference until this device overrides it`() =
+        runTest {
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
+            val display = DisplayHolder(services, this)
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER",
+                body = """{"id":"$OWNER","measurement_preference":"meters","icu_form_as_percent":true}""",
+            )
+
+            followOwnerUnits(session(services), display) {}
+
+            assertEquals(FormDisplay.FOLLOW_INTERVALS, display.state.value.formDisplay)
+            assertTrue(display.state.value.formAsPercent)
+            display.setFormDisplay(FormDisplay.ABSOLUTE).join()
+            display.followOwnerForm(true)
+            assertFalse(display.state.value.formAsPercent)
+
+            val reloaded = DisplayHolder(services, this)
+            assertEquals(FormDisplay.ABSOLUTE, reloaded.state.value.formDisplay)
+            assertFalse(reloaded.state.value.formAsPercent)
+            reloaded.setFormDisplay(FormDisplay.FOLLOW_INTERVALS).join()
+            reloaded.followOwnerForm(true)
+            assertTrue(reloaded.state.value.formAsPercent)
         }
 
     @Test

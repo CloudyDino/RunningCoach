@@ -113,7 +113,7 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   the next sign-in; the signed-out tab still prefills its own form from
   `sessionStorage`. Removing local data also removes the names and the
   choice, and everything else this browser keeps: plan history,
-  unfinished-write recovery records and display settings (theme and units),
+  unfinished-write recovery records and display settings (theme, units and Form display),
   which return to their defaults (decision 2026-12-08; the desktop's log out
   resets its preferences file the same way).
 - All GitHub Pages project sites of one account share a single origin and so
@@ -137,6 +137,17 @@ surface denied storage, quota and corruption without overwriting existing
 state.
 Browser storage may be cleared or evicted. Ask for persistent storage where
 supported; do not promise it cannot be lost.
+
+Display preferences are per device. Settings → Display offers **Form shown as**:
+**Follow intervals.icu** (the default), **Percent of fitness**, and **Absolute**.
+Follow uses the owner's `icu_form_as_percent` athlete-profile field; an explicit
+choice overrides it locally. Percent mode calculates `(ctl − atl) / ctl × 100`,
+shows `—` and skips plotting when `ctl ≤ 0`, and uses the percentage Form zones
+documented in `DOMAIN.md`. The Dashboard and plan-builder projection must apply
+the same choice to values, zone bands/colors, legends, labels and accessible
+descriptions. Absolute remains `ctl − atl` with the existing display and zones.
+This preference must be persisted in the desktop preferences file and browser
+local storage; browser and desktop behavior is otherwise equivalent.
 
 The shared format is the `runningcoach:v1` block in the intervals.icu plan
 folder description. It contains plan intent, goal time, a plan-specific volume
@@ -347,11 +358,11 @@ by the lock.
 
 | Capability | Desktop | Required web release |
 |---|---|---|
-| Dashboard | Fitness, Form, race, weekly volume, workout, readiness, suggestions | Same information, units and failure/empty states |
+| Dashboard | Fitness, Form, race, weekly volume, workout, readiness, suggestions | Same information, units, Form display choice and failure/empty states |
 | Calendar | Month navigation, details, move/swap/delete, sick/injured/holiday spans | Same decisions and reviews; mouse, touch and keyboard-accessible alternatives, including drag-to-move plan workouts |
 | Plan | Daniels/Singles; Race, Base, Maintenance, Recovery; preview/apply/replace | Same inputs, plan output, safety checks, review and receipt; editable starting CTL/ATL and estimate-only workout load plus Fitness/Fatigue/Form preview |
 | Suggestions | Rule-based review, reject/accept, Away, Limited and Realign | Same content, selection, stale-review safeguards and write behavior |
-| Settings | Athlete/coach, units, theme, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
+| Settings | Athlete/coach, units, theme, Form shown as, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
 | Persistence | File and OS keyring | IndexedDB safety records, optional saved credentials, export/import and failure recovery |
 | Access | API key and OAuth; coached athletes | API key and OAuth; authorized coached athletes |
 | Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; no app keyboard shortcuts (see below) |
@@ -447,6 +458,10 @@ Wasm.
    the parity matrix. At release the README presents the web app and desktop
    app as equal choices; before parity, accurately identify the web app's
    available features and limitations.
+10. Form defaults to the owner's intervals.icu `icu_form_as_percent` preference
+    until overridden per device. Both display modes cover the Dashboard and
+    plan preview, including non-positive CTL, percentage zone boundaries,
+    legends, labels, accessible text and persistence.
 
 ## Estimate and risks
 
