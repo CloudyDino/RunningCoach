@@ -87,6 +87,76 @@ internal data class FormChartSegment(
     val points: List<FormChartPoint>,
 )
 
+internal data class MondayTickSelection(
+    val dates: List<LocalDate>,
+    val weeksPerTick: Int?,
+    val monthsPerTick: Int?,
+)
+
+/** Picks one label cadence that fits [plotWidth] and keeps every label at a Monday. */
+internal fun mondayTickSelection(
+    dates: ClosedRange<LocalDate>,
+    plotWidth: Float,
+    weeklyLabelWidth: (LocalDate) -> Float,
+    monthLabelWidth: (LocalDate) -> Float,
+    gap: Float,
+): MondayTickSelection {
+    val spanDays = dates.start.daysTo(dates.endInclusive)
+    if (spanDays <= 0 || plotWidth <= 0f) return MondayTickSelection(emptyList(), weeksPerTick = 1, monthsPerTick = null)
+
+    val mondays =
+        buildList {
+            var date = dates.start
+            while (date.dayOfWeek != DayOfWeek.MONDAY) date = date.plusDays(1)
+            while (date <= dates.endInclusive) {
+                add(date)
+                date = date.plusDays(7)
+            }
+        }
+    if (mondays.isEmpty()) return MondayTickSelection(emptyList(), weeksPerTick = 1, monthsPerTick = null)
+
+    data class PositionedTick(
+        val center: Float,
+        val width: Float,
+    )
+
+    fun fits(
+        candidates: List<LocalDate>,
+        labelWidth: (LocalDate) -> Float,
+    ): Boolean {
+        val visible =
+            candidates.mapNotNull { date ->
+                val width = labelWidth(date)
+                val center = plotWidth * dates.start.daysTo(date) / spanDays
+                if (center < width / 2 || center > plotWidth - width / 2) {
+                    null
+                } else {
+                    PositionedTick(center, width)
+                }
+            }
+        return visible.isNotEmpty() &&
+            visible.zipWithNext().all { (left, right) ->
+                right.center - left.center >= (left.width + right.width) / 2 + gap
+            }
+    }
+
+    for (weeks in listOf(1, 2)) {
+        val candidates = mondays.filterIndexed { index, _ -> index % weeks == 0 }
+        if (fits(candidates, weeklyLabelWidth)) {
+            return MondayTickSelection(candidates, weeksPerTick = weeks, monthsPerTick = null)
+        }
+    }
+
+    val firstMondayEachMonth = mondays.filter { it.day <= 7 }
+    for (months in 1..firstMondayEachMonth.size.coerceAtLeast(1)) {
+        val candidates = firstMondayEachMonth.filterIndexed { index, _ -> index % months == 0 }
+        if (fits(candidates, monthLabelWidth)) {
+            return MondayTickSelection(candidates, weeksPerTick = null, monthsPerTick = months)
+        }
+    }
+    return MondayTickSelection(emptyList(), weeksPerTick = null, monthsPerTick = 1)
+}
+
 /** Splits a time series at every Form-zone threshold, retaining each exact crossing in both adjacent segments. */
 internal fun formChartSegments(
     days: List<FitnessDay>,
@@ -345,7 +415,7 @@ private fun DrawScope.drawFitness(
         measurer,
         labelStyle,
     )
-    mondayLabels(first..end.date, left, right, ::x, measurer, labelStyle)
+    mondayLabels(first..end.date, left, right, ::x, measurer, labelStyle, view.regularXAxisTicks)
 }
 
 /** Five intervals.icu Form-zone bands across the plot; the legend below the chart names each tinted band. */
@@ -386,7 +456,28 @@ private fun DrawScope.mondayLabels(
     x: (LocalDate) -> Float,
     measurer: TextMeasurer,
     style: TextStyle,
+    regularTicks: Boolean,
 ) {
+    if (regularTicks) {
+        val selected =
+            mondayTickSelection(
+                dates,
+                right - left,
+                weeklyLabelWidth = { measurer.measure(it.format(Dates.dayMonth), style).size.width.toFloat() },
+                monthLabelWidth = { measurer.measure(it.format(Dates.abbreviatedMonth), style).size.width.toFloat() },
+                gap = Spacing.xxs.toPx(),
+            )
+        selected.dates.forEach { monday ->
+            val label =
+                measurer.measure(
+                    if (selected.monthsPerTick == null) monday.format(Dates.dayMonth) else monday.format(Dates.abbreviatedMonth),
+                    style,
+                )
+            drawText(label, topLeft = Offset(x(monday) - label.size.width / 2, size.height - label.size.height))
+        }
+        return
+    }
+
     var labelEnd = left
     generateSequence(dates.start) { it.plusDays(1) }
         .takeWhile { it <= dates.endInclusive }

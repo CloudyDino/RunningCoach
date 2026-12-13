@@ -5,6 +5,7 @@ import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -39,6 +40,45 @@ class FitnessChartProjectionTest {
 
         assertTrue(projectionIsDashed(view))
         assertFalse(projectionIsDashed(view.copy(dashProjected = false)))
+    }
+
+    @Test
+    fun `plan chart tick dates use one fitting weekly cadence or Mondays once a month`() {
+        val start = LocalDate(2027, 1, 4)
+        val cases = listOf(900f to 8, 500f to 16, 320f to 30, 200f to 30, 160f to 30)
+
+        cases.forEach { (width, weeks) ->
+            val end = start.plus(weeks * 7, kotlinx.datetime.DateTimeUnit.DAY)
+            val selection =
+                mondayTickSelection(
+                    start..end,
+                    width,
+                    weeklyLabelWidth = { 35f },
+                    monthLabelWidth = { 20f },
+                    gap = 4f,
+                )
+
+            assertTrue(selection.dates.isNotEmpty(), "$width px / $weeks weeks")
+            assertTrue(selection.dates.all { it.dayOfWeek == kotlinx.datetime.DayOfWeek.MONDAY }, "$width px / $weeks weeks: ${selection.dates}")
+            if (selection.weeksPerTick != null) {
+                assertNull(selection.monthsPerTick)
+                assertTrue(
+                    selection.dates.zipWithNext().all { (a, b) ->
+                        a.daysTo(b) == selection.weeksPerTick!!.toLong() * 7
+                    },
+                    "$width px / $weeks weeks: ${selection.dates}",
+                )
+            } else {
+                val monthInterval = assertNotNull(selection.monthsPerTick)
+                assertTrue(selection.dates.all { it.day <= 7 })
+                assertTrue(
+                    selection.dates.zipWithNext().all { (a, b) ->
+                        (b.year * 12 + b.monthNumber) - (a.year * 12 + a.monthNumber) == monthInterval
+                    },
+                    "$width px / $weeks weeks: ${selection.dates}",
+                )
+            }
+        }
     }
 
     @Test
