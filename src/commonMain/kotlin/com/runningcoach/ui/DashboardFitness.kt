@@ -186,22 +186,6 @@ internal fun formZoneSummary(view: FitnessView): String? {
         "${point("peak", peak, peakValue)}; ${point("end", end, endValue)}"
 }
 
-internal fun formLegendLabel(
-    zone: FormZone,
-    asPercent: Boolean,
-): String =
-    if (!asPercent) {
-        zone.label
-    } else {
-        when (zone) {
-            FormZone.TRANSITION -> "Transition > +20%"
-            FormZone.FRESH -> "Fresh +5%…+20%"
-            FormZone.GREY -> "Grey zone −10%…+5%"
-            FormZone.OPTIMAL -> "Optimal −30%…−10%"
-            FormZone.HIGH_RISK -> "High risk < −30%"
-        }
-    }
-
 internal fun formLegendOrder(): List<FormZone> = FormZone.entries
 
 /** intervals.icu's form zones, highest first: each holds a form from its [floor] up to the next zone's. */

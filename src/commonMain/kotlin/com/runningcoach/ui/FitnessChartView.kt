@@ -262,7 +262,7 @@ internal fun FitnessChart(
             chart()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 formLegendOrder().forEach { zone ->
-                    LegendItem(formLegendLabel(zone, view.formAsPercent), formColors.getValue(zone))
+                    LegendItem(zone.label, formColors.getValue(zone))
                 }
             }
         }

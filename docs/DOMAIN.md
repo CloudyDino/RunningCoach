@@ -1549,7 +1549,7 @@ The plan preview follows the same device-local Form display choice as the Dashbo
 `ctl − atl` values, bands and range exactly; percentage mode uses `(ctl − atl) / ctl × 100`, skips points with
 `ctl ≤ 0`, caps plotted percentage points at ±100% while keeping their displayed values exact, and draws the percentage
 bands at the rounded-zone transition boundaries. Its legend runs from Transition down to High risk
-and names the selected mode's bands. Each Form line segment is split and colored by its selected mode's zone at
+and names each zone only, without its range, in both modes. Each Form line segment is split and colored by its selected mode's zone at
 interpolated threshold crossings, using the theme's existing error, success, neutral, data and attention roles. Its
 screen-reader description uses the same mode and gives the zone at the start, highest-Form day and end. The Dashboard
 keeps its existing Fitness/Fatigue graph and Form scale; it does not draw this Form line chart.

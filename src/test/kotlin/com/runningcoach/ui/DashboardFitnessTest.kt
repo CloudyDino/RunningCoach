@@ -146,8 +146,6 @@ class DashboardFitnessTest {
             listOf(20.49, 20.0, 20.5, 5.0, 4.5, 4.49, -10.0, -10.51, -30.0, -30.5, -30.51)
                 .map { FormZone.of(it, asPercent = true) },
         )
-        assertEquals("Transition > +20%", formLegendLabel(FormZone.TRANSITION, asPercent = true))
-        assertEquals("High risk < −30%", formLegendLabel(FormZone.HIGH_RISK, asPercent = true))
     }
 
     @Test
