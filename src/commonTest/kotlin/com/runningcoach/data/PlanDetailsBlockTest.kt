@@ -136,6 +136,54 @@ class PlanDetailsBlockTest {
     }
 
     @Test
+    fun `main-era fitness anchor block without projected flag remains readable`() {
+        val candidate = AnchorCandidate(AnchorSource.MANUAL, LocalDate(2027, 1, 2), 5000.0, 1200.0, null)
+        val vdot = AnchorSelector.anchorVdot(candidate)
+        val mainEraPayload =
+            baselineV1Payload.dropLast(1) +
+                ""","fitnessAnchor":{"source":"MANUAL","date":"2027-01-02","distanceMeters":5000.0,"timeSeconds":1200.0,"vdot":$vdot,"activityId":null}}"""
+        val description = "Created by RunningCoach.\n<!-- runningcoach:v1\n$mainEraPayload\n/runningcoach -->"
+
+        assertTrue("\"fitnessAnchor\":{\"source\":\"MANUAL\"" in mainEraPayload)
+        assertFalse("projected" in mainEraPayload)
+        val found = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 42))
+        assertEquals(AnchorSource.MANUAL.name, found.record.fitnessAnchor?.source)
+        assertEquals(false, found.record.fitnessAnchor?.projected)
+    }
+
+    @Test
+    fun `projected anchor flag round-trips in shared plan details`() {
+        val projected =
+            record.copy(
+                fitnessAnchor =
+                    FitnessAnchorRecord(
+                        source = AnchorSource.MANUAL.name,
+                        date = "2027-01-02",
+                        distanceMeters = 5000.0,
+                        timeSeconds = 1200.0,
+                        vdot =
+                            AnchorSelector.anchorVdot(
+                                AnchorCandidate(
+                                    AnchorSource.MANUAL,
+                                    LocalDate(2027, 1, 2),
+                                    5000.0,
+                                    1200.0,
+                                    null,
+                                ),
+                            ),
+                        projected = true,
+                    ),
+            )
+        val description = PlanDetailsBlock.descriptionFor(projected, null)
+
+        assertTrue(description.contains("\"projected\":true"))
+        assertEquals(
+            true,
+            assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 42)).record.fitnessAnchor?.projected,
+        )
+    }
+
+    @Test
     fun `preserves user text and rejects invalid existing blocks`() {
         val original = PlanDetailsBlock.descriptionFor(record, "My notes")
         val withTrailingText = "$original\nMore notes"

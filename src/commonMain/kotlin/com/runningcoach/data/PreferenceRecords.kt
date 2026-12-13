@@ -304,6 +304,7 @@ data class FitnessAnchorRecord(
     val timeSeconds: Double,
     val vdot: Double,
     val activityId: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val projected: Boolean = false,
 )
 
