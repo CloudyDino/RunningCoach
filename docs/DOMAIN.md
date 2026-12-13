@@ -1510,9 +1510,10 @@ history or unavailable. These fallback choices are app defaults (no book source)
 edit replaces that field's default and never changes the generated plan or its Checks.
 
 When the builder creates a folder, it sends those same post-edit CTL/ATL values as the intervals.icu folder fields
-`starting_ctl` and `starting_atl`, rounded to the nearest integer. The OpenAPI `Folder` and `CreateFolderDTO` schemas
-for `POST /api/v1/athlete/{id}/folders` define both fields as integers
-([OpenAPI](https://intervals.icu/api/v1/docs)). The app includes them only on the folder-creation POST; it does not
+`starting_ctl` and `starting_atl`. The OpenAPI `Folder` and `CreateFolderDTO` schemas for
+`POST /api/v1/athlete/{id}/folders` define both fields as integers
+([OpenAPI](https://intervals.icu/api/v1/docs)). The schema does not specify a rounding direction, so the app rounds
+these edited values to the nearest integer before sending. The app includes them only on the folder-creation POST; it does not
 rewrite the full folder document, so rollout settings and other existing folder fields stay untouched. Away, Realign and
 other replacement folders carry the values read from the source folder.
 
