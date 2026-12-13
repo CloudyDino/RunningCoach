@@ -6,6 +6,7 @@ import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.RaceDistanceChoiceRecord
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.HALF_MARATHON_M
@@ -15,6 +16,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PostRace
 import com.runningcoach.domain.RaceReadiness
 import com.runningcoach.domain.ReadinessNote
@@ -40,6 +42,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -237,7 +240,7 @@ class GeneratorDefaultsTest {
     }
 
     @Test
-    fun `availability with fewer days than the minimum keeps the available count`() {
+    fun `availability with fewer days keeps the minimum and reports the available-day conflict`() {
         val openDays = setOf(MONDAY, WEDNESDAY)
         val weekdays =
             weekdays(
@@ -249,8 +252,22 @@ class GeneratorDefaultsTest {
 
         val state = apply(loaded(weekdays, pattern = null))
 
-        assertEquals(openDays.size, state.runsPerWeek)
+        assertEquals(PlanRequestValidator.RUNS_PER_WEEK.first, state.runsPerWeek)
         assertEquals(openDays, DayOfWeek.entries.toSet() - state.unavailableDays)
+        val request =
+            PlanFixtures
+                .request(
+                    DanielsMethod(),
+                    runsPerWeek = state.runsPerWeek,
+                    unavailableDays =
+                        state.unavailableDays.map { java.time.DayOfWeek.valueOf(it.name) }.toSet(),
+                    longRunDay = java.time.DayOfWeek.WEDNESDAY,
+                )
+        val error =
+            assertIs<PlanValidation.Invalid>(PlanRequestValidator.validate(request))
+                .errors
+                .single { it.field == PlanRequestValidator.FIELD_RUNS_PER_WEEK }
+        assertEquals("Runs per week (3) exceeds the 2 weekdays not marked unavailable.", error.message)
     }
 
     @Test

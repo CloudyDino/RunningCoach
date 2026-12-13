@@ -526,9 +526,9 @@ internal object GeneratorDefaults {
 
     /**
      * [form]'s run pattern from the athlete's [weekdays] (SPEC AC 54–56): every weekday not UNAVAILABLE available, the
-     * LIMITED ones limited with their caps; the recent [pattern]'s runs a week, else the form's, at most the available
-     * days; its long-run day when available and not limited, else the last such weekday, else the form's, whose error
-     * then shows.
+     * LIMITED ones limited with their caps; the recent [pattern]'s runs a week, else the form's, capped by available
+     * days but not below the minimum; its long-run day when available and not limited, else the last such weekday, else
+     * the form's. Fewer available days than the minimum remain a validation error.
      */
     private fun fromAvailability(
         form: GeneratorState,
@@ -545,7 +545,12 @@ internal object GeneratorDefaults {
         // Keep the available-day cap, even below the minimum; the validator reports that conflict to the user.
         return form
             .copy(
-                runsPerWeek = if (available.isEmpty()) runs else minOf(runs, available.size),
+                runsPerWeek =
+                    if (available.isEmpty()) {
+                        runs
+                    } else {
+                        maxOf(PlanRequestValidator.RUNS_PER_WEEK.first, minOf(runs, available.size))
+                    },
                 unavailableDays = DayOfWeek.entries.toSet() - available.toSet(),
                 limitedWeekdays = limited,
                 longRunDay =

@@ -741,8 +741,9 @@ Method. Every item names its book source (author, book and chapter) or is marked
   the smallest winning where caps overlap. NORMAL has no planning effect: it only lightens the calendar shading and
   keeps a sick or injured day's workouts undimmed. The athlete's per-weekday list (see the `day_of_week` trap) is the
   plan builder's default run pattern when any weekday is LIMITED or UNAVAILABLE: unavailable weekdays are off, limited
-  ones are marked with their cap, runs per week are at most the available days, and the long run sits on the recent
-  long-run day when it is open, else the last open weekday. A missing list leaves every weekday NORMAL and the recent
+  ones are marked with their cap, runs per week are capped by available days but never below three, and the long run
+  sits on the recent long-run day when it is open, else the last open weekday. If fewer than three days are available,
+  the form keeps three runs and reports that the count exceeds the available weekdays. A missing list leaves every weekday NORMAL and the recent
   run pattern stands. app default (no book source)
 - **Short-break return**: 1 or 2 days away only take their runs out of the week, and the plan resumes (Hansons HHM
   ch. 5). After 3 to 5 days away, as many days again are easy running only, their volume unchanged (Hansons HHM ch. 5;
