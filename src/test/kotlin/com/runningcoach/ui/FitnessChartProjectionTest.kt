@@ -99,6 +99,14 @@ class FitnessChartProjectionTest {
     }
 
     @Test
+    fun `form chart legend order starts with the highest zone and descends`() {
+        assertEquals(
+            listOf(FormZone.TRANSITION, FormZone.FRESH, FormZone.GREY, FormZone.OPTIMAL, FormZone.HIGH_RISK),
+            formLegendOrder(),
+        )
+    }
+
+    @Test
     fun `form lines split in both directions at each zone crossing`() {
         val first = LocalDate(2026, 12, 10)
 

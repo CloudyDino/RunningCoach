@@ -257,7 +257,7 @@ internal fun FitnessChart(
         Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             chart()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                FormZone.entries.reversed().forEach { zone ->
+                formLegendOrder().forEach { zone ->
                     LegendItem(formLegendLabel(zone, view.formAsPercent), formColors.getValue(zone))
                 }
             }

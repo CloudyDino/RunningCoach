@@ -191,6 +191,8 @@ internal fun formLegendLabel(
         }
     }
 
+internal fun formLegendOrder(): List<FormZone> = FormZone.entries
+
 /** intervals.icu's form zones, highest first: each holds a form from its [floor] up to the next zone's. */
 enum class FormZone(
     val label: String,
