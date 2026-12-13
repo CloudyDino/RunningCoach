@@ -24,6 +24,7 @@ internal object ActivityMapping {
             intervals = intervals(detail),
             name = dto.name,
             averageHeartrate = dto.averageHeartrate,
+            icuTrainingLoad = dto.icuTrainingLoad,
         )
 
     fun intervals(detail: ActivityDetailDto?): List<ActivityInterval> =

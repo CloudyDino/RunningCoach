@@ -64,6 +64,10 @@ interface GeneratorActions {
         perUnit: Double,
     )
 
+    fun setStartingFitness(text: String)
+
+    fun setStartingFatigue(text: String)
+
     fun toggleHardEffort(activityId: String): Job
 
     fun addManualRace(

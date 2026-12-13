@@ -1,7 +1,11 @@
 package com.runningcoach.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +35,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import com.runningcoach.ui.components.LegendItem
 import com.runningcoach.ui.theme.FitnessSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.Strokes
@@ -51,10 +56,9 @@ private const val FUTURE_TINT_ALPHA = 0.045f
 
 /** The share of the lines' range left above and below them, so a line never touches the plot's edge. */
 private const val RANGE_PAD = 0.08
-
-/** The labels the chart draws either side of today. */
-private const val TODAY_LABEL = "Today"
-private const val PROJECTED_CAPTION = "Projected"
+private const val FORM_CHART_MIN = -35.0
+private const val FORM_CHART_MAX = 30.0
+private const val FORM_ZONE_BAND_ALPHA = 0.12f
 
 /** The series the Fitness chart draws, each with its value on a day. */
 internal enum class FitnessSeries(
@@ -63,22 +67,74 @@ internal enum class FitnessSeries(
 ) {
     FITNESS("Fitness", FitnessDay::fitness),
     FATIGUE("Fatigue", FitnessDay::fatigue),
+    FORM("Form", FitnessDay::form),
 }
 
-/** The colour each series is drawn in: intervals.icu's blue and violet roles. */
+internal fun fitnessChartSeries(formOnly: Boolean = false): List<FitnessSeries> =
+    if (formOnly) listOf(FitnessSeries.FORM) else listOf(FitnessSeries.FITNESS, FitnessSeries.FATIGUE)
+
+internal data class FormChartPoint(
+    val x: Double,
+    val value: Double,
+)
+
+internal data class FormChartSegment(
+    val zone: FormZone,
+    val points: List<FormChartPoint>,
+)
+
+/** Splits a time series at every Form-zone threshold, retaining each exact crossing in both adjacent segments. */
+internal fun formChartSegments(days: List<FitnessDay>): List<FormChartSegment> {
+    val samples = days.filter { it.form.isFinite() }
+    val first = samples.firstOrNull() ?: return emptyList()
+    val points = samples.map { FormChartPoint(first.date.daysTo(it.date).toDouble(), it.form) }
+    val thresholds =
+        FormZone.entries
+            .map { it.floor }
+            .filter { it.isFinite() }
+            .distinct()
+            .sorted()
+    val segments = mutableListOf<FormChartSegment>()
+    var zone = FormZone.of(points.first().value)
+    var segment = mutableListOf(points.first())
+
+    points.zipWithNext().forEach { (from, to) ->
+        val thresholdsCrossed =
+            when {
+                to.value > from.value -> thresholds.filter { it > from.value && it <= to.value }
+                to.value < from.value -> thresholds.filter { it <= from.value && it > to.value }.reversed()
+                else -> emptyList()
+            }
+        thresholdsCrossed.forEach { threshold ->
+            val fraction = (threshold - from.value) / (to.value - from.value)
+            val crossing = FormChartPoint(from.x + (to.x - from.x) * fraction, threshold)
+            segment += crossing
+            segments += FormChartSegment(zone, segment.toList())
+            zone = FormZone.of(if (to.value > from.value) threshold else threshold - 1e-9)
+            segment = mutableListOf(crossing)
+        }
+        segment += to
+    }
+    segments += FormChartSegment(zone, segment)
+    return segments
+}
+
+/** The fallback colour for Fitness and Fatigue; Form line segments use their Form-zone colour. */
 @Composable
 internal fun fitnessColor(series: FitnessSeries): Color =
     when (series) {
         FitnessSeries.FITNESS -> ext.data1
         FitnessSeries.FATIGUE -> ext.data2
+        FitnessSeries.FORM -> ext.data3
     }
 
-/** The colour a series' figure is written in: its line's hue, as legible text on the card. */
+/** The colour a series' end figure is written in: a legible line hue or the Form endpoint's zone text colour. */
 @Composable
 internal fun fitnessTextColor(series: FitnessSeries): Color =
     when (series) {
         FitnessSeries.FITNESS -> ext.figure
         FitnessSeries.FATIGUE -> ext.data2
+        FitnessSeries.FORM -> MaterialTheme.colorScheme.onSurface
     }
 
 /**
@@ -86,26 +142,49 @@ internal fun fitnessTextColor(series: FitnessSeries): Color =
  * later ones dashed and lighter on a faintly tinted ground, a hairline at today, each line ending in a label with its
  * last value, and each Monday labelled.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FitnessChart(
     view: FitnessView,
     modifier: Modifier = Modifier,
+    series: List<FitnessSeries> = fitnessChartSeries(),
 ) {
     val measurer = rememberTextMeasurer()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = FUTURE_TINT_ALPHA)
     val labelStyle = MaterialTheme.typography.caption.copy(color = muted, lineHeight = TextUnit.Unspecified)
-    val lines = FitnessSeries.entries.associateWith { fitnessColor(it) }
-    val words = FitnessSeries.entries.associateWith { fitnessTextColor(it) }
-    val description = fitnessChartText(view)
-    Box(modifier.fillMaxWidth().height(FitnessSize.chart)) {
-        Canvas(
-            Modifier.matchParentSize().semantics {
-                role = Role.Image
-                contentDescription = description
-            },
-        ) { drawFitness(view, measurer, labelStyle, lines, words, tint, muted) }
-        FitnessPoints(view, Modifier.matchParentSize())
+    val lines = series.associateWith { fitnessColor(it) }
+    val words = series.associateWith { fitnessTextColor(it) }
+    val formColors = FormZone.entries.associateWith { formZoneFill(it) }
+    val formWords = FormZone.entries.associateWith { formZoneText(it) }
+    val formOnly = series == listOf(FitnessSeries.FORM)
+    val chart: @Composable () -> Unit = {
+        Box(modifier.fillMaxWidth().height(FitnessSize.chart)) {
+            Canvas(
+                Modifier.matchParentSize().semantics {
+                    role = Role.Image
+                    contentDescription =
+                        if (formOnly) {
+                            formChartText(view)
+                        } else {
+                            fitnessChartText(view)
+                        }
+                },
+            ) {
+                drawFitness(view, measurer, labelStyle, series, lines, words, formColors, formWords, tint, muted)
+            }
+            FitnessPoints(view, Modifier.matchParentSize())
+        }
+    }
+    if (formOnly) {
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            chart()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                FormZone.entries.reversed().forEach { zone -> LegendItem(zone.label, formColors.getValue(zone)) }
+            }
+        }
+    } else {
+        chart()
     }
 }
 
@@ -120,7 +199,13 @@ private fun FitnessPoints(
 ) {
     Row(modifier) {
         view.days.forEach { day ->
-            val text = fitnessPointText(day, projected = day.date > view.today)
+            val text =
+                fitnessPointText(
+                    day,
+                    projected = day.date > view.today,
+                    projectedLabel = view.projectionLabel.lowercase(),
+                    includeFormZone = view.includeFormZonesInText,
+                )
             Box(Modifier.weight(1f).fillMaxHeight().semantics { this.text = AnnotatedString(text) })
         }
     }
@@ -131,45 +216,89 @@ private fun DrawScope.drawFitness(
     view: FitnessView,
     measurer: TextMeasurer,
     labelStyle: TextStyle,
+    seriesToDraw: List<FitnessSeries>,
     lines: Map<FitnessSeries, Color>,
     words: Map<FitnessSeries, Color>,
+    formColors: Map<FormZone, Color>,
+    formWords: Map<FormZone, Color>,
     tint: Color,
     muted: Color,
 ) {
     val days = view.days
     if (days.size < 2) return
     val end = days.last()
-    val ends = FitnessSeries.entries.map { it to "${it.label} ${fitnessFigure(it.value(end))}" }
-    val labelHeight = measurer.measure(TODAY_LABEL, labelStyle).size.height
+    val ends = seriesToDraw.map { it to "${it.label} ${fitnessFigure(it.value(end))}" }
+    val labelHeight = measurer.measure(view.anchorLabel, labelStyle).size.height
     val left = TodayDot.toPx()
     val right = size.width - endLabelsWidth(ends.map { it.second }, measurer, labelStyle) - Spacing.s.toPx()
     val plot = Rect(left, labelHeight + Spacing.xs.toPx(), right, size.height - labelHeight - Spacing.s.toPx())
     val first = days.first().date
     val span = first.daysTo(end.date).toFloat()
-    val low = days.minOf { minOf(it.fitness, it.fatigue) }
-    val high = days.maxOf { maxOf(it.fitness, it.fatigue) }
+    val values = seriesToDraw.flatMap { series -> days.map(series.value) }
+    val low = values.minOrNull()?.let { if (FitnessSeries.FORM in seriesToDraw) minOf(it, FORM_CHART_MIN) else it } ?: return
+    val high = values.maxOrNull()?.let { if (FitnessSeries.FORM in seriesToDraw) maxOf(it, FORM_CHART_MAX) else it } ?: return
     val pad = (high - low).takeIf { it > 0 }?.times(RANGE_PAD) ?: 1.0
 
     fun x(date: LocalDate): Float = left + (right - left) * first.daysTo(date) / span
 
+    fun x(dayOffset: Double): Float = left + (right - left) * dayOffset.toFloat() / span
+
     fun y(value: Double): Float = plot.bottom - plot.height * ((value - low + pad) / (high - low + 2 * pad)).toFloat()
 
-    if (view.today in first..end.date) {
-        futureRegion(x(view.today), plot, view.projected.isNotEmpty(), tint, muted, measurer, labelStyle)
+    if (FitnessSeries.FORM in seriesToDraw) {
+        drawFormBands(plot, ::y, formColors)
     }
-    FitnessSeries.entries.forEach { series ->
-        val color = lines.getValue(series)
+    if (view.today in first..end.date) {
+        futureRegion(
+            x(view.today),
+            plot,
+            view.projected.isNotEmpty(),
+            view.anchorLabel,
+            view.projectionLabel,
+            tint,
+            muted,
+            measurer,
+            labelStyle,
+        )
+    }
+    seriesToDraw.forEach { series ->
+        if (series == FitnessSeries.FORM) {
+            formChartSegments(days).forEach { segment ->
+                val points = segment.points.map { Offset(x(it.x), y(it.value)) }
+                val color = formWords.getValue(segment.zone)
+                val dashed = view.projected.isNotEmpty()
+                seriesLine(
+                    points,
+                    color.copy(alpha = if (dashed) PROJECTED_ALPHA else 1f),
+                    PathEffect.dashPathEffect(ProjectedDash).takeIf { dashed },
+                )
+            }
+            view.current?.let { current ->
+                val color = formWords.getValue(FormZone.of(current.form))
+                drawCircle(color, TodayDot.toPx(), Offset(x(current.date), y(current.form)))
+            }
+        } else {
+            val color = lines.getValue(series)
 
-        fun point(day: FitnessDay) = Offset(x(day.date), y(series.value(day)))
-        seriesLine(view.past.map(::point), color, null)
-        if (view.projected.isNotEmpty()) {
-            val projected = (view.past.takeLast(1) + view.projected).map(::point)
-            seriesLine(projected, color.copy(alpha = PROJECTED_ALPHA), PathEffect.dashPathEffect(ProjectedDash))
+            fun point(day: FitnessDay) = Offset(x(day.date), y(series.value(day)))
+            seriesLine(view.past.map(::point), color, null)
+            if (view.projected.isNotEmpty()) {
+                val projected = (view.past.takeLast(1) + view.projected).map(::point)
+                seriesLine(projected, color.copy(alpha = PROJECTED_ALPHA), PathEffect.dashPathEffect(ProjectedDash))
+            }
+            view.current?.let { drawCircle(color, TodayDot.toPx(), point(it)) }
         }
-        view.current?.let { drawCircle(color, TodayDot.toPx(), point(it)) }
     }
     endLabels(
-        ends.map { (series, text) -> EndLabel(text, y(series.value(end)), words.getValue(series)) },
+        ends.map { (series, text) ->
+            val color =
+                if (series == FitnessSeries.FORM) {
+                    formWords.getValue(FormZone.of(end.form))
+                } else {
+                    words.getValue(series)
+                }
+            EndLabel(text, y(series.value(end)), color)
+        },
         right + Spacing.s.toPx(),
         0f,
         size.height,
@@ -177,6 +306,33 @@ private fun DrawScope.drawFitness(
         labelStyle,
     )
     mondayLabels(first..end.date, left, right, ::x, measurer, labelStyle)
+}
+
+/** Five intervals.icu Form-zone bands across the plot; the legend below the chart names each tinted band. */
+private fun DrawScope.drawFormBands(
+    plot: Rect,
+    y: (Double) -> Float,
+    colors: Map<FormZone, Color>,
+) {
+    fun band(
+        zone: FormZone,
+        top: Float,
+        bottom: Float,
+    ) {
+        if (bottom > top) {
+            drawRect(
+                colors.getValue(zone).copy(alpha = FORM_ZONE_BAND_ALPHA),
+                Offset(plot.left, top),
+                Size(plot.width, bottom - top),
+            )
+        }
+    }
+
+    band(FormZone.TRANSITION, plot.top, y(FormZone.TRANSITION.floor))
+    band(FormZone.FRESH, y(FormZone.TRANSITION.floor), y(FormZone.FRESH.floor))
+    band(FormZone.GREY, y(FormZone.FRESH.floor), y(FormZone.GREY.floor))
+    band(FormZone.OPTIMAL, y(FormZone.GREY.floor), y(FormZone.OPTIMAL.floor))
+    band(FormZone.HIGH_RISK, y(FormZone.OPTIMAL.floor), plot.bottom)
 }
 
 /** Each Monday in [dates] labelled along the canvas's bottom edge at [x], between [left] and [right], skipping any that would meet. */
@@ -203,13 +359,15 @@ private fun DrawScope.mondayLabels(
 }
 
 /**
- * The days after today at [todayX] tinted with [tint] over [plot]'s right part when [projected], a hairline in [line]
- * at today, and "Today" and "Projected" above the plot either side of it.
+ * The days after the anchor at [todayX] tinted with [tint] over [plot]'s right part when [projected], a hairline in
+ * [line] at the anchor, and the two labels above the plot either side of it.
  */
 private fun DrawScope.futureRegion(
     todayX: Float,
     plot: Rect,
     projected: Boolean,
+    anchorLabel: String,
+    projectionLabel: String,
     tint: Color,
     line: Color,
     measurer: TextMeasurer,
@@ -218,12 +376,14 @@ private fun DrawScope.futureRegion(
     if (projected) drawRect(tint, Offset(todayX, plot.top), Size(plot.right - todayX, plot.height))
     drawLine(line, Offset(todayX, plot.top), Offset(todayX, plot.bottom), Strokes.hairline.toPx())
     val gap = Spacing.xs.toPx()
-    val today = measurer.measure(TODAY_LABEL, style)
-    val labelY = plot.top - today.size.height - Spacing.xxs.toPx()
-    drawText(today, topLeft = Offset((todayX - gap - today.size.width).coerceAtLeast(plot.left), labelY))
+    val anchor = measurer.measure(anchorLabel, style)
+    val anchorX = (todayX - gap - anchor.size.width).coerceAtLeast(plot.left)
+    val labelY = plot.top - anchor.size.height - Spacing.xxs.toPx()
+    drawText(anchor, topLeft = Offset(anchorX, labelY))
     if (projected) {
-        val caption = measurer.measure(PROJECTED_CAPTION, style)
-        if (todayX + gap + caption.size.width <= plot.right) drawText(caption, topLeft = Offset(todayX + gap, labelY))
+        val caption = measurer.measure(projectionLabel, style)
+        val captionX = maxOf(todayX + gap, anchorX + anchor.size.width + gap)
+        if (captionX + caption.size.width <= plot.right) drawText(caption, topLeft = Offset(captionX, labelY))
     }
 }
 

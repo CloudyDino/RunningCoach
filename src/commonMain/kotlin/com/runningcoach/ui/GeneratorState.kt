@@ -10,6 +10,8 @@ import com.runningcoach.domain.Availability
 import com.runningcoach.domain.BaseReadinessNote
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.FitnessProjectionDay
+import com.runningcoach.domain.FitnessStartSource
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.MAX_GOAL_TIME_SEC
 import com.runningcoach.domain.MethodId
@@ -18,11 +20,14 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ReadinessNote
 import com.runningcoach.domain.ReadinessSignals
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.SafeBuildWarning
+import com.runningcoach.domain.TrainingLoadCalibration
+import com.runningcoach.domain.WorkoutLoadEstimate
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
@@ -176,6 +181,16 @@ data class GeneratorState(
     val raceSuggestedFor: MethodId? = null,
     /** The unit the plan is written in: the display unit (QA-6). */
     val distanceUnit: DistanceUnit = DistanceUnit.MI,
+    /** Editable CTL/ATL anchor values for the estimate-only fitness projection. */
+    val startingFitness: String = "",
+    val startingFatigue: String = "",
+    val startingFitnessSource: FitnessStartSource? = null,
+    val startingFatigueSource: FitnessStartSource? = null,
+    val startingFitnessDate: LocalDate? = null,
+    /** Estimates belong to the same input version as [preview]. */
+    val workoutLoads: Map<PlannedWorkout, WorkoutLoadEstimate> = emptyMap(),
+    val fitnessProjection: List<FitnessProjectionDay> = emptyList(),
+    val loadCalibration: TrainingLoadCalibration? = null,
 ) {
     /**
      * The errors the form shows (DESIGN "Forms"): of the fields the user has left, of the prefilled ones they have not
@@ -220,6 +235,12 @@ data class GeneratorState(
 
     /** Whether the selected anchor is estimated from the athlete's easy runs, with no race or hard effort (QA-1). */
     val anchorEstimated: Boolean get() = selectedAnchor?.source == AnchorSource.EASY_RUNS
+
+    /** A non-negative finite Fitness anchor, or null while it is blank or invalid. */
+    val startingFitnessValue: Double? get() = nonNegativeFinite(startingFitness)
+
+    /** A non-negative finite Fatigue anchor, or null while it is blank or invalid. */
+    val startingFatigueValue: Double? get() = nonNegativeFinite(startingFatigue)
 }
 
 /**
@@ -303,6 +324,8 @@ fun GeneratorState.weeksHelp(): String? {
 
 /** [text] as a positive finite number, or null. */
 private fun positiveOrNull(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+
+private fun nonNegativeFinite(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
 
 /** The form's own [GeneratorState.fieldErrors] keys, beside the request validator's. */
 object GeneratorFields {

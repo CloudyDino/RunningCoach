@@ -15,6 +15,7 @@ class GeneratorHolder(
     compute: CoroutineDispatcher,
     onWritten: () -> Unit = {},
     onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
+    onPlanGenerated: () -> Unit = {},
 ) : SharedGeneratorHolder(
         AppGeneratorSession(session, { loadErrorText(it, session) }, session.services.logger),
         writer,
@@ -24,6 +25,7 @@ class GeneratorHolder(
         onApplied,
         planDetailsWriter,
         session.services.logger,
+        onPlanGenerated = onPlanGenerated,
     ) {
     companion object {
         const val FIELD_NAME = SharedGeneratorHolder.FIELD_NAME

@@ -37,6 +37,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -48,8 +49,14 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.FitnessProjection
+import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.SpanKind
+import com.runningcoach.domain.TrainingLoadCalibration
+import com.runningcoach.domain.WorkoutLoadEstimate
 import com.runningcoach.domain.Zone
+import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.syntheticSuggestion
 import com.runningcoach.ui.components.AdaptiveSheet
 import com.runningcoach.ui.components.AppButton
@@ -64,6 +71,7 @@ import com.runningcoach.ui.components.PanelHeader
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -174,6 +182,48 @@ class SharedSemanticsUiTest {
             onNodeWithText("Wed 3 Mar: fitness 42, fatigue 45, form \u22123").assertExists()
             onNodeWithText("Thu 4 Mar, projected: fitness 41, fatigue 43, form \u22122").assertExists()
         }
+
+    @Test
+    fun `plan preview shows per-workout load and the estimate adds a separate Form chart`() {
+        val plan =
+            PlanFixtures.plan(
+                PlanFixtures.request(DanielsMethod(), weeks = 16, raceDistanceM = HALF_MARATHON_M),
+                ceilingFactor = 1.5,
+            )
+        val selectedWeek = plan.workouts.first().weekIndex
+        val workoutLoads = plan.workouts.associateWith { WorkoutLoadEstimate(25.0, 25.0) }
+        runComposeUiTest {
+            show {
+                PlanPreview(
+                    plan,
+                    selectedWeek = selectedWeek,
+                    workoutLoads = workoutLoads,
+                    onSelectWeek = {},
+                )
+            }
+            onAllNodesWithText("Est. load ~25")
+                .assertCountEquals(plan.workouts.count { it.weekIndex == selectedWeek })
+        }
+
+        val anchor = LocalDate(2027, 3, 3)
+        val start = anchor.plus(1, kotlinx.datetime.DateTimeUnit.DAY)
+        val projection =
+            FitnessProjection.project(
+                start,
+                start.plus(3, kotlinx.datetime.DateTimeUnit.DAY),
+                anchor,
+                54.0,
+                66.0,
+                mapOf(start to 20.0, start.plus(2, kotlinx.datetime.DateTimeUnit.DAY) to 22.0),
+            )
+        runComposeUiTest {
+            show { FitnessProjectionView(projection, TrainingLoadCalibration(1.0, 0, null)) }
+            onAllNodes(role(Role.Image)).assertCountEquals(2)
+            onNode(role(Role.Image) and hasContentDescription("Form, 3 Mar to 7 Mar. Form zones:", substring = true))
+                .assertExists()
+            onNodeWithText("Uncalibrated pace-load estimate · fewer than three recent runs with load data.").assertExists()
+        }
+    }
 
     // Calendar chips and days
 

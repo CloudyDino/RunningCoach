@@ -64,6 +64,7 @@ import com.runningcoach.domain.CheckResult
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DayAvailability
+import com.runningcoach.domain.FitnessProjection
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.LooseEdits
 import com.runningcoach.domain.MARATHON_M
@@ -73,9 +74,12 @@ import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.TEN_K_M
+import com.runningcoach.domain.TrainingLoad
+import com.runningcoach.domain.TrainingLoadCalibration
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.wireText
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.IcuText
@@ -96,6 +100,7 @@ import com.runningcoach.ui.ConnectionFooter
 import com.runningcoach.ui.CreateResultView
 import com.runningcoach.ui.DayChange
 import com.runningcoach.ui.DayEntry
+import com.runningcoach.ui.FitnessProjectionView
 import com.runningcoach.ui.KeyPress
 import com.runningcoach.ui.LocalWindowWidth
 import com.runningcoach.ui.NEW_PLAN_REPLACES
@@ -128,7 +133,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.datetime.toJavaDayOfWeek
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
@@ -1504,13 +1512,15 @@ class ScreenshotsTest {
                         ),
                 ),
             )
+        val thresholdPace = Vdot.zones(plan.spec.anchorVdot).t.midSecPerMi
+        val workoutLoads = plan.workouts.associateWith { workout -> TrainingLoad.estimate(workout.steps, thresholdPace) }
         for (theme in ThemeMode.entries.filter { it != ThemeMode.SYSTEM }) {
             val scene =
                 ImageComposeScene(640, 900, Density(1f)) {
                     RunningCoachTheme(theme) {
                         Surface(color = MaterialTheme.colorScheme.background) {
                             Panel(Modifier.padding(Spacing.l)) {
-                                PlanPreview(plan, selectedWeek = TIME_OFF_WEEK_INDEX, onSelectWeek = {})
+                                PlanPreview(plan, selectedWeek = TIME_OFF_WEEK_INDEX, onSelectWeek = {}, workoutLoads = workoutLoads)
                             }
                         }
                     }
@@ -1518,6 +1528,53 @@ class ScreenshotsTest {
             try {
                 val png = scene.render().encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
                 Files.write(out.resolve("${theme.name.lowercase()}-plan-preview.png"), png.bytes)
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
+    @Test
+    fun `render the plan fitness projection in both themes`() {
+        val anchor = today.toKotlinLocalDate()
+        val start = anchor.plus(1, DateTimeUnit.DAY)
+        val projection =
+            FitnessProjection.project(
+                startDate = start,
+                endDate = start.plus(21, DateTimeUnit.DAY),
+                anchorDate = anchor,
+                startingFitness = 54.0,
+                startingFatigue = 66.0,
+                dailyLoads =
+                    mapOf(
+                        start to 20.0,
+                        start.plus(2, DateTimeUnit.DAY) to 18.0,
+                        start.plus(4, DateTimeUnit.DAY) to 22.0,
+                        start.plus(6, DateTimeUnit.DAY) to 24.0,
+                        start.plus(8, DateTimeUnit.DAY) to 54.0,
+                        start.plus(10, DateTimeUnit.DAY) to 30.0,
+                        start.plus(12, DateTimeUnit.DAY) to 72.0,
+                        start.plus(14, DateTimeUnit.DAY) to 28.0,
+                        start.plus(16, DateTimeUnit.DAY) to 62.0,
+                        start.plus(18, DateTimeUnit.DAY) to 34.0,
+                        start.plus(20, DateTimeUnit.DAY) to 60.0,
+                    ),
+            )
+        val calibration = TrainingLoadCalibration(scale = 1.12, sampleCount = 12, medianAbsoluteErrorPercent = 8.4)
+        for (theme in ThemeMode.entries.filter { it != ThemeMode.SYSTEM }) {
+            val scene =
+                ImageComposeScene(960, 470, Density(1f)) {
+                    RunningCoachTheme(theme) {
+                        Surface(color = MaterialTheme.colorScheme.background) {
+                            Panel(Modifier.padding(Spacing.l)) {
+                                FitnessProjectionView(projection, calibration)
+                            }
+                        }
+                    }
+                }
+            try {
+                val png = scene.render().encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
+                Files.write(out.resolve("${theme.name.lowercase()}-plan-fitness-projection.png"), png.bytes)
             } finally {
                 scene.close()
             }

@@ -236,7 +236,10 @@ class GeneratorDefaultsTest {
 
             assertEquals(suggested, state.raceDistanceM)
             assertEquals(null to "", state.raceDate to state.name)
-            assertEquals(emptySet(), state.prefilled - Prefill.RUN_PATTERN - Prefill.GOAL)
+            assertEquals(
+                emptySet(),
+                state.prefilled - setOf(Prefill.RUN_PATTERN, Prefill.GOAL, Prefill.STARTING_FITNESS, Prefill.STARTING_FATIGUE),
+            )
         }
     }
 
@@ -295,6 +298,8 @@ class GeneratorDefaultsTest {
             Prefill.RACE_DATE to { it.raceDate },
             Prefill.NAME to { it.name },
             Prefill.GOAL to { it.goalTime },
+            Prefill.STARTING_FITNESS to { it.startingFitness },
+            Prefill.STARTING_FATIGUE to { it.startingFatigue },
         )
 
     @ParameterizedTest(name = "{0}")

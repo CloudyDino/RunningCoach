@@ -31,6 +31,9 @@ data class FitnessDay(
 data class FitnessView(
     val today: LocalDate,
     val days: List<FitnessDay>,
+    val anchorLabel: String = "Today",
+    val projectionLabel: String = "Projected",
+    val includeFormZonesInText: Boolean = false,
 ) {
     val past: List<FitnessDay> get() = days.filter { it.date <= today }
     val projected: List<FitnessDay> get() = days.filter { it.date > today }
@@ -69,7 +72,8 @@ fun fitnessFatigueText(day: FitnessDay): String = "Fitness ${fitnessFigure(day.f
 /** The last projected day's figures, which manual check M6 compares with intervals.icu; null with no projection. */
 fun projectedText(view: FitnessView): String? =
     view.projected.lastOrNull()?.let {
-        "${it.date.format(Dates.weekdayDayMonth)}, projected: ${fitnessFatigueText(it)} · Form ${fitnessFigure(it.form)}"
+        val date = it.date.format(Dates.weekdayDayMonth)
+        "$date, ${view.projectionLabel.lowercase()}: ${fitnessFatigueText(it)} · Form ${fitnessFigure(it.form)}"
     }
 
 /**
@@ -96,17 +100,54 @@ fun fitnessChartText(view: FitnessView): String {
         } else {
             null
         }
-    val now = current?.let { fitnessPointText(it, projected = false) }
-    return listOfNotNull(span, trend, now, projectedText(view)).joinToString(". ")
+    val now =
+        current?.let {
+            fitnessPointText(
+                it,
+                projected = false,
+                projectedLabel = view.projectionLabel.lowercase(),
+                includeFormZone = view.includeFormZonesInText,
+            )
+        }
+    val zones = formZoneSummary(view).takeIf { view.includeFormZonesInText }
+    return listOfNotNull(span, trend, now, projectedText(view), zones).joinToString(". ")
+}
+
+/** The Form-only chart's image description starts with its series and date span, then names the key zones. */
+internal fun formChartText(view: FitnessView): String {
+    val span =
+        view.days.takeIf { it.isNotEmpty() }?.let {
+            "Form, ${it.first().date.format(Dates.dayMonth)} to ${it.last().date.format(Dates.dayMonth)}"
+        }
+    return listOfNotNull(span, formZoneSummary(view)).joinToString(". ")
 }
 
 /** One day of the Fitness chart in words, as in "Wed 3 Mar: fitness 46, fatigue 42, form 4"; a [projected] day says so. */
 fun fitnessPointText(
     day: FitnessDay,
     projected: Boolean,
-): String =
-    "${day.date.format(Dates.weekdayDayMonth)}${if (projected) ", projected" else ""}: " +
-        "fitness ${fitnessFigure(day.fitness)}, fatigue ${fitnessFigure(day.fatigue)}, form ${formFigure(day.form)}"
+    projectedLabel: String = "projected",
+    includeFormZone: Boolean = false,
+): String {
+    val dayText =
+        "${day.date.format(Dates.weekdayDayMonth)}${if (projected) ", $projectedLabel" else ""}: " +
+            "fitness ${fitnessFigure(day.fitness)}, fatigue ${fitnessFigure(day.fatigue)}, form ${formFigure(day.form)}"
+    return if (includeFormZone) "$dayText (${FormZone.of(day.form).label.lowercase()})" else dayText
+}
+
+/** The Form chart's text alternative names the zone at the start, highest-form day, and end of the estimate. */
+internal fun formZoneSummary(view: FitnessView): String? {
+    val start = view.days.firstOrNull() ?: return null
+    val peak = view.days.maxByOrNull { it.form } ?: return null
+    val end = view.days.last()
+
+    fun point(
+        label: String,
+        day: FitnessDay,
+    ) = "$label ${FormZone.of(day.form).label.lowercase()} on ${day.date.format(Dates.weekdayDayMonth)}"
+
+    return "Form zones: ${point("start", start)}; ${point("peak", peak)}; ${point("end", end)}"
+}
 
 /** intervals.icu's form zones, highest first: each holds a form from its [floor] up to the next zone's. */
 enum class FormZone(
