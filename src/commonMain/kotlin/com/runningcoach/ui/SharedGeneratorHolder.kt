@@ -662,7 +662,8 @@ open class SharedGeneratorHolder(
         if (readsPastLoadedRanges(state.value)) load()
     }
 
-    override fun setRunsPerWeek(runs: Int) = setRunPattern { it.copy(runsPerWeek = runs) }
+    override fun setRunsPerWeek(runs: Int) =
+        setRunPattern { it.copy(runsPerWeek = runs.coerceIn(PlanRequestValidator.RUNS_PER_WEEK)) }
 
     /**
      * Sets the goal as typed: blank text clears it, so the plan has no goal; either way no later change re-prefills it

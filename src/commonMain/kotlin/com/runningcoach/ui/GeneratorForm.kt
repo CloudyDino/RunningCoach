@@ -113,7 +113,12 @@ internal fun FormCard(
                     verticalArrangement = Arrangement.spacedBy(Spacing.m),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Stepper(state.runsPerWeek, 1, DayOfWeek.entries.size, holder::setRunsPerWeek)
+                    Stepper(
+                        state.runsPerWeek,
+                        PlanRequestValidator.RUNS_PER_WEEK.first,
+                        PlanRequestValidator.RUNS_PER_WEEK.last,
+                        holder::setRunsPerWeek,
+                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
                         verticalArrangement = Arrangement.spacedBy(Spacing.s),

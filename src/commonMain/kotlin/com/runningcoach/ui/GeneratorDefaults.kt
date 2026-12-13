@@ -516,7 +516,7 @@ internal object GeneratorDefaults {
             pattern != null ->
                 form
                     .copy(
-                        runsPerWeek = pattern.runsPerWeek,
+                        runsPerWeek = pattern.runsPerWeek.coerceIn(PlanRequestValidator.RUNS_PER_WEEK),
                         unavailableDays = DayOfWeek.entries.toSet() - pattern.runDays,
                         longRunDay = pattern.longRunDay,
                         limitedWeekdays = emptyMap(),
@@ -542,7 +542,8 @@ internal object GeneratorDefaults {
                 .filter { weekdays.getValue(it).availability == Availability.LIMITED }
                 .associateWith { weekdays.getValue(it).capSec }
         val open = available - limited.keys
-        val runs = pattern?.runsPerWeek ?: form.runsPerWeek
+        val runs = (pattern?.runsPerWeek ?: form.runsPerWeek).coerceIn(PlanRequestValidator.RUNS_PER_WEEK)
+        // Keep the available-day cap, even below the minimum; the validator reports that conflict to the user.
         return form
             .copy(
                 runsPerWeek = if (available.isEmpty()) runs else minOf(runs, available.size),

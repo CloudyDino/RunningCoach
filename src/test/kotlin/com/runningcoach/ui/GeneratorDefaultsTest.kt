@@ -228,6 +228,26 @@ class GeneratorDefaultsTest {
     }
 
     @Test
+    fun `recent-run prefill stays within the validator's runs-per-week range`() {
+        val low = apply(loaded(pattern = recent.copy(runsPerWeek = 2)))
+        val high = apply(loaded(pattern = recent.copy(runsPerWeek = 9)))
+
+        assertEquals(PlanRequestValidator.RUNS_PER_WEEK.first, low.runsPerWeek)
+        assertEquals(PlanRequestValidator.RUNS_PER_WEEK.last, high.runsPerWeek)
+    }
+
+    @Test
+    fun `availability with fewer days than the minimum keeps the available count`() {
+        val openDays = setOf(MONDAY, WEDNESDAY)
+        val weekdays = weekdays(*DayOfWeek.entries.filter { it !in openDays }.map { it to off }.toTypedArray())
+
+        val state = apply(loaded(weekdays, pattern = null))
+
+        assertEquals(openDays.size, state.runsPerWeek)
+        assertEquals(openDays, DayOfWeek.entries.toSet() - state.unavailableDays)
+    }
+
+    @Test
     fun `AC 149 to 152 with no calendar race or choice the suggestion applies, unmarked`() {
         assertEquals(HALF_MARATHON_M, RaceReadiness.suggest(HALF_SIGNALS), "the fixture")
 

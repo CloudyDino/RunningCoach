@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.ui.AppTab
 import com.runningcoach.ui.Breakpoints
@@ -154,7 +155,11 @@ internal fun PlanPreviewScreen() {
         Panel(Modifier.fillMaxWidth()) {
             PanelHeader("Runs per week and available days")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                Stepper(runs, 3, 7) { runs = it }
+                Stepper(
+                    runs,
+                    PlanRequestValidator.RUNS_PER_WEEK.first,
+                    PlanRequestValidator.RUNS_PER_WEEK.last,
+                ) { runs = it }
                 DayOfWeek.entries.forEach { day ->
                     DayToggle(day, day !in off, if (day == DayOfWeek.WEDNESDAY) "Limited to 45 min" else null) {
                         off = if (day in off) off - day else off + day
