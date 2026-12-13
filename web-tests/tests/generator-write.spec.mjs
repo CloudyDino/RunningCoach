@@ -17,16 +17,27 @@ async function openGenerator(page) {
     await expect(page.getByRole("button", { name: "Create and apply" })).toBeEnabled({ timeout: 30_000 });
 }
 
-test("reviewed replacement deletes only the confirmed future events", async ({ page }) => {
-    const fake = await syntheticUpstream(page);
+test("reviewed replacement keeps earlier workouts and deletes events from the new start", async ({ page }) => {
+    const fake = await syntheticUpstream(page, {
+        extraEvents: [{
+            id: 6004,
+            category: "WORKOUT",
+            start_date_local: `${date(8)}T07:00:00`,
+            name: "Easy 6 km",
+            plan_folder_id: 3001,
+            plan_workout_id: 5001,
+        }],
+    });
     await openGenerator(page);
     await page.getByRole("button", { name: "Create and apply" }).click({ force: true });
     await expect(page.getByText(/Old plan.*is applied/)).toBeVisible();
+    await expect(page.getByText(/Earlier calendar workouts will be kept/)).toBeVisible();
     expect(fake.writes).toEqual([]);
     await page.getByRole("button", { name: "Apply to Synthetic's calendar" }).click({ force: true });
     await expect(page.getByText("Applied to Synthetic Runner's calendar.")).toBeVisible({ timeout: 60_000 });
-    expect(fake.writes.filter(w => w.method === "DELETE").map(w => w.path)).toEqual(["/events/6002"]);
-    expect(fake.events.map(e => e.id)).toEqual(expect.arrayContaining([6001, 6003]));
+    expect(fake.writes.filter(w => w.method === "DELETE").map(w => w.path)).toEqual(["/events/6004"]);
+    expect(fake.events.map(e => e.id)).toEqual(expect.arrayContaining([6001, 6002, 6003]));
+    expect(fake.events.map(e => e.id)).not.toContain(6004);
     const newFolder = fake.folders.find(f => f.id !== 3001);
     expect(newFolder.description).toContain('"distanceUnit":"KM"');
     expect(fake.workouts.filter(w => w.folder_id === newFolder.id).some(w => w.description.includes("km"))).toBe(true);
