@@ -37,6 +37,7 @@ data class PlanContext(
     val season: Season? = null,
     val weekSplits: Map<LocalDate, WeekSplit> = emptyMap(),
     val pacesEstimated: Boolean = false,
+    val pacesProjected: Boolean = false,
 ) {
     val plannedDistanceThisWeekM: Double get() = thisWeek.sumOf { it.plannedDistanceM ?: 0.0 }
 }

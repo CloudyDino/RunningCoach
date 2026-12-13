@@ -41,9 +41,11 @@ import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.mergeInjuryReports
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.format
+import kotlinx.datetime.minus
 import kotlin.math.abs
 import kotlin.math.ln
 
@@ -178,7 +180,7 @@ internal object GeneratorDefaults {
         touched: Set<Prefill>,
     ): GeneratorState {
         val day = loaded.today ?: return refresh(form, loaded, touched)
-        val prefilled = withPlanTypeOffer(withRaceFields(form, loaded, touched), loaded, touched, day)
+        val prefilled = withPlanTypeOffer(form, loaded, touched, day)
         return refresh(prefilled, loaded, touched)
     }
 
@@ -192,33 +194,50 @@ internal object GeneratorDefaults {
         touched: Set<Prefill>,
     ): GeneratorState {
         val recentRace = withRecentRace(form, loaded)
-        val method = methodFor(form.method)
-        val projection = projectedFigures(recentRace, loaded)
+        val method = methodFor(recentRace.method)
         val baseAnchor =
-            if (recentRace.selectedAnchor?.source == AnchorSource.PROJECTED) {
-                recentRace.projectedFigures?.baseAnchor
-            } else {
-                recentRace.selectedAnchor
-            }
+            recentRace.baseAnchor
+                ?: recentRace.selectedAnchor?.takeUnless { recentRace.anchorProjected }
+        val basedForm = recentRace.copy(baseAnchor = baseAnchor)
+        val projection = projectedFigures(basedForm, loaded)
+        val projectedAnchor = projection?.projectedAnchor?.takeIf { projection.usesProjection }
+        val selectedProjectionStillMatches =
+            recentRace.anchorProjected && recentRace.selectedAnchor == projectedAnchor
         val selectedAnchor =
-            if (recentRace.anchorEdited) {
-                recentRace.selectedAnchor
-            } else {
-                projection?.projectedAnchor ?: baseAnchor
+            when {
+                recentRace.anchorProjected && selectedProjectionStillMatches -> recentRace.selectedAnchor
+                recentRace.anchorProjected -> baseAnchor
+                recentRace.anchorEdited -> recentRace.selectedAnchor
+                else -> projectedAnchor ?: baseAnchor
             }
+        val anchorProjected = projectedAnchor != null && selectedAnchor == projectedAnchor
+        val anchorEdited = recentRace.anchorEdited && (!recentRace.anchorProjected || selectedProjectionStillMatches)
         val basis = projection?.basis ?: loaded.bases[method.volumeUnit]
+        val effectiveLoaded =
+            loaded.copy(
+                pattern = projection?.pattern?.takeIf { projection.usesProjection } ?: loaded.pattern,
+                readiness = projection?.readiness?.takeIf { projection.usesProjection } ?: loaded.readiness,
+            )
+        val withRaceFields =
+            withRaceFields(
+                basedForm.copy(
+                    selectedAnchor = selectedAnchor,
+                    anchorEdited = anchorEdited,
+                    anchorProjected = anchorProjected,
+                    projectedFigures = projection,
+                ),
+                effectiveLoaded,
+                touched,
+            )
         val next =
-            recentRace.copy(
-                downWeekEvery = if (Prefill.DOWN_WEEKS in touched) recentRace.downWeekEvery else method.defaultDownWeekEvery,
+            withRaceFields.copy(
+                downWeekEvery = if (Prefill.DOWN_WEEKS in touched) withRaceFields.downWeekEvery else method.defaultDownWeekEvery,
                 computedCurrentVolume = basis?.currentVolume,
                 computedRecentLongestRun = basis?.recentLongestRun,
-                selectedAnchor = selectedAnchor,
-                projectedFigures = projection,
             )
-        val projectedPattern = projection?.pattern ?: loaded.pattern
-        val patterned = withRunPattern(next, loaded.copy(pattern = projectedPattern), touched)
+        val patterned = withRunPattern(next, effectiveLoaded, touched)
         // The notes read the goal, so it is prefilled first.
-        return withDefaultName(withNotes(withGoal(patterned, loaded, touched), loaded, touched), touched, loaded)
+        return withDefaultName(withNotes(withGoal(patterned, effectiveLoaded, touched), effectiveLoaded, touched), touched, effectiveLoaded)
     }
 
     /**
@@ -232,12 +251,7 @@ internal object GeneratorDefaults {
         val today = loaded.today ?: return null
         val start = form.startDate ?: PlanRequestValidator.defaultStartDate(today)
         if (!ProjectedHistoryBuilder.isFutureStart(today, start)) return null
-        val baseAnchor =
-            if (form.selectedAnchor?.source == AnchorSource.PROJECTED) {
-                form.projectedFigures?.baseAnchor
-            } else {
-                form.selectedAnchor
-            }
+        val baseAnchor = form.baseAnchor ?: form.selectedAnchor?.takeUnless { form.anchorProjected }
         val method = methodFor(form.method)
         val bands = baseAnchor?.let { method.bands(AnchorSelector.anchorVdot(it)) }
         val history =
@@ -250,26 +264,50 @@ internal object GeneratorDefaults {
                 bands,
                 loaded.spans,
             ) ?: return null
-        val basis =
-            if (history.plannedRuns == 0) {
-                loaded.bases[method.volumeUnit]
-                    ?: Analytics.volumeBasis(history.activities, history.asOf, method.volumeUnit, loaded.reports, loaded.spans)
+        val usesProjection = history.hasEnoughCoverage
+        val bases =
+            if (usesProjection) {
+                VolumeUnit.entries.associateWith {
+                    Analytics.volumeBasis(history.activities, history.asOf, it, loaded.reports, loaded.spans)
+                }
             } else {
-                Analytics.volumeBasis(history.activities, history.asOf, method.volumeUnit, loaded.reports, loaded.spans)
+                loaded.bases
+            }
+        val pattern =
+            if (usesProjection) {
+                Analytics.recentRunPattern(history.activities, history.asOf, loaded.spans)
+            } else {
+                loaded.pattern
+            }
+        val readiness =
+            if (usesProjection) {
+                ReadinessSignals(
+                    weeklyDistanceM = bases[VolumeUnit.DISTANCE_M]?.currentVolume,
+                    longestRunM =
+                        Analytics.longestRun(
+                            history.activities,
+                            history.asOf,
+                            Analytics.READINESS_LONGEST_RUN_WEEKS,
+                            VolumeUnit.DISTANCE_M,
+                        ),
+                    runsPerWeek = pattern?.runsPerWeek,
+                    weeklyTimeSec = bases[VolumeUnit.TIME_SEC]?.currentVolume,
+                    weeksWithRuns = Analytics.weeksWithRuns(history.activities, history.asOf, RaceReadiness.HISTORY_WEEKS.toLong()),
+                )
+            } else {
+                loaded.readiness
             }
         return ProjectedStartingFigures(
             startDate = start,
+            coverageThrough = history.asOf.minus(1, DateTimeUnit.DAY).takeIf { usesProjection },
             plannedRuns = history.plannedRuns,
             qualityWeeks = history.qualityWeeks,
-            basis = basis,
-            pattern =
-                if (history.plannedRuns == 0) {
-                    loaded.pattern ?: Analytics.recentRunPattern(history.activities, history.asOf, loaded.spans)
-                } else {
-                    Analytics.recentRunPattern(history.activities, history.asOf, loaded.spans)
-                },
-            baseAnchor = baseAnchor,
-            projectedAnchor = ProjectedHistoryBuilder.projectedAnchor(baseAnchor, history.qualityWeeks, start),
+            coverageWeeks = history.coveredRunWeeks,
+            usesProjection = usesProjection,
+            basis = bases[method.volumeUnit] ?: ProgressionBasis(),
+            pattern = pattern,
+            readiness = readiness,
+            projectedAnchor = if (usesProjection) ProjectedHistoryBuilder.projectedAnchor(baseAnchor, history.qualityWeeks) else null,
         )
     }
 

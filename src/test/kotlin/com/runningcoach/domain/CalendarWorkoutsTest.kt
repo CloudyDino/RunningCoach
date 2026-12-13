@@ -33,6 +33,30 @@ class CalendarWorkoutsTest {
     private val nextMonday = mondayOnOrBefore(today).plusWeeks(1)
 
     @Test
+    fun workoutsLeftFromAReplacedPlanRemainFixedCalendarLoad() {
+        val replacedPlanWorkout =
+            event(302, day(DayOfWeek.THURSDAY), "Easy Run", easy(5.0))
+                .copy(planFolderId = 77, planWorkoutId = 1)
+        val loose = event(303, day(DayOfWeek.FRIDAY), "Easy Run", easy(5.0))
+
+        val schedule =
+            CalendarWorkouts.schedule(
+                listOf(replacedPlanWorkout, loose),
+                today.toKotlinLocalDate(),
+                today.plusDays(14).toKotlinLocalDate(),
+                emptySet(),
+                method,
+                bands,
+                DistanceUnit.KM,
+            )
+
+        assertNotNull(schedule)
+        assertTrue(replacedPlanWorkout.id in schedule.fixed)
+        assertTrue(replacedPlanWorkout.id !in schedule.loose)
+        assertTrue(loose.id in schedule.loose)
+    }
+
+    @Test
     fun `a reasonable AI-style week within the athlete's recent running gets no suggestions`() {
         val (schedule, suggestions) = analyse(reasonableWeek())
 

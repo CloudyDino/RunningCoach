@@ -234,6 +234,7 @@ class DashboardHolder(
             season = analysed?.let { seasonOf(it, trainingPlan.trainingPlan?.name, details, today) },
             weekSplits = weekSplits(activities) { a -> a.pairedEventId?.let(workoutByEvent::get) },
             pacesEstimated = details?.pacesEstimated == true,
+            pacesProjected = details?.fitnessAnchor?.projected == true,
         )
     }
 

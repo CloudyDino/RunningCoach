@@ -13,22 +13,25 @@ data class ProjectedHistory(
     val activities: List<RunActivity>,
     val plannedRuns: Int,
     val qualityWeeks: Int,
+    val coveredRunWeeks: Int,
     val asOf: LocalDate,
-)
+) {
+    val hasEnoughCoverage: Boolean get() = coveredRunWeeks >= ProjectedHistoryBuilder.MIN_COVERED_RUN_WEEKS
+}
 
 /** Builds projected history from completed activities and the athlete's current calendar. */
 object ProjectedHistoryBuilder {
+    /** A full four-week current-volume window is the minimum useful future calendar coverage (app default). */
+    const val MIN_COVERED_RUN_WEEKS = 4
+
     /** A start is future only when its Monday–Sunday week is after the current week. */
     fun isFutureStart(
         today: LocalDate,
         start: LocalDate,
     ): Boolean = mondayOnOrBefore(start) > mondayOnOrBefore(today)
 
-    /**
-     * The Monday after the week containing the last day before [start], so that partial pre-start weeks are treated as
-     * completed weeks and their unplanned days contribute zero volume.
-     */
-    fun historyAsOf(start: LocalDate): LocalDate = mondayOnOrBefore(start.minus(1, DateTimeUnit.DAY)).plus(1, DateTimeUnit.WEEK)
+    /** The Monday on or before [start]; the partial start week does not enter the projected history. */
+    fun historyAsOf(start: LocalDate): LocalDate = mondayOnOrBefore(start)
 
     fun build(
         history: List<RunActivity>,
@@ -53,59 +56,101 @@ object ProjectedHistoryBuilder {
                 .filter { it.startDateLocal.date <= today }
                 .mapNotNull { it.pairedEventId }
                 .toSet()
-        val pending = planned.filterNot { it.id in completedEvents }
-        val projectedActivities =
-            pending.map { event ->
-                val (distance, duration) = measured(event, bands?.e?.midSecPerMi)
-                RunActivity(
-                    id = "calendar:${event.id}",
-                    startDateLocal = LocalDateTime(event.date, LocalTime(12, 0)),
-                    type = event.type,
-                    distanceM = distance,
-                    movingTimeSec = duration,
-                    elapsedTimeSec = duration,
-                    race = false,
-                    pairedEventId = event.id,
-                    name = event.name,
-                )
+        val unpairedRunLoggedToday =
+            history.any {
+                it.startDateLocal.date == today && it.type in RUN_TYPES && it.pairedEventId == null
             }
-        val projectionEvents = planned
-        val qualityWeeks =
-            if (projectionEvents.isEmpty()) {
-                0
+        val pending =
+            planned.filterNot {
+                it.id in completedEvents || (unpairedRunLoggedToday && it.date == today)
+            }
+        val monday = planned.minOfOrNull { it.date }?.let(::mondayOnOrBefore)
+        val workouts =
+            if (monday == null) {
+                emptyList()
             } else {
-                val monday = mondayOnOrBefore(projectionEvents.minOf { it.date })
-                val workouts =
-                    projectionEvents.map {
-                        PlanWorkout(
-                            it.id,
-                            PROJECTED_FOLDER_ID,
-                            daysBetweenLong(monday, it.date).toInt(),
-                            it.name,
-                            it.description,
-                            it.doc,
-                        )
-                    }
-                val classified =
-                    WorkoutClassifier.classifyCalendar(
+                planned.map {
+                    PlanWorkout(
+                        it.id,
+                        PROJECTED_FOLDER_ID,
+                        daysBetweenLong(monday, it.date).toInt(),
+                        it.name,
+                        it.description,
+                        it.doc?.takeIf { doc -> CalendarWorkouts.isReadable(doc) } ?: fallbackDoc(it) ?: it.doc,
+                    )
+                }
+            }
+        val classified =
+            if (monday == null) {
+                emptyList()
+            } else {
+                WorkoutClassifier
+                    .classifyCalendar(
                         FolderSnapshot(PROJECTED_FOLDER_ID, "Projected calendar", monday),
                         workouts,
                         method,
                         bands,
                         DistanceUnit.MI,
-                    )
-                classified.workouts
-                    .filter { it.kind == WorkoutKind.QUALITY }
-                    .map { mondayOnOrBefore(it.date) }
-                    .filterNot { monday -> restrictedWeek(spans, monday) }
-                    .distinct()
-                    .size
+                    ).workouts
             }
+        val classifiedById = classified.associateBy { it.workout.id }
+        val projectedActivities =
+            pending.mapNotNull { event ->
+                val workout = classifiedById[event.id] ?: return@mapNotNull null
+                val distance =
+                    if (method.volumeUnit == VolumeUnit.DISTANCE_M) {
+                        workout.volume
+                    } else {
+                        workout.zoneDistanceM.values.sum()
+                    }
+                val movingTime =
+                    if (method.volumeUnit == VolumeUnit.TIME_SEC) {
+                        workout.volume
+                    } else {
+                        workout.zoneTimeSec.values.sum()
+                    }
+                RunActivity(
+                    id = "calendar:${event.id}",
+                    startDateLocal = LocalDateTime(event.date, LocalTime(12, 0)),
+                    type = event.type,
+                    distanceM = distance,
+                    movingTimeSec = movingTime.asSeconds(),
+                    elapsedTimeSec = movingTime.asSeconds(),
+                    race = workout.kind == WorkoutKind.RACE,
+                    pairedEventId = event.id,
+                    name = event.name,
+                )
+            }
+        val lastMeasuredDay =
+            projectedActivities
+                .filter { Analytics.countsForVolume(it) }
+                .maxOfOrNull { it.startDateLocal.date }
+        val asOf =
+            lastMeasuredDay?.let {
+                minOf(historyAsOf(start), mondayOnOrBefore(it).plus(1, DateTimeUnit.WEEK))
+            } ?: today
+        val qualityWeeks =
+            classified
+                .filter { it.kind == WorkoutKind.QUALITY }
+                .map { mondayOnOrBefore(it.date) }
+                .filter { it < asOf }
+                .filterNot { restrictedWeek(spans, it) }
+                .distinct()
+                .size
+        val coveredRunWeeks =
+            projectedActivities
+                .filter { Analytics.countsForVolume(it) }
+                .map { mondayOnOrBefore(it.startDateLocal.date) }
+                .filter { it < asOf }
+                .filterNot { restrictedWeek(spans, it) }
+                .distinct()
+                .size
         return ProjectedHistory(
             activities = history.filter { it.startDateLocal.date <= today } + projectedActivities,
             plannedRuns = pending.size,
             qualityWeeks = qualityWeeks,
-            asOf = if (planned.isEmpty()) today else historyAsOf(start),
+            coveredRunWeeks = coveredRunWeeks,
+            asOf = asOf,
         )
     }
 
@@ -116,46 +161,34 @@ object ProjectedHistoryBuilder {
     fun projectedAnchor(
         base: AnchorCandidate?,
         qualityWeeks: Int,
-        start: LocalDate,
     ): AnchorCandidate? {
-        if (base == null || base.source == AnchorSource.EASY_RUNS || base.source == AnchorSource.PROJECTED || qualityWeeks < 6) {
+        if (base == null || base.source == AnchorSource.EASY_RUNS || qualityWeeks < 6) {
             return null
         }
         val vdot = AnchorSelector.anchorVdot(base) + 1.0
         val time = Vdot.raceTimeSecOrNull(vdot, FIVE_K_M) ?: return null
-        return AnchorCandidate(AnchorSource.PROJECTED, start.minus(1, DateTimeUnit.DAY), FIVE_K_M, time, null)
+        return AnchorCandidate(base.source, base.date, FIVE_K_M, time, null)
     }
 
-    private fun measured(
-        event: CalendarEvent,
-        easyPace: Double?,
-    ): Pair<Double, Int?> {
-        val leaves = event.doc?.leaves().orEmpty()
-        var distance = 0.0
-        var time = 0.0
-        for (leaf in leaves) {
-            val pace = leaf.pace?.midSecPerMi ?: easyPace
-            val leafDistance =
-                if (leaf.isWalk) {
-                    0.0
-                } else {
-                    leaf.distanceM ?: leaf.durationSec?.let { duration -> pace?.let { duration / it * METERS_PER_MILE } } ?: 0.0
-                }
-            val leafTime =
-                leaf.durationSec?.toDouble()
-                    ?: leaf.distanceM?.let { metres -> pace?.let { metres / METERS_PER_MILE * it } }
-                    ?: 0.0
-            distance += leafDistance
-            time += leafTime
-        }
-        val fallbackDistance = (event.distanceM ?: event.distanceTargetM)?.takeIf { it > 0.0 }
-        if (distance <= 0.0) distance = fallbackDistance ?: 0.0
-        if (time <= 0.0 && distance > 0.0 && easyPace != null) {
-            time = distance / METERS_PER_MILE * easyPace
-        }
-        val seconds = time.takeIf { it > 0.0 && it.isFinite() && it <= Int.MAX_VALUE }?.roundToInt()
-        return distance to seconds
-    }
+    private fun fallbackDoc(event: CalendarEvent): WorkoutDoc? =
+        (event.distanceM ?: event.distanceTargetM)
+            ?.takeIf { it > 0.0 }
+            ?.let { distance ->
+                WorkoutDoc(
+                    listOf(
+                        LeafStep(
+                            label = null,
+                            durationSec = null,
+                            distanceM = distance,
+                            distanceUnit = DistanceUnit.MI,
+                            pace = null,
+                            intensity = StepIntensity.ACTIVE,
+                        ),
+                    ),
+                )
+            }
+
+    private fun Double.asSeconds(): Int? = takeIf { it.isFinite() && it > 0.0 && it <= Int.MAX_VALUE }?.roundToInt()
 
     private fun restrictedWeek(
         spans: List<CalendarSpan>,

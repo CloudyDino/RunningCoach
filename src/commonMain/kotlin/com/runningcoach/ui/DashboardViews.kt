@@ -349,14 +349,16 @@ internal fun PacesCard(plan: PlanContext?) {
     val card = paceCard(paces)
     Panel(Modifier.fillMaxWidth()) {
         PanelHeader("Current paces") {
+            val qualifier = fitnessVdotQualifier(plan?.pacesProjected == true, plan?.pacesEstimated == true)?.let { " · $it" }.orEmpty()
             Text(
-                card.vdot?.let { "VDOT ${formatOneDecimal(it)}${if (plan?.pacesEstimated == true) " · estimated" else ""}" }
-                    ?: "No anchor",
+                card.vdot?.let { "VDOT ${formatOneDecimal(it)}$qualifier" } ?: "No anchor",
                 style = DataStyles.table,
             )
         }
-        // Paces with no race or hard effort behind them say so (QA-1).
-        if (plan?.pacesEstimated == true) Muted(APPLIED_ESTIMATED_PACES_TEXT)
+        when {
+            plan?.pacesProjected == true -> Muted(APPLIED_PROJECTED_PACES_TEXT)
+            plan?.pacesEstimated == true -> Muted(APPLIED_ESTIMATED_PACES_TEXT)
+        }
         card.rows.forEach { row ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 ZoneDot(ext.zone(row.zone))
@@ -366,6 +368,9 @@ internal fun PacesCard(plan: PlanContext?) {
         }
     }
 }
+
+internal const val APPLIED_PROJECTED_PACES_TEXT =
+    "These paces use a projected VDOT from planned quality training, not a measured result."
 
 @Composable
 internal fun NextDays(state: DashboardState) {

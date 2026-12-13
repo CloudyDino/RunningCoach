@@ -139,7 +139,7 @@ class SuggestionCardTextTest {
         )
         assertEquals(
             "\"Spring 10K\" is applied. Applying the new plan replaces it. 0 planned workouts from Thu 11 Mar on will be " +
-                "deleted from intervals.icu.",
+                "deleted from intervals.icu. Earlier calendar workouts will be kept.",
             replacePlanText(ReplaceInfo("Spring 10K", 0, LocalDate.of(2027, 3, 11).toKotlinLocalDate()), NEW_PLAN_REPLACES),
         )
         // SEC-1: without the athlete's time zone nothing is counted, so the prompt says the old workouts stay.

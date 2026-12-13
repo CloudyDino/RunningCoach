@@ -49,6 +49,15 @@ internal object GeneratorRequest {
             errors[GeneratorFields.RECENT_LONGEST_RUN] = "The longest recent run is too large to plan for."
         }
         val currentVolume = form.currentVolumeValue
+        val startingVolume = (goal as? PlanGoalInput.PostRace)?.vRace ?: currentVolume
+        if (
+            form.recentLongestRun.text.isNotBlank() &&
+            recentLongestRun != null &&
+            startingVolume != null &&
+            recentLongestRun > startingVolume
+        ) {
+            errors[GeneratorFields.RECENT_LONGEST_RUN] = "The longest recent run can't exceed your starting weekly volume."
+        }
         if (hasCeiling && form.currentVolume.text.isBlank() && currentVolume == null) {
             errors[GeneratorFields.CURRENT_VOLUME] = PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE
             if (form.ceiling.text.isBlank()) errors[PlanRequestValidator.FIELD_VOLUME_CEILING] = PlanRequestValidator.NO_CEILING_MESSAGE
@@ -80,6 +89,7 @@ internal object GeneratorRequest {
                 limitedWeekdays = form.limitedWeekdays,
                 availability = GeneratorDefaults.availability(goal, start, loaded),
                 distanceUnit = form.distanceUnit,
+                anchorProjected = form.anchorProjected,
             )
         return request to errors
     }

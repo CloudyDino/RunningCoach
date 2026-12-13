@@ -442,6 +442,32 @@ open class SharedGeneratorHolder(
             // The anchors and ceiling may have changed, so an open replace prompt for the old preview is void.
             planWrite.clear()
             val hrFloor = profile?.let(DtoMapping::runSportSettings)?.let(DtoMapping::thresholdHrFloor)
+            val previous = state.value
+            val defaultAnchor =
+                AnchorSelector.defaultAnchor(candidates, day)
+                    ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day, hrFloor)
+            val keepProjectedChoice =
+                previous.anchorEdited &&
+                    previous.anchorProjected &&
+                    previous.selectedAnchor != null &&
+                    previous.baseAnchor?.let { it in candidates } == true
+            val keepMeasuredChoice =
+                previous.anchorEdited &&
+                    !previous.anchorProjected &&
+                    previous.selectedAnchor?.let { it in candidates } == true
+            val keptBase = previous.baseAnchor?.takeIf { it in candidates }
+            val baseAnchor =
+                when {
+                    keepProjectedChoice -> keptBase
+                    keepMeasuredChoice -> previous.selectedAnchor
+                    else -> defaultAnchor
+                }
+            val selectedAnchor =
+                when {
+                    keepProjectedChoice -> previous.selectedAnchor
+                    keepMeasuredChoice -> previous.selectedAnchor
+                    else -> defaultAnchor
+                }
             mutableState.update {
                 val form =
                     it.copy(
@@ -457,12 +483,10 @@ open class SharedGeneratorHolder(
                         hardEffortIds = stored.hardEffortActivityIds,
                         thresholdHrFloor = hrFloor,
                         candidates = candidates,
-                        // With no race, effort or result, paces are estimated from the easy runs (QA-1), runs at
-                        // threshold heart rate left out (batch A COR-3).
-                        selectedAnchor =
-                            AnchorSelector.defaultAnchor(candidates, day)
-                                ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day, hrFloor),
-                        anchorEdited = false,
+                        selectedAnchor = selectedAnchor,
+                        baseAnchor = baseAnchor,
+                        anchorEdited = keepProjectedChoice || keepMeasuredChoice,
+                        anchorProjected = keepProjectedChoice,
                         projectedFigures = null,
                         ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored, applied)),
                     )
@@ -624,7 +648,16 @@ open class SharedGeneratorHolder(
         touch(Prefill.RUN_PATTERN, transform = transform)
     }
 
-    override fun selectAnchor(anchor: AnchorCandidate) = edit { it.copy(selectedAnchor = anchor, anchorEdited = true) }
+    override fun selectAnchor(anchor: AnchorCandidate) =
+        edit {
+            val projected = anchor == it.projectedFigures?.projectedAnchor && it.projectedFigures?.usesProjection == true
+            it.copy(
+                selectedAnchor = anchor,
+                baseAnchor = if (projected) it.baseAnchor else anchor,
+                anchorEdited = true,
+                anchorProjected = projected,
+            )
+        }
 
     /** Whether the start-date picker offers [date]: today or later (SPEC AC 96); any date before the first load. */
     override fun startSelectable(date: LocalDate): Boolean = state.value.today?.let { date >= it } ?: true
@@ -780,11 +813,19 @@ open class SharedGeneratorHolder(
             // A first real anchor replaces an estimate from the easy runs (QA-1).
             val chosen =
                 current.selectedAnchor?.takeIf { current.anchorEdited }
-                    ?: current.selectedAnchor?.takeUnless { it.source == AnchorSource.EASY_RUNS || it.source == AnchorSource.PROJECTED }
+                    ?: current.selectedAnchor?.takeUnless { it.source == AnchorSource.EASY_RUNS || current.anchorProjected }
             val anchor = chosen ?: AnchorSelector.defaultAnchor(candidates, day) ?: current.selectedAnchor
             // A first anchor is an input change: the preview is stale and the default ceiling can now be computed.
             if (anchor != current.selectedAnchor) {
-                edit { it.copy(candidates = candidates, selectedAnchor = anchor, anchorEdited = current.anchorEdited) }
+                edit {
+                    it.copy(
+                        candidates = candidates,
+                        selectedAnchor = anchor,
+                        baseAnchor = if (current.anchorEdited && current.anchorProjected) current.baseAnchor else anchor,
+                        anchorEdited = current.anchorEdited,
+                        anchorProjected = current.anchorEdited && current.anchorProjected && anchor == current.selectedAnchor,
+                    )
+                }
             } else {
                 mutableState.update { it.copy(candidates = candidates) }
             }

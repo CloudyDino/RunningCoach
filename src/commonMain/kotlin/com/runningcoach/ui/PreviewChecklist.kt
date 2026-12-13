@@ -1,10 +1,12 @@
 package com.runningcoach.ui
 
+import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.formatOneDecimal
 import kotlinx.datetime.format
 import kotlin.math.roundToLong
 
@@ -53,6 +55,8 @@ fun previewChecklist(
             // An estimate is no effort of its own: the checklist says what it is (QA-1).
             if (state.anchorEstimated) {
                 "estimated from your easy runs"
+            } else if (state.anchorProjected) {
+                "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(it))} · projected"
             } else {
                 "${distanceName(
                     it.distanceM,

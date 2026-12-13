@@ -19,6 +19,7 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ReadinessNote
+import com.runningcoach.domain.ReadinessSignals
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.SafeBuildWarning
@@ -143,7 +144,9 @@ data class GeneratorState(
     val recentRuns: List<RunActivity> = emptyList(),
     val today: LocalDate? = null,
     val selectedAnchor: AnchorCandidate? = null,
+    val baseAnchor: AnchorCandidate? = null,
     val anchorEdited: Boolean = false,
+    val anchorProjected: Boolean = false,
     val projectedFigures: ProjectedStartingFigures? = null,
     val validation: PlanValidation? = null,
     val fieldErrors: Map<String, String> = emptyMap(),
@@ -239,11 +242,14 @@ data class HardEffortRows(
 /** Projected starting figures for a future-start plan, kept alongside its editable form inputs. */
 data class ProjectedStartingFigures(
     val startDate: LocalDate,
+    val coverageThrough: LocalDate?,
     val plannedRuns: Int,
     val qualityWeeks: Int,
+    val coverageWeeks: Int,
+    val usesProjection: Boolean,
     val basis: ProgressionBasis,
     val pattern: RunPattern?,
-    val baseAnchor: AnchorCandidate?,
+    val readiness: ReadinessSignals?,
     val projectedAnchor: AnchorCandidate?,
 )
 

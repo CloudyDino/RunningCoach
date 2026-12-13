@@ -462,22 +462,25 @@ and chapter) or is marked as the app's own choice.
   applied-plan workouts and loose planned runs both count. An event paired to an activity already completed today is not
   counted twice. Projected runs are measured like completed runs, then current and established volume, the recent longest
   run, recent injury and the run pattern use the same history rules below; calendar SICK, INJURED, HOLIDAY and away spans
-  therefore keep their existing effects. A partial week containing the last day before the start is treated as completed,
-  with unscheduled days at zero. If no planned run workouts remain before the start, the app keeps today's completed
-  history instead of inferring weeks of zero running. These partial-week and no-scheduled-run choices are app default
-  (no book source). Today's-week and earlier starts use today's history without projection.
+  therefore keep their existing effects. History is measured as of the Monday on or before the start, dropping that
+  partial start week. Its coverage ends with the week of the last measurable scheduled run; later weeks are unknown, not
+  zeros. At least 4 covered run weeks are required before the app uses projected figures; otherwise it falls back to
+  today's history. This four-week coverage threshold and the partial-week choice are app default (no book source).
+  Today's-week and earlier starts use today's history without projection.
 - **Projected starting fields**: the current weekly volume and longest recent run fields show the projected values as
   hints, and remain editable; a typed value overrides its projected value. The run-pattern fields use the projected
   pattern until the user edits them. The form says how many calendar runs it assumes will be completed and by what start
-  date. If the user selects a measured anchor, that selection is used as-is. app default (no book source)
+  date, and when coverage is too short to use the projection. If the user selects a measured anchor, that selection is
+  used as-is. A stored projected anchor keeps the measured anchor's source and has a separate `projected` flag, default
+  false. app default (no book source)
 - **Projected VDOT**: Daniels' Running Formula, 4th ed., ch. 2, “The Principles of Training,” advises raising VDOT by
   about one point only once the current paces feel comfortable, generally after 4–6 weeks. The app cannot know whether
   workouts feel comfortable, so its conservative app default is to show at most a one-point projected increase after six
   distinct planned quality-training weeks before the start; weeks overlapped by a restricting span do not count. It never
   compounds multiple increases from one plan, never raises an easy-run estimate, and never raises VDOT without a real
-  fitness anchor. The candidate is labelled projected,
-  not measured, and the user may choose another anchor. The six-week cutoff, one-point cap and assumption of comfortable
-  planned quality workouts are app default (no book source).
+  fitness anchor. The candidate keeps the base anchor's date and source and is labelled projected, not measured; a newer
+  real effort takes precedence in Realign. The six-week cutoff, one-point cap and assumption of comfortable planned
+  quality workouts are app default (no book source).
 - **Current volume**: the mean weekly volume, in the method's unit, of the last 4 completed Monday–Sunday weeks. A
   week that overlaps a LIMITED or UNAVAILABLE span (an away period, or a sick, injured or holiday event of the
   intervals.icu calendar) is left out whatever its volume, and so is a zero week that overlaps an in-app injury report.
@@ -1714,25 +1717,28 @@ Test: [IntervalsClientTest.kt](/src/test/kotlin/com/runningcoach/data/IntervalsC
 
 Applying a plan with `PUT /athlete/{id}/training-plan` leaves the replaced plan's planned workouts on the calendar
 (manual check M2). So once a confirmed replace has written and applied the new plan, the app deletes the replaced
-plan's planned workouts dated today or later, in the athlete's timezone. intervals.icu links each event applied from
-a plan to it: the `Event` schema carries `plan_folder_id`, the plan folder it came from, and `plan_workout_id`, the
+plan's planned workouts from the later of the new plan's requested start and the athlete's first changeable day. This
+keeps an earlier plan's remaining weeks on the calendar for the athlete to complete before the new plan starts; the
+replace confirmation names the delete-from date and says earlier calendar workouts will be kept. In particular, a
+default next-Monday start does not count or delete workouts this week. intervals.icu links each event applied from a
+plan to it: the `Event` schema carries `plan_folder_id`, the plan folder it came from, and `plan_workout_id`, the
 workout. An event is deleted only when its `category` is `WORKOUT`, its `plan_folder_id` is the replaced plan's id and
-its date is today or later; anything else, an event without `plan_folder_id` included, is kept, except a moved
-workout's event whose link a move dropped, which the plan record maps to the plan (Moving workouts, "Dropped-link
-fallback") and which is deleted on the same terms, once. Races, notes, SICK,
-INJURED and HOLIDAY events, other plans' workouts and anything before today are never deleted by a replace, and
-completed activities are not events. Once the athlete has a run dated today, today's planned workout is kept too, and the
-count starts tomorrow. The replace prompt, or an Away or Realign card, counts these workouts and names their first day.
-A card's count is read as the card is built, so before its write the calendar is read again under the athlete's write
-lock, and the write goes ahead only while the workouts to delete are exactly those it counted; otherwise nothing is
-written and the card shows the new count. After the apply the calendar is read again and only events the prompt or card
-counted that still match are deleted, so the deletions never exceed the count shown. Each is deleted on its own with `DELETE /athlete/{id}/events/{eventId}`, never with its
-`others` or `notBefore` options, which reach other events added with it, nor with the bulk or date-range deletes. A
-failed delete stops the deletions, and the new plan stays applied; the result says how many were left to remove in
-intervals.icu. "Today" is judged only in the athlete's own `timezone` from `/training-plan`, or from the athlete
-profile when that value is null or blank, never the computer's:
-when it is missing or names no known zone, the prompt or card counts nothing and says the old workouts won't be deleted,
-and nothing is deleted.
+its date is at or after that boundary; anything else, an event without `plan_folder_id` included, is kept, except a
+moved workout's event whose link a move dropped, which the plan record maps to the plan (Moving workouts, "Dropped-link
+fallback") and which is deleted on the same terms, once. Races, notes, SICK, INJURED and HOLIDAY events, other plans'
+workouts and anything before today are never deleted by a replace, and completed activities are not events. If the
+replacement starts today and the athlete has a run dated today, today's planned workout is kept too. The replace prompt,
+or an Away or Realign card, counts only eligible workouts and names the first delete day. A card's count is read as the
+card is built, so before its write the calendar is read again under the athlete's write lock, and the write goes ahead
+only while the workouts to delete are exactly those it counted; otherwise nothing is written and the card shows the new
+count. After the apply the calendar is read again and only events the prompt or card counted that still match are
+deleted, so the deletions never exceed the count shown. Each is deleted on its own with `DELETE
+/athlete/{id}/events/{eventId}`, never with its `others` or `notBefore` options, which reach other events added with it,
+nor with the bulk or date-range deletes. A failed delete stops the deletions, and the new plan stays applied; the result
+says how many were left to remove in intervals.icu. "Today" is judged only in the athlete's own `timezone` from
+`/training-plan`, or from the athlete profile when that value is null or blank, never the computer's: when it is missing
+or names no known zone, the prompt or card counts nothing and says the old workouts won't be deleted, and nothing is
+deleted.
 
 Source: [PlanWriter.kt](/src/commonMain/kotlin/com/runningcoach/app/PlanWriter.kt)
 Test: [PlanWriterTest.kt](/src/test/kotlin/com/runningcoach/app/PlanWriterTest.kt)

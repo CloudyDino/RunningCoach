@@ -1,5 +1,8 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanDetailsBlock
+import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
@@ -15,7 +18,12 @@ import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanGenerator
+import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.PlanValidation
+import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.RaceReadiness
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.Vdot
@@ -29,7 +37,10 @@ import kotlinx.datetime.plus
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class GeneratorProjectionTest {
@@ -100,6 +111,14 @@ class GeneratorProjectionTest {
         )
 
     @Test
+    fun projectedVdotQualifierTakesPrecedenceOverTheMeasuredOrEasyEstimateLabels() {
+        assertEquals("projected", fitnessVdotQualifier(projected = true, estimated = false))
+        assertEquals("projected", fitnessVdotQualifier(projected = true, estimated = true))
+        assertEquals("estimated", fitnessVdotQualifier(projected = false, estimated = true))
+        assertNull(fitnessVdotQualifier(projected = false, estimated = false))
+    }
+
+    @Test
     fun futureStartUsesProjectedHistoryAndVDOTInTheBuiltRequest() {
         val form =
             GeneratorDefaults.refresh(
@@ -121,20 +140,76 @@ class GeneratorProjectionTest {
         assertEquals(4, form.runsPerWeek)
         assertEquals(24, form.projectedFigures?.plannedRuns)
         assertEquals(6, form.projectedFigures?.qualityWeeks)
-        assertEquals(AnchorSource.PROJECTED, form.selectedAnchor?.source)
+        assertEquals(AnchorSource.RACE, form.selectedAnchor?.source)
+        assertTrue(form.anchorProjected)
         assertEquals(41.0, AnchorSelector.anchorVdot(form.selectedAnchor!!), 0.02)
+        assertEquals(20 * METERS_PER_MILE, form.projectedFigures?.readiness?.weeklyDistanceM!!, 0.001)
+        assertEquals(5 * METERS_PER_MILE, form.projectedFigures?.readiness?.longestRunM!!, 0.001)
+        assertEquals(6, form.projectedFigures?.readiness?.weeksWithRuns)
         val note = projectedStartingNote(assertNotNull(form.projectedFigures), METERS_PER_MILE, "mi")
         assertTrue(
             note.contains(
                 "Assumes you complete 24 planned runs before ${start.format(Dates.dayMonthYear)}. " +
-                    "Current volume, longest run and pattern use projected history through the day before the start.",
+                    "Starting figures use projected calendar history through " +
+                    "${assertNotNull(form.projectedFigures).coverageThrough!!.format(Dates.dayMonthYear)}; later weeks remain unknown.",
             ),
         )
         assertTrue(note.contains("Projected longest recent run: 5 mi."))
         assertTrue(note.contains("Suggested projected VDOT 41.0."))
         assertEquals(20 * METERS_PER_MILE, request.basis.currentVolume!!, 0.001)
         assertEquals(5 * METERS_PER_MILE, request.basis.recentLongestRun!!, 0.001)
-        assertEquals(AnchorSource.PROJECTED, request.anchor?.source)
+        assertEquals(AnchorSource.RACE, request.anchor?.source)
+        assertTrue(request.anchorProjected)
+    }
+
+    @Test
+    fun projectedReadinessDrivesTheRaceDistancePrefill() {
+        val form =
+            GeneratorDefaults.refresh(
+                GeneratorState(
+                    today = today,
+                    startDate = start,
+                    raceDate = start.plus(12, DateTimeUnit.WEEK),
+                    selectedAnchor = baseAnchor,
+                ),
+                loaded,
+                emptySet(),
+            )
+        val readiness = assertNotNull(form.projectedFigures?.readiness)
+        val expected = RaceReadiness.suggest(readiness, MethodId.DANIELS)
+
+        assertEquals(6, readiness.weeksWithRuns)
+        assertNotEquals(FIVE_K_M, expected)
+        assertEquals(expected, form.raceDistanceM)
+    }
+
+    @Test
+    fun projectedFitnessAnchorPersistsWithItsBaseSourceAndASeparateFlag() {
+        val form =
+            GeneratorDefaults.refresh(
+                GeneratorState(
+                    today = today,
+                    startDate = start,
+                    planType = PlanType.MAINTENANCE,
+                    selectedAnchor = baseAnchor,
+                ),
+                loaded,
+                emptySet(),
+            )
+        val (request, errors) = GeneratorRequest.read(form, loaded)
+        assertEquals(emptyMap(), errors)
+        val spec =
+            (PlanRequestValidator.validate(assertNotNull(request).copy(volumeCeiling = 30 * METERS_PER_MILE)) as PlanValidation.Ok).spec
+        val plan = PlanGenerator.generate(spec)
+        val record = DtoMapping.planRecord(plan, 81, "owner", "athlete")
+        val details = PlanDetailsBlock.descriptionFor(record, null)
+        val read = PlanDetailsBlock.read(details, "owner", "athlete", 81)
+
+        assertEquals(AnchorSource.RACE.name, record.fitnessAnchor?.source)
+        assertTrue(record.fitnessAnchor?.projected == true)
+        assertEquals(true, (read as PlanDetailsRead.Found).record.fitnessAnchor?.projected)
+        assertEquals("projected", fitnessVdotQualifier(plan.spec.anchorProjected, plan.spec.anchorEstimated))
+        assertEquals("projected", fitnessVdotQualifier(spec.anchorProjected, spec.anchorEstimated))
     }
 
     @Test
@@ -171,6 +246,30 @@ class GeneratorProjectionTest {
     }
 
     @Test
+    fun typedLongestRunCannotExceedTheStartingWeeklyVolume() {
+        val initial =
+            GeneratorDefaults.refresh(
+                GeneratorState(
+                    today = today,
+                    startDate = start,
+                    planType = PlanType.MAINTENANCE,
+                    selectedAnchor = baseAnchor,
+                ),
+                loaded,
+                emptySet(),
+            )
+        val tooLong =
+            initial.copy(
+                currentVolume = VolumeInput.typed("20", METERS_PER_MILE),
+                recentLongestRun = VolumeInput.typed("21", METERS_PER_MILE),
+            )
+
+        val (_, errors) = GeneratorRequest.read(tooLong, loaded)
+
+        assertTrue(GeneratorFields.RECENT_LONGEST_RUN in errors)
+    }
+
+    @Test
     fun startsThisWeekOrEarlierKeepTheUnprojectedHistoryAndAnchor() {
         val base = com.runningcoach.domain.ProgressionBasis(currentVolume = 10 * METERS_PER_MILE, recentLongestRun = 3 * METERS_PER_MILE)
         val current = loaded.copy(bases = mapOf(VolumeUnit.DISTANCE_M to base))
@@ -191,6 +290,49 @@ class GeneratorProjectionTest {
         assertEquals(3 * METERS_PER_MILE, form.computedRecentLongestRun)
         assertEquals(baseAnchor, form.selectedAnchor)
         assertEquals(null, form.projectedFigures)
+    }
+
+    @Test
+    fun sameWeekStartsGenerateTheSamePlanWithOrWithoutFutureCalendarRuns() {
+        val historical =
+            loaded.copy(
+                bases =
+                    mapOf(
+                        VolumeUnit.DISTANCE_M to
+                            ProgressionBasis(
+                                currentVolume = 10 * METERS_PER_MILE,
+                                establishedVolume = 10 * METERS_PER_MILE,
+                                recentLongestRun = 3 * METERS_PER_MILE,
+                            ),
+                    ),
+            )
+
+        fun plan(inputs: LoadedInputs, startDate: LocalDate) =
+            GeneratorDefaults.refresh(
+                GeneratorState(
+                    today = today,
+                    startDate = startDate,
+                    planType = PlanType.MAINTENANCE,
+                    ceiling = VolumeInput.typed("20", METERS_PER_MILE),
+                    selectedAnchor = baseAnchor,
+                ),
+                inputs,
+                emptySet(),
+            ).let { form ->
+                assertNull(form.projectedFigures)
+                val (request, errors) = GeneratorRequest.read(form, inputs)
+                assertEquals(emptyMap(), errors)
+                val valid = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(assertNotNull(request)))
+                PlanGenerator.generate(valid.spec)
+            }
+
+        for (startDate in listOf(today, today.plus(1, DateTimeUnit.DAY))) {
+            assertEquals(
+                plan(historical.copy(calendarEvents = emptyList()), startDate),
+                plan(historical, startDate),
+                "A start in this week must retain the pre-projection plan output",
+            )
+        }
     }
 
     @Test
@@ -216,6 +358,31 @@ class GeneratorProjectionTest {
         assertTrue(note.contains("No remaining planned runs are on the calendar"))
         assertTrue(note.contains(start.format(Dates.dayMonthYear)))
         assertFalse(note.contains("Projected longest recent run"))
+    }
+
+    @Test
+    fun oneLooseCalendarRunFallsBackToTheCompletedWeeklyVolume() {
+        val historical = com.runningcoach.domain.ProgressionBasis(currentVolume = 20 * METERS_PER_MILE)
+        val oneRun =
+            loaded.copy(
+                bases = mapOf(VolumeUnit.DISTANCE_M to historical),
+                calendarEvents = listOf(events.first()),
+            )
+        val form =
+            GeneratorDefaults.refresh(
+                GeneratorState(
+                    today = today,
+                    startDate = start,
+                    planType = PlanType.MAINTENANCE,
+                    selectedAnchor = baseAnchor,
+                ),
+                oneRun,
+                emptySet(),
+            )
+
+        assertEquals(20 * METERS_PER_MILE, form.computedCurrentVolume)
+        assertEquals(1, form.projectedFigures?.coverageWeeks)
+        assertFalse(form.projectedFigures?.usesProjection == true)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
@@ -38,6 +39,127 @@ class ProjectedHistoryCommonTest {
         assertEquals(20 * METERS_PER_MILE, basis.establishedVolume!!, 0.001)
         assertEquals(5 * METERS_PER_MILE, basis.recentLongestRun!!, 0.001)
         assertEquals(4, Analytics.recentRunPattern(projection.activities, projection.asOf, emptyList())?.runsPerWeek)
+    }
+
+    @Test
+    fun coverageStopsAtTheLastScheduledWeekAndDropsANonMondayStartWeek() {
+        val runs =
+            (0 until 4).flatMap { week ->
+                listOf(0, 1, 3, 6).map { day ->
+                    calendarRun(
+                        id = week * 10L + day,
+                        date = today.plus(week, kotlinx.datetime.DateTimeUnit.WEEK).plus(day, kotlinx.datetime.DateTimeUnit.DAY),
+                        distanceM = 5 * METERS_PER_MILE,
+                    )
+                }
+            }
+        val partial =
+            calendarRun(
+                91,
+                LocalDate(2026, 2, 3),
+                30 * METERS_PER_MILE,
+            )
+        val futureStart = LocalDate(2026, 2, 4)
+
+        val projection = ProjectedHistoryBuilder.build(emptyList(), runs + partial, today, futureStart, method, null)!!
+        val basis = Analytics.volumeBasis(projection.activities, projection.asOf, VolumeUnit.DISTANCE_M, emptyList(), emptyList())
+
+        assertEquals(LocalDate(2026, 2, 2), projection.asOf)
+        assertEquals(4, projection.coveredRunWeeks)
+        assertTrue(projection.hasEnoughCoverage)
+        assertEquals(20 * METERS_PER_MILE, basis.currentVolume!!, 0.001)
+        assertEquals(5 * METERS_PER_MILE, basis.recentLongestRun!!, 0.001)
+    }
+
+    @Test
+    fun oneScheduledRunIsTooLittleCoverageToReplaceTheCompletedHistory() {
+        val projection =
+            ProjectedHistoryBuilder.build(
+                emptyList(),
+                listOf(calendarRun(1, today.plus(2, kotlinx.datetime.DateTimeUnit.DAY), 5 * METERS_PER_MILE)),
+                today,
+                LocalDate(2026, 4, 6),
+                method,
+                null,
+            )!!
+
+        assertEquals(1, projection.coveredRunWeeks)
+        assertFalse(projection.hasEnoughCoverage)
+    }
+
+    @Test
+    fun durationOnlyWorkoutWithoutAPaceDoesNotAddAZeroDistancePatternDay() {
+        val events =
+            (0 until 4).flatMap { week ->
+                val monday = today.plus(week, kotlinx.datetime.DateTimeUnit.WEEK)
+                val regular =
+                    listOf(0, 1, 2).map { day ->
+                        calendarRun(
+                            week * 10L + day,
+                            monday.plus(day, kotlinx.datetime.DateTimeUnit.DAY),
+                            5 * METERS_PER_MILE,
+                        )
+                    }
+                val durationOnly =
+                    if (week == 1) {
+                        listOf(
+                            calendarRun(
+                                19,
+                                monday.plus(6, kotlinx.datetime.DateTimeUnit.DAY),
+                                0.0,
+                                WorkoutDoc(listOf(LeafStep("easy", 600, null, null, null, StepIntensity.ACTIVE))),
+                            ),
+                        )
+                    } else {
+                        emptyList()
+                    }
+                regular + durationOnly
+            }
+        val projection = ProjectedHistoryBuilder.build(emptyList(), events, today, start, method, null)!!
+        val pattern = Analytics.recentRunPattern(projection.activities, projection.asOf, emptyList())
+
+        assertFalse(DayOfWeek.SUNDAY in pattern!!.runDays)
+        assertEquals(3, pattern.runsPerWeek)
+    }
+
+    @Test
+    fun projectedVolumesReuseCalendarClassifierWalkAndPaceRules() {
+        val bands = method.bands(40.0)
+        val withWalk =
+            WorkoutDoc(
+                listOf(
+                    LeafStep("easy", null, 5 * METERS_PER_MILE, DistanceUnit.MI, bands.e, StepIntensity.ACTIVE),
+                    LeafStep(StepLabels.WALK_BACK, 60, 0.1 * METERS_PER_MILE, DistanceUnit.MI, bands.rest, StepIntensity.REST),
+                ),
+            )
+        val events =
+            (0 until 4).map { week ->
+                calendarRun(
+                    week.toLong(),
+                    today.plus(week, kotlinx.datetime.DateTimeUnit.WEEK).plus(2, kotlinx.datetime.DateTimeUnit.DAY),
+                    5 * METERS_PER_MILE,
+                    withWalk,
+                )
+            }
+
+        val projection = ProjectedHistoryBuilder.build(emptyList(), events, today, start, method, bands)!!
+        val basis = Analytics.volumeBasis(projection.activities, projection.asOf, VolumeUnit.DISTANCE_M, emptyList(), emptyList())
+        val expectedRunVolume =
+            WorkoutClassifier
+                .classifyCalendar(
+                    FolderSnapshot(-3, "Calendar", mondayOnOrBefore(today)),
+                    events.mapIndexed { i, event ->
+                        PlanWorkout(event.id, -3, i * 7 + 2, event.name, event.description, event.doc)
+                    },
+                    method,
+                    bands,
+                    DistanceUnit.MI,
+                ).workouts
+                .first()
+                .volume
+
+        assertEquals(expectedRunVolume, basis.recentLongestRun!!, 0.001)
+        assertTrue(expectedRunVolume > 5 * METERS_PER_MILE, "calendar schedule volume counts its walk-back distance")
     }
 
     @Test
@@ -83,6 +205,27 @@ class ProjectedHistoryCommonTest {
     }
 
     @Test
+    fun unpairedRunLoggedTodaySuppressesTheSameDayPlannedEvent() {
+        val event = calendarRun(49, today, 5 * METERS_PER_MILE)
+        val completed =
+            RunActivity(
+                "unpaired",
+                LocalDateTime(today, LocalTime(8, 0)),
+                "Run",
+                5 * METERS_PER_MILE,
+                1800,
+                1800,
+                false,
+                null,
+            )
+
+        val projection = ProjectedHistoryBuilder.build(listOf(completed), listOf(event), today, start, method, null)
+
+        assertEquals(0, projection?.plannedRuns)
+        assertEquals(listOf(completed), projection?.activities)
+    }
+
+    @Test
     fun restrictedCalendarWeeksAreExcludedByTheSameHistoryRules() {
         val events =
             (0 until 4).map { week ->
@@ -118,19 +261,20 @@ class ProjectedHistoryCommonTest {
         val anchor = AnchorCandidate(AnchorSource.RACE, today, FIVE_K_M, Vdot.raceTimeSec(40.0, FIVE_K_M), "race")
         val easy = anchor.copy(source = AnchorSource.EASY_RUNS, activityId = null)
 
-        assertNull(ProjectedHistoryBuilder.projectedAnchor(null, 12, start))
-        assertNull(ProjectedHistoryBuilder.projectedAnchor(easy, 12, start))
-        assertNull(ProjectedHistoryBuilder.projectedAnchor(anchor, 5, start))
-        val projected = ProjectedHistoryBuilder.projectedAnchor(anchor, 12, start)
+        assertNull(ProjectedHistoryBuilder.projectedAnchor(null, 12))
+        assertNull(ProjectedHistoryBuilder.projectedAnchor(easy, 12))
+        assertNull(ProjectedHistoryBuilder.projectedAnchor(anchor, 5))
+        val projected = ProjectedHistoryBuilder.projectedAnchor(anchor, 12)
 
-        assertEquals(AnchorSource.PROJECTED, projected?.source)
+        assertEquals(anchor.source, projected?.source)
         assertEquals(41.0, AnchorSelector.anchorVdot(projected!!), 0.02)
-        assertEquals(start.minus(1, kotlinx.datetime.DateTimeUnit.DAY), projected.date)
+        assertEquals(anchor.date, projected.date)
+        assertNull(projected.activityId, "a projection is not the measured activity")
     }
 
     @Test
     fun sixDistinctPlannedQualityWeeksAreRecognized() {
-        val quality = LeafStep("T", 600, null, null, null, StepIntensity.ACTIVE)
+        val quality = LeafStep("T", null, 3 * METERS_PER_MILE, DistanceUnit.MI, null, StepIntensity.ACTIVE)
         val events =
             (0 until 6).map { week ->
                 calendarRun(

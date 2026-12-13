@@ -6,10 +6,12 @@ import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.FitnessAnchorRecord
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PaceBand
@@ -17,6 +19,7 @@ import com.runningcoach.domain.PlanPhaseName.BASE
 import com.runningcoach.domain.PlanPhaseName.BUILD
 import com.runningcoach.domain.PlanPhaseName.PEAK
 import com.runningcoach.domain.PlanPhaseName.TAPER
+import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.Zone
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -566,6 +569,18 @@ class DashboardHolderTest {
             prefs.save(AppPreferences(plans = mapOf("7" to record.copy(pacesEstimated = true))))
             holder.refresh().join()
             assertEquals(true, assertNotNull(holder.state.value.plan).pacesEstimated)
+            val projected =
+                FitnessAnchorRecord(
+                    source = "RACE",
+                    date = "2027-03-01",
+                    distanceMeters = FIVE_K_M,
+                    timeSeconds = Vdot.raceTimeSec(45.0, FIVE_K_M),
+                    vdot = 45.0,
+                    projected = true,
+                )
+            prefs.save(AppPreferences(plans = mapOf("7" to record.copy(fitnessAnchor = projected))))
+            holder.refresh().join()
+            assertTrue(assertNotNull(holder.state.value.plan).pacesProjected)
             session.close()
         }
 

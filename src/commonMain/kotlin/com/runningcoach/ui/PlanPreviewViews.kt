@@ -132,7 +132,11 @@ internal fun PlanPreview(
         MiniFigure("Weeks", "${plan.spec.weeks}")
         MiniFigure("Runs", "${plan.workouts.size}")
         MiniFigure("Peak week", volume(weeks.maxOrNull() ?: 0.0), volumeUnit)
-        MiniFigure("VDOT", formatOneDecimal(plan.spec.anchorVdot), "estimated".takeIf { plan.spec.anchorEstimated })
+        MiniFigure(
+            "VDOT",
+            formatOneDecimal(plan.spec.anchorVdot),
+            fitnessVdotQualifier(plan.spec.anchorProjected, plan.spec.anchorEstimated),
+        )
     }
     // Paces with no race or hard effort behind them say so (QA-1).
     if (plan.spec.anchorEstimated) Notice(ESTIMATED_PACES_TEXT)

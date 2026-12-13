@@ -20,8 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorSelector
-import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
@@ -142,7 +142,7 @@ internal fun FormCard(
             "Fitness anchor",
             state.selectedAnchor?.let {
                 "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(it))}" +
-                    if (it.source == AnchorSource.PROJECTED) " · Projected" else ""
+                    if (state.anchorProjected) " · Projected" else ""
             } ?: "None yet",
         ) {
             if (!compact) Text("Fitness anchor", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
@@ -372,14 +372,24 @@ internal fun projectedStartingNote(
 ): String =
     buildList {
         val date = projection.startDate.format(Dates.dayMonthYear)
-        if (projection.plannedRuns > 0) {
-            add("Assumes you complete ${countOf(projection.plannedRuns, "planned run")} before $date.")
-            add("Current volume, longest run and pattern use projected history through the day before the start.")
-        } else {
-            add("No remaining planned runs are on the calendar before $date; starting figures use completed history.")
+        when {
+            projection.plannedRuns == 0 ->
+                add("No remaining planned runs are on the calendar before $date; starting figures use completed history.")
+            projection.usesProjection -> {
+                add("Assumes you complete ${countOf(projection.plannedRuns, "planned run")} before $date.")
+                val through = projection.coverageThrough?.format(Dates.dayMonthYear) ?: date
+                add("Starting figures use projected calendar history through $through; later weeks remain unknown.")
+            }
+            else -> {
+                add("Assumes you complete ${countOf(projection.plannedRuns, "planned run")} before $date.")
+                add(
+                    "The calendar covers ${countOf(projection.coverageWeeks, "run week")}; " +
+                        "starting figures use completed history until it covers ${Analytics.CURRENT_VOLUME_WEEKS} weeks.",
+                )
+            }
         }
         projection.basis.recentLongestRun?.let {
-            val label = if (projection.plannedRuns > 0) "Projected longest recent run" else "Longest recent run"
+            val label = if (projection.usesProjection) "Projected longest recent run" else "Longest recent run"
             add("$label: ${entryText(it, perUnit)} $suffix.")
         }
         projection.projectedAnchor?.let {

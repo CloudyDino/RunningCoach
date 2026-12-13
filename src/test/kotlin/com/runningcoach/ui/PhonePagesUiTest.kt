@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ComposeUiTest
@@ -13,6 +14,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.runningcoach.domain.AnchorCandidate
+import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.Vdot
 import com.runningcoach.ui.components.CLOSE_SHEET
 import com.runningcoach.ui.components.ConfirmDialog
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -90,6 +97,53 @@ class PhonePagesUiTest {
             onNodeWithText("Done").assertIsDisplayed()
             onNodeWithText("Done").performClick()
             assertTrue(onAllNodes(hasText("Done")).fetchSemanticsNodes().isEmpty())
+        }
+
+    @Test
+    fun clickingProjectedFitnessAnchorCallsTheHolderSelectionAction() =
+        runDesktopComposeUiTest(1200, 1800) {
+            val pressed = Pressed()
+            val date = kotlinx.datetime.LocalDate(2026, 12, 12)
+            val start = kotlinx.datetime.LocalDate(2026, 12, 14)
+            val base = AnchorCandidate(AnchorSource.RACE, date, FIVE_K_M, Vdot.raceTimeSec(40.0, FIVE_K_M), "race")
+            val projected = AnchorCandidate(AnchorSource.RACE, date, FIVE_K_M, Vdot.raceTimeSec(41.0, FIVE_K_M), null)
+            val state =
+                GeneratorState(
+                    today = date,
+                    startDate = start,
+                    selectedAnchor = base,
+                    baseAnchor = base,
+                    candidates = listOf(base),
+                    projectedFigures =
+                        ProjectedStartingFigures(
+                            startDate = start,
+                            coverageThrough = kotlinx.datetime.LocalDate(2026, 12, 13),
+                            plannedRuns = 24,
+                            qualityWeeks = 6,
+                            coverageWeeks = 6,
+                            usesProjection = true,
+                            basis =
+                                ProgressionBasis(
+                                    currentVolume = 20 * METERS_PER_MILE,
+                                    recentLongestRun = 5 * METERS_PER_MILE,
+                                ),
+                            pattern = null,
+                            readiness = null,
+                            projectedAnchor = projected,
+                        ),
+                )
+            val size = DpSize(1200.dp, 1800.dp)
+            setContent {
+                RunningCoachTheme(ThemeMode.DARK) {
+                    CompositionLocalProvider(LocalWindowSize provides size, LocalWindowWidth provides size.width) {
+                        Column { FormCard(state, pressed.actions) }
+                    }
+                }
+            }
+
+            onNodeWithText("Projected fitness anchor").assertExists().performClick()
+
+            assertEquals(listOf("selectAnchor"), pressed.names)
         }
 
     @Test
