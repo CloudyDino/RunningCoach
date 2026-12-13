@@ -59,6 +59,8 @@ data class PendingPlanWrite(
     val keptNotice: String? = null,
     val sent: Boolean = false,
     val sharedDescription: String? = null,
+    val startingCtl: Int? = null,
+    val startingAtl: Int? = null,
 ) {
     /** The next thing to do, derived from progress alone. */
     val step: PlanWriteStep

@@ -40,5 +40,5 @@ internal object CalendarMapping {
     }
 
     fun folder(dto: FolderDto): FolderSnapshot =
-        FolderSnapshot(dto.id, dto.name, dto.startDateLocal?.let(::date), dto.description, dto.athleteId)
+        FolderSnapshot(dto.id, dto.name, dto.startDateLocal?.let(::date), dto.description, dto.athleteId, dto.startingCtl, dto.startingAtl)
 }

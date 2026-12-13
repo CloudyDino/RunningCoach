@@ -12,6 +12,8 @@ data class FolderSnapshot(
     val startDate: LocalDate?,
     val description: String? = null,
     val athleteId: String? = null,
+    val startingCtl: Int? = null,
+    val startingAtl: Int? = null,
 )
 
 /** A folder's workouts on the calendar, or why they cannot be dated. */

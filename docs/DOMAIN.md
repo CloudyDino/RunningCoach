@@ -1509,6 +1509,13 @@ the wellness read fails and no projection is usable, both fields default to `0` 
 history or unavailable. These fallback choices are app defaults (no book source). The form fields are user-editable; an
 edit replaces that field's default and never changes the generated plan or its Checks.
 
+When the builder creates a folder, it sends those same post-edit CTL/ATL values as the intervals.icu folder fields
+`starting_ctl` and `starting_atl`, rounded to the nearest integer. The OpenAPI `Folder` and `CreateFolderDTO` schemas
+for `POST /api/v1/athlete/{id}/folders` define both fields as integers
+([OpenAPI](https://intervals.icu/api/v1/docs)). The app includes them only on the folder-creation POST; it does not
+rewrite the full folder document, so rollout settings and other existing folder fields stay untouched. Away, Realign and
+other replacement folders carry the values read from the source folder.
+
 Intervals.icu cannot calculate load for these not-yet-written workouts, so each preview workout gets an app estimate from
 its generated steps. A time step uses its stated duration; a distance step derives duration from its distance and target
 pace. Target paces come from the plan's VDOT bands, and the threshold reference is that VDOT's T pace (also for Singles

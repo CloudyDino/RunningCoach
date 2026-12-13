@@ -175,6 +175,10 @@ open class SharedGeneratorHolder(
         val mode: CreateMode,
         val inputVersion: Long,
         val selectionEpoch: Long,
+        val startingFitnessText: String,
+        val startingFatigueText: String,
+        val startingFitness: Double?,
+        val startingFatigue: Double?,
     )
 
     // A plan written through the replace prompt (AC 89, 90).
@@ -188,7 +192,15 @@ open class SharedGeneratorHolder(
                 if (session.selectionEpoch != draft.selectionEpoch) {
                     CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, OTHER_SELECTED_ATHLETE)
                 } else {
-                    writer.create(draft.plan, draft.mode, athleteId, token, loaded.appliedRecord)
+                    writer.create(
+                        draft.plan,
+                        draft.mode,
+                        athleteId,
+                        token,
+                        loaded.appliedRecord,
+                        startingFitness = draft.startingFitness,
+                        startingFatigue = draft.startingFatigue,
+                    )
                 }
             },
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
@@ -1137,7 +1149,7 @@ open class SharedGeneratorHolder(
      * Accepts replacing the applied plan and runs "Create and apply" again for the plan the prompt was raised for; does
      * nothing when that prompt belongs to an athlete no longer selected, or the inputs changed since.
      */
-    fun confirmReplace(): Job = trackWrite { planWrite.confirm { it.inputVersion == inputVersion } }
+    fun confirmReplace(): Job = trackWrite { planWrite.confirm(::draftIsCurrent) }
 
     /** Dismisses the replace prompt without sending any request (AC 90). */
     fun declineReplace() = planWrite.decline()
@@ -1166,10 +1178,31 @@ open class SharedGeneratorHolder(
         }
         val athleteId = session.selectedAthleteId.value
         val version = inputVersion
+        val current = state.value
         // A prompt wrote nothing; it is only valid for the exact inputs and athlete still on screen.
-        return planWrite.launch(athleteId, Draft(currentPlan, mode, version, session.selectionEpoch)) {
-            version == inputVersion && athleteId == session.selectedAthleteId.value
+        val draft =
+            Draft(
+                currentPlan,
+                mode,
+                version,
+                session.selectionEpoch,
+                current.startingFitness,
+                current.startingFatigue,
+                current.startingFitnessValue,
+                current.startingFatigueValue,
+            )
+        return planWrite.launch(athleteId, draft) {
+            draftIsCurrent(draft) && athleteId == session.selectedAthleteId.value
         }
+    }
+
+    private fun draftIsCurrent(draft: Draft): Boolean {
+        val current = state.value
+        return draft.inputVersion == inputVersion &&
+            draft.startingFitnessText == current.startingFitness &&
+            draft.startingFatigueText == current.startingFatigue &&
+            draft.startingFitness == current.startingFitnessValue &&
+            draft.startingFatigue == current.startingFatigueValue
     }
 
     /** Shows [outcome] when its athlete is selected, else keeps it until that athlete is selected again. */

@@ -162,6 +162,8 @@ data class FolderDto(
     @SerialName("start_date_local") val startDateLocal: String? = null,
     @SerialName("athlete_id") val athleteId: String? = null,
     val description: String? = null,
+    @SerialName("starting_ctl") val startingCtl: Int? = null,
+    @SerialName("starting_atl") val startingAtl: Int? = null,
 )
 
 /** Workout inside a folder; `day` is the offset from the folder's start date. */
@@ -214,6 +216,8 @@ data class FolderCreateDto(
     @SerialName("activity_types") val activityTypes: List<String> = listOf("Run"),
     @SerialName("workout_targets") val workoutTargets: List<String> = listOf("PACE"),
     val description: String? = null,
+    @SerialName("starting_ctl") val startingCtl: Int? = null,
+    @SerialName("starting_atl") val startingAtl: Int? = null,
 )
 
 /** Body of `POST /athlete/{id}/workouts`. */

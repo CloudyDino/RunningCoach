@@ -696,6 +696,30 @@ class GeneratorHolderTest {
         }
 
     @Test
+    fun `plan creation sends the edited starting CTL and ATL in the folder POST`() =
+        runTest {
+            ownerActivities()
+            ownerWrites()
+            val (session, holder) = holder()
+            try {
+                holder.previewValidPlan()
+                holder.setStartingFitness("51.6")
+                holder.setStartingFatigue("47.4")
+                holder.createOnly().join()
+
+                assertIs<CreateResult.Success>(holder.state.value.result)
+                val body =
+                    Json.parseToJsonElement(
+                        bed.server.writes().single { it.method == "POST" && it.path == "/athlete/$OWNER/folders" }.body,
+                    ).jsonObject
+                assertEquals(52, body.getValue("starting_ctl").jsonPrimitive.content.toInt())
+                assertEquals(47, body.getValue("starting_atl").jsonPrimitive.content.toInt())
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
     fun `QA-6 a kilometre user's preview is titled and written in km, and the record keeps the unit`() =
         runTest {
             ownerActivities()

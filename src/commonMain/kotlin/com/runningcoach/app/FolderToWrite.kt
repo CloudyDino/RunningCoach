@@ -30,11 +30,15 @@ data class FolderToWrite(
     val preflight: (suspend () -> String?)? = null,
     val deviations: List<IndexedValue<AcceptedDeviation>> = emptyList(),
     val deviationSlots: Map<Long, Int> = emptyMap(),
+    val startingCtl: Int? = null,
+    val startingAtl: Int? = null,
 ) {
     companion object {
         /** [plan] as a folder to write, named, dated and verified as its spec says. */
         fun of(
             plan: GeneratedPlan,
+            startingCtl: Int? = null,
+            startingAtl: Int? = null,
             record: (folderId: Long) -> PlanRecord,
         ): FolderToWrite {
             val spec = plan.spec
@@ -46,6 +50,8 @@ data class FolderToWrite(
                 method = spec.method,
                 raceDate = spec.raceDate,
                 record = record,
+                startingCtl = startingCtl,
+                startingAtl = startingAtl,
             )
         }
 
@@ -53,6 +59,8 @@ data class FolderToWrite(
         fun of(
             plan: AnalysedPlan,
             raceDate: LocalDate?,
+            startingCtl: Int? = null,
+            startingAtl: Int? = null,
             record: (folderId: Long) -> PlanRecord,
         ): FolderToWrite =
             FolderToWrite(
@@ -63,6 +71,8 @@ data class FolderToWrite(
                 method = plan.method,
                 raceDate = raceDate,
                 record = record,
+                startingCtl = startingCtl,
+                startingAtl = startingAtl,
             )
     }
 }

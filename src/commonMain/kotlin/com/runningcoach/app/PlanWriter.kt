@@ -16,6 +16,7 @@ import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import kotlin.math.roundToInt
 
 /**
  * Writes plan folders to intervals.icu: a folder and its workouts under the owner, optionally applied to an athlete, with
@@ -44,9 +45,15 @@ class PlanWriter internal constructor(
         athleteId: String = session.selectedAthleteId.value,
         token: ReplaceToken? = null,
         carryCeilingFrom: PlanRecord? = null,
+        startingFitness: Double? = null,
+        startingFatigue: Double? = null,
     ): CreateResult =
         write(
-            FolderToWrite.of(plan) {
+            FolderToWrite.of(
+                plan,
+                startingCtl = startingFitness?.takeIf { it.isFinite() && it >= 0.0 }?.roundToInt(),
+                startingAtl = startingFatigue?.takeIf { it.isFinite() && it >= 0.0 }?.roundToInt(),
+            ) {
                 val source =
                     carryCeilingFrom?.takeIf {
                         it.ownerId == session.analysisOwnerId && it.athleteId == athleteId && !it.external
@@ -338,7 +345,13 @@ class PlanWriter internal constructor(
         val folderId =
             try {
                 val folderBody =
-                    FolderCreateDto(name = folder.name, startDateLocal = "${folderStart}T00:00:00", description = ready.description)
+                    FolderCreateDto(
+                        name = folder.name,
+                        startDateLocal = "${folderStart}T00:00:00",
+                        description = ready.description,
+                        startingCtl = folder.startingCtl,
+                        startingAtl = folder.startingAtl,
+                    )
                 val id = session.client.createFolder(ownerId, folderBody).id
                 releaseNameLock()
                 createdFolderId = id
@@ -714,6 +727,8 @@ class PlanWriter internal constructor(
                 record = template.copy(acceptedDeviations = emptyList()),
                 deviations = deviations,
                 sharedDescription = sharedDescription(template, athleteId),
+                startingCtl = folder.startingCtl,
+                startingAtl = folder.startingAtl,
             ).takeIf { portable }
         } catch (e: RuntimeException) {
             // Refused before anything is sent, rather than failing once the folder exists.
@@ -846,6 +861,8 @@ class PlanWriter internal constructor(
                                 name = p.folderName,
                                 startDateLocal = "${p.folderStart}T00:00:00",
                                 description = p.sharedDescription,
+                                startingCtl = p.startingCtl,
+                                startingAtl = p.startingAtl,
                             )
                         val id =
                             try {

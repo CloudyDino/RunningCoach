@@ -341,6 +341,29 @@ class PlanWriterTest {
         }
 
     @Test
+    fun `new folder POST includes the rounded starting CTL and ATL without changing the folder document`() =
+        runTest {
+            Intervals()
+
+            assertIs<CreateResult.Success>(
+                writer().create(
+                    plan,
+                    CreateMode.CREATE_ONLY,
+                    startingFitness = 51.6,
+                    startingFatigue = 47.4,
+                ),
+            )
+
+            val body = Json.parseToJsonElement(server.writes().first().body).jsonObject
+            assertEquals(52, body.getValue("starting_ctl").jsonPrimitive.int)
+            assertEquals(47, body.getValue("starting_atl").jsonPrimitive.int)
+            assertEquals(plan.spec.name, body.getValue("name").jsonPrimitive.content)
+            assertEquals("${plan.spec.folderStart}T00:00:00", body.getValue("start_date_local").jsonPrimitive.content)
+            assertFalse("rollout_weeks" in body)
+            assertTrue(server.writes().none { it.method == "PUT" && it.path.contains("/folders/") })
+        }
+
+    @Test
     fun `new plans carry the configured shared ceiling from the applied plan`() =
         runTest {
             Intervals()

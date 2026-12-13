@@ -92,7 +92,14 @@ class FakeIntervalsUpstreamTest {
         runTest {
             val upstream = upstream()
             val description = "My notes\n<!-- runningcoach:v1\n{\"example\":\"é\"}\n/runningcoach -->\nMore notes"
-            val create = FolderCreateDto(name = "Description test", startDateLocal = "2027-01-04", description = description)
+            val create =
+                FolderCreateDto(
+                    name = "Description test",
+                    startDateLocal = "2027-01-04",
+                    description = description,
+                    startingCtl = 52,
+                    startingAtl = 47,
+                )
             val response =
                 upstream.handle(
                     upstreamRequest(
@@ -103,6 +110,8 @@ class FakeIntervalsUpstreamTest {
                 )
             assertEquals(200, response.status)
             val created = IntervalsJson.decodeFromString(FolderDto.serializer(), response.body)
+            assertEquals(52, created.startingCtl)
+            assertEquals(47, created.startingAtl)
             val listed = upstream.handle(upstreamRequest("GET", "/athlete/$COACH/folders"))
             val folders = IntervalsJson.decodeFromString(ListSerializer(FolderDto.serializer()), listed.body)
             assertEquals(description, folders.single { it.id == created.id }.description)

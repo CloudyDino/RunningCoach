@@ -22,6 +22,7 @@ import com.runningcoach.testing.withWriteHarness
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -33,6 +34,23 @@ import kotlin.test.assertTrue
 /** The explicit reconciliation of a browser plan write whose request was not found: send again, or abandon. */
 class BrowserPlanWriterTest {
     private val path = PlanReplacePath()
+
+    @Test
+    fun createdPlanFoldersPostStartingFitnessAndFatigue() =
+        runHarnessTest {
+            withPlanWriter { writer ->
+                val folder = PlanReplacePath.folder().copy(startingCtl = 52, startingAtl = 47)
+
+                assertIs<CreateResult.Success>(writer.write(folder, CreateMode.CREATE_ONLY, RUNNER))
+
+                val body =
+                    Json.parseToJsonElement(
+                        upstream.writes().single { it.route.endsWith("/folders") }.body,
+                    ).jsonObject
+                assertEquals(52, body.getValue("starting_ctl").jsonPrimitive.content.toInt())
+                assertEquals(47, body.getValue("starting_atl").jsonPrimitive.content.toInt())
+            }
+        }
 
     @Test
     fun alteredFolderDetailsKeepTheWritePendingWithoutSendingWorkouts() =

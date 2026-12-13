@@ -248,6 +248,8 @@ class RevisionService(
             written.copy(
                 name = RevisionNames.name(folder.name, verb, today, folders.map { it.name }.toSet()),
                 revises = ctx.folderId,
+                startingCtl = folder.startingCtl,
+                startingAtl = folder.startingAtl,
                 preflight = {
                     if (!selected(athleteId, selectionEpoch)) OTHER_SELECTED_ATHLETE else unchanged(ctx, athleteId)
                 },
