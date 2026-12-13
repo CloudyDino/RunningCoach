@@ -533,8 +533,20 @@ class RevisionServiceTest {
             val folderBody = Json.parseToJsonElement(writes.first().body).jsonObject
             assertEquals("$NAME (revised ${formatShortDate(today)})", folderBody.getValue("name").jsonPrimitive.content)
             assertEquals("${revisedStart}T00:00:00", folderBody.getValue("start_date_local").jsonPrimitive.content)
-            assertEquals(53, folderBody.getValue("starting_ctl").jsonPrimitive.content.toInt())
-            assertEquals(61, folderBody.getValue("starting_atl").jsonPrimitive.content.toInt())
+            assertEquals(
+                53,
+                folderBody
+                    .getValue("starting_ctl")
+                    .jsonPrimitive.content
+                    .toInt(),
+            )
+            assertEquals(
+                61,
+                folderBody
+                    .getValue("starting_atl")
+                    .jsonPrimitive.content
+                    .toInt(),
+            )
             val apply = Json.parseToJsonElement(writes.single { it.method == "PUT" }.body).jsonObject
             assertEquals("$REVISED_ID", apply.getValue("training_plan_id").jsonPrimitive.content)
             assertEquals("$revisedStart", apply.getValue("training_plan_start_date").jsonPrimitive.content)
@@ -1665,8 +1677,20 @@ class RevisionServiceTest {
             val folderBody = Json.parseToJsonElement(writes.first().body).jsonObject
             assertEquals("$NAME (realigned ${formatShortDate(today)})", folderBody.getValue("name").jsonPrimitive.content)
             assertEquals("${revisedStart}T00:00:00", folderBody.getValue("start_date_local").jsonPrimitive.content)
-            assertEquals(53, folderBody.getValue("starting_ctl").jsonPrimitive.content.toInt())
-            assertEquals(61, folderBody.getValue("starting_atl").jsonPrimitive.content.toInt())
+            assertEquals(
+                53,
+                folderBody
+                    .getValue("starting_ctl")
+                    .jsonPrimitive.content
+                    .toInt(),
+            )
+            assertEquals(
+                61,
+                folderBody
+                    .getValue("starting_atl")
+                    .jsonPrimitive.content
+                    .toInt(),
+            )
             val shared =
                 assertIs<PlanDetailsRead.Found>(
                     PlanDetailsBlock.read(folderBody.getValue("description").jsonPrimitive.content, OWNER, OWNER, REVISED_ID),

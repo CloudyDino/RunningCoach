@@ -44,11 +44,25 @@ class BrowserPlanWriterTest {
                 assertIs<CreateResult.Success>(writer.write(folder, CreateMode.CREATE_ONLY, RUNNER))
 
                 val body =
-                    Json.parseToJsonElement(
-                        upstream.writes().single { it.route.endsWith("/folders") }.body,
-                    ).jsonObject
-                assertEquals(52, body.getValue("starting_ctl").jsonPrimitive.content.toInt())
-                assertEquals(47, body.getValue("starting_atl").jsonPrimitive.content.toInt())
+                    Json
+                        .parseToJsonElement(upstream.writes().single { it.route.endsWith("/folders") }.body)
+                        .jsonObject
+                assertEquals(
+                    52,
+                    body
+                        .getValue("starting_ctl")
+                        .jsonPrimitive
+                        .content
+                        .toInt(),
+                )
+                assertEquals(
+                    47,
+                    body
+                        .getValue("starting_atl")
+                        .jsonPrimitive
+                        .content
+                        .toInt(),
+                )
             }
         }
 

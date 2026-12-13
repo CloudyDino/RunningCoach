@@ -1,8 +1,8 @@
 package com.runningcoach.ui
 
+import com.runningcoach.domain.FitnessProjectionDay
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import com.runningcoach.domain.FitnessProjectionDay
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -79,7 +79,10 @@ class FitnessChartProjectionTest {
                 )
 
             assertTrue(selection.dates.isNotEmpty(), "$width px / $weeks weeks")
-            assertTrue(selection.dates.all { it.dayOfWeek == kotlinx.datetime.DayOfWeek.MONDAY }, "$width px / $weeks weeks: ${selection.dates}")
+            assertTrue(
+                selection.dates.all { it.dayOfWeek == kotlinx.datetime.DayOfWeek.MONDAY },
+                "$width px / $weeks weeks: ${selection.dates}",
+            )
             if (selection.weeksPerTick != null) {
                 assertNull(selection.monthsPerTick)
                 assertTrue(
@@ -162,8 +165,30 @@ class FitnessChartProjectionTest {
         val segments = formChartSegments(days, formAsPercent = true)
 
         assertEquals(listOf(FormZone.FRESH, FormZone.TRANSITION), segments.map { it.zone })
-        assertEquals(listOf(0.0, 2.0), listOf(segments.first().points.first().x, segments.last().points.last().x))
-        assertEquals(20.0, segments.first().points.last().value, 1e-8)
+        assertEquals(
+            listOf(0.0, 2.0),
+            listOf(
+                segments
+                    .first()
+                    .points
+                    .first()
+                    .x,
+                segments
+                    .last()
+                    .points
+                    .last()
+                    .x,
+            ),
+        )
+        assertEquals(
+            20.0,
+            segments
+                .first()
+                .points
+                .last()
+                .value,
+            1e-8,
+        )
     }
 
     @Test

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
 /** Whether form uses the device's intervals.icu preference or a local override. */
 enum class FormDisplay { FOLLOW_INTERVALS, PERCENT_OF_FITNESS, ABSOLUTE }
 

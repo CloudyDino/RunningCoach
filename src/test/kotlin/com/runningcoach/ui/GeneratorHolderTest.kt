@@ -709,11 +709,27 @@ class GeneratorHolderTest {
 
                 assertIs<CreateResult.Success>(holder.state.value.result)
                 val body =
-                    Json.parseToJsonElement(
-                        bed.server.writes().single { it.method == "POST" && it.path == "/athlete/$OWNER/folders" }.body,
-                    ).jsonObject
-                assertEquals(52, body.getValue("starting_ctl").jsonPrimitive.content.toInt())
-                assertEquals(47, body.getValue("starting_atl").jsonPrimitive.content.toInt())
+                    Json
+                        .parseToJsonElement(
+                            bed.server
+                                .writes()
+                                .single { it.method == "POST" && it.path == "/athlete/$OWNER/folders" }
+                                .body,
+                        ).jsonObject
+                assertEquals(
+                    52,
+                    body
+                        .getValue("starting_ctl")
+                        .jsonPrimitive.content
+                        .toInt(),
+                )
+                assertEquals(
+                    47,
+                    body
+                        .getValue("starting_atl")
+                        .jsonPrimitive.content
+                        .toInt(),
+                )
             } finally {
                 session.close()
             }

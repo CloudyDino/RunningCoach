@@ -164,7 +164,14 @@ internal fun formChartSegments(
 ): List<FormChartSegment> {
     val samples = days.mapNotNull { day -> day.formValue(formAsPercent)?.takeIf { it.isFinite() }?.let { day to it } }
     val first = samples.firstOrNull() ?: return emptyList()
-    val points = samples.map { (day, value) -> FormChartPoint(first.first.date.daysTo(day.date).toDouble(), value) }
+    val points =
+        samples.map { (day, value) ->
+            val x =
+                first.first.date
+                    .daysTo(day.date)
+                    .toDouble()
+            FormChartPoint(x, value)
+        }
     val thresholds =
         FormZone.entries
             .map { it.floor(formAsPercent) }
@@ -463,8 +470,18 @@ private fun DrawScope.mondayLabels(
             mondayTickSelection(
                 dates,
                 right - left,
-                weeklyLabelWidth = { measurer.measure(it.format(Dates.dayMonth), style).size.width.toFloat() },
-                monthLabelWidth = { measurer.measure(it.format(Dates.abbreviatedMonth), style).size.width.toFloat() },
+                weeklyLabelWidth = { date ->
+                    measurer
+                        .measure(date.format(Dates.dayMonth), style)
+                        .size.width
+                        .toFloat()
+                },
+                monthLabelWidth = { date ->
+                    measurer
+                        .measure(date.format(Dates.abbreviatedMonth), style)
+                        .size.width
+                        .toFloat()
+                },
                 gap = Spacing.xxs.toPx(),
             )
         selected.dates.forEach { monday ->

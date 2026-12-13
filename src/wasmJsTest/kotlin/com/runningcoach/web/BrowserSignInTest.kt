@@ -21,9 +21,9 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.BLOCKING_RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.STRANGER
-import com.runningcoach.ui.OAuthRedirect
-import com.runningcoach.ui.FormDisplay
 import com.runningcoach.ui.DisplayHolder
+import com.runningcoach.ui.FormDisplay
+import com.runningcoach.ui.OAuthRedirect
 import com.runningcoach.ui.SignInHolder
 import com.runningcoach.ui.Units
 import com.runningcoach.ui.theme.ThemeMode

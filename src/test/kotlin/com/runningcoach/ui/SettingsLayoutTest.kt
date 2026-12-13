@@ -74,7 +74,8 @@ class SettingsLayoutTest {
                 assertEquals("PERCENT_OF_FITNESS", prefs.load().display.formDisplay)
             } finally {
                 scene.close()
-                connect.state.value.session?.close()
+                connect.state.value.session
+                    ?.close()
                 holders.cancel()
             }
         }

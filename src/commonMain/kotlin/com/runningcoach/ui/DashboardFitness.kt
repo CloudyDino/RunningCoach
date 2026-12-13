@@ -152,10 +152,15 @@ fun fitnessPointText(
     formAsPercent: Boolean = false,
 ): String {
     val value = day.formValue(formAsPercent)
+    val dayLabel = "${day.date.format(Dates.weekdayDayMonth)}${if (projected) ", $projectedLabel" else ""}"
+    val formLabel = value?.let { formFigure(it, formAsPercent) } ?: "—"
     val dayText =
-        "${day.date.format(Dates.weekdayDayMonth)}${if (projected) ", $projectedLabel" else ""}: " +
-            "fitness ${fitnessFigure(day.fitness)}, fatigue ${fitnessFigure(day.fatigue)}, form ${value?.let { formFigure(it, formAsPercent) } ?: "—"}"
-    return if (includeFormZone && value != null) "$dayText (${FormZone.of(value, formAsPercent).label.lowercase()})" else dayText
+        "$dayLabel: fitness ${fitnessFigure(day.fitness)}, fatigue ${fitnessFigure(day.fatigue)}, form $formLabel"
+    return if (includeFormZone && value != null) {
+        "$dayText (${FormZone.of(value, formAsPercent).label.lowercase()})"
+    } else {
+        dayText
+    }
 }
 
 /** The Form chart's text alternative names the zone at the start, highest-form day, and end of the estimate. */
@@ -231,8 +236,10 @@ fun formFigure(
 internal fun formText(
     day: FitnessDay,
     asPercent: Boolean,
-): String =
-    day.formValue(asPercent)?.let { if (asPercent) formFigure(it, true) else fitnessFigure(it) } ?: "—"
+): String {
+    val value = day.formValue(asPercent) ?: return "—"
+    return if (asPercent) formFigure(value, true) else fitnessFigure(value)
+}
 
 /** The form the summary's zone scale spans; a form beyond it sits at its end. */
 val FORM_SCALE: ClosedFloatingPointRange<Double> = -40.0..35.0
