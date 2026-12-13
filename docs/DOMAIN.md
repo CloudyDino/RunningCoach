@@ -466,6 +466,8 @@ and chapter) or is marked as the app's own choice.
   partial start week. Its coverage ends with the week of the last measurable scheduled run; later weeks are unknown, not
   zeros. At least 4 covered run weeks are required before the app uses projected figures; otherwise it falls back to
   today's history. This four-week coverage threshold and the partial-week choice are app default (no book source).
+  When applying a later-starting plan, the replace confirmation uses the new start as the delete boundary: workouts from
+  the applied plan before that date stay on the calendar so the athlete can complete them first.
   Today's-week and earlier starts use today's history without projection.
 - **Projected starting fields**: the current weekly volume and longest recent run fields show the projected values as
   hints, and remain editable; a typed value overrides its projected value. The run-pattern fields use the projected

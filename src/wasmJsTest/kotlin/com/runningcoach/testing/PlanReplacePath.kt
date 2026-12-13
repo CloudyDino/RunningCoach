@@ -195,9 +195,12 @@ internal class PlanReplacePath(
                 record = { PlanRecord(folderId = it, ownerId = COACH, athleteId = RUNNER, method = MethodId.DANIELS.name) },
             )
 
-        /** The applied plan's workout events dated today or later: what the confirmed prompt counted. */
-        fun replacedEvents(state: UpstreamState): List<Long> =
-            state.eventsOf(RUNNER).filter { it.planFolderId == PLAN_FOLDER && it.startDateLocal.take(10) >= "$TODAY" }.map { it.id }
+        /** The applied plan's workout events on or after the replacement start: what the confirmed prompt counted. */
+        fun replacedEvents(
+            state: UpstreamState,
+            from: LocalDate = TODAY,
+        ): List<Long> =
+            state.eventsOf(RUNNER).filter { it.planFolderId == PLAN_FOLDER && it.startDateLocal.take(10) >= "$from" }.map { it.id }
 
         /**
          * A plan-writing session for [tab] on [client] on the athlete's [day], with the browser's safety history as

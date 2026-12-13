@@ -31,7 +31,8 @@ import kotlinx.datetime.minus
 /**
  * Writes the plans an Away card revises (SPEC AC 69–72, 215, 219, 225) and those a Realign card proposes (AC 146, 224):
  * in a new folder applied with the [ReplaceToken] of what its card shows it replaces ([replacing]), with a fresh record. Nothing that exists in
- * intervals.icu is written to; [PlanWriter] deletes the replaced plan's planned workouts from today on once applied. Each
+ * intervals.icu is written to; [PlanWriter] deletes the replaced plan's planned workouts from the replacement's first day
+ * once applied, keeping earlier weeks on the calendar. Each
  * plan holds workouts from its first day, today, or tomorrow once the athlete has run today (REQUEST 14).
  */
 class RevisionService(
@@ -206,7 +207,12 @@ class RevisionService(
     suspend fun replacing(
         ctx: AcceptContext,
         athleteId: String,
-    ): CreateResult = writer.replacePrompt(athleteId)?.takeIf { it.token.planId == ctx.folderId } ?: failure(PlanWriter.NOT_APPLIED)
+    ): CreateResult {
+        val plan = session.verificationTrainingPlan(athleteId)
+        val today = session.verificationToday(plan)
+        val first = session.planFirstChangeableDay(today, athleteId)
+        return writer.replacePrompt(athleteId, first)?.takeIf { it.token.planId == ctx.folderId } ?: failure(PlanWriter.NOT_APPLIED)
+    }
 
     /**
      * Writes the folder [build] makes from the folder [ctx] analysed, as the owner's folders list it now, the athlete's

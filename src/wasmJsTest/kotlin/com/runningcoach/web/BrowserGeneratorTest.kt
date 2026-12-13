@@ -16,7 +16,9 @@ import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRI
 import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
 import com.runningcoach.testing.withWriteHarness
 import com.runningcoach.ui.AppGeneratorSession
 import com.runningcoach.ui.SharedGeneratorHolder
@@ -84,9 +86,17 @@ class BrowserGeneratorTest {
                     assertTrue(upstream.writes().isNotEmpty(), "Create-only sent no writes")
                     assertTrue(browserPlanWriting(session, databaseName).pending(RUNNER).isEmpty(), "Create-only left a pending write")
                     val previousWrites = upstream.writes().size
-                    val eligible = PlanReplacePath.replacedEvents(upstream.state).toSet()
                     holder.setName("Browser replacement plan")
                     withTimeout(10.seconds) { holder.state.first { it.preview?.spec?.name == "Browser replacement plan" } }
+                    val replacementStart = assertNotNull(holder.state.value.preview).spec.startDate
+                    val eligible = PlanReplacePath.replacedEvents(upstream.state, replacementStart).toSet()
+                    val kept =
+                        upstream.state.eventsOf(RUNNER).filter {
+                            it.planFolderId == PLAN_FOLDER &&
+                                it.startDateLocal.take(10) >= "$TODAY" &&
+                                it.startDateLocal.take(10) < "$replacementStart"
+                        }
+                    assertEquals(listOf(6_004L, 6_005L), kept.map { it.id })
                     holder.createAndApply().join()
                     assertNotNull(holder.state.value.replacePrompt)
                     assertTrue(upstream.writes().size == previousWrites, "Replacement wrote before confirmation")
@@ -108,6 +118,7 @@ class BrowserGeneratorTest {
                             .map { it.path.substringAfterLast('/').toLong() }
                             .toSet()
                     assertEquals(eligible, deleted)
+                    assertTrue(kept.all { preserved -> upstream.state.eventsOf(RUNNER).any { it.id == preserved.id } })
                     assertTrue(browserPlanWriting(session, databaseName).pending(RUNNER).isEmpty(), "Replacement left a pending write")
 
                     holder.setName("Browser recovery plan")

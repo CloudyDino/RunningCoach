@@ -6,13 +6,15 @@ import kotlinx.datetime.LocalDate
 enum class CreateMode { CREATE_ONLY, CREATE_AND_APPLY }
 
 /**
- * One replace prompt as it was raised: the applied plan [planId] it named and the workout events [eventIds] it counted
- * for deleting. The private snapshot cannot be changed through either the input or the returned set.
+ * One replace prompt as it was raised: the applied plan [planId] it named, the workout events [eventIds] it counted for
+ * deleting, and the requested [replacementStartDate]. The private snapshot cannot be changed through either the input or
+ * the returned set.
  */
 class ReplaceToken internal constructor(
     val planId: Long,
     eventIds: Collection<Long>,
     eventDates: Map<Long, LocalDate> = emptyMap(),
+    val replacementStartDate: LocalDate? = null,
 ) {
     private val confirmedEventIds = eventIds.toSet()
     private val confirmedEventDates = eventDates.toMap()

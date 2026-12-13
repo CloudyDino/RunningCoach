@@ -286,7 +286,7 @@ class PlanWriter internal constructor(
         if (folder.revises != null && applied != folder.revises) return Refused(CreateResult.Failure(PREFLIGHT_CALL, NOT_APPLIED))
         if (applying && applied != null && applied != confirmed?.planId) {
             return try {
-                Refused(prompt(athleteId, planDto, applied))
+                Refused(prompt(athleteId, planDto, applied, folder.startDate))
             } catch (e: PreferencesException) {
                 Refused(CreateResult.Failure(PREFERENCES_CALL, "${e.message}; nothing was written."))
             }
@@ -306,11 +306,13 @@ class PlanWriter internal constructor(
             // Its token was read when its card was shown, so it covers only the same workouts as read now.
             val fresh =
                 try {
-                    prompt(athleteId, planDto, checkNotNull(confirmed).planId)
+                    prompt(athleteId, planDto, checkNotNull(confirmed).planId, folder.startDate)
                 } catch (e: PreferencesException) {
                     return Refused(CreateResult.Failure(PREFERENCES_CALL, "${e.message}; nothing was written."))
                 }
-            if (fresh.token.eventIds != confirmed.eventIds) return Refused(fresh)
+            if (fresh.token.eventIds != confirmed.eventIds || fresh.token.replacementStartDate != confirmed.replacementStartDate) {
+                return Refused(fresh)
+            }
         }
         return Ready(planDto, applying)
     }
@@ -442,24 +444,39 @@ class PlanWriter internal constructor(
      * of their applied plan and the token a write sends to replace exactly that; null when no plan is applied. A
      * revision's card shows it, and its Apply writes with its token (SPEC AC 69, 146).
      */
-    suspend fun replacePrompt(athleteId: String): CreateResult.NeedsReplaceConfirmation? {
+    suspend fun replacePrompt(
+        athleteId: String,
+        replacementStartDate: LocalDate? = null,
+    ): CreateResult.NeedsReplaceConfirmation? {
         val planDto = session.verificationTrainingPlan(athleteId)
-        return planDto.trainingPlanId?.let { prompt(athleteId, planDto, it) }
+        return planDto.trainingPlanId?.let { prompt(athleteId, planDto, it, replacementStartDate) }
     }
 
-    /** The replace prompt for [athleteId]'s applied plan [applied], as [planDto] reads it: its name and [replacedWorkouts]. */
+    /**
+     * The replace prompt for [athleteId]'s applied plan [applied], as [planDto] reads it: its name and the workouts at or
+     * after [replacementStartDate] (or the first changeable day when absent).
+     */
     private suspend fun prompt(
         athleteId: String,
         planDto: TrainingPlanDto,
         applied: Long,
+        replacementStartDate: LocalDate? = null,
     ): CreateResult.NeedsReplaceConfirmation {
         // What is deleted is judged in the athlete's own zone only; without it nothing is counted or deleted.
-        val replaced = session.analysisAthleteToday(planDto)?.let { replacedWorkouts(athleteId, applied, it) }
+        val replaced =
+            session.analysisAthleteToday(planDto)?.let {
+                replacedWorkouts(athleteId, applied, it, replacementStartDate)
+            }
         val events = replaced?.events.orEmpty()
         val name = planDto.trainingPlan?.name ?: "plan $applied"
         return CreateResult.NeedsReplaceConfirmation(
             ReplaceInfo(name, events.size, replaced?.from),
-            ReplaceToken(applied, events.map { it.id }, events.associate { it.id to it.date }),
+            ReplaceToken(
+                applied,
+                events.map { it.id },
+                events.associate { it.id to it.date },
+                replacementStartDate,
+            ),
         )
     }
 
@@ -530,8 +547,9 @@ class PlanWriter internal constructor(
     )
 
     /**
-     * [athleteId]'s planned workouts applied from the plan [planId] and dated [today] or later, in the athlete's own
-     * timezone: what replacing that plan deletes (REQUEST 13, 14). They are its events by their plan link, and those its
+     * [athleteId]'s planned workouts applied from the plan [planId] and dated at or after the later of [today]'s first
+     * changeable day and [replacementStartDate], in the athlete's own timezone: what replacing that plan deletes
+     * (REQUEST 13, 14). Workouts before a later-starting replacement stay on the calendar. They are its events by their plan link, and those its
      * record maps to its workouts on the athlete's calendar since a move dropped their link, and that are linked to no
      * other folder or workout ([MovedEvents]), each once (move SPEC AC 129, 155). A workout planned today stays once the athlete has a run dated today, so they are counted from tomorrow
      * then; their runs are read only when one is planned today. Races, notes, sick, injured and holiday days, other
@@ -541,6 +559,7 @@ class PlanWriter internal constructor(
         athleteId: String,
         planId: Long,
         today: LocalDate,
+        replacementStartDate: LocalDate? = null,
     ): Replaced {
         val future = session.verificationFutureEvents(today, athleteId)
         val resources = preferenceReadResources(athleteId, session.analysisOwnerId, planId)
@@ -553,7 +572,13 @@ class PlanWriter internal constructor(
                     (it.planFolderId == planId || it.id in mapped) &&
                     it.date >= today
             }
-        val from = if (events.any { it.date == today }) session.planFirstChangeableDay(today, athleteId) else today
+        val firstChangeable =
+            if ((replacementStartDate == null || replacementStartDate <= today) && events.any { it.date == today }) {
+                session.planFirstChangeableDay(today, athleteId)
+            } else {
+                today
+            }
+        val from = maxOf(firstChangeable, replacementStartDate ?: today)
         return Replaced(from, events.filter { it.date >= from })
     }
 
@@ -574,7 +599,7 @@ class PlanWriter internal constructor(
         if (announced.isEmpty()) return null
         val doomed =
             try {
-                replacedWorkouts(athleteId, planId, today).events.map { it.id }.filter { it in announced }
+                replacedWorkouts(athleteId, planId, today, confirmed?.replacementStartDate).events.map { it.id }.filter { it in announced }
             } catch (e: IntervalsApiException) {
                 return notDeleted(announced.size, announced.size)
             } catch (e: PreferencesException) {

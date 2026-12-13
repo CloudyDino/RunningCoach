@@ -588,9 +588,9 @@ class WriteSafetyTest {
     fun `REQUEST 13 a confirmed replace sends its deletes only after the apply, each of one event by id with no query`() =
         runTest {
             var appliedId = APPLIED_ID
-            val tomorrow = today.plusDays(1)
+            val replacementStart = plan.spec.startDate.toJavaLocalDate()
             val events =
-                listOf(1L to tomorrow, 2L to today.plusDays(4)).joinToString(",", "[", "]") { (id, date) ->
+                listOf(1L to replacementStart, 2L to replacementStart.plusDays(4)).joinToString(",", "[", "]") { (id, date) ->
                     """{"id":$id,"category":"WORKOUT","start_date_local":"${date}T00:00:00","name":"Run","plan_folder_id":$APPLIED_ID}"""
                 }
             server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") {

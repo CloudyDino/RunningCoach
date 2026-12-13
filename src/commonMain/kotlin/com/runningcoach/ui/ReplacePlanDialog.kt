@@ -68,7 +68,7 @@ internal fun replacePlanText(
     val count = info.futureWorkoutEventCount
     val workouts = countOf(count, "planned workout")
     return "\"${info.currentPlanName}\" is applied. $consequence $workouts from ${formatShortDate(from)} on " +
-        "will be deleted from intervals.icu."
+        "will be deleted from intervals.icu. Earlier calendar workouts will be kept."
 }
 
 /**
