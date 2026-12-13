@@ -98,7 +98,6 @@ class GeneratorPrefillTest {
             assertEquals(54.5, initial.startingFatigue)
             assertEquals(firstTarget.toKotlinLocalDate(), initial.startingFitnessDate)
             assertEquals(com.runningcoach.domain.FitnessStartSource.PROJECTED, initial.startingFitnessSource)
-            assertEquals(com.runningcoach.domain.FitnessStartSource.PROJECTED, initial.startingFatigueSource)
 
             holder.setStartDate(nextStart.toKotlinLocalDate())
             assertEquals(49.5, holder.state.value.startingFitness)

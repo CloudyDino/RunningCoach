@@ -11,7 +11,6 @@ import kotlin.math.roundToInt
 /** History the plan builder assumes is complete by a future plan's start date. */
 data class ProjectedHistory(
     val activities: List<RunActivity>,
-    val plannedRuns: Int,
     val qualityWeeks: Int,
     val coveredFutureWeeks: Int,
     val asOf: LocalDate,
@@ -170,7 +169,6 @@ object ProjectedHistoryBuilder {
                 .size
         return ProjectedHistory(
             activities = history.filter { it.startDateLocal.date <= today } + projectedActivities,
-            plannedRuns = pending.size,
             qualityWeeks = qualityWeeks,
             coveredFutureWeeks = coveredFutureWeeks,
             asOf = asOf,

@@ -146,31 +146,34 @@ class GeneratorFormLayoutTest {
     fun `computed starting values and projected-history notice are not form inputs or notices`() =
         runTest {
             val (session, holder) = GeneratorTestbed(dir).holder(this)
-            val state =
-                GeneratorState(
-                    planType = PlanType.MAINTENANCE,
-                    today = LocalDate.of(2026, 12, 12).toKotlinLocalDate(),
-                    projectedFigures =
-                        ProjectedStartingFigures(
-                            qualityWeeks = 0,
-                            usesProjection = false,
-                            basis = ProgressionBasis(recentLongestRun = 4.5 * METERS_PER_MILE),
-                            pattern = null,
-                            readiness = null,
-                            projectedAnchor = null,
-                        ),
-                )
+            try {
+                val state =
+                    GeneratorState(
+                        planType = PlanType.MAINTENANCE,
+                        today = LocalDate.of(2026, 12, 12).toKotlinLocalDate(),
+                        projectedFigures =
+                            ProjectedStartingFigures(
+                                qualityWeeks = 0,
+                                usesProjection = false,
+                                basis = ProgressionBasis(recentLongestRun = 4.5 * METERS_PER_MILE),
+                                pattern = null,
+                                readiness = null,
+                                projectedAnchor = null,
+                            ),
+                    )
 
-            val shown = texts(state, holder)
+                val shown = texts(state, holder)
 
-            listOf("Starting fitness", "Fitness (CTL)", "Fatigue (ATL)", "Longest recent run").forEach {
-                assertFalse(it in shown, "'$it' should not be shown")
+                listOf("Starting fitness", "Fitness (CTL)", "Fatigue (ATL)", "Longest recent run").forEach {
+                    assertFalse(it in shown, "'$it' should not be shown")
+                }
+                assertTrue("Starting weekly volume" in shown)
+                assertTrue("Fitness anchor" in shown)
+                assertFalse(shown.any { it.contains("No remaining planned runs") })
+                assertFalse(shown.any { it.contains("Projected longest recent run") })
+            } finally {
+                session.close()
             }
-            assertTrue("Starting weekly volume" in shown)
-            assertTrue("Fitness anchor" in shown)
-            assertFalse(shown.any { it.contains("No remaining planned runs") })
-            assertFalse(shown.any { it.contains("Projected longest recent run") })
-            session.close()
         }
 
     @ParameterizedTest(name = "{0}")

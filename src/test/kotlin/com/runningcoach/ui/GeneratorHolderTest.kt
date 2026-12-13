@@ -727,7 +727,6 @@ class GeneratorHolderTest {
                     startingFitness = 0.0,
                     startingFatigue = 0.0,
                     startingFitnessSource = source,
-                    startingFatigueSource = source,
                 )
             assertNull(untouched.folderStartingFitness(), "$source")
             assertNull(untouched.folderStartingFatigue(), "$source")
@@ -738,7 +737,6 @@ class GeneratorHolderTest {
                 startingFitness = 12.5,
                 startingFatigue = 8.5,
                 startingFitnessSource = FitnessStartSource.TODAY,
-                startingFatigueSource = FitnessStartSource.TODAY,
             )
         assertEquals(12.5, calculated.folderStartingFitness())
         assertEquals(8.5, calculated.folderStartingFatigue())

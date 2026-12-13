@@ -9,11 +9,7 @@ import kotlin.math.pow
 /** Intervals.icu pace-load model inputs and a runner-specific calibration derived from completed activities. */
 data class TrainingLoadCalibration(
     val scale: Double,
-    val sampleCount: Int,
-    val medianAbsoluteErrorPercent: Double?,
 ) {
-    val calibrated: Boolean get() = sampleCount >= MIN_CALIBRATION_RUNS
-
     companion object {
         const val MIN_CALIBRATION_RUNS = 3
     }
@@ -58,7 +54,7 @@ object TrainingLoad {
         thresholdPaceSecPerMi: Double,
     ): TrainingLoadCalibration {
         if (!thresholdPaceSecPerMi.isFinite() || thresholdPaceSecPerMi <= 0.0) {
-            return TrainingLoadCalibration(1.0, 0, null)
+            return TrainingLoadCalibration(1.0)
         }
         val pairs =
             runs.mapNotNull { run ->
@@ -71,14 +67,10 @@ object TrainingLoad {
                 raw to actual
             }
         if (pairs.size < TrainingLoadCalibration.MIN_CALIBRATION_RUNS) {
-            return TrainingLoadCalibration(1.0, 0, null)
+            return TrainingLoadCalibration(1.0)
         }
         val scale = median(pairs.map { (raw, actual) -> actual / raw })
-        val errors =
-            pairs.map { (raw, actual) ->
-                (raw * scale - actual).let { kotlin.math.abs(it) / actual * 100.0 }
-            }
-        return TrainingLoadCalibration(scale, pairs.size, median(errors))
+        return TrainingLoadCalibration(scale)
     }
 
     private fun rawLoad(

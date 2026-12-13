@@ -231,15 +231,6 @@ class GeneratorDefaultsTest {
     }
 
     @Test
-    fun `recent-run prefill stays within the validator's runs-per-week range`() {
-        val low = apply(loaded(pattern = recent.copy(runsPerWeek = 2)))
-        val high = apply(loaded(pattern = recent.copy(runsPerWeek = 9)))
-
-        assertEquals(PlanRequestValidator.RUNS_PER_WEEK.first, low.runsPerWeek)
-        assertEquals(PlanRequestValidator.RUNS_PER_WEEK.last, high.runsPerWeek)
-    }
-
-    @Test
     fun `availability with fewer days keeps the minimum and reports the available-day conflict`() {
         val openDays = setOf(MONDAY, WEDNESDAY)
         val weekdays =

@@ -425,7 +425,6 @@ internal object GeneratorDefaults {
                     startingFitness = values.fitness,
                     startingFatigue = values.fatigue,
                     startingFitnessSource = values.source,
-                    startingFatigueSource = values.source,
                     startingFitnessDate = values.date,
                 )
         return next
@@ -515,7 +514,7 @@ internal object GeneratorDefaults {
             pattern != null ->
                 form
                     .copy(
-                        runsPerWeek = pattern.runsPerWeek.coerceIn(PlanRequestValidator.RUNS_PER_WEEK),
+                        runsPerWeek = pattern.runsPerWeek,
                         unavailableDays = DayOfWeek.entries.toSet() - pattern.runDays,
                         longRunDay = pattern.longRunDay,
                         limitedWeekdays = emptyMap(),

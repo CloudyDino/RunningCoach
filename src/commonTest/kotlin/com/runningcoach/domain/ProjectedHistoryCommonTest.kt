@@ -32,7 +32,7 @@ class ProjectedHistoryCommonTest {
 
         val projection = ProjectedHistoryBuilder.build(emptyList(), events, today, start, method, null)
 
-        assertEquals(16, projection?.plannedRuns)
+        assertEquals(16, projection?.plannedWorkouts?.size)
         assertEquals(LocalDate(2026, 2, 2), projection?.asOf)
         val basis = Analytics.volumeBasis(projection!!.activities, projection.asOf, VolumeUnit.DISTANCE_M, emptyList(), emptyList())
         assertEquals(20 * METERS_PER_MILE, basis.currentVolume!!, 0.001)
@@ -65,7 +65,6 @@ class ProjectedHistoryCommonTest {
         val basis = Analytics.volumeBasis(projection.activities, projection.asOf, VolumeUnit.DISTANCE_M, emptyList(), emptyList())
 
         assertEquals(LocalDate(2026, 2, 2), projection.asOf)
-        assertEquals(16, projection.plannedRuns)
         assertEquals(16, projection.plannedWorkouts.size)
         assertTrue(projection.plannedWorkouts.all { it.first < LocalDate(2026, 2, 2) })
         assertEquals(3, projection.coveredFutureWeeks)
@@ -314,7 +313,7 @@ class ProjectedHistoryCommonTest {
                 null,
             )
 
-        assertEquals(1, projection?.plannedRuns)
+        assertEquals(1, projection?.plannedWorkouts?.size)
         assertEquals(2, projection?.activities?.size)
         assertTrue(projection?.activities?.any { it.startDateLocal.date == moved.date } == true)
         assertFalse(ProjectedHistoryBuilder.isFutureStart(today, today.plus(3, kotlinx.datetime.DateTimeUnit.DAY)))
@@ -347,7 +346,7 @@ class ProjectedHistoryCommonTest {
 
         val projection = ProjectedHistoryBuilder.build(listOf(completed), listOf(event), today, start, method, null)
 
-        assertEquals(0, projection?.plannedRuns)
+        assertTrue(projection?.plannedWorkouts.isNullOrEmpty())
         assertEquals(listOf(completed), projection?.activities)
     }
 
@@ -434,17 +433,17 @@ class ProjectedHistoryCommonTest {
     )
 
     private fun restrictedSpan(
-    id: Long,
-    kind: SpanKind,
-    first: LocalDate,
-    last: LocalDate,
+        id: Long,
+        kind: SpanKind,
+        first: LocalDate,
+        last: LocalDate,
     ) = CalendarSpan(
-    eventId = id,
-    kind = kind,
-    first = first,
-    last = last,
-    name = kind.name.lowercase(),
-    note = null,
-    availability = Availability.UNAVAILABLE,
+        eventId = id,
+        kind = kind,
+        first = first,
+        last = last,
+        name = kind.name.lowercase(),
+        note = null,
+        availability = Availability.UNAVAILABLE,
     )
 }

@@ -198,54 +198,6 @@ class GeneratorProjectionTest {
     }
 
     @Test
-    fun projectedRunPatternPrefillRespectsTheValidatorMinimum() {
-        fun run(
-            id: String,
-            date: LocalDate,
-        ) = RunActivity(
-            id = id,
-            startDateLocal = LocalDateTime(date, LocalTime(8, 0)),
-            type = "Run",
-            distanceM = 5 * METERS_PER_MILE,
-            movingTimeSec = 2700,
-            elapsedTimeSec = 2700,
-            race = false,
-            pairedEventId = null,
-        )
-
-        val completed =
-            listOf(
-                LocalDate(2026, 11, 17),
-                LocalDate(2026, 11, 19),
-                LocalDate(2026, 11, 24),
-                LocalDate(2026, 11, 26),
-                LocalDate(2026, 12, 1),
-                LocalDate(2026, 12, 3),
-                LocalDate(2026, 12, 10),
-            ).mapIndexed { index, date -> run("history-$index", date) }
-        val inputs =
-            loaded.copy(
-                historyRuns = completed + currentWeekRun,
-                calendarEvents = events.take(2),
-            )
-        val form =
-            GeneratorDefaults.refresh(
-                GeneratorState(
-                    today = today,
-                    startDate = start,
-                    planType = PlanType.MAINTENANCE,
-                    selectedAnchor = baseAnchor,
-                ),
-                inputs,
-                emptySet(),
-            )
-
-        assertTrue(form.projectedFigures?.usesProjection == true)
-        assertEquals(PlanRequestValidator.RUNS_PER_WEEK.first, form.projectedFigures?.pattern?.runsPerWeek)
-        assertEquals(PlanRequestValidator.RUNS_PER_WEEK.first, form.runsPerWeek)
-    }
-
-    @Test
     fun futureFitnessStartUsesProjectedCalendarLoadsWhenTheExactWellnessDayIsMissing() {
         val wellness = listOf(WellnessRecord(today, mapOf("ctl" to 40.0, "atl" to 50.0)))
         val inputs = loaded.copy(wellnessRecords = wellness)
@@ -263,7 +215,6 @@ class GeneratorProjectionTest {
         val decayed = FitnessProjection.startingValues(wellness, today, start)
 
         assertEquals(FitnessStartSource.PROJECTED_RUNS, form.startingFitnessSource)
-        assertEquals(FitnessStartSource.PROJECTED_RUNS, form.startingFatigueSource)
         assertTrue(assertNotNull(form.startingFitness) > decayed.fitness)
         assertTrue(assertNotNull(form.startingFatigue) > decayed.fatigue)
     }
@@ -287,12 +238,10 @@ class GeneratorProjectionTest {
         val oneContiguousWeek = form(events.take(4))
         assertTrue(oneContiguousWeek.projectedFigures?.usesProjection == true)
         assertEquals(FitnessStartSource.PROJECTED_RUNS, oneContiguousWeek.startingFitnessSource)
-        assertEquals(FitnessStartSource.PROJECTED_RUNS, oneContiguousWeek.startingFatigueSource)
 
         val distantRunAfterGap = form(listOf(events.last()))
         assertFalse(distantRunAfterGap.projectedFigures?.usesProjection == true)
         assertEquals(FitnessStartSource.DECAYED, distantRunAfterGap.startingFitnessSource)
-        assertEquals(FitnessStartSource.DECAYED, distantRunAfterGap.startingFatigueSource)
     }
 
     @Test

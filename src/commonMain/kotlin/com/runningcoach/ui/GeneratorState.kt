@@ -183,7 +183,6 @@ data class GeneratorState(
     val startingFitness: Double? = null,
     val startingFatigue: Double? = null,
     val startingFitnessSource: FitnessStartSource? = null,
-    val startingFatigueSource: FitnessStartSource? = null,
     val startingFitnessDate: LocalDate? = null,
     /** Estimates belong to the same input version as [preview]. */
     val workoutLoads: Map<PlannedWorkout, WorkoutLoadEstimate> = emptyMap(),
@@ -237,7 +236,7 @@ internal fun GeneratorState.folderStartingFitness(): Double? =
 
 internal fun GeneratorState.folderStartingFatigue(): Double? =
     startingFatigue.takeUnless {
-        startingFatigueSource == FitnessStartSource.UNAVAILABLE || startingFatigueSource == FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE
+        startingFitnessSource == FitnessStartSource.UNAVAILABLE || startingFitnessSource == FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE
     }
 
 /**
