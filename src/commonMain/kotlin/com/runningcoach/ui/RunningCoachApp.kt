@@ -94,14 +94,16 @@ internal suspend fun followDisplayUnits(
     display.state.collect { session.showDistancesIn(it.units.distanceUnit) }
 }
 
-/** Reads [session]'s owner's intervals.icu units for [display], which follows them until units are chosen on this device. */
+/**
+ * Reads both owner display preferences for [session]. Units follow the profile until chosen locally; the Form
+ * preference is always refreshed so Follow can resume immediately after a local override.
+ */
 internal suspend fun followOwnerUnits(
     session: AppSession,
     display: DisplayHolder,
     log: (String) -> Unit,
 ) {
     display.sessionStarted()
-    if (display.unitsChosen && display.state.value.formDisplay != FormDisplay.FOLLOW_INTERVALS) return
     try {
         val owner = session.reads.athlete(session.ownerId)
         display.followOwnerUnits(owner.measurementPreference)
@@ -109,7 +111,7 @@ internal suspend fun followOwnerUnits(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        // A read cut off by a log out or a key replace says nothing about the owner's units.
+        // A read cut off by a log out or a key replace says nothing about the owner's display preferences.
         if (session.closed) return
         log("Could not read owner display preferences: ${e::class.simpleName}")
         display.ownerUnitsUnread()

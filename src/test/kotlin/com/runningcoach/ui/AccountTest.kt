@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
@@ -404,26 +405,114 @@ class AccountTest {
         runTest {
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
             val display = DisplayHolder(services, this)
-            server.onJson(
-                HttpMethod.Get,
-                "/athlete/$OWNER",
-                body = """{"id":"$OWNER","measurement_preference":"meters","icu_form_as_percent":true}""",
-            )
+            repeat(2) {
+                server.onJson(
+                    HttpMethod.Get,
+                    "/athlete/$OWNER",
+                    body = """{"id":"$OWNER","measurement_preference":"meters","icu_form_as_percent":true}""",
+                )
+            }
+            val owner = session(services)
+            display.setUnits(Units.KILOMETRES).join()
+            display.setFormDisplay(FormDisplay.ABSOLUTE).join()
+
+            followOwnerUnits(owner, display) {}
+
+            assertEquals(FormDisplay.ABSOLUTE, display.state.value.formDisplay)
+            assertTrue(display.state.value.ownerFormAsPercent)
+            assertFalse(display.state.value.formAsPercent)
+
+            display.sessionStarted()
+            assertFalse(display.state.value.ownerFormAsPercent)
+            followOwnerUnits(owner, display) {}
+            assertTrue(display.state.value.ownerFormAsPercent)
+            display.setFormDisplay(FormDisplay.FOLLOW_INTERVALS).join()
+            assertTrue(display.state.value.formAsPercent)
+        }
+
+    @Test
+    fun `a failed owner Form read is shown if Follow is selected after the failure`() =
+        runTest {
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
+            val display = DisplayHolder(services, this)
+            display.setUnits(Units.KILOMETRES).join()
+            display.setFormDisplay(FormDisplay.ABSOLUTE).join()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", HttpStatusCode.Forbidden, "{}")
 
             followOwnerUnits(session(services), display) {}
 
-            assertEquals(FormDisplay.FOLLOW_INTERVALS, display.state.value.formDisplay)
-            assertTrue(display.state.value.formAsPercent)
-            display.setFormDisplay(FormDisplay.ABSOLUTE).join()
-            display.followOwnerForm(true)
             assertFalse(display.state.value.formAsPercent)
+            assertNull(display.errors.value.form)
+            display.setFormDisplay(FormDisplay.FOLLOW_INTERVALS).join()
+            assertFalse(display.state.value.formAsPercent)
+            assertNotNull(display.errors.value.form)
+        }
 
-            val reloaded = DisplayHolder(services, this)
-            assertEquals(FormDisplay.ABSOLUTE, reloaded.state.value.formDisplay)
-            assertFalse(reloaded.state.value.formAsPercent)
-            reloaded.setFormDisplay(FormDisplay.FOLLOW_INTERVALS).join()
-            reloaded.followOwnerForm(true)
-            assertTrue(reloaded.state.value.formAsPercent)
+    @Test
+    fun `display saves serialize and persist the latest fields`() =
+        runTest {
+            val enteredFirstSave = CompletableDeferred<Unit>()
+            val releaseFirstSave = CompletableDeferred<Unit>()
+            val saves = mutableListOf<SavedDisplay>()
+            val store =
+                object : DisplayStore {
+                    override val place = "in this test"
+
+                    override fun load() = SavedDisplay()
+
+                    override suspend fun save(
+                        units: Units?,
+                        theme: com.runningcoach.ui.theme.ThemeMode,
+                        formDisplay: FormDisplay,
+                    ) {
+                        saves += SavedDisplay(units, theme, formDisplay)
+                        if (saves.size == 1) {
+                            enteredFirstSave.complete(Unit)
+                            releaseFirstSave.await()
+                        }
+                    }
+                }
+            val display = DisplayHolder(store, this)
+
+            val formSave = display.setFormDisplay(FormDisplay.PERCENT_OF_FITNESS)
+            runCurrent()
+            enteredFirstSave.await()
+            val themeSave = display.setTheme(com.runningcoach.ui.theme.ThemeMode.DARK)
+            runCurrent()
+
+            assertEquals(1, saves.size)
+            releaseFirstSave.complete(Unit)
+            formSave.join()
+            themeSave.join()
+
+            assertEquals(2, saves.size)
+            assertEquals(FormDisplay.PERCENT_OF_FITNESS, saves.last().formDisplay)
+            assertEquals(com.runningcoach.ui.theme.ThemeMode.DARK, saves.last().theme)
+        }
+
+    @Test
+    fun `a failed Form display save reports the Form field`() =
+        runTest {
+            val store =
+                object : DisplayStore {
+                    override val place = "in this test"
+
+                    override fun load() = SavedDisplay()
+
+                    override suspend fun save(
+                        units: Units?,
+                        theme: com.runningcoach.ui.theme.ThemeMode,
+                        formDisplay: FormDisplay,
+                    ) {
+                        error("no detail is logged")
+                    }
+                }
+            val display = DisplayHolder(store, this)
+
+            display.setFormDisplay(FormDisplay.ABSOLUTE).join()
+
+            assertNotNull(display.errors.value.form)
+            assertNull(display.errors.value.theme)
         }
 
     @Test
