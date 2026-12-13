@@ -4,6 +4,7 @@ import com.runningcoach.domain.WellnessRecord
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -116,9 +117,22 @@ class DashboardFitnessTest {
     }
 
     @Test
+    fun `low positive Fitness keeps its true percentage label but caps the plotted point`() {
+        val day = FitnessDay(today, fitness = 3.0, fatigue = 17.0)
+        val raw = assertNotNull(day.formValue(asPercent = true))
+
+        assertTrue(raw < -FORM_PERCENT_PLOT_LIMIT)
+        assertEquals(-FORM_PERCENT_PLOT_LIMIT, day.formValueForPlot(asPercent = true))
+        assertEquals("−467%", formFigure(raw, asPercent = true))
+        assertEquals(day.formValue(asPercent = false), day.formValueForPlot(asPercent = false))
+    }
+
+    @Test
     fun `percent zones use intervals thresholds and preserve the exact twenty-percent boundary in Fresh`() {
         assertEquals(
             listOf(
+                FormZone.FRESH,
+                FormZone.FRESH,
                 FormZone.TRANSITION,
                 FormZone.FRESH,
                 FormZone.FRESH,
@@ -126,9 +140,11 @@ class DashboardFitnessTest {
                 FormZone.GREY,
                 FormZone.OPTIMAL,
                 FormZone.OPTIMAL,
+                FormZone.OPTIMAL,
                 FormZone.HIGH_RISK,
             ),
-            listOf(20.01, 20.0, 5.0, 4.99, -10.0, -10.01, -30.0, -30.01).map { FormZone.of(it, asPercent = true) },
+            listOf(20.49, 20.0, 20.5, 5.0, 4.5, 4.49, -10.0, -10.51, -30.0, -30.5, -30.51)
+                .map { FormZone.of(it, asPercent = true) },
         )
         assertEquals("Transition > +20%", formLegendLabel(FormZone.TRANSITION, asPercent = true))
         assertEquals("High risk < −30%", formLegendLabel(FormZone.HIGH_RISK, asPercent = true))

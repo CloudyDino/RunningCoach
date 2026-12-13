@@ -15,6 +15,8 @@ const val FITNESS_WEEKS_AHEAD = 2L
 private const val FITNESS_KEY = "ctl"
 private const val FATIGUE_KEY = "atl"
 
+internal const val FORM_PERCENT_PLOT_LIMIT = 100.0
+
 /** One day of intervals.icu's own fitness: [fitness] (`ctl`) and [fatigue] (`atl`). */
 data class FitnessDay(
     val date: LocalDate,
@@ -31,6 +33,10 @@ fun FitnessDay.formValue(asPercent: Boolean): Double? =
     } else {
         fitness.takeIf { it.isFinite() && it > 0.0 }?.let { (form / it) * 100.0 }?.takeIf { it.isFinite() }
     }
+
+/** Caps only the chart point so a low positive Fitness value cannot expand the percentage plot without bound. */
+internal fun FitnessDay.formValueForPlot(asPercent: Boolean): Double? =
+    formValue(asPercent)?.let { if (asPercent) it.coerceIn(-FORM_PERCENT_PLOT_LIMIT, FORM_PERCENT_PLOT_LIMIT) else it }
 
 /**
  * The Fitness card as of [today]: the [days] with both fitness and fatigue in [fitnessWindow], oldest first; those
@@ -213,13 +219,23 @@ enum class FormZone(
 
     fun floor(asPercent: Boolean): Double = if (asPercent) percentFloor else floor
 
+    fun plotFloor(asPercent: Boolean): Double =
+        if (!asPercent) {
+            floor
+        } else if (this == TRANSITION) {
+            percentFloor + 0.5
+        } else {
+            percentFloor - 0.5
+        }
+
     companion object {
         fun of(
             form: Double,
             asPercent: Boolean = false,
         ): FormZone {
-            if (asPercent && form > TRANSITION.percentFloor) return TRANSITION
-            return entries.drop(if (asPercent) 1 else 0).first { form >= it.floor(asPercent) }
+            val classifiedForm = if (asPercent) form.roundToLong().toDouble() else form
+            if (asPercent && classifiedForm > TRANSITION.percentFloor) return TRANSITION
+            return entries.drop(if (asPercent) 1 else 0).first { classifiedForm >= it.floor(asPercent) }
         }
     }
 }
@@ -263,8 +279,8 @@ internal fun formZones(asPercent: Boolean): List<Pair<FormZone, ClosedFloatingPo
     return FormZone.entries
         .reversed()
         .zipWithNext()
-        .map { (zone, above) -> zone to zone.floor(true).coerceAtLeast(scale.start)..above.floor(true) } +
-        (FormZone.TRANSITION to FormZone.TRANSITION.floor(true)..scale.endInclusive)
+        .map { (zone, above) -> zone to zone.plotFloor(true).coerceAtLeast(scale.start)..above.plotFloor(true) } +
+        (FormZone.TRANSITION to FormZone.TRANSITION.plotFloor(true)..scale.endInclusive)
 }
 
 internal fun formScalePosition(

@@ -89,20 +89,18 @@ internal data class FormChartSegment(
 
 internal data class MondayTickSelection(
     val dates: List<LocalDate>,
-    val weeksPerTick: Int?,
-    val monthsPerTick: Int?,
+    val weeksPerTick: Int,
 )
 
-/** Picks one label cadence that fits [plotWidth] and keeps every label at a Monday. */
+/** Picks one fitting interval of 1, 2 or a multiple of 4 weeks, keeping every selected tick on a Monday. */
 internal fun mondayTickSelection(
     dates: ClosedRange<LocalDate>,
     plotWidth: Float,
     weeklyLabelWidth: (LocalDate) -> Float,
-    monthLabelWidth: (LocalDate) -> Float,
     gap: Float,
 ): MondayTickSelection {
     val spanDays = dates.start.daysTo(dates.endInclusive)
-    if (spanDays <= 0 || plotWidth <= 0f) return MondayTickSelection(emptyList(), weeksPerTick = 1, monthsPerTick = null)
+    if (spanDays <= 0 || plotWidth <= 0f) return MondayTickSelection(emptyList(), weeksPerTick = 1)
 
     val mondays =
         buildList {
@@ -113,7 +111,7 @@ internal fun mondayTickSelection(
                 date = date.plusDays(7)
             }
         }
-    if (mondays.isEmpty()) return MondayTickSelection(emptyList(), weeksPerTick = 1, monthsPerTick = null)
+    if (mondays.isEmpty()) return MondayTickSelection(emptyList(), weeksPerTick = 1)
 
     data class PositionedTick(
         val date: LocalDate,
@@ -144,19 +142,13 @@ internal fun mondayTickSelection(
         return visible.map { it.date }
     }
 
-    for (weeks in listOf(1, 2)) {
+    val intervals = listOf(1, 2) + generateSequence(4) { it + 4 }.takeWhile { it <= mondays.size }.toList()
+    for (weeks in intervals) {
         val candidates = mondays.filterIndexed { index, _ -> index % weeks == 0 }
         val selected = fittingDates(candidates, weeklyLabelWidth) ?: continue
-        return MondayTickSelection(selected, weeksPerTick = weeks, monthsPerTick = null)
+        return MondayTickSelection(selected, weeksPerTick = weeks)
     }
-
-    val firstMondayEachMonth = mondays.filter { it.day <= 7 }
-    for (months in 1..firstMondayEachMonth.size.coerceAtLeast(1)) {
-        val candidates = firstMondayEachMonth.filterIndexed { index, _ -> index % months == 0 }
-        val selected = fittingDates(candidates, monthLabelWidth) ?: continue
-        return MondayTickSelection(selected, weeksPerTick = null, monthsPerTick = months)
-    }
-    return MondayTickSelection(emptyList(), weeksPerTick = null, monthsPerTick = 1)
+    return MondayTickSelection(emptyList(), weeksPerTick = intervals.last())
 }
 
 /** Splits a time series at every Form-zone threshold, retaining each exact crossing in both adjacent segments. */
@@ -164,7 +156,10 @@ internal fun formChartSegments(
     days: List<FitnessDay>,
     formAsPercent: Boolean = false,
 ): List<FormChartSegment> {
-    val samples = days.mapNotNull { day -> day.formValue(formAsPercent)?.takeIf { it.isFinite() }?.let { day to it } }
+    val samples =
+        days.mapNotNull { day ->
+            day.formValueForPlot(formAsPercent)?.takeIf { it.isFinite() }?.let { day to it }
+        }
     val first = samples.firstOrNull() ?: return emptyList()
     val points =
         samples.map { (day, value) ->
@@ -176,7 +171,7 @@ internal fun formChartSegments(
         }
     val thresholds =
         FormZone.entries
-            .map { it.floor(formAsPercent) }
+            .map { it.plotFloor(formAsPercent) }
             .filter { it.isFinite() }
             .distinct()
             .sorted()
@@ -305,7 +300,7 @@ private fun chartValue(
     series: FitnessSeries,
     day: FitnessDay,
     formAsPercent: Boolean,
-): Double? = if (series == FitnessSeries.FORM) day.formValue(formAsPercent) else series.value(day)
+): Double? = if (series == FitnessSeries.FORM) day.formValueForPlot(formAsPercent) else series.value(day)
 
 private fun DrawScope.drawFitness(
     view: FitnessView,
@@ -325,10 +320,11 @@ private fun DrawScope.drawFitness(
     val endValues =
         seriesToDraw.mapNotNull { series ->
             val value = chartValue(series, end, view.formAsPercent) ?: return@mapNotNull null
+            val labelValue = if (series == FitnessSeries.FORM) end.formValue(view.formAsPercent) ?: value else value
             Triple(
                 series,
                 "${series.label} ${
-                    if (series == FitnessSeries.FORM && view.formAsPercent) formFigure(value, true) else fitnessFigure(value)
+                    if (series == FitnessSeries.FORM && view.formAsPercent) formFigure(labelValue, true) else fitnessFigure(labelValue)
                 }",
                 value,
             )
@@ -386,7 +382,7 @@ private fun DrawScope.drawFitness(
                 )
             }
             view.current?.let { current ->
-                current.formValue(view.formAsPercent)?.let { form ->
+                current.formValueForPlot(view.formAsPercent)?.let { form ->
                     val color = formWords.getValue(FormZone.of(form, view.formAsPercent))
                     drawCircle(color, TodayDot.toPx(), Offset(x(current.date), y(form)))
                 }
@@ -434,7 +430,7 @@ private fun DrawScope.drawFormBands(
     colors: Map<FormZone, Color>,
     formAsPercent: Boolean,
 ) {
-    fun threshold(zone: FormZone) = zone.floor(formAsPercent)
+    fun threshold(zone: FormZone) = zone.plotFloor(formAsPercent)
 
     fun band(
         zone: FormZone,
@@ -457,7 +453,10 @@ private fun DrawScope.drawFormBands(
     band(FormZone.HIGH_RISK, y(threshold(FormZone.OPTIMAL)), plot.bottom)
 }
 
-/** Each Monday in [dates] labelled along the canvas's bottom edge at [x], between [left] and [right], skipping any that would meet. */
+/**
+ * The Dashboard labels each Monday that fits. Plan previews select one regular cadence with [mondayTickSelection] and
+ * label every selected Monday.
+ */
 private fun DrawScope.mondayLabels(
     dates: ClosedRange<LocalDate>,
     left: Float,
@@ -478,20 +477,10 @@ private fun DrawScope.mondayLabels(
                         .size.width
                         .toFloat()
                 },
-                monthLabelWidth = { date ->
-                    measurer
-                        .measure(date.format(Dates.abbreviatedMonth), style)
-                        .size.width
-                        .toFloat()
-                },
                 gap = Spacing.xxs.toPx(),
             )
         selected.dates.forEach { monday ->
-            val label =
-                measurer.measure(
-                    if (selected.monthsPerTick == null) monday.format(Dates.dayMonth) else monday.format(Dates.abbreviatedMonth),
-                    style,
-                )
+            val label = measurer.measure(monday.format(Dates.dayMonth), style)
             drawText(label, topLeft = Offset(x(monday) - label.size.width / 2, size.height - label.size.height))
         }
         return

@@ -1,46 +1,83 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
 import com.runningcoach.domain.FitnessProjectionDay
+import com.runningcoach.ui.theme.RunningCoachTheme
+import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import org.jetbrains.skia.Bitmap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FitnessChartProjectionTest {
+    private fun chartImage(view: FitnessView): Bitmap {
+        val scene =
+            ImageComposeScene(600, 180, Density(1f)) {
+                RunningCoachTheme(ThemeMode.DARK) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        FitnessChart(view)
+                    }
+                }
+            }
+        return try {
+            Bitmap.makeFromImage(scene.render())
+        } finally {
+            scene.close()
+        }
+    }
+
+    private fun imagesDiffer(
+        first: Bitmap,
+        second: Bitmap,
+    ): Boolean {
+        if (first.width != second.width || first.height != second.height) return true
+        return (0 until first.height).any { y -> (0 until first.width).any { x -> first.getColor(x, y) != second.getColor(x, y) } }
+    }
+
     @Test
     fun `plan projection hides start and estimated labels while dashboard keeps them`() {
         val start = LocalDate(2026, 12, 10)
         val view =
-            FitnessView(
-                today = start,
-                days = listOf(FitnessDay(start, 50.0, 60.0), FitnessDay(start.plus(1, kotlinx.datetime.DateTimeUnit.DAY), 51.0, 59.0)),
-                anchorLabel = "Start",
-                projectionLabel = "Estimated",
+            fitnessProjectionChartView(
+                listOf(
+                    FitnessProjectionDay(start, 50.0, 60.0, 0.0),
+                    FitnessProjectionDay(start.plus(1, kotlinx.datetime.DateTimeUnit.DAY), 51.0, 59.0, 20.0),
+                ),
+                formAsPercent = false,
             )
+        val hidden = chartImage(view)
+        val visible = chartImage(view.copy(showProjectionLabels = true))
 
-        assertEquals(listOf("Start", "Estimated"), fitnessProjectionLabels(view))
-        assertEquals(emptyList(), fitnessProjectionLabels(view.copy(showProjectionLabels = false)))
+        assertTrue(imagesDiffer(hidden, visible), "projection callouts should change rendered pixels")
+        assertEquals(emptyList(), fitnessProjectionLabels(view))
+        assertEquals(listOf("Start", "Estimated"), fitnessProjectionLabels(view.copy(showProjectionLabels = true)))
     }
 
     @Test
     fun `plan projection has solid lines while Dashboard projections retain their dashed style`() {
         val start = LocalDate(2026, 12, 10)
         val view =
-            FitnessView(
-                today = start,
-                days =
-                    listOf(
-                        FitnessDay(start, 50.0, 60.0),
-                        FitnessDay(start.plus(1, kotlinx.datetime.DateTimeUnit.DAY), 51.0, 59.0),
-                    ),
+            fitnessProjectionChartView(
+                listOf(
+                    FitnessProjectionDay(start, 50.0, 60.0, 0.0),
+                    FitnessProjectionDay(start.plus(1, kotlinx.datetime.DateTimeUnit.DAY), 51.0, 59.0, 20.0),
+                ),
+                formAsPercent = false,
             )
+        val dashboard = FitnessView(start, view.days)
 
-        assertTrue(projectionIsDashed(view))
-        assertFalse(projectionIsDashed(view.copy(dashProjected = false)))
+        assertFalse(view.dashProjected)
+        assertFalse(projectionIsDashed(view))
+        assertTrue(projectionIsDashed(dashboard))
     }
 
     @Test
@@ -63,7 +100,7 @@ class FitnessChartProjectionTest {
     }
 
     @Test
-    fun `plan chart tick dates use one fitting weekly cadence or Mondays once a month`() {
+    fun `plan chart tick dates use weekly, fortnightly or four-week multiples`() {
         val start = LocalDate(2027, 1, 4)
         val cases = listOf(900f to 8, 500f to 16, 320f to 30, 200f to 30, 160f to 30)
 
@@ -74,7 +111,6 @@ class FitnessChartProjectionTest {
                     start..end,
                     width,
                     weeklyLabelWidth = { 35f },
-                    monthLabelWidth = { 20f },
                     gap = 4f,
                 )
 
@@ -83,32 +119,29 @@ class FitnessChartProjectionTest {
                 selection.dates.all { it.dayOfWeek == kotlinx.datetime.DayOfWeek.MONDAY },
                 "$width px / $weeks weeks: ${selection.dates}",
             )
-            val labelWidth = if (selection.monthsPerTick == null) 35f else 20f
+            assertTrue(
+                selection.weeksPerTick == 1 || selection.weeksPerTick == 2 || selection.weeksPerTick % 4 == 0,
+                "$width px / $weeks weeks: ${selection.weeksPerTick}",
+            )
             assertTrue(
                 selection.dates.all { date ->
                     val center = width * start.daysTo(date) / start.daysTo(end)
-                    center >= labelWidth / 2 && center <= width - labelWidth / 2
+                    center >= 35f / 2 && center <= width - 35f / 2
                 },
                 "$width px / $weeks weeks: ${selection.dates}",
             )
-            if (selection.weeksPerTick != null) {
-                assertNull(selection.monthsPerTick)
-                assertTrue(
-                    selection.dates.zipWithNext().all { (a, b) ->
-                        a.daysTo(b) == selection.weeksPerTick!!.toLong() * 7
-                    },
-                    "$width px / $weeks weeks: ${selection.dates}",
-                )
-            } else {
-                val monthInterval = assertNotNull(selection.monthsPerTick)
-                assertTrue(selection.dates.all { it.day <= 7 })
-                assertTrue(
-                    selection.dates.zipWithNext().all { (a, b) ->
-                        (b.year * 12 + b.monthNumber) - (a.year * 12 + a.monthNumber) == monthInterval
-                    },
-                    "$width px / $weeks weeks: ${selection.dates}",
-                )
-            }
+            assertTrue(
+                selection.dates.zipWithNext().all { (a, b) ->
+                    a.daysTo(b) == selection.weeksPerTick.toLong() * 7
+                },
+                "$width px / $weeks weeks: ${selection.dates}",
+            )
+            assertTrue(
+                selection.dates.zipWithNext().all { (a, b) ->
+                    width * a.daysTo(b) / start.daysTo(end) >= 39f
+                },
+                "$width px / $weeks weeks: ${selection.dates}",
+            )
         }
     }
 
@@ -189,7 +222,7 @@ class FitnessChartProjectionTest {
             ),
         )
         assertEquals(
-            20.0,
+            20.5,
             segments
                 .first()
                 .points
@@ -200,10 +233,60 @@ class FitnessChartProjectionTest {
     }
 
     @Test
+    fun `percent form line zones agree with rounded values at and around positive boundaries`() {
+        val start = LocalDate(2026, 12, 10)
+        val values = listOf(20.0, 20.4, 20.5, 20.6, 20.4)
+        val days =
+            values.mapIndexed { index, form ->
+                FitnessDay(
+                    start.plus(index, kotlinx.datetime.DateTimeUnit.DAY),
+                    fitness = 100.0,
+                    fatigue = 100.0 - form,
+                )
+            }
+
+        assertEquals(
+            listOf(FormZone.FRESH, FormZone.TRANSITION, FormZone.FRESH),
+            formChartSegments(days, formAsPercent = true).map { it.zone },
+        )
+        val rising = formChartSegments(days.take(3), formAsPercent = true)
+        assertEquals(
+            20.5,
+            rising
+                .first()
+                .points
+                .last()
+                .value,
+            1e-8,
+        )
+        assertEquals(FormZone.FRESH, FormZone.of(20.4, asPercent = true))
+        assertEquals(FormZone.TRANSITION, FormZone.of(20.5, asPercent = true))
+    }
+
+    @Test
+    fun `percent plot points stay within the bounded range when Fitness is tiny`() {
+        val start = LocalDate(2026, 12, 10)
+        val segments =
+            formChartSegments(
+                listOf(
+                    FitnessDay(start, fitness = 3.0, fatigue = 17.0),
+                    FitnessDay(start.plus(1, kotlinx.datetime.DateTimeUnit.DAY), fitness = 3.0, fatigue = 18.0),
+                ),
+                formAsPercent = true,
+            )
+
+        assertEquals(listOf(FormZone.HIGH_RISK), segments.map { it.zone })
+        assertTrue(segments.flatMap { it.points }.all { it.value in -FORM_PERCENT_PLOT_LIMIT..FORM_PERCENT_PLOT_LIMIT })
+    }
+
+    @Test
     fun `percent form scale places bands at percentage boundaries without changing absolute scale`() {
         assertEquals(
-            listOf(FormZone.HIGH_RISK to -40.0..-30.0, FormZone.OPTIMAL to -30.0..-10.0, FormZone.GREY to -10.0..5.0) +
-                listOf(FormZone.FRESH to 5.0..20.0, FormZone.TRANSITION to 20.0..30.0),
+            listOf(
+                FormZone.HIGH_RISK to -40.0..-30.5,
+                FormZone.OPTIMAL to -30.5..-10.5,
+                FormZone.GREY to -10.5..4.5,
+            ) + listOf(FormZone.FRESH to 4.5..20.5, FormZone.TRANSITION to 20.5..30.0),
             formZones(asPercent = true),
         )
         assertEquals(0.5f, formScalePosition(-5.0, asPercent = true), 1e-6f)

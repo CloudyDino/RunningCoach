@@ -103,12 +103,6 @@ fun Units.readinessThreshold(
 
 /** The date patterns every screen shows dates in, all with English names; date fields use [formatDisplayDate]. */
 object Dates {
-    /** `Dec` */
-    val abbreviatedMonth: DateTimeFormat<LocalDate> =
-        LocalDate.Format {
-            monthName(MonthNames.ENGLISH_ABBREVIATED)
-        }
-
     /** `9 Dec` */
     val dayMonth: DateTimeFormat<LocalDate> =
         LocalDate.Format {

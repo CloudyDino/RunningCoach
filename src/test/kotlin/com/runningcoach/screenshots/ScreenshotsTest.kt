@@ -216,6 +216,10 @@ class ScreenshotsTest {
             "DARK",
             AppTab.DASHBOARD,
             formDisplay = FormDisplay.PERCENT_OF_FITNESS,
+            inspect = { scene ->
+                assertTrue(scene.has("−14%"))
+                assertTrue(scene.has("Optimal"))
+            },
         )
     }
 
