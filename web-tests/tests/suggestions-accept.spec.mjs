@@ -95,7 +95,7 @@ test("a loose calendar workout suggestion can be accepted and verified", async (
                 transaction.objectStore("records").put({
                     version: 3,
                     revision: "synthetic",
-                    payload: `{"ownerAthleteId":"i900001","coachedAthleteIds":[],"athletes":{"i900001":{"volumeCeilingMeters":null,"volumeCeilingSeconds":null,"hardEffortActivityIds":[],"manualRaceResults":[{"date":"2026-11-27","distanceMeters":5000.0,"timeSeconds":1317.0}],"injuryReports":[],"rejectedFingerprints":[],"awayPeriods":[],"raceDistanceChoice":null}},"plans":{},"athleteNames":{},"display":{"units":"MILES","theme":"SYSTEM"},"oauthSignIn":false}`,
+                    payload: `{"ownerAthleteId":"i900001","coachedAthleteIds":[],"athletes":{"i900001":{"volumeCeilingMeters":null,"volumeCeilingSeconds":null,"hardEffortActivityIds":[],"manualRaceResults":[{"date":"2026-11-27","distanceMeters":5000.0,"timeSeconds":1317.0}],"injuryReports":[],"rejectedFingerprints":[],"awayPeriods":[],"raceDistanceChoice":null}},"plans":{},"athleteNames":{},"display":{"units":"MILES","theme":"SYSTEM","formDisplay":"FOLLOW_INTERVALS"},"oauthSignIn":false}`,
                     pending: null,
                     scoped: [],
                 }, "preferences");

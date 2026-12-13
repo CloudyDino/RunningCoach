@@ -59,7 +59,7 @@ test("Suggestions reports an injury as a shared INJURED calendar event", async (
                 transaction.objectStore("records").put({
                     version: 3,
                     revision: "synthetic",
-                    payload: `{"ownerAthleteId":"i900001","coachedAthleteIds":[],"athletes":{"i900001":{"volumeCeilingMeters":null,"volumeCeilingSeconds":null,"hardEffortActivityIds":[],"manualRaceResults":[],"injuryReports":[],"rejectedFingerprints":[],"awayPeriods":[],"raceDistanceChoice":null}},"plans":{},"athleteNames":{},"display":{"units":"MILES","theme":"SYSTEM"},"oauthSignIn":false}`,
+                    payload: `{"ownerAthleteId":"i900001","coachedAthleteIds":[],"athletes":{"i900001":{"volumeCeilingMeters":null,"volumeCeilingSeconds":null,"hardEffortActivityIds":[],"manualRaceResults":[],"injuryReports":[],"rejectedFingerprints":[],"awayPeriods":[],"raceDistanceChoice":null}},"plans":{},"athleteNames":{},"display":{"units":"MILES","theme":"SYSTEM","formDisplay":"FOLLOW_INTERVALS"},"oauthSignIn":false}`,
                     pending: null,
                     scoped: [],
                 }, "preferences");
