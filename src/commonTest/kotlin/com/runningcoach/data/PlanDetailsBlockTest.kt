@@ -138,15 +138,31 @@ class PlanDetailsBlockTest {
     @Test
     fun `main-era fitness anchor block without projected flag remains readable`() {
         val candidate = AnchorCandidate(AnchorSource.MANUAL, LocalDate(2027, 1, 2), 5000.0, 1200.0, null)
-        val vdot = AnchorSelector.anchorVdot(candidate)
-        val mainEraPayload =
-            baselineV1Payload.dropLast(1) +
-                ""","fitnessAnchor":{"source":"MANUAL","date":"2027-01-02","distanceMeters":5000.0,"timeSeconds":1200.0,"vdot":$vdot,"activityId":null}}"""
-        val description = "Created by RunningCoach.\n<!-- runningcoach:v1\n$mainEraPayload\n/runningcoach -->"
+        val legacyRecord =
+            PlanRecord(
+                folderId = 42,
+                ownerId = "i1",
+                athleteId = "i2",
+                method = "DANIELS",
+                fitnessAnchor =
+                    FitnessAnchorRecord(
+                        source = AnchorSource.MANUAL.name,
+                        date = "2027-01-02",
+                        distanceMeters = 5000.0,
+                        timeSeconds = 1200.0,
+                        vdot = AnchorSelector.anchorVdot(candidate),
+                    ),
+            )
+        // Exact description emitted by PlanDetailsBlock at cac60073 for this anchor.
+        val mainEraDescription =
+            """Created by RunningCoach.
+<!-- runningcoach:v1
+{"ownerId":"i1","athleteId":"i2","method":"DANIELS","raceDate":null,"raceDistanceMeters":null,"requestedStartDate":null,"runsPerWeek":null,"peakCeiling":null,"basis":null,"goalTimeSec":null,"goalBeforeLayoff":null,"origin":"GENERATED","planType":"RACE","taperWeeks":null,"downWeekEvery":null,"downWeekIndexes":[],"replacedLongestRuns":{},"replacedVolumes":{},"stretches":[],"limitedWeekdays":{},"runCaps":null,"runDays":null,"longRunDay":null,"levels":null,"revisedFrom":null,"realignedLayoff":null,"postRaceVolume":null,"buildPeakWeek":null,"builtOn":null,"pacesEstimated":false,"distanceUnit":null,"walksCounted":null,"fitnessAnchor":{"source":"MANUAL","date":"2027-01-02","distanceMeters":5000.0,"timeSeconds":1200.0,"vdot":49.806233428066335,"activityId":null}}
+/runningcoach -->"""
 
-        assertTrue("\"fitnessAnchor\":{\"source\":\"MANUAL\"" in mainEraPayload)
-        assertFalse("projected" in mainEraPayload)
-        val found = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 42))
+        assertEquals(mainEraDescription, PlanDetailsBlock.descriptionFor(legacyRecord, null))
+        assertFalse("\"projected\"" in mainEraDescription)
+        val found = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(mainEraDescription, "i1", "i2", 42))
         assertEquals(AnchorSource.MANUAL.name, found.record.fitnessAnchor?.source)
         assertEquals(false, found.record.fitnessAnchor?.projected)
     }
