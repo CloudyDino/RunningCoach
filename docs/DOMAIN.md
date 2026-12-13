@@ -463,13 +463,14 @@ and chapter) or is marked as the app's own choice.
   applied-plan workouts and loose planned runs both count. An event paired to an activity already completed today is not
   counted twice. Projected runs are measured like completed runs, then current and established volume, the recent longest
   run, recent injury and the run pattern use the same history rules below; calendar SICK, INJURED, HOLIDAY and away spans
-  therefore keep their existing effects. History   is measured as of the Monday on or before the start, dropping that
-  partial start week. Coverage is contiguous from the current week: it counts when completed or planned runs exist,
-  and each following week extends coverage only when planned runs exist. The Monday after the last such week is the
-  projection's as-of date, capped at the Monday on or before the plan start; an empty week stops coverage, so later runs
-  remain unknown rather than filling intervening weeks with zeros. At least one future week must be covered to use the
-  projection; otherwise the app falls back to today's history. Completed and planned weeks can therefore combine in the
-  four-week current-volume window. This contiguous-coverage rule and the partial-week choice are app default (no book source).
+  therefore keep their existing effects. History is measured as of the Monday on or before the start, dropping that
+  partial start week. Coverage is contiguous from the current week: it counts when completed or planned runs exist.
+  Restricted weeks are skipped without ending coverage; planned runs in a restricted week count, while an empty
+  restricted week does not. An empty unrestricted week stops coverage, so later runs remain unknown rather than filling
+  intervening weeks with zeros. The Monday after the last covered run week is the projection's as-of date, capped at
+  the Monday on or before the plan start. At least one future week must be covered to use the projection; otherwise the
+  app falls back to today's history. Completed and planned weeks can therefore combine in the four-week current-volume
+  window. This contiguous-coverage rule and the partial-week choice are app default (no book source).
   When applying a later-starting plan, the replace confirmation uses the Monday on or before its requested start as the
   delete boundary, except that today's first changeable day takes precedence when later. Earlier workouts stay on the
   calendar so the athlete can complete them first; their calendar chips say "From <old plan name>" and remain uneditable.
@@ -1507,12 +1508,12 @@ Test: [DashboardFitnessTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardFi
 ## Plan builder estimate
 
 The plan builder automatically calculates starting Fitness (CTL) and Fatigue (ATL) values and shows them in an
-estimate-only Fitness/Fatigue/Form chart. For a future start it uses intervals.icu's complete `ctl`/`atl` wellness pair
-on the day before the plan starts;
-for a start today or earlier it uses today's pair. If that exact future day is missing and projected history has enough calendar coverage, it carries the latest complete
-pair forward using the estimated loads of those same projected calendar runs. With no complete pair, it starts at zero
-and applies those estimated loads. The form names this assumption, and keeps wellness-unavailable distinct from no
-history. Without a usable history projection, it decays the latest complete pair without training:
+estimate-only Fitness/Fatigue/Form chart; they are not form inputs. For a future start it uses intervals.icu's complete
+`ctl`/`atl` wellness pair on the day before the plan starts; for a start today or earlier it uses today's pair. If that
+future day is missing and projected history has enough calendar coverage, it carries the latest complete pair forward
+using the estimated loads of those projected calendar runs. With no complete pair, it starts at zero and applies those
+estimated loads. Wellness-unavailable remains distinct from no history. Without a usable history projection, it decays
+the latest complete pair without training:
 `value × exp(−days / τ)`, with `τ = 42` days for CTL and `τ = 7` days for ATL. With no pair and no projected loads, or if
 the wellness read fails and no projection is usable, both values default to `0`. These fallback choices are app defaults
 (no book source).
@@ -1534,19 +1535,18 @@ plans). Each step contributes `duration in hours × (T pace / step pace)² × 10
 summed. The intervals.icu OpenAPI `Activity` schema exposes `icu_training_load` on activity summaries. The app calibrates
 raw estimates by the median of
 `intervals.icu icu_training_load / raw pace-load estimate` for recent completed running activities with distance, moving
-time and an upstream load. At least three valid runs are required; below that the app uses the unscaled estimate and
-labels it uncalibrated. The displayed median absolute percentage error is in-sample calibration fit, not a held-out
-accuracy guarantee. Planned workout load and the projected chart are estimates, not inputs to plan generation, checks or
-writes.
+time and an upstream load. At least three valid runs are required for an athlete-specific scale; below that the app uses
+the unscaled estimate. The preview identifies estimates with its "Fitness projection" title and per-workout "Est. load"
+chips. Planned workout load and the projected chart are estimates, not inputs to plan generation, checks or writes.
 
-Starting from the fields, the chart applies each plan day's total estimated workout load with the exponential recurrence
+Starting from the calculated values, the chart applies each plan day's total estimated workout load with the exponential recurrence
 `next = previous + (daily load − previous) × (1 − exp(−1 / τ))`, using the same 42-day CTL and 7-day ATL constants.
-When the plan starts today, the fields still use today's intervals.icu values, but the chart's anchor date is yesterday so
-today's estimated workout load is included in its first projected step.
+When the plan starts today, the values still use today's intervals.icu wellness, but the chart's anchor date is yesterday
+so today's estimated workout load is included in its first projected step.
 Fitness and Fatigue share a chart; Form is plotted beneath in a second chart with its own value range, so the difference
 remains legible rather than being compressed against CTL and ATL. The Dashboard keeps its dashed style for future
 projection days. The plan preview draws its estimated lines solid and omits the Start/Estimated callouts above its
-charts; its load-estimate caption remains. Its x-axis selects one fitting cadence—weekly, every two weeks, then every
+charts. Its x-axis selects one fitting cadence—weekly, every two weeks, then every
 four weeks or a wider multiple of four—and labels every selected Monday tick without overlap.
 
 The plan preview follows the same device-local Form display choice as the Dashboard: absolute mode keeps the existing
