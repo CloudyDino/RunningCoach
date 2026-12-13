@@ -28,6 +28,7 @@ import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.FitnessProjection
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GeneratedPlan
@@ -55,6 +56,7 @@ import com.runningcoach.domain.StepAmount
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.formatShortDate
@@ -99,6 +101,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -214,7 +217,11 @@ class RevisionServiceTest {
     }
 
     /** A stateful stand-in for the owner's library, applied plan, calendar and history. */
-    private inner class Library {
+    private inner class Library(
+        wellnessBody: String = "[]",
+        startingCtl: Int? = 53,
+        startingAtl: Int? = 61,
+    ) {
         val folders =
             mutableListOf(
                 FolderDto(
@@ -223,8 +230,8 @@ class RevisionServiceTest {
                     "PLAN",
                     "${start}T00:00:00",
                     OWNER,
-                    startingCtl = 53,
-                    startingAtl = 61,
+                    startingCtl = startingCtl,
+                    startingAtl = startingAtl,
                 ),
             )
         val workouts = oldWorkouts.toMutableList()
@@ -335,7 +342,7 @@ class RevisionServiceTest {
                 val range = LocalDate.parse(request.url.parameters["oldest"])..LocalDate.parse(request.url.parameters["newest"])
                 respondJson(json(history().filter { LocalDate.parse(it.startDateLocal.take(DATE_LENGTH)) in range }))
             }
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = wellnessBody)
             server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = json(AthleteDto(OWNER)))
         }
 
@@ -599,6 +606,23 @@ class RevisionServiceTest {
                     .getValue("$REVISED_ID")
                     .deletedWorkouts,
             )
+        }
+
+    @Test
+    fun `Away revision omits starting CTL and ATL when wellness and source folder values are unavailable`() =
+        runTest {
+            Library(startingCtl = null, startingAtl = null)
+            storePrefs()
+            val revisions = revisions()
+            val context = analyse()
+            val ctx = checkNotNull(context.accept)
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptAway(context.away(), ctx, OWNER))
+
+            assertIs<CreateResult.Success>(revisions.acceptAway(context.away(), ctx, OWNER, prompt.token))
+
+            val body = Json.parseToJsonElement(server.writes().first().body).jsonObject
+            assertFalse("starting_ctl" in body)
+            assertFalse("starting_atl" in body)
         }
 
     @Test
@@ -1644,8 +1668,8 @@ class RevisionServiceTest {
     @Test
     fun `AC 146, 71, 225 Realign Accept writes exactly the proposed workouts in a realigned folder and replaces the old ones`() =
         runTest {
-            val library = Library()
             layoff()
+            val library = Library(wellnessBody = """[{"id":"$today","ctl":72.0,"atl":81.0}]""")
             val sharedCeiling = checkNotNull(replacedRecord.peakCeiling)
             replacedRecord =
                 replacedRecord.copy(
@@ -1659,6 +1683,17 @@ class RevisionServiceTest {
             val card = context.realignCard()
             assertTrue(card.writable, "${card.proposal.failingChecks} ${card.proposal.notes}")
             val proposed = checkNotNull(card.proposal.plan)
+            val expectedStart =
+                FitnessProjection.startingValues(
+                    listOf(
+                        WellnessRecord(
+                            today.toKotlinLocalDate(),
+                            mapOf("ctl" to 72.0, "atl" to 81.0),
+                        ),
+                    ),
+                    today.toKotlinLocalDate(),
+                    proposed.spec.startDate,
+                )
 
             val prompt = revisions.acceptRealign(card.proposal, checkNotNull(context.accept), OWNER)
             assertEquals(OLD_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(prompt).token.planId)
@@ -1678,14 +1713,14 @@ class RevisionServiceTest {
             assertEquals("$NAME (realigned ${formatShortDate(today)})", folderBody.getValue("name").jsonPrimitive.content)
             assertEquals("${revisedStart}T00:00:00", folderBody.getValue("start_date_local").jsonPrimitive.content)
             assertEquals(
-                53,
+                expectedStart.fitness.roundToInt(),
                 folderBody
                     .getValue("starting_ctl")
                     .jsonPrimitive.content
                     .toInt(),
             )
             assertEquals(
-                61,
+                expectedStart.fatigue.roundToInt(),
                 folderBody
                     .getValue("starting_atl")
                     .jsonPrimitive.content

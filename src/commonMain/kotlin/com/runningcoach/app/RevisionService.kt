@@ -8,10 +8,13 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.AvailabilityRules
 import com.runningcoach.domain.CalendarMapper
+import com.runningcoach.domain.FitnessProjection
+import com.runningcoach.domain.FitnessStartSource
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GradedReturn
+import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanRevision
@@ -24,9 +27,11 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.mondayOnOrBefore
+import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlin.math.roundToInt
 
 /**
  * Writes the plans an Away card revises (SPEC AC 69–72, 215, 219, 225) and those a Realign card proposes (AC 146, 224):
@@ -244,17 +249,46 @@ class RevisionService(
         if (written.startDate < first || written.workouts.any { it.date < first }) {
             return PlanWriter.newDayFailure(PlanWriter.PREFLIGHT_CALL)
         }
+        val startingValues = replacementFitnessValue(folder, written.startDate, today)
         val revision =
             written.copy(
                 name = RevisionNames.name(folder.name, verb, today, folders.map { it.name }.toSet()),
                 revises = ctx.folderId,
-                startingCtl = folder.startingCtl,
-                startingAtl = folder.startingAtl,
+                startingCtl = startingValues.first,
+                startingAtl = startingValues.second,
                 preflight = {
                     if (!selected(athleteId, selectionEpoch)) OTHER_SELECTED_ATHLETE else unchanged(ctx, athleteId)
                 },
             )
         return writer.write(revision, CreateMode.CREATE_AND_APPLY, athleteId, token, selectionEpoch)
+    }
+
+    private suspend fun replacementFitnessValue(
+        source: FolderSnapshot,
+        startDate: LocalDate,
+        today: LocalDate,
+    ): Pair<Int?, Int?> {
+        val wellness =
+            try {
+                session.analysisWellness(
+                    today.minus(LOOKBACK_WEEKS, DateTimeUnit.WEEK),
+                    maxOf(today, startDate.minus(1, DateTimeUnit.DAY)),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        val values = FitnessProjection.startingValues(wellness, today, startDate)
+        val readValues =
+            values.takeUnless {
+                it.source == FitnessStartSource.NO_HISTORY ||
+                    it.source == FitnessStartSource.UNAVAILABLE ||
+                    it.source == FitnessStartSource.PROJECTED_RUNS_NO_HISTORY ||
+                    it.source == FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE
+            }
+        return (readValues?.fitness?.roundToInt() ?: source.startingCtl) to
+            (readValues?.fatigue?.roundToInt() ?: source.startingAtl)
     }
 
     private fun selected(
