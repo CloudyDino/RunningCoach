@@ -40,9 +40,12 @@ data class AnalysisInput(
     val goalBeforeLayoff: GoalBeforeLayoff? = null,
     /** The current fitness anchor [anchorVdot] comes from, and its activity's name; null without one. */
     val anchor: AnchorCandidate? = null,
-    /** Whether [anchor] is the stored projected anchor used to set this plan's paces. */
+    /** Whether [anchor] is projected; used by direct realignment inputs that do not supply [realignAnchor]. */
     val anchorProjected: Boolean = false,
     val anchorName: String? = null,
+    /** The fitness anchor to carry into Realign; threshold advice always uses [anchor] and [anchorVdot]. */
+    val realignAnchor: AnchorCandidate? = null,
+    val realignAnchorProjected: Boolean = false,
     /** The id of the athlete's first sport-settings record covering `Run`, the one the threshold card writes. */
     val thresholdSettingsId: Long? = null,
     /** The plan folder whose shared anchor a threshold action must still match, when one supplied the paces. */

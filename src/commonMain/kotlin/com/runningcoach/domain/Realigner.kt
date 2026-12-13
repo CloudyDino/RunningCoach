@@ -251,8 +251,13 @@ object Realigner {
             PlanRequest(
                 name = plan.folder.name,
                 method = plan.method,
-                anchor = input.anchor,
-                anchorProjected = input.anchorProjected,
+                anchor = input.realignAnchor ?: input.anchor,
+                anchorProjected =
+                    if (input.realignAnchor != null) {
+                        input.realignAnchorProjected
+                    } else {
+                        input.anchorProjected
+                    },
                 goal = goal,
                 startDate = first,
                 runsPerWeek = input.runsPerWeek,

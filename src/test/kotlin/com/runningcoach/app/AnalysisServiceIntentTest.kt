@@ -31,18 +31,24 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.bodyText
+import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.testing.weekEditIds
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -53,6 +59,7 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -150,6 +157,86 @@ class AnalysisServiceIntentTest {
         }
 
     @Test
+    fun `threshold Accept uses the real local anchor when the plan stores a projected anchor`() =
+        runTest {
+            val localDate = today.minusDays(5)
+            val activities =
+                """[{"id":"local-race","start_date_local":"${localDate}T07:00:00","type":"Run","distance":10000,"moving_time":2700,""" +
+                    """"elapsed_time":2700,"race":true,"name":"Local race"}]"""
+            val candidate =
+                AnchorCandidate(
+                    AnchorSource.RACE,
+                    kotlinx.datetime.LocalDate.parse(localDate.toString()),
+                    10000.0,
+                    2700.0,
+                    "local-race",
+                )
+            val projectedVdot = 41.0
+            val projected =
+                FitnessAnchorRecord(
+                    source = AnchorSource.RACE.name,
+                    date = today.minusDays(1).toString(),
+                    distanceMeters = FIVE_K_M,
+                    timeSeconds = Vdot.raceTimeSec(projectedVdot, FIVE_K_M),
+                    vdot = projectedVdot,
+                    projected = true,
+                )
+            val settingsId = 9001L
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER",
+                body = """{"id":"$OWNER","sportSettings":[{"id":$settingsId,"types":["Run"],"threshold_pace":null}]}""",
+            )
+            appliedFolderOverItsCeiling(activities = activities)
+            store.update {
+                it.copy(
+                    plans =
+                        mapOf(
+                            "$APPLIED_ID" to
+                                PlanRecord(
+                                    APPLIED_ID,
+                                    OWNER,
+                                    OWNER,
+                                    MethodId.DANIELS.name,
+                                    peakCeiling = PEAK_M,
+                                    fitnessAnchor = projected,
+                                ),
+                        ),
+                )
+            }
+            var storedPace: String? = null
+            server.on(HttpMethod.Get, "/athlete/$OWNER/sport-settings") {
+                val pace = storedPace?.let { ""","threshold_pace":$it""" }.orEmpty()
+                respondJson("""[{"id":$settingsId,"types":["Run"]$pace}]""")
+            }
+            server.on(HttpMethod.Put, "/athlete/$OWNER/sport-settings/$settingsId") { request ->
+                val body = Json.parseToJsonElement(request.bodyText()).jsonObject
+                storedPace = body.getValue("threshold_pace").jsonPrimitive.content
+                respondJson("""{"id":$settingsId,"threshold_pace":$storedPace}""")
+            }
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities/.+",
+                body = """[{"id":"local-race","race":true,"icu_intervals":[]}]""",
+            )
+
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+            try {
+                val suggestion = AnalysisService(session).analyse(null, null).suggestions.single { it.ruleId == RuleIds.THRESHOLD }
+                val write = assertIs<SuggestionAction.WriteThreshold>(suggestion.action)
+
+                assertEquals(candidate, write.anchor)
+                assertEquals(localDate.toString(), suggestion.threshold?.anchorDate?.toString())
+                assertIs<AcceptResult.Success>(ThresholdWriter(session).write(OWNER, write))
+                assertNotNull(storedPace)
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
     fun `a generated Post-race record exempts the applied plan from rule 1, and the same intent on an external record does not`() =
         runTest {
             appliedFolderOverItsCeiling()
@@ -220,9 +307,10 @@ class AnalysisServiceIntentTest {
                     projected = true,
                 )
             val realignedFromProjection = realignedInput(base.copy(fitnessAnchor = projected))
-            assertEquals(AnchorSource.RACE, realignedFromProjection?.anchor?.source)
-            assertEquals(projectedVdot, AnchorSelector.anchorVdot(realignedFromProjection!!.anchor!!), 0.02)
-            assertTrue(realignedFromProjection.anchorProjected)
+            assertNull(realignedFromProjection?.anchor, "the projected value is not a threshold anchor")
+            assertEquals(AnchorSource.RACE, realignedFromProjection?.realignAnchor?.source)
+            assertEquals(projectedVdot, AnchorSelector.anchorVdot(realignedFromProjection!!.realignAnchor!!), 0.02)
+            assertTrue(realignedFromProjection.realignAnchorProjected)
 
             val newerResult =
                 ManualRaceRecord(
@@ -232,9 +320,9 @@ class AnalysisServiceIntentTest {
                 )
             store.update { it.copy(athletes = mapOf(OWNER to AthleteSettings(manualRaceResults = listOf(newerResult)))) }
             val newerEffort = realignedInput(base.copy(fitnessAnchor = projected))
-            assertEquals(AnchorSource.MANUAL, newerEffort?.anchor?.source)
-            assertEquals(35.0, AnchorSelector.anchorVdot(newerEffort!!.anchor!!), 0.02)
-            assertFalse(newerEffort.anchorProjected)
+            assertEquals(AnchorSource.MANUAL, newerEffort?.realignAnchor?.source)
+            assertEquals(35.0, AnchorSelector.anchorVdot(newerEffort!!.realignAnchor!!), 0.02)
+            assertFalse(newerEffort.realignAnchorProjected)
         }
 
     @Test

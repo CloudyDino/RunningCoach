@@ -156,17 +156,15 @@ class AnalysisService(
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
         val storedRaceDate = record?.goalRaceDate?.let(LocalDate::parse)
         val plan = folder?.let { classify(it, workouts, record, method) }
-        // A plan built from paces estimated from the easy runs is realigned from the same estimate while there is still
-        // no race or effort (batch A COR-1); the threshold card keeps to a real effort (it reads [currentVdot]).
+        // Threshold advice and writes retain the athlete's current anchor. Realign alone carries a stored projected
+        // anchor until a newer real effort supersedes it.
         val anchor =
-            if (projectedPlanAnchor != null) {
-                newerEffort ?: projectedPlanAnchor
-            } else {
-                localEffort ?: record?.takeIf { it.pacesEstimated }?.let {
-                    val floor = DtoMapping.runSportSettings(athlete)?.let(DtoMapping::thresholdHrFloor)
-                    AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today, floor)
-                }
+            localEffort ?: record?.takeIf { it.pacesEstimated }?.let {
+                val floor = DtoMapping.runSportSettings(athlete)?.let(DtoMapping::thresholdHrFloor)
+                AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today, floor)
             }
+        val realignAnchor = if (projectedPlanAnchor != null) newerEffort ?: projectedPlanAnchor else anchor
+        val realignAnchorProjected = projectedPlanAnchor != null && realignAnchor == projectedPlanAnchor
         val raceDate =
             storedRaceDate ?: plan
                 ?.workouts
@@ -227,8 +225,10 @@ class AnalysisService(
                 goalTimeSec = record?.goalTimeSec,
                 goalBeforeLayoff = record?.goalBeforeLayoff?.let(DtoMapping::goalBeforeLayoff),
                 anchor = anchor,
-                anchorProjected = projectedPlanAnchor != null && anchor == projectedPlanAnchor,
+                anchorProjected = false,
                 anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
+                realignAnchor = realignAnchor,
+                realignAnchorProjected = realignAnchorProjected,
                 thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
                 thresholdAnchorFolderId = null,
                 planIntent = planIntent,
