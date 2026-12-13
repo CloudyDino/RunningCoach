@@ -23,6 +23,7 @@ import com.runningcoach.domain.Availability
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.FitnessStartSource
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.LOOKBACK_WEEKS
@@ -730,6 +731,37 @@ class GeneratorHolderTest {
                         .jsonPrimitive.content
                         .toInt(),
                 )
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun `wellness failure omits untouched starting CTL and ATL from the folder POST`() =
+        runTest {
+            ownerActivities()
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", HttpStatusCode.ServiceUnavailable, "{}")
+            ownerWrites()
+            val (session, holder) = holder()
+            try {
+                holder.previewValidPlan()
+                assertTrue(
+                    holder.state.value.startingFitnessSource in
+                        setOf(FitnessStartSource.UNAVAILABLE, FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE),
+                )
+                holder.createOnly().join()
+
+                assertIs<CreateResult.Success>(holder.state.value.result)
+                val body =
+                    Json
+                        .parseToJsonElement(
+                            bed.server
+                                .writes()
+                                .single { it.method == "POST" && it.path == "/athlete/$OWNER/folders" }
+                                .body,
+                        ).jsonObject
+                assertFalse("starting_ctl" in body)
+                assertFalse("starting_atl" in body)
             } finally {
                 session.close()
             }
