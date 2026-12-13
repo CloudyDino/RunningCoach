@@ -243,6 +243,24 @@ data class GeneratorState(
     val startingFatigueValue: Double? get() = nonNegativeFinite(startingFatigue)
 }
 
+internal fun GeneratorState.folderStartingValue(field: Prefill): Double? {
+    val value: Double?
+    val source: FitnessStartSource?
+    when (field) {
+        Prefill.STARTING_FITNESS -> {
+            value = startingFitnessValue
+            source = startingFitnessSource
+        }
+        Prefill.STARTING_FATIGUE -> {
+            value = startingFatigueValue
+            source = startingFatigueSource
+        }
+        else -> return null
+    }
+    val unavailable = source == FitnessStartSource.UNAVAILABLE || source == FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE
+    return value.takeUnless { field in prefilled && unavailable }
+}
+
 /**
  * The plan after a Post-race plan's recovery, whose [lastRecoveryDay] is near (SPEC AC 130): it starts on [startDate],
  * with that plan's [method], and Base building builds to its [vRace], in that method's unit (null: none recorded).

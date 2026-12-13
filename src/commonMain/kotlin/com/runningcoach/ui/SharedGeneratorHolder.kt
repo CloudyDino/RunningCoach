@@ -32,7 +32,6 @@ import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.FitnessProjection
-import com.runningcoach.domain.FitnessStartSource
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.InjuryCalendarReport
@@ -1189,8 +1188,8 @@ open class SharedGeneratorHolder(
                 session.selectionEpoch,
                 current.startingFitness,
                 current.startingFatigue,
-                folderStartingValue(current, Prefill.STARTING_FITNESS),
-                folderStartingValue(current, Prefill.STARTING_FATIGUE),
+                current.folderStartingValue(Prefill.STARTING_FITNESS),
+                current.folderStartingValue(Prefill.STARTING_FATIGUE),
             )
         return planWrite.launch(athleteId, draft) {
             draftIsCurrent(draft) && athleteId == session.selectedAthleteId.value
@@ -1202,29 +1201,8 @@ open class SharedGeneratorHolder(
         return draft.inputVersion == inputVersion &&
             draft.startingFitnessText == current.startingFitness &&
             draft.startingFatigueText == current.startingFatigue &&
-            draft.startingFitness == folderStartingValue(current, Prefill.STARTING_FITNESS) &&
-            draft.startingFatigue == folderStartingValue(current, Prefill.STARTING_FATIGUE)
-    }
-
-    private fun folderStartingValue(
-        form: GeneratorState,
-        field: Prefill,
-    ): Double? {
-        val source =
-            when (field) {
-                Prefill.STARTING_FITNESS -> form.startingFitnessSource
-                Prefill.STARTING_FATIGUE -> form.startingFatigueSource
-                else -> return null
-            }
-        val value =
-            when (field) {
-                Prefill.STARTING_FITNESS -> form.startingFitnessValue
-                Prefill.STARTING_FATIGUE -> form.startingFatigueValue
-                else -> return null
-            }
-        val wellnessUnavailable =
-            source == FitnessStartSource.UNAVAILABLE || source == FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE
-        return value.takeUnless { field in form.prefilled && wellnessUnavailable }
+            draft.startingFitness == current.folderStartingValue(Prefill.STARTING_FITNESS) &&
+            draft.startingFatigue == current.folderStartingValue(Prefill.STARTING_FATIGUE)
     }
 
     /** Shows [outcome] when its athlete is selected, else keeps it until that athlete is selected again. */

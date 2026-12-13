@@ -768,6 +768,37 @@ class GeneratorHolderTest {
         }
 
     @Test
+    fun `both unavailable prefill sources omit folder anchors but edited values remain writable`() {
+        val unavailableSources =
+            listOf(
+                FitnessStartSource.UNAVAILABLE,
+                FitnessStartSource.PROJECTED_RUNS_UNAVAILABLE,
+            )
+        unavailableSources.forEach { source ->
+            val untouched =
+                GeneratorState(
+                    startingFitness = "0",
+                    startingFatigue = "0",
+                    startingFitnessSource = source,
+                    startingFatigueSource = source,
+                    prefilled = setOf(Prefill.STARTING_FITNESS, Prefill.STARTING_FATIGUE),
+                )
+            assertNull(untouched.folderStartingValue(Prefill.STARTING_FITNESS), "$source")
+            assertNull(untouched.folderStartingValue(Prefill.STARTING_FATIGUE), "$source")
+        }
+
+        val edited =
+            GeneratorState(
+                startingFitness = "12.5",
+                startingFatigue = "8.5",
+                startingFitnessSource = null,
+                startingFatigueSource = null,
+            )
+        assertEquals(12.5, edited.folderStartingValue(Prefill.STARTING_FITNESS))
+        assertEquals(8.5, edited.folderStartingValue(Prefill.STARTING_FATIGUE))
+    }
+
+    @Test
     fun `QA-6 a kilometre user's preview is titled and written in km, and the record keeps the unit`() =
         runTest {
             ownerActivities()
