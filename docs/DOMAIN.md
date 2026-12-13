@@ -1533,14 +1533,18 @@ Starting from the fields, the chart applies each plan day's total estimated work
 When the plan starts today, the fields still use today's intervals.icu values, but the chart's anchor date is yesterday so
 today's estimated workout load is included in its first projected step.
 Fitness and Fatigue share a chart; Form is plotted beneath in a second chart with its own value range, so the difference
-remains legible rather than being compressed against CTL and ATL. Estimated days use the Fitness chart's dashed style.
+remains legible rather than being compressed against CTL and ATL. The Dashboard keeps its dashed style for future
+projection days. The plan preview draws its estimated lines solid and omits the Start/Estimated callouts above its
+charts; its load-estimate caption remains. Its x-axis selects one fitting cadence—weekly, every two weeks, or the first
+Monday of each month for a longer/narrower chart—and labels every selected Monday tick without overlap.
+
 The plan preview follows the same device-local Form display choice as the Dashboard: absolute mode keeps the existing
 `ctl − atl` values, bands and range exactly; percentage mode uses `(ctl − atl) / ctl × 100`, skips points with
-`ctl ≤ 0`, and draws the percentage bands at −30, −10, +5 and +20. The legend names these percentage ranges, and each
-Form line segment is split and colored by its selected mode's zone at interpolated threshold crossings, using the
-theme's existing error, success, neutral, data and attention roles. Its screen-reader description uses the same mode
-and gives the zone at the start, highest-Form day and end. The Dashboard keeps its existing Fitness/Fatigue graph and
-Form scale; it does not draw this Form line chart.
+`ctl ≤ 0`, and draws the percentage bands at −30, −10, +5 and +20. Its legend runs from Transition down to High risk
+and names the selected mode's bands. Each Form line segment is split and colored by its selected mode's zone at
+interpolated threshold crossings, using the theme's existing error, success, neutral, data and attention roles. Its
+screen-reader description uses the same mode and gives the zone at the start, highest-Form day and end. The Dashboard
+keeps its existing Fitness/Fatigue graph and Form scale; it does not draw this Form line chart.
 
 Load-estimation choices above are app defaults (no book source). Source: [TrainingLoad.kt](/src/commonMain/kotlin/com/runningcoach/domain/TrainingLoad.kt),
 [SharedGeneratorHolder.kt](/src/commonMain/kotlin/com/runningcoach/ui/SharedGeneratorHolder.kt).

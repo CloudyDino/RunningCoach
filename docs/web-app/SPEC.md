@@ -360,7 +360,7 @@ by the lock.
 |---|---|---|
 | Dashboard | Fitness, Form, race, weekly volume, workout, readiness, suggestions | Same information, units, Form display choice and failure/empty states |
 | Calendar | Month navigation, details, move/swap/delete, sick/injured/holiday spans | Same decisions and reviews; mouse, touch and keyboard-accessible alternatives, including drag-to-move plan workouts |
-| Plan | Daniels/Singles; Race, Base, Maintenance, Recovery; preview/apply/replace | Same inputs, plan output, safety checks, review and receipt; editable starting CTL/ATL and estimate-only workout load plus Fitness/Fatigue/Form preview |
+| Plan | Daniels/Singles; Race, Base, Maintenance, Recovery; preview/apply/replace | Same inputs, plan output, safety checks, review and receipt; editable starting CTL/ATL and estimate-only workout load plus Fitness/Fatigue/Form preview with solid estimated lines, evenly spaced Monday ticks and no Start/Estimated chart callouts |
 | Suggestions | Rule-based review, reject/accept, Away, Limited and Realign | Same content, selection, stale-review safeguards and write behavior |
 | Settings | Athlete/coach, units, theme, Form shown as, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
 | Persistence | File and OS keyring | IndexedDB safety records, optional saved credentials, export/import and failure recovery |
@@ -462,6 +462,11 @@ Wasm.
     until overridden per device. Both display modes cover the Dashboard and
     plan preview, including non-positive CTL, percentage zone boundaries,
     legends, labels, accessible text and persistence.
+11. New plan folders send the builder's starting CTL/ATL through intervals.icu's
+    integer `starting_ctl`/`starting_atl` fields. A revision or replacement
+    carries those fields from the source folder. The plan preview keeps its
+    estimated lines solid and its Monday ticks at one fitting weekly,
+    fortnightly or monthly cadence.
 
 ## Estimate and risks
 

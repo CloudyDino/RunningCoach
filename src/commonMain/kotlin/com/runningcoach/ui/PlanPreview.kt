@@ -95,18 +95,7 @@ internal fun FitnessProjectionView(
     calibration: TrainingLoadCalibration?,
 ) {
     if (days.isEmpty()) return
-    val anchorDate = days.first().date
-    val view =
-        FitnessView(
-            today = anchorDate,
-            days = days.map { FitnessDay(it.date, it.fitness, it.fatigue) },
-            anchorLabel = "Start",
-            projectionLabel = "Estimated",
-            formAsPercent = LocalFormAsPercent.current,
-            showProjectionLabels = false,
-            dashProjected = false,
-            regularXAxisTicks = true,
-        )
+    val view = fitnessProjectionChartView(days, LocalFormAsPercent.current)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Text("Fitness projection", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
         Muted(loadEstimateCaption(calibration))
@@ -114,6 +103,23 @@ internal fun FitnessProjectionView(
         Text("Form", Modifier.asHeading(), style = MaterialTheme.typography.titleSmall)
         FitnessChart(view.copy(includeFormZonesInText = true), series = fitnessChartSeries(formOnly = true))
     }
+}
+
+internal fun fitnessProjectionChartView(
+    days: List<FitnessProjectionDay>,
+    formAsPercent: Boolean,
+): FitnessView {
+    val anchorDate = days.first().date
+    return FitnessView(
+        today = anchorDate,
+        days = days.map { FitnessDay(it.date, it.fitness, it.fatigue) },
+        anchorLabel = "Start",
+        projectionLabel = "Estimated",
+        formAsPercent = formAsPercent,
+        showProjectionLabels = false,
+        dashProjected = false,
+        regularXAxisTicks = true,
+    )
 }
 
 internal fun loadEstimateCaption(calibration: TrainingLoadCalibration?): String =

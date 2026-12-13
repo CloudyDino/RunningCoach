@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import com.runningcoach.domain.FitnessProjectionDay
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -40,6 +41,25 @@ class FitnessChartProjectionTest {
 
         assertTrue(projectionIsDashed(view))
         assertFalse(projectionIsDashed(view.copy(dashProjected = false)))
+    }
+
+    @Test
+    fun `plan preview configures hidden labels solid lines and regular Monday ticks in either form mode`() {
+        val start = LocalDate(2026, 12, 7)
+        val days =
+            listOf(
+                FitnessProjectionDay(start, 50.0, 60.0, 0.0),
+                FitnessProjectionDay(start.plus(1, kotlinx.datetime.DateTimeUnit.DAY), 51.0, 59.0, 20.0),
+            )
+
+        listOf(false, true).forEach { asPercent ->
+            val view = fitnessProjectionChartView(days, asPercent)
+
+            assertFalse(view.showProjectionLabels)
+            assertFalse(view.dashProjected)
+            assertTrue(view.regularXAxisTicks)
+            assertEquals(asPercent, view.formAsPercent)
+        }
     }
 
     @Test
