@@ -292,7 +292,10 @@ data class PlanRecord(
     }
 }
 
-/** The selected plan-builder anchor and the VDOT used to generate its paces. */
+/**
+ * The selected plan-builder anchor and VDOT used to generate its paces. [projected] marks a VDOT projected from planned
+ * training; [source] remains the underlying measured anchor's source for compatibility.
+ */
 @Serializable
 data class FitnessAnchorRecord(
     val source: String,
@@ -301,6 +304,7 @@ data class FitnessAnchorRecord(
     val timeSeconds: Double,
     val vdot: Double,
     val activityId: String? = null,
+    val projected: Boolean = false,
 )
 
 /** A moved calendar event of [PlanRecord.movedEvents]: the plan workout [workoutId] it holds, on athlete [athleteId]'s calendar. */

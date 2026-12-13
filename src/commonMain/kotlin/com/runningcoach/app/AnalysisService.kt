@@ -41,6 +41,17 @@ internal const val ANALYSIS_EVENTS_BACK_DAYS = 28L
 /** Days of calendar events read after today. */
 internal const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 
+/** The plan links of another folder remain calendar load, never completions of the plan being analysed. */
+internal fun workoutIdsByEvent(
+    folderId: Long?,
+    events: List<CalendarEvent>,
+    moved: Map<Long, Long>,
+): Map<Long, Long> =
+    moved +
+        events
+            .filter { folderId != null && it.planFolderId == folderId }
+            .mapNotNull { event -> event.planWorkoutId?.let { event.id to it } }
+
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
 class AnalysisService(
     private val session: AnalysisSession,
@@ -132,6 +143,15 @@ class AnalysisService(
         val planAnchor = planAnchorRecord?.toCandidateOrNull()
         val planVdot = planAnchorRecord?.vdot
         val currentVdot = localEffort?.let(AnchorSelector::anchorVdot)
+        val projectedPlanAnchor = planAnchor?.takeIf { planAnchorRecord?.projected == true }
+        val newerEffort =
+            planAnchorRecord
+                ?.takeIf { projectedPlanAnchor != null }
+                ?.let { anchorRecord ->
+                    anchorCandidates(runs, settings, today)
+                        .filter { it.date > LocalDate.parse(anchorRecord.date) }
+                        .let { AnchorSelector.defaultAnchor(it, today) }
+                }
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
         val storedRaceDate = record?.goalRaceDate?.let(LocalDate::parse)
@@ -139,9 +159,13 @@ class AnalysisService(
         // A plan built from paces estimated from the easy runs is realigned from the same estimate while there is still
         // no race or effort (batch A COR-1); the threshold card keeps to a real effort (it reads [currentVdot]).
         val anchor =
-            localEffort ?: record?.takeIf { it.pacesEstimated }?.let {
-                val floor = DtoMapping.runSportSettings(athlete)?.let(DtoMapping::thresholdHrFloor)
-                AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today, floor)
+            if (projectedPlanAnchor != null) {
+                newerEffort ?: projectedPlanAnchor
+            } else {
+                localEffort ?: record?.takeIf { it.pacesEstimated }?.let {
+                    val floor = DtoMapping.runSportSettings(athlete)?.let(DtoMapping::thresholdHrFloor)
+                    AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today, floor)
+                }
             }
         val raceDate =
             storedRaceDate ?: plan
@@ -155,7 +179,7 @@ class AnalysisService(
         // A run pairs with its event's workout: by the event's plan link, or for an event a move left without one, by the
         // plan record's map of this athlete's moved events (move SPEC AC 133).
         val moved = MovedEvents.of(record, folder?.id, session.analysisOwnerId, athleteId, events)
-        val workoutIdByEvent = moved + events.mapNotNull { e -> e.planWorkoutId?.let { e.id to it } }
+        val workoutIdByEvent = workoutIdsByEvent(folder?.id, events, moved)
         val completed =
             activities.mapNotNull { a ->
                 a.pairedEventId?.let(workoutIdByEvent::get)?.let { CompletedWorkout(it, a.startDateLocal.date) }
@@ -203,6 +227,7 @@ class AnalysisService(
                 goalTimeSec = record?.goalTimeSec,
                 goalBeforeLayoff = record?.goalBeforeLayoff?.let(DtoMapping::goalBeforeLayoff),
                 anchor = anchor,
+                anchorProjected = projectedPlanAnchor != null && anchor == projectedPlanAnchor,
                 anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
                 thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
                 thresholdAnchorFolderId = null,

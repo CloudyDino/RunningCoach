@@ -1,19 +1,24 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
+import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
 import com.runningcoach.data.FitnessAnchorRecord
+import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.SharedPlanDetailsBaseline
+import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryCalendarReport
 import com.runningcoach.domain.LeafStep
@@ -26,6 +31,7 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.testing.FakeIntervalsServer
@@ -46,6 +52,7 @@ import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -188,20 +195,46 @@ class AnalysisServiceIntentTest {
                     longRunDay = "SUNDAY",
                 )
 
-            suspend fun anchor(record: PlanRecord): AnchorCandidate? {
+            suspend fun realignedInput(record: PlanRecord): AnalysisInput? {
                 store.update { it.copy(plans = mapOf("$APPLIED_ID" to record)) }
                 val services =
                     AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
                 val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
                 try {
-                    return AnalysisService(session).analyse(null, null).realignableInput?.anchor
+                    return AnalysisService(session).analyse(null, null).realignableInput
                 } finally {
                     session.close()
                 }
             }
 
-            assertEquals(AnchorSource.EASY_RUNS, anchor(base.copy(pacesEstimated = true))?.source)
-            assertNull(anchor(base), "a plan built from a real effort never falls back to an estimate")
+            assertEquals(AnchorSource.EASY_RUNS, realignedInput(base.copy(pacesEstimated = true))?.anchor?.source)
+            assertNull(realignedInput(base)?.anchor, "a plan built from a real effort never falls back to an estimate")
+            val projectedVdot = 41.0
+            val projected =
+                FitnessAnchorRecord(
+                    source = AnchorSource.RACE.name,
+                    date = today.minusDays(10).toString(),
+                    distanceMeters = FIVE_K_M,
+                    timeSeconds = Vdot.raceTimeSec(projectedVdot, FIVE_K_M),
+                    vdot = projectedVdot,
+                    projected = true,
+                )
+            val realignedFromProjection = realignedInput(base.copy(fitnessAnchor = projected))
+            assertEquals(AnchorSource.RACE, realignedFromProjection?.anchor?.source)
+            assertEquals(projectedVdot, AnchorSelector.anchorVdot(realignedFromProjection!!.anchor!!), 0.02)
+            assertTrue(realignedFromProjection.anchorProjected)
+
+            val newerResult =
+                ManualRaceRecord(
+                    today.minusDays(1).toString(),
+                    FIVE_K_M,
+                    Vdot.raceTimeSec(35.0, FIVE_K_M),
+                )
+            store.update { it.copy(athletes = mapOf(OWNER to AthleteSettings(manualRaceResults = listOf(newerResult)))) }
+            val newerEffort = realignedInput(base.copy(fitnessAnchor = projected))
+            assertEquals(AnchorSource.MANUAL, newerEffort?.anchor?.source)
+            assertEquals(35.0, AnchorSelector.anchorVdot(newerEffort!!.anchor!!), 0.02)
+            assertFalse(newerEffort.anchorProjected)
         }
 
     @Test
@@ -505,6 +538,46 @@ class AnalysisServiceIntentTest {
         }
 
     @Test
+    fun aLeftoverWorkoutFromAFormerPlanCannotCompleteTheCurrentPlansSameWorkoutId() {
+        val date = kotlinx.datetime.LocalDate(2027, 3, 4)
+        val current =
+            CalendarEvent(
+                1,
+                CalendarEvent.WORKOUT,
+                date,
+                "Current",
+                77,
+                1,
+                type = "Run",
+            )
+        val former =
+            CalendarEvent(
+                2,
+                CalendarEvent.WORKOUT,
+                date,
+                "Former",
+                78,
+                1,
+                type = "Run",
+            )
+        val moved =
+            CalendarEvent(
+                3,
+                CalendarEvent.WORKOUT,
+                date,
+                "Moved current",
+                null,
+                null,
+                type = "Run",
+            )
+
+        assertEquals(
+            mapOf(1L to 1L, 3L to 2L),
+            workoutIdsByEvent(77, listOf(current, former, moved), mapOf(3L to 2L)),
+        )
+    }
+
+    @Test
     fun `move AC 133 a run of an event a move left without its plan link is paired with the workout the record maps it to`() =
         runTest {
             // Hill sprints done three days ago, an injury of 3 the morning after, and hill sprints planned in two days: rule 7
@@ -530,11 +603,6 @@ class AnalysisServiceIntentTest {
             )
             server.onJson(
                 HttpMethod.Get,
-                "/athlete/$OWNER/events",
-                body = """[{"id":$MOVED_EVENT_ID,"category":"WORKOUT","start_date_local":"${done}T00:00:00","name":"Hills 1"}]""",
-            )
-            server.onJson(
-                HttpMethod.Get,
                 "/athlete/$OWNER/activities",
                 body =
                     """[{"id":"r1","start_date_local":"${done}T07:00:00","type":"Run","distance":6000,"moving_time":1800,""" +
@@ -542,9 +610,18 @@ class AnalysisServiceIntentTest {
             )
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = """[{"id":"${done.plusDays(1)}","injury":3}]""")
 
-            suspend fun rule7(movedEvents: Map<Long, MovedEventRecord>): List<Long?> {
+            suspend fun rule7(
+                movedEvents: Map<Long, MovedEventRecord>,
+                eventFolderId: Long? = null,
+            ): List<Long?> {
                 val record = PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name, movedEvents = movedEvents)
                 store.update { it.copy(plans = mapOf("$APPLIED_ID" to record)) }
+                val link = eventFolderId?.let { ""","plan_folder_id":$it,"plan_workout_id":1""" }.orEmpty()
+                server.onJson(
+                    HttpMethod.Get,
+                    "/athlete/$OWNER/events",
+                    body = """[{"id":$MOVED_EVENT_ID,"category":"WORKOUT","start_date_local":"${done}T00:00:00","name":"Hills 1"$link}]""",
+                )
                 val services =
                     AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
                 val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
@@ -561,6 +638,8 @@ class AnalysisServiceIntentTest {
             // Mapped on another athlete's calendar, it pairs nothing here.
             assertEquals(emptyList(), rule7(mapOf(MOVED_EVENT_ID to MovedEventRecord(1, "i900099"))))
             assertEquals(listOf(2L), rule7(mapOf(MOVED_EVENT_ID to MovedEventRecord(1, OWNER))))
+            // A linked workout from the previously applied plan is not paired by a matching workout id.
+            assertEquals(emptyList(), rule7(emptyMap(), APPLIED_ID + 1))
         }
 
     @Test

@@ -31,4 +31,6 @@ data class PlanRequest(
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
     /** The unit the plan is written in, the athlete's display unit (QA-6). */
     val distanceUnit: DistanceUnit = DistanceUnit.MI,
+    /** Whether the selected VDOT is projected from future planned quality training, not a measured result. */
+    val anchorProjected: Boolean = false,
 )

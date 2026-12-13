@@ -55,6 +55,7 @@ internal object GeneratedPlanRecordMapping {
                             timeSeconds = it.timeSec,
                             vdot = spec.anchorVdot,
                             activityId = it.activityId,
+                            projected = spec.anchorProjected,
                         )
                     },
                 // Miles stay unstated for compatibility with existing records.

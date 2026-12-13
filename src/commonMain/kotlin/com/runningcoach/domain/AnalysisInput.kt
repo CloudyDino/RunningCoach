@@ -40,6 +40,8 @@ data class AnalysisInput(
     val goalBeforeLayoff: GoalBeforeLayoff? = null,
     /** The current fitness anchor [anchorVdot] comes from, and its activity's name; null without one. */
     val anchor: AnchorCandidate? = null,
+    /** Whether [anchor] is the stored projected anchor used to set this plan's paces. */
+    val anchorProjected: Boolean = false,
     val anchorName: String? = null,
     /** The id of the athlete's first sport-settings record covering `Run`, the one the threshold card writes. */
     val thresholdSettingsId: Long? = null,

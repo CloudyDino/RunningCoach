@@ -252,6 +252,7 @@ object Realigner {
                 name = plan.folder.name,
                 method = plan.method,
                 anchor = input.anchor,
+                anchorProjected = input.anchorProjected,
                 goal = goal,
                 startDate = first,
                 runsPerWeek = input.runsPerWeek,
