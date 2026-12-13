@@ -83,6 +83,14 @@ class FitnessChartProjectionTest {
                 selection.dates.all { it.dayOfWeek == kotlinx.datetime.DayOfWeek.MONDAY },
                 "$width px / $weeks weeks: ${selection.dates}",
             )
+            val labelWidth = if (selection.monthsPerTick == null) 35f else 20f
+            assertTrue(
+                selection.dates.all { date ->
+                    val center = width * start.daysTo(date) / start.daysTo(end)
+                    center >= labelWidth / 2 && center <= width - labelWidth / 2
+                },
+                "$width px / $weeks weeks: ${selection.dates}",
+            )
             if (selection.weeksPerTick != null) {
                 assertNull(selection.monthsPerTick)
                 assertTrue(

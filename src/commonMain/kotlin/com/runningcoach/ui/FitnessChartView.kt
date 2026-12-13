@@ -116,14 +116,15 @@ internal fun mondayTickSelection(
     if (mondays.isEmpty()) return MondayTickSelection(emptyList(), weeksPerTick = 1, monthsPerTick = null)
 
     data class PositionedTick(
+        val date: LocalDate,
         val center: Float,
         val width: Float,
     )
 
-    fun fits(
+    fun fittingDates(
         candidates: List<LocalDate>,
         labelWidth: (LocalDate) -> Float,
-    ): Boolean {
+    ): List<LocalDate>? {
         val visible =
             candidates.mapNotNull { date ->
                 val width = labelWidth(date)
@@ -131,28 +132,29 @@ internal fun mondayTickSelection(
                 if (center < width / 2 || center > plotWidth - width / 2) {
                     null
                 } else {
-                    PositionedTick(center, width)
+                    PositionedTick(date, center, width)
                 }
             }
-        return visible.isNotEmpty() &&
+        if (visible.isEmpty()) return null
+        val noOverlaps =
             visible.zipWithNext().all { (left, right) ->
                 right.center - left.center >= (left.width + right.width) / 2 + gap
             }
+        if (!noOverlaps) return null
+        return visible.map { it.date }
     }
 
     for (weeks in listOf(1, 2)) {
         val candidates = mondays.filterIndexed { index, _ -> index % weeks == 0 }
-        if (fits(candidates, weeklyLabelWidth)) {
-            return MondayTickSelection(candidates, weeksPerTick = weeks, monthsPerTick = null)
-        }
+        val selected = fittingDates(candidates, weeklyLabelWidth) ?: continue
+        return MondayTickSelection(selected, weeksPerTick = weeks, monthsPerTick = null)
     }
 
     val firstMondayEachMonth = mondays.filter { it.day <= 7 }
     for (months in 1..firstMondayEachMonth.size.coerceAtLeast(1)) {
         val candidates = firstMondayEachMonth.filterIndexed { index, _ -> index % months == 0 }
-        if (fits(candidates, monthLabelWidth)) {
-            return MondayTickSelection(candidates, weeksPerTick = null, monthsPerTick = months)
-        }
+        val selected = fittingDates(candidates, monthLabelWidth) ?: continue
+        return MondayTickSelection(selected, weeksPerTick = null, monthsPerTick = months)
     }
     return MondayTickSelection(emptyList(), weeksPerTick = null, monthsPerTick = 1)
 }
