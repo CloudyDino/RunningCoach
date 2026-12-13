@@ -19,6 +19,7 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -557,7 +558,10 @@ class PlanWriterTest {
             // This week's workouts are kept; replacement starts on the new plan's Monday.
             assertEquals(ReplaceInfo("plan $APPLIED_ID", 1, replacementStart.toKotlinLocalDate()), prompt.info)
             assertEquals(setOf(2L), prompt.token.eventIds)
-            assertTrue("Earlier calendar workouts will be kept." in replacePlanText(prompt.info, NEW_PLAN_REPLACES))
+            assertTrue(
+                "Workouts before ${formatShortDate(checkNotNull(prompt.info.deleteFrom))} will be kept." in
+                    replacePlanText(prompt.info, NEW_PLAN_REPLACES),
+            )
             // A workout of the replaced plan that appears after the prompt was not counted, so it is not deleted.
             intervals.events = (events + event(11, today.plusDays(8), APPLIED_ID)).joinToString(",", "[", "]")
 
@@ -570,6 +574,57 @@ class PlanWriterTest {
             val apply = writes.indexOf("PUT /athlete/$COACHED/training-plan")
             assertEquals(listOf(2).map { "DELETE /athlete/$COACHED/events/$it" }, writes.drop(apply + 1))
             assertEquals(FOLDER_ID, intervals.appliedPlanId)
+        }
+
+    @Test
+    fun `non-Monday replacement deletes from Monday of the new plan's start week`() =
+        runTest {
+            val replacementStart = today.plusDays(9)
+            val boundary =
+                replacementStart.with(
+                    java.time.temporal.TemporalAdjusters
+                        .previousOrSame(DayOfWeek.MONDAY),
+                )
+            val futurePlan =
+                PlanFixtures.plan(
+                    PlanFixtures
+                        .request(DanielsMethod())
+                        .copy(startDate = replacementStart.toKotlinLocalDate()),
+                    1.2,
+                )
+            val events =
+                listOf(
+                    event(21, today.plusDays(3), APPLIED_ID),
+                    event(22, boundary, APPLIED_ID),
+                    event(23, boundary.plusDays(1), APPLIED_ID),
+                    event(24, replacementStart, APPLIED_ID),
+                    event(25, replacementStart.plusDays(2), APPLIED_ID),
+                )
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events.joinToString(",", "[", "]"))
+            val writer = writer()
+            val prompt =
+                assertIs<CreateResult.NeedsReplaceConfirmation>(
+                    writer.create(futurePlan, CreateMode.CREATE_AND_APPLY),
+                )
+
+            assertEquals(
+                ReplaceInfo("plan $APPLIED_ID", 4, boundary.toKotlinLocalDate()),
+                prompt.info,
+            )
+            assertEquals(setOf(22L, 23L, 24L, 25L), prompt.token.eventIds)
+            assertTrue(
+                "Workouts before ${formatShortDate(boundary.toKotlinLocalDate())} will be kept." in
+                    replacePlanText(prompt.info, NEW_PLAN_REPLACES),
+            )
+
+            val result =
+                assertIs<CreateResult.Success>(
+                    writer.create(futurePlan, CreateMode.CREATE_AND_APPLY, token = prompt.token),
+                )
+
+            assertEquals(null, result.deleteFailure)
+            assertEquals(listOf(22L, 23L, 24L, 25L), intervals.deleted)
+            assertTrue(intervals.deleted.none { it == 21L })
         }
 
     @Test

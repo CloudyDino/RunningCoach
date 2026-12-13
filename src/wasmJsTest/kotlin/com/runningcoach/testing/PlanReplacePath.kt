@@ -57,8 +57,8 @@ import kotlin.test.assertTrue
 
 /**
  * The production plan writer replacing [RUNNER]'s applied synthetic plan with a three-workout folder, applied from
- * [TODAY], through the browser journal: seven writes (folder, three workouts, apply and the two old workouts dated today
- * or later removed). The review is the replace prompt the user confirmed. A fresh attempt with a write pending resumes
+ * [TODAY], through the browser journal: seven writes (folder, three workouts, apply and the two old workouts selected by
+ * the replacement boundary removed). The review is the replace prompt the user confirmed. A fresh attempt with a write pending resumes
  * it, as **Check again** does. Unsafe variants wrap the [recovery], replace the [matching] or always [retry] unresolved
  * requests. The athlete's [day] can be moved on.
  */
@@ -201,12 +201,15 @@ internal class PlanReplacePath(
                 record = { PlanRecord(folderId = it, ownerId = COACH, athleteId = RUNNER, method = MethodId.DANIELS.name) },
             )
 
-        /** The applied plan's workout events on or after the replacement start: what the confirmed prompt counted. */
+        /** The applied plan's workout events on or after the Monday of the replacement-start week: what the prompt counted. */
         fun replacedEvents(
             state: UpstreamState,
             from: LocalDate = TODAY,
         ): List<Long> =
-            state.eventsOf(RUNNER).filter { it.planFolderId == PLAN_FOLDER && it.startDateLocal.take(10) >= "$from" }.map { it.id }
+            state
+                .eventsOf(RUNNER)
+                .filter { it.planFolderId == PLAN_FOLDER && it.startDateLocal.take(10) >= "${mondayOnOrBefore(from)}" }
+                .map { it.id }
 
         /**
          * A plan-writing session for [tab] on [client] on the athlete's [day], with the browser's safety history as

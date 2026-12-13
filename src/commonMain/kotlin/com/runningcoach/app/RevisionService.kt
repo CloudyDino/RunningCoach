@@ -31,8 +31,8 @@ import kotlinx.datetime.minus
 /**
  * Writes the plans an Away card revises (SPEC AC 69–72, 215, 219, 225) and those a Realign card proposes (AC 146, 224):
  * in a new folder applied with the [ReplaceToken] of what its card shows it replaces ([replacing]), with a fresh record. Nothing that exists in
- * intervals.icu is written to; [PlanWriter] deletes the replaced plan's planned workouts from the replacement's first day
- * once applied, keeping earlier weeks on the calendar. Each
+ * intervals.icu is written to; [PlanWriter] deletes the replaced plan's planned workouts from the Monday on or before
+ * the replacement's first day, or its first changeable day when later, keeping earlier weeks on the calendar. Each
  * plan holds workouts from its first day, today, or tomorrow once the athlete has run today (REQUEST 14).
  */
 class RevisionService(

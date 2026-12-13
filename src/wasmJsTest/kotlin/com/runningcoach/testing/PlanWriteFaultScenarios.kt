@@ -159,6 +159,7 @@ internal class PlanWriteFaultScenarios(
             upstream.script(
                 "DELETE",
                 route = "/athlete/$RUNNER/events/$eventId",
+                times = IntervalsClient.MAX_ATTEMPTS,
                 behavior = Faults.serverError(503),
             )
             val pending =

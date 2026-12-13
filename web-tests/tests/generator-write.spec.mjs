@@ -31,7 +31,7 @@ test("reviewed replacement keeps earlier workouts and deletes events from the ne
     await openGenerator(page);
     await page.getByRole("button", { name: "Create and apply" }).click({ force: true });
     await expect(page.getByText(/Old plan.*is applied/)).toBeVisible();
-    await expect(page.getByText(/Earlier calendar workouts will be kept/)).toBeVisible();
+    await expect(page.getByText(/Workouts before .* will be kept/)).toBeVisible();
     expect(fake.writes).toEqual([]);
     await page.getByRole("button", { name: "Apply to Synthetic's calendar" }).click({ force: true });
     await expect(page.getByText("Applied to Synthetic Runner's calendar.")).toBeVisible({ timeout: 60_000 });

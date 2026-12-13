@@ -4,9 +4,9 @@ import com.runningcoach.domain.VerificationReport
 import kotlinx.datetime.LocalDate
 
 /**
- * The applied plan being replaced and its planned workouts dated [deleteFrom] or later: the new plan's start date, or
- * the first changeable day when it starts earlier. [deleteFrom] is null when the athlete's time zone is unknown; nothing
- * is counted or deleted then.
+ * The applied plan being replaced and its planned workouts dated [deleteFrom] or later: the Monday on or before the new
+ * plan's start date, or the first changeable day when it starts earlier. [deleteFrom] is null when the athlete's time zone
+ * is unknown; nothing is counted or deleted then.
  */
 data class ReplaceInfo(
     val currentPlanName: String,

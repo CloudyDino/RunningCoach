@@ -12,6 +12,7 @@ import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.VerificationScope
 import com.runningcoach.domain.methodFor
+import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
@@ -72,8 +73,8 @@ class PlanWriter internal constructor(
      * when the folder has a date before today, or when applying would replace a plan that was not confirmed: [token],
      * that of the [CreateResult.NeedsReplaceConfirmation] the user confirmed, covers only the applied plan it named, and
      * any other applied plan is prompted for again. The first failed write stops the sequence. Once a confirmed replace
-     * is applied, the replaced plan's workout events that the [token]'s prompt announced and that are still dated today
-     * or later are deleted, today's kept once the athlete has run today (REQUEST 14), stopping at the first failed delete
+     * is applied, the replaced plan's workout events the [token]'s prompt announced and dated at or after the Monday on
+     * or before the new start (or the first changeable day when later) are deleted (REQUEST 14), stopping at the first failed delete
      * ([CreateResult.Success.deleteFailure]); nothing else is ever removed from intervals.icu, and no workout or folder
      * that exists is written to (SPEC AC 71). A folder that [FolderToWrite.revises] a plan is refused unless that plan is
      * the one applied, and always raises the replace prompt first; its [token] stands only while the workouts it counted
@@ -548,8 +549,8 @@ class PlanWriter internal constructor(
 
     /**
      * [athleteId]'s planned workouts applied from the plan [planId] and dated at or after the later of [today]'s first
-     * changeable day and [replacementStartDate], in the athlete's own timezone: what replacing that plan deletes
-     * (REQUEST 13, 14). Workouts before a later-starting replacement stay on the calendar. They are its events by their plan link, and those its
+     * changeable day and the Monday on or before [replacementStartDate], in the athlete's own timezone: what replacing
+     * that plan deletes (REQUEST 13, 14). Workouts before that boundary stay on the calendar. They are its events by their plan link, and those its
      * record maps to its workouts on the athlete's calendar since a move dropped their link, and that are linked to no
      * other folder or workout ([MovedEvents]), each once (move SPEC AC 129, 155). A workout planned today stays once the athlete has a run dated today, so they are counted from tomorrow
      * then; their runs are read only when one is planned today. Races, notes, sick, injured and holiday days, other
@@ -572,13 +573,14 @@ class PlanWriter internal constructor(
                     (it.planFolderId == planId || it.id in mapped) &&
                     it.date >= today
             }
+        val replacementWeekStart = replacementStartDate?.let(::mondayOnOrBefore) ?: today
         val firstChangeable =
-            if ((replacementStartDate == null || replacementStartDate <= today) && events.any { it.date == today }) {
+            if (replacementWeekStart <= today && events.any { it.date == today }) {
                 session.planFirstChangeableDay(today, athleteId)
             } else {
                 today
             }
-        val from = maxOf(firstChangeable, replacementStartDate ?: today)
+        val from = maxOf(firstChangeable, replacementWeekStart)
         return Replaced(from, events.filter { it.date >= from })
     }
 
