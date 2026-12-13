@@ -34,6 +34,7 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.methodFor
+import com.runningcoach.domain.midSecPerMi
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.format
@@ -209,6 +210,64 @@ class GeneratorProjectionTest {
         assertTrue(assertNotNull(form.startingFitnessValue) > decayed.fitness)
         assertTrue(assertNotNull(form.startingFatigueValue) > decayed.fatigue)
         assertTrue(startingFitnessSourceText(form).contains("estimated loads from projected calendar runs"))
+    }
+
+    @Test
+    fun futureFitnessLoadsUseClassifiedPacesForUnpacedSteps() {
+        val timeEvent = events.first { it.id == 0L }
+        val distanceEvent = events.first { it.id == 1L }
+        val inputs =
+            loaded.copy(
+                calendarEvents =
+                    loaded.calendarEvents.map { event ->
+                        when (event.id) {
+                            timeEvent.id ->
+                                event.copy(
+                                    doc =
+                                        WorkoutDoc(
+                                            listOf(LeafStep(null, 45 * 60, null, null, null, StepIntensity.ACTIVE)),
+                                        ),
+                                )
+                            distanceEvent.id ->
+                                event.copy(
+                                    doc =
+                                        WorkoutDoc(
+                                            listOf(
+                                                LeafStep(
+                                                    null,
+                                                    null,
+                                                    5 * METERS_PER_MILE,
+                                                    DistanceUnit.MI,
+                                                    null,
+                                                    StepIntensity.ACTIVE,
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            else -> event
+                        }
+                    },
+            )
+        val form =
+            GeneratorState(
+                today = today,
+                startDate = start,
+                planType = PlanType.MAINTENANCE,
+                selectedAnchor = baseAnchor,
+            )
+        val figures = assertNotNull(GeneratorDefaults.projectedFigures(form, inputs))
+        val loads = assertNotNull(figures.fitnessLoads)
+        val bands = method.bands(AnchorSelector.anchorVdot(baseAnchor))
+        val thresholdPace = assertNotNull(bands.t).midSecPerMi
+        val easyPace = bands.e.midSecPerMi
+        val intensitySquared = (thresholdPace / easyPace) * (thresholdPace / easyPace)
+        val expectedTimeLoad = 45.0 / 60 * intensitySquared * 100
+        val expectedDistanceLoad = (5 * easyPace) / 3600 * intensitySquared * 100
+
+        assertEquals(expectedTimeLoad, loads.getValue(timeEvent.date), 0.0001)
+        assertEquals(expectedDistanceLoad, loads.getValue(distanceEvent.date), 0.0001)
+        assertTrue(loads.getValue(timeEvent.date) < 75.0)
+        assertTrue(loads.getValue(distanceEvent.date) > 0.0)
     }
 
     @Test

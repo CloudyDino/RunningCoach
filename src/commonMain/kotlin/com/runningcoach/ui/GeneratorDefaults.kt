@@ -19,6 +19,7 @@ import com.runningcoach.domain.FitnessProjection
 import com.runningcoach.domain.GoalPrediction
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.InjuryReport
+import com.runningcoach.domain.MethodBands
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanGoal
@@ -40,6 +41,8 @@ import com.runningcoach.domain.UpcomingRace
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WellnessRecord
+import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.Zone
 import com.runningcoach.domain.calendarInjuryReports
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
@@ -335,7 +338,23 @@ internal object GeneratorDefaults {
                         history.plannedWorkouts
                             .groupBy({ it.first }, { it.second })
                             .mapValues { (_, workouts) ->
-                                workouts.sumOf { TrainingLoad.estimate(it.doc?.leaves().orEmpty(), thresholdPace, scale).load }
+                                workouts.sumOf { workout ->
+                                    val leaves =
+                                        workout.doc
+                                            ?.leaves()
+                                            .orEmpty()
+                                            .map { leaf ->
+                                                if (leaf.pace != null || leaf.statedPace != null) {
+                                                    leaf
+                                                } else {
+                                                    val zone =
+                                                        WorkoutClassifier.statedZone(leaf)
+                                                            ?: WorkoutClassifier.leafZone(leaf, bands)
+                                                    leaf.copy(pace = projectedLoadBand(zone, checkNotNull(bands)))
+                                                }
+                                            }
+                                    TrainingLoad.estimate(leaves, thresholdPace, scale).load
+                                }
                             }
                     }
             } else {
@@ -355,6 +374,19 @@ internal object GeneratorDefaults {
             fitnessLoads = fitnessLoads,
         )
     }
+
+    private fun projectedLoadBand(
+        zone: Zone,
+        bands: MethodBands,
+    ) = when (zone) {
+        Zone.E -> bands.e
+        Zone.M -> bands.m
+        Zone.T -> bands.t
+        Zone.I -> bands.i
+        Zone.R, Zone.STRIDE, Zone.HILL -> bands.r
+        Zone.SUB_T -> bands.subT6 ?: bands.subT3 ?: bands.subT10
+        Zone.REST -> bands.rest
+    } ?: bands.e
 
     /** The applied plan, loose runs and prior-plan workouts retained on the calendar before this plan's requested start. */
     private fun projectionEvents(loaded: LoadedInputs): List<CalendarEvent> {
