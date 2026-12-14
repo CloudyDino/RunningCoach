@@ -54,18 +54,19 @@ class PlanChecksTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["DANIELS", "SINGLES"])
-    fun `AC 115 Daniels plans are checked by rules 1 to 6, Singles plans by the rules that hold for them, in display order`(
+    fun `AC 115 Daniels plans are checked by rules 1 to 6 and 9, Singles plans by the rules that hold for them, in display order`(
         methodName: String,
     ) {
         val plan = planAtDefault(method(methodName), HALF_MARATHON_M)
 
         val rules = RulesEngine.planChecks(plan, PlanFixtures.TODAY.toKotlinLocalDate()).map { it.rule }
 
+        // Rule 9, the single-run spike guard, is a volume rule, so its row follows rule 1's.
         val expected =
             if (methodName == "DANIELS") {
-                listOf(Rule.R1, Rule.R2, Rule.R3, Rule.R4, Rule.R5, Rule.R6)
+                listOf(Rule.R1, Rule.R9, Rule.R2, Rule.R3, Rule.R4, Rule.R5, Rule.R6)
             } else {
-                listOf(Rule.R1, Rule.R2, Rule.R3, Rule.R6)
+                listOf(Rule.R1, Rule.R9, Rule.R2, Rule.R3, Rule.R6)
             }
         assertEquals(expected, rules)
         assertTrue(rules.all { it.checkName != null && it.appliesTo(plan.spec.method.id) })

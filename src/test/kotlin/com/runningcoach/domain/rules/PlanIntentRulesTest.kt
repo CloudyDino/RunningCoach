@@ -15,6 +15,7 @@ import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.Rule
+import com.runningcoach.domain.RunVolume
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
@@ -28,6 +29,7 @@ import com.runningcoach.domain.volume
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -291,7 +293,12 @@ class PlanIntentRulesTest {
                 .first { it.weekIndex == after && it.kind == WorkoutKind.EASY }
                 .date
                 .toJavaLocalDate()
-        val edited = PlanFixtures.withRun(plan, day, guard + step)
+        // A run as long the day before it, so the spike guard holds the edited run to nothing and only rule 1's per-run
+        // limit judges it (a run over both gets the spike guard's card alone).
+        val edited =
+            PlanFixtures.withRun(plan, day, guard + step).let {
+                it.copy(spec = it.spec.withBasis { copy(recentRuns = listOf(RunVolume(day.minusDays(1).toKotlinLocalDate(), guard + step))) })
+            }
         val flagged = { intent: PlanIntent ->
             PlanFixtures.analyse(edited, intent).any { it.ruleId == R1 && "on ${formatShortDate(day)} is" in it.reason }
         }

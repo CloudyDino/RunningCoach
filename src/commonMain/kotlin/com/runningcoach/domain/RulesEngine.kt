@@ -467,20 +467,15 @@ object RulesEngine {
         val writable = edits.any { it.writable }
         val volumes = draft.edits.associate { it.run.workout.id to it.run.volume }
         val shownCut = { e: WeekEdit -> e.shownCut }
+        // A cut as its row shows it, −, or + for volume a spike card moves onto an easy run.
+        val signed = { cut: Double -> if (cut < 0.0) "+${v(-cut)}" else "−${v(cut)}" }
         val rows =
             edits.map { e ->
                 val yourself = if (e.writable) "" else ", yourself"
-                val delta = shownCut(e)
-                val adjustment =
-                    when {
-                        delta > 0.0 -> " (−${v(delta)}$yourself)"
-                        delta < 0.0 -> " (+${v(-delta)}$yourself)"
-                        else -> ""
-                    }
                 PlanDiffLine(
                     "${formatShortDate(e.date)} · ${e.before.name}",
                     v(volumes.getValue(e.workoutId)),
-                    "${v(e.volumeAfter)}$adjustment",
+                    "${v(e.volumeAfter)} (${signed(shownCut(e))}$yourself)",
                 )
             }
         val byHand = edits.filterNot { it.writable }
@@ -488,16 +483,13 @@ object RulesEngine {
             if (byHand.isEmpty() || !writable) {
                 emptyList()
             } else {
-                val names =
-                    byHand.joinToString("; ") {
-                        val delta = shownCut(it)
-                        val sign = if (delta < 0.0) "+" else "−"
-                        "${formatShortDate(it.date)} ${it.before.name}, $sign${v(kotlin.math.abs(delta))}"
-                    }
+                val names = byHand.joinToString("; ") { "${formatShortDate(it.date)} ${it.before.name}, ${signed(shownCut(it))}" }
+                // A spike card also lengthens easy runs, so what is left undone is no one cut.
+                val rest =
+                    if (byHand.any { shownCut(it) < 0.0 }) "then check the week again." else "${v(byHand.sumOf(shownCut))} short of the full cut until you do."
                 listOf(
                     "RunningCoach can't rewrite ${if (byHand.size == 1) "this one" else "these"} exactly, so make " +
-                        "${if (byHand.size == 1) "it" else "them"} yourself in intervals.icu: $names. Accept applies the rest, " +
-                        "then check the week again.",
+                        "${if (byHand.size == 1) "it" else "them"} yourself in intervals.icu: $names. Accept applies the rest, $rest",
                 )
             }
         val dropped =

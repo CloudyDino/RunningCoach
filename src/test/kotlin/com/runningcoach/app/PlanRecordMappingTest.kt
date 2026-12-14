@@ -5,6 +5,7 @@ import com.runningcoach.data.DateRangeRecord
 import com.runningcoach.data.FitnessAnchorRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.data.RunVolumeRecord
 import com.runningcoach.data.StretchRecord
 import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.domain.AcceptedDeviation
@@ -118,7 +119,13 @@ class PlanRecordMappingTest {
                 requestedStartDate = spec.startDate.toJavaLocalDate().toString(),
                 runsPerWeek = spec.runsPerWeek,
                 peakCeiling = spec.volumeCeiling,
-                basis = ProgressionBasisRecord(spec.currentVolume, recentLongestRun = spec.basis.recentLongestRun),
+                basis =
+                    ProgressionBasisRecord(
+                        spec.currentVolume,
+                        recentLongestRun = spec.basis.recentLongestRun,
+                        // The recent runs the spike guard read, so the plan's checks read them again.
+                        recentRuns = spec.basis.recentRuns.map { RunVolumeRecord(it.date.toString(), it.volume) },
+                    ),
                 planType = "RACE",
                 // A 10K tapers in race week alone.
                 taperWeeks = 0,
