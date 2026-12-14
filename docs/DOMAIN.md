@@ -322,6 +322,31 @@ Test: [InjuryRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/Injury
 
 ## Pace maths
 
+### §6 rule 9: Single-run spike guard
+
+Each run from today longer than 1.3 times the longest run of the 30 days before it (see Single-run spike guard) is
+flagged. Its 30 days read the runs the plan's record stores, the athlete's activities up to today and the plan's runs
+from today on by date; a planned run before today counts only as the activity it became. A week's easy and long runs
+over it get one card ("Run spike · week of 8 Mar") that trims each to its limit, the stricter of the guard's and rule
+1's per-run limit, and moves what it cuts onto the week's other easy runs from today, each only as far as its own
+limits allow: its guard limit with the runs before it as edited, rule 1's per-run limit, Daniels' longest run, a
+limited day's cap, and the week's longest other run, so the long run stays the longest. What no easy run can take
+leaves the week smaller. Rows show a cut as − and an added amount as +. A session or race over its limit, a run the
+rules never edit or whose text cannot be rewritten, and a run with no easy run to take any of its cut get advice
+only. Rule 1's per-run advisory on a run the card covers is dropped. Accept writes the card as every week card is
+written, on desktop and in the browser alike. The Checks card's rule 9 row fails on an easy or long run over the
+guard, not on a session or race; the verifier's run-spikes check FAILs on one and is INFO for a session or race, and
+after a move or Accept only a week with a run over the guard that had none before fails it. A move preview flags a
+week the move puts a run over the guard in. Shift later in Realign shortens each easy and long run its return would
+put over the guard.
+
+Source: [VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt),
+[PlanVerifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanVerifier.kt),
+[Realigner.kt](/src/commonMain/kotlin/com/runningcoach/domain/Realigner.kt)
+Test: [RunSpikeRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/RunSpikeRulesTest.kt),
+[MoveCheckTest.kt](/src/test/kotlin/com/runningcoach/domain/MoveCheckTest.kt),
+[RealignerTest.kt](/src/test/kotlin/com/runningcoach/domain/RealignerTest.kt)
+
 ### Pace: VDOT from a race
 
 A race's distance and time give an average velocity. The oxygen cost of running at that velocity, divided by the
@@ -567,32 +592,39 @@ and chapter) or is marked as the app's own choice.
   a given target.
 - **Per-run step**: no run is longer than the larger of the athlete's longest run of the last 4 completed weeks and
   the longest run in earlier plan weeks, plus one per-session step: 1 mi for Daniels, the Singles time step below
-  for Singles. The plan builds its long runs up from the per-run baseline, so full week 1's longest run may sit below
+  for Singles, nor than the single-run spike guard below allows. The plan builds its long runs up from the per-run baseline, so full week 1's longest run may sit below
   that recent run. Decision (user, QA report 2026-12-05): that conservative start stays, and a Race or Base plan whose
   week-1 longest run is more than the rounding tolerance below the recent longest run says so in the preview: "Long
   runs start below your recent 3.0 mi and build up." app default (no book source)
-- **Single-run spike guard**: no planned training run may exceed 1.3 times the longest comparable run in the 30 calendar days
-  strictly before it, using completed runs and earlier planned runs. Daniels compares distance; Singles compares moving
-  duration. The study found higher injury risk once a run exceeded the previous 30-day longest by more than 10%
-  (Brandt Frandsen et al., *BJSM* 59(17):1203–1210, 2025, PMID 40623829); 1.3 is the user's chosen limit, at the
-  upper end of its small-spike band, not a threshold established by the study. With no run in the preceding window the
-  guard has no reference and the existing per-run rules govern. Generation folds the stricter of the per-run-step limit
-  above and 1.3 times the dated rolling reference into its weekly target and run caps, including a run's earlier
-  same-week plans. Down weeks, tapers, lead-ins and post-race recovery contribute their actual dated runs to later
-  windows. This integration is app default (no book source). When a reference makes every run shorter than the method
-  minimum, validation blocks the plan rather than generating an over-limit run. Suggestions can Accept a rewrite for
-  easy and long runs, moving the excess to that
-  week's easy runs within their limits; quality sessions and races, unwritable text, and runs with no receiving easy-run
-  capacity are advisory only. A fixed goal race is not resized by the generator; race spikes remain advisory in analysis
-  and INFO in the verifier. Checks and move previews use the same rolling sequence.
-
-Source: Brandt Frandsen et al., *British Journal of Sports Medicine* 59(17):1203–1210 (2025), PMID 40623829.
-Source: [RunSpikeGuard.kt](/src/commonMain/kotlin/com/runningcoach/domain/RunSpikeGuard.kt),
-[VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
-Test: [RunSpikeGuardTest.kt](/src/commonTest/kotlin/com/runningcoach/domain/RunSpikeGuardTest.kt),
-[RunSpikeRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/RunSpikeRulesTest.kt),
-[MainPlanEqualityTest.kt](/src/test/kotlin/com/runningcoach/domain/MainPlanEqualityTest.kt),
-[MoveCheckTest.kt](/src/test/kotlin/com/runningcoach/domain/MoveCheckTest.kt)
+- **Single-run spike guard**: no run may be longer than 1.3 times the longest run of the 30 calendar days before it:
+  the runs completed before the plan (the 30 days of runs the plan's record stores) and, in a distance plan, a
+  Post-race plan's race, then the plan's own earlier runs by date, those earlier in the same week included. Daniels
+  compares distance, Singles moving duration; nothing compares load. A run with no run in its 30 days has no
+  reference and only the per-run step holds it, so for a runner with no recorded run the plan's first run is free
+  and every later one is held to the runs before it. The study found more injuries once a run passed the longest of
+  the 30 days before it by more than 10% (Brandt Frandsen et al., *BJSM* 59(17):1203–1210, 2025, PMID 40623829);
+  1.3 is the user's chosen limit, not a threshold the study set. Decision (user, 2026-12-14): the generator folds it
+  into the per-run limit, the stricter of the per-run step above and 1.3 times the reference. A week is built as
+  before; only when a run of it passes the guard is it built again under the stricter limit, at the most its runs can
+  reach each at that limit (the weekly target's runs-per-week term with the folded limit), so the week is aimed at a
+  volume it can hold, and a Daniels week reads its band from that target. Its limit is the least of 1.3 times the
+  longest run before the week as of each of its run days, and, where a run earlier in the week is the reference, that
+  run's limit; each rebuild lowers it a whole unit or more, so the rebuilds end. The weekly level is not lowered: the
+  next week returns to its level as far as the guard then allows. Weeks are guarded one by one from what was built,
+  lead-in, down weeks, taper and race week (its kept long run too) included; a week as built before time away reads
+  the plan without its time away, and a week as run reads the runs as dated, so a week after a long stretch away or a
+  down week may be held lower than without it, and is then left out of the plan's shape and long-run share checks as
+  the weeks around time away are. Post-race recovery runs are shortened to the guard by date. A plan none of whose
+  runs passes the guard is built exactly as without it. When the athlete's recent runs hold a run under the method's
+  shortest run, no plan is built: "Your runs of the past 30 days allow no run longer than 18 min, as no run may be
+  more than 1.3 times the longest of the 30 days before it, and this method's shortest run is 20 min. Run a little
+  longer first." The analysis applies it as §6 rule 9. app default (no book source) for how the plan keeps it.
+  Source: [RunSpikeGuard.kt](/src/commonMain/kotlin/com/runningcoach/domain/RunSpikeGuard.kt),
+  [PlanGenerator.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanGenerator.kt)
+  Test: [RunSpikeGuardTest.kt](/src/commonTest/kotlin/com/runningcoach/domain/RunSpikeGuardTest.kt),
+  [RunSpikeExamplesTest.kt](/src/test/kotlin/com/runningcoach/domain/RunSpikeExamplesTest.kt),
+  [MainPlanEqualityTest.kt](/src/test/kotlin/com/runningcoach/domain/MainPlanEqualityTest.kt),
+  [PlanGeneratorPropertiesTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanGeneratorPropertiesTest.kt)
 - **Rounding tolerance**: the generator sizes runs in tenths of the plan's unit (Daniels: 0.1 mi, or 0.1 km in a
   plan written in kilometres) or whole minutes (Singles) and floors them, so a week may land up to 2 of those units
   from the volume its level gives it; the tolerance is 0.2 mi or 2 min in either unit. Rule 1
