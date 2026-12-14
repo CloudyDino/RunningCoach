@@ -7,6 +7,8 @@ import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.RunSpikeGuard
+import com.runningcoach.domain.RunVolume
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutKind
@@ -39,7 +41,8 @@ object DownWeekChecks {
      * for the marathon-capable fixture athlete. Every full week that is not a down week equals [off]'s (AC 95) but for a
      * Daniels Base plan's hill-sprint reps, which pause on its down weeks (AC 115): a run carrying them is compared by its
      * day and the whole units it was planned at, every other workout exactly. The per-run guard counts each down week as
-     * the week it replaced ([PlanFixtures.perRunGuards]).
+     * the week it replaced ([PlanFixtures.perRunGuards]). A later week's equality is waived only when the down week
+     * changed that run's 30-day reference; those runs still have to pass the spike cap.
      */
     fun assertDownWeeks(
         plan: GeneratedPlan,
@@ -76,6 +79,22 @@ object DownWeekChecks {
         assertEquals(off.weeks.map { it.phase }, plan.weeks.map { it.phase }, "AC 100 phases")
 
         val guards = PlanFixtures.perRunGuards(plan, off)
+        val spikeReferences = { candidate: GeneratedPlan ->
+            val history =
+                RunSpikeGuard
+                    .withPostRace(candidate.spec.basis.recentRuns, candidate.intent, unit)
+                    .toMutableList()
+            candidate.workouts
+                .filter { it.kind != WorkoutKind.RACE }
+                .sortedBy { it.date }
+                .associate { run ->
+                    val reference = RunSpikeGuard.recentLongest(run.date, history)
+                    history += RunVolume(run.date, PlanFixtures.stepVolume(run, unit))
+                    run.date to reference
+                }
+        }
+        val planReferences = spikeReferences(plan)
+        val offReferences = spikeReferences(off)
 
         for (week in flagged) {
             val i = week.index
@@ -112,6 +131,10 @@ object DownWeekChecks {
         val hills = { w: PlannedWorkout -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.HILL_SPRINTS) } }
         for (week in plan.weeks.filter { it.fullWeek != null && !it.downWeek }) {
             val i = week.index
+            val changedSpikeHistory =
+                runs(plan, i).any { run ->
+                    planReferences[run.date] != offReferences[run.date]
+                }
             val same = { p: GeneratedPlan ->
                 p.workouts.filter { it.weekIndex == i }.map {
                     if (hills(
@@ -128,10 +151,22 @@ object DownWeekChecks {
                     }
                 }
             }
-            assertEquals(same(off), same(plan), "AC 95 week $i")
-            if (plan.workouts.none { it.weekIndex == i && hills(it) }) {
-                assertEquals(off.weeks[i].volume, week.volume, "AC 95 week $i volume")
+            if (changedSpikeHistory) {
+                for (run in runs(plan, i)) {
+                    val reference = planReferences[run.date]
+                    if (reference != null) {
+                        assertTrue(
+                            PlanFixtures.stepVolume(run, unit) <= RunSpikeGuard.LIMIT * reference + EPSILON,
+                            "AC 95 spike week $i run $run",
+                        )
+                    }
+                }
             } else {
+                assertEquals(same(off), same(plan), "AC 95 week $i")
+            }
+            if (!changedSpikeHistory && plan.workouts.none { it.weekIndex == i && hills(it) }) {
+                assertEquals(off.weeks[i].volume, week.volume, "AC 95 week $i volume")
+            } else if (!changedSpikeHistory) {
                 val planned = { p: GeneratedPlan -> PlanFixtures.plannedWeekVolume(p, i, unit) }
                 assertEquals(planned(off), planned(plan), EPSILON, "AC 95 week $i planned volume")
             }

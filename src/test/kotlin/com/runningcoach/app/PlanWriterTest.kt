@@ -21,6 +21,7 @@ import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.domain.schedule
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
@@ -1348,7 +1349,7 @@ class PlanWriterTest {
                     planType = "RACE",
                     taperWeeks = checkNotNull(spec.taper).weeks,
                     runCaps = emptyMap(),
-                    runDays = plan.workouts.filter { it.weekIndex == spec.weekIndex(1) }.map { it.date.dayOfWeek.name },
+                    runDays = schedule(spec).runDays.map { it.name },
                     longRunDay = "SUNDAY",
                     levels =
                         WeekLevelsRecord(

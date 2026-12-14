@@ -172,13 +172,13 @@ class MainPlanEqualityTest {
         assertEquals(
             mapOf(
                 (MethodId.DANIELS to Outcome.EQUAL) to DANIELS_EQUAL,
-                (MethodId.DANIELS to Outcome.STARTER_EASY) to 267,
-                (MethodId.DANIELS to Outcome.SPIKE) to 222,
+                (MethodId.DANIELS to Outcome.STARTER_EASY) to 242,
+                (MethodId.DANIELS to Outcome.SPIKE) to 252,
                 (MethodId.DANIELS to Outcome.UPPER) to 410,
-                (MethodId.DANIELS to Outcome.HOLD) to 153,
+                (MethodId.DANIELS to Outcome.HOLD) to 148,
                 (MethodId.DANIELS to Outcome.CAP_150) to 30,
-                (MethodId.SINGLES to Outcome.EQUAL) to 990,
-                (MethodId.SINGLES to Outcome.SPIKE) to 285,
+                (MethodId.SINGLES to Outcome.EQUAL) to 825,
+                (MethodId.SINGLES to Outcome.SPIKE) to 450,
                 (MethodId.SINGLES to Outcome.SPIKE_BLOCKED) to 75,
             ),
             counts,
@@ -245,6 +245,6 @@ class MainPlanEqualityTest {
         const val DANIELS_EQUAL = 268
 
         /** Weeks of spike, Upper, 3-week-hold and capped plans compared with main's before their decision applies. */
-        const val COMPARED_WEEKS = 3157
+        const val COMPARED_WEEKS = 3547
     }
 }

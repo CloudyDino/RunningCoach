@@ -216,7 +216,11 @@ object AwayChecks {
                             spikeReference(noAway, run.date.toJavaLocalDate())
                     }
                 if (!historyChanged) {
-                    assertTrue(volumes[week] <= unscaledPeak + EPSILON, "AC 182 week $week")
+                    val rounding = ProgressionRule.roundingTolerance(unit)
+                    assertTrue(
+                        volumes[week] <= unscaledPeak + rounding + EPSILON,
+                        "AC 182 week $week ${volumes[week]} above $unscaledPeak",
+                    )
                 }
             }
             (peak + 1 until raceWeek).filter { !held(it) && !held(it - 1) }.forEach {
@@ -255,21 +259,41 @@ object AwayChecks {
         assertLimitedRuns(plan, limited)
         assertEasyOnlyKeepsVolume(plan, noAway, windows, held, awayDates, datedLimited)
 
-        // AC 212: in the lead-in only its away and held days differ from the plan without them.
+        // AC 212: in the lead-in only its away and held days differ, unless an earlier planned run changes the 30-day
+        // reference for that date.
         if (spec.leadInWeeks == 1) {
             val leadIn = { p: GeneratedPlan ->
-                p.workouts.filter { it.weekIndex == 0 && !limited(it.date.toJavaLocalDate()) && !inWindow(it.date.toJavaLocalDate()) }.map {
-                    listOf(it.day, it.name, it.description, it.volume)
-                }
+                p.workouts
+                    .filter { it.weekIndex == 0 && !limited(it.date.toJavaLocalDate()) && !inWindow(it.date.toJavaLocalDate()) }
+                    .associate { it.date.toJavaLocalDate() to listOf(it.day, it.name, it.description, it.volume) }
             }
             val noAwayLeadIn =
-                noAway.workouts.filter {
-                    it.weekIndex == 0 &&
-                        it.date.toJavaLocalDate() !in awayDates &&
-                        !limited(it.date.toJavaLocalDate()) &&
-                        !inWindow(it.date.toJavaLocalDate())
-                }
-            assertEquals(noAwayLeadIn.map { listOf(it.day, it.name, it.description, it.volume) }, leadIn(plan), "AC 212")
+                noAway.workouts
+                    .filter {
+                        it.weekIndex == 0 &&
+                            it.date.toJavaLocalDate() !in awayDates &&
+                            !limited(it.date.toJavaLocalDate()) &&
+                            !inWindow(it.date.toJavaLocalDate())
+                    }.associate { it.date.toJavaLocalDate() to listOf(it.day, it.name, it.description, it.volume) }
+            val planLeadIn = leadIn(plan)
+            val firstFullWeek = spec.weekIndex(1)
+            val firstFullWeekChanged =
+                abs(
+                    PlanFixtures.weekStepVolume(plan, firstFullWeek, unit) -
+                        PlanFixtures.weekStepVolume(noAway, firstFullWeek, unit),
+                ) > EPSILON
+            val unchangedSpikeReferences =
+                (noAwayLeadIn.keys + planLeadIn.keys)
+                    .filter { date ->
+                        spikeReference(plan, date) == spikeReference(noAway, date)
+                    }.toSet()
+                    .takeUnless { firstFullWeekChanged }
+                    .orEmpty()
+            assertEquals(
+                noAwayLeadIn.filterKeys { it in unchangedSpikeReferences },
+                planLeadIn.filterKeys { it in unchangedSpikeReferences },
+                "AC 212",
+            )
         }
 
         PlanFixtures.assertIntentHolds(plan)

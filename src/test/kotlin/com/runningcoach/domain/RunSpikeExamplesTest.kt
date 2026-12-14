@@ -5,9 +5,40 @@ import com.runningcoach.testing.PlanGrid
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import kotlin.math.abs
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class RunSpikeExamplesTest {
+    @Test
+    fun `a 9 mi per week beginner's first week is limited by a 2 mi run in the preceding 30 days`() {
+        val mile = METERS_PER_MILE
+        val request =
+            PlanFixtures.request(
+                method = DanielsMethod(),
+                weeks = 12,
+                runsPerWeek = 3,
+                raceDistanceM = FIVE_K_M,
+                ceiling = 12 * mile,
+                currentVolume = 9 * mile,
+                recentLongestRun = 2 * mile,
+            )
+        val spec = validatedSpec(request)
+        val history = listOf(RunVolume(PlanFixtures.TODAY.toKotlinLocalDate(), 2 * mile))
+        val before = PlanGenerator.generate(spec.copy(basis = spec.basis.copy(recentRuns = emptyList())))
+        val after = PlanGenerator.generate(spec.copy(basis = spec.basis.copy(recentRuns = history)))
+
+        assertTrue(PlanFixtures.weekStepVolume(before, 0, VolumeUnit.DISTANCE_M) > 8.9 * mile)
+        assertTrue(PlanFixtures.weekStepVolume(after, 0, VolumeUnit.DISTANCE_M) <= 7.8 * mile + 1e-6)
+        val beforeLongest = before.workouts.filter { it.weekIndex == 0 }.maxOf { PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) }
+        val afterWeek1 = PlanFixtures.weekStepVolume(after, 0, VolumeUnit.DISTANCE_M)
+        val afterLongest = after.workouts.filter { it.weekIndex == 0 }.maxOf { PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) }
+        assertEquals(3.0 * mile, beforeLongest, 0.1 * mile)
+        assertEquals(2.6 * mile, afterLongest, 1e-6)
+        println(
+            "2 mi beginner first week: before 9.0 mi, after ${formatDecimal(afterWeek1 / mile)} mi",
+        )
+    }
+
     @Test
     fun `report before and after examples and keep generated training runs within the guard`() {
         val mile = METERS_PER_MILE
@@ -111,6 +142,12 @@ class RunSpikeExamplesTest {
                     ),
             )
     }
+
+    private fun validatedSpec(request: PlanRequest): PlanSpec =
+        when (val validation = PlanRequestValidator.validate(request)) {
+            is PlanValidation.Ok -> validation.spec
+            else -> error("beginner plan: $validation")
+        }
 
     private fun summaryDrafts(
         spec: PlanSpec,

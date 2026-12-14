@@ -12,11 +12,13 @@ import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.assertTimeoutPreemptively
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
@@ -35,6 +37,54 @@ import kotlin.test.assertTrue
  * races and ceilings. Volumes are summed from each workout's steps, never read from the generator's own figures.
  */
 class PlanGeneratorPropertiesTest {
+    @Test
+    fun `four-run Singles with a Wednesday long run keeps shape on every start weekday within ten seconds`() {
+        val method = SinglesMethod()
+        val current = PlanFixtures.athleteVolume(method)
+        val case =
+            Case(
+                method,
+                runsPerWeek = 4,
+                weeks = 6,
+                unavailableDays = emptySet(),
+                longRunDay = DayOfWeek.WEDNESDAY,
+                raceDay = DayOfWeek.SATURDAY,
+                raceDistanceM = FIVE_K_M,
+                ceiling = 3.0,
+            )
+        val request =
+            PlanFixtures.request(
+                method,
+                weeks = case.weeks,
+                runsPerWeek = case.runsPerWeek,
+                longRunDay = case.longRunDay,
+                raceDistanceM = case.raceDistanceM,
+                raceDay = case.raceDay,
+                ceiling = null,
+                currentVolume = current,
+                recentLongestRun = PlanFixtures.athleteLongestRun(method),
+            )
+        assertTimeoutPreemptively(Duration.ofSeconds(10)) {
+            val base =
+                PlanFixtures
+                    .planAt(request, minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING))
+                    .spec
+            PlanFixtures.forEachStartWeekday(base) { spec ->
+                val plan = PlanGenerator.generate(spec)
+                val off = PlanGenerator.generate(spec.copy(downWeekEvery = null))
+                assertNoRunSpikes(plan)
+                assertNoRunSpikes(off)
+                assertPlanShape(case, plan, current, off)
+                assertPlanShape(case, off, current)
+                assertRaceWeekBudget(plan)
+                assertRaceWeekBudget(off)
+                DownWeekChecks.assertDownWeeks(plan, off)
+                PlanFixtures.assertIntentHolds(plan)
+                PlanFixtures.assertIntentHolds(off)
+            }
+        }
+    }
+
     /** [ceiling] is a factor of the athlete's current weekly volume. */
     data class Case(
         val method: TrainingMethod,
@@ -306,7 +356,29 @@ class PlanGeneratorPropertiesTest {
                 if (limitedWeekdays.isNotEmpty()) {
                     val downWeeks = { p: GeneratedPlan -> p.weeks.filter { it.downWeek }.map { it.index } }
                     val noLimitedWeekday = PlanGenerator.generate(spec.copy(limitedWeekdays = emptyMap()))
-                    assertEquals(downWeeks(noLimitedWeekday), downWeeks(plan), "AC 197 down weeks with a limited weekday")
+                    val expected = downWeeks(noLimitedWeekday)
+                    val actual = downWeeks(plan)
+                    assertTrue((actual - expected).isEmpty(), "AC 197 added down weeks $actual over $expected")
+                    val missing = expected - actual
+                    if (missing.isNotEmpty()) {
+                        val unit = ProgressionRule.roundingUnit(spec.method.volumeUnit, DistanceUnit.MI)
+                        val minimumUnits = VolumeMath.ceilUnits(spec.method.easyRunMinimum, unit)
+                        missing.forEach { index ->
+                            val fullWeek = checkNotNull(spec.fullWeekOf(index))
+                            val previous = spec.weekIndex(fullWeek - 1)
+                            val runs =
+                                plan.workouts.filter { it.weekIndex == previous && it.kind != WorkoutKind.RACE }
+                            val previousVolume = runs.sumOf { PlanFixtures.stepVolume(it, spec.method.volumeUnit) }
+                            val previousLong =
+                                runs.singleOrNull { it.kind == WorkoutKind.LONG }?.let {
+                                    PlanFixtures.stepVolume(it, spec.method.volumeUnit)
+                                }
+                            assertNull(
+                                DownWeeks.size(previousVolume, previousLong, unit, minimumUnits),
+                                "AC 197 down week $fullWeek was too small after its limited-day cap",
+                            )
+                        }
+                    }
                 }
             } catch (e: AssertionError) {
                 throw AssertionError("start ${spec.startDate.toJavaLocalDate().dayOfWeek}: ${e.message}", e)
@@ -579,7 +651,37 @@ class PlanGeneratorPropertiesTest {
         }
         long?.let { run ->
             val peakLong = plan.workouts.single { it.weekIndex == spec.peakWeekIndex && it.kind == WorkoutKind.LONG }
-            assertEquals(peakLong.steps, run.steps, "race week's long run is the peak week's")
+            val history =
+                RunSpikeGuard
+                    .withPostRace(spec.basis.recentRuns, plan.intent, unit)
+                    .toMutableList()
+                    .apply {
+                        addAll(
+                            plan.workouts
+                                .filter { it.kind != WorkoutKind.RACE && it.date < run.date }
+                                .sortedBy { it.date }
+                                .map { RunVolume(it.date, it.volume) },
+                        )
+                    }
+            val spikeLimit = RunSpikeGuard.limit(run.date, history)
+            val stepLimit = PlanFixtures.perRunGuards(plan)[raceWeek]
+            val runLimit = listOfNotNull(stepLimit, spikeLimit).minOrNull() ?: Double.POSITIVE_INFINITY
+            val otherRuns = runs.filter { it !== run }.sumOf { PlanFixtures.stepVolume(it, unit) }
+            val remainingBudget = (left - otherRuns).coerceAtLeast(0.0)
+            val allowedLong = minOf(peakLong.volume, longestEasy, runLimit, remainingBudget)
+            if (allowedLong < peakLong.volume - 1e-6) {
+                // A race-week long run keeps the peak's size unless one of its run or budget caps is stricter.
+                assertTrue(
+                    PlanFixtures.stepVolume(run, unit) <= allowedLong + 1e-6,
+                    "race-week long run on ${run.date} exceeds its cap $allowedLong",
+                )
+            } else {
+                assertEquals(
+                    peakLong.steps,
+                    run.steps,
+                    "race week's long run is the peak week's; run cap=$allowedLong, peak=${peakLong.volume}",
+                )
+            }
             assertTrue(
                 ChronoUnit.DAYS.between(run.date.toJavaLocalDate(), race.date.toJavaLocalDate()) >=
                     checkNotNull(spec.taper?.raceWeek?.longRunDaysBefore),
