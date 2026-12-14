@@ -171,6 +171,7 @@ class DomainDocTest {
                 "Daniels mileage bands",
                 "New territory",
                 "Per-run step",
+                "Single-run spike guard",
                 "Rounding tolerance",
                 "Partial first week",
                 "Low-volume weeks",

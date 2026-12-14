@@ -579,8 +579,9 @@ and chapter) or is marked as the app's own choice.
   guard has no reference and the existing per-run rules govern. Generation folds the stricter of the per-run-step limit
   above and 1.3 times the dated rolling reference into its weekly target and run caps, including a run's earlier
   same-week plans. Down weeks, tapers, lead-ins and post-race recovery contribute their actual dated runs to later
-  windows. When a reference makes every run shorter than the method minimum, validation blocks the plan rather than
-  generating an over-limit run. Suggestions can Accept a rewrite for easy and long runs, moving the excess to that
+  windows. This integration is app default (no book source). When a reference makes every run shorter than the method
+  minimum, validation blocks the plan rather than generating an over-limit run. Suggestions can Accept a rewrite for
+  easy and long runs, moving the excess to that
   week's easy runs within their limits; quality sessions and races, unwritable text, and runs with no receiving easy-run
   capacity are advisory only. A fixed goal race is not resized by the generator; race spikes remain advisory in analysis
   and INFO in the verifier. Checks and move previews use the same rolling sequence.
