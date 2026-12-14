@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.withLongRecentRun
 import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -194,11 +195,20 @@ class SinglesGeneratorTest {
         ceilingFactor: Double,
     ) {
         val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
-        val volumes = (0 until weeks - 1).map { PlanFixtures.weekStepVolume(plan, it, VolumeUnit.TIME_SEC) }
+        // The fixture runner has no recorded run, so the spike guard may hold week 1 under its level by its own earlier
+        // runs, and week 2 then rises back to it. The progression itself is the plan for a runner with a recent run as
+        // long as a week, which the guard leaves alone; the guard only ever lowers a week of it.
+        val unguarded = PlanGenerator.generate(plan.spec.withLongRecentRun())
+        val volumes = (0 until weeks - 1).map { PlanFixtures.weekStepVolume(unguarded, it, VolumeUnit.TIME_SEC) }
 
         volumes.zipWithNext().forEachIndexed { week, (before, after) ->
             assertTrue(after <= 1.10 * before, "week ${week + 1} $after s rises over 10% on $before s")
         }
+        volumes.forEachIndexed { week, volume ->
+            val guarded = PlanFixtures.weekStepVolume(plan, week, VolumeUnit.TIME_SEC)
+            assertTrue(guarded <= volume + 1e-6, "week $week $guarded s above $volume s")
+        }
+        PlanFixtures.assertNoRunSpikes(plan)
     }
 
     companion object {

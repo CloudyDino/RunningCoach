@@ -15,7 +15,6 @@ import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.ProgressionRule
-import com.runningcoach.domain.RunVolume
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
@@ -30,7 +29,7 @@ import java.security.MessageDigest
  * A broad grid of plan requests for comparing generated plans with the ones main (b131b522) generated, and for running
  * every generated plan's own checks: both methods, the mile to the marathon, 3–7 runs a week, 8, 12 and 19 weeks,
  * 6–45 mi a week, blank, ×1.3 and 60 mi ceilings, VDOT 33.8 and 50, miles and kilometres, down weeks on and off, with
- * and without a past-year peak week. A ×1.3 request that cannot fit a method-minimum run is expected to be blocked.
+ * and without a past-year peak week.
  */
 object PlanGrid {
     const val MILE_M = 1609.344
@@ -145,12 +144,8 @@ object PlanGrid {
                 currentVolume = current,
                 recentLongestRun = longest,
                 downWeekEvery = if (case.downWeeks) 4 else null,
-            ).withBasis {
-                copy(
-                    peakWeek = if (case.pastPeak) current * 1.1 else null,
-                    recentRuns = listOf(RunVolume(PlanFixtures.TODAY.toKotlinLocalDate(), longest)),
-                )
-            }.copy(distanceUnit = case.unit)
+            ).withBasis { copy(peakWeek = if (case.pastPeak) current * 1.1 else null) }
+            .copy(distanceUnit = case.unit)
     }
 
     /** What [case] builds to, as the plan builder builds it: a blank ceiling at its default. */

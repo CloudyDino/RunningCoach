@@ -15,6 +15,12 @@ object RunSpikeGuard {
     const val LOOKBACK_DAYS = 30
     const val LIMIT = 1.3
 
+    /**
+     * Whether the plan generator applies the guard. Only a test turns it off, to build the plans the app built before the
+     * guard and compare them with what it builds now.
+     */
+    internal var generating = true
+
     /** The largest comparable run in the 30 calendar days before [date], null when that window has no run. */
     fun recentLongest(
         date: LocalDate,
@@ -39,6 +45,29 @@ object RunSpikeGuard {
         volume: Double,
         runs: Iterable<RunVolume>,
     ): Boolean = limit(date, runs)?.let { volume <= it + VolumeMath.VOLUME_EPSILON } ?: true
+
+    /** Whether each of [runs], in date order, is within the limit after [history] and the runs of [runs] before it. */
+    fun keeps(
+        runs: List<RunVolume>,
+        history: List<RunVolume>,
+    ): Boolean = firstOver(runs, history) == null
+
+    /**
+     * The limit of the first of [runs], in date order, that passes it after [history] and the runs of [runs] before it;
+     * null when every run keeps its limit.
+     */
+    fun firstOver(
+        runs: List<RunVolume>,
+        history: List<RunVolume>,
+    ): Double? {
+        val seen = history.toMutableList()
+        for (run in runs.sortedBy { it.date }) {
+            val limit = limit(run.date, seen)
+            if (limit != null && run.volume > limit + VolumeMath.VOLUME_EPSILON) return limit
+            seen += run
+        }
+        return null
+    }
 
     /** Completed history usable by a plan, in its method's unit, before [today]. */
     fun history(

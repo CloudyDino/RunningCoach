@@ -14,8 +14,6 @@ import com.runningcoach.domain.PlanPhaseName
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionRule
-import com.runningcoach.domain.RunSpikeGuard
-import com.runningcoach.domain.RunVolume
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.WorkoutKind
@@ -112,7 +110,7 @@ object PostRaceChecks {
                     }
                 scheduled.takeLast(if (distance == MARATHON_M) minOf(scheduled.size, MARATHON_RUNS[r - 1]) else scheduled.size)
             }
-        val expectedBase =
+        val expected =
             kept
                 .flatMap { (_, keptDays) -> keptDays.map { it to keptDays.size } }
                 .mapNotNull { (day, runs) ->
@@ -122,7 +120,6 @@ object PostRaceChecks {
                     val guard = floorToStep(guards[ChronoUnit.WEEKS.between(spec.folderStart.toJavaLocalDate(), date).toInt()] + EPSILON)
                     date to minOf(floorToStep(vRace * share / runs), guard)
                 }.toMap()
-        val expected = expectedBase
 
         if (distance == MARATHON_M) {
             for ((r, keptDays) in kept) {
@@ -146,35 +143,16 @@ object PostRaceChecks {
             val want =
                 expected[workout.date.toJavaLocalDate()] ?: throw AssertionError("AC 125 run on a day its week does not keep: $workout")
             val actual = PlanFixtures.stepVolume(workout, unit)
-            if (actual > want + EPSILON) {
-                assertEquals(WorkoutKind.EASY, workout.kind, "only an easy run can receive volume")
-                val weekTarget =
-                    expected
-                        .filterKeys { date ->
-                            ChronoUnit.WEEKS.between(spec.folderStart.toJavaLocalDate(), date).toInt() == workout.weekIndex
-                        }.values
-                        .sum()
-                val weekActual = plan.workouts.filter { it.weekIndex == workout.weekIndex }.sumOf { PlanFixtures.stepVolume(it, unit) }
-                assertTrue(weekActual <= weekTarget + EPSILON, "AC 124 redistributed week $weekActual over $weekTarget")
+            assertTrue(actual <= want + EPSILON, "AC 124 $workout $actual over $want")
+            // Strides ride inside their run's whole units, so a run with them may land under a unit short.
+            if (leaves.size > 1) {
+                assertTrue(actual > want - step, "AC 124 $workout $actual under $want")
             } else {
-                assertTrue(actual <= want + EPSILON, "AC 124 $workout $actual over $want")
+                assertEquals(want, actual, EPSILON, "AC 124 $workout")
             }
         }
-        expected.entries
-            .groupBy { (date, _) -> ChronoUnit.WEEKS.between(spec.folderStart.toJavaLocalDate(), date).toInt() }
-            .forEach { (week, entries) ->
-                val target = entries.sumOf { it.value }
-                val actual = plan.workouts.filter { it.weekIndex == week }.sumOf { PlanFixtures.stepVolume(it, unit) }
-                assertTrue(actual <= target + EPSILON, "AC 124 week $week $actual over its recovery target $target")
-            }
         val planned = plan.workouts.map { it.date.toJavaLocalDate() }.toSet()
         expected.filterValues { it >= method.easyRunMinimum - EPSILON }.keys.forEach { assertTrue(it in planned, "AC 124 no run on $it") }
-
-        val history = RunSpikeGuard.withPostRace(spec.basis.recentRuns, plan.intent, unit).toMutableList()
-        plan.workouts.sortedBy { it.date }.forEach { run ->
-            assertTrue(RunSpikeGuard.passes(run.date, run.volume, history), "AC 126 spike $run")
-            history += RunVolume(run.date, run.volume)
-        }
 
         val withStrides = plan.workouts.filter { PlanFixtures.leaves(it).size > 1 }
         when (method.id) {

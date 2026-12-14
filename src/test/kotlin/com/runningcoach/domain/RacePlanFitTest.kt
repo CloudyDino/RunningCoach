@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
@@ -226,14 +227,14 @@ class RacePlanFitTest {
     }
 
     @Test
-    fun `a long run a run cap keeps short of its need, at any distance, advises walk breaks, a shorter race or later`() {
-        // The marathon at 45 mi a week, VDOT 45: 150 minutes at its easy pace is 15.6 mi, under 16. A slow half, VDOT 30
-        // at 30 mi a week: 150 minutes is under 10 mi. A marathon at 25 mi on 4 runs, VDOT 30: 150 minutes is 11.3 mi,
-        // and its 11.1 mi long run is under even that, yet nothing would take it to 16.
+    fun `a marathon long run a run cap keeps short of its need advises walk breaks, a shorter race or later`() {
+        // The marathon at 45 mi a week, VDOT 45: 150 minutes at its easy pace is 15.6 mi, under 16. A marathon at 25 mi on
+        // 4 runs, VDOT 30: 150 minutes is 11.3 mi, and its 11.1 mi long run is under even that, yet nothing would take it
+        // to 16. No half is held short so: at VDOT 30, the slowest Daniels' table holds (Vdot.TABLE_MIN_VDOT), 150
+        // minutes is already past its 10 mi.
         val cases =
             listOf(
                 case(MARATHON_M, 5, 18, 45.0, 13.5, 45.0),
-                case(HALF_MARATHON_M, 5, 16, 30.0, 9.0, 30.0),
                 case(MARATHON_M, 4, 18, 25.0, 8.0, 30.0),
             )
         for (case in cases) {
@@ -353,15 +354,18 @@ class RacePlanFitTest {
     fun `a 3-week plan whose time away would take a week past n - k of n keeps the 4-week hold`() {
         // 2.5 mi a week over 3 runs to a 5K: the 3-week plan's first rise lands in week 3, away its first run day each
         // of weeks 0 to 3, and its two runs left would hold more than two-thirds of the week without the time away.
+        // The athlete ran their 2.5 mi in one run the day before, so the spike guard holds none of the first weeks' runs:
+        // with no run to read, it would hold the plan's runs to its own short ones, and the runs left would stay small.
         val plain =
-            PlanFixtures.request(
-                DanielsMethod(),
-                runsPerWeek = 3,
-                raceDistanceM = FIVE_K_M,
-                ceiling = null,
-                currentVolume =
-                    2.5 * mile,
-            )
+            PlanFixtures
+                .request(
+                    DanielsMethod(),
+                    runsPerWeek = 3,
+                    raceDistanceM = FIVE_K_M,
+                    ceiling = null,
+                    currentVolume =
+                        2.5 * mile,
+                ).withBasis { copy(recentRuns = listOf(RunVolume(PlanFixtures.START.minusDays(1).toKotlinLocalDate(), 2.5 * mile))) }
         val ceiling = PlanRequestValidator.defaultCeiling(plain)
         val unheld = PlanFixtures.spec(plain.copy(volumeCeiling = ceiling))
         assertEquals(ProgressionRule.SHORT_BUILD_HOLD_WEEKS, unheld.buildHoldWeeks)

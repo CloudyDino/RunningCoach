@@ -41,9 +41,28 @@ object DownWeekChecks {
      * for the marathon-capable fixture athlete. Every full week that is not a down week equals [off]'s (AC 95) but for a
      * Daniels Base plan's hill-sprint reps, which pause on its down weeks (AC 115): a run carrying them is compared by its
      * day and the whole units it was planned at, every other workout exactly. The per-run guard counts each down week as
-     * the week it replaced ([PlanFixtures.perRunGuards]). A later week's equality is waived only when the down week
-     * changed that run's 30-day reference; those runs still have to pass the spike cap.
+     * the week it replaced ([PlanFixtures.perRunGuards]). A later week the spike guard holds lower, as the down week's
+     * shorter runs lower its reference, need not equal [off]'s ([spikeHeld]).
      */
+    /**
+     * Whether [off]'s week [index] would break the spike guard after [plan]'s runs before it, and [plan]'s week [index],
+     * no larger, keeps it: the guard, not the down week, set it apart.
+     */
+    private fun spikeHeld(
+        plan: GeneratedPlan,
+        off: GeneratedPlan,
+        index: Int,
+        unit: VolumeUnit,
+    ): Boolean {
+        val dated = { p: GeneratedPlan, keep: (PlannedWorkout) -> Boolean ->
+            p.workouts.filter { it.kind != WorkoutKind.RACE && keep(it) }.map { RunVolume(it.date, PlanFixtures.stepVolume(it, unit)) }
+        }
+        val before = RunSpikeGuard.withPostRace(plan.spec.basis.recentRuns, plan.intent, unit) + dated(plan) { it.weekIndex < index }
+        val held = !RunSpikeGuard.keeps(dated(off) { it.weekIndex == index }, before)
+        assertTrue(!held || plan.weeks[index].volume <= off.weeks[index].volume + EPSILON, "AC 95 week $index held above Off")
+        return held
+    }
+
     fun assertDownWeeks(
         plan: GeneratedPlan,
         off: GeneratedPlan,
@@ -79,22 +98,6 @@ object DownWeekChecks {
         assertEquals(off.weeks.map { it.phase }, plan.weeks.map { it.phase }, "AC 100 phases")
 
         val guards = PlanFixtures.perRunGuards(plan, off)
-        val spikeReferences = { candidate: GeneratedPlan ->
-            val history =
-                RunSpikeGuard
-                    .withPostRace(candidate.spec.basis.recentRuns, candidate.intent, unit)
-                    .toMutableList()
-            candidate.workouts
-                .filter { it.kind != WorkoutKind.RACE }
-                .sortedBy { it.date }
-                .associate { run ->
-                    val reference = RunSpikeGuard.recentLongest(run.date, history)
-                    history += RunVolume(run.date, PlanFixtures.stepVolume(run, unit))
-                    run.date to reference
-                }
-        }
-        val planReferences = spikeReferences(plan)
-        val offReferences = spikeReferences(off)
 
         for (week in flagged) {
             val i = week.index
@@ -131,10 +134,6 @@ object DownWeekChecks {
         val hills = { w: PlannedWorkout -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.HILL_SPRINTS) } }
         for (week in plan.weeks.filter { it.fullWeek != null && !it.downWeek }) {
             val i = week.index
-            val changedSpikeHistory =
-                runs(plan, i).any { run ->
-                    planReferences[run.date] != offReferences[run.date]
-                }
             val same = { p: GeneratedPlan ->
                 p.workouts.filter { it.weekIndex == i }.map {
                     if (hills(
@@ -151,22 +150,13 @@ object DownWeekChecks {
                     }
                 }
             }
-            if (changedSpikeHistory) {
-                for (run in runs(plan, i)) {
-                    val reference = planReferences[run.date]
-                    if (reference != null) {
-                        assertTrue(
-                            PlanFixtures.stepVolume(run, unit) <= RunSpikeGuard.LIMIT * reference + EPSILON,
-                            "AC 95 spike week $i run $run",
-                        )
-                    }
-                }
-            } else {
-                assertEquals(same(off), same(plan), "AC 95 week $i")
-            }
-            if (!changedSpikeHistory && plan.workouts.none { it.weekIndex == i && hills(it) }) {
+            // A week after a down week may be held lower by the spike guard, whose 30 days read the down week's shorter
+            // runs: then [off]'s week, run after [plan]'s weeks, breaks the guard, and the plan's is no larger.
+            if (same(off) != same(plan) && spikeHeld(plan, off, i, unit)) continue
+            assertEquals(same(off), same(plan), "AC 95 week $i")
+            if (plan.workouts.none { it.weekIndex == i && hills(it) }) {
                 assertEquals(off.weeks[i].volume, week.volume, "AC 95 week $i volume")
-            } else if (!changedSpikeHistory) {
+            } else {
                 val planned = { p: GeneratedPlan -> PlanFixtures.plannedWeekVolume(p, i, unit) }
                 assertEquals(planned(off), planned(plan), EPSILON, "AC 95 week $i planned volume")
             }

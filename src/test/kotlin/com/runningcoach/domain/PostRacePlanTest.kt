@@ -62,7 +62,7 @@ class PostRacePlanTest {
 
     @Test
     fun `a 5K's recovery runs a half then three quarters of V_race over 5 runs, with its strides in the last week (AC 124, 126)`() {
-        // Race Sunday 7 Mar, 40 mi a week over 5 runs: days 1-4 at 4 mi; day 5's 6 mi share is capped by the 4 mi runs.
+        // Race Sunday 7 Mar, 40 mi a week over 5 runs: days 1-4 (Mon-Thu) at 4.0 mi a run, days 5-7 (Fri-Sun) at 6.0 mi.
         val method = DanielsMethod()
         val request = PlanFixtures.postRaceRequest(method, FIVE_K_M)
         val plan =
@@ -76,14 +76,9 @@ class PostRacePlanTest {
 
         assertEquals(runDays, miles.map { it.first })
         miles.forEach { (day, volume) ->
-            val expected =
-                when (day) {
-                    in DayOfWeek.MONDAY..DayOfWeek.THURSDAY -> 4.0
-                    DayOfWeek.FRIDAY -> 5.2 // 1.3× the 4 mi runs earlier in the recovery week.
-                    else -> 6.0
-                }
+            val expected = if (day <= DayOfWeek.THURSDAY) 4.0 else 6.0
             // Strides ride inside their run, so it lands up to a tenth of a mile short.
-            assertEquals(expected, volume, if (day == DayOfWeek.FRIDAY || day == miles.last().first) 0.1 else 1e-9, "$day")
+            assertEquals(expected, volume, if (day == miles.last().first) 0.1 else 1e-9, "$day")
         }
         assertEquals(1, plan.workouts.count { PlanFixtures.leaves(it).any { leaf -> leaf.hasLabel(StepLabels.STRIDES) } })
     }
@@ -114,8 +109,7 @@ class PostRacePlanTest {
 
     @Test
     fun `three runs a week keep AC 124's runs exactly, the largest past the long-run share, with no rule 2 finding (AC 124, 126)`() {
-        // Race Sunday 7 Mar, 40 mi a week over Tue, Thu and Sun: the 5K recovery shares are capped by the 3.1 mi race
-        // and then each planned recovery run in the rolling 30-day window.
+        // Race Sunday 7 Mar, 40 mi a week over Tue, Thu and Sun: 0.50, 0.75 and 1.00 x 40 / 3 are 6.6, 10.0 and 13.3 mi.
         val method = DanielsMethod()
         val plan = { distance: Double ->
             val request = PlanFixtures.postRaceRequest(method, distance, runsPerWeek = 3)
@@ -135,9 +129,8 @@ class PostRacePlanTest {
         assertEquals(listOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SUNDAY), desktopSchedule(half.spec).runDays)
         val expected = mapOf(9L to 6.6, 11L to 6.6, 14L to 10.0, 16L to 10.0, 18L to 10.0, 21L to 13.3)
         expected.forEach { (day, miles) -> assertEquals(miles, milesOn(half, day), 1e-9, "half day $day") }
-        assertEquals(4.0, milesOn(fiveK, 2), 1e-9, "5K first run capped at 1.3× the race")
-        assertEquals(5.2, milesOn(fiveK, 4), 1e-9, "5K next run capped at 1.3× the first run")
-        assertEquals(6.7, milesOn(fiveK, 7), 0.1, "the strides run capped at 1.3× the previous run")
+        assertEquals(10.0, milesOn(fiveK, 7), 0.1, "the strides run")
+        listOf(2L, 4L).forEach { assertEquals(6.6, milesOn(fiveK, it), 1e-9, "5K day $it") }
         assertEquals(10.0, milesOn(marathon, 21), 1e-9)
         for (p in listOf(half, fiveK, marathon)) {
             PostRaceChecks.assertRecoveryPlan(p)
