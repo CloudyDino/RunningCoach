@@ -16,7 +16,7 @@ class VdotTest {
     private val checkpointPoints = listOf(ZonePoint.E_FAST, ZonePoint.E_SLOW, ZonePoint.M, ZonePoint.T, ZonePoint.I, ZonePoint.R)
     private val fitTolerance = 1.4
     private val roundingAllowance = 0.5
-    private val vdotRange = 20..85
+    private val vdotRange = 30..85
 
     // Daniels race-equivalence table rows (Daniels ch. 5): distance m, listed race time s, the row's VDOT.
     private val raceTableRows =
@@ -48,11 +48,22 @@ class VdotTest {
     }
 
     @Test
-    fun `a slow marathon is solved, not clamped to the solver bound`() {
+    fun `a slow marathon below the published vdot table is refused`() {
         val sixHourMarathon = Vdot.vdot(42195.0, 21600.0)
 
-        assertEquals(21600.0, Vdot.raceTimeSec(sixHourMarathon, 42195.0), 0.01)
-        assertTrue(Vdot.raceTimeSec(20.0, 42195.0) > 23000.0)
+        assertTrue(sixHourMarathon < 30.0)
+        assertEquals(null, Vdot.raceTimeSecOrNull(sixHourMarathon, 42195.0))
+        assertEquals(null, Vdot.raceTimeSecOrNull(20.0, 42195.0))
+    }
+
+    @Test
+    fun `race prediction rejects vdot outside Daniels table but includes its endpoints`() {
+        assertTrue(Vdot.raceTimeSecOrNull(30.0, 5000.0) != null)
+        assertTrue(Vdot.raceTimeSecOrNull(85.0, 5000.0) != null)
+        assertEquals(null, Vdot.raceTimeSecOrNull(29.999, 5000.0))
+        assertEquals(null, Vdot.raceTimeSecOrNull(85.001, 5000.0))
+        assertEquals(null, Vdot.raceTimeSecOrNull(90.0, 42195.0))
+        assertEquals(null, Vdot.raceTimeSecOrNull(10.0, 5000.0))
     }
 
     @Test

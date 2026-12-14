@@ -13,6 +13,7 @@ class GoalPredictionCommonTest {
             listOf(7, 8, 15, 16, 30, null).map { assertNotNull(GoalPrediction.predict(40.0, 5000.0, it)).gain },
         )
         assertNull(GoalPrediction.predict(200.0, METERS_PER_MILE, 16))
+        assertNull(GoalPrediction.predict(90.0, MARATHON_M, 0))
     }
 
     @Test

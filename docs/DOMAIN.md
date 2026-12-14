@@ -325,7 +325,10 @@ Test: [InjuryRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/Injury
 ### Pace: VDOT from a race
 
 A race's distance and time give an average velocity. The oxygen cost of running at that velocity, divided by the
-share of VO2max a runner can hold for that race's duration, is the race's VDOT (Daniels ch. 5).
+share of VO2max a runner can hold for that race's duration, is the race's VDOT (Daniels ch. 5). Race-time prediction is
+limited to VDOT 30–85, the inclusive range of Daniels' published race-equivalence table (Daniels' Running Formula, 4th
+ed., Table 5.2); outside it the result is unknown, not an extrapolation. Goal prefills return no prediction and plan
+validation points to the out-of-range fitness anchor.
 
 Source: [Vdot.kt](/src/commonMain/kotlin/com/runningcoach/domain/Vdot.kt)
 Test: [VdotTest.kt](/src/test/kotlin/com/runningcoach/domain/VdotTest.kt)

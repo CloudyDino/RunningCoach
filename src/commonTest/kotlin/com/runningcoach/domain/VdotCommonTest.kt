@@ -20,7 +20,7 @@ class VdotCommonTest {
             if (distance <= 10000.0) assertTrue(abs(Vdot.raceTimeSec(vdot, distance) - time) <= 3.0)
         }
         val slowMarathonVdot = Vdot.vdot(42195.0, 21600.0)
-        assertEquals(21600.0, Vdot.raceTimeSec(slowMarathonVdot, 42195.0), 0.01)
+        assertNull(Vdot.raceTimeSecOrNull(slowMarathonVdot, 42195.0))
     }
 
     @Test

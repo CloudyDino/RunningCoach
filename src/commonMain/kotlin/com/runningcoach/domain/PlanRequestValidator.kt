@@ -379,6 +379,14 @@ object PlanRequestValidator {
                                 "${formatDecimal(RACE_DISTANCE_M.endInclusive)} m, not ${race.distanceM} m.",
                         ),
                     )
+                } else if (!Vdot.isPublishedTableVdot(anchorVdot)) {
+                    add(
+                        ValidationError(
+                            FIELD_ANCHOR,
+                            "The fitness anchor (VDOT ${formatOneDecimal(anchorVdot)}) is outside Daniels' published " +
+                                "race-equivalence table (VDOT ${Vdot.TABLE_MIN_VDOT.toInt()}–${Vdot.TABLE_MAX_VDOT.toInt()}).",
+                        ),
+                    )
                 } else if (race != null && Vdot.raceTimeSecOrNull(anchorVdot, race.distanceM) == null) {
                     add(ValidationError(FIELD_RACE_DISTANCE, "The fitness anchor predicts no race time over ${race.distanceM} m."))
                 } else if (req.method.bandRaceDistancesM.any { Vdot.raceTimeSecOrNull(anchorVdot, it) == null }) {
