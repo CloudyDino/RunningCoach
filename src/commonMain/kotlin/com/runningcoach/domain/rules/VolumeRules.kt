@@ -16,6 +16,7 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RunSpikeGuard
 import com.runningcoach.domain.RunVolume
 import com.runningcoach.domain.SECONDS_PER_MINUTE
+import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
@@ -117,6 +118,39 @@ internal object VolumeRules {
         val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
         return spikeRules(input, plan, basis, perRunChain(input, plan, basis, step))
     }
+
+    /**
+     * [plan]'s easy and long runs from [from] on, each shortened to the spike guard's limit after [history] and the plan's
+     * runs before it, those already shortened as shortened, in date order, so a shortened run lowers no later run's
+     * limit unseen: each run paired with its steps after. A session or race over its limit, or a run whose easy running
+     * cannot take the cut, is left as it is, for its advisory.
+     */
+    internal fun spikeShortened(
+        plan: AnalysedPlan,
+        history: List<RunVolume>,
+        from: LocalDate,
+    ): List<Pair<ClassifiedWorkout, List<StepNode>>> {
+        val seen = history.toMutableList()
+        val shortened = mutableListOf<Pair<ClassifiedWorkout, List<StepNode>>>()
+        for (run in plan.workouts.sortedBy { it.date }) {
+            var volume = run.volume
+            val limit = RunSpikeGuard.limit(run.date, seen)
+            val steps = run.workout.doc?.steps
+            if (run.date >= from && limit != null && volume > limit + VOLUME_EPSILON && run.kind in SHORTENED_KINDS && steps != null) {
+                val cut = volume - limit
+                val after = if (cut <= easyVolume(plan, steps) + VOLUME_EPSILON) shortened(plan, run, steps, cut) else null
+                if (after != null) {
+                    shortened += run to after
+                    volume = runningVolume(plan, run, after)
+                }
+            }
+            if (volume > VOLUME_EPSILON) seen += RunVolume(run.date, volume)
+        }
+        return shortened
+    }
+
+    // The runs the spike guard's suggestions rewrite; a session or race over its limit gets advice only.
+    private val SHORTENED_KINDS = setOf(WorkoutKind.EASY, WorkoutKind.LONG)
 
     private data class SpikeViolation(
         val run: ClassifiedWorkout,

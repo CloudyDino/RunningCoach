@@ -4,6 +4,7 @@ import com.runningcoach.domain.rules.AwayRule
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.LimitedRule
 import com.runningcoach.domain.rules.RuleDraft
+import com.runningcoach.domain.rules.VolumeRules
 import com.runningcoach.domain.rules.plannedVPre
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -435,12 +436,24 @@ object Realigner {
                     RulesEngine.writtenWorkout(replacement, change.written) ?: replacement.also { encodable = false }
                 },
             )
+        // No run back from the layoff spikes past 1.3 times the longest of the 30 days before it (DOMAIN "Single-run spike
+        // guard"): the easy and long runs over it are shortened to it, as the checks below read the runs before them.
+        val runHistory = RunSpikeGuard.withPostRace(basis.recentRuns, intent, plan.method.volumeUnit)
+        val spikes = VolumeRules.spikeShortened(shifted, runHistory, first).associate { (run, steps) -> run.workout.id to (run to steps) }
+        val guarded =
+            read(
+                shifted.workouts.map { workout ->
+                    val (run, steps) = spikes[workout.workout.id] ?: return@map workout.workout
+                    val (edited, written) = RulesEngine.editedPlanWorkout(run, steps, plan.method, plan.distanceUnit)
+                    RulesEngine.writtenWorkout(edited, written) ?: edited.also { encodable = false }
+                },
+            )
         val ceiling = realign.peakCeiling ?: input.volumeCeiling
         val checks =
-            RulesEngine.planChecks(shifted, today, input.runsPerWeek, ceiling, null, basis, intent).failing() +
-                PlanVerifier.preWrite(shifted, null, intent, today).failing.map { it.name }
+            RulesEngine.planChecks(guarded, today, input.runsPerWeek, ceiling, null, basis, intent).failing() +
+                PlanVerifier.preWrite(guarded, null, intent, today, basis.recentRuns).failing.map { it.name }
         return Built(
-            RealignedPlan.Shifted(shifted),
+            RealignedPlan.Shifted(guarded),
             intent = intent,
             failing = checks,
             away = resolved.awayStretches(),
