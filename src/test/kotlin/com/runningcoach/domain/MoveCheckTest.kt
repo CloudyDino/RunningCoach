@@ -122,6 +122,8 @@ class MoveCheckTest {
         external = false,
         runsPerWeek = 5,
         effectiveCeiling = null,
+        // A run the day before the plan longer than any of its runs, so the spike guard holds none of them until a test
+        // gives its own recent runs.
         basis =
             ProgressionBasis(
                 recentRuns = listOf(RunVolume(start.minusDays(1).toKotlinLocalDate(), 100 * METERS_PER_MILE)),
@@ -175,31 +177,38 @@ class MoveCheckTest {
             input(plan, source, destination).copy(raceDate = null, intent = PlanIntent(PlanType.BASE))
         }
 
-        @Test
-        fun `moving a long run into the 30 day window reports the new spike`() {
-            val source = LocalDate.of(2027, 1, 10)
-            val workouts =
-                listOf(
-                    on(start, listOf(easyMi(3.0)), "Easy 3 mi"),
-                    on(source, listOf(longMi(8.0)), "Long Run 8 mi"),
-                )
-            val plan = classify(workouts, raceDate = null, requestedStart = start)
-            val checkInput =
-                input(plan, source, start.plusDays(1))
-                    .copy(
-                        raceDate = null,
-                        intent = PlanIntent(PlanType.BASE),
-                        basis = ProgressionBasis(),
-                    )
-
-            assertTrue(Rule.R9.checkName in check(checkInput).labels())
-        }
-
         assertEquals(listOf("Before the plan's start (Wed 9 Dec 2026)"), check(base(dec(10), dec(8))).hardBlocks)
         assertEquals(emptyList(), check(base(dec(10), dec(11))).hardBlocks)
         assertEquals(emptyList(), check(base(dec(12), dec(14))).hardBlocks)
         // AC 34: a plan without a race ends on its last workout.
         assertEquals(listOf("After the plan's end (Sun 20 Dec 2026)"), check(base(dec(15), dec(21))).hardBlocks)
+    }
+
+    @Test
+    fun `a long run moved past its 30-day reference to after a short run breaks the spike guard, and moved back does not`() {
+        // A 6 mi run the day before the plan covers the 7 mi long run on 13 Dec. Moved to 8 Jan, 33 days on, only the
+        // 3 mi run of 6 Jan is in the 30 days before it, and 7 mi is over its 3.9 mi limit.
+        val workouts =
+            listOf(
+                on(dec(7), listOf(easyMi(3.0)), "Easy 3 mi"),
+                on(dec(13), listOf(longMi(7.0)), "Long Run 7 mi"),
+                on(jan(6), listOf(easyMi(3.0)), "Easy 3 mi"),
+                on(jan(10), listOf(easyMi(3.0)), "Easy 3 mi"),
+            )
+        val plan = classify(workouts, raceDate = null, requestedStart = start)
+        val move = { destination: LocalDate ->
+            check(
+                input(plan, dec(13), destination).copy(
+                    raceDate = null,
+                    intent = PlanIntent(PlanType.BASE),
+                    basis = ProgressionBasis(recentRuns = listOf(RunVolume(dec(6).toKotlinLocalDate(), mi(6.0)))),
+                ),
+            )
+        }
+
+        val spike = move(jan(8)).violations.single { it.label == Rule.R9.checkName }
+        assertEquals(jan(4), spike.weekMonday?.toJavaLocalDate())
+        assertTrue(Rule.R9.checkName !in move(dec(12)).labels())
     }
 
     @Test
@@ -945,9 +954,7 @@ class MoveCheckTest {
                 recentLongestRun = mi(8.0),
                 downWeekEvery = 3,
             )
-        val defaultSpec = PlanFixtures.spec(base.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(base)))
-        val peakCeiling = PlanGenerator.peakVolume(defaultSpec)
-        val generated = PlanGenerator.generate(PlanFixtures.spec(base.copy(volumeCeiling = peakCeiling)))
+        val generated = PlanGenerator.generate(PlanFixtures.spec(base.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(base))))
         val spec = generated.spec
         val raceDate = checkNotNull(spec.raceDate?.toJavaLocalDate())
         // Read back as intervals.icu holds it, at the text's whole-second paces, so its peak weeks sit a hair over the ceiling.
@@ -961,9 +968,7 @@ class MoveCheckTest {
                 raceDate.toKotlinLocalDate(),
                 spec.startDate,
             )
-        val long =
-            plan.workouts.singleOrNull { it.weekIndex == from && it.kind == WorkoutKind.LONG }
-                ?: error("No long run in week $from: ${plan.workouts.map { it.weekIndex to it.kind }}")
+        val long = plan.workouts.single { it.weekIndex == from && it.kind == WorkoutKind.LONG }
         val input =
             MoveCheckInput(
                 plan = plan,
@@ -992,9 +997,7 @@ class MoveCheckTest {
     fun `QA-4 a peak week's long run moved onto the next peak week's Monday is flagged above the ceiling`() {
         val (_, generated) = qa4Move(0)
         val ceiling = checkNotNull(generated.spec.volumeCeiling)
-        val peak =
-            (0 until generated.spec.weeks - 1).firstOrNull { w -> generated.weekVolume(w) > ceiling - mi(0.5) }
-                ?: error("No week is within 0.5 mi of ceiling=$ceiling: ${generated.weeks.map { it.index to it.volume }}")
+        val peak = (0 until generated.spec.weeks - 1).first { w -> generated.weekVolume(w) > ceiling - mi(0.5) }
 
         val (result, _) = qa4Move(peak)
 
@@ -1009,25 +1012,20 @@ class MoveCheckTest {
     }
 
     @Test
-    fun `QA-4 moving a long run into a down week stays below its replaced build volume`() {
+    fun `QA-4 a long run moved into a down week, making it bigger than the build weeks around it, is above the safe build rate`() {
         val (_, generated) = qa4Move(0)
-        val down = generated.intent.downWeekIndexes.minOrNull() ?: error("No down weeks generated")
+        val down = generated.intent.downWeekIndexes.min()
 
         val (result, _) = qa4Move(down - 1)
 
-        val monday =
+        val volume = result.violations.single { it.label == Rule.R1.checkName }
+        assertEquals(
             generated.spec.folderStart
                 .toJavaLocalDate()
-                .plusWeeks(down.toLong())
-                .toKotlinLocalDate()
-        val destinationWeek =
-            result.weekVolumes.singleOrNull { it.monday == monday }
-                ?: error(
-                    "No moved-week volume for $monday: hardBlocks=${result.hardBlocks}, changes=${result.changes}, weeks=${result.weekVolumes}",
-                )
-        val builtVolume = checkNotNull(generated.intent.replacedVolumes[down])
-        assertTrue(destinationWeek.after <= builtVolume, "moved down week ${destinationWeek.after} should stay under $builtVolume")
-        assertTrue(result.violations.none { it.label == Rule.R1.checkName }, result.violations.toString())
+                .plusWeeks(down.toLong()),
+            volume.weekMonday?.toJavaLocalDate(),
+        )
+        assertEquals("Weekly volume above the safe build rate", volume.problem)
     }
 
     private companion object {
