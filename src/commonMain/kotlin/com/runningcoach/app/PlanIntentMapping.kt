@@ -45,6 +45,7 @@ internal object PlanIntentMapping {
             realignedLayoff = intent.realignedLayoff?.let(::dateRangeRecord),
             builtOn = intent.builtOn?.toString(),
             danielsMaxRunMeters = intent.danielsMaxRun,
+            guardHeldWeeks = intent.guardHeldWeeks.sorted(),
         )
 
     fun planIntent(record: PlanRecord): PlanIntent {
@@ -70,6 +71,7 @@ internal object PlanIntentMapping {
             recoveryFrom = record.raceDate?.takeIf { record.planType == PlanType.POST_RACE.name }?.let(LocalDate::parse),
             recoveryDistanceM = record.raceDistanceMeters.takeIf { record.planType == PlanType.POST_RACE.name },
             danielsMaxRun = record.danielsMaxRunMeters,
+            guardHeldWeeks = record.guardHeldWeeks.toSet(),
         )
     }
 

@@ -137,6 +137,7 @@ object PlanGenerator {
                 recoveryFrom = (spec.goal as? PlanGoal.PostRace)?.race?.raceDate,
                 recoveryDistanceM = (spec.goal as? PlanGoal.PostRace)?.race?.raceDistanceM,
                 danielsMaxRun = layout.plan.danielsMaxRun,
+                guardHeldWeeks = layout.plan.guardHeldWeeks,
             )
         val laterRaceNote =
             raceDate?.let {
@@ -463,6 +464,12 @@ internal class PlanContext(
      */
     private val spikeHeldWeeks = mutableSetOf<Int>()
 
+    // Whether the last [guarded] call built its week again under a limit the guard lowered.
+    private var guardLowered = false
+
+    /** [spikeHeldWeeks] once the plan is built, which its intent stores so the analysis leaves them out as [fits] does. */
+    val guardHeldWeeks: Set<Int> get() = spikeHeldWeeks.toSet()
+
     /** Which days the plan's time away, limited days, limited weekdays and return windows hold, and how. */
     private val heldDays =
         HeldDays(spec, schedule, returnWindows, heldWeeks, builtVolumes, shakeoutUnits, bands.e.slowSecPerMi)
@@ -628,6 +635,7 @@ internal class PlanContext(
         stepLimit: Double?,
         build: (limit: Double?) -> Week,
     ): Week {
+        guardLowered = false
         var week = build(stepLimit)
         if (!spikeGuard) return week
         var units = stepLimit?.let(::wholeUnits)
@@ -638,6 +646,7 @@ internal class PlanContext(
             val cap = spikeCap(index, history)?.let(::wholeUnits)?.takeIf { it >= shakeoutUnits }
             val lowered = cap?.let { minOf(bound, it) } ?: bound
             units = lowered
+            guardLowered = true
             week = build(lowered * unit)
         }
     }
@@ -718,7 +727,7 @@ internal class PlanContext(
                     raised(index, reachable, bound, limit)
                 }
             val built = guarded(index, history, unscaled.runLimit) { scaled(unscaled, it) }
-            if (built.runLimit != unscaled.runLimit && index !in heldWeeks) spikeHeldWeeks += index
+            if (guardLowered && index !in heldWeeks) spikeHeldWeeks += index
             runs += built.workouts.map { it.volume }
             planned += dated(unscaled.workouts)
             builtVolumes[index] = built.volume
@@ -759,7 +768,7 @@ internal class PlanContext(
                         )
                     }
                 val placed = size?.let { guarded(index, history, week.runLimit) { limit -> downWeek(index, limit, it) } } ?: week
-                if (placed.runLimit != week.runLimit) spikeHeldWeeks += index
+                if (size != null && guardLowered) spikeHeldWeeks += index
                 build += week
                 ramp += placed
                 history += dated(placed.workouts)
@@ -1083,7 +1092,7 @@ internal class PlanContext(
         val raceDate = goal.date
         val tapered =
             guarded(weeks.last().index, runsBefore(weeks.dropLast(1)), weeks.last().runLimit) { taper(weeks.last(), raceDate, it) }
-        if (tapered.runLimit != weeks.last().runLimit && tapered.index !in heldWeeks) spikeHeldWeeks += tapered.index
+        if (guardLowered && tapered.index !in heldWeeks) spikeHeldWeeks += tapered.index
         val training = weeks.dropLast(1) + tapered
         val last = training.last()
         builtVolumes[last.index] = last.volume

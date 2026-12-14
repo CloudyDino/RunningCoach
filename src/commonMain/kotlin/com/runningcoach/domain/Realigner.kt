@@ -496,6 +496,7 @@ object Realigner {
             downWeekIndexes = weeks.downWeekIndexes,
             replacedLongestRuns = weeks.replacedLongestRuns,
             replacedVolumes = weeks.replacedVolumes,
+            guardHeldWeeks = weeks.guardHeldWeeks,
             awayStretches = (listOf(layoff) + resolved.awayStretches()).distinct(),
             limitedStretches = resolved.limitedStretches(),
             cappedStretches = resolved.limitedSpans().filter { it.second != null }.map { it.first },

@@ -95,6 +95,7 @@ object PlanDetailsBlock {
             "distanceUnit",
             "walksCounted",
             "danielsMaxRunMeters",
+            "guardHeldWeeks",
             "volumeCeilingMeters",
             "volumeCeilingSeconds",
             "volumeCeilingMetersConfigured",
@@ -104,6 +105,7 @@ object PlanDetailsBlock {
     private val optionalShared =
         setOf(
             "danielsMaxRunMeters",
+            "guardHeldWeeks",
             "volumeCeilingMeters",
             "volumeCeilingSeconds",
             "volumeCeilingMetersConfigured",
@@ -470,6 +472,8 @@ object PlanDetailsBlock {
             (record.downWeekEvery == null || record.downWeekEvery in PlanRequestValidator.DOWN_WEEK_INTERVALS) &&
             record.downWeekIndexes.all { it in PlanRevision.LAST_WEEK..maxWeeks } &&
             record.downWeekIndexes.distinct().size == record.downWeekIndexes.size &&
+            record.guardHeldWeeks.all { it in 0..maxWeeks } &&
+            record.guardHeldWeeks.distinct().size == record.guardHeldWeeks.size &&
             record.replacedLongestRuns.all { (index, volume) -> index in PlanRevision.LAST_WEEK..maxWeeks && nonnegative(volume) } &&
             record.replacedVolumes.all { (index, volume) -> index in PlanRevision.LAST_WEEK..maxWeeks && nonnegative(volume) } &&
             record.stretches.all {

@@ -1,10 +1,12 @@
 package com.runningcoach.domain
 
+import com.runningcoach.app.DtoMapping
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanGrid
 import com.runningcoach.testing.withBasis
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.minus
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -102,6 +104,39 @@ class RunSpikeExamplesTest {
 
             assertIs<PlanValidation.Ok>(validation, "40 min run $daysBefore days before: $validation")
             PlanFixtures.assertIntentHolds(PlanFixtures.generate(request))
+        }
+    }
+
+    @Test
+    fun `a plan whose time away ends shortly before its peak passes its own Checks card, the weeks the guard held left out`() {
+        // Weeks away cut the runs the guard reads, so it holds the weeks after them below their build, the peak's run-up
+        // among them: those weeks are stored in the plan's intent, and rule 5 leaves them out of the peak's shape as the
+        // generator did.
+        for ((case, awayWeeks) in listOf(Triple(MARATHON_M, 12, 4) to 3, Triple(TEN_K_M, 16, 6) to 2)) {
+            val (distanceM, weeks, runs) = case
+            val volume = 15 * mile
+            val request =
+                PlanFixtures.request(
+                    DanielsMethod(),
+                    weeks = weeks,
+                    runsPerWeek = runs,
+                    raceDistanceM = distanceM,
+                    currentVolume = volume,
+                    ceiling =
+                        volume * 1.5,
+                )
+            val spec = (PlanRequestValidator.validate(request) as PlanValidation.Ok).spec
+            val peakMonday = spec.folderStart.toJavaLocalDate().plusWeeks(spec.peakWeekIndex.toLong())
+            val last = peakMonday.minusDays(15)
+            val away = PlanFixtures.away(last.minusDays(7L * awayWeeks - 1)..last)
+
+            val plan = PlanFixtures.generate(request.copy(availability = away))
+
+            assertTrue(plan.intent.guardHeldWeeks.isNotEmpty(), "$case: the guard holds a week after the time away")
+            PlanFixtures.assertIntentHolds(plan)
+            // The written plan's record keeps them, so its analysis leaves them out too.
+            val record = DtoMapping.planRecord(plan, 1, "owner", "athlete")
+            assertEquals(plan.intent.guardHeldWeeks, DtoMapping.planIntent(record).guardHeldWeeks)
         }
     }
 }

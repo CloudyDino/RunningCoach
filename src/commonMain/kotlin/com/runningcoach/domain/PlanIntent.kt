@@ -25,7 +25,10 @@ import kotlinx.datetime.plus
  * [recoveryDistanceM], null for any other plan), whose run-free days before the plan's first day are its prescribed rest
  * too (batch A COR-5); and, for a Daniels
  * plan, the longest run in metres any of its weeks may hold ([danielsMaxRun], [DanielsBands.maxRun],
- * null for every other plan and in a record from before it was stored), which its long-run share is judged by.
+ * null for every other plan and in a record from before it was stored), which its long-run share is judged by; and the
+ * weeks the single-run spike guard held under their build after time away or a down week shortened the runs before
+ * them ([guardHeldWeeks], week indexes from the folder start), which the plan's shape leaves out as it does weeks of
+ * time away.
  */
 data class PlanIntent(
     val planType: PlanType = PlanType.RACE,
@@ -46,6 +49,7 @@ data class PlanIntent(
     /** The distance of a Post-race plan's completed race, so its first recovery run sees that 30-day reference. */
     val recoveryDistanceM: Double? = null,
     val danielsMaxRun: Double? = null,
+    val guardHeldWeeks: Set<Int> = emptySet(),
 ) {
     /**
      * Whether a long run of [run] keeps its week's long-run share as this plan was built to keep it: [method]'s share
@@ -133,7 +137,7 @@ data class PlanIntent(
     fun exemptWeekIndexes(
         folderStart: LocalDate,
         startDate: LocalDate?,
-    ): Set<Int> = downWeekIndexes + downWeekIndexes.map { it + 1 } + heldWeekIndexes(folderStart, startDate)
+    ): Set<Int> = downWeekIndexes + downWeekIndexes.map { it + 1 } + heldWeekIndexes(folderStart, startDate) + guardHeldWeeks
 
     /**
      * Whether this plan was realigned around [layoff] (SPEC AC 235): the layoff its record stores, from the same first

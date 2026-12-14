@@ -236,6 +236,12 @@ data class PlanRecord(
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val danielsMaxRunMeters: Double? = null,
+    /**
+     * The weeks the spike guard held under their build (`PlanIntent.guardHeldWeeks`); absent when none, so a record of a
+     * plan the guard held no week of reads as one from before it.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val guardHeldWeeks: List<Int> = emptyList(),
     /** A plan-specific override, shared in folder details; null for the method's default. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val volumeCeilingMeters: Double? = null,

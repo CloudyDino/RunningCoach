@@ -86,6 +86,21 @@ class PlanDetailsBlockTest {
     }
 
     @Test
+    fun `the weeks the spike guard held are shared, a block without them reads none, and an out-of-range one is rejected`() {
+        val held = record.copy(guardHeldWeeks = listOf(3, 4))
+        val description = PlanDetailsBlock.descriptionFor(held, null)
+        assertTrue(description.contains("\"guardHeldWeeks\":[3,4]"))
+        assertEquals(
+            listOf(3, 4),
+            assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 42)).record.guardHeldWeeks,
+        )
+        val none = PlanDetailsBlock.descriptionFor(record, null)
+        assertFalse(none.contains("guardHeldWeeks"))
+        assertEquals(emptyList(), assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(none, "i1", "i2", 42)).record.guardHeldWeeks)
+        assertFailsWith<IllegalArgumentException> { PlanDetailsBlock.descriptionFor(record.copy(guardHeldWeeks = listOf(-1)), null) }
+    }
+
+    @Test
     fun `older v1 blocks read with defaults and the expanded v1 schema shares anchor and ceilings`() {
         val shared =
             record.copy(

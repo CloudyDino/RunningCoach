@@ -621,7 +621,7 @@ and chapter) or is marked as the app's own choice.
   lead-in, down weeks, taper and race week (its kept long run too) included; a week as built before time away reads
   the plan without its time away, and a week as run reads the runs as dated, so a week after a long stretch away or a
   down week may be held lower than without it, and is then left out of the plan's shape and long-run share checks as
-  the weeks around time away are. Post-race recovery runs are shortened to the guard by date. A plan none of whose
+  the weeks around time away are; the plan stores those weeks, so rule 5 leaves them out of its peak's shape too. Post-race recovery runs are shortened to the guard by date. A plan none of whose
   runs passes the guard is built exactly as without it. When the athlete's recent runs hold a run under the method's
   shortest run, no plan is built: "Your runs of the past 30 days allow no run longer than 18 min, as no run may be
   more than 1.3 times the longest of the 30 days before it, and this method's shortest run is 20 min. Run a little

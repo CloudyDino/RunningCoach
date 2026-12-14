@@ -14,6 +14,7 @@ data class RebasedWeeks(
     val replacedVolumes: Map<Int, Double>,
     val replacedLongestRuns: Map<Int, Double>,
     val levels: WeekLevels?,
+    val guardHeldWeeks: Set<Int> = emptySet(),
 )
 
 /** A plan revised from the applied one: its workouts and progression levels (SPEC AC 69, 72, 219, 225). */
@@ -153,6 +154,11 @@ object PlanRevision {
             replacedVolumes = moved(intent.replacedVolumes),
             replacedLongestRuns = moved(intent.replacedLongestRuns),
             levels = levels,
+            guardHeldWeeks =
+                intent.guardHeldWeeks
+                    .map(week)
+                    .filter { it >= 0 }
+                    .toSet(),
         )
     }
 }
