@@ -486,7 +486,16 @@ object RulesEngine {
                 val names = byHand.joinToString("; ") { "${formatShortDate(it.date)} ${it.before.name}, ${signed(shownCut(it))}" }
                 // A spike card also lengthens easy runs, so what is left undone is no one cut.
                 val rest =
-                    if (byHand.any { shownCut(it) < 0.0 }) "then check the week again." else "${v(byHand.sumOf(shownCut))} short of the full cut until you do."
+                    if (byHand.any {
+                            shownCut(
+                                it,
+                            ) < 0.0
+                        }
+                    ) {
+                        "then check the week again."
+                    } else {
+                        "${v(byHand.sumOf(shownCut))} short of the full cut until you do."
+                    }
                 listOf(
                     "RunningCoach can't rewrite ${if (byHand.size == 1) "this one" else "these"} exactly, so make " +
                         "${if (byHand.size == 1) "it" else "them"} yourself in intervals.icu: $names. Accept applies the rest, $rest",

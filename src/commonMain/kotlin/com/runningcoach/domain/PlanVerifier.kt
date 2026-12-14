@@ -716,7 +716,13 @@ object PlanVerifier {
                 },
                 detail,
             )
-        return Checked(result, hard.map { (run, _) -> ProblemKey(CheckNames.RUN_SPIKES, mondayOnOrBefore(run.date), null, SPIKE_PROBLEM) }.toSet())
+        return Checked(
+            result,
+            hard
+                .map { (run, _) ->
+                    ProblemKey(CheckNames.RUN_SPIKES, mondayOnOrBefore(run.date), null, SPIKE_PROBLEM)
+                }.toSet(),
+        )
     }
 
     // The problem a week with a run over its spike limit has ([runSpikes]).

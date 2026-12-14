@@ -235,9 +235,11 @@ class MainPlanEqualityTest {
     }
 
     private companion object {
-        /** How many grid plans of each method the guard leaves, changes, or blocks. */
-        // The blocked plans are Singles runners of 6 mi a week at VDOT 50, whose 1.8 mi longest run is 15 min: 1.3 times
-        // that is under the 20 min shortest Singles run.
+        /**
+         * How many grid plans of each method the guard leaves, changes, or blocks. The blocked plans are Singles runners
+         * of 6 mi a week at VDOT 50, whose 1.8 mi longest run is 15 min: 1.3 times that is under the 20 min shortest
+         * Singles run.
+         */
         val SPIKE_COUNTS =
             mapOf(
                 (MethodId.DANIELS to Spike.SAME) to 1110,

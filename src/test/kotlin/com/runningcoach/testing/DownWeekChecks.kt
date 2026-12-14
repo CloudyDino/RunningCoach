@@ -37,14 +37,6 @@ object DownWeekChecks {
     private val DOWN_WEEK_LABELS = setOf(StepLabels.EASY, StepLabels.LONG, StepLabels.STRIDES, StepLabels.WALK_BACK)
 
     /**
-     * AC 88–100 on [plan] against [off], the same spec with down weeks Off. [lowerBound] asserts AC 92, which holds
-     * for the marathon-capable fixture athlete. Every full week that is not a down week equals [off]'s (AC 95) but for a
-     * Daniels Base plan's hill-sprint reps, which pause on its down weeks (AC 115): a run carrying them is compared by its
-     * day and the whole units it was planned at, every other workout exactly. The per-run guard counts each down week as
-     * the week it replaced ([PlanFixtures.perRunGuards]). A later week the spike guard holds lower, as the down week's
-     * shorter runs lower its reference, need not equal [off]'s ([spikeHeld]).
-     */
-    /**
      * Whether [off]'s week [index] would break the spike guard after [plan]'s runs before it, and [plan]'s week [index],
      * no larger, keeps it: the guard, not the down week, set it apart.
      */
@@ -63,6 +55,14 @@ object DownWeekChecks {
         return held
     }
 
+    /**
+     * AC 88–100 on [plan] against [off], the same spec with down weeks Off. [lowerBound] asserts AC 92, which holds
+     * for the marathon-capable fixture athlete. Every full week that is not a down week equals [off]'s (AC 95) but for a
+     * Daniels Base plan's hill-sprint reps, which pause on its down weeks (AC 115): a run carrying them is compared by its
+     * day and the whole units it was planned at, every other workout exactly. The per-run guard counts each down week as
+     * the week it replaced ([PlanFixtures.perRunGuards]). A later week the spike guard holds lower, as the down week's
+     * shorter runs lower its reference, need not equal [off]'s ([spikeHeld]).
+     */
     fun assertDownWeeks(
         plan: GeneratedPlan,
         off: GeneratedPlan,

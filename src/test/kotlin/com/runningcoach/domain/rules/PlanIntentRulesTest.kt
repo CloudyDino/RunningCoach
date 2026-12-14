@@ -297,7 +297,9 @@ class PlanIntentRulesTest {
         // limit judges it (a run over both gets the spike guard's card alone).
         val edited =
             PlanFixtures.withRun(plan, day, guard + step).let {
-                it.copy(spec = it.spec.withBasis { copy(recentRuns = listOf(RunVolume(day.minusDays(1).toKotlinLocalDate(), guard + step))) })
+                it.copy(
+                    spec = it.spec.withBasis { copy(recentRuns = listOf(RunVolume(day.minusDays(1).toKotlinLocalDate(), guard + step))) },
+                )
             }
         val flagged = { intent: PlanIntent ->
             PlanFixtures.analyse(edited, intent).any { it.ruleId == R1 && "on ${formatShortDate(day)} is" in it.reason }

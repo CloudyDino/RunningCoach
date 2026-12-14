@@ -43,8 +43,8 @@ import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
-import com.runningcoach.domain.VolumeMath
 import com.runningcoach.domain.Vdot
+import com.runningcoach.domain.VolumeMath
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc

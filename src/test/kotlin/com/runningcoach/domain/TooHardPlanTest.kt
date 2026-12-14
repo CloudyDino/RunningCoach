@@ -188,10 +188,12 @@ class TooHardPlanTest {
         i: Int,
     ): Double = plan.week(i).filter { it.kind != WorkoutKind.RACE }.sumOf { it.volume }
 
-    /** A Base plan built from a typed 30 mi current volume for an athlete who ran 12 mi weeks: too hard every way. */
-    // An overreached plan is too hard for the progression, not for being under-run: the spike guard holds its first runs to
-    // 1.3 times the athlete's 2.4 mi runs, so their 12 mi weeks keep up with those, and its later weeks still rise past
-    // what their running allows.
+    /**
+     * A Base plan built from a typed 30 mi current volume for an athlete who ran 12 mi weeks: too hard every way. It is
+     * too hard for the progression, not for being under-run: the spike guard holds its first runs to 1.3 times the
+     * athlete's 2.4 mi runs, so their 12 mi weeks keep up with those, and its later weeks still rise past what their
+     * running allows.
+     */
     private fun overreached(): Pair<GeneratedPlan, List<RunActivity>> {
         val history = prePlan(12.0)
         return plan(history = history, current = 30 * mile, ceiling = 40 * mile) to history

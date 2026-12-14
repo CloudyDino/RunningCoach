@@ -748,7 +748,12 @@ internal class PlanContext(
                 // A candidate is never full week 1, so its week before is in build.
                 val size =
                     build.lastOrNull()?.takeIf { fullWeek in candidates }?.let { before ->
-                        DownWeeks.size(before.volume, before.workouts.firstOrNull { it.kind == WorkoutKind.LONG }?.volume, unit, shakeoutUnits)
+                        DownWeeks.size(
+                            before.volume,
+                            before.workouts.firstOrNull { it.kind == WorkoutKind.LONG }?.volume,
+                            unit,
+                            shakeoutUnits,
+                        )
                     }
                 val placed = size?.let { guarded(index, history, week.runLimit) { limit -> downWeek(index, limit, it) } } ?: week
                 if (placed.runLimit != week.runLimit) spikeHeldWeeks += index
@@ -1073,7 +1078,8 @@ internal class PlanContext(
         goal: PlanGoal.Race,
     ): Layout {
         val raceDate = goal.date
-        val tapered = guarded(weeks.last().index, runsBefore(weeks.dropLast(1)), weeks.last().runLimit) { taper(weeks.last(), raceDate, it) }
+        val tapered =
+            guarded(weeks.last().index, runsBefore(weeks.dropLast(1)), weeks.last().runLimit) { taper(weeks.last(), raceDate, it) }
         if (tapered.runLimit != weeks.last().runLimit && tapered.index !in heldWeeks) spikeHeldWeeks += tapered.index
         val training = weeks.dropLast(1) + tapered
         val last = training.last()
@@ -1110,7 +1116,14 @@ internal class PlanContext(
                     if (held.blocked.isEmpty()) {
                         planned
                     } else {
-                        raceWeekEasyRuns(training.size, runCap, shareTrim, race.volume, HeldDays.kept(planned.sumOf { it.volume }, days.size, held.away.size), held)
+                        raceWeekEasyRuns(
+                            training.size,
+                            runCap,
+                            shareTrim,
+                            race.volume,
+                            HeldDays.kept(planned.sumOf { it.volume }, days.size, held.away.size),
+                            held,
+                        )
                     }
                 Week(training.size, runs, emptyList(), limit)
             }.workouts

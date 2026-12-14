@@ -10,8 +10,8 @@ import com.runningcoach.testing.withLongRecentRun
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertTimeoutPreemptively
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.assertTimeoutPreemptively
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -151,19 +151,26 @@ class PlanGeneratorPropertiesTest {
         weeks: Int,
     ) {
         assertTimeoutPreemptively(Duration.ofSeconds(WEDNESDAY_SINGLES_TIMEOUT_SEC)) {
-            for (runs in 3..7) for (ceiling in CEILING_FACTORS) {
-                val case =
-                    Case(SinglesMethod(), runs, weeks, emptySet(), DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY, raceDistanceM, ceiling)
-                val (request, current) = gridRequest(case)
-                for (recorded in listOf(request, request.withBasis { copy(recentRuns = emptyList()) })) {
-                    PlanFixtures.forEachStartWeekday(PlanFixtures.planAt(recorded, minOf(ceiling * current, PlanFixtures.GENEROUS_CEILING)).spec) {
-                        for (spec in listOf(it, it.copy(downWeekEvery = null))) {
-                            val plan = PlanGenerator.generate(spec)
-                            try {
-                                PlanFixtures.assertIntentHolds(plan)
-                                assertRaceWeekBudget(plan)
-                            } catch (e: AssertionError) {
-                                throw AssertionError("$runs runs ×$ceiling from ${spec.startDate}, recent ${spec.basis.recentRuns}: ${e.message}", e)
+            for (runs in 3..7) {
+                for (ceiling in CEILING_FACTORS) {
+                    val case =
+                        Case(SinglesMethod(), runs, weeks, emptySet(), DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY, raceDistanceM, ceiling)
+                    val (request, current) = gridRequest(case)
+                    for (recorded in listOf(request, request.withBasis { copy(recentRuns = emptyList()) })) {
+                        PlanFixtures.forEachStartWeekday(
+                            PlanFixtures.planAt(recorded, minOf(ceiling * current, PlanFixtures.GENEROUS_CEILING)).spec,
+                        ) {
+                            for (spec in listOf(it, it.copy(downWeekEvery = null))) {
+                                val plan = PlanGenerator.generate(spec)
+                                try {
+                                    PlanFixtures.assertIntentHolds(plan)
+                                    assertRaceWeekBudget(plan)
+                                } catch (e: AssertionError) {
+                                    throw AssertionError(
+                                        "$runs runs ×$ceiling from ${spec.startDate}, recent ${spec.basis.recentRuns}: ${e.message}",
+                                        e,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1428,6 +1435,7 @@ class PlanGeneratorPropertiesTest {
         @JvmStatic
         fun wednesdaySinglesCases(): List<Arguments> =
             RACE_DISTANCES.flatMap { distance -> listOf(6, 7, 12, 18, 30).map { Arguments.of(distance, it) } }
+
         private val AWAY_CEILING_FACTORS = listOf(1.0, 1e6)
 
         private val OFF_DAYS = listOf(emptySet(), setOf(DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY))
