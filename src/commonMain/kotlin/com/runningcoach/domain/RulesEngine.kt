@@ -473,7 +473,9 @@ object RulesEngine {
                 ) to "${cut.run.workout.id}:$stable"
             }
         val edits = built.map { it.first }
-        val writable = edits.any { it.writable }
+        // A spike card moves what it cuts onto other runs, so it is written whole or not at all: never its additions alone.
+        val whole = draft.ruleId == RuleIds.rule(9)
+        val writable = if (whole) edits.all { it.writable } else edits.any { it.writable }
         val volumes = draft.edits.associate { it.run.workout.id to it.run.volume }
         val shownCut = { e: WeekEdit -> e.shownCut }
         // A cut as its row shows it, −, or + for volume a spike card moves onto an easy run.
@@ -488,27 +490,23 @@ object RulesEngine {
                 )
             }
         val byHand = edits.filterNot { it.writable }
+        val names = byHand.joinToString("; ") { "${formatShortDate(it.date)} ${it.before.name}, ${signed(shownCut(it))}" }
+        val these = if (byHand.size == 1) "this one" else "these"
         val handNotes =
-            if (byHand.isEmpty() || !writable) {
-                emptyList()
-            } else {
-                val names = byHand.joinToString("; ") { "${formatShortDate(it.date)} ${it.before.name}, ${signed(shownCut(it))}" }
-                // A spike card also lengthens easy runs, so what is left undone is no one cut.
-                val rest =
-                    if (byHand.any {
-                            shownCut(
-                                it,
-                            ) < 0.0
-                        }
-                    ) {
-                        "then check the week again."
-                    } else {
-                        "${v(byHand.sumOf(shownCut))} short of the full cut until you do."
-                    }
-                listOf(
-                    "RunningCoach can't rewrite ${if (byHand.size == 1) "this one" else "these"} exactly, so make " +
-                        "${if (byHand.size == 1) "it" else "them"} yourself in intervals.icu: $names. Accept applies the rest, $rest",
-                )
+            when {
+                byHand.isEmpty() -> emptyList()
+                whole ->
+                    listOf(
+                        "RunningCoach can't rewrite $these exactly: $names. Accept can't write the card whole, so make " +
+                            "every change in the table yourself in intervals.icu.",
+                    )
+                !writable -> emptyList()
+                else ->
+                    listOf(
+                        "RunningCoach can't rewrite $these exactly, so make ${if (byHand.size == 1) "it" else "them"} " +
+                            "yourself in intervals.icu: $names. Accept applies the rest, ${v(byHand.sumOf(shownCut))} short " +
+                            "of the full cut until you do.",
+                    )
             }
         val dropped =
             if (calendar || !writable) {

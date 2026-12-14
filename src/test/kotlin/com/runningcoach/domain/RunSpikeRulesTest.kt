@@ -203,6 +203,39 @@ class RunSpikeRulesTest {
     }
 
     @Test
+    fun `a spike card whose trimmed run can't be rewritten has no Accept, so it never writes the additions alone`() {
+        // The long run's blank description can't be rewritten exactly; the easy runs taking its cut could be.
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(4.0))),
+                    workout(2, 2, listOf(easyMi(4.0))),
+                    workout(3, 4, listOf(easyMi(4.0))),
+                    workout(4, 5, listOf(easyMi(4.0))),
+                    workout(5, 6, listOf(longMi(8.0))).copy(description = "  "),
+                ),
+            )
+        val input =
+            input(plan).copy(
+                athleteBasis =
+                    ProgressionBasis(
+                        currentVolume = 100 * METERS_PER_MILE,
+                        recentLongestRun = 5 * METERS_PER_MILE,
+                        recentRuns = fiveMileHistory,
+                    ),
+                runsPerWeek = 5,
+            )
+
+        val card = RulesEngine.analyse(input).single { it.ruleId == RuleIds.rule(9) }
+
+        assertFalse(card.weekEdits.single { it.workoutId == 5L }.writable)
+        assertTrue(card.weekEdits.any { it.workoutId != 5L && it.writable }, "${card.weekEdits}")
+        assertFalse(card.writable)
+        assertTrue(card.notes.any { "make every change in the table yourself" in it }, "${card.notes}")
+        assertTrue(card.notes.none { "short of the full cut" in it }, "${card.notes}")
+    }
+
+    @Test
     fun `quality-session spike is advisory and has no accept action`() {
         val plan = plan(listOf(workout(1, 0, session(1, tRep(2.0)))))
         val input =
