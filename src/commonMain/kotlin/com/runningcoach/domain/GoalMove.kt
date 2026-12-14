@@ -18,13 +18,15 @@ object GoalMove {
 
     fun weeksAway(stretchDays: Int): Int = stretchDays / DAYS_PER_WEEK
 
-    /** [beforeSec] slowed 1% per week of [weeks], rounded half-up to the whole second. */
+    /** [beforeSec] slowed 1% per week of [weeks], rounded up to the slower whole second. */
     fun movedSec(
         beforeSec: Int,
         weeks: Int,
     ): Int {
         // In Long, so no stored goal, however large, overflows the multiplication.
-        return ((beforeSec.toLong() * (PERCENT + weeks) + PERCENT / 2) / PERCENT).toInt()
+        val total = beforeSec.toLong() * (PERCENT + weeks)
+        val quotient = total / PERCENT
+        return (quotient + if (total % PERCENT > 0) 1 else 0).toInt()
     }
 
     /**
