@@ -114,20 +114,29 @@ object RulesEngine {
      * [built] suggestions, each with its draft, without the rule 1 and 2 ones about a workout a rule 1 week card among them
      * already changes ([RuleDraft.edits]): the card cuts a long run within its share and, on a calendar schedule, a run to
      * its per-run limit, so their own cards would edit the same workout again; a long run the card can't bring within its
-     * share ([RuleDraft.uncovered]) keeps its rule 2 card. Only a week card still shown covers them, so once the athlete
+     * share ([RuleDraft.uncovered]) keeps its rule 2 card. A rule 9 card that edits a workout a rule 1 week card changes
+     * is dropped too, so no two cards change one run. Only a week card still shown covers them, so once the athlete
      * dismisses it, the cards it stood in for come back.
      */
     private fun withoutWeekCovered(built: List<Pair<RuleDraft, Suggestion>>): List<Pair<RuleDraft, Suggestion>> {
-        val edited = built.flatMap { (d, _) -> d.edits.map { it.run.workout.id } }.toSet()
-        val spikeRuns =
+        val weekCardEdited =
             built
+                .filter { (d, _) -> d.ruleId == RuleIds.rule(1) }
+                .flatMap { (d, _) -> d.edits.map { it.run.workout.id } }
+                .toSet()
+        // A rule 9 card that would re-edit a run a rule 1 week card changes; it comes back if still due after that.
+        val reEdits = { d: RuleDraft -> d.ruleId == RuleIds.rule(9) && d.edits.any { it.run.workout.id in weekCardEdited } }
+        val kept = built.filterNot { (d, _) -> reEdits(d) }
+        val edited = kept.flatMap { (d, _) -> d.edits.map { it.run.workout.id } }.toSet()
+        val spikeRuns =
+            kept
                 .filter { (draft, _) -> draft.ruleId == RuleIds.rule(9) }
                 .flatMap { (draft, _) -> listOfNotNull(draft.about?.workout?.id) + draft.edits.map { it.run.workout.id } }
                 .toSet()
-        if (edited.isEmpty() && spikeRuns.isEmpty()) return built
+        if (edited.isEmpty() && spikeRuns.isEmpty()) return kept
         // A long run the card can't bring within its share keeps only its rule 2 card (review RR2-2).
-        val shareFixed = edited - built.flatMap { (d, _) -> d.uncovered }.toSet()
-        return built.filterNot { (d, _) ->
+        val shareFixed = edited - kept.flatMap { (d, _) -> d.uncovered }.toSet()
+        return kept.filterNot { (d, _) ->
             val about = d.about?.workout?.id
             val perRunAdvisoryId = d.comparedValues.firstOrNull()?.toLongOrNull()
             d.edits.isEmpty() &&

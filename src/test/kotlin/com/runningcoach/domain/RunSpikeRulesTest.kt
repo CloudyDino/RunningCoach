@@ -70,6 +70,39 @@ class RunSpikeRulesTest {
     }
 
     @Test
+    fun `a rule 1 week card changing the spiking run stands in for the rule 9 card until dismissed`() {
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(4.0))),
+                    workout(2, 2, listOf(easyMi(4.0))),
+                    workout(3, 4, listOf(easyMi(4.0))),
+                    workout(4, 5, listOf(easyMi(4.0))),
+                    workout(5, 6, listOf(longMi(8.0))),
+                ),
+            )
+        // 24 mi against a 10 mi current volume: rule 1's week card cuts the week, the 8 mi long run among it.
+        val input =
+            input(plan).copy(
+                athleteBasis =
+                    ProgressionBasis(
+                        currentVolume = 10 * METERS_PER_MILE,
+                        recentLongestRun = 5 * METERS_PER_MILE,
+                        recentRuns = fiveMileHistory,
+                    ),
+                runsPerWeek = 5,
+            )
+
+        val suggestions = RulesEngine.analyse(input)
+        val weekCard = suggestions.single { it.ruleId == RuleIds.rule(1) && it.weekEdits.isNotEmpty() }
+
+        assertTrue(weekCard.weekEdits.any { it.workoutId == 5L }, "${weekCard.weekEdits}")
+        assertTrue(suggestions.none { it.ruleId == RuleIds.rule(9) }, "no second card changes the same runs")
+        val dismissed = RulesEngine.analyse(input.copy(rejectedFingerprints = setOf(weekCard.fingerprint)))
+        assertEquals(SuggestionAction.TrimWeek, dismissed.single { it.ruleId == RuleIds.rule(9) }.action)
+    }
+
+    @Test
     fun `an easy run with strides takes the excess measured with its strides, so the week keeps its volume`() {
         val strides =
             RepeatBlock(

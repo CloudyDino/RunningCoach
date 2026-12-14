@@ -334,7 +334,9 @@ own limits allow: its guard limit with the runs before it as edited, rule 1's pe
 limited day's cap, and the week's longest other run, so the long run stays the longest. What no easy run can take
 leaves the week smaller. Rows show a cut as − and an added amount as +. A session or race over its limit, a run the
 rules never edit or whose text cannot be rewritten, and a run with no easy run to take any of its cut get advice only.
-Rule 1's per-run advisory on a run the card covers is dropped. Accept writes the card as every week card is written, on desktop and in the browser alike. The Checks
+Rule 1's per-run advisory on a run the card covers is dropped, and while a rule 1 week card changes any run the card
+would change, the rule 1 card stands in for it; the card returns if the run is still over once that card is accepted
+or dismissed. Accept writes the card as every week card is written, on desktop and in the browser alike. The Checks
 card's rule 9 row fails on an easy or long run over the guard, not on a session or race; the verifier's run-spikes
 check FAILs on one and is INFO for a session or race, and after a move or Accept only a week with a run over the guard
 that had none before fails it. A move preview flags a week the move puts a run over the guard in. Shift later in
