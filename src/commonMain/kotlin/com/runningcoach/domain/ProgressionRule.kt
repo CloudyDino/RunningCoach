@@ -17,6 +17,8 @@ data class ProgressionBasis(
     val recentLongestRun: Double? = null,
     val currentVolumeEdited: Boolean = false,
     val peakWeek: Double? = null,
+    /** Dated, comparable runs in the 30 days before the plan request, in this basis's method unit. */
+    val recentRuns: List<RunVolume> = emptyList(),
 ) {
     /** The prior volume the ramp may regain toward: [establishedVolume], but none after a recent injury (AC 150). */
     val regainVolume: Double? get() = establishedVolume.takeUnless { recentInjury }

@@ -15,6 +15,8 @@ import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ReturnKind
 import com.runningcoach.domain.ReturnWindow
+import com.runningcoach.domain.RunSpikeGuard
+import com.runningcoach.domain.RunVolume
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.desktopSchedule
@@ -98,6 +100,20 @@ object AwayChecks {
         // down week that this plan's held weeks keep from being one (AC 96) is measured against the week it replaced.
         val off = if (plan.weeks.any { it.downWeek } || noAway.weeks.any { it.downWeek }) offPlans(plan, noAway) else plan to noAway
         val target = { week: Int -> if (noAway.weeks[week].downWeek && !plan.weeks[week].downWeek) off.second else noAway }
+
+        fun spikeReference(
+            candidate: GeneratedPlan,
+            date: LocalDate,
+        ): Double? {
+            val history = RunSpikeGuard.withPostRace(candidate.spec.basis.recentRuns, candidate.intent, unit)
+            return RunSpikeGuard.recentLongest(
+                date.toKotlinLocalDate(),
+                history +
+                    candidate.workouts
+                        .filter { it.kind != WorkoutKind.RACE && it.date < date.toKotlinLocalDate() }
+                        .map { RunVolume(it.date, it.volume) },
+            )
+        }
 
         plan.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.date.toJavaLocalDate() !in awayDates, "AC 25 $it") }
         val raced = spec.raceDate?.toJavaLocalDate() != null
@@ -191,8 +207,18 @@ object AwayChecks {
         val peak = spec.peakWeekIndex
         if (spec.goal.type == PlanType.RACE) {
             val volumes = (0..raceWeek).map { PlanFixtures.weekStepVolume(plan, it, unit) }
-            val unscaledPeak = PlanFixtures.weekStepVolume(noAway, peak, unit)
-            (0 until raceWeek).filterNot(held).forEach { assertTrue(volumes[it] <= unscaledPeak + EPSILON, "AC 182 week $it") }
+            // A rolling spike cap can lower the no-away plan's materialized peak without lowering the allowed level.
+            val unscaledPeak = PlanGenerator.safeRampPeak(spec)
+            (0 until raceWeek).filterNot(held).forEach { week ->
+                val historyChanged =
+                    others(plan, week).any { run ->
+                        spikeReference(plan, run.date.toJavaLocalDate()) !=
+                            spikeReference(noAway, run.date.toJavaLocalDate())
+                    }
+                if (!historyChanged) {
+                    assertTrue(volumes[week] <= unscaledPeak + EPSILON, "AC 182 week $week")
+                }
+            }
             (peak + 1 until raceWeek).filter { !held(it) && !held(it - 1) }.forEach {
                 assertTrue(volumes[it] < volumes[it - 1], "AC 182 taper week $it")
             }

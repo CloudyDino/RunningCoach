@@ -3,7 +3,9 @@ package com.runningcoach.domain
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanGrid
 import org.junit.jupiter.api.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -43,6 +45,26 @@ class PlanGridChecksTest {
             val plan = (PlanGrid.outcome(case) as? PlanGrid.Outcome.Plan)?.plan ?: return@mapNotNull null
             runCatching { PlanFixtures.assertIntentHolds(plan) }.exceptionOrNull()?.let { "${case.key}: ${it.message?.take(300)}" }
         }
+
+    @Test
+    fun `single run limit below the Singles minimum blocks an impossible plan`() {
+        val case =
+            PlanGrid.Case(
+                SinglesMethod(),
+                PlanGrid.MILE_M,
+                3,
+                8,
+                6.0,
+                PlanGrid.Ceiling.TIMES_1_3,
+                50.0,
+                DistanceUnit.KM,
+                downWeeks = true,
+                pastPeak = true,
+            )
+        val outcome = PlanGrid.outcome(case)
+        val blocked = assertIs<PlanGrid.Outcome.NotOk>(outcome)
+        assertContains(blocked.validation, PlanRequestValidator.NO_FITTING_CEILING_MESSAGE)
+    }
 
     @Test
     fun `every grid plan passes its own checks`() {

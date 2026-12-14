@@ -103,6 +103,7 @@ object RulesEngine {
             LimitedRule::drafts,
             VolumeRules::calendarRule1,
             VolumeRules::perRunCuts,
+            VolumeRules::spikeRules,
             VolumeRules::calendarRule2,
             CalendarRules::hardDays,
             CalendarRules::paces,
@@ -118,13 +119,23 @@ object RulesEngine {
      */
     private fun withoutWeekCovered(built: List<Pair<RuleDraft, Suggestion>>): List<Pair<RuleDraft, Suggestion>> {
         val edited = built.flatMap { (d, _) -> d.edits.map { it.run.workout.id } }.toSet()
-        if (edited.isEmpty()) return built
+        val spikeRuns =
+            built
+                .filter { (draft, _) -> draft.ruleId == RuleIds.rule(9) }
+                .flatMap { (draft, _) -> listOfNotNull(draft.about?.workout?.id) + draft.edits.map { it.run.workout.id } }
+                .toSet()
+        if (edited.isEmpty() && spikeRuns.isEmpty()) return built
         // A long run the card can't bring within its share keeps only its rule 2 card (review RR2-2).
         val shareFixed = edited - built.flatMap { (d, _) -> d.uncovered }.toSet()
         return built.filterNot { (d, _) ->
             val about = d.about?.workout?.id
+            val perRunAdvisoryId = d.comparedValues.firstOrNull()?.toLongOrNull()
             d.edits.isEmpty() &&
-                ((d.ruleId == RuleIds.rule(1) && about in edited) || (d.ruleId == RuleIds.rule(2) && about in shareFixed))
+                (
+                    (d.ruleId == RuleIds.rule(1) && (about in edited || about in spikeRuns || perRunAdvisoryId in spikeRuns)) ||
+                        (d.ruleId == RuleIds.rule(9) && about in edited) ||
+                        (d.ruleId == RuleIds.rule(2) && about in shareFixed)
+                )
         }
     }
 
@@ -168,10 +179,11 @@ object RulesEngine {
             analyse(
                 planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, basis, intent),
                 consolidated = false,
-            ).groupBy { it.ruleId }
+            ).filterNot { it.ruleId == RuleIds.rule(9) && it.targetKind in setOf(WorkoutKind.QUALITY, WorkoutKind.RACE) }
+                .groupBy { it.ruleId }
         return Rule.entries
             .filter { it.checks(plan.method.id, intent.planType) }
-            .map { RuleCheck(it, byRule[it.id]?.firstOrNull(), checkNotNull(it.checkName(intent))) }
+            .map { rule -> RuleCheck(rule, byRule[rule.id]?.firstOrNull(), checkNotNull(rule.checkName(intent))) }
     }
 
     /**
@@ -397,7 +409,7 @@ object RulesEngine {
                 ),
             action = action,
             threshold = draft.threshold,
-            targetKind = target?.kind,
+            targetKind = target?.kind ?: draft.subject?.kind,
             afterVolume = targeted?.let { runningVolume(it.plan, it.target, it.afterSteps) },
             volumeUnit = method?.volumeUnit?.takeIf { after != null },
             change = (draft.change ?: Rule.of(draft.ruleId)?.change).takeIf { after != null },
@@ -458,10 +470,17 @@ object RulesEngine {
         val rows =
             edits.map { e ->
                 val yourself = if (e.writable) "" else ", yourself"
+                val delta = shownCut(e)
+                val adjustment =
+                    when {
+                        delta > 0.0 -> " (−${v(delta)}$yourself)"
+                        delta < 0.0 -> " (+${v(-delta)}$yourself)"
+                        else -> ""
+                    }
                 PlanDiffLine(
                     "${formatShortDate(e.date)} · ${e.before.name}",
                     v(volumes.getValue(e.workoutId)),
-                    "${v(e.volumeAfter)} (−${v(shownCut(e))}$yourself)",
+                    "${v(e.volumeAfter)}$adjustment",
                 )
             }
         val byHand = edits.filterNot { it.writable }
@@ -469,11 +488,16 @@ object RulesEngine {
             if (byHand.isEmpty() || !writable) {
                 emptyList()
             } else {
-                val names = byHand.joinToString("; ") { "${formatShortDate(it.date)} ${it.before.name}, −${v(shownCut(it))}" }
+                val names =
+                    byHand.joinToString("; ") {
+                        val delta = shownCut(it)
+                        val sign = if (delta < 0.0) "+" else "−"
+                        "${formatShortDate(it.date)} ${it.before.name}, $sign${v(kotlin.math.abs(delta))}"
+                    }
                 listOf(
                     "RunningCoach can't rewrite ${if (byHand.size == 1) "this one" else "these"} exactly, so make " +
                         "${if (byHand.size == 1) "it" else "them"} yourself in intervals.icu: $names. Accept applies the rest, " +
-                        "${v(byHand.sumOf(shownCut))} short of the full cut until you do.",
+                        "then check the week again.",
                 )
             }
         val dropped =

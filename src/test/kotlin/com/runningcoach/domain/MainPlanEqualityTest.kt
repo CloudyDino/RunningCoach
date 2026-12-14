@@ -2,15 +2,17 @@ package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanGrid
+import kotlinx.datetime.plus
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
  * Every plan of [PlanGrid] against the plan main (b131b522) generated for it, pinned in [PlanGrid.FINGERPRINTS] from
- * main's code: only the race-readiness and Daniels decisions may change a plan.
+ * main's code: only race-readiness, Daniels decisions and the single-run spike guard may change a plan.
  *
- * - Every Singles plan is main's, byte for byte.
+ * - Every Singles plan is main's, byte for byte, unless the spike guard applies; if its cap is below the method minimum,
+ *   validation blocks the plan instead of generating an over-limit run.
  * - A Daniels plan whose main plan held a run past 150 minutes at easy pace ([DanielsBands.maxRun]), reached or neared
  *   the Upper band (40+ mi), or fell short of its race's needs and now holds its levels 3 weeks may change from the
  *   first week that decision applies (a down week just before the first Upper week is built at that level); every week
@@ -26,7 +28,7 @@ class MainPlanEqualityTest {
     private val nearUpper = DanielsBands.UPPER_FROM_M - ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M)
 
     /** How a grid plan compares with main's: the reasons a Daniels plan may differ, or how it was held equal. */
-    private enum class Outcome { EQUAL, STARTER_EASY, UPPER, CAP_150, HOLD }
+    private enum class Outcome { EQUAL, STARTER_EASY, SPIKE, SPIKE_BLOCKED, UPPER, CAP_150, HOLD }
 
     /** The weeks of plans a listed decision changes compared with main's before the decision applies. */
     private var comparedWeeks = 0
@@ -42,6 +44,7 @@ class MainPlanEqualityTest {
                 val outcome = PlanGrid.outcome(case)
                 val same = PlanGrid.fingerprint(outcome) == main.fingerprint
                 val plan = (outcome as? PlanGrid.Outcome.Plan)?.plan
+                plan?.let { assertNoRunSpikes(it) }
                 val needs = RacePlanFit.needs(case.distanceM)
                 // A time plan's needs at the middle of its E band, as RacePlanFit converts them.
                 val perMetre =
@@ -81,20 +84,45 @@ class MainPlanEqualityTest {
                             holdFrom?.let { Outcome.HOLD to it },
                         )
                     }
+                val sameButStarterT =
+                    plan != null &&
+                        sameWeeks(plan, main, Int.MAX_VALUE) != null &&
+                        PlanGrid.shapeHash(outcome as PlanGrid.Outcome.Plan) == main.shape
+                val firstDifference =
+                    plan?.let { firstDifferentWeek(it, main) ?: 0.takeUnless { same } }
+                val firstKnownDecision = reasons.minOfOrNull { it.second }
+                val spikeFrom =
+                    firstDifference?.takeIf { !sameButStarterT && (firstKnownDecision == null || it < firstKnownDecision) }
+                val allReasons = listOfNotNull(spikeFrom?.let { Outcome.SPIKE to it }) + reasons
+                val spikeBlocked =
+                    plan == null &&
+                        case.method.id == MethodId.SINGLES &&
+                        case.ceiling == PlanGrid.Ceiling.TIMES_1_3 &&
+                        (outcome as? PlanGrid.Outcome.NotOk)?.validation?.contains(PlanRequestValidator.NO_FITTING_CEILING_MESSAGE) == true
                 val held =
                     when {
+                        spikeBlocked -> Outcome.SPIKE_BLOCKED
                         same -> Outcome.EQUAL
                         plan == null -> null
-                        reasons.isNotEmpty() -> {
-                            val (reason, from) = reasons.minBy { it.second }
+                        allReasons.isNotEmpty() -> {
+                            val (reason, from) = allReasons.minBy { it.second }
                             val weeks = sameWeeks(plan, main, from)
                             if (weeks == null) null else reason.also { comparedWeeks += weeks }
                         }
-                        sameWeeks(plan, main, Int.MAX_VALUE) != null &&
-                            PlanGrid.shapeHash(outcome as PlanGrid.Outcome.Plan) == main.shape -> Outcome.STARTER_EASY
+                        sameButStarterT -> Outcome.STARTER_EASY
                         else -> null
                     }
-                if (held == null) unexplained += "${case.key} ${reasons.map { "${it.first}@${it.second}" }}"
+                if (held == null) {
+                    unexplained +=
+                        "${case.key} ${allReasons.map { "${it.first}@${it.second}" }} changedAt=$firstDifference " +
+                        "outcome=$outcome sameAll=${plan?.let {
+                            sameWeeks(
+                                it,
+                                main,
+                                Int.MAX_VALUE,
+                            )
+                        }} shape=${(outcome as? PlanGrid.Outcome.Plan)?.let(PlanGrid::shapeHash) == main.shape}"
+                }
                 (held ?: Outcome.EQUAL) to metOnMain
             }
         assertEquals(emptyList(), unexplained, "plans that differ from main with no listed decision to change them")
@@ -130,19 +158,28 @@ class MainPlanEqualityTest {
         val outcomes = outcomes()
         val counts = outcomes.entries.groupingBy { (case, outcome) -> case.method.id to outcome.first }.eachCount()
         println("Grid outcomes: $counts, compared weeks of changed plans: $comparedWeeks")
-        // Every Singles plan is main's.
-        assertEquals(outcomes.keys.count { it.method.id == MethodId.SINGLES }, counts[MethodId.SINGLES to Outcome.EQUAL])
+        // Every Singles plan either matches main, changes from the first guard week, or is blocked because no run can
+        // meet the method minimum without exceeding the 1.3× reference.
+        assertEquals(
+            outcomes.keys.count { it.method.id == MethodId.SINGLES },
+            (counts[MethodId.SINGLES to Outcome.EQUAL] ?: 0) +
+                (counts[MethodId.SINGLES to Outcome.SPIKE] ?: 0) +
+                (counts[MethodId.SINGLES to Outcome.SPIKE_BLOCKED] ?: 0),
+        )
         // Every Daniels plan is compared with main's: whole, byte for byte or but for Starter T days, or, where a listed
         // decision changes it, week by week until the decision applies. The counts are pinned exactly, so a change to
         // any of them is explained here.
         assertEquals(
             mapOf(
                 (MethodId.DANIELS to Outcome.EQUAL) to DANIELS_EQUAL,
-                (MethodId.DANIELS to Outcome.STARTER_EASY) to 389,
-                (MethodId.DANIELS to Outcome.UPPER) to 419,
-                (MethodId.DANIELS to Outcome.HOLD) to 202,
+                (MethodId.DANIELS to Outcome.STARTER_EASY) to 267,
+                (MethodId.DANIELS to Outcome.SPIKE) to 222,
+                (MethodId.DANIELS to Outcome.UPPER) to 410,
+                (MethodId.DANIELS to Outcome.HOLD) to 153,
                 (MethodId.DANIELS to Outcome.CAP_150) to 30,
-                (MethodId.SINGLES to Outcome.EQUAL) to 1350,
+                (MethodId.SINGLES to Outcome.EQUAL) to 990,
+                (MethodId.SINGLES to Outcome.SPIKE) to 285,
+                (MethodId.SINGLES to Outcome.SPIKE_BLOCKED) to 75,
             ),
             counts,
         )
@@ -157,18 +194,57 @@ class MainPlanEqualityTest {
                         case.method.id == method &&
                             case.distanceM == distance &&
                             outcome.second &&
-                            outcome.first in setOf(Outcome.EQUAL, Outcome.STARTER_EASY)
+                            outcome.first in setOf(Outcome.EQUAL, Outcome.STARTER_EASY, Outcome.SPIKE)
                     }
                 assertTrue(met >= 5, "$method ${distance}m: $met")
             }
         }
     }
 
+    private fun assertNoRunSpikes(plan: GeneratedPlan) {
+        val history =
+            plan.spec.basis.recentRuns
+                .toMutableList()
+        plan.workouts.sortedBy { it.date }.forEach { run ->
+            if (run.kind != WorkoutKind.RACE) {
+                assertTrue(
+                    RunSpikeGuard.passes(run.date, run.volume, history),
+                    "${plan.spec.method.id} ${run.date} ${run.volume} exceeds 1.3× the past 30 days' longest",
+                )
+            }
+            history += RunVolume(run.date, run.volume)
+        }
+    }
+
+    /** The first week whose shape differs from main's pins. Any such otherwise-unexplained change is the spike guard. */
+    private fun firstDifferentWeek(
+        plan: GeneratedPlan,
+        main: PlanGrid.Pinned,
+    ): Int? {
+        val week =
+            PlanGrid
+                .weekPins(plan, main.tDays)
+                .zip(main.weeks)
+                .firstOrNull { (week, was) -> week.shape != was.shape || week.rest != was.rest }
+                ?.first
+                ?.index
+        val tSessionWeek =
+            main.tDays
+                .mapNotNull { day ->
+                    if (PlanGrid.workoutsHash(plan, setOf(day), others = false) == main.tWorkouts[day]) {
+                        null
+                    } else {
+                        plan.workouts.firstOrNull { it.day == day }?.weekIndex ?: day / 7
+                    }
+                }.minOrNull()
+        return listOfNotNull(week, tSessionWeek).minOrNull()
+    }
+
     private companion object {
         /** Daniels plans byte for byte main's. */
-        const val DANIELS_EQUAL = 310
+        const val DANIELS_EQUAL = 268
 
-        /** Weeks of Upper, 3-week-hold and capped plans compared with main's before their decision applies. */
-        const val COMPARED_WEEKS = 2438
+        /** Weeks of spike, Upper, 3-week-hold and capped plans compared with main's before their decision applies. */
+        const val COMPARED_WEEKS = 3157
     }
 }

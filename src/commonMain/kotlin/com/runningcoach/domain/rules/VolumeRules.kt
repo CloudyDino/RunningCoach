@@ -13,6 +13,8 @@ import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.RunSpikeGuard
+import com.runningcoach.domain.RunVolume
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
@@ -27,6 +29,7 @@ import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatEnglishDayMonth
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.formatVolume
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.peakShapeBreaks
 import com.runningcoach.domain.planLevels
 import com.runningcoach.domain.shapeVolume
@@ -43,6 +46,8 @@ internal object VolumeRules {
         "Daniels' Running Formula ch. 13 (raise weekly mileage by about a mile per weekly run, after holding each level)"
 
     private const val PER_RUN_CITATION = "App default (no book source): no run beyond the longest recent or earlier plan run plus one step"
+    private const val SPIKE_CITATION =
+        "Brandt Frandsen et al., BJSM 2025;59(17):1203–1210, PMID 40623829; 1.3× is the user's chosen limit"
 
     // Rule 1's problems by the limit broken (user feedback 2026-12-05): a week's volume over the ceiling, its rise, both,
     // or a run past the per-run limit.
@@ -50,6 +55,7 @@ internal object VolumeRules {
     private const val ABOVE_RISE = "Weekly volume above the safe build rate"
     private const val ABOVE_BOTH = "Weekly volume above the ceiling and the safe build rate"
     internal const val RUN_ABOVE_RISE = "Run above the safe build rate"
+    private const val RUN_SPIKE = "Run over 1.3× the past 30 days' longest"
 
     private const val PEAK_CITATION =
         "Daniels' Running Formula ch. 13 (peak, then cut volume each week and keep the intensity); Pfitzinger, Faster Road " +
@@ -96,7 +102,63 @@ internal object VolumeRules {
             (0 until plan.weekCount)
                 .filter { input.judgesWeek(it) }
                 .flatMap { weekCuts(input, plan, weekStart(start, it), it, rises[it], basis.currentVolume, trims) }
-        return if (perRun) cuts + chain.over.map { (run, limit) -> perRunAdvisory(plan, run, limit) } else cuts
+        return if (perRun) {
+            cuts + chain.over.map { (run, limit) -> perRunAdvisory(plan, run, limit) } +
+                spikeRules(input, plan, basis, chain)
+        } else {
+            cuts
+        }
+    }
+
+    /** The rolling 30-day single-run guard for planned and loose calendar workouts. */
+    fun spikeRules(input: AnalysisInput): List<RuleDraft> {
+        val plan = input.plan ?: return emptyList()
+        val basis = input.planBasis ?: input.athleteBasis
+        val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
+        return spikeRules(input, plan, basis, perRunChain(input, plan, basis, step))
+    }
+
+    private data class SpikeViolation(
+        val run: ClassifiedWorkout,
+        val reference: Double,
+        val spikeLimit: Double,
+        val limit: Double,
+    )
+
+    private fun spikeRules(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        basis: ProgressionBasis,
+        chain: PerRunChain,
+    ): List<RuleDraft> {
+        val history =
+            RunSpikeGuard
+                .withPostRace(
+                    basis.recentRuns + RunSpikeGuard.history(input.activities, input.today, plan.method.volumeUnit),
+                    input.planIntent,
+                    plan.method.volumeUnit,
+                ).distinctBy { it.date to it.volume }
+                .toMutableList()
+        val violations = mutableListOf<SpikeViolation>()
+        plan.workouts.sortedBy { it.date }.forEach { run ->
+            val spikeLimit = RunSpikeGuard.limit(run.date, history)
+            if (run.date >= input.today && spikeLimit != null && run.volume > spikeLimit + VOLUME_EPSILON) {
+                val stepLimit = chain.limits.getOrNull(run.weekIndex)
+                violations +=
+                    SpikeViolation(
+                        run,
+                        spikeLimit / RunSpikeGuard.LIMIT,
+                        spikeLimit,
+                        minOf(
+                            spikeLimit,
+                            stepLimit ?: Double.POSITIVE_INFINITY,
+                        ),
+                    )
+            }
+            if (run.volume > VOLUME_EPSILON) history += RunVolume(run.date, run.volume)
+        }
+        if (violations.isEmpty()) return emptyList()
+        return spikeSuggestions(input, plan, basis, chain, violations)
     }
 
     /**
@@ -710,6 +772,232 @@ internal object VolumeRules {
             date = run.date,
             problem = RUN_ABOVE_RISE,
             subject = subject,
+        )
+    }
+
+    private data class SpikeWeekEdits(
+        val edits: List<WeekCut>,
+        val addressed: Set<Long>,
+    )
+
+    private fun spikeSuggestions(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        basis: ProgressionBasis,
+        chain: PerRunChain,
+        violations: List<SpikeViolation>,
+    ): List<RuleDraft> {
+        val history =
+            RunSpikeGuard
+                .withPostRace(
+                    basis.recentRuns + RunSpikeGuard.history(input.activities, input.today, plan.method.volumeUnit),
+                    input.planIntent,
+                    plan.method.volumeUnit,
+                ).distinctBy { it.date to it.volume }
+        val byWeek = violations.groupBy { mondayOnOrBefore(it.run.date) }
+        val result = mutableListOf<RuleDraft>()
+        byWeek.entries.sortedBy { it.key }.forEach { (monday, weekViolations) ->
+            val weekIndex = weekViolations.first().run.weekIndex
+            val redistributed = spikeWeekEdits(input, plan, chain, history, weekIndex, weekViolations)
+            if (redistributed.edits.isNotEmpty()) {
+                val runs = weekViolations.filter { it.run.workout.id in redistributed.addressed }
+                val reason =
+                    runs.joinToString(" ") { violation ->
+                        "${violation.run.workout.name} on ${formatShortDate(violation.run.date)} is " +
+                            "${formatVolume(plan.method, violation.run.volume, plan.distanceUnit)}, over the " +
+                            "${formatVolume(plan.method, violation.limit, plan.distanceUnit)} single-run limit. Accept " +
+                            "trims it to the limit and moves what fits to this week's easy runs."
+                    } + " Any excess the easy runs cannot hold leaves the week smaller."
+                result +=
+                    RuleDraft(
+                        ruleId = RuleIds.rule(9),
+                        reason = reason,
+                        citation = SPIKE_CITATION,
+                        target = null,
+                        afterSteps = null,
+                        currentValue = null,
+                        proposedValue = null,
+                        groupKey = monday.toString(),
+                        comparedValues =
+                            redistributed.edits.flatMap {
+                                listOf(
+                                    it.run.workout.id
+                                        .toString(),
+                                    it.run.volume.toString(),
+                                    (it.run.volume - it.cut).toString(),
+                                )
+                            },
+                        action = SuggestionAction.TrimWeek,
+                        date = monday,
+                        subject = null,
+                        problem = RUN_SPIKE,
+                        title = "Run spike · week of ${formatEnglishDayMonth(monday)}",
+                        edits = redistributed.edits,
+                        finding =
+                            runs.firstOrNull()?.let { violation ->
+                                "${violation.run.workout.name} exceeds 1.3× the longest run in the preceding 30 days."
+                            },
+                    )
+            }
+            weekViolations.filterNot { it.run.workout.id in redistributed.addressed }.forEach { violation ->
+                val why =
+                    when {
+                        violation.run.kind == WorkoutKind.QUALITY || violation.run.kind == WorkoutKind.RACE ->
+                            "Quality sessions and races are advisory only; shorten this run yourself."
+                        violation.run.workout.id in input.fixedWorkoutIds ->
+                            "This workout cannot be rewritten here; shorten it in intervals.icu."
+                        violation.run.workout.doc == null ->
+                            "RunningCoach cannot rewrite this workout's text exactly; shorten it in intervals.icu."
+                        else -> "No other easy run in the week can absorb any of the excess; shorten it yourself."
+                    }
+                result += spikeAdvisory(plan, violation, why)
+            }
+        }
+        return result
+    }
+
+    /**
+     * Trim each editable easy/long spike run, then put the cut into other easy runs while each remains under its own
+     * spike, per-run, Daniels and dated-day caps. When no easy run can take any of the cut, the caller keeps advice only.
+     */
+    private fun spikeWeekEdits(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        chain: PerRunChain,
+        history: List<RunVolume>,
+        weekIndex: Int,
+        violations: List<SpikeViolation>,
+    ): SpikeWeekEdits {
+        val week = plan.week(weekIndex)
+        val volumes = week.associate { it.workout.id to it.volume }.toMutableMap()
+        val steps = week.associate { it.workout.id to it.workout.doc?.steps }.toMutableMap()
+        val originals = week.associateBy { it.workout.id }
+        val accepted = mutableSetOf<Long>()
+        val editedTargets = mutableSetOf<Long>()
+
+        violations.forEach { violation ->
+            val run = violation.run
+            if (run.kind !in setOf(WorkoutKind.EASY, WorkoutKind.LONG) ||
+                run.workout.id in input.fixedWorkoutIds ||
+                run.workout.doc == null
+            ) {
+                return@forEach
+            }
+            val beforeSteps = steps[run.workout.id] ?: return@forEach
+            val before = volumes.getValue(run.workout.id)
+            val reduction = before - violation.limit
+            if (reduction > easyVolume(plan, beforeSteps) + VOLUME_EPSILON) return@forEach
+            val shortened = shortened(plan, run, beforeSteps, reduction) ?: return@forEach
+            val after = runningVolume(plan, run, shortened)
+            if (after > violation.limit + VOLUME_EPSILON) return@forEach
+            val cut = before - after
+            if (cut <= VOLUME_EPSILON) return@forEach
+            val priorTargetSteps = beforeSteps
+            val priorTargetVolume = before
+            steps[run.workout.id] = shortened
+            volumes[run.workout.id] = after
+
+            var remainingUnits = ProgressionRule.wholeUnits(cut, plan.method.volumeUnit, plan.distanceUnit)
+            val receivers =
+                week
+                    .filter {
+                        it.kind == WorkoutKind.EASY &&
+                            it.workout.id != run.workout.id &&
+                            it.date >= input.today &&
+                            it.workout.id !in input.fixedWorkoutIds &&
+                            it.workout.doc != null
+                    }.sortedBy { it.date }
+            receivers.forEach { receiver ->
+                if (remainingUnits <= 0) return@forEach
+                val receiverSteps = steps[receiver.workout.id] ?: return@forEach
+                val current = volumes.getValue(receiver.workout.id)
+                val earlier =
+                    history +
+                        plan.workouts
+                            .filter { it.date < receiver.date }
+                            .map { prior -> RunVolume(prior.date, volumes[prior.workout.id] ?: prior.volume) }
+                val spikeLimit = RunSpikeGuard.limit(receiver.date, earlier)
+                val stepLimit = chain.limits.getOrNull(receiver.weekIndex)
+                val danielsLimit =
+                    if (plan.method.id == MethodId.DANIELS) {
+                        input.planIntent.danielsMaxRun
+                            ?: plan.paces[Zone.E]?.slowSecPerMi?.let(DanielsBands::paceMaxRun)
+                    } else {
+                        null
+                    }
+                val dayLimit = input.planIntent.runCaps?.get(receiver.date)
+                val otherLongest =
+                    week
+                        .filter { it.workout.id != receiver.workout.id && it.kind != WorkoutKind.RACE }
+                        .maxOfOrNull { volumes[it.workout.id] ?: it.volume }
+                val max =
+                    listOfNotNull(spikeLimit, stepLimit, danielsLimit, dayLimit, otherLongest).minOrNull()
+                        ?: return@forEach
+                val room = ProgressionRule.wholeUnits(max - current, plan.method.volumeUnit, plan.distanceUnit).coerceAtLeast(0)
+                val addUnits = minOf(room, remainingUnits)
+                if (addUnits <= 0) return@forEach
+                val extended =
+                    extended(
+                        plan,
+                        receiver,
+                        receiverSteps,
+                        addUnits * ProgressionRule.roundingUnit(plan.method.volumeUnit, plan.distanceUnit),
+                    )
+                        ?: return@forEach
+                val updated = runningVolume(plan, receiver, extended)
+                if (updated > max + VOLUME_EPSILON) return@forEach
+                steps[receiver.workout.id] = extended
+                volumes[receiver.workout.id] = updated
+                remainingUnits -= ProgressionRule.wholeUnits(updated - current, plan.method.volumeUnit, plan.distanceUnit)
+            }
+            if (remainingUnits < ProgressionRule.wholeUnits(cut, plan.method.volumeUnit, plan.distanceUnit)) {
+                accepted += run.workout.id
+                editedTargets += run.workout.id
+            } else {
+                steps[run.workout.id] = priorTargetSteps
+                volumes[run.workout.id] = priorTargetVolume
+            }
+        }
+        val edits =
+            (editedTargets + steps.filter { (id, value) -> value != originals[id]?.workout?.doc?.steps }.keys)
+                .mapNotNull { id ->
+                    val original = originals[id] ?: return@mapNotNull null
+                    val afterSteps = steps[id] ?: return@mapNotNull null
+                    val after = volumes[id] ?: return@mapNotNull null
+                    WeekCut(original, afterSteps, original.volume - after)
+                }.filter { kotlin.math.abs(it.cut) > VOLUME_EPSILON }
+        return SpikeWeekEdits(edits, accepted)
+    }
+
+    private fun spikeAdvisory(
+        plan: AnalysedPlan,
+        violation: SpikeViolation,
+        why: String,
+    ): RuleDraft {
+        val run = violation.run
+        val reason =
+            "${run.workout.name} on ${formatShortDate(run.date)} is ${formatVolume(plan.method, run.volume, plan.distanceUnit)}, " +
+                "over the ${formatVolume(plan.method, violation.spikeLimit, plan.distanceUnit)} limit (1.3× the longest " +
+                "${formatVolume(plan.method, violation.reference, plan.distanceUnit)} run in the preceding 30 days). " +
+                why
+        return RuleDraft(
+            ruleId = RuleIds.rule(9),
+            reason = reason,
+            citation = SPIKE_CITATION,
+            target = null,
+            afterSteps = null,
+            currentValue = "${run.workout.name} ${formatVolume(
+                plan.method,
+                run.volume,
+                plan.distanceUnit,
+            )} on ${formatShortDate(run.date)}",
+            proposedValue = "at most ${formatVolume(plan.method, violation.limit, plan.distanceUnit)}",
+            groupKey = null,
+            comparedValues = listOf(run.workout.id.toString(), run.volume.toString(), violation.limit.toString()),
+            date = run.date,
+            subject = run,
+            problem = RUN_SPIKE,
+            finding = reason,
         )
     }
 

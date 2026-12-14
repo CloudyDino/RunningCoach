@@ -21,8 +21,9 @@ import kotlinx.datetime.plus
  * a run to, in the method's unit ([runCaps], null in a record from before they were stored), which [capsRun] reads; the
  * progression [levels] rule 1 holds it to (AC 218); a realigned plan's layoff (AC 224); and the day it was built or
  * revised from the athlete's fitness ([builtOn], null in a record from before it was stored), after which no earlier
- * layoff is returned from again ([builtAfter]); and a Post-race plan's race day ([recoveryFrom], null for any other
- * plan), whose run-free days before the plan's first day are its prescribed rest too (batch A COR-5); and, for a Daniels
+ * layoff is returned from again ([builtAfter]); and a Post-race plan's race day and distance ([recoveryFrom],
+ * [recoveryDistanceM], null for any other plan), whose run-free days before the plan's first day are its prescribed rest
+ * too (batch A COR-5); and, for a Daniels
  * plan, the longest run in metres any of its weeks may hold ([danielsMaxRun], [DanielsBands.maxRun],
  * null for every other plan and in a record from before it was stored), which its long-run share is judged by.
  */
@@ -42,6 +43,8 @@ data class PlanIntent(
     val realignedLayoff: DateStretch? = null,
     val builtOn: LocalDate? = null,
     val recoveryFrom: LocalDate? = null,
+    /** The distance of a Post-race plan's completed race, so its first recovery run sees that 30-day reference. */
+    val recoveryDistanceM: Double? = null,
     val danielsMaxRun: Double? = null,
 ) {
     /**

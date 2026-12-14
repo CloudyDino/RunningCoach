@@ -309,6 +309,10 @@ journaled before any PUT; unresolved or partial batches remain pending for
 read-only Check again or explicit release after the user checks intervals.icu.
 Browser Accept never sends compensating writes. Other writable suggestions
 remain desktop-only.
+A single-run spike suggestion uses the same week-card batch and recovery path:
+Accept trims an editable easy or long run and redistributes what fits to that
+week's easy runs; quality sessions, races, and cases with no writable receiver
+remain advisory without Accept.
 The browser Suggestions page uses the desktop's layout and composables: the header's analysis time, plan picker and
 Analyse again; the write rule; the method question as an attention
 notice, whose choice starts the browser's record with that method; the To review and For information filters; and the

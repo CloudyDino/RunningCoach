@@ -109,7 +109,7 @@ internal object RuleFixtures {
     ): AnalysedPlan =
         WorkoutClassifier.classify(FolderSnapshot(FOLDER_ID, "Spring", START), workouts, method, raceDate?.toKotlinLocalDate())
 
-    /** Input with nothing but [plan] and [today]: no ceiling, activities, wellness, reports or anchor. */
+    /** Input with [plan] and a non-binding spike baseline, so other rule tests stay isolated from the 30-day rule. */
     fun input(
         plan: AnalysedPlan?,
         today: LocalDate = START,
@@ -128,6 +128,11 @@ internal object RuleFixtures {
         raceDate = null,
         completedWorkouts = emptyList(),
         rejectedFingerprints = emptySet(),
+        athleteBasis =
+            plan?.let {
+                val unit = ProgressionRule.perSessionStep(it.method.volumeUnit, it.paces[Zone.E]?.fastSecPerMi)
+                ProgressionBasis(recentRuns = listOf(RunVolume(today.minusDays(1).toKotlinLocalDate(), 100 * unit)))
+            } ?: ProgressionBasis(),
     )
 
     /** The proposed workout's steps in execution order. */

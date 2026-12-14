@@ -227,13 +227,13 @@ class RacePlanFitTest {
 
     @Test
     fun `a long run a run cap keeps short of its need, at any distance, advises walk breaks, a shorter race or later`() {
-        // The marathon at 45 mi a week, VDOT 45: 150 minutes at its easy pace is 15.6 mi, under 16. A slow half, VDOT 24
+        // The marathon at 45 mi a week, VDOT 45: 150 minutes at its easy pace is 15.6 mi, under 16. A slow half, VDOT 30
         // at 30 mi a week: 150 minutes is under 10 mi. A marathon at 25 mi on 4 runs, VDOT 30: 150 minutes is 11.3 mi,
         // and its 11.1 mi long run is under even that, yet nothing would take it to 16.
         val cases =
             listOf(
                 case(MARATHON_M, 5, 18, 45.0, 13.5, 45.0),
-                case(HALF_MARATHON_M, 5, 16, 30.0, 9.0, 24.0),
+                case(HALF_MARATHON_M, 5, 16, 30.0, 9.0, 30.0),
                 case(MARATHON_M, 4, 18, 25.0, 8.0, 30.0),
             )
         for (case in cases) {

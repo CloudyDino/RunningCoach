@@ -279,7 +279,17 @@ class AnalyticsTest {
         val healthy = Analytics.volumeBasis(history, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), sick)
         val injured = Analytics.volumeBasis(history, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, calf, sick)
 
-        assertEquals(ProgressionBasis(10000.0, 30000.0, recentInjury = false, recentLongestRun = 10000.0, peakWeek = 30000.0), healthy)
+        assertEquals(
+            ProgressionBasis(
+                10000.0,
+                30000.0,
+                recentInjury = false,
+                recentLongestRun = 10000.0,
+                peakWeek = 30000.0,
+                recentRuns = threeRunWeeks.map { RunVolume(it.startDateLocal.date, checkNotNull(it.distanceM)) },
+            ),
+            healthy,
+        )
         assertEquals(30000.0, healthy.regainVolume)
         assertTrue(injured.recentInjury)
         assertNull(injured.regainVolume)

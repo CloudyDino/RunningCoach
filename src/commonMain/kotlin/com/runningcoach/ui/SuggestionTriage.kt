@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.runningcoach.domain.Rule
+import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VolumeUnit
@@ -146,7 +147,7 @@ internal data class TrimBatch(
 internal fun trimBatch(group: SuggestionGroup): TrimBatch? {
     if (group.kind != VOLUME_KIND) return null
     val weeks = group.suggestions.filter { it.action == SuggestionAction.TrimWeek && it.weekEdits.isNotEmpty() }
-    if (weeks.size < 2) return null
+    if (weeks.size < 2 || weeks.any { it.ruleId != RuleIds.rule(1) }) return null
     val edits = weeks.flatMap { it.weekEdits }
     return TrimBatch(
         suggestions = weeks,

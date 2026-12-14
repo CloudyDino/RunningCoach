@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonTransformingSerializer
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
 internal val PreferencesJson =
@@ -436,6 +437,14 @@ data class ProgressionBasisRecord(
     val recentInjury: Boolean = false,
     val recentLongestRun: Double? = null,
     val currentVolumeEdited: Boolean = false,
+    val recentRuns: List<RunVolumeRecord> = emptyList(),
+)
+
+/** One comparable completed run retained for the generated plan's initial rolling spike window. */
+@Serializable
+data class RunVolumeRecord(
+    val date: String,
+    val volume: Double,
 )
 
 /**
@@ -451,6 +460,15 @@ internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanReco
     override fun transformDeserialize(element: JsonElement): JsonElement {
         if (element !is JsonObject) return element
         val fields = element.toMutableMap()
+        (fields["basis"] as? JsonObject)?.let { basis ->
+            (basis["recentRuns"] as? JsonArray)?.let { runs ->
+                fields["basis"] =
+                    JsonObject(
+                        basis +
+                            ("recentRuns" to JsonArray(runs.filter(::isRunVolume))),
+                    )
+            }
+        }
         (fields["movedEvents"] as? JsonObject)?.let { moved -> fields["movedEvents"] = JsonObject(moved.filterValues { it is JsonObject }) }
         (fields["movedWorkouts"] as? JsonObject)?.let { moved ->
             fields["movedWorkouts"] = JsonObject(moved.filter { (id, date) -> id.toLongOrNull() != null && date.isText() })
@@ -490,6 +508,12 @@ internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanReco
     private fun JsonElement?.isAbsent(): Boolean = this == null || this is JsonNull
 
     private fun JsonElement?.isText(): Boolean = this is JsonPrimitive && isString
+
+    private fun isRunVolume(entry: JsonElement): Boolean =
+        entry is JsonObject &&
+            entry["date"].isText() &&
+            isValidStoredDate((entry["date"] as JsonPrimitive).content) &&
+            (entry["volume"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.let { it.isFinite() && it > 0.0 } == true
 
     /** Whether [entry] holds every field an [AcceptedDeviationRecord] needs, each of its type. */
     private fun isDeviation(entry: JsonElement): Boolean =

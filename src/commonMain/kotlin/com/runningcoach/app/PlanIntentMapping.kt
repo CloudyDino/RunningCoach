@@ -4,6 +4,7 @@ import com.runningcoach.data.DateRangeRecord
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.data.RunVolumeRecord
 import com.runningcoach.data.StretchRecord
 import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.domain.Availability
@@ -15,6 +16,7 @@ import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.RunVolume
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.stretchesOf
@@ -66,6 +68,7 @@ internal object PlanIntentMapping {
             realignedLayoff = record.realignedLayoff?.let { DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) },
             builtOn = record.builtOn?.let(LocalDate::parse),
             recoveryFrom = record.raceDate?.takeIf { record.planType == PlanType.POST_RACE.name }?.let(LocalDate::parse),
+            recoveryDistanceM = record.raceDistanceMeters.takeIf { record.planType == PlanType.POST_RACE.name },
             danielsMaxRun = record.danielsMaxRunMeters,
         )
     }
@@ -85,16 +88,29 @@ internal object PlanIntentMapping {
 
     fun progressionBasis(record: ProgressionBasisRecord): ProgressionBasis =
         ProgressionBasis(
-            record.currentVolume,
-            record.establishedVolume,
-            record.recentInjury,
-            record.recentLongestRun,
-            record.currentVolumeEdited,
+            currentVolume = record.currentVolume,
+            establishedVolume = record.establishedVolume,
+            recentInjury = record.recentInjury,
+            recentLongestRun = record.recentLongestRun,
+            currentVolumeEdited = record.currentVolumeEdited,
+            recentRuns =
+                record.recentRuns.mapNotNull { run ->
+                    runCatching { RunVolume(LocalDate.parse(run.date), run.volume) }
+                        .getOrNull()
+                        ?.takeIf { it.volume.isFinite() && it.volume > 0.0 }
+                },
         )
 
     fun progressionBasisRecord(basis: ProgressionBasis): ProgressionBasisRecord? =
         basis.currentVolume?.let {
-            ProgressionBasisRecord(it, basis.establishedVolume, basis.recentInjury, basis.recentLongestRun, basis.currentVolumeEdited)
+            ProgressionBasisRecord(
+                it,
+                basis.establishedVolume,
+                basis.recentInjury,
+                basis.recentLongestRun,
+                basis.currentVolumeEdited,
+                basis.recentRuns.map { run -> RunVolumeRecord(run.date.toString(), run.volume) },
+            )
         }
 
     fun goalBeforeLayoff(record: GoalBeforeLayoffRecord): GoalBeforeLayoff {

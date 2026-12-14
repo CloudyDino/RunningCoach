@@ -68,6 +68,13 @@ enum class Rule(
         "Weekly volume within the ceiling and the safe build rate",
         violation = "Weekly volume above its limits",
     ),
+    R9(
+        RuleIds.rule(9),
+        "Volume",
+        ProposedChange.SHORTEN,
+        "No run spikes over 1.3× the past 30 days' longest",
+        violation = "Run over 1.3× the past 30 days' longest",
+    ),
     R2(
         RuleIds.rule(2),
         "Long run",

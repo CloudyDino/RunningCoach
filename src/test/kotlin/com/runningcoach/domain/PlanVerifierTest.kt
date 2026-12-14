@@ -279,7 +279,7 @@ class PlanVerifierTest {
         val breaching =
             renamed(workouts(trainingWeek(0, 7.0) + trainingWeek(1, 7.0) + listOf(14 to easy(3.0), raceDay to race)), 3)
                 .map { if (it.id == 2L) it.copy(doc = WorkoutDoc(listOf(easy(4.0).copy(pace = null)))) else it }
-        val ruleChecks = listOf(CheckNames.TITLE, CheckNames.PACE_TARGET, CheckNames.LONG_RUN)
+        val ruleChecks = listOf(CheckNames.TITLE, CheckNames.PACE_TARGET, CheckNames.LONG_RUN, CheckNames.RUN_SPIKES)
 
         val own = PlanVerifier.verify(input(breaching))
         val external = PlanVerifier.verify(input(breaching).copy(external = true))
@@ -464,7 +464,10 @@ class PlanVerifierTest {
         val report = PlanVerifier.preWrite(generated, PlanFixtures.TODAY.toKotlinLocalDate())
 
         assertEquals(ALL_CHECKS, report.checks.map { it.name })
-        assertEquals(listOf(CheckNames.CALENDAR), report.checks.filter { it.status != CheckStatus.PASS }.map { it.name })
+        assertEquals(
+            listOf(CheckNames.RUN_SPIKES, CheckNames.CALENDAR),
+            report.checks.filter { it.status != CheckStatus.PASS }.map { it.name },
+        )
         assertEquals(
             listOf(CheckNames.RACE_DATE),
             PlanVerifier.preWrite(moved, PlanFixtures.TODAY.toKotlinLocalDate()).failing.map { it.name },
@@ -763,7 +766,18 @@ class PlanVerifierTest {
         const val VDOT = 50.0
         const val FOLDER_ID = 42L
         val ALL_CHECKS =
-            listOf("workout-count", "start-alignment", "id-order", "title", "duration", "pace-target", "long-run", "race-date", "calendar")
+            listOf(
+                "workout-count",
+                "start-alignment",
+                "id-order",
+                "title",
+                "duration",
+                "pace-target",
+                "long-run",
+                "run-spikes",
+                "race-date",
+                "calendar",
+            )
         val MOVE_CHECKS = listOf("move-workout", "move-event", "event-link", "duplicate-event")
     }
 }

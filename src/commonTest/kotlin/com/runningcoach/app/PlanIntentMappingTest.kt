@@ -3,10 +3,13 @@ package com.runningcoach.app
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.data.RunVolumeRecord
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.RunVolume
 import com.runningcoach.domain.WeekLevels
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
@@ -53,5 +56,14 @@ class PlanIntentMappingTest {
         assertEquals("2026-03-01", updated.goalBeforeLayoff?.layoffLast)
         val basis = ProgressionBasisRecord(20.0, 30.0, recentInjury = true, recentLongestRun = 8.0)
         assertEquals(basis, PlanIntentMapping.progressionBasisRecord(PlanIntentMapping.progressionBasis(basis)))
+    }
+
+    @Test
+    fun `dated spike history survives the generated-plan record`() {
+        val run = RunVolume(LocalDate(2026, 3, 5), 5000.0)
+        val stored = PlanIntentMapping.progressionBasisRecord(ProgressionBasis(currentVolume = 20_000.0, recentRuns = listOf(run)))
+
+        assertEquals(listOf(RunVolumeRecord("2026-03-05", 5000.0)), stored?.recentRuns)
+        assertEquals(listOf(run), stored?.let(PlanIntentMapping::progressionBasis)?.recentRuns)
     }
 }

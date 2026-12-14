@@ -83,6 +83,8 @@ data class VerificationInput(
      * still holds.
      */
     val deletedWorkoutIds: Set<Long> = emptySet(),
+    /** Comparable completed runs before the plan was built, in the method's distance or duration unit. */
+    val runHistory: List<RunVolume> = emptyList(),
 )
 
 /**
@@ -172,7 +174,14 @@ object PlanVerifier {
     // workout count, which it never changes, are never held as pre-existing; the long-run check already compares with
     // the count before the move, and a move skips the step checks.
     private val BASELINED =
-        setOf(CheckNames.START_ALIGNMENT, CheckNames.ID_ORDER, CheckNames.RACE_DATE, CheckNames.CALENDAR, CheckNames.DUPLICATE_EVENT)
+        setOf(
+            CheckNames.START_ALIGNMENT,
+            CheckNames.ID_ORDER,
+            CheckNames.RACE_DATE,
+            CheckNames.CALENDAR,
+            CheckNames.DUPLICATE_EVENT,
+            CheckNames.RUN_SPIKES,
+        )
 
     /** The `event-link` detail when a moved event reads back without its plan link (move SPEC AC 101). */
     const val LINK_DROPPED = "plan link dropped; matched by event id"
@@ -183,7 +192,7 @@ object PlanVerifier {
     private val RACE_EFFORT_ZONES = setOf(Zone.M, Zone.T, Zone.I, Zone.R, Zone.SUB_T)
 
     // The checks of the app's own plan rules; an external plan's structure still FAILs on every other check.
-    private val RULE_CHECKS = setOf(CheckNames.TITLE, CheckNames.PACE_TARGET, CheckNames.LONG_RUN)
+    private val RULE_CHECKS = setOf(CheckNames.TITLE, CheckNames.PACE_TARGET, CheckNames.LONG_RUN, CheckNames.RUN_SPIKES)
 
     /**
      * [plan] verified as it will be written, before any write: one new folder holding its workouts with ids ascending
@@ -204,6 +213,7 @@ object PlanVerifier {
             plan.bands,
             plan.intent,
             spec.distanceUnit,
+            runHistory = RunSpikeGuard.withPostRace(spec.basis.recentRuns, plan.intent, spec.method.volumeUnit),
         )
     }
 
@@ -216,6 +226,7 @@ object PlanVerifier {
         raceDate: LocalDate?,
         intent: PlanIntent,
         today: LocalDate,
+        runHistory: List<RunVolume> = emptyList(),
     ): VerificationReport =
         preWrite(
             plan.folder,
@@ -228,6 +239,7 @@ object PlanVerifier {
             intent,
             plan.distanceUnit,
             plan.walksCounted,
+            RunSpikeGuard.withPostRace(runHistory, intent, plan.method.volumeUnit),
         )
 
     private fun preWrite(
@@ -241,6 +253,7 @@ object PlanVerifier {
         intent: PlanIntent,
         distanceUnit: DistanceUnit,
         walksCounted: Boolean = false,
+        runHistory: List<RunVolume> = emptyList(),
     ): VerificationReport =
         verify(
             VerificationInput(
@@ -258,6 +271,7 @@ object PlanVerifier {
                 intent = intent,
                 distanceUnit = distanceUnit,
                 walksCounted = walksCounted,
+                runHistory = runHistory,
             ),
         )
 
@@ -495,7 +509,8 @@ object PlanVerifier {
                     idOrder(workouts, input.movedWorkoutIds),
                 ) +
                     steps +
-                    longRun(plan, input)
+                    longRun(plan, input) +
+                    runSpikes(plan, input)
             ).map(Checked::of) + raceDate(plan, input) + calendar(plan, input)
         return if (input.external) checks.map(::asInfoWhenRule) else checks
     }
@@ -661,6 +676,41 @@ object PlanVerifier {
             violations,
             limit,
             result(CheckNames.LONG_RUN, violations.size <= limit, "$share; ${violations.size} weeks, at most $limit allowed"),
+        )
+    }
+
+    private fun runSpikes(
+        plan: AnalysedPlan,
+        input: VerificationInput,
+    ): CheckResult {
+        val history = input.runHistory.toMutableList()
+        val violations =
+            plan.workouts.sortedBy { it.date }.mapNotNull { run ->
+                val cap = RunSpikeGuard.limit(run.date, history)
+                val violation =
+                    cap?.takeIf { run.volume > it + VolumeMath.VOLUME_EPSILON }?.let {
+                        Triple(
+                            run.kind,
+                            run.workout.name,
+                            "${run.workout.name} on ${formatShortDate(run.date)} is " +
+                                "${formatVolume(plan.method, run.volume, plan.distanceUnit)}, over the " +
+                                "${formatVolume(plan.method, it, plan.distanceUnit)} 1.3× limit.",
+                        )
+                    }
+                if (run.volume > VolumeMath.VOLUME_EPSILON) history += RunVolume(run.date, run.volume)
+                violation
+            }
+        val hard = violations.filterNot { it.first == WorkoutKind.QUALITY || it.first == WorkoutKind.RACE }
+        val detail =
+            violations.map { it.third }.ifEmpty { listOf("No run spikes over 1.3× the past 30 days' longest.") }.joinToString("; ")
+        return CheckResult(
+            CheckNames.RUN_SPIKES,
+            when {
+                hard.isNotEmpty() -> CheckStatus.FAIL
+                violations.isNotEmpty() -> CheckStatus.INFO
+                else -> CheckStatus.PASS
+            },
+            detail,
         )
     }
 

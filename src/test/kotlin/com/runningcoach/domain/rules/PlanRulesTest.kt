@@ -246,15 +246,18 @@ class PlanRulesTest {
         plan: AnalysedPlan,
         current: Double = 15.0,
         established: Double? = null,
-    ) = input(plan).copy(
-        runsPerWeek = 3,
-        athleteBasis =
-            ProgressionBasis(
-                currentVolume = mi(current),
-                establishedVolume = established?.let(::mi),
-                recentLongestRun = mi(6.0),
-            ),
-    )
+    ) = input(plan).let { base ->
+        base.copy(
+            runsPerWeek = 3,
+            athleteBasis =
+                ProgressionBasis(
+                    currentVolume = mi(current),
+                    establishedVolume = established?.let(::mi),
+                    recentLongestRun = mi(6.0),
+                    recentRuns = base.athleteBasis.recentRuns,
+                ),
+        )
+    }
 
     /** Week [week]'s volume once the changes of rule 1's week cards among [suggestions] are applied. */
     private fun cutVolume(

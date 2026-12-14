@@ -571,6 +571,27 @@ and chapter) or is marked as the app's own choice.
   that recent run. Decision (user, QA report 2026-12-05): that conservative start stays, and a Race or Base plan whose
   week-1 longest run is more than the rounding tolerance below the recent longest run says so in the preview: "Long
   runs start below your recent 3.0 mi and build up." app default (no book source)
+- **Single-run spike guard**: no planned training run may exceed 1.3 times the longest comparable run in the 30 calendar days
+  strictly before it, using completed runs and earlier planned runs. Daniels compares distance; Singles compares moving
+  duration. The study found higher injury risk once a run exceeded the previous 30-day longest by more than 10%
+  (Brandt Frandsen et al., *BJSM* 59(17):1203–1210, 2025, PMID 40623829); 1.3 is the user's chosen limit, at the
+  upper end of its small-spike band, not a threshold established by the study. With no run in the preceding window the
+  guard has no reference and the existing per-run rules govern. Generation folds the stricter of the per-run-step limit
+  above and 1.3 times the dated rolling reference into its weekly target and run caps, including a run's earlier
+  same-week plans. Down weeks, tapers, lead-ins and post-race recovery contribute their actual dated runs to later
+  windows. When a reference makes every run shorter than the method minimum, validation blocks the plan rather than
+  generating an over-limit run. Suggestions can Accept a rewrite for easy and long runs, moving the excess to that
+  week's easy runs within their limits; quality sessions and races, unwritable text, and runs with no receiving easy-run
+  capacity are advisory only. A fixed goal race is not resized by the generator; race spikes remain advisory in analysis
+  and INFO in the verifier. Checks and move previews use the same rolling sequence.
+
+Source: Brandt Frandsen et al., *British Journal of Sports Medicine* 59(17):1203–1210 (2025), PMID 40623829.
+Source: [RunSpikeGuard.kt](/src/commonMain/kotlin/com/runningcoach/domain/RunSpikeGuard.kt),
+[VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
+Test: [RunSpikeGuardTest.kt](/src/commonTest/kotlin/com/runningcoach/domain/RunSpikeGuardTest.kt),
+[RunSpikeRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/RunSpikeRulesTest.kt),
+[MainPlanEqualityTest.kt](/src/test/kotlin/com/runningcoach/domain/MainPlanEqualityTest.kt),
+[MoveCheckTest.kt](/src/test/kotlin/com/runningcoach/domain/MoveCheckTest.kt)
 - **Rounding tolerance**: the generator sizes runs in tenths of the plan's unit (Daniels: 0.1 mi, or 0.1 km in a
   plan written in kilometres) or whole minutes (Singles) and floors them, so a week may land up to 2 of those units
   from the volume its level gives it; the tolerance is 0.2 mi or 2 min in either unit. Rule 1
@@ -925,7 +946,8 @@ Method. Every item names its book source (author, book and chapter) or is marked
   switch. Both methods plan every standard distance, so no switch has to change it. app default (no book source)
 - **Goal-time gain**: the goal time prefills with the time the selected anchor's VDOT predicts, plus 1 VDOT per 8 full
   weeks to the race, race week included (Daniels DRF ch. 16), at most +2, rounded up to the whole second; full weeks
-  away slow it 1% each (Daniels DRF ch. 9). Without an anchor there is no prefill, and a typed goal is never replaced.
+  away slow it 1% each (Daniels DRF ch. 9), with both away-adjustment paths rounding up to the slower whole second.
+  Without an anchor there is no prefill, and a typed goal is never replaced.
   Nor is there one for a distance whose race readiness tier the athlete does not meet for the method: a goal there is
   theirs to type, and only then does the readiness note advise on it. An untouched goal follows the distance and method.
   The +2 cap and the rounding are app defaults.

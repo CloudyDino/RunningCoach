@@ -91,8 +91,7 @@ object Vdot {
     }
 
     /** Whether [vdot] is covered by Daniels' published race-equivalence table (4th ed., Table 5.2). */
-    fun isPublishedTableVdot(vdot: Double): Boolean =
-        vdot.isFinite() && vdot in TABLE_MIN_VDOT..TABLE_MAX_VDOT
+    fun isPublishedTableVdot(vdot: Double): Boolean = vdot.isFinite() && vdot in TABLE_MIN_VDOT..TABLE_MAX_VDOT
 
     /** The velocity whose aerobic demand is [vo2]; inverse of [vo2At]. */
     fun velocityForVo2(vo2: Double): Double = bisect(VELOCITY_MIN_M_PER_MIN, VELOCITY_MAX_M_PER_MIN) { v -> vo2At(v) - vo2 }

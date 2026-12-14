@@ -1,0 +1,186 @@
+package com.runningcoach.domain
+
+import com.runningcoach.domain.RuleFixtures.D_BANDS
+import com.runningcoach.domain.RuleFixtures.START
+import com.runningcoach.domain.RuleFixtures.easyMi
+import com.runningcoach.domain.RuleFixtures.input
+import com.runningcoach.domain.RuleFixtures.longMi
+import com.runningcoach.domain.RuleFixtures.plan
+import com.runningcoach.domain.RuleFixtures.session
+import com.runningcoach.domain.RuleFixtures.tRep
+import com.runningcoach.domain.RuleFixtures.workout
+import kotlinx.datetime.toKotlinLocalDate
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class RunSpikeRulesTest {
+    private val priorDate = START.minusDays(1).toKotlinLocalDate()
+    private val fiveMileHistory = listOf(RunVolume(priorDate, 5 * METERS_PER_MILE))
+
+    @Test
+    fun `accept trims a spike and redistributes its excess to an easy run within limits`() {
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(4.0))),
+                    workout(2, 2, listOf(easyMi(4.0))),
+                    workout(3, 4, listOf(easyMi(4.0))),
+                    workout(4, 5, listOf(easyMi(4.0))),
+                    workout(5, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val input =
+            input(plan).copy(
+                athleteBasis =
+                    ProgressionBasis(
+                        currentVolume = 100 * METERS_PER_MILE,
+                        recentLongestRun = 5 * METERS_PER_MILE,
+                        recentRuns = fiveMileHistory,
+                    ),
+                runsPerWeek = 5,
+            )
+
+        val suggestions = RulesEngine.analyse(input)
+        val card = suggestions.single { it.ruleId == RuleIds.rule(9) }
+
+        assertEquals(SuggestionAction.TrimWeek, card.action)
+        assertTrue(card.writable)
+        assertEquals(1, suggestions.count { it.ruleId == RuleIds.rule(9) })
+        assertEquals(0, suggestions.count { it.ruleId == RuleIds.rule(1) }, "no duplicate per-run card")
+        assertEquals(setOf(1L, 5L), card.weekEdits.map { it.workoutId }.toSet())
+        val long = card.weekEdits.single { it.workoutId == 5L }
+        val easy = card.weekEdits.single { it.workoutId == 1L }
+        assertEquals(6.0 * METERS_PER_MILE, long.volumeAfter, 0.11 * METERS_PER_MILE)
+        assertTrue(easy.cut < 0.0, "easy run should receive the long-run excess")
+        assertTrue(easy.volumeAfter > 4 * METERS_PER_MILE)
+        assertEquals(0.0, card.weekEdits.sumOf { it.cut }, 0.11 * METERS_PER_MILE)
+    }
+
+    @Test
+    fun `quality-session spike is advisory and has no accept action`() {
+        val plan = plan(listOf(workout(1, 0, session(1, tRep(2.0)))))
+        val input =
+            input(plan).copy(
+                athleteBasis = ProgressionBasis(recentRuns = listOf(RunVolume(priorDate, 2 * METERS_PER_MILE))),
+            )
+
+        val spike = RulesEngine.analyse(input).single { it.ruleId == RuleIds.rule(9) }
+
+        assertFalse(spike.writable)
+        assertEquals(null, spike.action)
+        assertTrue(spike.reason.contains("Quality sessions and races are advisory only"))
+    }
+
+    @Test
+    fun `a spike with no receiving easy run is advisory without Accept`() {
+        val plan = plan(listOf(workout(1, 2, listOf(longMi(8.0)))))
+        val input = input(plan).copy(athleteBasis = ProgressionBasis(recentRuns = fiveMileHistory))
+
+        val spike = RulesEngine.analyse(input).single { it.ruleId == RuleIds.rule(9) }
+
+        assertFalse(spike.writable)
+        assertEquals(null, spike.action)
+        assertTrue(spike.reason.contains("No other easy run"))
+    }
+
+    @Test
+    fun `loose calendar spikes use the existing writable week-card action`() {
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(4.0))),
+                    workout(2, 2, listOf(easyMi(4.0))),
+                    workout(3, 4, listOf(easyMi(4.0))),
+                    workout(4, 5, listOf(easyMi(4.0))),
+                    workout(5, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val input = input(plan).copy(athleteBasis = ProgressionBasis(recentRuns = fiveMileHistory), runsPerWeek = 5)
+
+        val card = RulesEngine.analyseCalendar(input, withPlan = false).single { it.ruleId == RuleIds.rule(9) }
+
+        assertTrue(card.calendarWorkout)
+        assertEquals(SuggestionAction.TrimWeek, card.action)
+        assertTrue(card.writable)
+        assertTrue(card.weekEdits.any { it.cut < 0.0 })
+    }
+
+    @Test
+    fun `race spike is advisory and PlanVerifier reports it as information`() {
+        val raceDate = START.plusDays(2)
+        val race =
+            workout(
+                1,
+                2,
+                listOf(LeafStep(StepLabels.RACE, null, 8 * METERS_PER_MILE, DistanceUnit.MI, D_BANDS.t, StepIntensity.INTERVAL)),
+                "Race 8 mi",
+            )
+        val plan = RuleFixtures.plan(listOf(race), raceDate = raceDate)
+        val input = input(plan).copy(athleteBasis = ProgressionBasis(recentRuns = fiveMileHistory))
+
+        val spike = RulesEngine.analyse(input).single { it.ruleId == RuleIds.rule(9) }
+        val report =
+            PlanVerifier.verify(
+                VerificationInput(
+                    folder = plan.folder,
+                    workouts = plan.workouts.map { it.workout },
+                    expectedWorkoutCount = plan.workouts.size,
+                    method = plan.method,
+                    appliedPlan = null,
+                    requestedStartDate = plan.requestedStartDate,
+                    raceDate = raceDate.toKotlinLocalDate(),
+                    futureEvents = null,
+                    today = START.toKotlinLocalDate(),
+                    scope = VerificationScope.AfterCreate,
+                    runHistory = fiveMileHistory,
+                ),
+            )
+
+        assertFalse(spike.writable)
+        assertEquals(null, spike.action)
+        assertEquals(CheckStatus.INFO, report.checks.single { it.name == CheckNames.RUN_SPIKES }.status)
+    }
+
+    @Test
+    fun `checks card and plan verifier both flag a spike`() {
+        val plan = plan(listOf(workout(1, 0, listOf(easyMi(4.0))), workout(2, 2, listOf(longMi(8.0)))))
+        val input =
+            input(plan).copy(
+                athleteBasis = ProgressionBasis(recentRuns = fiveMileHistory),
+                planBasis = ProgressionBasis(recentRuns = fiveMileHistory),
+            )
+        val findings =
+            RulesEngine.planChecks(
+                plan,
+                START.toKotlinLocalDate(),
+                runsPerWeek = 2,
+                ceiling = null,
+                raceDate = null,
+                basis = input.athleteBasis,
+                intent = PlanIntent.NONE,
+            )
+
+        assertNotNull(findings.single { it.name == Rule.R9.checkName }.finding)
+        val report =
+            PlanVerifier.verify(
+                VerificationInput(
+                    folder = plan.folder,
+                    workouts = plan.workouts.map { it.workout },
+                    expectedWorkoutCount = plan.workouts.size,
+                    method = plan.method,
+                    appliedPlan = null,
+                    requestedStartDate = plan.requestedStartDate,
+                    raceDate = null,
+                    futureEvents = null,
+                    today = START.toKotlinLocalDate(),
+                    scope = VerificationScope.AfterCreate,
+                    runHistory = fiveMileHistory,
+                ),
+            )
+
+        assertEquals(CheckStatus.FAIL, report.checks.single { it.name == CheckNames.RUN_SPIKES }.status)
+    }
+}
