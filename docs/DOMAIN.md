@@ -352,10 +352,10 @@ Test: [RunSpikeRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/RunSpikeRu
 ### Pace: VDOT from a race
 
 A race's distance and time give an average velocity. The oxygen cost of running at that velocity, divided by the
-share of VO2max a runner can hold for that race's duration, is the race's VDOT (Daniels ch. 5). Race-time prediction is
-limited to VDOT 30–85, the inclusive range of Daniels' published race-equivalence table (Daniels' Running Formula, 4th
-ed., Table 5.2); outside it the result is unknown, not an extrapolation. Goal prefills return no prediction and plan
-validation points to the out-of-range fitness anchor.
+share of VO2max a runner can hold for that race's duration, is the race's VDOT (Daniels ch. 5). Paces and race
+times are solved from the formulas at any VDOT the solver reaches, below Daniels' published table (VDOT 30–85, 4th ed.,
+Table 5.2) too, so a slow runner is paced however slow. Only a VDOT above 90, faster than any runner, is refused: goal
+prefills return no prediction for it and plan validation points to the fitness anchor. app default (no book source).
 
 Source: [Vdot.kt](/src/commonMain/kotlin/com/runningcoach/domain/Vdot.kt)
 Test: [VdotTest.kt](/src/test/kotlin/com/runningcoach/domain/VdotTest.kt)

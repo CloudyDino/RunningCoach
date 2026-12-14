@@ -32,8 +32,9 @@ data class PaceZones(
 object Vdot {
     private const val BISECT_ITERATIONS = 200
     private const val RACE_TIME_MIN_SEC = 200.0
-    const val TABLE_MIN_VDOT = 30.0
-    const val TABLE_MAX_VDOT = 85.0
+
+    /** The fastest fitness a plan or a goal prediction is built from: past it, a VDOT is no runner's (the record is ~85). */
+    const val MAX_PLAUSIBLE_VDOT = 90.0
 
     // Wider than the Python port's 20000 s so a slow marathon (a 6:00 marathon is VDOT 22.7) is solved, not clamped.
     private const val RACE_TIME_MAX_SEC = 100000.0
@@ -76,22 +77,27 @@ object Vdot {
             "No race time between $RACE_TIME_MIN_SEC s and $RACE_TIME_MAX_SEC s for VDOT $vdot over $distanceM m"
         }
 
-    /**
-     * [raceTimeSec], or null when [vdot] is outside Daniels' published race-equivalence table (4th ed., Table 5.2,
-     * VDOT 30–85) or the predicted time falls outside the solver's range, so validation need not throw.
-     */
+    /** [raceTimeSec], or null when the predicted time falls outside the solver's range, so validation need not throw. */
     fun raceTimeSecOrNull(
         vdot: Double,
         distanceM: Double,
     ): Double? {
-        if (!isPublishedTableVdot(vdot)) return null
         val f = { s: Double -> vdot - vdot(distanceM, s) }
         // Bisection returns a bracket edge when the root lies outside it; refuse instead of reporting that edge.
         return if (f(RACE_TIME_MIN_SEC) <= 0 && f(RACE_TIME_MAX_SEC) >= 0) bisect(RACE_TIME_MIN_SEC, RACE_TIME_MAX_SEC, f) else null
     }
 
-    /** Whether [vdot] is covered by Daniels' published race-equivalence table (4th ed., Table 5.2). */
-    fun isPublishedTableVdot(vdot: Double): Boolean = vdot.isFinite() && vdot in TABLE_MIN_VDOT..TABLE_MAX_VDOT
+    /**
+     * Whether [vdot] is a fitness a runner can have: finite and no faster than [MAX_PLAUSIBLE_VDOT]. A slow runner is
+     * paced however slow, as far as the solver reaches ([raceTimeSecOrNull]).
+     */
+    fun isPlausible(vdot: Double): Boolean = vdot.isFinite() && vdot <= MAX_PLAUSIBLE_VDOT
+
+    /** [raceTimeSecOrNull], or null too when [vdot] is not [isPlausible]: for a prediction that must not extrapolate. */
+    fun plausibleRaceTimeSecOrNull(
+        vdot: Double,
+        distanceM: Double,
+    ): Double? = if (isPlausible(vdot)) raceTimeSecOrNull(vdot, distanceM) else null
 
     /** The velocity whose aerobic demand is [vo2]; inverse of [vo2At]. */
     fun velocityForVo2(vo2: Double): Double = bisect(VELOCITY_MIN_M_PER_MIN, VELOCITY_MAX_M_PER_MIN) { v -> vo2At(v) - vo2 }

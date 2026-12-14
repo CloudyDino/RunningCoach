@@ -30,7 +30,7 @@ object GoalPrediction {
     ): Result? {
         val gain = gain(fullWeeks)
         val vdot = anchorVdot + gain
-        val timeSec = Vdot.raceTimeSecOrNull(vdot, distanceM) ?: return null
+        val timeSec = Vdot.plausibleRaceTimeSecOrNull(vdot, distanceM) ?: return null
         return Result(ceil(timeSec).toInt(), vdot, gain)
     }
 

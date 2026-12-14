@@ -378,6 +378,16 @@ class DashboardFiguresTest {
     }
 
     @Test
+    fun `a slow runner's paces card shows their bands, as below Daniels' table they are still paced`() {
+        val bands = SinglesMethod().bands(25.0)
+
+        val card = paceCard(mapOf(Zone.E to bands.e, Zone.SUB_T to bands.subT6!!))
+
+        assertEquals(25.0, card.vdot!!, 1e-6)
+        assertEquals(listOf("Easy (E)", "Sub-T 3 min", "Sub-T 6 min", "Sub-T 10 min"), card.rows.map { it.label })
+    }
+
+    @Test
     fun `a Daniels card reads its VDOT from T over I, falls back to I, and has No anchor with neither (SPEC AC 106)`() {
         val onlyI = paceCard(mapOf(Zone.I to Vdot.zones(50.0).i))
         assertEquals(50.0, onlyI.vdot!!, 1e-6)

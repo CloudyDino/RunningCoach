@@ -389,13 +389,13 @@ class PlanRequestValidatorTest {
     }
 
     @Test
-    fun `an anchor outside Daniels table range is rejected on anchor`() {
-        // A 5 km in 15 s implies a VDOT above Daniels' published table.
+    fun `an anchor that predicts no race time over the distance is rejected on raceDistanceM`() {
+        // A 5 km in 15 s is far past any VDOT the race-time solver brackets.
         val absurd = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 15.0)
 
         val errors = errors(PlanFixtures.request(daniels, anchor = absurd, raceDistanceM = MARATHON_M))
 
-        assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field })
+        assertEquals(listOf(PlanRequestValidator.FIELD_RACE_DISTANCE), errors.map { it.field })
     }
 
     @Test
@@ -408,29 +408,29 @@ class PlanRequestValidatorTest {
             for ((anchor, raceDistanceM) in listOf(tooFast, tooSlow)) {
                 val errors = errors(PlanFixtures.request(method, anchor = anchor, raceDistanceM = raceDistanceM))
 
-                assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field }, "${method.id} ${anchor.timeSec} s")
+                assertEquals(listOf(PlanRequestValidator.FIELD_RACE_DISTANCE), errors.map { it.field }, "${method.id} ${anchor.timeSec} s")
             }
         }
     }
 
     @Test
     fun `an anchor that resolves the race but not 30K is rejected on anchor for Singles (AC 11)`() {
-        // A 5 km taking 20 000 s implies a VDOT below Daniels' published table.
+        // A 5 km taking 20 000 s still predicts a 10K, but its 30K falls past the solver's ceiling.
         val slow = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 20000.0)
 
         val errors = errors(PlanFixtures.request(SinglesMethod(), anchor = slow, raceDistanceM = TEN_K_M))
 
         assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field })
         assertTrue(errors.single().message.contains("VDOT"), errors.single().message)
-        assertNull(Vdot.raceTimeSecOrNull(AnchorSelector.anchorVdot(slow), TEN_K_M))
+        assertNotNull(Vdot.raceTimeSecOrNull(AnchorSelector.anchorVdot(slow), TEN_K_M))
     }
 
     @Test
     fun `an anchor that resolves a marathon but is too fast for 15K is rejected on anchor for Singles (AC 11)`() {
-        // A 5 km in 60 s implies a VDOT above Daniels' published table.
+        // A 5 km in 60 s predicts a marathon above the solver's floor but a 15K below it.
         val fast = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 60.0)
         val vdot = AnchorSelector.anchorVdot(fast)
-        assertNull(Vdot.raceTimeSecOrNull(vdot, MARATHON_M))
+        assertNotNull(Vdot.raceTimeSecOrNull(vdot, MARATHON_M))
         assertNull(Vdot.raceTimeSecOrNull(vdot, FIFTEEN_K_M))
 
         val errors = errors(PlanFixtures.request(SinglesMethod(), anchor = fast, raceDistanceM = MARATHON_M))
@@ -439,12 +439,40 @@ class PlanRequestValidatorTest {
     }
 
     @Test
-    fun `Daniels rejects an anchor below the published vdot table`() {
+    fun `Daniels checks only the race distance, so an anchor that cannot pace 30K still passes for a 10K (AC 11)`() {
         val slow = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 20000.0)
 
         val validation = PlanRequestValidator.validate(PlanFixtures.request(daniels, anchor = slow, raceDistanceM = TEN_K_M))
 
-        assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), (validation as PlanValidation.Invalid).errors.map { it.field })
+        assertIs<PlanValidation.Ok>(validation)
+    }
+
+    @Test
+    fun `a slow runner below Daniels' table gets a plan from either method`() {
+        // A 33:20 5K is about VDOT 27: a real runner, paced however slow, not an anchor to refuse.
+        val slow = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 2000.0)
+        assertEquals(27.0, AnchorSelector.anchorVdot(slow), 0.5)
+
+        for ((method, distanceM) in listOf(daniels to HALF_MARATHON_M, SinglesMethod() to TEN_K_M)) {
+            val request = PlanFixtures.request(method, weeks = 16, raceDistanceM = distanceM, anchor = slow, currentVolume = 15 * METERS_PER_MILE)
+
+            assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "${method.id}")
+            PlanFixtures.assertIntentHolds(PlanFixtures.generate(request))
+        }
+    }
+
+    @Test
+    fun `an anchor faster than any runner is rejected on anchor, though the solver could pace it`() {
+        // An 11:30 5K is about VDOT 95, past the fastest plausible VDOT 90.
+        val fast = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 690.0)
+        assertNotNull(Vdot.raceTimeSecOrNull(AnchorSelector.anchorVdot(fast), TEN_K_M))
+
+        for (method in listOf(daniels, SinglesMethod())) {
+            val errors = errors(PlanFixtures.request(method, anchor = fast, raceDistanceM = TEN_K_M))
+
+            assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field }, "${method.id}")
+            assertTrue("VDOT" in errors.single().message, errors.single().message)
+        }
     }
 
     @Test
