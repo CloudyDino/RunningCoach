@@ -195,11 +195,13 @@ internal object VolumeRules {
     ): List<RuleDraft> {
         val history = spikeHistory(input, plan, basis).toMutableList()
         val violations = mutableListOf<SpikeViolation>()
+        // Each easy or long run over the guard as its card trims it, so every later run is judged after those trims.
+        val trimmed = mutableMapOf<Long, Double>()
         plan.workouts.sortedBy { it.date }.forEach { run ->
             val spikeLimit = RunSpikeGuard.limit(run.date, history)
             if (run.date >= input.today && spikeLimit != null && run.volume > spikeLimit + VOLUME_EPSILON) {
                 val stepLimit = chain.limits.getOrNull(run.weekIndex)
-                violations +=
+                val violation =
                     SpikeViolation(
                         run,
                         spikeLimit / RunSpikeGuard.LIMIT,
@@ -209,12 +211,33 @@ internal object VolumeRules {
                             stepLimit ?: Double.POSITIVE_INFINITY,
                         ),
                     )
+                violations += violation
+                trimmedVolume(input, plan, run, violation.limit)?.let { trimmed[run.workout.id] = it }
             }
             // A planned run before today is what the athlete ran, which their activities already hold, or a run missed.
-            if (run.date >= input.today && run.volume > VOLUME_EPSILON) history += RunVolume(run.date, run.volume)
+            val volume = trimmed[run.workout.id] ?: run.volume
+            if (run.date >= input.today && volume > VOLUME_EPSILON) history += RunVolume(run.date, volume)
         }
         if (violations.isEmpty()) return emptyList()
-        return spikeSuggestions(input, plan, basis, chain, violations)
+        return spikeSuggestions(input, plan, basis, chain, violations, trimmed)
+    }
+
+    /**
+     * [run], an easy or long run whose text RunningCoach can rewrite, cut to [limit] as a rule 9 card cuts it; null when
+     * its easy running cannot take the cut, or it is a run the card only advises on.
+     */
+    private fun trimmedVolume(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        run: ClassifiedWorkout,
+        limit: Double,
+    ): Double? {
+        val steps = run.workout.doc?.steps ?: return null
+        if (run.kind !in SHORTENED_KINDS || run.workout.id in input.fixedWorkoutIds) return null
+        val reduction = run.volume - limit
+        if (reduction > easyVolume(plan, steps) + VOLUME_EPSILON) return null
+        val shortened = shortened(plan, run, steps, reduction) ?: return null
+        return workoutVolume(plan, run, shortened).takeIf { it <= limit + VOLUME_EPSILON }
     }
 
     /**
@@ -842,13 +865,14 @@ internal object VolumeRules {
         basis: ProgressionBasis,
         chain: PerRunChain,
         violations: List<SpikeViolation>,
+        trimmed: Map<Long, Double>,
     ): List<RuleDraft> {
         val history = spikeHistory(input, plan, basis)
         val byWeek = violations.groupBy { mondayOnOrBefore(it.run.date) }
         val result = mutableListOf<RuleDraft>()
         byWeek.entries.sortedBy { it.key }.forEach { (monday, weekViolations) ->
             val weekIndex = weekViolations.first().run.weekIndex
-            val redistributed = spikeWeekEdits(input, plan, chain, history, weekIndex, weekViolations)
+            val redistributed = spikeWeekEdits(input, plan, chain, history, trimmed, weekIndex, weekViolations)
             if (redistributed.edits.isNotEmpty()) {
                 val runs = weekViolations.filter { it.run.workout.id in redistributed.addressed }
                 val reason =
@@ -915,6 +939,7 @@ internal object VolumeRules {
         plan: AnalysedPlan,
         chain: PerRunChain,
         history: List<RunVolume>,
+        trimmed: Map<Long, Double>,
         weekIndex: Int,
         violations: List<SpikeViolation>,
     ): SpikeWeekEdits {
@@ -966,7 +991,7 @@ internal object VolumeRules {
                     history +
                         plan.workouts
                             .filter { it.date >= input.today && it.date < receiver.date }
-                            .map { prior -> RunVolume(prior.date, volumes[prior.workout.id] ?: prior.volume) }
+                            .map { prior -> RunVolume(prior.date, volumes[prior.workout.id] ?: trimmed[prior.workout.id] ?: prior.volume) }
                 val spikeLimit = RunSpikeGuard.limit(receiver.date, earlier)
                 val stepLimit = chain.limits.getOrNull(receiver.weekIndex)
                 val danielsLimit =

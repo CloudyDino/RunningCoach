@@ -327,20 +327,21 @@ Test: [InjuryRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/Injury
 Each run from today longer than 1.3 times the longest run of the 30 days before it (see Single-run spike guard) is
 flagged. Its 30 days read the runs the plan's record stores, the athlete's activities up to today and the plan's runs
 from today on by date; a planned run before today counts only as the activity it became. The Checks card and a move
-preview read no activities, so there a planned run before today stands in for what was run that day. A week's easy and
-long runs over it get one card ("Run spike · week of 8 Mar") that trims each to its limit, the stricter of the guard's
-and rule 1's per-run limit, and moves what it cuts onto the week's other easy runs from today, each only as far as its
-own limits allow: its guard limit with the runs before it as edited, rule 1's per-run limit, Daniels' longest run, a
-limited day's cap, and the week's longest other run, so the long run stays the longest. What no easy run can take
-leaves the week smaller. Rows show a cut as − and an added amount as +. A session or race over its limit, a run the
-rules never edit or whose text cannot be rewritten, and a run with no easy run to take any of its cut get advice only.
-Rule 1's per-run advisory on a run the card covers is dropped, and while a rule 1 week card changes any run the card
-would change, the rule 1 card stands in for it; the card returns if the run is still over once that card is accepted
-or dismissed. Accept writes the card as every week card is written, on desktop and in the browser alike. The Checks
-card's rule 9 row fails on an easy or long run over the guard, not on a session or race; the verifier's run-spikes
-check FAILs on one and is INFO for a session or race, and after a move or Accept only a week with a run over the guard
-that had none before fails it. A move preview flags a week the move puts a run over the guard in. Shift later in
-Realign shortens each easy and long run its return would put over the guard.
+preview read no activities, so there a planned run before today stands in for what was run that day. Each run is
+judged after the runs before it as the cards cut them, so accepting a card raises none in a later week. A week's easy
+and long runs over it get one card ("Run spike · week of 8 Mar") that trims each to its limit, the stricter of the
+guard's and rule 1's per-run limit, and moves what it cuts onto the week's other easy runs from today, each only as
+far as its own limits allow: its guard limit with the runs before it as edited, rule 1's per-run limit, Daniels'
+longest run, a limited day's cap, and the week's longest other run, so the long run stays the longest. What no easy
+run can take leaves the week smaller. Rows show a cut as − and an added amount as +. A session or race over its limit,
+a run the rules never edit or whose text cannot be rewritten, and a run with no easy run to take any of its cut get
+advice only. Rule 1's per-run advisory on a run the card covers is dropped, and while a rule 1 week card changes any
+run the card would change, the rule 1 card stands in for it; the card returns if the run is still over once that card
+is accepted or dismissed. Accept writes the card as every week card is written, on desktop and in the browser alike.
+The Checks card's rule 9 row fails on an easy or long run over the guard, not on a session or race; the verifier's
+run-spikes check FAILs on one and is INFO for a session or race, and after a move or Accept only a week with a run
+over the guard that had none before fails it. A move preview flags a week the move puts a run over the guard in. Shift
+later in Realign shortens each easy and long run its return would put over the guard.
 
 Source: [VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt),
 [PlanVerifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanVerifier.kt),

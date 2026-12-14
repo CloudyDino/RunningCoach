@@ -135,7 +135,7 @@ object RulesEngine {
                 .toSet()
         if (edited.isEmpty() && spikeRuns.isEmpty()) return kept
         // A long run the card can't bring within its share keeps only its rule 2 card (review RR2-2).
-        val shareFixed = edited - kept.flatMap { (d, _) -> d.uncovered }.toSet()
+        val shareFixed = weekCardEdited - kept.flatMap { (d, _) -> d.uncovered }.toSet()
         return kept.filterNot { (d, _) ->
             val about = d.about?.workout?.id
             val perRunAdvisoryId = d.comparedValues.firstOrNull()?.toLongOrNull()

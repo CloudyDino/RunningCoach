@@ -152,6 +152,57 @@ class RunSpikeRulesTest {
     }
 
     @Test
+    fun `an accepted spike card leaves its week within the guard and raises no card in a later week`() {
+        // Mon's 8 mi easy run is over 1.3 times the 5 mi run before the plan; trimmed to 6.5 mi, it sets Fri's limit at
+        // 8.45 mi, so Fri's 11 mi long run is cut to that, not to the 10.4 mi the untrimmed 8 mi would allow.
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(8.0))),
+                    workout(2, 2, listOf(easyMi(4.0))),
+                    workout(3, 4, listOf(longMi(11.0))),
+                    workout(4, 5, listOf(easyMi(4.0))),
+                    workout(5, 6, listOf(easyMi(4.0))),
+                    workout(6, 7, listOf(easyMi(4.0))),
+                    workout(7, 9, listOf(easyMi(4.0))),
+                    workout(8, 11, listOf(longMi(10.0))),
+                    workout(9, 12, listOf(easyMi(4.0))),
+                    workout(10, 13, listOf(easyMi(4.0))),
+                ),
+            )
+        val input =
+            input(plan).copy(
+                athleteBasis =
+                    ProgressionBasis(
+                        currentVolume = 100 * METERS_PER_MILE,
+                        recentLongestRun = 5 * METERS_PER_MILE,
+                        recentRuns = fiveMileHistory,
+                    ),
+                runsPerWeek = 5,
+            )
+        val cards = { p: AnalysedPlan -> RulesEngine.analyse(input.copy(plan = p)).filter { it.ruleId == RuleIds.rule(9) } }
+        val week = { s: Suggestion -> (s.weekEdits.firstOrNull()?.date ?: s.targetDate)?.let(::mondayOnOrBefore) }
+        val card = cards(plan).single { it.weekEdits.any { edit -> edit.workoutId == 1L } }
+        assertTrue(card.weekEdits.single { it.workoutId == 3L }.volumeAfter <= 8.45 * METERS_PER_MILE + 1e-6, "${card.weekEdits}")
+
+        val accepted =
+            plan(
+                plan.workouts.map { run ->
+                    card.weekEdits
+                        .singleOrNull {
+                            it.workoutId == run.workout.id
+                        }?.let { workout(run.workout.id, run.workout.day, checkNotNull(it.after.steps)) }
+                        ?: run.workout
+                },
+            )
+
+        assertEquals(null, RunSpikeGuard.firstOver(accepted.week(0).map { RunVolume(it.date, it.volume) }, fiveMileHistory))
+        val laterBefore = cards(plan).filter { it !== card }.map(week).toSet()
+        val laterAfter = cards(accepted).map(week).toSet()
+        assertTrue(laterBefore.containsAll(laterAfter), "before $laterBefore, after $laterAfter")
+    }
+
+    @Test
     fun `quality-session spike is advisory and has no accept action`() {
         val plan = plan(listOf(workout(1, 0, session(1, tRep(2.0)))))
         val input =
