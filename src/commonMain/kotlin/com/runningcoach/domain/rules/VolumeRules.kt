@@ -111,7 +111,14 @@ internal object VolumeRules {
         }
     }
 
-    /** The rolling 30-day single-run guard for planned and loose calendar workouts. */
+    /**
+     * Rule 9, the single-run spike guard (DOMAIN "Single-run spike guard"), on a calendar schedule's runs; a plan's take it
+     * with [rule1]: each run from today over 1.3 times the longest run of the 30 days before it, read from the runs the
+     * basis recorded, the athlete's activities and the schedule's runs from today on, by date. A week's easy and long
+     * runs over it get one card that trims each to its limit, the stricter of that and rule 1's per-run limit, and moves
+     * what fits to the week's other easy runs within their own limits ([spikeWeekEdits]); a session, a race, or a run
+     * that cannot be rewritten gets advice only.
+     */
     fun spikeRules(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
         val basis = input.planBasis ?: input.athleteBasis
@@ -189,7 +196,8 @@ internal object VolumeRules {
                         ),
                     )
             }
-            if (run.volume > VOLUME_EPSILON) history += RunVolume(run.date, run.volume)
+            // A planned run before today is what the athlete ran, which their activities already hold, or a run missed.
+            if (run.date >= input.today && run.volume > VOLUME_EPSILON) history += RunVolume(run.date, run.volume)
         }
         if (violations.isEmpty()) return emptyList()
         return spikeSuggestions(input, plan, basis, chain, violations)
@@ -948,7 +956,7 @@ internal object VolumeRules {
                 val earlier =
                     history +
                         plan.workouts
-                            .filter { it.date < receiver.date }
+                            .filter { it.date >= input.today && it.date < receiver.date }
                             .map { prior -> RunVolume(prior.date, volumes[prior.workout.id] ?: prior.volume) }
                 val spikeLimit = RunSpikeGuard.limit(receiver.date, earlier)
                 val stepLimit = chain.limits.getOrNull(receiver.weekIndex)

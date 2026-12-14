@@ -57,6 +57,10 @@ class RunSpikeRulesTest {
         assertTrue(easy.cut < 0.0, "easy run should receive the long-run excess")
         assertTrue(easy.volumeAfter > 4 * METERS_PER_MILE)
         assertEquals(0.0, card.weekEdits.sumOf { it.cut }, 0.11 * METERS_PER_MILE)
+        // Accepted, every run of the week keeps the guard and none passes the trimmed long run.
+        val after = plan.workouts.map { run -> RunVolume(run.date, card.weekEdits.singleOrNull { it.workoutId == run.workout.id }?.volumeAfter ?: run.volume) }
+        assertTrue(RunSpikeGuard.keeps(after, fiveMileHistory), "$after")
+        assertTrue(after.all { it.volume <= long.volumeAfter + 1e-6 }, "$after")
     }
 
     @Test
