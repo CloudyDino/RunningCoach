@@ -7,6 +7,14 @@ import kotlin.test.assertEquals
 
 class PlanGeneratorCommonTest {
     @Test
+    fun pickSpacedClampsCorruptCountsToAvailableDays() {
+        assertEquals(
+            listOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY),
+            pickSpaced(listOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY), 4, setOf(DayOfWeek.SUNDAY)),
+        )
+    }
+
+    @Test
     fun generatedWorkoutTextMatchesDesktopForBothMethodsAndAllPlanTypes() {
         val start = LocalDate(2026, 3, 4)
         val goals =

@@ -1768,7 +1768,8 @@ internal fun pickSpaced(
     candidates: List<DayOfWeek>,
     count: Int,
     fixed: Set<DayOfWeek>,
-): List<DayOfWeek> = combinations(candidates, count).maxWith(compareBy(GAPS_ORDER) { gaps(it + fixed) }).sorted()
+): List<DayOfWeek> =
+    combinations(candidates, count.coerceIn(0, candidates.size)).maxWith(compareBy(GAPS_ORDER) { gaps(it + fixed) }).sorted()
 
 private val GAPS_ORDER = Comparator<List<Int>> { a, b -> a.zip(b).map { (x, y) -> x.compareTo(y) }.firstOrNull { it != 0 } ?: 0 }
 
