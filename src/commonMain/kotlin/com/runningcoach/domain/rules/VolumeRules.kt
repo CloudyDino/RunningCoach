@@ -84,10 +84,13 @@ internal object VolumeRules {
         perRun: Boolean,
     ): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
-        if (input.planIntent.planType == PlanType.POST_RACE) return emptyList()
+        val basis = input.planBasis ?: input.athleteBasis
+        // A Post-race plan's recovery sets its volume, so rule 1 holds it to nothing; the spike guard still holds its runs.
+        if (input.planIntent.planType == PlanType.POST_RACE) {
+            return if (perRun) spikeRules(input, plan, basis, PerRunChain(null, emptyList(), emptyList(), emptyList())) else emptyList()
+        }
         val start = plan.folder.startDate ?: return emptyList()
         val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
-        val basis = input.planBasis ?: input.athleteBasis
         val rises = rises(input, plan, start, step)
         val chain = perRunChain(input, plan, basis, step)
         // On a calendar schedule a run over the per-run limit is cut to it, so a week's card cuts it at least that far.

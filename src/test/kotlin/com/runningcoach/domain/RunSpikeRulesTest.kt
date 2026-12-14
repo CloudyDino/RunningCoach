@@ -236,6 +236,30 @@ class RunSpikeRulesTest {
     }
 
     @Test
+    fun `a Post-race plan's run over the guard gets a rule 9 card and fails its Checks row, as the verifier fails it`() {
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(4.0))),
+                    workout(2, 2, listOf(easyMi(4.0))),
+                    workout(3, 4, listOf(easyMi(4.0))),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val postRace = PlanIntent(planType = PlanType.POST_RACE)
+        val basis =
+            ProgressionBasis(currentVolume = 100 * METERS_PER_MILE, recentLongestRun = 5 * METERS_PER_MILE, recentRuns = fiveMileHistory)
+        val input = input(plan).copy(athleteBasis = basis, planBasis = basis, planIntent = postRace, runsPerWeek = 4)
+
+        assertEquals(1, RulesEngine.analyse(input).count { it.ruleId == RuleIds.rule(9) })
+        val row = RulesEngine.planChecks(plan, input.today, 4, null, null, basis, postRace).single { it.rule == Rule.R9 }
+        assertNotNull(row.finding)
+        assertTrue(
+            PlanVerifier.preWrite(plan, null, postRace, input.today, fiveMileHistory).failing.any { it.name == CheckNames.RUN_SPIKES },
+        )
+    }
+
+    @Test
     fun `quality-session spike is advisory and has no accept action`() {
         val plan = plan(listOf(workout(1, 0, session(1, tRep(2.0)))))
         val input =
