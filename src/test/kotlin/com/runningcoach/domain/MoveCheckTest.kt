@@ -212,6 +212,33 @@ class MoveCheckTest {
     }
 
     @Test
+    fun `an in-progress plan's runs before today count toward the spike guard of a moved run`() {
+        // The check reads no activities and the record stores no recent runs: the 7 mi long run of 13 Dec, before today,
+        // stands in for what was run, so the 7.5 mi long run moved from 20 to 21 Dec is within its 9.1 mi limit, not
+        // over 1.3 times the 4 mi run of 19 Dec.
+        val workouts =
+            listOf(
+                on(dec(8), listOf(easyMi(3.0)), "Easy 3 mi"),
+                on(dec(13), listOf(longMi(7.0)), "Long Run 7 mi"),
+                on(dec(16), listOf(easyMi(3.0)), "Easy 3 mi"),
+                on(dec(19), listOf(easyMi(4.0)), "Easy 4 mi"),
+                on(dec(20), listOf(longMi(7.5)), "Long Run 7.5 mi"),
+                on(dec(23), listOf(easyMi(3.0)), "Easy 3 mi"),
+            )
+        val plan = classify(workouts, raceDate = null, requestedStart = start)
+        val moved =
+            check(
+                input(plan, dec(20), dec(21), today = dec(16)).copy(
+                    raceDate = null,
+                    intent = PlanIntent(PlanType.BASE),
+                    basis = ProgressionBasis(),
+                ),
+            )
+
+        assertTrue(Rule.R9.checkName !in moved.labels(), moved.labels().toString())
+    }
+
+    @Test
     fun `AC 34 to 36 the race plan ends on race day, which is fixed, as is every RACE_A, RACE_B and RACE_C day`() {
         val plan = racePlan()
 

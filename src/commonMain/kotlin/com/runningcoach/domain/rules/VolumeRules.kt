@@ -148,7 +148,7 @@ internal object VolumeRules {
                 val after = if (cut <= easyVolume(plan, steps) + VOLUME_EPSILON) shortened(plan, run, steps, cut) else null
                 if (after != null) {
                     shortened += run to after
-                    volume = runningVolume(plan, run, after)
+                    volume = workoutVolume(plan, run, after)
                 }
             }
             if (volume > VOLUME_EPSILON) seen += RunVolume(run.date, volume)
@@ -166,20 +166,34 @@ internal object VolumeRules {
         val limit: Double,
     )
 
+    /**
+     * The runs before [AnalysisInput.today] rule 9 judges the plan's runs after: the basis's recent runs, the recorded
+     * activities, and on the days before [AnalysisInput.activitiesFrom], which no activities cover, the plan's own runs
+     * as run. The plan's checks read a plan with no activities, so an in-progress plan's runs before today stand in for
+     * what was run there, as the generator and the verifier count them.
+     */
+    private fun spikeHistory(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        basis: ProgressionBasis,
+    ): List<RunVolume> {
+        val unit = plan.method.volumeUnit
+        val unread =
+            plan.workouts
+                .filter { it.date < input.activitiesFrom && it.date < input.today && it.volume > VOLUME_EPSILON }
+                .map { RunVolume(it.date, it.volume) }
+        return RunSpikeGuard
+            .withPostRace(basis.recentRuns + RunSpikeGuard.history(input.activities, input.today, unit) + unread, input.planIntent, unit)
+            .distinctBy { it.date to it.volume }
+    }
+
     private fun spikeRules(
         input: AnalysisInput,
         plan: AnalysedPlan,
         basis: ProgressionBasis,
         chain: PerRunChain,
     ): List<RuleDraft> {
-        val history =
-            RunSpikeGuard
-                .withPostRace(
-                    basis.recentRuns + RunSpikeGuard.history(input.activities, input.today, plan.method.volumeUnit),
-                    input.planIntent,
-                    plan.method.volumeUnit,
-                ).distinctBy { it.date to it.volume }
-                .toMutableList()
+        val history = spikeHistory(input, plan, basis).toMutableList()
         val violations = mutableListOf<SpikeViolation>()
         plan.workouts.sortedBy { it.date }.forEach { run ->
             val spikeLimit = RunSpikeGuard.limit(run.date, history)
@@ -829,13 +843,7 @@ internal object VolumeRules {
         chain: PerRunChain,
         violations: List<SpikeViolation>,
     ): List<RuleDraft> {
-        val history =
-            RunSpikeGuard
-                .withPostRace(
-                    basis.recentRuns + RunSpikeGuard.history(input.activities, input.today, plan.method.volumeUnit),
-                    input.planIntent,
-                    plan.method.volumeUnit,
-                ).distinctBy { it.date to it.volume }
+        val history = spikeHistory(input, plan, basis)
         val byWeek = violations.groupBy { mondayOnOrBefore(it.run.date) }
         val result = mutableListOf<RuleDraft>()
         byWeek.entries.sortedBy { it.key }.forEach { (monday, weekViolations) ->
@@ -930,12 +938,13 @@ internal object VolumeRules {
             val reduction = before - violation.limit
             if (reduction > easyVolume(plan, beforeSteps) + VOLUME_EPSILON) return@forEach
             val shortened = shortened(plan, run, beforeSteps, reduction) ?: return@forEach
-            val after = runningVolume(plan, run, shortened)
+            val after = workoutVolume(plan, run, shortened)
             if (after > violation.limit + VOLUME_EPSILON) return@forEach
             val cut = before - after
             if (cut <= VOLUME_EPSILON) return@forEach
-            val priorTargetSteps = beforeSteps
-            val priorTargetVolume = before
+            // Restored whole, the receivers' additions too, when no easy run takes any of the cut.
+            val priorSteps = steps.toMap()
+            val priorVolumes = volumes.toMap()
             steps[run.workout.id] = shortened
             volumes[run.workout.id] = after
 
@@ -986,8 +995,8 @@ internal object VolumeRules {
                         addUnits * ProgressionRule.roundingUnit(plan.method.volumeUnit, plan.distanceUnit),
                     )
                         ?: return@forEach
-                val updated = runningVolume(plan, receiver, extended)
-                if (updated > max + VOLUME_EPSILON) return@forEach
+                val updated = workoutVolume(plan, receiver, extended)
+                if (updated <= current + VOLUME_EPSILON || updated > max + VOLUME_EPSILON) return@forEach
                 steps[receiver.workout.id] = extended
                 volumes[receiver.workout.id] = updated
                 remainingUnits -= ProgressionRule.wholeUnits(updated - current, plan.method.volumeUnit, plan.distanceUnit)
@@ -996,8 +1005,8 @@ internal object VolumeRules {
                 accepted += run.workout.id
                 editedTargets += run.workout.id
             } else {
-                steps[run.workout.id] = priorTargetSteps
-                volumes[run.workout.id] = priorTargetVolume
+                steps.putAll(priorSteps)
+                volumes.putAll(priorVolumes)
             }
         }
         val edits =

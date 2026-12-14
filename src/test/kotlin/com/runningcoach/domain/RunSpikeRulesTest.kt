@@ -70,6 +70,55 @@ class RunSpikeRulesTest {
     }
 
     @Test
+    fun `an easy run with strides takes the excess measured with its strides, so the week keeps its volume`() {
+        val strides =
+            RepeatBlock(
+                6,
+                listOf(
+                    LeafStep(StepLabels.STRIDES, 20, null, null, D_BANDS.r, StepIntensity.ACTIVE),
+                    LeafStep(StepLabels.WALK_BACK, 60, null, null, D_BANDS.rest, StepIntensity.REST),
+                ),
+            )
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(4.0), strides)),
+                    workout(2, 2, listOf(easyMi(4.0))),
+                    workout(3, 4, listOf(easyMi(4.0))),
+                    workout(4, 5, listOf(easyMi(4.0))),
+                    workout(5, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val input =
+            input(plan).copy(
+                athleteBasis =
+                    ProgressionBasis(
+                        currentVolume = 100 * METERS_PER_MILE,
+                        recentLongestRun = 5 * METERS_PER_MILE,
+                        recentRuns = fiveMileHistory,
+                    ),
+                runsPerWeek = 5,
+            )
+
+        val card = RulesEngine.analyse(input).single { it.ruleId == RuleIds.rule(9) }
+        // Accepted as written: each edited workout's steps, read back as the analysis reads them.
+        val written =
+            plan(
+                plan.workouts.map { run ->
+                    val edit = card.weekEdits.singleOrNull { it.workoutId == run.workout.id }
+                    edit?.let { workout(run.workout.id, run.workout.day, checkNotNull(it.after.steps)) } ?: run.workout
+                },
+            )
+
+        assertTrue(card.weekEdits.any { it.workoutId == 1L && it.cut < 0.0 }, "${card.weekEdits}")
+        assertEquals(plan.workouts.sumOf { it.volume }, written.workouts.sumOf { it.volume }, 0.11 * METERS_PER_MILE)
+        card.weekEdits.forEach { edit ->
+            assertEquals(edit.volumeAfter, written.workouts.single { it.workout.id == edit.workoutId }.volume, 1e-6, "$edit")
+        }
+        assertTrue(RunSpikeGuard.keeps(written.workouts.map { RunVolume(it.date, it.volume) }, fiveMileHistory))
+    }
+
+    @Test
     fun `quality-session spike is advisory and has no accept action`() {
         val plan = plan(listOf(workout(1, 0, session(1, tRep(2.0)))))
         val input =
