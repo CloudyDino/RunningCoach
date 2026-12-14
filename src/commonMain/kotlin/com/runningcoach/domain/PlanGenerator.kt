@@ -201,12 +201,13 @@ object PlanGenerator {
     /**
      * The spike guard's limit on the first run of [spec]'s plan, built at no ceiling and without its time away, that is
      * over it: the athlete's recent runs hold that run under the method's shortest, so no ceiling fits the plan
-     * ([RunSpikeGuard]). Null when every run keeps the guard, or the plan fits at no ceiling without it either.
+     * ([RunSpikeGuard]). Null when every run keeps the guard, when the limit is no shorter than the method's shortest run
+     * (some other limit keeps the plan from fitting), or when the plan fits at no ceiling without the guard either.
      */
     fun spikeBlockedLimit(spec: PlanSpec): Double? {
         val unbounded = spec.copy(volumeCeiling = LARGEST_CEILING, availability = PlanAvailability.NONE)
         if (!layout(unbounded, spikeGuard = false).fits()) return null
-        return layout(unbounded).let { it.plan.firstSpike(it.workouts()) }
+        return layout(unbounded).let { it.plan.firstSpike(it.workouts()) }?.takeIf { it < spec.method.easyRunMinimum }
     }
 
     /**
@@ -595,31 +596,31 @@ internal class PlanContext(
         drafts.filter { it.kind != WorkoutKind.RACE }.map { RunVolume(it.date, it.volume) }
 
     /**
-     * The spike guard's cap on every run of week [index] after [history], the runs dated before the week
-     * ([RunSpikeGuard]): the least of 1.3 times the longest run in the 30 days before each day the week may run on, null
-     * when no such day has a run in its window. A run earlier in the week can only lengthen a later day's reference, so
-     * leaving the week's own runs out never lets a run past its limit.
+     * The spike guard's limit on the first day week [index] may run on after [history], the runs dated before the week
+     * ([RunSpikeGuard]): 1.3 times the longest run in the 30 days before it, null when none is. No run of the week
+     * precedes that day, so a run there is held to it whatever the week holds; a later day's reference counts the week's
+     * own earlier runs too, which a limit read from [history] alone would leave out, so those days are left to the runs
+     * [guarded] finds over the guard.
      */
     private fun spikeCap(
         index: Int,
         history: List<RunVolume>,
     ): Double? =
         (schedule.runDays + schedule.raceWeekEasyDays)
-            .distinct()
             .map { dateIn(index, it) }
             .filter { it >= spec.startDate }
-            .mapNotNull { RunSpikeGuard.limit(it, history) }
             .minOrNull()
+            ?.let { RunSpikeGuard.limit(it, history) }
 
     /**
      * Week [index] as [build] builds it under a per-run limit (SPEC AC 56): under [stepLimit], the progression's own
      * limit (null: none), when every run then keeps the spike guard after [history], the runs dated before the week, and
      * the week's runs before it; a week whose runs keep the guard is built exactly as without it. Else the guard is folded
-     * into the limit, the stricter of the two: built again under the least of the limit, the week's [spikeCap] and the
-     * limit of its first run over the guard, while a run is still over the guard (one whose reference is a run earlier in
-     * the week), under that run's limit too. Each rebuild lowers the limit by at least a rounding unit, so the rebuilds
-     * end, at a week whose runs all keep the guard or at a limit under the method minimum, which no run can keep: that
-     * week is left over the guard, and the plan does not fit ([fits]).
+     * into the limit, the stricter of the two: built again under the lesser of the limit, a unit under the limit before,
+     * and the limit of its first run over the guard, and under the week's [spikeCap] too when a run can keep it, while a
+     * run is still over the guard. Each rebuild lowers the limit by at least a rounding unit, so the rebuilds end, at a
+     * week whose runs all keep the guard or when the run over it is held under the method minimum, which no run can
+     * keep: that week is left over the guard, and the plan does not fit ([fits]).
      */
     private fun guarded(
         index: Int,
@@ -632,8 +633,10 @@ internal class PlanContext(
         var units = stepLimit?.let(::wholeUnits)
         while (true) {
             val over = RunSpikeGuard.firstOver(dated(week.workouts), history) ?: return week
-            val lowered = listOfNotNull(units?.minus(1), wholeUnits(over), spikeCap(index, history)?.let(::wholeUnits)).min()
-            if (lowered < shakeoutUnits) return week
+            val bound = listOfNotNull(units?.minus(1), wholeUnits(over)).min()
+            if (bound < shakeoutUnits) return week
+            val cap = spikeCap(index, history)?.let(::wholeUnits)?.takeIf { it >= shakeoutUnits }
+            val lowered = cap?.let { minOf(bound, it) } ?: bound
             units = lowered
             week = build(lowered * unit)
         }

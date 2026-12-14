@@ -609,9 +609,11 @@ and chapter) or is marked as the app's own choice.
   into the per-run limit, the stricter of the per-run step above and 1.3 times the reference. A week is built as
   before; only when a run of it passes the guard is it built again under the stricter limit, at the most its runs can
   reach each at that limit (the weekly target's runs-per-week term with the folded limit), so the week is aimed at a
-  volume it can hold, and a Daniels week reads its band from that target. Its limit is the least of 1.3 times the
-  longest run before the week as of each of its run days, and, where a run earlier in the week is the reference, that
-  run's limit; each rebuild lowers it a whole unit or more, so the rebuilds end. The weekly level is not lowered: the
+  volume it can hold, and a Daniels week reads its band from that target. Its limit is the lesser of a unit under the
+  limit before and the limit of its first run over the guard, and 1.3 times the longest run before the week as of its
+  first run day when a run can keep that; a later day's 30 days hold the week's own earlier runs, so a long run leaving
+  the window then blocks nothing those runs cover. Each rebuild lowers the limit a whole unit or more, so the rebuilds
+  end. The weekly level is not lowered: the
   next week returns to its level as far as the guard then allows. Weeks are guarded one by one from what was built,
   lead-in, down weeks, taper and race week (its kept long run too) included; a week as built before time away reads
   the plan without its time away, and a week as run reads the runs as dated, so a week after a long stretch away or a

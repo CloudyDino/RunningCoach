@@ -56,6 +56,7 @@ import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.volume
 import com.runningcoach.domain.wireText
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.minus
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
@@ -89,6 +90,20 @@ object PlanFixtures {
                 RunVolume(TODAY.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusDays(1).toKotlinLocalDate(), it)
             },
         )
+
+    /**
+     * A history whose long run, [athleteLongestRun], is 25 days before [start], near the edge of the spike guard's
+     * 30-day window, with three runs since, each short enough that 1.3 times one is under [method]'s shortest run: read
+     * without the plan's own runs, a day of week 1 whose window has lost the long run would allow no run at all.
+     */
+    fun edgeHistory(
+        method: TrainingMethod,
+        start: kotlinx.datetime.LocalDate = START.toKotlinLocalDate(),
+    ): List<RunVolume> {
+        val short = method.easyRunMinimum * 0.7
+        return listOf(RunVolume(start.minus(25, DateTimeUnit.DAY), athleteLongestRun(method))) +
+            listOf(20, 13, 6).map { RunVolume(start.minus(it, DateTimeUnit.DAY), short) }
+    }
 
     /** A ceiling every fixture plan fits under, in either unit. */
     const val GENEROUS_CEILING = PlanGenerator.LARGEST_CEILING

@@ -140,8 +140,9 @@ class PlanGeneratorPropertiesTest {
     /**
      * The plans whose build once ran for over an hour (the spike guard's weekly targets out of its runs' reach, lowered
      * and raised again): Singles runs with a Wednesday long run, 3 to 7 a week (4 hung), at every race distance, plan
-     * length and ceiling, from every start weekday, with and without down weeks, with a recorded recent run and with none,
-     * so the plan's own runs set every reference. Each length's plans all build within the timeout, keep the guard and
+     * length and ceiling, from every start weekday, with and without down weeks, with a recorded recent run, with none, so
+     * the plan's own runs set every reference, and with a long run near the 30-day window's edge
+     * ([PlanFixtures.edgeHistory]). Each length's plans all build within the timeout, keep the guard and
      * their own checks, and race week keeps its budget and the peak week's long run.
      */
     @ParameterizedTest(name = "{0} m, {1} weeks")
@@ -159,8 +160,9 @@ class PlanGeneratorPropertiesTest {
                     for (recorded in listOf(request, request.withBasis { copy(recentRuns = emptyList()) })) {
                         PlanFixtures.forEachStartWeekday(
                             PlanFixtures.planAt(recorded, minOf(ceiling * current, PlanFixtures.GENEROUS_CEILING)).spec,
-                        ) {
-                            for (spec in listOf(it, it.copy(downWeekEvery = null))) {
+                        ) { started ->
+                            val edge = started.withBasis { copy(recentRuns = PlanFixtures.edgeHistory(case.method, started.startDate)) }
+                            for (spec in listOf(started, started.copy(downWeekEvery = null), edge)) {
                                 val plan = PlanGenerator.generate(spec)
                                 try {
                                     PlanFixtures.assertIntentHolds(plan)
@@ -233,6 +235,13 @@ class PlanGeneratorPropertiesTest {
                 if (spec.startDate != base.startDate) {
                     assertEquals(taperAndRaceWeeks(nextMonday), taperAndRaceWeeks(plan), "AC 135 taper and race weeks")
                 }
+                // After a long run near the edge of the spike guard's window, the plan still builds and holds.
+                val edge =
+                    PlanGenerator.generate(
+                        spec.withBasis { copy(recentRuns = PlanFixtures.edgeHistory(case.method, spec.startDate)) },
+                    )
+                PlanFixtures.assertIntentHolds(edge)
+                assertRaceWeekBudget(edge)
             } catch (e: AssertionError) {
                 throw AssertionError("start ${spec.startDate.toJavaLocalDate().dayOfWeek}: ${e.message}", e)
             }

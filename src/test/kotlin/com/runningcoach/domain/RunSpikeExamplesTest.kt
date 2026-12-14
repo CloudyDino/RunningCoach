@@ -2,8 +2,13 @@ package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanGrid
+import com.runningcoach.testing.withBasis
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.minus
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -75,5 +80,28 @@ class RunSpikeExamplesTest {
         // changes nothing.
         PlanFixtures.assertIntentHolds(with)
         assertEquals(without.workouts, with.workouts)
+    }
+
+    @Test
+    fun `a long run about to leave the 30-day window blocks no plan its week's own runs keep within the guard`() {
+        // Singles, 5 h a week over 4 runs, after a 40 min run and three of 15 min. Read from the runs before the plan
+        // alone, a day of week 1 whose window has lost the 40 min run allows 19.5 min, under the 20 min shortest run; but
+        // by then the week's own earlier runs are in that window, so the plan builds wherever the 40 min run falls.
+        for (daysBefore in listOf(23L, 25L, 30L)) {
+            val start = PlanFixtures.START.toKotlinLocalDate()
+            val history =
+                listOf(daysBefore, 20L, 13L, 6L).mapIndexed { i, days ->
+                    RunVolume(start.minus(days.toInt(), DateTimeUnit.DAY), (if (i == 0) 40 else 15) * 60.0)
+                }
+            val request =
+                PlanFixtures
+                    .request(SinglesMethod(), runsPerWeek = 4, currentVolume = 5 * 3600.0)
+                    .withBasis { copy(recentRuns = history) }
+
+            val validation = PlanRequestValidator.validate(request)
+
+            assertIs<PlanValidation.Ok>(validation, "40 min run $daysBefore days before: $validation")
+            PlanFixtures.assertIntentHolds(PlanFixtures.generate(request))
+        }
     }
 }

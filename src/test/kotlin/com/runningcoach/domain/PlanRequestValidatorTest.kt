@@ -454,7 +454,15 @@ class PlanRequestValidatorTest {
         assertEquals(27.0, AnchorSelector.anchorVdot(slow), 0.5)
 
         for ((method, distanceM) in listOf(daniels to HALF_MARATHON_M, SinglesMethod() to TEN_K_M)) {
-            val request = PlanFixtures.request(method, weeks = 16, raceDistanceM = distanceM, anchor = slow, currentVolume = 15 * METERS_PER_MILE)
+            val request =
+                PlanFixtures.request(
+                    method,
+                    weeks = 16,
+                    raceDistanceM = distanceM,
+                    anchor = slow,
+                    currentVolume =
+                        15 * METERS_PER_MILE,
+                )
 
             assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "${method.id}")
             PlanFixtures.assertIntentHolds(PlanFixtures.generate(request))
