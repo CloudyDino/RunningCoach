@@ -1,3 +1,8 @@
+// WebKit 27 does not present Skiko frames dispatched with the app's callback object (#17).
+// See docs/web-app/IOS27_WHITE_SCREEN.md.
+const nativeRequestAnimationFrame = window.requestAnimationFrame.bind(window);
+window.requestAnimationFrame = (callback) => nativeRequestAnimationFrame((timestamp) => callback(timestamp));
+
 // A minimal Wasm GC module containing a struct type; unsupported engines reject it during validation.
 const gcProbe = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 3, 1, 95, 0]);
 const startup = document.getElementById("startup");

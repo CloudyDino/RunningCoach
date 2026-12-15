@@ -35,6 +35,39 @@ test.describe("production distribution under /RunningCoach/", () => {
         expectClean(log, PRODUCTION_URL);
     });
 
+    test("wraps each animation callback in a fresh function and preserves cancellation", async ({ page }) => {
+        await page.addInitScript(() => {
+            const nativeRequestAnimationFrame = window.requestAnimationFrame.bind(window);
+            window.__engineAnimationFrameCallbacks = [];
+            window.requestAnimationFrame = (callback) => {
+                window.__engineAnimationFrameCallbacks.push(callback);
+                return nativeRequestAnimationFrame(callback);
+            };
+        });
+        await page.goto(PRODUCTION_URL);
+        await waitForCompose(page);
+
+        const result = await page.evaluate(async () => {
+            let calls = 0;
+            const callback = () => { calls += 1; };
+            const first = window.requestAnimationFrame(callback);
+            const firstEngineCallback = window.__engineAnimationFrameCallbacks.at(-1);
+            const second = window.requestAnimationFrame(callback);
+            const secondEngineCallback = window.__engineAnimationFrameCallbacks.at(-1);
+            window.cancelAnimationFrame(first);
+            window.cancelAnimationFrame(second);
+            await new Promise((resolve) => window.setTimeout(resolve, 100));
+            return {
+                firstFresh: firstEngineCallback !== callback,
+                secondFresh: secondEngineCallback !== callback,
+                distinct: firstEngineCallback !== secondEngineCallback,
+                calls,
+            };
+        });
+
+        expect(result).toEqual({ firstFresh: true, secondFresh: true, distinct: true, calls: 0 });
+    });
+
     test("links its icon relatively", async ({ page }) => {
         await page.goto(PRODUCTION_URL);
         const icon = await page.locator('link[rel="icon"]').evaluate((link) => link.href);
