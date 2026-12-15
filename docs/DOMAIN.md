@@ -578,10 +578,12 @@ and chapter) or is marked as the app's own choice.
   still is (user review 2026-12-14). A week rule 1 does not judge (a calendar week the schedule only partly covers or
   whose runs cannot all be read, a down week or the week after it), a week with no volume (a gap, or runs deleted in
   intervals.icu) and a week holding a run whose steps cannot be read set no cap for the week after them, as their
-  volume understates the athlete's. Rule 1's card cuts the week back within the cap ("The week before holds 6.0 mi,
-  and no week may rise more than 30% over the week before it."), and the move preview flags a move that breaks it. The cap only lowers what a week may hold, so it adds no loop: the passes' bounds still only fall, and the
-  spike guard's rebuilds still each lower a run's limit. A plan none of whose weeks or levels rises past 30% is built
-  exactly as before. app default (no book source) for how the plan keeps it.
+  volume understates the athlete's. The cap skips the week after an empty week, with no card ahead of it, since the
+  athlete may still run that week unplanned; a real layoff is handled by rule 0 once it has passed (user decision
+  2026-12-15). Rule 1's card cuts the week back within the cap ("The week before holds 6.0 mi, and no week may rise
+  more than 30% over the week before it."), and the move preview flags a move that breaks it. The cap only lowers
+  what a week may hold, so it adds no loop: the passes' bounds still only fall, and the spike guard's rebuilds still
+  each lower a run's limit. A plan none of whose weeks or levels rises past 30% is built exactly as before. app default (no book source) for how the plan keeps it.
   Source: [ProgressionRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/ProgressionRule.kt),
   [PlanGenerator.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanGenerator.kt),
   [VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
