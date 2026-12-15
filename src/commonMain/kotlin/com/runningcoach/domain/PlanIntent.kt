@@ -137,7 +137,7 @@ data class PlanIntent(
     fun exemptWeekIndexes(
         folderStart: LocalDate,
         startDate: LocalDate?,
-    ): Set<Int> = downWeekIndexes + downWeekIndexes.map { it + 1 } + heldWeekIndexes(folderStart, startDate) + guardHeldWeeks
+    ): Set<Int> = downWeekIndexes + downWeekIndexes.map { it + 1 } + heldWeekIndexes(folderStart, startDate)
 
     /**
      * Whether this plan was realigned around [layoff] (SPEC AC 235): the layoff its record stores, from the same first

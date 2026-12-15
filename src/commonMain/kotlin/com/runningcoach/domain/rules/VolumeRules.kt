@@ -1446,7 +1446,10 @@ internal object VolumeRules {
                         .map { it.volume to (it.date == raceDate) }
                 shapeVolume(plan.weekVolume(i), races, currentVolume)
             }
-        val breaks = peakShapeBreaks(volumes, peak, exemptWeeks(input, plan, start), VOLUME_EPSILON)
+        // A week the spike guard held under its build after time away is left out of the peak's shape too, as the generator
+        // left it out (rule 1 still holds it to its rise).
+        val exempt = exemptWeeks(input, plan, start) + input.planIntent.guardHeldWeeks
+        val breaks = peakShapeBreaks(volumes, peak, exempt, VOLUME_EPSILON)
         if (breaks.holds) return emptyList()
         val method = plan.method
         val distanceUnit = plan.distanceUnit

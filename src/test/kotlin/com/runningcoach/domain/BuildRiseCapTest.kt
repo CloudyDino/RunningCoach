@@ -221,6 +221,37 @@ class BuildRiseCapTest {
     }
 
     @Test
+    fun `a week the spike guard held is still held to its rise by rule 1, though left out of rule 5's peak`() {
+        val volume = 15 * mile
+        val request =
+            PlanFixtures.request(
+                DanielsMethod(),
+                weeks = 12,
+                runsPerWeek = 4,
+                raceDistanceM = MARATHON_M,
+                currentVolume = volume,
+                ceiling =
+                    volume * 3,
+            )
+        val spec = (PlanRequestValidator.validate(request) as PlanValidation.Ok).spec
+        val last =
+            spec.folderStart
+                .toJavaLocalDate()
+                .plusWeeks(spec.peakWeekIndex.toLong())
+                .minusDays(15)
+        val plan = PlanFixtures.generate(request.copy(availability = PlanFixtures.away(last.minusDays(20)..last)))
+        val held = plan.intent.guardHeldWeeks.first()
+        val level = checkNotNull(plan.intent.levels).weeks[held - plan.spec.leadInWeeks]
+        // The held week's long run lengthened by hand, the week 3 mi over its level, within the ceiling.
+        val long = plan.workouts.single { it.weekIndex == held && it.kind == WorkoutKind.LONG }
+        val edited = PlanFixtures.withRun(plan, long.date.toJavaLocalDate(), long.volume + level + 3 * mile - plan.weekVolume(held))
+
+        val cards = PlanFixtures.analyse(edited, edited.intent).filter { it.ruleId == Rule.R1.id && it.weekEdits.isNotEmpty() }
+        assertTrue(cards.any { card -> card.weekEdits.any { it.date == long.date } }, "no rule 1 card for held week $held")
+        PlanFixtures.assertIntentHolds(plan)
+    }
+
+    @Test
     fun `before and after the cap, for the user's half, a 6 mi beginner and a 40 mi runner`() {
         val cases =
             listOf(
