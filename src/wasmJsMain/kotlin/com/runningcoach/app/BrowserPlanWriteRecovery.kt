@@ -6,6 +6,7 @@ import com.runningcoach.data.BrowserPreferenceResources
 import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserStorageException
 import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.data.RetiredBasisFields
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.plus
@@ -22,7 +23,14 @@ internal class BrowserPlanWriteRecovery(
 ) : PlanWriteRecovery {
     override suspend fun pending(): List<PendingPlanWrite> =
         checked {
-            journal.pending().filter { it.operation == OPERATION }.map(::decode)
+            journal.pending().filter { it.operation == OPERATION }.map { intent ->
+                val pending = decode(intent)
+                // A write saved with the retired basis fields is saved again without them, as the journal finds and
+                // expands an intent only by its exact text.
+                val current = record(pending)
+                if (current != intent && !journal.expand(intent, current)) throw BrowserPendingWriteException()
+                pending
+            }
         }
 
     override suspend fun begin(draft: PendingPlanWrite): PendingPlanWrite? =
@@ -50,8 +58,18 @@ internal class BrowserPlanWriteRecovery(
     ): T = withContext(BrowserPendingWriteContext(record(pending))) { block() }
 
     private fun decode(intent: BrowserScopedWriteIntent): PendingPlanWrite {
-        val pending = Json.decodeFromString(PendingPlanWrite.serializer(), intent.details)
-        require(intent == record(pending)) { "The saved plan write is invalid" }
+        val read = Json.parseToJsonElement(intent.details)
+        val pending = Json.decodeFromJsonElement(PendingPlanWrite.serializer(), RetiredBasisFields.stripAll(read))
+        val current = record(pending)
+        require(
+            intent == current ||
+                intent == current.copy(details = intent.details) &&
+                RetiredBasisFields.canonicalButRetired(
+                    Json,
+                    Json.encodeToJsonElement(PendingPlanWrite.serializer(), pending),
+                    intent.details,
+                ),
+        ) { "The saved plan write is invalid" }
         return pending
     }
 

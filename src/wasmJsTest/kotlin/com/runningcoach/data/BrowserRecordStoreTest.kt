@@ -1,12 +1,17 @@
 package com.runningcoach.data
 
+import com.runningcoach.app.BrowserPlanWriteRecovery
 import com.runningcoach.app.BrowserWriteGuard
 import com.runningcoach.app.BrowserWriteResources
+import com.runningcoach.app.PendingPlanWorkout
+import com.runningcoach.app.PendingPlanWrite
+import com.runningcoach.app.PlanWriteRecoveryException
 import com.runningcoach.app.WriteReservations
 import com.runningcoach.app.beginRetried
 import com.runningcoach.app.expandRetried
 import com.runningcoach.app.finishRetried
 import com.runningcoach.app.installFakeLocksIfNeeded
+import com.runningcoach.domain.MethodId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -18,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.Json
 import kotlin.js.Promise
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -515,6 +521,102 @@ class BrowserRecordStoreTest {
                 assertFailsWith<PreferencesAccessException> { access.load() }
                 assertFailsWith<PreferencesAccessException> { access.update { it } }
                 assertFailsWith<BrowserStorageException> { BrowserRecordStore(name).finishPending("x", "synthetic") }
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    /** [preferences] with a generated plan's stored basis, as written now. */
+    private val withBasis =
+        preferences.copy(
+            plans =
+                preferences.plans.mapValues { (_, plan) -> plan.copy(basis = ProgressionBasisRecord(16000.0, recentLongestRun = 6000.0)) },
+        )
+
+    /** [text] as the encoder before 2026-12-15 wrote it: its basis holding established volume and recent injury. */
+    private fun retired(text: String): String {
+        val written = "\"basis\":{\"currentVolume\":16000.0,"
+        assertTrue(written in text, text)
+        return text.replace(written, "$written\"establishedVolume\":20000.0,\"recentInjury\":false,")
+    }
+
+    @Test
+    fun preferencesWrittenWithRetiredBasisFieldsLoadAndAreRewrittenWithoutThem() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val canonical = BrowserPreferencesCodec.encode(withBasis)
+                val legacy = retired(canonical)
+                assertFails { BrowserPreferencesCodec.decode(legacy.replace("16000.0", "16000"), "i1") }
+                assertFails { BrowserPreferencesCodec.decode(legacy.replace(",\"recentInjury\":false", ",\"recentInjury\":false "), "i1") }
+                val records = BrowserRecordStore(name)
+                assertTrue(records.create(legacy))
+                val store = BrowserPreferencesStore(name)
+                val snapshot = requireNotNull(store.load("i1"))
+                assertEquals(withBasis, snapshot.preferences)
+                assertTrue(store.replace(snapshot, snapshot.preferences))
+                assertEquals(canonical, requireNotNull(records.load()).payload)
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun aBackupWrittenWithRetiredBasisFieldsImports() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val backup = BrowserPreferencesBackup(store)
+                val file =
+                    retired(backup.export(BrowserPreferencesStore.Snapshot("source", withBasis), Instant.parse("2026-12-01T12:34:56Z")))
+                assertFails { backup.review(file.replace("16000.0", "16000"), "i1", setOf("i1", "i2")) }
+                val ready = backup.review(file, "i1", setOf("i1", "i2")) as BrowserPreferencesBackup.Review.Ready
+                assertEquals(BrowserPreferencesBackup.Import.Result.IMPORTED, importer(backup).importAfterConfirmation(ready))
+                assertEquals(withBasis, store.load("i1")?.preferences)
+                assertEquals(BrowserPreferencesCodec.encode(withBasis), requireNotNull(BrowserRecordStore(name).load()).payload)
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun aPlanWriteSavedWithRetiredBasisFieldsIsReadAndSavedAgainWithoutThem() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                assertTrue(BrowserPreferencesStore(name).createAfterHistoryVerified(preferences))
+                val journal = BrowserWriteJournal(name, "i1")
+                val recovery = BrowserPlanWriteRecovery(journal)
+                val draft =
+                    PendingPlanWrite(
+                        id = "draft",
+                        athleteId = "i2",
+                        ownerId = "i1",
+                        folderName = "Synthetic plan",
+                        folderStart = LocalDate(2026, 12, 21),
+                        startDate = LocalDate(2026, 12, 21),
+                        apply = false,
+                        method = MethodId.DANIELS,
+                        workouts = listOf(PendingPlanWorkout(0, "Easy", "- 3mi easy")),
+                        record = withBasis.plans.getValue("700").copy(folderId = 0, movedEvents = emptyMap(), deletedWorkouts = emptyMap()),
+                    )
+                val saved = requireNotNull(recovery.begin(draft))
+                val records = BrowserRecordStore(name)
+                val stored = Json.decodeFromString(BrowserScopedWriteIntent.serializer(), requireNotNull(records.load()).scoped.single())
+                val legacy = stored.copy(details = retired(stored.details))
+                assertTrue(records.expandScoped(requireNotNull(records.load()).revision, stored, legacy))
+                val broken = legacy.copy(details = legacy.details.replace("16000.0", "16000"))
+                assertTrue(records.expandScoped(requireNotNull(records.load()).revision, legacy, broken))
+                assertFailsWith<PlanWriteRecoveryException> { BrowserPlanWriteRecovery(BrowserWriteJournal(name, "i1")).pending() }
+                assertTrue(records.expandScoped(requireNotNull(records.load()).revision, broken, legacy))
+
+                assertEquals(listOf(saved), BrowserPlanWriteRecovery(BrowserWriteJournal(name, "i1")).pending())
+                assertEquals(listOf(stored.encode()), requireNotNull(records.load()).scoped)
+                assertTrue(recovery.finish(saved))
             } finally {
                 deleteDatabase(name).await()
             }

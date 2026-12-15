@@ -147,7 +147,8 @@ internal class BrowserPendingWriteException : Exception("An earlier browser writ
 
 /**
  * Version 1 stores only this encoder's exact output. Re-encoding before use catches unknown or missing fields, dropped
- * malformed entries, duplicate keys and non-canonical input. A record in any other format is rejected, never migrated.
+ * malformed entries, duplicate keys and non-canonical input. A record in any other format is rejected, never migrated,
+ * but for an older one exact but for the [RetiredBasisFields] it holds, which the next replace writes without them.
  */
 internal object BrowserPreferencesCodec {
     private val json = Json { encodeDefaults = true }
@@ -163,7 +164,10 @@ internal object BrowserPreferencesCodec {
         ownerId: String,
     ): AppPreferences {
         val preferences = json.decodeFromString(AppPreferences.serializer(), payload)
-        require(json.encodeToString(AppPreferences.serializer(), preferences) == payload) {
+        require(
+            json.encodeToString(AppPreferences.serializer(), preferences) == payload ||
+                RetiredBasisFields.canonicalButRetired(json, json.encodeToJsonElement(AppPreferences.serializer(), preferences), payload),
+        ) {
             "Browser preferences are not a canonical, lossless version 1 record"
         }
         validate(preferences, ownerId)

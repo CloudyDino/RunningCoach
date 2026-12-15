@@ -57,7 +57,10 @@ internal class BrowserPreferencesBackup(
         require(ownerId in authorizedAthletes) { "Backup owner is not authorized" }
         val envelope = json.decodeFromString<Envelope>(backup)
         require(envelope.format == FORMAT && envelope.version == VERSION) { "Unsupported browser backup format" }
-        require(json.encodeToString(envelope) == backup) { "Browser backup is not canonical or contains lost data" }
+        require(
+            json.encodeToString(envelope) == backup ||
+                RetiredBasisFields.canonicalButRetired(json, json.encodeToJsonElement(Envelope.serializer(), envelope), backup),
+        ) { "Browser backup is not canonical or contains lost data" }
         val exportedAt = Instant.parse(envelope.exportedAt)
         val payload = json.encodeToString(AppPreferences.serializer(), envelope.preferences)
         val imported = BrowserPreferencesCodec.decode(payload, ownerId)
