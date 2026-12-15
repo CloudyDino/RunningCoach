@@ -585,7 +585,10 @@ class MoveCheckTest {
 
     @Test
     fun `availability AC 110 the next analysis raises no suggestion for a finding a deletion accepted, while its workouts stay`() {
-        val plan = weeks(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(8.0, 10.0))
+        // Week 3 takes the second long-run exception at 24 mi, so week 4 rises from it within the build-rise cap and only
+        // rule 2 speaks for its long run (a rule 1 week card for a steeper rise would cut that long run itself).
+        val plan =
+            weeks(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(6.0, 8.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(8.0, 10.0))
         val deleted = id(jan(1))
         val share = DeleteCheck.check(deletion(plan, jan(1))).violations.single { it.label == longRunShare }
         // As WorkoutDeleteService stores it: for its slot, on its date, with the reason "Deleted workout".

@@ -332,14 +332,15 @@ class PlanRulesTest {
         assertEquals(mapOf(11L to 3.9, 12L to 3.9, 13L to 4.2), milesAfter(afterLeadIn))
         val leadInCard = afterLeadIn.weekCards().single()
         assertTrue("weekly level going in is 12.0 mi, and the progression rule holds" in leadInCard.reason, leadInCard.reason)
-        // Read as a full week, the same 8 mi is under the 10 mi level, so week 1 may rise one step from it: 13 mi.
+        // Read as a full week, the same 8 mi is under the 10 mi level, so the level lets week 1 rise one step to 13 mi; but
+        // a full week rises at most 30% over the full week before it (user decision 2026-12-14): 10.4 mi.
         val fullWeek = plan.copy(requestedStartDate = null)
         val afterFullWeek = analyse(rampInput(fullWeek, current = 10.0), RuleIds.rule(1))
-        assertEquals(mi(13.0), cutVolume(fullWeek, 1, afterFullWeek), 1e-6)
-        assertEquals(mapOf(11L to 4.3, 12L to 4.2, 13L to 4.5), milesAfter(afterFullWeek))
+        assertEquals(mi(10.4), cutVolume(fullWeek, 1, afterFullWeek), 1e-6)
+        assertEquals(mapOf(11L to 3.4, 12L to 3.4, 13L to 3.6), milesAfter(afterFullWeek))
         val fullWeekCard = afterFullWeek.weekCards().single()
         assertTrue(
-            "weekly level going in is 10.0 mi, and the progression rule allows one step up of 3.0 mi" in fullWeekCard.reason,
+            "The week before holds 8.0 mi, and no week may rise more than 30% over the week before it." in fullWeekCard.reason,
             fullWeekCard.reason,
         )
         assertTrue(analyse(rampInput(raceWeek), RuleIds.rule(1)).isEmpty())
