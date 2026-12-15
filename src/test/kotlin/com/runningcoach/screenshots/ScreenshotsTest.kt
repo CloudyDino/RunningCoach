@@ -496,7 +496,7 @@ class ScreenshotsTest {
     fun `render the dashboard's season strip`() {
         val record = realignable.copy(downWeekIndexes = listOf(3, 7, 11))
         for (theme in listOf("DARK", "LIGHT")) {
-            for ((width, height) in listOf(1440 to 1400, 720 to 2400)) {
+            for ((width, height) in listOf(1440 to 1600, 720 to 2400)) {
                 var shown = false
                 render(
                     "${theme.lowercase()}-$width-dashboard-season",

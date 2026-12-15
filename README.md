@@ -9,7 +9,7 @@ Download the installers for macOS (Apple Silicon), Windows and Linux from the
 The [web app](https://cloudydino.github.io/RunningCoach/) runs the same app in the browser, built from the same
 code as the desktop app.
 
-![Dashboard: race countdown, weekly running distance, today's workout, readiness and suggestions](docs/screenshots/dashboard.png)
+![Dashboard: race countdown, weekly running distance, today's workout, readiness, suggestions and fitness](docs/screenshots/dashboard.png)
 
 | Plan builder | Suggestions |
 |---|---|
