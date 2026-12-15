@@ -162,6 +162,19 @@ object PlanDetailsBlock {
         return descriptionFor(update(base), existingDescription)
     }
 
+    /**
+     * Progression-basis fields a block written before 2026-12-15 holds and no record reads since regain was removed:
+     * established volume and whether a recent injury turned regain off.
+     */
+    private val retiredBasisFields = setOf("establishedVolume", "recentInjury")
+
+    /** [fields] without [retiredBasisFields] in its basis, so an older block still reads. */
+    private fun withoutRetiredBasisFields(fields: JsonObject): JsonObject {
+        val basis = fields["basis"] as? JsonObject ?: return fields
+        if (basis.keys.none { it in retiredBasisFields }) return fields
+        return JsonObject(fields + ("basis" to JsonObject(basis.filterKeys { it !in retiredBasisFields })))
+    }
+
     fun read(
         description: String?,
         ownerId: String,
@@ -171,10 +184,13 @@ object PlanDetailsBlock {
         val text = description ?: return PlanDetailsRead.Missing
         if (PREFIX !in text) return PlanDetailsRead.Missing
         val bounds = bounds(text) ?: return PlanDetailsRead.Invalid
-        val encoded = text.substring(bounds.first + START.length, bounds.second - END.length)
-        if (encoded.length > MAX_BLOCK) return PlanDetailsRead.Invalid
+        val written = text.substring(bounds.first + START.length, bounds.second - END.length)
+        if (written.length > MAX_BLOCK) return PlanDetailsRead.Invalid
         return try {
-            val fields = json.parseToJsonElement(encoded).jsonObject
+            val parsed = json.parseToJsonElement(written).jsonObject
+            val fields = withoutRetiredBasisFields(parsed)
+            // A block written before the retired fields were dropped is compared as it reads without them.
+            val encoded = if (fields == parsed) written else json.encodeToString(JsonObject.serializer(), fields)
             if (fields.keys.any { it !in details } || (details - fields.keys).any { it !in optionalShared }) {
                 return PlanDetailsRead.Invalid
             }
