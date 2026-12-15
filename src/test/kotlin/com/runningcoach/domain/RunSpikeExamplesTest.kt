@@ -108,6 +108,45 @@ class RunSpikeExamplesTest {
     }
 
     @Test
+    fun `hill sprints that shorten the run a long run is guarded by leave the week without them, so a 4-run Base plan fits`() {
+        // Daniels Base, 20 weeks, 4 runs a week, from 6 mi. A full week's long run is held to 1.3 times
+        // its own Monday run; the hill sprints that Monday would carry count their walk backs as no distance, so the
+        // Monday run falls short of the units it was built at and the long run passes the guard. Before, that left the
+        // default ceiling without a fitting plan, though the 3- and 5-run plans built.
+        val start = PlanFixtures.START.toKotlinLocalDate()
+        val history =
+            (1..4).flatMap { week ->
+                val saturday = start.minus(7 * week - 5, DateTimeUnit.DAY)
+                listOf(5, 3, 0).map { daysBefore ->
+                    RunVolume(saturday.minus(daysBefore, DateTimeUnit.DAY), (if (daysBefore == 0) 3.0 else 1.5) * mile)
+                }
+            }
+        val anchor = AnchorCandidate(AnchorSource.MANUAL, PlanFixtures.FIVE_K_ANCHOR.date, FIVE_K_M, 1980.0, null)
+
+        for (runs in 3..5) {
+            val request =
+                PlanFixtures
+                    .request(
+                        DanielsMethod(),
+                        runsPerWeek = runs,
+                        longRunDay = java.time.DayOfWeek.SATURDAY,
+                        ceiling = null,
+                        anchor = anchor,
+                        currentVolume = 6.0 * mile,
+                        recentLongestRun = 3.0 * mile,
+                        planType = PlanType.BASE,
+                        baseWeeks = 20,
+                    ).withBasis { copy(recentRuns = history) }
+            val ceiling = PlanRequestValidator.defaultCeiling(request)
+
+            val validation = PlanRequestValidator.validate(request.copy(volumeCeiling = ceiling))
+
+            assertIs<PlanValidation.Ok>(validation, "$runs runs a week at ${ceiling?.div(mile)} mi: $validation")
+            PlanFixtures.assertIntentHolds(PlanGenerator.generate(validation.spec))
+        }
+    }
+
+    @Test
     fun `a plan whose time away ends shortly before its peak passes its own Checks card, the weeks the guard held left out`() {
         // Weeks away cut the runs the guard reads, so it holds the weeks after them below their build, the peak's run-up
         // among them: those weeks are stored in the plan's intent, and rule 5 leaves them out of the peak's shape as the

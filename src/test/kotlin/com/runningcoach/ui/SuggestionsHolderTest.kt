@@ -724,27 +724,22 @@ class SuggestionsHolderTest {
         PlanRecord(FOLDER_ID, ATHLETE, ATHLETE, MethodId.DANIELS.name, origin = PlanOrigin.EXTERNAL)
 
     @Test
-    fun `AC 150 after a recent injury rule 1 allows no regain-tier rise from an established volume over a year's history`() =
+    fun `rule 1 allows only the build rise from current volume, however big a block of the past year (user decision 2026-12-15)`() =
         runTest {
-            // Established 60 km, 28 to 30 weeks back, beyond the 26-week lookback; current 20 km, its first regain tier.
+            // 60 km weeks 28 to 30 weeks back, beyond the 26-week lookback; current 20 km.
             history(olderWeeks = 28L..30L)
 
-            // 20 km, then 30 km: the next regain tier, after the 20 km level was held.
-            assertEquals(emptyList(), rule1Cuts(externalRecord, 10000, 15000).map { it.reason })
-
-            eventsJson =
-                """[{"id":7,"category":"INJURED","start_date_local":"${folderStart.minusWeeks(8)}T00:00:00",""" +
-                """"end_date_local":"${folderStart.minusWeeks(8).plusDays(6)}T00:00:00","name":"Calf"}]"""
-            val injured = rule1Cuts(externalRecord, 10000, 15000)
+            // 20 km, then 30 km.
+            val cuts = rule1Cuts(externalRecord, 10000, 15000)
 
             // Only the build rise is left: 20 km plus 1 mi for each of the plan's 2 weekly runs, each cut run rounded down
             // to a whole tenth of its km.
             val week1 =
                 30000.0 -
-                    injured.weekEdits().sumOf { 15000.0 - checkNotNull((checkNotNull(it.after.steps).single() as LeafStep).distanceM) }
+                    cuts.weekEdits().sumOf { 15000.0 - checkNotNull((checkNotNull(it.after.steps).single() as LeafStep).distanceM) }
             val allowed = 20000.0 + 2 * METERS_PER_MILE
             assertTrue(week1 <= allowed && week1 > allowed - ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M), "$week1")
-            assertTrue("weekly level going in is 12.4 mi" in injured.first().reason, injured.first().reason)
+            assertTrue("weekly level going in is 12.4 mi" in cuts.first().reason, cuts.first().reason)
         }
 
     @Test

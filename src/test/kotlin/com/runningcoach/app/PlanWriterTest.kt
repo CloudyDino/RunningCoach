@@ -1341,8 +1341,6 @@ class PlanWriterTest {
                     basis =
                         ProgressionBasisRecord(
                             currentVolume = spec.currentVolume,
-                            establishedVolume = spec.basis.establishedVolume,
-                            recentInjury = spec.basis.recentInjury,
                             recentLongestRun = spec.basis.recentLongestRun,
                             currentVolumeEdited = spec.basis.currentVolumeEdited,
                         ),
@@ -1357,7 +1355,6 @@ class PlanWriterTest {
                             weeks =
                                 ProgressionRule.levels(
                                     spec.currentVolume,
-                                    spec.basis.establishedVolume,
                                     spec.runsPerWeek,
                                     step,
                                     spec.fullWeeks,

@@ -224,19 +224,18 @@ class MainPlanEqualityTest {
     /**
      * The first week of [plan], built without the cap, from which the cap may change it: the first full week whose build
      * level rises past 30% of the level before it, or that rises past 30% of the full week before it, as the generator
-     * caps it (a down week counting as the week it replaced); none rising from full week 1, a regain tier, time away, a
-     * limited day or a return window. Null when no week does, and in a plan that does not build.
+     * caps it (a down week counting as the week it replaced); none rising from full week 1, time away, a limited day or a
+     * return window. Null when no week does, and in a plan that does not build.
      */
     private fun firstRiseWeek(plan: GeneratedPlan): Int? {
         val spec = plan.spec
         if (spec.goal.type != PlanType.RACE && spec.goal.type != PlanType.BASE) return null
         val levels = checkNotNull(plan.intent.levels).weeks
-        val established = spec.basis.regainVolume
         val epsilon = 1e-6
         val held = plan.intent.heldWeekIndexes(spec.folderStart, spec.startDate)
         val level =
             (1 until spec.buildWeeks).firstOrNull { w ->
-                !ProgressionRule.regaining(levels[w - 1], established) && levels[w] > ProgressionRule.riseCap(levels[w - 1]) + epsilon
+                levels[w] > ProgressionRule.riseCap(levels[w - 1]) + epsilon
             }
         // A down week's volume, as the cap reads it, is the week it replaced.
         val volume = { index: Int -> plan.intent.replacedVolumes[index]?.takeIf { plan.weeks[index].downWeek } ?: plan.weeks[index].volume }
@@ -246,7 +245,6 @@ class MainPlanEqualityTest {
                 val previous = index - 1
                 index !in held &&
                     previous !in held &&
-                    !ProgressionRule.regaining(levels[fullWeek - 2], established) &&
                     volume(index) > ProgressionRule.riseCap(volume(previous)) + epsilon
             }
         return listOfNotNull(level?.let { spec.weekIndex(it + 1) }, week?.let(spec::weekIndex)).minOrNull()

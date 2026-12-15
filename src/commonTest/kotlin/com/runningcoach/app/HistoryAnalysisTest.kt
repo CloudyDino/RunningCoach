@@ -11,7 +11,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class HistoryAnalysisTest {
     @Test
@@ -22,9 +21,25 @@ class HistoryAnalysisTest {
                 injuryReports = listOf(InjuryReportRecord("2026-12-01", "synthetic")),
             )
         val today = LocalDate(2026, 12, 7)
+        val runs = listOf(LocalDate(2026, 11, 10), LocalDate(2026, 11, 17), LocalDate(2026, 11, 24)).mapIndexed(::run)
         assertEquals(AnchorSource.MANUAL, currentAnchor(emptyList(), settings, today)?.source)
-        assertTrue(historyBasis(emptyList(), today, VolumeUnit.DISTANCE_M, settings, emptyList()).recentInjury)
+        // The empty week the stored injury covers is left out of current volume.
+        assertEquals(10_000.0, historyBasis(runs, today, VolumeUnit.DISTANCE_M, settings, emptyList()).currentVolume)
     }
+
+    private fun run(
+        index: Int,
+        date: LocalDate,
+    ) = RunActivity(
+        id = "run-$index",
+        startDateLocal = LocalDateTime(date.year, date.monthNumber, date.dayOfMonth, 6, 0),
+        type = "Run",
+        distanceM = 10_000.0,
+        movingTimeSec = 3600,
+        elapsedTimeSec = 3600,
+        race = false,
+        pairedEventId = null,
+    )
 
     @Test
     fun `NORMAL marked calendar injury excludes its zero week from the shared history basis`() {
@@ -34,18 +49,7 @@ class HistoryAnalysisTest {
                 LocalDate(2026, 12, 22),
                 LocalDate(2026, 12, 29),
                 LocalDate(2027, 1, 5),
-            ).mapIndexed { index, date ->
-                RunActivity(
-                    id = "run-$index",
-                    startDateLocal = LocalDateTime(date.year, date.monthNumber, date.dayOfMonth, 6, 0),
-                    type = "Run",
-                    distanceM = 10_000.0,
-                    movingTimeSec = 3600,
-                    elapsedTimeSec = 3600,
-                    race = false,
-                    pairedEventId = null,
-                )
-            }
+            ).mapIndexed(::run)
         val report =
             CalendarEvent(
                 id = 42,
@@ -62,6 +66,5 @@ class HistoryAnalysisTest {
         val basis = historyBasis(runs, today, VolumeUnit.DISTANCE_M, AthleteSettings(), listOf(report))
 
         assertEquals(10_000.0, basis.currentVolume)
-        assertTrue(basis.recentInjury)
     }
 }

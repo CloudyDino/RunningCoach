@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.RetiredBasisFields
 import com.runningcoach.data.SharedPlanDetailsBaseline
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
@@ -174,7 +175,7 @@ object PlanDetailsBlock {
         val encoded = text.substring(bounds.first + START.length, bounds.second - END.length)
         if (encoded.length > MAX_BLOCK) return PlanDetailsRead.Invalid
         return try {
-            val fields = json.parseToJsonElement(encoded).jsonObject
+            val fields = RetiredBasisFields.stripAll(json.parseToJsonElement(encoded)).jsonObject
             if (fields.keys.any { it !in details } || (details - fields.keys).any { it !in optionalShared }) {
                 return PlanDetailsRead.Invalid
             }
@@ -189,7 +190,12 @@ object PlanDetailsBlock {
                     .jsonObject
                     .filterKeys { it in fields.keys }
             val legacy = json.encodeToString(JsonObject.serializer(), JsonObject(legacyFields))
-            if ((canonical != encoded && legacy != encoded) || !valid(record, ownerId, athleteId, folderId)) {
+            // A block written with the retired basis fields is read as it would be written now, those fields aside.
+            val exact =
+                listOf(canonical, legacy).any {
+                    it == encoded || RetiredBasisFields.canonicalButRetired(json, json.parseToJsonElement(it), encoded)
+                }
+            if (!exact || !valid(record, ownerId, athleteId, folderId)) {
                 PlanDetailsRead.Invalid
             } else {
                 PlanDetailsRead.Found(record)
@@ -499,7 +505,6 @@ object PlanDetailsBlock {
                 record.basis == null ||
                     listOf(
                         record.basis.currentVolume,
-                        record.basis.establishedVolume,
                         record.basis.recentLongestRun,
                     ).all(::nonnegative) &&
                     record.basis.recentRuns.all { validDate(it.date) && it.volume.isFinite() && it.volume > 0.0 }

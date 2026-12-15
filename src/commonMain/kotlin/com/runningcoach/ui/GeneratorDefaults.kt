@@ -808,8 +808,14 @@ internal object GeneratorDefaults {
         return lastDay?.let { maxOf(it, longest) } ?: longest
     }
 
-    /** The first day calendar events are read from for a load on [day]: as far back as a recent injury counts. */
-    fun eventsFrom(day: LocalDate): LocalDate = day.minusWeeks(Analytics.RECENT_INJURY_WEEKS)
+    /**
+     * Weeks of calendar events a load reads before its day: past the recent run pattern's 8 weeks and current volume's 4,
+     * so their time away and injured spans are read. app default (no book source)
+     */
+    const val EVENTS_LOOKBACK_WEEKS = 12L
+
+    /** The first day calendar events are read from for a load on [day]: [EVENTS_LOOKBACK_WEEKS] before it. */
+    fun eventsFrom(day: LocalDate): LocalDate = day.minusWeeks(EVENTS_LOOKBACK_WEEKS)
 }
 
 /** This form with [field] marked [prefilled], or not. */

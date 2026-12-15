@@ -1,6 +1,5 @@
 package com.runningcoach.domain.rules
 
-import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.CompletedWorkout
@@ -409,7 +408,6 @@ class InjuryRulesTest {
         assertTrue(RulesEngine.analyse(base.copy(calendarSpans = listOf(active))).all { it.ruleId == RuleIds.rule(8) })
         assertNull(RulesEngine.activeInjury(base.copy(calendarSpans = listOf(resolved))))
         assertTrue(RulesEngine.analyse(base.copy(calendarSpans = listOf(resolved))).ofRule(RuleIds.rule(1)).isNotEmpty())
-        assertTrue(Analytics.recentInjury(emptyList(), listOf(resolved), START.toKotlinLocalDate()))
     }
 
     @ParameterizedTest(name = "{0} ending {1} days before today")

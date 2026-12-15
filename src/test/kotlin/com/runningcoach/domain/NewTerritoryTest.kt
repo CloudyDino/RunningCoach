@@ -141,8 +141,6 @@ class NewTerritoryTest {
             .dropLast(1)
             .forEach { assertEquals(ProgressionRule.BUILD_HOLD_WEEKS, it, "$levels") }
         assertNull(NewTerritory.shortHoldWeek(plan))
-        // Regain tiers below an established volume keep their 2-week hold.
-        assertEquals(listOf(10.0, 10.0, 15.0, 15.0, 20.0), ProgressionRule.levels(10.0, 20.0, 5, 1.0, 5))
     }
 
     @Test

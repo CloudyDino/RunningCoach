@@ -269,7 +269,7 @@ class TooHardPlanTest {
         val history = prePlan(30.0) + followed(analysed, BEHIND, today)
         val week = weekIndexFrom(planStart, today)
         val highest = (week until week + 4).maxOf { training(analysed, it) }
-        // With nothing to regain, current volume may rise once and hold four weeks; R1 allows one rise more.
+        // Current volume may rise once and hold four weeks; R1 allows one rise more.
         val edge = highest - 2 * rise - tolerance
         val cards = { current: Double ->
             val basis = ProgressionBasis(currentVolume = current, recentLongestRun = 6 * mile)
@@ -333,7 +333,7 @@ class TooHardPlanTest {
 
     @Test
     fun `COR-1 a default-target plan run in full is held to the peak it was built under after that peak leaves the 52 weeks`() {
-        // 40 mi weeks 52 to 49 weeks before the plan, then 10 mi weeks: the default target regains toward 40 mi.
+        // 40 mi weeks 52 to 49 weeks before the plan, then 10 mi weeks: the default target is held to the 40 mi peak.
         val pre = steady(40.0, planStart.minusWeeks(52), planStart.minusWeeks(48)) + steady(10.0, planStart.minusWeeks(48), planStart)
         val plan = plan(goal = PlanGoalInput.Base(16), history = pre)
         val analysed = analysed(plan)

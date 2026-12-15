@@ -339,8 +339,8 @@ object PlanFixtures {
         )
 
     /**
-     * The validated spec of a [weeks]-week [method] plan for an athlete at [current] with a [longest] recent run,
-     * an [established] prior volume and, when [edited], a hand-typed current volume.
+     * The validated spec of a [weeks]-week [method] plan for an athlete at [current] with a [longest] recent run and,
+     * when [edited], a hand-typed current volume.
      */
     fun rampSpec(
         current: Double,
@@ -350,11 +350,10 @@ object PlanFixtures {
         weeks: Int,
         method: TrainingMethod = DanielsMethod(),
         edited: Boolean = false,
-        established: Double? = null,
     ): PlanSpec =
         spec(
             request(method, weeks = weeks, runsPerWeek = runs, ceiling = ceiling, currentVolume = current, recentLongestRun = longest)
-                .withBasis { copy(currentVolumeEdited = edited, establishedVolume = established) },
+                .withBasis { copy(currentVolumeEdited = edited) },
         )
 
     /** [request]'s minimum ceiling on the validator's grid; the request must have one. */

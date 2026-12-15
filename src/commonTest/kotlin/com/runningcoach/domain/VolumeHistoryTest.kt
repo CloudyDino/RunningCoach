@@ -28,7 +28,6 @@ class VolumeHistoryTest {
         assertEquals((4000.0 + 12000.0 + 16000.0) / 3, basis.currentVolume)
         assertEquals(16000.0, basis.peakWeek)
         assertEquals(16000.0, basis.recentLongestRun)
-        assertEquals(true, basis.recentInjury)
     }
 
     @Test

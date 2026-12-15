@@ -170,45 +170,21 @@ class PlanRequestValidatorTest {
         assertNull(PlanRequestValidator.defaultCeiling(request.copy(runsPerWeek = 9)))
     }
 
-    /** A 16-week Daniels spec for a 20 mi/week athlete who held 60 mi/week, at a ceiling far above any safe ramp. */
-    private fun regainSpec(recentInjury: Boolean): PlanSpec =
-        PlanFixtures
-            .rampSpec(
-                current = 20 * METERS_PER_MILE,
-                longest = 8 * METERS_PER_MILE,
-                runs = 5,
-                ceiling = PlanFixtures.GENEROUS_CEILING,
-                weeks = 16,
-                established = 60 * METERS_PER_MILE,
-            ).withBasis { copy(recentInjury = recentInjury) }
-
-    @Test
-    fun `a recent injury turns regain off, so the plan builds from current volume at the build rate (AC 150)`() {
-        val injured = regainSpec(recentInjury = true)
-        val healthy = regainSpec(recentInjury = false)
-
-        assertEquals(PlanGenerator.safeRampPeak(injured.withBasis { copy(establishedVolume = null) }), PlanGenerator.safeRampPeak(injured))
-        assertTrue(PlanGenerator.safeRampPeak(injured) < PlanGenerator.safeRampPeak(healthy))
-    }
+    /** A 16-week Daniels spec for a 20 mi/week athlete, at a ceiling far above any safe ramp. */
+    private fun steepSpec(): PlanSpec =
+        PlanFixtures.rampSpec(
+            current = 20 * METERS_PER_MILE,
+            longest = 8 * METERS_PER_MILE,
+            runs = 5,
+            ceiling = PlanFixtures.GENEROUS_CEILING,
+            weeks = 16,
+        )
 
     /** [spec]'s safe-build warning, against its safe-ramp peak as the plan builder passes it. */
     private fun warning(spec: PlanSpec): SafeBuildWarning? =
         PlanRequestValidator.safeBuildWarning(PlanGenerator.generate(spec), PlanGenerator.safeRampPeak(spec))
 
     private val miles: (Double) -> String = { "${formatOneDecimal(it / METERS_PER_MILE)} mi" }
-
-    @Test
-    fun `the safe-build warning names a recent injury as the reason and the injured, lower peak (AC 150)`() {
-        val injuredSpec = regainSpec(recentInjury = true)
-        val injured = assertNotNull(warning(injuredSpec))
-        val healthy = assertNotNull(warning(regainSpec(recentInjury = false)))
-
-        assertTrue("recent injury" in injured.message(miles), injured.message(miles))
-        assertFalse("injury" in healthy.message(miles), healthy.message(miles))
-        assertEquals(PlanGenerator.safeRampPeak(injuredSpec), injured.peak)
-        assertTrue(injured.peak < healthy.peak)
-        assertTrue("the plan will peak at ${miles(PlanGenerator.safeRampPeak(injuredSpec))}." in injured.message(miles))
-    }
 
     @Test
     fun `batch A COR-6 the plan-length and past start errors state their dates as the date fields do, never ISO`() {
@@ -230,18 +206,16 @@ class PlanRequestValidatorTest {
 
     @Test
     fun `QA-26 the safe-build warning names the plan's own peak week, as the preview's figure and the cap notice do`() {
-        for (injury in listOf(true, false)) {
-            val spec = regainSpec(recentInjury = injury)
-            val plan = PlanGenerator.generate(spec)
-            val warning = assertNotNull(PlanRequestValidator.safeBuildWarning(plan, PlanGenerator.safeRampPeak(spec)))
-            val built = plan.weeks.maxOf { it.volume }
-            assertTrue("the plan will peak at ${miles(built)}." in warning.message(miles), warning.message(miles))
-        }
+        val spec = steepSpec()
+        val plan = PlanGenerator.generate(spec)
+        val warning = assertNotNull(PlanRequestValidator.safeBuildWarning(plan, PlanGenerator.safeRampPeak(spec)))
+        val built = plan.weeks.maxOf { it.volume }
+        assertTrue("the plan will peak at ${miles(built)}." in warning.message(miles), warning.message(miles))
     }
 
     @Test
     fun `no safe-build warning at the safe-ramp peak, nor within the rounding tolerance above it (AC 62)`() {
-        val spec = regainSpec(recentInjury = false)
+        val spec = steepSpec()
         val peak = PlanGenerator.safeRampPeak(spec)
         val tolerance = ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M)
 

@@ -433,14 +433,12 @@ data class SharedPlanDetailsBaseline(
 
 /**
  * The athlete volumes a generated plan was built from, in its method's unit, so rule 1 judges the plan by them rather
- * than by history read later (`ProgressionBasis`): [recentInjury] turned regain off; [currentVolumeEdited] marks a
- * current volume the user typed.
+ * than by history read later (`ProgressionBasis`): [currentVolumeEdited] marks a current volume the user typed. A record
+ * from before 2026-12-15 may also hold the [RetiredBasisFields], which every reader drops.
  */
 @Serializable
 data class ProgressionBasisRecord(
     val currentVolume: Double,
-    val establishedVolume: Double? = null,
-    val recentInjury: Boolean = false,
     val recentLongestRun: Double? = null,
     val currentVolumeEdited: Boolean = false,
     val recentRuns: List<RunVolumeRecord> = emptyList(),
@@ -455,6 +453,7 @@ data class RunVolumeRecord(
 
 /**
  * Reads a stored [PlanRecord], dropping malformed entries so one bad entry never keeps the rest of the file from loading:
+ * - the [RetiredBasisFields] of an older record's basis are dropped;
  * - a `movedEvents` entry that is not an object, such as a bare workout id with no athlete, is dropped: an event id that
  *   names no calendar is never matched or removed;
  * - a `movedWorkouts` entry that is not a workout id to a date text, or an `acceptedDeviations` entry missing a field
@@ -466,7 +465,9 @@ internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanReco
     override fun transformDeserialize(element: JsonElement): JsonElement {
         if (element !is JsonObject) return element
         val fields = element.toMutableMap()
-        (fields["basis"] as? JsonObject)?.let { basis ->
+        (fields["basis"] as? JsonObject)?.let { stored ->
+            val basis = RetiredBasisFields.strip(stored)
+            fields["basis"] = basis
             (basis["recentRuns"] as? JsonArray)?.let { runs ->
                 fields["basis"] =
                     JsonObject(

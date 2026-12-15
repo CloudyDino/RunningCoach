@@ -76,7 +76,7 @@ class AthleteReads(
         athleteId: String = selectedAthleteId.value,
     ): List<RunActivity> =
         activities(
-            mondayOnOrBefore(today).minus(Analytics.ESTABLISHED_LOOKBACK_WEEKS, DateTimeUnit.WEEK),
+            mondayOnOrBefore(today).minus(Analytics.PEAK_WEEK_LOOKBACK_WEEKS, DateTimeUnit.WEEK),
             from.minus(1, DateTimeUnit.DAY),
             athleteId = athleteId,
         ).filter { it.startDateLocal.date < from }

@@ -2283,24 +2283,6 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `AC 150 an injured event in the last 12 weeks turns regain off and the warning names it`() =
-        runTest {
-            val injured =
-                """[{"id":7,"category":"INJURED","start_date_local":"2027-01-20T00:00:00","end_date_local":"2027-01-25T00:00:00",""" +
-                    """"name":"Calf"}]"""
-            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0, events = injured)
-            val (session, holder) = holder()
-
-            val state = holder.previewThreeRuns("50")
-
-            val plan = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
-            assertTrue(plan.spec.basis.recentInjury)
-            val warning = assertNotNull(state.warning).message(miles)
-            assertTrue("recent injury" in warning, warning)
-            session.close()
-        }
-
-    @Test
     fun `AC 70 clearing the ceiling removes the override, so the analysis holds the applied plan to its stored peak`() =
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)
@@ -2597,7 +2579,7 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `AC 43 established volume counts a block older than the 26-week lookback`() =
+    fun `the past year's biggest week counts a block older than the 26-week lookback`() =
         runTest {
             // 40 mi weeks 30 to 32 weeks back, beyond the anchors' lookback.
             steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0, olderWeeks = (30L..32L).associateWith { 40.0 })
@@ -2606,7 +2588,7 @@ class GeneratorHolderTest {
             val state = holder.previewThreeRuns("")
 
             val spec = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}").spec
-            assertEquals(40 * METERS_PER_MILE, assertNotNull(spec.basis.establishedVolume), 1e-6)
+            assertEquals(40 * METERS_PER_MILE, assertNotNull(spec.basis.peakWeek), 1e-6)
             session.close()
         }
 

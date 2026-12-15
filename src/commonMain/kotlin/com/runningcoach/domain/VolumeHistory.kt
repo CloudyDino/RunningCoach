@@ -8,9 +8,7 @@ import kotlinx.datetime.plus
 /** Activity-based progression inputs shared by desktop and browser. */
 internal object VolumeHistory {
     const val CURRENT_VOLUME_WEEKS = 4L
-    const val ESTABLISHED_LOOKBACK_WEEKS = 52L
-    const val RECENT_INJURY_WEEKS = 12L
-    private const val ESTABLISHED_RUN_WEEKS = 3
+    const val PEAK_WEEK_LOOKBACK_WEEKS = 52L
 
     fun basis(
         activities: List<RunActivity>,
@@ -21,8 +19,6 @@ internal object VolumeHistory {
     ): ProgressionBasis =
         ProgressionBasis(
             currentVolume = currentVolume(activities, today, unit, spans, reports),
-            establishedVolume = establishedVolume(activities, today, unit),
-            recentInjury = recentInjury(reports, spans, today, RECENT_INJURY_WEEKS.toInt()),
             recentLongestRun = longestRun(activities, today, CURRENT_VOLUME_WEEKS.toInt(), unit),
             peakWeek = peakWeek(activities, today, unit),
             recentRuns = RunSpikeGuard.history(activities, today, unit),
@@ -60,21 +56,11 @@ internal object VolumeHistory {
         restricted(spans, week.weekStart) ||
             (week.volume(unit) == 0.0 && reports.any { overlapsWeek(it.startDate, it.resolvedOn ?: today, week.weekStart) })
 
-    fun establishedVolume(
-        activities: List<RunActivity>,
-        today: LocalDate,
-        unit: VolumeUnit,
-    ): Double? =
-        completedWeeks(activities, today, ESTABLISHED_LOOKBACK_WEEKS.toInt())
-            .windowed(ESTABLISHED_RUN_WEEKS)
-            .maxOfOrNull { window -> window.minOf { it.volume(unit) } }
-            ?.takeIf { it > 0.0 }
-
     fun peakWeek(
         activities: List<RunActivity>,
         today: LocalDate,
         unit: VolumeUnit,
-    ): Double? = completedWeeks(activities, today, ESTABLISHED_LOOKBACK_WEEKS.toInt()).maxOfOrNull { it.volume(unit) }?.takeIf { it > 0.0 }
+    ): Double? = completedWeeks(activities, today, PEAK_WEEK_LOOKBACK_WEEKS.toInt()).maxOfOrNull { it.volume(unit) }?.takeIf { it > 0.0 }
 
     fun longestRun(
         activities: List<RunActivity>,

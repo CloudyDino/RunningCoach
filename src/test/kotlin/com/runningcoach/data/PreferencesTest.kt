@@ -66,8 +66,6 @@ class PreferencesTest {
                             basis =
                                 ProgressionBasisRecord(
                                     48_280.32,
-                                    64_373.76,
-                                    recentInjury = true,
                                     16_093.44,
                                     currentVolumeEdited = true,
                                 ),
@@ -412,6 +410,25 @@ class PreferencesTest {
                 .plans
                 .getValue("700")
                 .buildPeakWeek,
+        )
+    }
+
+    @Test
+    fun `a record whose basis holds the retired established volume and recent injury loads without them`() {
+        Files.createDirectories(file.parent)
+        file.writeText(
+            """{"plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", """ +
+                """"basis": {"currentVolume": 16000.0, "establishedVolume": 20000.0, "recentInjury": true, """ +
+                """"recentLongestRun": 6000.0}}}}""",
+        )
+
+        assertEquals(
+            ProgressionBasisRecord(16000.0, recentLongestRun = 6000.0),
+            PreferencesStore(file)
+                .load()
+                .plans
+                .getValue("700")
+                .basis,
         )
     }
 

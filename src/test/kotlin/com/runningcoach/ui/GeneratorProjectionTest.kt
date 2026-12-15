@@ -426,7 +426,6 @@ class GeneratorProjectionTest {
                         VolumeUnit.DISTANCE_M to
                             ProgressionBasis(
                                 currentVolume = 10 * METERS_PER_MILE,
-                                establishedVolume = 10 * METERS_PER_MILE,
                                 recentLongestRun = 3 * METERS_PER_MILE,
                             ),
                     ),
@@ -562,7 +561,6 @@ class GeneratorProjectionTest {
             )
 
         assertEquals(20 * METERS_PER_MILE, form.projectedFigures?.basis?.currentVolume!!, 0.001)
-        assertTrue(form.projectedFigures?.basis?.recentInjury == true)
         assertEquals(5, form.projectedFigures?.qualityWeeks)
         assertEquals(baseAnchor, form.selectedAnchor, "five usable quality weeks do not justify a VDOT rise")
     }

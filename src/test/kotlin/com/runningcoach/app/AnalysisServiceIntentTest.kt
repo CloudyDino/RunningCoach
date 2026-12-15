@@ -587,7 +587,6 @@ class AnalysisServiceIntentTest {
                 val input = AnalysisService(session).analyse(null, null).realignableInput
 
                 assertTrue(input?.injuryReports?.any { it.startDate.toString() == start.toString() && it.fromCalendar } == true)
-                assertTrue(input?.athleteBasis?.recentInjury == true)
             } finally {
                 session.close()
             }

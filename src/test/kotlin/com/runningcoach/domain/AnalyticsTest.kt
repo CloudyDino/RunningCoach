@@ -14,7 +14,6 @@ import java.time.DayOfWeek.THURSDAY
 import java.time.DayOfWeek.TUESDAY
 import java.time.LocalDate
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -201,98 +200,23 @@ class AnalyticsTest {
     }
 
     @Test
-    fun `a report or injured span touching any of the last 12 weeks is a recent injury (AC 150)`() {
-        val windowStart = monday.minusWeeks(Analytics.RECENT_INJURY_WEEKS)
-
-        assertTrue(
-            Analytics.recentInjury(listOf(InjuryReport(monday.minusWeeks(30), "knee", null)), emptyList(), monday.toKotlinLocalDate()),
-        )
-        assertTrue(
-            Analytics.recentInjury(
-                listOf(InjuryReport(monday.minusWeeks(20), "knee", windowStart)),
-                emptyList(),
-                monday.toKotlinLocalDate(),
-            ),
-        )
-        assertTrue(
-            Analytics.recentInjury(
-                emptyList(),
-                listOf(span(SpanKind.INJURED, windowStart.minusDays(9), windowStart)),
-                monday.toKotlinLocalDate(),
-            ),
-        )
-        assertTrue(
-            Analytics.recentInjury(emptyList(), listOf(span(SpanKind.INJURED, monday, monday.plusDays(4))), monday.toKotlinLocalDate()),
-        )
-    }
-
-    @Test
-    fun `an injury ended before the 12 weeks, a later one, or a sick or holiday span is no recent injury (AC 150)`() {
-        val dayBefore = monday.minusWeeks(Analytics.RECENT_INJURY_WEEKS).minusDays(1)
-
-        assertFalse(
-            Analytics.recentInjury(
-                listOf(InjuryReport(dayBefore.minusDays(5), "knee", dayBefore)),
-                emptyList(),
-                monday.toKotlinLocalDate(),
-            ),
-        )
-        assertFalse(
-            Analytics.recentInjury(
-                emptyList(),
-                listOf(span(SpanKind.INJURED, dayBefore.minusDays(5), dayBefore)),
-                monday.toKotlinLocalDate(),
-            ),
-        )
-        assertFalse(Analytics.recentInjury(listOf(InjuryReport(monday.plusDays(1), "knee", null)), emptyList(), monday.toKotlinLocalDate()))
-        assertFalse(
-            Analytics.recentInjury(
-                emptyList(),
-                listOf(span(SpanKind.SICK, monday.minusDays(3), monday), span(SpanKind.HOLIDAY, monday.minusDays(9), monday)),
-                monday.toKotlinLocalDate(),
-            ),
-        )
-    }
-
-    @Test
-    fun `only a LIMITED or UNAVAILABLE injured span is a recent injury (AC 19)`() {
-        fun recent(availability: Availability) =
-            Analytics.recentInjury(
-                emptyList(),
-                listOf(span(SpanKind.INJURED, monday.minusDays(3), monday, availability)),
-                monday.toKotlinLocalDate(),
-            )
-
-        assertFalse(recent(Availability.NORMAL))
-        assertTrue(recent(Availability.LIMITED))
-        assertTrue(recent(Availability.UNAVAILABLE))
-    }
-
-    @Test
-    fun `the volume basis is current, established and longest recent volume, and a recent injury turns regain off (AC 150)`() {
+    fun `the volume basis is current volume, the longest recent run and the past year's biggest week`() {
         // 30 km weeks 30 to 28 weeks back, beyond a 26-week read, then the three 10 km weeks and a sick week.
         val older = (28L..30L).map { activity(monday.minusWeeks(it - 4), 30000.0, 9000) }
         val history = older + threeRunWeeks
         val sick = listOf(span(SpanKind.SICK, lastWeek, lastWeek.plusDays(2)))
-        val calf = listOf(InjuryReport(monday, "calf", monday.plusDays(10)))
 
-        val healthy = Analytics.volumeBasis(history, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), sick)
-        val injured = Analytics.volumeBasis(history, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, calf, sick)
+        val basis = Analytics.volumeBasis(history, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), sick)
 
         assertEquals(
             ProgressionBasis(
                 10000.0,
-                30000.0,
-                recentInjury = false,
                 recentLongestRun = 10000.0,
                 peakWeek = 30000.0,
                 recentRuns = threeRunWeeks.map { RunVolume(it.startDateLocal.date, checkNotNull(it.distanceM)) },
             ),
-            healthy,
+            basis,
         )
-        assertEquals(30000.0, healthy.regainVolume)
-        assertTrue(injured.recentInjury)
-        assertNull(injured.regainVolume)
     }
 
     @Test
@@ -301,45 +225,6 @@ class AnalyticsTest {
 
         assertNull(Analytics.currentVolume(outside, volumeToday.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), emptyList()))
         assertNull(Analytics.currentVolume(emptyList(), volumeToday.toKotlinLocalDate(), VolumeUnit.TIME_SEC, emptyList(), emptyList()))
-    }
-
-    @Test
-    fun `established volume is the largest 3-week minimum over the last 52 completed weeks (AC 43)`() {
-        val currentWeek = monday.plusWeeks(60)
-
-        fun weekAgo(
-            weeks: Long,
-            distanceM: Double,
-        ) = activity(currentWeek.minusWeeks(weeks), distanceM, (distanceM / 4).toInt())
-
-        val history =
-            listOf(30000.0, 32000.0, 31000.0).mapIndexed { i, d -> weekAgo(20L - i, d) } +
-                listOf(50000.0, 45000.0, 10000.0).mapIndexed { i, d -> weekAgo(8L - i, d) } +
-                (53L..55L).map { weekAgo(it, 90000.0) } +
-                activity(currentWeek, 90000.0)
-
-        assertEquals(30000.0, Analytics.establishedVolume(history, currentWeek.plusDays(3).toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
-        assertEquals(7500.0, Analytics.establishedVolume(history, currentWeek.plusDays(3).toKotlinLocalDate(), VolumeUnit.TIME_SEC))
-        assertNull(Analytics.establishedVolume(listOf(weekAgo(5, 20000.0)), currentWeek.toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
-    }
-
-    @Test
-    fun `established volume counts the week 52 weeks back but not the week before it (AC 43)`() {
-        val currentWeek = monday.plusWeeks(60)
-        val run = { weeks: Long, distanceM: Double -> activity(currentWeek.minusWeeks(weeks), distanceM) }
-        val oldest = (50L..52L).map { run(it, 24000.0) }
-        val spillsOver = (51L..53L).map { run(it, 24000.0) } + run(50, 8000.0)
-
-        assertEquals(24000.0, Analytics.establishedVolume(oldest, currentWeek.toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
-        assertEquals(8000.0, Analytics.establishedVolume(spillsOver, currentWeek.toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
-    }
-
-    @Test
-    fun `established volume ignores a partial current week that would complete a window (AC 43)`() {
-        val currentWeek = monday.plusWeeks(60)
-        val runs = (0L..2L).map { activity(currentWeek.minusWeeks(it), 20000.0) }
-
-        assertNull(Analytics.establishedVolume(runs, currentWeek.plusDays(3).toKotlinLocalDate(), VolumeUnit.DISTANCE_M))
     }
 
     @Test

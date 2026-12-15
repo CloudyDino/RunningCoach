@@ -3,38 +3,26 @@ package com.runningcoach.domain
 import kotlin.math.roundToInt
 
 /**
- * The athlete volumes a plan's progression is built from, in the method's unit (SPEC AC 40, 43, 56, 65, 150):
- * [currentVolume] (null without recent runs), [establishedVolume], [recentInjury] (an injury in the last
- * `Analytics.RECENT_INJURY_WEEKS` weeks, which turns regain off), [recentLongestRun] and [currentVolumeEdited] (a
- * current volume the user typed, which floors the per-run baseline) and [peakWeek], the biggest week of the past year
- * (`Analytics.peakWeek12`, null without one). `Analytics.volumeBasis` computes it from history; a generated plan's
- * record stores the one it was built from, all but [peakWeek], which only caps the default target ([NewTerritory]).
+ * The athlete volumes a plan's progression is built from, in the method's unit (SPEC AC 40, 56, 65):
+ * [currentVolume] (null without recent runs), [recentLongestRun] and [currentVolumeEdited] (a current volume the user
+ * typed, which floors the per-run baseline) and [peakWeek], the biggest week of the past year (`Analytics.peakWeek12`,
+ * null without one). `Analytics.volumeBasis` computes it from history; a generated plan's record stores the one it was
+ * built from, all but [peakWeek], which only caps the default target ([NewTerritory]).
  */
 data class ProgressionBasis(
     val currentVolume: Double? = null,
-    val establishedVolume: Double? = null,
-    val recentInjury: Boolean = false,
     val recentLongestRun: Double? = null,
     val currentVolumeEdited: Boolean = false,
     val peakWeek: Double? = null,
     /** Dated, comparable runs in the 30 days before the plan request, in this basis's method unit. */
     val recentRuns: List<RunVolume> = emptyList(),
-) {
-    /** The prior volume the ramp may regain toward: [establishedVolume], but none after a recent injury (AC 150). */
-    val regainVolume: Double? get() = establishedVolume.takeUnless { recentInjury }
-}
+)
 
 /**
- * The shared weekly-volume progression rule (AC 47-50, 144): regain through tiers of established prior volume, then
- * build by one per-session step per weekly run after each hold. Volumes are in the method unit (metres or seconds).
+ * The shared weekly-volume progression rule (AC 47, 48, 50, 144): from the current volume, build by one per-session
+ * step per weekly run after each hold. Volumes are in the method unit (metres or seconds).
  */
 object ProgressionRule {
-    /** Fractions of established prior volume the regain regime steps through (AC 49). */
-    val REGAIN_TIERS = listOf(1.0 / 3, 0.5, 0.75, 1.0)
-
-    /** Weeks each level below established prior volume is held (AC 49). */
-    const val REGAIN_HOLD_WEEKS = 2
-
     /** Weeks each build level is held before it rises (AC 47, 48). */
     const val BUILD_HOLD_WEEKS = 4
 
@@ -49,8 +37,7 @@ object ProgressionRule {
 
     /**
      * The most a build rise may add, as a share of the week it rises from: 30% (user decision 2026-12-14). A rise is the
-     * lesser of this and the per-session steps ([buildRise]); regain tiers, graded returns and recovery rebuilds are
-     * exempt.
+     * lesser of this and the per-session steps ([buildRise]); graded returns and recovery rebuilds are exempt.
      */
     const val MAX_RISE_SHARE = 0.30
 
@@ -59,9 +46,6 @@ object ProgressionRule {
 
     /** Easy pace assumed for the Singles time step when no E band is known: an app default of 10:00/mi. */
     private const val DEFAULT_EASY_SEC_PER_MI = 600.0
-
-    /** Relative slack so a level a rounding error short of a tier counts as having reached it. */
-    private const val TIER_TOLERANCE = 1e-9
 
     /**
      * Whole rounding units ([roundingUnit]) a generated week may land under its target: each run is floored to whole
@@ -144,17 +128,15 @@ object ProgressionRule {
         }
 
     /**
-     * Full-week levels for weeks 1..[buildWeeks], week 1 at [current], with no ceiling or per-run guard. Below
-     * [established] each level is held [REGAIN_HOLD_WEEKS] then rises to the next regain tier (AC 49); from
-     * [established], or from week 1 without regain, each level is held [BUILD_HOLD_WEEKS] from the week it was first
-     * reached then rises by the build step (AC 47, 48, 50). Empty when [buildWeeks] is not positive. A plan built with
+     * Full-week levels for weeks 1..[buildWeeks], week 1 at [current], with no ceiling or per-run guard: each level is
+     * held [BUILD_HOLD_WEEKS] from the week it was first reached, then rises by the build step (AC 47, 48, 50; user
+     * decision 2026-12-15, no regain toward a past volume). Empty when [buildWeeks] is not positive. A plan built with
      * [buildHoldWeeks] holds each build level that long instead, but a level above [fullHoldAbove] (the past year's
      * biggest week, `NewTerritory`) still [BUILD_HOLD_WEEKS]. Each build rise is at most [MAX_RISE_SHARE] of the level
      * it rises from, but in a Post-race plan's rebuild, which is not [riseCapped].
      */
     fun levels(
         current: Double,
-        established: Double?,
         runsPerWeek: Int,
         perSessionStep: Double,
         buildWeeks: Int,
@@ -167,7 +149,7 @@ object ProgressionRule {
         var weeksAtLevel = 0
         repeat(buildWeeks) {
             val hold = if (fullHoldAbove != null && level > fullHoldAbove) BUILD_HOLD_WEEKS else buildHoldWeeks
-            val allowed = allowedAfter(level, weeksAtLevel, established, runsPerWeek, perSessionStep, hold, riseCapped)
+            val allowed = allowedAfter(level, weeksAtLevel, runsPerWeek, perSessionStep, hold, riseCapped)
             if (allowed != level) {
                 level = allowed
                 weeksAtLevel = 0
@@ -178,28 +160,20 @@ object ProgressionRule {
         return result
     }
 
-    /** Weeks [level] is held before it may rise: [REGAIN_HOLD_WEEKS] below [established], else [BUILD_HOLD_WEEKS]. */
-    fun holdWeeks(
-        level: Double,
-        established: Double?,
-        buildHoldWeeks: Int = BUILD_HOLD_WEEKS,
-    ): Int = if (regaining(level, established)) REGAIN_HOLD_WEEKS else buildHoldWeeks
-
     /**
-     * The most the next week may reach after [weeksAtLevel] weeks at [level]: [level] itself until its [holdWeeks]
-     * are done, then the next level (AC 47-49). [levels] and rule 1 both step through it.
+     * The most the next week may reach after [weeksAtLevel] weeks at [level]: [level] itself until its [buildHoldWeeks]
+     * are done, then one build rise more (AC 47, 48). [levels] and rule 1 both step through it.
      */
     fun allowedAfter(
         level: Double,
         weeksAtLevel: Int,
-        established: Double?,
         runsPerWeek: Int,
         perSessionStep: Double,
         buildHoldWeeks: Int = BUILD_HOLD_WEEKS,
         riseCapped: Boolean = true,
     ): Double =
-        if (weeksAtLevel >= holdWeeks(level, established, buildHoldWeeks)) {
-            nextLevel(level, established, runsPerWeek, perSessionStep, riseCapped)
+        if (weeksAtLevel >= buildHoldWeeks) {
+            level + if (riseCapped) buildRise(runsPerWeek, perSessionStep, level) else buildRise(runsPerWeek, perSessionStep)
         } else {
             level
         }
@@ -241,34 +215,11 @@ object ProgressionRule {
         currentVolume: Double?,
     ): Boolean = currentVolume != null && raceVolume > currentVolume
 
-    /** Whether [level] is below [established], so the level after it is a regain tier, not a build rise (AC 49). */
-    fun regaining(
-        level: Double,
-        established: Double?,
-    ): Boolean = nextTier(level, established) != null
-
     /**
      * The most a full week may hold after a full week of [previous] that it rises from by a build rise: [previous] plus
      * [MAX_RISE_SHARE] of it.
      */
     fun riseCap(previous: Double): Double = previous * (1 + MAX_RISE_SHARE)
-
-    /** The first regain tier above [level], or null when [level] has reached [established] (within float rounding). */
-    private fun nextTier(
-        level: Double,
-        established: Double?,
-    ): Double? = established?.let { e -> REGAIN_TIERS.map { it * e }.firstOrNull { it > level + TIER_TOLERANCE * e } }
-
-    /** The level after [previous]: the first regain tier above it while below [established], else one build rise. */
-    private fun nextLevel(
-        previous: Double,
-        established: Double?,
-        runsPerWeek: Int,
-        perSessionStep: Double,
-        riseCapped: Boolean,
-    ): Double =
-        nextTier(previous, established)
-            ?: (previous + if (riseCapped) buildRise(runsPerWeek, perSessionStep, previous) else buildRise(runsPerWeek, perSessionStep))
 
     /** One build rise: a [perSessionStep] per weekly run, at most [MAX_BUILD_RISE_STEPS] of them (AC 47). */
     fun buildRise(

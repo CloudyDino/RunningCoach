@@ -495,7 +495,7 @@ internal class PlanContext(
     val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
 
     /**
-     * The progression rule's unguarded levels for every full week, from the spec's basis (SPEC AC 144, 150), or the
+     * The progression rule's unguarded levels for every full week, from the spec's current volume (SPEC AC 144), or the
      * current volume for each when the plan holds there ([PlanType.rises], AC 119); the build reads weeks 1..B, and a
      * plan's intent keeps them all for rule 1 (AC 218).
      */
@@ -503,7 +503,6 @@ internal class PlanContext(
         if (spec.goal.type.rises) {
             ProgressionRule.levels(
                 spec.currentVolume,
-                spec.basis.regainVolume,
                 spec.runsPerWeek,
                 perSessionStep,
                 spec.fullWeeks,
@@ -589,9 +588,9 @@ internal class PlanContext(
      * a week after a down week rises from the week the down week replaced: [ProgressionRule.riseCap] of its volume (DOMAIN
      * "Weekly build-rise cap"). It bounds the week rather than lowering its target, so a week whose capped runs take
      * volume is raised toward its level as far as the cap allows ([raised]). Unbounded for full week 1, which rises from
-     * no full week; for a week regaining established volume (AC 49), holding or following a held day (time away, a
-     * limited day or a return window), or following a week the spike guard held after one; and for a plan that does not
-     * build, a Maintenance plan's flat weeks or a Post-race plan's recovery.
+     * no full week; for a week holding or following a held day (time away, a limited day or a return window), or
+     * following a week the spike guard held after one; and for a plan that does not build, a Maintenance plan's flat
+     * weeks or a Post-race plan's recovery.
      */
     private fun riseCap(
         fullWeek: Int,
@@ -601,7 +600,6 @@ internal class PlanContext(
         if (spec.goal.type != PlanType.RACE && spec.goal.type != PlanType.BASE) return Double.POSITIVE_INFINITY
         val index = spec.weekIndex(fullWeek)
         if (index in heldWeeks || previous.index in heldWeeks || previous.index in spikeHeldWeeks) return Double.POSITIVE_INFINITY
-        if (ProgressionRule.regaining(levels[fullWeek - 2], spec.basis.regainVolume)) return Double.POSITIVE_INFINITY
         // Float headroom, so a week whose target is exactly the cap is built at its target.
         return ProgressionRule.riseCap(previous.volume) + VolumeMath.VOLUME_EPSILON
     }
@@ -1802,27 +1800,40 @@ internal class PlanContext(
      * reps ride inside the run's whole units ([easyWith]), so a week whose run would fall under the method minimum, or
      * whose long run they would take past the share, carries none; the builder's count goes on from the last week that
      * carried them. A week its caps split evenly carries none, as [build] gives it no extra on an uncapped run and a
-     * capped run is held.
+     * capped run is held. Their walk backs count no distance, so the run carrying them is a little shorter than its
+     * units, and a later run the spike guard held to it may then pass the guard: a week whose reps would put any run of
+     * a plan whose runs keep the guard over it carries none either.
      */
     private fun withHillSprints(weeks: List<Week>): List<Week> {
         var hillWeeks = 0
-        return weeks.map { week ->
+        val result = weeks.toMutableList()
+        val keepGuard = spikeGuard && firstSpike(weeks.flatMap { it.workouts }) == null
+
+        fun hilled(week: Week): Week? {
             val fullWeek = spec.fullWeekOf(week.index)
-            if (fullWeek == null || week.downWeek) return@map week
+            if (fullWeek == null || week.downWeek) return null
             val easy = week.workouts.filter { it.kind == WorkoutKind.EASY && !it.session }
-            val hills = builder.hillSprints(fullWeek, hillWeeks, easy.size, bands) ?: return@map week
+            val hills = builder.hillSprints(fullWeek, hillWeeks, easy.size, bands) ?: return null
             val held = held(week.index)
-            if (splitsEvenly(held)) return@map week
-            val plain = easy.filter { it.steps.size == 1 && it.date.dayOfWeek !in held.blocked }.ifEmpty { return@map week }
+            if (splitsEvenly(held)) return null
+            val plain = easy.filter { it.steps.size == 1 && it.date.dayOfWeek !in held.blocked }.ifEmpty { return null }
             val others = (week.workouts - plain.toSet()).map { it.date.dayOfWeek }.toSet()
             val day = pickSpaced(plain.map { it.date.dayOfWeek }, 1, others).single()
             val run = plain.single { it.date.dayOfWeek == day }
-            val hillRun = easyWith(run.date, wholeUnits(run.volume), hills) ?: return@map week
+            val hillRun = easyWith(run.date, wholeUnits(run.volume), hills) ?: return null
             val withHills = week.workouts.map { if (it === run) hillRun else it }
-            if (longRunShareExceeded(withHills)) return@map week
-            hillWeeks++
-            Week(week.index, withHills, week.qualityDays, week.runLimit, week.downWeek, beforeAway = week.unscaled)
+            if (longRunShareExceeded(withHills)) return null
+            return Week(week.index, withHills, week.qualityDays, week.runLimit, week.downWeek, beforeAway = week.unscaled)
         }
+        weeks.forEachIndexed { i, week ->
+            val withHills = hilled(week) ?: return@forEachIndexed
+            if (keepGuard && firstSpike(result.flatMapIndexed { j, it -> if (j == i) withHills.workouts else it.workouts }) != null) {
+                return@forEachIndexed
+            }
+            hillWeeks++
+            result[i] = withHills
+        }
+        return result
     }
 
     /**

@@ -101,6 +101,21 @@ class PlanDetailsBlockTest {
     }
 
     @Test
+    fun `a block written with established volume and recent injury in its basis still reads, and is rewritten without them`() {
+        val basis = ProgressionBasisRecord(16_000.0, recentLongestRun = 6_000.0)
+        val current = PlanDetailsBlock.descriptionFor(record.copy(basis = basis), null)
+        val written = """"basis":{"currentVolume":16000.0,"""
+        assertTrue(written in current, current)
+        val legacy = current.replace(written, """$written"establishedVolume":20000.0,"recentInjury":false,""")
+
+        val found = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(legacy, "i1", "i2", 42))
+        assertEquals(basis, found.record.basis)
+        assertEquals(current, PlanDetailsBlock.descriptionFor(found.record, legacy))
+        // Every other field is still held to its canonical form.
+        assertEquals(PlanDetailsRead.Invalid, PlanDetailsBlock.read(legacy.replace("16000.0", "16000"), "i1", "i2", 42))
+    }
+
+    @Test
     fun `older v1 blocks read with defaults and the expanded v1 schema shares anchor and ceilings`() {
         val shared =
             record.copy(

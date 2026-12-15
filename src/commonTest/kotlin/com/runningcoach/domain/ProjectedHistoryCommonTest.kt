@@ -36,7 +36,6 @@ class ProjectedHistoryCommonTest {
         assertEquals(LocalDate(2026, 2, 2), projection?.asOf)
         val basis = Analytics.volumeBasis(projection!!.activities, projection.asOf, VolumeUnit.DISTANCE_M, emptyList(), emptyList())
         assertEquals(20 * METERS_PER_MILE, basis.currentVolume!!, 0.001)
-        assertEquals(20 * METERS_PER_MILE, basis.establishedVolume!!, 0.001)
         assertEquals(5 * METERS_PER_MILE, basis.recentLongestRun!!, 0.001)
         assertEquals(4, Analytics.recentRunPattern(projection.activities, projection.asOf, emptyList())?.runsPerWeek)
     }
@@ -377,7 +376,6 @@ class ProjectedHistoryCommonTest {
         val basis = Analytics.volumeBasis(projection.activities, projection.asOf, VolumeUnit.DISTANCE_M, emptyList(), spans)
 
         assertEquals((70.0 / 3) * METERS_PER_MILE, basis.currentVolume!!, 0.001, "10, 20 and 40 mi weeks; the injured week is left out")
-        assertTrue(basis.recentInjury, "a future injured span remains in the projected basis")
         assertEquals(3, Analytics.recentRunPattern(projection.activities, projection.asOf, spans)?.runsPerWeek)
     }
 
