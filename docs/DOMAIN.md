@@ -880,7 +880,11 @@ Method. Every item names its book source (author, book and chapter) or is marked
 - **Base hill sprints**: Daniels Base plans only, from week 3 on a week with at least two easy runs besides the long
   run: 2 × 10 s at the R band, one more each later week up to 6, each with a 90 s walk back down (Hudson RF ch. 4's
   ramp; the cap of 6 is the project's rule 7). The week-3 start, the 10 s length (user decision 2026-12-08, within
-  the 8–15 s range of short hill sprints) and the 90 s walk back are app defaults.
+  the 8–15 s range of short hill sprints) and the 90 s walk back are app defaults. The reps ride inside the easy run's
+  units and their walk backs count no distance, so that run comes out a little shorter; a week whose reps would then
+  leave any run of the plan over the single-run spike guard (a long run held to 1.3 times that shorter run) carries none,
+  as a week whose long run they would take past the share carries none, and the count goes on from the last week that
+  carried them. app default (no book source)
 - **Maintenance**: 16 full weeks as four 4-week blocks (Daniels DRF ch. 8), held flat at the smaller of the ceiling and
   current volume, starting where the athlete is (Copeland NSM ch. 4), with no down weeks. Daniels plans hold one
   quality day a week, threshold in weeks 1 and 3 of a block and repetitions in weeks 2 and 4, plus strides, an app

@@ -1802,27 +1802,40 @@ internal class PlanContext(
      * reps ride inside the run's whole units ([easyWith]), so a week whose run would fall under the method minimum, or
      * whose long run they would take past the share, carries none; the builder's count goes on from the last week that
      * carried them. A week its caps split evenly carries none, as [build] gives it no extra on an uncapped run and a
-     * capped run is held.
+     * capped run is held. Their walk backs count no distance, so the run carrying them is a little shorter than its
+     * units, and a later run the spike guard held to it may then pass the guard: a week whose reps would put any run of
+     * a plan whose runs keep the guard over it carries none either.
      */
     private fun withHillSprints(weeks: List<Week>): List<Week> {
         var hillWeeks = 0
-        return weeks.map { week ->
+        val result = weeks.toMutableList()
+        val keepGuard = spikeGuard && firstSpike(weeks.flatMap { it.workouts }) == null
+
+        fun hilled(week: Week): Week? {
             val fullWeek = spec.fullWeekOf(week.index)
-            if (fullWeek == null || week.downWeek) return@map week
+            if (fullWeek == null || week.downWeek) return null
             val easy = week.workouts.filter { it.kind == WorkoutKind.EASY && !it.session }
-            val hills = builder.hillSprints(fullWeek, hillWeeks, easy.size, bands) ?: return@map week
+            val hills = builder.hillSprints(fullWeek, hillWeeks, easy.size, bands) ?: return null
             val held = held(week.index)
-            if (splitsEvenly(held)) return@map week
-            val plain = easy.filter { it.steps.size == 1 && it.date.dayOfWeek !in held.blocked }.ifEmpty { return@map week }
+            if (splitsEvenly(held)) return null
+            val plain = easy.filter { it.steps.size == 1 && it.date.dayOfWeek !in held.blocked }.ifEmpty { return null }
             val others = (week.workouts - plain.toSet()).map { it.date.dayOfWeek }.toSet()
             val day = pickSpaced(plain.map { it.date.dayOfWeek }, 1, others).single()
             val run = plain.single { it.date.dayOfWeek == day }
-            val hillRun = easyWith(run.date, wholeUnits(run.volume), hills) ?: return@map week
+            val hillRun = easyWith(run.date, wholeUnits(run.volume), hills) ?: return null
             val withHills = week.workouts.map { if (it === run) hillRun else it }
-            if (longRunShareExceeded(withHills)) return@map week
-            hillWeeks++
-            Week(week.index, withHills, week.qualityDays, week.runLimit, week.downWeek, beforeAway = week.unscaled)
+            if (longRunShareExceeded(withHills)) return null
+            return Week(week.index, withHills, week.qualityDays, week.runLimit, week.downWeek, beforeAway = week.unscaled)
         }
+        weeks.forEachIndexed { i, week ->
+            val withHills = hilled(week) ?: return@forEachIndexed
+            if (keepGuard && firstSpike(result.flatMapIndexed { j, it -> if (j == i) withHills.workouts else it.workouts }) != null) {
+                return@forEachIndexed
+            }
+            hillWeeks++
+            result[i] = withHills
+        }
+        return result
     }
 
     /**
