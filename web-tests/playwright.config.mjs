@@ -9,10 +9,11 @@ const PHONE_SPECS = /phone.*\.spec\.mjs$/;
 /** A phone of [width] by [height] CSS px, emulated with touch in the browser's mobile mode. */
 const phone = (width, height) => ({ viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 
-// Headless Firefox does not create the WebGL2 context Skiko needs on Linux; CI launches it under Xvfb instead.
+// Headless Firefox does not create the WebGL2 context Skiko needs on Linux, so there it runs headed under Xvfb (see
+// docs/web-app/RELEASE_CHECKS.md); elsewhere it stays headless.
 const firefox = {
     ...devices["Desktop Firefox"],
-    launchOptions: { headless: false },
+    launchOptions: { headless: process.platform !== "linux" },
 };
 
 // RUNNINGCOACH_PRODUCTION_PORT and RUNNINGCOACH_PREVIEW_PORT move each server; WEB_TESTS_PORT moves both (the preview's

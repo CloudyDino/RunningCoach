@@ -71,7 +71,7 @@ for (a long press, a drag after it, a swipe): real touch input through the
 DevTools protocol in Chromium, touch pointer events on Compose's canvas in WebKit
 and Firefox.
 
-Both Firefox projects run headed in a virtual X display on CI, with Mesa's
+On Linux, both Firefox projects run headed in a virtual X display, with Mesa's
 software renderer selected. Headless Firefox on Linux does not create the
 WebGL2 context Skiko needs, even when WebGL is force-enabled in Firefox
 preferences. `xvfb-run` and Mesa are installed by Playwright's Linux
