@@ -110,6 +110,9 @@ internal class SharedCalendarHolder(
     private var looseStatusJob: Job? = null
     private var looseCheckJob: Job? = null
 
+    // A drop let go over a day whose edit the gate has not answered yet, applied once the gate answers (A-D32/D33).
+    private var dropDestination: LocalDate? = null
+
     // The applied plan's events on the grid that its record maps to its workouts: never a loose calendar workout.
     private var appliedMovedEvents: Set<Long> = emptySet()
 
@@ -368,6 +371,7 @@ internal class SharedCalendarHolder(
                     startMove(entry)
                     startDelete(entry)
                     startLoose(entry)
+                    applyDeferredDrop()
                 }
                 is CalendarEditPreparation.Refused -> {
                     startMove(null)
@@ -375,6 +379,21 @@ internal class SharedCalendarHolder(
                     startLoose(null)
                 }
             }
+        }
+    }
+
+    /**
+     * Applies a drop let go while the gate was still answering its day, once the edit is ready (A-D32/D33); the preview
+     * shows a hard block as on the desktop, and nothing is applied for an edit that is not ready.
+     */
+    private fun applyDeferredDrop() {
+        val destination = dropDestination
+        dropDestination = null
+        if (destination == null) return
+        if (state.value.loose != null) {
+            chooseLooseDate(destination)
+        } else if (state.value.move != null) {
+            chooseMoveDate(destination)
         }
     }
 
@@ -522,7 +541,8 @@ internal class SharedCalendarHolder(
     /**
      * A drag of [entry]'s chip let go over [date] (move SPEC AC 18–21): the same preview as choosing that day through
      * "Move to…", with its hard block if the picker would not offer it; nothing for a chip that cannot be dragged, its
-     * own day, or a drop outside the grid.
+     * own day, or a drop outside the grid. While the gate has not yet answered the edit, the drop is deferred to it
+     * (A-D32/D33), applied once the gate answers.
      */
     fun drop(
         entry: DayEntry,
@@ -530,6 +550,12 @@ internal class SharedCalendarHolder(
     ): Job? {
         if (date == null || date == entry.date || !draggable(entry)) return null
         select(entry)
+        // The web gate prepares the edit asynchronously, so the edit may not be ready yet; the drop is then deferred.
+        val ready = if (looseWorkout(entry)) state.value.loose != null else state.value.move != null
+        if (!ready) {
+            dropDestination = date
+            return null
+        }
         return if (looseWorkout(entry)) chooseLooseDate(date) else chooseMoveDate(date)
     }
 

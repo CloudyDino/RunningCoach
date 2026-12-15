@@ -42,8 +42,10 @@ import io.ktor.client.engine.HttpClientEngineConfig
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.utils.io.InternalAPI
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
@@ -594,6 +596,39 @@ class SharedCalendarHolderContractTest {
             }
         }
 
+    @Test
+    fun aDropWhileTheGateAnswersIsDeferredUntilItDoes() =
+        runTest {
+            // The web gate answers asynchronously, so a drop let go before it answers is deferred to it (A-D32/D33).
+            val gate = SuspendingGate()
+            fixture(
+                CalendarFakeProfile.BROWSER,
+                configure = { it.movePreviewResult = MovePreviewResult.Ready(movePreview(LocalDate(2027, 3, 12))) },
+                gate = gate,
+            ).apply {
+                holder.refresh().join()
+                runCurrent()
+
+                val drop = holder.drop(chip(), LocalDate(2027, 3, 12))
+                runCurrent()
+                // The edit is not ready yet, so nothing is previewed and the drop is deferred.
+                assertNull(drop)
+                assertNull(
+                    holder.state.value.move
+                        ?.to,
+                )
+
+                // Once the gate answers, the deferred drop is applied.
+                gate.answer.complete(Unit)
+                runCurrent()
+                assertEquals(
+                    LocalDate(2027, 3, 12),
+                    holder.state.value.move
+                        ?.to,
+                )
+            }
+        }
+
     // ---------------------------------------------------------------- delete
 
     @Test
@@ -1120,6 +1155,27 @@ private class ContractTimeOffSession(
     ) = transform(AthleteSettings())
 
     override fun loadErrorText(e: IntervalsApiException) = e.message.orEmpty()
+}
+
+/** A [CalendarEditGate] that answers asynchronously, like the web's, once [answer] completes. */
+private class SuspendingGate : CalendarEditGate {
+    private val mutable = MutableStateFlow(CalendarEditGateStatus())
+    override val status: StateFlow<CalendarEditGateStatus> = mutable
+
+    /** Completes to let [prepare] answer. */
+    val answer = CompletableDeferred<Unit>()
+
+    override suspend fun prepare(
+        entry: DayEntry,
+        calendar: CalendarState,
+    ): CalendarEditPreparation {
+        answer.await()
+        return CalendarEditPreparation.Ready
+    }
+
+    override fun startHistory(): Job? = null
+
+    override fun chooseMethod(method: MethodId) = Unit
 }
 
 private const val OWNER = "coach"
