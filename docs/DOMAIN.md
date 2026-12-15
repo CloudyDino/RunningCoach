@@ -177,6 +177,8 @@ override. Never use the athlete's past maximum. The allowed volume depends on th
   starts a new level, and a lower week counts toward the hold. Without a current volume the first week sets the level.
   A partial lead-in counts as if it had every weekly run. Its suggestions are advisory when the plan is not fully
   labelled, as for every rule.
+- Either way, a full week is also held to 30% over the full week before it as planned, a down week counting as the
+  week it replaced (see Weekly build-rise cap), and each level rises at most 30% of the one before.
 
 Decision: a plan the app built records its intent: its down weeks and its away, limited and return-window days. Rules
 1, 2 and 5 leave out each down week, the week after it and every week holding one of those days, since the generator
@@ -546,7 +548,31 @@ and chapter) or is marked as the app's own choice.
   LIMITED or UNAVAILABLE injured event covers any of those days (a NORMAL one does not), the plan builds from current
   volume at the build step, and the safe-build warning names the recent injury. app default (no book source)
 - **Build step**: from established volume, or from current volume with nothing to regain, a rise adds at most one
-  per-session step per weekly run, and never more than 10 steps (Daniels ch. 13).
+  per-session step per weekly run, and never more than 10 steps (Daniels ch. 13; ch. 4's "1 mile per run" a week, a
+  Singles step being a mile's time at the E band's fast end), and never more than 30% of the level it rises from (see
+  Weekly build-rise cap).
+- **Weekly build-rise cap**: no full week rises more than the lesser of its runs' per-session steps (at most 10) and
+  30% of the full week before it (30% cap: user decision 2026-12-14), in Daniels and Singles plans alike. A 6 mi week
+  over 7 runs rises to 7.8 mi, not 13; each level is still held its weeks. The generator caps both: each build level
+  rises at most 30% of the level before it, and each full week lands at most 30% over the full week before it as built
+  (a down week counts as the week it replaced, so the week back from a down week is not held back; it is then at most
+  25% over the down week's own volume anyway). The cap bounds where a week lands rather than lowering its target, so a
+  week whose capped runs take volume is still raised toward its level. Exempt: full week 1, which rises from no full
+  week; the regain tiers below established volume (1/3 to 1/2 to 3/4 to all, Daniels ch. 9); a week holding or after
+  time away, a limited day or a return window, whose graded return sets it; a week after one the spike guard held after
+  time away; a Post-race plan's recovery and rebuild; and the partial lead-in, taper and race weeks, which do not rise.
+  Rule 1 holds every week to the cap too, on generated and external plans alike, reading the weeks as planned, so a
+  week built at its level after a week cut by hand is flagged; its card cuts the week back within it ("The week before
+  holds 6.0 mi, and no week may rise more than 30% over the week before it."), and the move preview flags a move that
+  breaks it. The cap only lowers what a week may hold, so it adds no loop: the passes' bounds still only fall, and the
+  spike guard's rebuilds still each lower a run's limit. A plan none of whose weeks or levels rises past 30% is built
+  exactly as before. app default (no book source) for how the plan keeps it.
+  Source: [ProgressionRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/ProgressionRule.kt),
+  [PlanGenerator.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanGenerator.kt),
+  [VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
+  Test: [BuildRiseCapTest.kt](/src/test/kotlin/com/runningcoach/domain/BuildRiseCapTest.kt),
+  [ProgressionTest.kt](/src/test/kotlin/com/runningcoach/domain/ProgressionTest.kt),
+  [MainPlanEqualityTest.kt](/src/test/kotlin/com/runningcoach/domain/MainPlanEqualityTest.kt)
 - **Build hold**: each build level is held 4 weeks from the week it was first reached, the longer end of the book's
   range (Daniels ch. 4; Daniels ch. 13). A Daniels race plan whose 4-week plan falls short of its race's needs (see Plan
   fit) holds each level 3 weeks instead, the shorter end of the same range ("at least 3 or 4 weeks", Daniels ch. 4),
@@ -622,7 +648,9 @@ and chapter) or is marked as the app's own choice.
   the plan without its time away, and a week as run reads the runs as dated, so a week after a long stretch away or a
   down week may be held lower than without it, and is then left out of the plan's shape and long-run share checks as
   the weeks around time away are; the plan stores those weeks, so rule 5 leaves them out of its peak's shape too. Post-race recovery runs are shortened to the guard by date. A plan none of whose
-  runs passes the guard is built exactly as without it. When the athlete's recent runs hold a run under the method's
+  runs passes the guard is built exactly as without it: the weeks' shape bounds (no week above the peak) are first
+  settled without the guard and the guarded build starts from them, so an earlier pass's run over the guard that the
+  shape then lowered changes nothing. When the athlete's recent runs hold a run under the method's
   shortest run, no plan is built: "Your runs of the past 30 days allow no run longer than 18 min, as no run may be
   more than 1.3 times the longest of the 30 days before it, and this method's shortest run is 20 min. Run a little
   longer first." The analysis applies it as §6 rule 9. app default (no book source) for how the plan keeps it.

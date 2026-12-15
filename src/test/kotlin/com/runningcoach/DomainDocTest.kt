@@ -167,6 +167,7 @@ class DomainDocTest {
                 "Regain hold",
                 "Injury-prone regime",
                 "Build step",
+                "Weekly build-rise cap",
                 "Build hold",
                 "Daniels mileage bands",
                 "New territory",
