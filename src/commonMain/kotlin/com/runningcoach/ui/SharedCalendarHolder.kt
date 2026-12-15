@@ -36,6 +36,7 @@ import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SpanKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -333,9 +334,7 @@ internal class SharedCalendarHolder(
     fun select(selection: CalendarSelection) {
         spans.cancel()
         mutableState.update { it.copy(selection = selection, dismissed = false, spanReceipt = null, spanNotice = null) }
-        startMove((selection as? CalendarSelection.Entry)?.entry)
-        startDelete((selection as? CalendarSelection.Entry)?.entry)
-        startLoose((selection as? CalendarSelection.Entry)?.entry)
+        prepareEdit((selection as? CalendarSelection.Entry)?.entry)
     }
 
     /** Opens [entry]'s detail. */
@@ -347,9 +346,36 @@ internal class SharedCalendarHolder(
      */
     fun showDefault(shown: CalendarSelection?) {
         if (state.value.selection != null) return
-        startMove((shown as? CalendarSelection.Entry)?.entry)
-        startDelete((shown as? CalendarSelection.Entry)?.entry)
-        startLoose((shown as? CalendarSelection.Entry)?.entry)
+        prepareEdit((shown as? CalendarSelection.Entry)?.entry)
+    }
+
+    /**
+     * Prepares the edit of [entry] once it is chosen or docked, after the gate has answered (A-D24, R3): the gate is
+     * consulted undispatched, so the desktop's gate, which answers [CalendarEditPreparation.Ready] without suspending,
+     * prepares the edit as it always has, while the web's gate checks history and method first and suspends until it
+     * has. A refusal prepares no edit; the gate's own status says why.
+     */
+    private fun prepareEdit(entry: DayEntry?) {
+        if (entry == null) {
+            startMove(null)
+            startDelete(null)
+            startLoose(null)
+            return
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            when (gate.prepare(entry, state.value)) {
+                CalendarEditPreparation.Ready -> {
+                    startMove(entry)
+                    startDelete(entry)
+                    startLoose(entry)
+                }
+                is CalendarEditPreparation.Refused -> {
+                    startMove(null)
+                    startDelete(null)
+                    startLoose(null)
+                }
+            }
+        }
     }
 
     /**

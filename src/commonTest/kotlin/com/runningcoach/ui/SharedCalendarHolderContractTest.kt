@@ -548,6 +548,52 @@ class SharedCalendarHolderContractTest {
             }
         }
 
+    @Test
+    fun aMonthChangeKeepsTheSelectionAndTheMoveOutcome() =
+        runTest {
+            bothProfiles {
+                services.movePreviewResult = MovePreviewResult.Ready(movePreview(LocalDate(2027, 3, 12)))
+                holder.refresh().join()
+                runCurrent()
+                holder.select(chip())
+                runCurrent()
+                holder.chooseMoveDate(LocalDate(2027, 3, 12))?.join()
+                runCurrent()
+                assertNotNull(
+                    holder.state.value.move
+                        ?.preview,
+                )
+
+                // Q6: a month change keeps the selection and the move outcome, clearing the landing.
+                holder.showMonth(YearMonth(2027, 4)).join()
+                runCurrent()
+
+                val state = holder.state.value
+                assertEquals(YearMonth(2027, 4), state.month)
+                assertNotNull(state.selection)
+                assertNotNull(state.move)
+                assertEquals(emptyList(), state.move?.landing)
+                assertEquals(false, state.move?.overlaid)
+            }
+        }
+
+    @Test
+    fun aMonthChangeResetsDismissed() =
+        runTest {
+            bothProfiles {
+                holder.refresh().join()
+                runCurrent()
+                holder.clearSelection()
+                runCurrent()
+                assertTrue(holder.state.value.dismissed)
+
+                holder.showMonth(YearMonth(2027, 4)).join()
+                runCurrent()
+
+                assertFalse(holder.state.value.dismissed)
+            }
+        }
+
     // ---------------------------------------------------------------- delete
 
     @Test
