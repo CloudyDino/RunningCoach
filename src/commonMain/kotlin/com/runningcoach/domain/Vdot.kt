@@ -36,6 +36,9 @@ object Vdot {
     /** The fastest fitness a plan or a goal prediction is built from: past it, a VDOT is no runner's (the record is ~85). */
     const val MAX_PLAUSIBLE_VDOT = 100.0
 
+    /** The slowest fitness a plan or a goal prediction is built from: under it, a VDOT is no runner's either. */
+    const val MIN_PLAUSIBLE_VDOT = 10.0
+
     // Wider than the Python port's 20000 s so a slow marathon (a 6:00 marathon is VDOT 22.7) is solved, not clamped.
     private const val RACE_TIME_MAX_SEC = 100000.0
     private const val VELOCITY_MIN_M_PER_MIN = 50.0
@@ -88,10 +91,11 @@ object Vdot {
     }
 
     /**
-     * Whether [vdot] is a fitness a runner can have: finite and no faster than [MAX_PLAUSIBLE_VDOT]. A slow runner is
-     * paced however slow, as far as the solver reaches ([raceTimeSecOrNull]).
+     * Whether [vdot] is a fitness a runner can have: [MIN_PLAUSIBLE_VDOT] to [MAX_PLAUSIBLE_VDOT] (user decision
+     * 2026-12-14). Only plan validation and goal prediction refuse others: the paces of any VDOT the solver reaches are
+     * still solved ([raceTimeSecOrNull]), so a slow runner below Daniels' table is paced.
      */
-    fun isPlausible(vdot: Double): Boolean = vdot.isFinite() && vdot <= MAX_PLAUSIBLE_VDOT
+    fun isPlausible(vdot: Double): Boolean = vdot.isFinite() && vdot in MIN_PLAUSIBLE_VDOT..MAX_PLAUSIBLE_VDOT
 
     /** [raceTimeSecOrNull], or null too when [vdot] is not [isPlausible]: for a prediction that must not extrapolate. */
     fun plausibleRaceTimeSecOrNull(

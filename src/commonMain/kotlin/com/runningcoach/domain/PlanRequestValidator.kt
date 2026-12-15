@@ -418,8 +418,8 @@ object PlanRequestValidator {
                     add(
                         ValidationError(
                             FIELD_ANCHOR,
-                            "The fitness anchor (VDOT ${formatOneDecimal(anchorVdot)}) is faster than any runner's; " +
-                                "RunningCoach paces up to VDOT ${Vdot.MAX_PLAUSIBLE_VDOT.toInt()}.",
+                            "The fitness anchor (VDOT ${formatOneDecimal(anchorVdot)}) is no runner's: RunningCoach paces " +
+                                "VDOT ${Vdot.MIN_PLAUSIBLE_VDOT.toInt()}–${Vdot.MAX_PLAUSIBLE_VDOT.toInt()}.",
                         ),
                     )
                 }
