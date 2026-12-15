@@ -4,9 +4,14 @@ import { PREVIEW_PORT, PRODUCTION_PORT } from "../playwright.config.mjs";
 export const PRODUCTION_URL = `http://127.0.0.1:${PRODUCTION_PORT}/RunningCoach/`;
 export const PREVIEW_URL = `http://127.0.0.1:${PREVIEW_PORT}/RunningCoach/preview.html`;
 
-// Browser noise that says nothing about the app: GPU driver hints and Firefox's notice that the Kotlin/Wasm
-// toolchain still emits the legacy exception-handling instructions.
-const IGNORED_CONSOLE = [/GL Driver Message/, /WebGL warning/, /exception handling 'try' instruction is deprecated/];
+// Browser noise that says nothing about the app: GPU driver hints, Firefox's notice about the Kotlin/Wasm toolchain,
+// and engines that ignore the unsupported interactive-widget viewport key.
+const IGNORED_CONSOLE = [
+    /GL Driver Message/,
+    /WebGL warning/,
+    /exception handling 'try' instruction is deprecated/,
+    /Viewport argument key "interactive-widget" not recognized and ignored\./,
+];
 
 /**
  * Records everything a page does that a release check cares about: every request and its status, console errors,

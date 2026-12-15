@@ -9,6 +9,13 @@ const PHONE_SPECS = /phone.*\.spec\.mjs$/;
 /** A phone of [width] by [height] CSS px, emulated with touch in the browser's mobile mode. */
 const phone = (width, height) => ({ viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 
+// Headless Firefox does not create the WebGL2 context Skiko needs on Linux, so there it runs headed under Xvfb (see
+// docs/web-app/RELEASE_CHECKS.md); elsewhere it stays headless.
+const firefox = {
+    ...devices["Desktop Firefox"],
+    launchOptions: { headless: process.platform !== "linux" },
+};
+
 // RUNNINGCOACH_PRODUCTION_PORT and RUNNINGCOACH_PREVIEW_PORT move each server; WEB_TESTS_PORT moves both (the preview's
 // is the next port), e.g. when another checkout already uses these.
 const base = process.env.WEB_TESTS_PORT ? Number(process.env.WEB_TESTS_PORT) : undefined;
@@ -26,7 +33,7 @@ export default defineConfig({
     // Desktop projects run every spec but the phone ones; phone projects run only `phone*.spec.mjs`, by touch.
     projects: [
         { name: "chromium", testIgnore: PHONE_SPECS, use: { ...devices["Desktop Chrome"] } },
-        { name: "firefox", testIgnore: PHONE_SPECS, use: { ...devices["Desktop Firefox"] } },
+        { name: "firefox", testIgnore: PHONE_SPECS, use: { ...firefox } },
         { name: "webkit", testIgnore: PHONE_SPECS, use: { ...devices["Desktop Safari"] } },
         { name: "phone-sm", testMatch: PHONE_SPECS, use: { ...devices["Desktop Chrome"], ...phone(320, 568) } },
         { name: "phone", testMatch: PHONE_SPECS, use: { ...devices["Desktop Chrome"], ...phone(390, 844) } },
@@ -35,7 +42,7 @@ export default defineConfig({
         {
             name: "phone-firefox",
             testMatch: PHONE_SPECS,
-            use: { ...devices["Desktop Firefox"], viewport: { width: 390, height: 844 }, hasTouch: true },
+            use: { ...firefox, viewport: { width: 390, height: 844 }, hasTouch: true },
         },
         { name: "phone-land", testMatch: PHONE_SPECS, use: { ...devices["Desktop Chrome"], ...phone(844, 390) } },
     ],

@@ -11,7 +11,8 @@ cd web-tests
 npm ci
 npx playwright install chromium firefox webkit   # once; add --with-deps on Linux
 npm run build    # ./gradlew wasmJsBrowserDistribution wasmJsPreviewDistribution
-npm test         # all browsers; --project=webkit for one
+npm test         # all browsers on macOS; --project=webkit for one
+xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 npm test  # all browsers on Linux
 ```
 
 `WEB_TESTS_PORT` moves both local servers (production on it, the preview on the
@@ -69,6 +70,13 @@ signed-in start; `tests/touch.mjs` holds the touch gestures Playwright has no AP
 for (a long press, a drag after it, a swipe): real touch input through the
 DevTools protocol in Chromium, touch pointer events on Compose's canvas in WebKit
 and Firefox.
+
+On Linux, both Firefox projects run headed in a virtual X display, with Mesa's
+software renderer selected. Headless Firefox on Linux does not create the
+WebGL2 context Skiko needs, even when WebGL is force-enabled in Firefox
+preferences. `xvfb-run` and Mesa are installed by Playwright's Linux
+dependencies; the workflow sets up Xvfb and `LIBGL_ALWAYS_SOFTWARE=1` for the
+browser checks.
 
 Every other spec runs in Chromium, Firefox and WebKit (Playwright's Safari engine).
 Checked on 7 December 2026 with Playwright 1.65.2: all pass on macOS.
