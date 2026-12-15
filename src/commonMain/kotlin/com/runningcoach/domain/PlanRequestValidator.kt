@@ -301,7 +301,7 @@ object PlanRequestValidator {
 
     /**
      * The notice for a [plan] whose ceiling is above [peak], its spec's safe-ramp peak (`PlanGenerator.safeRampPeak`) (SPEC
-     * AC 60, 61, 150). Null for a ceiling at or below the peak, or within [ProgressionRule.roundingTolerance] of it,
+     * AC 60, 61). Null for a ceiling at or below the peak, or within [ProgressionRule.roundingTolerance] of it,
      * where the plan peaks at the ceiling as far as the generator's rounding can tell (AC 62), and for a plan that builds
      * to no ceiling ([PlanType.buildsToCeiling]): a Maintenance plan holds at the current volume whatever its ceiling.
      */
@@ -317,7 +317,6 @@ object PlanRequestValidator {
             currentVolume = spec.currentVolume,
             buildWeeks = spec.buildWeeks,
             peak = peak,
-            recentInjury = spec.basis.recentInjury,
             longestWeek1Run = plan.longestWeek1Run,
             recentLongestRun = spec.basis.recentLongestRun,
             builtPeak = plan.weeks.maxOfOrNull { it.volume },

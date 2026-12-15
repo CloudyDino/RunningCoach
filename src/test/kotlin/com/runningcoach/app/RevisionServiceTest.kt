@@ -747,7 +747,6 @@ class RevisionServiceTest {
             val recordedBasis =
                 ProgressionBasis(
                     currentVolume = 14 * METERS_PER_MILE,
-                    establishedVolume = 18 * METERS_PER_MILE,
                     recentLongestRun = 5 * METERS_PER_MILE,
                     peakWeek = 24 * METERS_PER_MILE,
                 )
@@ -786,7 +785,7 @@ class RevisionServiceTest {
             val spec = plan.spec
             val step = ProgressionRule.perSessionStep(method.volumeUnit, plan.bands.e.fastSecPerMi)
             val levelsOf = { basis: ProgressionBasis ->
-                ProgressionRule.levels(checkNotNull(basis.currentVolume), basis.regainVolume, spec.runsPerWeek, step, spec.fullWeeks)
+                ProgressionRule.levels(checkNotNull(basis.currentVolume), spec.runsPerWeek, step, spec.fullWeeks)
             }
             val built = levelsOf(DtoMapping.progressionBasis(checkNotNull(replacedRecord.basis)))
             assertNotEquals(built, levelsOf(checkNotNull(context.accept?.athleteBasis)), "today's basis is not the plan's")

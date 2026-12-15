@@ -499,7 +499,6 @@ object PlanDetailsBlock {
                 record.basis == null ||
                     listOf(
                         record.basis.currentVolume,
-                        record.basis.establishedVolume,
                         record.basis.recentLongestRun,
                     ).all(::nonnegative) &&
                     record.basis.recentRuns.all { validDate(it.date) && it.volume.isFinite() && it.volume > 0.0 }

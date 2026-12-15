@@ -348,10 +348,10 @@ internal object VolumeRules {
      * The most week [i] may hold after the full week before it, by the weekly build-rise cap (DOMAIN "Weekly build-rise
      * cap"), with the volume it rises from: that week's, races left out, a down week counting as the week it replaced,
      * and at least [floor], the level a walked plan rises from, so a cutback its record does not mark as a down week is
-     * read as one. Null for a lead-in or full week 1, a week [regaining] established volume, a week holding or following
-     * a held day ([away]), following a week the spike guard held after one ([PlanIntent.guardHeldWeeks]) or one rule 1
-     * does not judge ([exempt]: a calendar week only partly scheduled, or a down week and the week after it) or that holds
-     * no volume or an unreadable run, and a plan that does not build.
+     * read as one. Null for a lead-in or full week 1, a week holding or following a held day ([away]), following a week
+     * the spike guard held after one ([PlanIntent.guardHeldWeeks]) or one rule 1 does not judge ([exempt]: a calendar
+     * week only partly scheduled, or a down week and the week after it) or that holds no volume or an unreadable run, and
+     * a plan that does not build.
      */
     private fun riseCapOf(
         input: AnalysisInput,
@@ -359,13 +359,12 @@ internal object VolumeRules {
         i: Int,
         away: Set<Int>,
         exempt: Set<Int>,
-        regaining: Boolean,
         floor: Double? = null,
     ): RiseCap? {
         val intent = input.planIntent
         if (intent.planType != PlanType.RACE && intent.planType != PlanType.BASE) return null
         val previous = i - 1
-        if (previous < plan.leadInWeeks || i in away || previous in away || previous in intent.guardHeldWeeks || regaining) return null
+        if (previous < plan.leadInWeeks || i in away || previous in away || previous in intent.guardHeldWeeks) return null
         if (!input.judgesWeek(previous) || previous in exempt) return null
         val runs = plan.week(previous).filter { it.kind != WorkoutKind.RACE }
         // An empty week (a gap, or runs deleted) or one holding a run whose steps cannot be read understates what the
@@ -475,14 +474,13 @@ internal object VolumeRules {
     ): List<Rise?> {
         val level = { w: Int -> levels.weeks.getOrElse(w) { levels.weeks.lastOrNull() ?: levels.beforeWeek1 } }
         val leadIn = levels.leadIn
-        val established = input.planBasis?.regainVolume
         return (0 until plan.weekCount).map { i ->
             if (i in exempt) return@map null
             if (i < plan.leadInWeeks && leadIn != null) return@map riseOf(plan, i, leadIn, 1.0, levels.beforeLeadIn ?: leadIn)
             val share = fullWeekShare(input, plan, i) ?: return@map null
             val w = (i - plan.leadInWeeks).coerceAtLeast(0)
             val from = if (w == 0) levels.beforeWeek1 else level(w - 1)
-            val cap = riseCapOf(input, plan, i, away, exempt, w > 0 && ProgressionRule.regaining(from, established))
+            val cap = riseCapOf(input, plan, i, away, exempt)
             riseOf(plan, i, level(w), share, from, cap)
         }
     }
@@ -504,10 +502,9 @@ internal object VolumeRules {
         away: Set<Int>,
     ): List<Rise?> {
         val basis = input.athleteBasis
-        val established = basis.regainVolume
         val tolerance = ProgressionRule.roundingTolerance(plan.method.volumeUnit)
         var level = basis.currentVolume
-        var held = level?.let { ProgressionRule.holdWeeks(it, established) } ?: 0
+        var held = if (level != null) ProgressionRule.BUILD_HOLD_WEEKS else 0
         return (0 until plan.weekCount).map { i ->
             val share = fullWeekShare(input, plan, i)
             if (weekStart(start, i).plus(DAYS_PER_WEEK - 1, DateTimeUnit.DAY) < input.today || share == null) return@map null
@@ -522,8 +519,8 @@ internal object VolumeRules {
                 held = 1
                 return@map null
             }
-            val allowed = ProgressionRule.allowedAfter(from, held, established, input.runsPerWeek, step)
-            val cap = riseCapOf(input, plan, i, away, exempt, ProgressionRule.regaining(from, established), floor = from)
+            val allowed = ProgressionRule.allowedAfter(from, held, input.runsPerWeek, step)
+            val cap = riseCapOf(input, plan, i, away, exempt, floor = from)
             val kept = minOf(volume, allowed, cap?.limit ?: Double.POSITIVE_INFINITY)
             if (kept > from + tolerance) {
                 level = kept

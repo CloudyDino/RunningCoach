@@ -14,5 +14,5 @@ internal fun planLevels(
     val current = basis?.currentVolume ?: return null
     val step = ProgressionRule.perSessionStep(method.volumeUnit, easyPace?.fastSecPerMi)
     val fullWeeks = (weekCount - leadInWeeks).coerceAtLeast(1)
-    return WeekLevels(current, ProgressionRule.levels(current, basis.regainVolume, runsPerWeek, step, fullWeeks))
+    return WeekLevels(current, ProgressionRule.levels(current, runsPerWeek, step, fullWeeks))
 }

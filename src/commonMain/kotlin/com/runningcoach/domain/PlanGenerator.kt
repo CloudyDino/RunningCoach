@@ -495,7 +495,7 @@ internal class PlanContext(
     val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
 
     /**
-     * The progression rule's unguarded levels for every full week, from the spec's basis (SPEC AC 144, 150), or the
+     * The progression rule's unguarded levels for every full week, from the spec's current volume (SPEC AC 144), or the
      * current volume for each when the plan holds there ([PlanType.rises], AC 119); the build reads weeks 1..B, and a
      * plan's intent keeps them all for rule 1 (AC 218).
      */
@@ -503,7 +503,6 @@ internal class PlanContext(
         if (spec.goal.type.rises) {
             ProgressionRule.levels(
                 spec.currentVolume,
-                spec.basis.regainVolume,
                 spec.runsPerWeek,
                 perSessionStep,
                 spec.fullWeeks,
@@ -589,9 +588,9 @@ internal class PlanContext(
      * a week after a down week rises from the week the down week replaced: [ProgressionRule.riseCap] of its volume (DOMAIN
      * "Weekly build-rise cap"). It bounds the week rather than lowering its target, so a week whose capped runs take
      * volume is raised toward its level as far as the cap allows ([raised]). Unbounded for full week 1, which rises from
-     * no full week; for a week regaining established volume (AC 49), holding or following a held day (time away, a
-     * limited day or a return window), or following a week the spike guard held after one; and for a plan that does not
-     * build, a Maintenance plan's flat weeks or a Post-race plan's recovery.
+     * no full week; for a week holding or following a held day (time away, a limited day or a return window), or
+     * following a week the spike guard held after one; and for a plan that does not build, a Maintenance plan's flat
+     * weeks or a Post-race plan's recovery.
      */
     private fun riseCap(
         fullWeek: Int,
@@ -601,7 +600,6 @@ internal class PlanContext(
         if (spec.goal.type != PlanType.RACE && spec.goal.type != PlanType.BASE) return Double.POSITIVE_INFINITY
         val index = spec.weekIndex(fullWeek)
         if (index in heldWeeks || previous.index in heldWeeks || previous.index in spikeHeldWeeks) return Double.POSITIVE_INFINITY
-        if (ProgressionRule.regaining(levels[fullWeek - 2], spec.basis.regainVolume)) return Double.POSITIVE_INFINITY
         // Float headroom, so a week whose target is exactly the cap is built at its target.
         return ProgressionRule.riseCap(previous.volume) + VolumeMath.VOLUME_EPSILON
     }

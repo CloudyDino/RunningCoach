@@ -209,7 +209,7 @@ class RacePlanFitTest {
         // From 20 mi, where 5 steps are under 30% of each level: past 26 mi a level holds 4 weeks.
         assertEquals(
             listOf(20, 20, 20, 25, 25, 25, 30, 30, 30, 30, 35, 35, 35, 35).map { it * mile },
-            ProgressionRule.levels(20 * mile, null, 5, mile, 14, buildHoldWeeks = 3, fullHoldAbove = 26 * mile),
+            ProgressionRule.levels(20 * mile, 5, mile, 14, buildHoldWeeks = 3, fullHoldAbove = 26 * mile),
         )
         // A 16 mi past-year peak: the user's levels to 12.7 mi hold 3 weeks, the first above it, 16.6 mi, 4.
         val request = PlanGrid.request(usersHalf(4)).withBasis { copy(peakWeek = 16 * mile) }

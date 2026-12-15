@@ -54,7 +54,7 @@ class PlanIntentMappingTest {
         val updated = PlanIntentMapping.withGoal(plan, GoalUpdate(1300, goal))
         assertEquals(1300, updated.goalTimeSec)
         assertEquals("2026-03-01", updated.goalBeforeLayoff?.layoffLast)
-        val basis = ProgressionBasisRecord(20.0, 30.0, recentInjury = true, recentLongestRun = 8.0)
+        val basis = ProgressionBasisRecord(20.0, recentLongestRun = 8.0, currentVolumeEdited = true)
         assertEquals(basis, PlanIntentMapping.progressionBasisRecord(PlanIntentMapping.progressionBasis(basis)))
     }
 

@@ -147,7 +147,7 @@ internal object RealignRule {
         val aboveProgression =
             current != null &&
                 !keptUp &&
-                safeLevels(current, basis.regainVolume, input.runsPerWeek, step).zip(upcoming).any { (safe, volume) ->
+                safeLevels(current, input.runsPerWeek, step).zip(upcoming).any { (safe, volume) ->
                     volume > safe + rise + tolerance
                 }
         // The plan's default target was held to the peak it was built under, which today's 52 weeks may have dropped since
@@ -180,20 +180,14 @@ internal object RealignRule {
 
     /**
      * The most each of the next [PROGRESSION_WEEKS] weeks may safely hold from [current] volume: walked as rule 1 walks an
-     * external plan, [current] already held so the first week may rise, through the regain tiers below [established]
-     * and then the build rises and holds. A tier just above [current] never holds a week below one build rise from it,
-     * so an athlete a little under their established volume is not held back further than one who never reached it.
+     * external plan, [current] already held so the first week may rise, then the build rises and holds.
      */
     private fun safeLevels(
         current: Double,
-        established: Double?,
         runsPerWeek: Int,
         step: Double,
     ): List<Double> {
-        val walk = { regain: Double? ->
-            val first = ProgressionRule.allowedAfter(current, ProgressionRule.holdWeeks(current, regain), regain, runsPerWeek, step)
-            ProgressionRule.levels(first, regain, runsPerWeek, step, PROGRESSION_WEEKS)
-        }
-        return walk(established).zip(walk(null), ::maxOf)
+        val first = ProgressionRule.allowedAfter(current, ProgressionRule.BUILD_HOLD_WEEKS, runsPerWeek, step)
+        return ProgressionRule.levels(first, runsPerWeek, step, PROGRESSION_WEEKS)
     }
 }

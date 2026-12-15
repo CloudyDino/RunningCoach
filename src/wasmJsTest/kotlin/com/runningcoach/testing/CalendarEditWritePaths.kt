@@ -160,7 +160,7 @@ internal fun calendarEditSession(
             from: LocalDate,
             today: LocalDate,
         ) = analysisActivities(
-            mondayOnOrBefore(today).minus(Analytics.ESTABLISHED_LOOKBACK_WEEKS, DateTimeUnit.WEEK),
+            mondayOnOrBefore(today).minus(Analytics.PEAK_WEEK_LOOKBACK_WEEKS, DateTimeUnit.WEEK),
             from.minus(1, DateTimeUnit.DAY),
         )
 

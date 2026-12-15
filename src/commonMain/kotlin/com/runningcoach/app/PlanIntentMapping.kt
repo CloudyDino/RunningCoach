@@ -91,8 +91,6 @@ internal object PlanIntentMapping {
     fun progressionBasis(record: ProgressionBasisRecord): ProgressionBasis =
         ProgressionBasis(
             currentVolume = record.currentVolume,
-            establishedVolume = record.establishedVolume,
-            recentInjury = record.recentInjury,
             recentLongestRun = record.recentLongestRun,
             currentVolumeEdited = record.currentVolumeEdited,
             recentRuns =
@@ -107,8 +105,6 @@ internal object PlanIntentMapping {
         basis.currentVolume?.let {
             ProgressionBasisRecord(
                 it,
-                basis.establishedVolume,
-                basis.recentInjury,
                 basis.recentLongestRun,
                 basis.currentVolumeEdited,
                 basis.recentRuns.map { run -> RunVolumeRecord(run.date.toString(), run.volume) },

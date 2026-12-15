@@ -171,14 +171,12 @@ class RealignerTest {
         val recordedBasis =
             ProgressionBasis(
                 currentVolume = 20 * METERS_PER_MILE,
-                establishedVolume = 24 * METERS_PER_MILE,
                 recentLongestRun = 8 * METERS_PER_MILE,
                 peakWeek = 30 * METERS_PER_MILE,
             )
         val todayBasis =
             ProgressionBasis(
                 currentVolume = 10 * METERS_PER_MILE,
-                establishedVolume = 12 * METERS_PER_MILE,
                 recentLongestRun = 4 * METERS_PER_MILE,
                 peakWeek = 15 * METERS_PER_MILE,
             )

@@ -141,7 +141,7 @@ object PlanRevision {
                 val planned = plan.week(first).filter { it.kind != WorkoutKind.RACE }.sumOf { it.volume }
                 WeekLevels(
                     current,
-                    ProgressionRule.levels(current, todays.regainVolume, runsPerWeek, step, fullWeeks.coerceAtLeast(1)),
+                    ProgressionRule.levels(current, runsPerWeek, step, fullWeeks.coerceAtLeast(1)),
                     leadIn = planned,
                 )
             }

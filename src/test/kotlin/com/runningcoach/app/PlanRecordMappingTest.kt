@@ -148,7 +148,7 @@ class PlanRecordMappingTest {
                 levels =
                     WeekLevelsRecord(
                         spec.currentVolume,
-                        ProgressionRule.levels(spec.currentVolume, null, spec.runsPerWeek, step, spec.fullWeeks),
+                        ProgressionRule.levels(spec.currentVolume, spec.runsPerWeek, step, spec.fullWeeks),
                     ),
                 revisedFrom = REPLACED_ID,
                 buildPeakWeek = spec.basis.peakWeek ?: 0.0,

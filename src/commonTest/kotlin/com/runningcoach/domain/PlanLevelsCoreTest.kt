@@ -19,7 +19,7 @@ class PlanLevelsCoreTest {
         val method = DanielsMethod()
         val step = ProgressionRule.perSessionStep(method.volumeUnit, null)
         val result = planLevels(PlanIntent(), basis, 3, method, null, 5, 1)
-        assertEquals(WeekLevels(20_000.0, ProgressionRule.levels(20_000.0, basis.regainVolume, 3, step, 4)), result)
+        assertEquals(WeekLevels(20_000.0, ProgressionRule.levels(20_000.0, 3, step, 4)), result)
     }
 
     @Test

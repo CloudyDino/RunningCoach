@@ -55,7 +55,7 @@ class NonRacePlanTest {
         val unit = method.volumeUnit
         val plan = PlanGenerator.generate(spec)
         val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
-        val levels = ProgressionRule.levels(spec.currentVolume, spec.basis.establishedVolume, spec.runsPerWeek, step, weeks)
+        val levels = ProgressionRule.levels(spec.currentVolume, spec.runsPerWeek, step, weeks)
         // A hill-sprint run counts at the whole units it was planned at, as its reps ride inside them (AC 115).
         val volume = { fullWeek: Int -> PlanFixtures.plannedWeekVolume(plan, spec.weekIndex(fullWeek), unit) }
         val clean = (1..weeks).filterNot { plan.weeks[spec.weekIndex(it)].downWeek }

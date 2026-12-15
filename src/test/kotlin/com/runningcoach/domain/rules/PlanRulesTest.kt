@@ -245,14 +245,12 @@ class PlanRulesTest {
     private fun rampInput(
         plan: AnalysedPlan,
         current: Double = 15.0,
-        established: Double? = null,
     ) = input(plan).let { base ->
         base.copy(
             runsPerWeek = 3,
             athleteBasis =
                 ProgressionBasis(
                     currentVolume = mi(current),
-                    establishedVolume = established?.let(::mi),
                     recentLongestRun = mi(6.0),
                     recentRuns = base.athleteBasis.recentRuns,
                 ),
@@ -382,19 +380,6 @@ class PlanRulesTest {
     }
 
     @Test
-    fun `a week one mile under a regain tier may rise only to that tier, not past the next (AC 77)`() {
-        // Established 40 mi: tiers at 13.3, 20, 30 and 40 mi. From 29 mi the next tier is 30 mi, not 40 mi.
-        val plan = plan(rampWeek(0, 9.5, 10.0) + rampWeek(1, 13.0, 14.0))
-
-        val cuts = analyse(rampInput(plan, current = 29.0, established = 40.0), RuleIds.rule(1))
-
-        assertEquals(mi(30.0), cutVolume(plan, 1, cuts), 1e-6)
-        assertEquals(mapOf(11L to 9.8, 12L to 9.7, 13L to 10.5), milesAfter(cuts))
-        val card = cuts.weekCards().single()
-        assertTrue("weekly level going in is 29.0 mi, and the progression rule allows one step up of 1.0 mi" in card.reason, card.reason)
-    }
-
-    @Test
     fun `a Daniels week passes up to the rounding tolerance over its allowed rise, and is cut just past it`() {
         val tolerance = ProgressionRule.roundingTolerance(DANIELS.volumeUnit)
         // 15 mi, then 18 mi plus the tolerance: the easy runs share it.
@@ -505,7 +490,6 @@ class PlanRulesTest {
                     val variants =
                         listOf(
                             base,
-                            base.withBasis { copy(establishedVolume = 2 * current) },
                             base.copy(volumeCeiling = PlanGenerator.safeRampPeak(base) - ProgressionRule.volumeStep(method.volumeUnit)),
                             // AC 67: a typed current volume and no recent run.
                             base.withBasis { copy(currentVolumeEdited = true, recentLongestRun = null) },
@@ -659,8 +643,7 @@ class PlanRulesTest {
 
     @Test
     fun `a generated plan is judged by the basis it was built from, not by the athlete's history read since`() {
-        // Built from a typed 30 mi a week, regaining an established 60 mi; the athlete's history now shows 20 mi and
-        // no established volume, as when a 60 mi block has aged out of the read.
+        // Built from a typed 30 mi a week; the athlete's history now shows 20 mi.
         val built =
             PlanFixtures.rampSpec(
                 mi(30.0),
@@ -670,7 +653,6 @@ class PlanRulesTest {
                 weeks = 16,
                 DANIELS,
                 edited = true,
-                established = mi(60.0),
             )
         val history = ProgressionBasis(currentVolume = mi(20.0), recentLongestRun = mi(5.0))
         val analysis = analysedGenerated(built).copy(athleteBasis = history)

@@ -87,7 +87,7 @@ internal suspend fun AnalysisSession.analysisBasisActivities(
     athleteId: String,
     today: LocalDate,
 ): List<RunActivity> {
-    val weeks = maxOf(LOOKBACK_WEEKS.toLong(), Analytics.ESTABLISHED_LOOKBACK_WEEKS)
+    val weeks = maxOf(LOOKBACK_WEEKS.toLong(), Analytics.PEAK_WEEK_LOOKBACK_WEEKS)
     return analysisActivities(mondayOnOrBefore(today).minus(weeks, DateTimeUnit.WEEK), today, athleteId = athleteId)
 }
 

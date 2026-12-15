@@ -841,10 +841,11 @@ class MoveServiceTest {
     @Test
     fun `AC 64 an external plan's rule table walks from the athlete's history, as the analysis builds their basis`() =
         runTest {
-            // The athlete has run 17 mi a week; Tue 15 Dec's 4 mi lifts the 17 mi week of Mon 7 Dec to 21 mi.
+            // The athlete has run 17 mi a week; Tue 15 Dec's 4 mi lifts the 17 mi week of Mon 7 Dec to 21 mi, past the
+            // 20 mi one build rise of 3 runs allows.
             val intervals = Intervals().apply { steps = true }
             intervals.appliedId = null
-            intervals.history = history(8, 4.0, 5.0, 8.0).filterNot { """"id":"h1""" in it }
+            intervals.history = history(8, 4.0, 5.0, 8.0)
             val service = service(record().copy(origin = PlanOrigin.EXTERNAL, requestedStartDate = null))
 
             assertEquals(listOf(dec(7)), service.ready(3004, dec(10)).ceilingWeeks())

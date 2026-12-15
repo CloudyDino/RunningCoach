@@ -185,7 +185,7 @@ class AnalysisService(
 
         val injuryReports = sharedInjuryReports(settings, read, today)
         // Spans of the whole read, so those before the analysis window still cover the weeks current volume counts.
-        // Established volume looks back further than the lookback.
+        // The past year's biggest week looks back further than the lookback.
         val athleteBasis =
             historyBasis(
                 listed + session.analysisActivitiesBefore(from, today),

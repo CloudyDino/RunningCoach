@@ -12,11 +12,8 @@ object Analytics {
     /** Completed weeks race readiness takes the longest run from (SPEC AC 153): app default (no book source). */
     const val READINESS_LONGEST_RUN_WEEKS = 8L
 
-    /** Completed weeks established volume is looked for in (AC 43); a caller reads this much history for it. */
-    const val ESTABLISHED_LOOKBACK_WEEKS = VolumeHistory.ESTABLISHED_LOOKBACK_WEEKS
-
-    /** Weeks back from today an injury rules out regain (AC 150): app default (no book source). */
-    const val RECENT_INJURY_WEEKS = VolumeHistory.RECENT_INJURY_WEEKS
+    /** Completed weeks the past year's biggest week is looked for in ([peakWeek12]); a caller reads this much history for it. */
+    const val PEAK_WEEK_LOOKBACK_WEEKS = VolumeHistory.PEAK_WEEK_LOOKBACK_WEEKS
 
     /** Completed weeks the run pattern is read from, and the fewest usable ones it needs: app default (no book source). */
     const val RUN_PATTERN_WEEKS = com.runningcoach.domain.RUN_PATTERN_WEEKS
@@ -45,9 +42,9 @@ object Analytics {
 
     /**
      * The athlete's progression basis in [unit] as of [today], from [activities] covering at least the
-     * [ESTABLISHED_LOOKBACK_WEEKS] weeks before it, the in-app injury [reports] and the calendar [spans]: current
-     * volume, established volume, the longest recent run, whether an injury is recent (AC 40, 43, 56, 150) and the
-     * biggest week of the past year ([peakWeek12]). The plan builder and the analysis both take it from here.
+     * [PEAK_WEEK_LOOKBACK_WEEKS] weeks before it, the in-app injury [reports] and the calendar [spans]: current
+     * volume, the longest recent run (AC 40, 56) and the biggest week of the past year ([peakWeek12]). The plan builder
+     * and the analysis both take it from here.
      */
     fun volumeBasis(
         activities: List<RunActivity>,
@@ -86,17 +83,7 @@ object Analytics {
     ): Boolean = VolumeHistory.leftOut(week, unit, spans, reports, today)
 
     /**
-     * Established prior volume in [unit]: over the [ESTABLISHED_LOOKBACK_WEEKS] completed weeks before [today]'s week,
-     * the largest minimum of any [ESTABLISHED_RUN_WEEKS] consecutive weeks; null when that is not positive (AC 43).
-     */
-    fun establishedVolume(
-        activities: List<RunActivity>,
-        today: LocalDate,
-        unit: VolumeUnit,
-    ): Double? = VolumeHistory.establishedVolume(activities, today, unit)
-
-    /**
-     * The athlete's biggest week in [unit]: the largest volume of the [ESTABLISHED_LOOKBACK_WEEKS] completed weeks
+     * The athlete's biggest week in [unit]: the largest volume of the [PEAK_WEEK_LOOKBACK_WEEKS] completed weeks
      * before [today]'s week; null when none holds a run. Weeks under any span count like the rest, as time away only
      * lowers a week (DOMAIN "New territory").
      */
@@ -105,17 +92,6 @@ object Analytics {
         today: LocalDate,
         unit: VolumeUnit,
     ): Double? = VolumeHistory.peakWeek(activities, today, unit)
-
-    /**
-     * Whether an injury touches the [RECENT_INJURY_WEEKS] weeks up to [today]: a report from its `startDate` through
-     * `resolvedOn` (or [today] while open), or a LIMITED or UNAVAILABLE INJURED span, covers any of those days (AC 150,
-     * AC 19).
-     */
-    fun recentInjury(
-        reports: List<InjuryReport>,
-        spans: List<CalendarSpan>,
-        today: LocalDate,
-    ): Boolean = recentInjury(reports, spans, today, RECENT_INJURY_WEEKS.toInt())
 
     /**
      * The longest single counted run in [unit] (distance or moving time) of the [CURRENT_VOLUME_WEEKS] completed weeks

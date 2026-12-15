@@ -105,7 +105,7 @@ class GeneratorDefaultsTest {
     private fun GeneratorState.pattern() = listOf(runsPerWeek, unavailableDays, limitedWeekdays, longRunDay)
 
     @Test
-    fun `a normal resolved calendar report enters generator history and disables regain`() {
+    fun `a normal resolved calendar report enters generator history`() {
         val reportStart = today.minusDays(20).toKotlinLocalDate()
         val resolvedOn = today.minusDays(2).toKotlinLocalDate()
         val event =
@@ -134,7 +134,6 @@ class GeneratorDefaultsTest {
 
         assertEquals(reportStart, inputs.reports.single().startDate)
         assertEquals(resolvedOn, inputs.reports.single().resolvedOn)
-        assertTrue(inputs.bases.getValue(VolumeUnit.DISTANCE_M).recentInjury)
     }
 
     @Test

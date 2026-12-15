@@ -165,11 +165,12 @@ existing local ceiling, then its stored peak, then its highest week. A non-appli
 applied generated plan, a Settings ceiling remains local and is the fallback when a later plan has no explicit
 override. Never use the athlete's past maximum. The allowed volume depends on the plan:
 
-- A plan the app generated stores the progression basis it was built from: current volume, established volume,
-  whether a recent injury turned regain off, the longest recent run and whether the user typed the starting weekly volume.
-  Rule 1 rebuilds the generator's levels from that basis, holds included, from full week 1, so the app's own
-  step-ups are never flagged, and later changes in the athlete's history (an established block ageing out of the
-  read, an edited current volume) cannot flag them either.
+- A plan the app generated stores the progression basis it was built from: current volume, the longest recent run
+  and whether the user typed the starting weekly volume. Rule 1 rebuilds the generator's levels from that basis, holds
+  included, from full week 1, so the app's own step-ups are never flagged, and later changes in the athlete's history
+  (a lower current volume, an edited current volume) cannot flag them either. A plan built before 2026-12-15 keeps the
+  levels it stored, but its weeks are held to the weekly build-rise cap like any other, with no exemption for its
+  older, faster rises.
 - An external plan, or a generated one whose record predates stored bases, is judged by the basis computed at
   analysis time, walked from the first week ending today or later. The athlete starts at current volume, held long
   enough to rise once; a week may rise past its level only after the level's hold, and by at most one level, so a plan
@@ -505,10 +506,11 @@ and chapter) or is marked as the app's own choice.
   activities through today and the run workouts on the athlete's intervals.icu calendar from today through the day before
   the start. Calendar events are authoritative: moved workouts use their new dates and deleted workouts are absent;
   applied-plan workouts and loose planned runs both count. An event paired to an activity already completed today is not
-  counted twice. Projected runs are measured like completed runs, then current and established volume, the recent longest
-  run, recent injury and the run pattern use the same history rules below; calendar SICK, INJURED, HOLIDAY and away spans
-  therefore keep their existing effects. History is measured as of the Monday on or before the start, dropping that
-  partial start week. Coverage is contiguous from the current week: it counts when completed or planned runs exist.
+  counted twice. Projected runs are measured like completed runs, then current volume, the recent longest run, the
+  past year's biggest week and the run pattern use the same history rules below; calendar SICK, INJURED, HOLIDAY and
+  away spans therefore keep their existing effects. History is measured as of the Monday on or before the start,
+  dropping that partial start week. Coverage is contiguous from the current week: it counts when completed or planned
+  runs exist.
   Restricted weeks are skipped without ending coverage; planned runs in a restricted week count, while an empty
   restricted week does not. An empty unrestricted week stops coverage, so later runs remain unknown rather than filling
   intervening weeks with zeros. The Monday after the last covered run week is the projection's as-of date, capped at
@@ -538,8 +540,6 @@ and chapter) or is marked as the app's own choice.
   intervals.icu calendar) is left out whatever its volume, and so is a zero week that overlaps an in-app injury report.
   A week under only NORMAL spans counts, a zero one included; with no run in those weeks, or every week left out, there
   is no current volume. app default (no book source)
-- **Established volume**: the highest level the athlete held for at least 3 consecutive completed weeks in the last
-  52, taken as the largest of the 3-week minimums. app default (no book source)
 - **Recent run pattern**: the plan builder's runs per week, available days and long-run day start from the last 8
   completed Monday–Sunday weeks, counting at most one run a day. A week overlapping a LIMITED or UNAVAILABLE span, or
   with no run, is left out, and a week under only NORMAL spans is kept; with fewer than 3 weeks left the fixed defaults
@@ -549,17 +549,16 @@ and chapter) or is marked as the app's own choice.
   of the weeks is available; the long-run day, the weekday most often holding a week's longest run by distance (the
   latest of equal ones), is too. Too few available days for the runs a week adds the most-run other weekdays. They
   only fill fields the user has not set since choosing the athlete. app default (no book source)
-- **Regain tiers**: below established volume, weekly volume climbs through 1/3, 1/2, 3/4 and all of it, starting at
-  the first tier above current volume and never passing it (Daniels ch. 9).
-- **Regain hold**: each level below established volume is held 2 weeks before the next tier.
-  app default (no book source)
-- **Injury-prone regime**: regain is disabled after an injury in the last 12 weeks: when an in-app injury report or a
-  LIMITED or UNAVAILABLE injured event covers any of those days (a NORMAL one does not), the plan builds from current
-  volume at the build step, and the safe-build warning names the recent injury. app default (no book source)
-- **Build step**: from established volume, or from current volume with nothing to regain, a rise adds at most one
-  per-session step per weekly run, and never more than 10 steps (Daniels ch. 13; ch. 4's "1 mile per run" a week, a
-  Singles step being a mile's time at the E band's fast end), and never more than 30% of the level it rises from (see
-  Weekly build-rise cap).
+- **Build from current volume**: every plan that builds starts full week 1 at the current volume (the starting weekly
+  volume), holds each level its build hold (4 weeks, or 3 where a Daniels race plan shortens it), then rises by one
+  build step: the least of the weekly runs times the per-session step, 30% of the level before and 10 steps. So 8.5 mi
+  over 4 runs is held 4 weeks, then rises 2.55 mi to 11.05 mi, and 10 mi over 5 runs goes 10, 13 and 16.9 mi, 4 weeks
+  each, whatever bigger weeks the athlete ran earlier in the year; only the new-territory cap reads those. User
+  decision (2026-12-15): regain toward established volume removed; plans ramp from current volume (Daniels'
+  return-after-a-break schedule remains in Layoff return). app default (no book source)
+- **Build step**: a rise adds at most one per-session step per weekly run, and never more than 10 steps (Daniels
+  ch. 13; ch. 4's "1 mile per run" a week, a Singles step being a mile's time at the E band's fast end), and never more
+  than 30% of the level it rises from (see Weekly build-rise cap).
 - **Weekly build-rise cap**: no full week rises more than the lesser of its runs' per-session steps (at most 10) and
   30% of the full week before it (30% cap: user decision 2026-12-14), in Daniels and Singles plans alike. A 6 mi week
   over 7 runs rises to 7.8 mi, not 13; each level is still held its weeks. The generator caps both: each build level
@@ -567,9 +566,9 @@ and chapter) or is marked as the app's own choice.
   (a down week counts as the week it replaced, so the week back from a down week is not held back by the down week's
   own, lower volume). The cap bounds where a week lands rather than lowering its target, so a
   week whose capped runs take volume is still raised toward its level. Exempt: full week 1, which rises from no full
-  week; the regain tiers below established volume (1/3 to 1/2 to 3/4 to all, Daniels ch. 9); a week holding or after
-  time away, a limited day or a return window, whose graded return sets it; a week after one the spike guard held after
-  time away; a Post-race plan's recovery and rebuild; and the partial lead-in, taper and race weeks, which do not rise.
+  week; a week holding or after time away, a limited day or a return window, whose graded return sets it; a week after
+  one the spike guard held after time away; a Post-race plan's recovery and rebuild; and the partial lead-in, taper
+  and race weeks, which do not rise.
   Rule 1 holds every week to the cap too, reading the weeks as planned. A generated plan with stored levels rises from
   the full week before it as planned, so a week built at its level after a week cut by hand is flagged (user decision
   2026-12-14). An external plan, a calendar schedule and a generated plan without a stored basis are walked from the
@@ -924,9 +923,9 @@ Method. Every item names its book source (author, book and chapter) or is marked
   left, the Realign card offers to rebuild it from today, or tomorrow once today's run is done, when it is above the
   athlete's recent running, with or without a layoff. Any one of three checks is enough. One of the plan's next 4
   weeks, races left out, is more than one build rise above the most the progression rule allows from current volume,
-  counting current volume as already held so one rise may come at once, through the regain tiers below established
-  volume but never slower than one build rise; this check is skipped while the athlete ran at least 85% of the plan's
-  completed weeks in the current-volume window, as current volume trails a plan that has just risen. Or the plan's
+  counting current volume as already held so one rise may come at once, then the build rises and holds; this check is
+  skipped while the athlete ran at least 85% of the plan's completed weeks in the current-volume window, as current
+  volume trails a plan that has just risen. Or the plan's
   highest remaining week passes the new-territory cap, from the larger of the past-year peak the plan was built under,
   which its record stores, and today's, so a peak that has since left the 52 weeks still counts; a record from before
   that peak was stored skips this check. Or each of its latest two completed full weeks ran half its planned volume or

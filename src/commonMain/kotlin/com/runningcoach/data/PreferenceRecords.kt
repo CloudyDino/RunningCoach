@@ -433,14 +433,12 @@ data class SharedPlanDetailsBaseline(
 
 /**
  * The athlete volumes a generated plan was built from, in its method's unit, so rule 1 judges the plan by them rather
- * than by history read later (`ProgressionBasis`): [recentInjury] turned regain off; [currentVolumeEdited] marks a
- * current volume the user typed.
+ * than by history read later (`ProgressionBasis`): [currentVolumeEdited] marks a current volume the user typed. A record
+ * from before 2026-12-15 may also hold `establishedVolume` and `recentInjury`, which are no longer read.
  */
 @Serializable
 data class ProgressionBasisRecord(
     val currentVolume: Double,
-    val establishedVolume: Double? = null,
-    val recentInjury: Boolean = false,
     val recentLongestRun: Double? = null,
     val currentVolumeEdited: Boolean = false,
     val recentRuns: List<RunVolumeRecord> = emptyList(),

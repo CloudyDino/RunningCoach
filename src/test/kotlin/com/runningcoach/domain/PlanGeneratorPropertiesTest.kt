@@ -455,7 +455,7 @@ class PlanGeneratorPropertiesTest {
         val spec = plan.spec
         val unit = spec.method.volumeUnit
         val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
-        val levels = ProgressionRule.levels(spec.currentVolume, spec.basis.establishedVolume, spec.runsPerWeek, step, spec.fullWeeks)
+        val levels = ProgressionRule.levels(spec.currentVolume, spec.runsPerWeek, step, spec.fullWeeks)
         // A hill-sprint run counts at the whole units it was planned at, as its reps ride inside them (AC 115).
         val volume = { fullWeek: Int -> PlanFixtures.plannedWeekVolume(plan, spec.weekIndex(fullWeek), unit) }
         val down = plan.weeks.filter { it.downWeek }.mapNotNull { it.fullWeek }
@@ -805,7 +805,7 @@ class PlanGeneratorPropertiesTest {
             }
         // A down week is no step on the ramp (SPEC AC 180): the week after it rises from the week before it.
         rises.withIndex().filterNot { plan.weeks[it.index].downWeek }.zipWithNext().forEach { (previous, next) ->
-            val allowed = maxRise(previous.value, spec.basis.establishedVolume, spec.runsPerWeek, step)
+            val allowed = maxRise(previous.value, spec.runsPerWeek, step)
             assertTrue(
                 next.value - previous.value <= allowed + rounding,
                 "AC 46 rise into week ${next.index}: ${previous.value} to ${next.value}",
@@ -817,7 +817,6 @@ class PlanGeneratorPropertiesTest {
         val levels =
             ProgressionRule.levels(
                 current,
-                spec.basis.establishedVolume,
                 spec.runsPerWeek,
                 step,
                 spec.buildWeeks,
@@ -1696,10 +1695,9 @@ class PlanGeneratorPropertiesTest {
     /** The largest one-week rise from [previous]: the level [ProgressionRule.allowedAfter] gives once its hold is done. */
     private fun maxRise(
         previous: Double,
-        established: Double?,
         runsPerWeek: Int,
         step: Double,
-    ): Double = ProgressionRule.allowedAfter(previous, Int.MAX_VALUE, established, runsPerWeek, step) - previous
+    ): Double = ProgressionRule.allowedAfter(previous, Int.MAX_VALUE, runsPerWeek, step) - previous
 
     private fun explicitDownWeekInterval(method: TrainingMethod): Int = if (method.id == MethodId.DANIELS) 3 else 4
 }
