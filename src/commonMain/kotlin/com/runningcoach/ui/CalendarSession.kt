@@ -6,6 +6,7 @@ import com.runningcoach.app.preferencesIo
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.TrainingPlanDto
+import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MethodId
@@ -86,10 +87,11 @@ interface CalendarSession : com.runningcoach.app.SelectedAthleteSession {
     ): List<RunActivity>
 
     /**
-     * This device's stored preferences, for the plan records, away periods and accepted deviations the grid and its
-     * checks read; throws [com.runningcoach.app.PreferencesException] when they cannot be read.
+     * This device's stored preferences for [resources] — the athlete's settings and the named plan folders' records,
+     * which the grid and its checks read — throwing [com.runningcoach.app.PreferencesException] when they cannot be
+     * read. A platform whose preferences are not partitioned reads them whole regardless.
      */
-    suspend fun loadPreferences(): AppPreferences
+    suspend fun loadPreferences(resources: Set<String>): AppPreferences
 
     /** Logs only non-sensitive diagnostic metadata such as an exception class or message it already names. */
     fun log(message: String)
@@ -150,7 +152,8 @@ class AppCalendarSession(
         ids: Set<String>,
     ) = session.reads.withIntervals(runs, ids)
 
-    override suspend fun loadPreferences() = session.verificationPreferences.preferencesIo("read") { it.load() }
+    override suspend fun loadPreferences(resources: Set<String>) =
+        session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
 
     override fun log(message: String) = session.calendarEditLog(message)
 

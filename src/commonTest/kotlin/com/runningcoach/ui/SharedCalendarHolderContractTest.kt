@@ -22,6 +22,7 @@ import com.runningcoach.data.DeletionState
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferenceResources
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.DeleteCheckResult
@@ -168,6 +169,49 @@ class SharedCalendarHolderContractTest {
                 val state = holder.state.value
                 assertTrue(state.awayUnreadable)
                 assertNull(state.error)
+            }
+        }
+
+    @Test
+    fun theRecordsReadAreScopedToTheSelectedFolder() =
+        runTest {
+            bothProfiles {
+                holder.refresh().join()
+                runCurrent()
+
+                // The read is scoped to the athlete and the selected folder, not the whole file (A-D9).
+                val read = session.prefReads.last()
+                assertTrue(read.contains(PreferenceResources.athlete(RUNNER)), read.toString())
+                assertTrue(read.contains(PreferenceResources.plan("8")), read.toString())
+            }
+        }
+
+    @Test
+    fun planSettingsUnknownFollowsTheSelectedFolderRecord() =
+        runTest {
+            bothProfiles {
+                // No record for the selected folder: its plan settings are unknown.
+                holder.refresh().join()
+                runCurrent()
+                assertTrue(holder.state.value.planSettingsUnknown)
+
+                // A record for the selected folder: its plan settings are known.
+                session.prefs =
+                    AppPreferences(
+                        plans =
+                            mapOf(
+                                "8" to
+                                    PlanRecord(
+                                        folderId = 8L,
+                                        ownerId = OWNER,
+                                        athleteId = RUNNER,
+                                        method = MethodId.DANIELS.name,
+                                    ),
+                            ),
+                    )
+                holder.refresh().join()
+                runCurrent()
+                assertFalse(holder.state.value.planSettingsUnknown)
             }
         }
 
@@ -870,6 +914,9 @@ private class ContractCalendarSession(
     var prefs: AppPreferences? = AppPreferences(plans = emptyMap())
     val logs = mutableListOf<String>()
 
+    /** The preference partitions each [loadPreferences] read asked for, in order. */
+    val prefReads = mutableListOf<Set<String>>()
+
     override suspend fun trainingPlan(athleteId: String): TrainingPlanDto = planFailure?.let { throw it } ?: plan
 
     override suspend fun today() = TODAY
@@ -908,8 +955,10 @@ private class ContractCalendarSession(
         ids: Set<String>,
     ) = runs
 
-    override suspend fun loadPreferences(): AppPreferences =
-        prefs ?: throw PreferencesException("unreadable", IllegalStateException("private detail"))
+    override suspend fun loadPreferences(resources: Set<String>): AppPreferences {
+        prefReads += resources
+        return prefs ?: throw PreferencesException("unreadable", IllegalStateException("private detail"))
+    }
 
     override fun log(message: String) {
         logs += message

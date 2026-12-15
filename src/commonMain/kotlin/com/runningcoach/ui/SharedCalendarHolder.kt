@@ -15,6 +15,7 @@ import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.app.WorkoutDeleteService
 import com.runningcoach.app.methodId
+import com.runningcoach.app.preferenceReadResources
 import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AwayPeriodRecord
@@ -180,22 +181,22 @@ internal class SharedCalendarHolder(
         val plan = session.trainingPlan()
         val folders = session.ownerFolders()
         val athleteId = session.selectedAthleteId.value
-        val prefs = readPrefs()
-        val records = prefs?.plans?.values.orEmpty()
-        this@SharedCalendarHolder.records = records.associateBy { it.folderId }
-        applyAway(prefs?.settings(athleteId)?.awayPeriods)
         val appliedPlanId = plan.trainingPlanId
         val today = session.today(plan)
-        var selected: Long? = null
-        var switched = false
+        // The selection follows the plan, the folders and the current state alone, so it is settled before the
+        // preferences are read; the records are then read scoped to the selected folder (A-D9), not the whole file.
+        val current = state.value
+        val onApplied = current.selectedFolderId == null || current.selectedFolderId == current.appliedPlanId
+        val kept = current.selectedFolderId?.takeIf { id -> folders.any { f -> f.id == id } }
+        val selected = appliedPlanId.takeIf { onApplied } ?: kept ?: appliedPlanId
+        // Another plan closes the previous one's move, as choosing it in the picker does (move SPEC AC 73).
+        val switched = current.selectedFolderId != null && selected != current.selectedFolderId && current.lockHint == null
+        val prefs = readPrefs(selected, athleteId)
+        val records = prefs?.plans?.values.orEmpty()
+        val recordMap = records.associateBy { it.folderId }
+        this@SharedCalendarHolder.records = recordMap
+        applyAway(prefs?.settings(athleteId)?.awayPeriods)
         mutableState.update {
-            // The applied plan stays selected when a write applies another; a plan the user picked that was not applied
-            // stays theirs while it exists.
-            val onApplied = it.selectedFolderId == null || it.selectedFolderId == it.appliedPlanId
-            val kept = it.selectedFolderId?.takeIf { id -> folders.any { f -> f.id == id } }
-            selected = appliedPlanId.takeIf { onApplied } ?: kept ?: appliedPlanId
-            // Another plan closes the previous one's move, as choosing it in the picker does (move SPEC AC 73).
-            switched = it.selectedFolderId != null && selected != it.selectedFolderId && it.lockHint == null
             it.copy(
                 folders = folders,
                 methods = records.mapNotNull { r -> r.methodId?.let { r.folderId to it } }.toMap(),
@@ -203,6 +204,8 @@ internal class SharedCalendarHolder(
                 selectedFolderId = selected,
                 today = today,
                 month = it.month ?: today.yearMonth,
+                // The selected folder's record is not known on this device, so its plan settings show as unknown.
+                planSettingsUnknown = selected != null && recordMap[selected] == null,
                 move = it.move.takeUnless { switched },
                 delete = it.delete.takeUnless { switched },
                 loose = it.loose.takeUnless { switched },
@@ -252,16 +255,24 @@ internal class SharedCalendarHolder(
     fun reloadAwayPeriods(): Job =
         awayLoads.launch {
             val athleteId = session.selectedAthleteId.value
-            val prefs = readPrefs()
+            val folderId = state.value.selectedFolderId
+            val prefs = readPrefs(folderId, athleteId)
             if (athleteId != session.selectedAthleteId.value) return@launch
             applyAway(prefs?.settings(athleteId)?.awayPeriods)
             rebuildGrid()
         }
 
-    /** The stored preferences, null when they cannot be read: the calendar then shows without records or away periods. */
-    private suspend fun readPrefs(): AppPreferences? =
+    /**
+     * The stored preferences for [athleteId] and the selected folder [folderId], null when they cannot be read: the
+     * calendar then shows without records or away periods. The read is scoped to those partitions (A-D9), so a device
+     * that partitions its preferences reads no other folder's record.
+     */
+    private suspend fun readPrefs(
+        folderId: Long?,
+        athleteId: String,
+    ): AppPreferences? =
         try {
-            session.loadPreferences()
+            session.loadPreferences(preferenceReadResources(athleteId, session.ownerId, folderId))
         } catch (e: PreferencesException) {
             session.log("Calendar preferences unreadable: ${e.message}")
             null
