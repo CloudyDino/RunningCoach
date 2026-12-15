@@ -246,15 +246,18 @@ class PlanRulesTest {
         plan: AnalysedPlan,
         current: Double = 15.0,
         established: Double? = null,
-    ) = input(plan).copy(
-        runsPerWeek = 3,
-        athleteBasis =
-            ProgressionBasis(
-                currentVolume = mi(current),
-                establishedVolume = established?.let(::mi),
-                recentLongestRun = mi(6.0),
-            ),
-    )
+    ) = input(plan).let { base ->
+        base.copy(
+            runsPerWeek = 3,
+            athleteBasis =
+                ProgressionBasis(
+                    currentVolume = mi(current),
+                    establishedVolume = established?.let(::mi),
+                    recentLongestRun = mi(6.0),
+                    recentRuns = base.athleteBasis.recentRuns,
+                ),
+        )
+    }
 
     /** Week [week]'s volume once the changes of rule 1's week cards among [suggestions] are applied. */
     private fun cutVolume(
@@ -329,7 +332,9 @@ class PlanRulesTest {
         assertEquals(mapOf(11L to 3.9, 12L to 3.9, 13L to 4.2), milesAfter(afterLeadIn))
         val leadInCard = afterLeadIn.weekCards().single()
         assertTrue("weekly level going in is 12.0 mi, and the progression rule holds" in leadInCard.reason, leadInCard.reason)
-        // Read as a full week, the same 8 mi is under the 10 mi level, so week 1 may rise one step from it: 13 mi.
+        // Read as a full week, the same 8 mi is under the 10 mi level, so week 1 may rise one step from it: 13 mi. A week
+        // walked from a basis rises from the larger of the week before and its level going in, so the 8 mi week, a dip
+        // under the level, holds it to no less (build-rise cap, user review 2026-12-14).
         val fullWeek = plan.copy(requestedStartDate = null)
         val afterFullWeek = analyse(rampInput(fullWeek, current = 10.0), RuleIds.rule(1))
         assertEquals(mi(13.0), cutVolume(fullWeek, 1, afterFullWeek), 1e-6)

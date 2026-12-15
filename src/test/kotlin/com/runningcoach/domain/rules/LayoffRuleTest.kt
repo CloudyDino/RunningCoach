@@ -215,7 +215,7 @@ class LayoffRuleTest {
         fun goal(gap: Int) = goalCard(gap, GOAL_52_00)
 
         assertEquals("keep the race goal", goal(6).proposedValue)
-        assertEquals("52:31", goal(10).proposedValue)
+        assertEquals("52:32", goal(10).proposedValue)
         assertEquals("53:34", goal(21).proposedValue)
         assertEquals("54:05", goal(28).proposedValue)
         assertEquals("choose a new race", goal(29).proposedValue)
@@ -235,23 +235,23 @@ class LayoffRuleTest {
         val card = goalCard(10, GOAL_52_00)
 
         assertEquals(
-            "Goal 52:00 → 52:31, 1 full week missed (10 days, Thu 4 Mar to Sat 13 Mar). Pace bands stay as they are.",
+            "Goal 52:00 → 52:32, 1 full week missed (10 days, Thu 4 Mar to Sat 13 Mar). Pace bands stay as they are.",
             card.reason,
         )
         assertEquals("Goal 52:00", card.currentValue)
-        assertEquals("52:31", card.proposedValue)
+        assertEquals("52:32", card.proposedValue)
         assertEquals(
-            GoalUpdate(3151, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, gapEnd(10).toKotlinLocalDate())),
+            GoalUpdate(3152, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, gapEnd(10).toKotlinLocalDate())),
             card.goalUpdate,
         )
         assertTrue(card.writable)
     }
 
     @Test
-    fun `the moved goal is rounded half-up to the whole second and shown as h_mm_ss from an hour (§0d AC 84)`() {
-        // 52:30 × 1.01 = 53:01.5, up to 53:02; 52:29 × 1.01 = 53:00.49, down to 53:00.
+    fun `the moved goal rounds up to the slower whole second and is shown as h_mm_ss from an hour (§0d AC 84)`() {
+        // 52:30 × 1.01 = 53:01.5, up to 53:02; 52:29 × 1.01 = 53:00.49, up to 53:01.
         assertEquals(3182, goalCard(10, 3150).goalUpdate?.goalSec)
-        assertEquals(3180, goalCard(10, 3149).goalUpdate?.goalSec)
+        assertEquals(3181, goalCard(10, 3149).goalUpdate?.goalSec)
         // 54:10 × 1.01 = 54:41.5, up to 54:42 (3283); half-to-even rounding would give 54:41 (3282).
         assertEquals(3283, goalCard(10, 3250).goalUpdate?.goalSec)
         // 1:27:40 × 1.03 = 1:30:17.8, up to 1:30:18.
@@ -268,15 +268,15 @@ class LayoffRuleTest {
         val again = goalCard(10, accepted.goalSec, accepted.from)
         assertNull(again.goalUpdate)
         assertFalse(again.writable)
-        assertTrue(again.reason.startsWith("Goal 52:31 stays, 1 full week missed"), again.reason)
+        assertTrue(again.reason.startsWith("Goal 52:32 stays, 1 full week missed"), again.reason)
 
-        // Still out on day 14 of the same layoff: 2% of 52:00 in all, not 1% on top of 52:31.
+        // Still out on day 14 of the same layoff: 2% of 52:00 in all, not 1% on top of 52:32.
         val longer = analyse(preBreak, lastRun.plusDays(15), goal = accepted.goalSec, goalBefore = accepted.from).goal()
         assertEquals(
-            GoalUpdate(3182, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, lastRun.plusDays(14).toKotlinLocalDate())),
+            GoalUpdate(3183, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, lastRun.plusDays(14).toKotlinLocalDate())),
             longer.goalUpdate,
         )
-        assertTrue(longer.reason.startsWith("Goal 52:31 → 53:02, 2 full weeks missed"), longer.reason)
+        assertTrue(longer.reason.startsWith("Goal 52:32 → 53:03, 2 full weeks missed"), longer.reason)
     }
 
     @Test
@@ -284,11 +284,11 @@ class LayoffRuleTest {
         val earlier = GoalBeforeLayoff(layoffStart.minusMonths(2).toKotlinLocalDate(), 3000)
 
         assertEquals(
-            GoalUpdate(3151, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, gapEnd(10).toKotlinLocalDate())),
+            GoalUpdate(3152, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, gapEnd(10).toKotlinLocalDate())),
             goalCard(10, GOAL_52_00, earlier.copy(layoffLast = layoffStart.minusDays(1).toKotlinLocalDate())).goalUpdate,
         )
         assertEquals(
-            GoalUpdate(3151, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, gapEnd(10).toKotlinLocalDate())),
+            GoalUpdate(3152, GoalBeforeLayoff(layoffStart.toKotlinLocalDate(), GOAL_52_00, gapEnd(10).toKotlinLocalDate())),
             goalCard(10, GOAL_52_00, earlier).goalUpdate,
         )
     }
@@ -308,7 +308,7 @@ class LayoffRuleTest {
                 goalBefore = accepted.from,
             ).goal()
 
-        assertTrue(again.reason.startsWith("Goal 52:31 stays, 1 full week missed (13 days, Mon 1 Mar to Sat 13 Mar)"), again.reason)
+        assertTrue(again.reason.startsWith("Goal 52:32 stays, 1 full week missed (13 days, Mon 1 Mar to Sat 13 Mar)"), again.reason)
         assertNull(again.goalUpdate)
     }
 
@@ -339,7 +339,7 @@ class LayoffRuleTest {
         val result = analyse(activities(10, 3), LocalDate.of(2027, 3, 17), goal = GOAL_52_00)
 
         assertTrue(result.targeted().isNotEmpty())
-        assertEquals(3151, result.goal().goalUpdate?.goalSec)
+        assertEquals(3152, result.goal().goalUpdate?.goalSec)
     }
 
     @Test
@@ -365,7 +365,7 @@ class LayoffRuleTest {
         assertEquals(2, result.size)
         assertFalse("goal" in result.first().reason, result.first().reason)
         assertNull(result.first().goalUpdate)
-        assertEquals(3151, result.last().goalUpdate?.goalSec)
+        assertEquals(3152, result.last().goalUpdate?.goalSec)
     }
 
     @Test

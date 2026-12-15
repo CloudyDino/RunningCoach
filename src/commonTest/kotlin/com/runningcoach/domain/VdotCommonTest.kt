@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -35,5 +36,15 @@ class VdotCommonTest {
         assertEquals(DistanceBand.TEN_K, DistanceBand.of(5000.1))
         assertEquals(DistanceBand.HALF_MARATHON, DistanceBand.of(42194.9))
         assertEquals(DistanceBand.MARATHON, DistanceBand.of(42195.0))
+    }
+
+    @Test
+    fun paceBandsAndRaceBandsHoldOutsideDanielsTable() {
+        // A slow runner (VDOT 25) and a very fast one (VDOT 87) are paced, not refused: only the solver's range bounds them.
+        for (vdot in listOf(25.0, 87.0)) {
+            assertNotNull(SinglesMethod().bands(vdot).subT10)
+            assertTrue(DanielsMethod().raceBand(vdot, 42195.0).midSecPerMi > 0.0)
+            assertTrue(SinglesMethod().raceBand(vdot, 5000.0).midSecPerMi > 0.0)
+        }
     }
 }

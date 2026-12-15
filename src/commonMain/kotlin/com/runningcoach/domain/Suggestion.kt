@@ -7,7 +7,8 @@ import kotlinx.datetime.LocalDate
  * states [currentValue]/[proposedValue]. [action] is what accepting it does, null when there is nothing to accept, and
  * only a [writable] suggestion can be accepted (a workout edit that cannot be written is advisory). Suggestions sharing
  * a [groupId] come from one rule action spanning several workouts. [threshold] is what a threshold card rests on, shown
- * on the card. [targetKind] is the target's classified kind, null without a target. With a proposed workout,
+ * on the card. [targetKind] is the target's classified kind, else the kind of the workout an advisory is about, null
+ * without either. With a proposed workout,
  * [afterVolume] is its running outside repeat blocks, the figure its derived title leads with, in [volumeUnit], the
  * analysed plan method's, measured as the plan's own rules measure it, walks counted when [walksCounted] (COR-1); [change]
  * is the edit it makes. All three are null without one. [problem] is the specific limit the suggestion breaks, when its

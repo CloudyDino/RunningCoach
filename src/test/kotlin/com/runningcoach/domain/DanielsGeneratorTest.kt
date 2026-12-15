@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -176,8 +177,14 @@ class DanielsGeneratorTest {
         edited: Boolean,
         longest: Double?,
     ) {
+        // A recent longest run read from the four weeks before the plan's week, but not from the 30 days before its first
+        // run, so the spike guard has no reference for it (an edited volume beside a short recorded run is below).
         val plan =
-            PlanGenerator.generate(PlanFixtures.rampSpec(miles(30), longest, runs = 3, ceiling = miles(60), weeks = 12, edited = edited))
+            PlanGenerator.generate(
+                PlanFixtures
+                    .rampSpec(miles(30), longest, runs = 3, ceiling = miles(60), weeks = 12, edited = edited)
+                    .withBasis { copy(recentRuns = emptyList()) },
+            )
 
         // Baseline 30 / 3 = 10 mi, so week 1 holds its full 30 mi and no run is shortened by the guard.
         assertEquals(miles(30), PlanFixtures.weekStepVolume(plan, 0, VolumeUnit.DISTANCE_M), HALF_MILE)
@@ -185,6 +192,20 @@ class DanielsGeneratorTest {
             assertTrue(PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) <= miles(11) + 1e-6, "week-1 run $it")
         }
         assertNull(plan.longestWeek1Run)
+    }
+
+    @Test
+    fun `an edited current volume beside a 2 mi run in the 30 days before the plan holds week-1 runs to 2_6 mi`() {
+        // The edited 30 mi floors the per-run baseline at 10 mi (AC 56), but the spike guard holds every run to 1.3 times
+        // the recorded 2 mi run until the plan's own runs lengthen it.
+        val spec = PlanFixtures.rampSpec(miles(30), miles(2), runs = 3, ceiling = miles(60), weeks = 12, edited = true)
+        val plan = PlanGenerator.generate(spec)
+
+        plan.workouts.filter { it.weekIndex == 0 }.forEach {
+            assertTrue(PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) <= 1.3 * miles(2) + 1e-6, "week-1 run $it")
+        }
+        PlanFixtures.assertNoRunSpikes(plan)
+        PlanFixtures.assertIntentHolds(plan)
     }
 
     @Test

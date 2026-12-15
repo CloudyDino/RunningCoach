@@ -12,6 +12,8 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesAccess
 import com.runningcoach.data.PreferencesAccessException
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.data.RunVolumeRecord
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
@@ -1143,8 +1145,19 @@ class MoveServiceTest {
     fun `a swap whose steps did not follow the new description is written but not verified, never a Success`() =
         runTest {
             val intervals = Intervals().apply { steps = true }
+            // Keep the synthetic 8 mi long run on Sun 13 Dec below the spike cap after the 6 mi Tue move.
+            val recent = 12.0 * METERS_PER_MILE
+            val record =
+                record().copy(
+                    basis =
+                        ProgressionBasisRecord(
+                            currentVolume = recent,
+                            recentLongestRun = recent,
+                            recentRuns = listOf(RunVolumeRecord(start.minusDays(1).toString(), recent)),
+                        ),
+                )
             intervals.workouts[1].description = "- 6mi easy"
-            val service = service()
+            val service = service(record)
             assertIs<MoveSaveResult.Success>(service.save(service.ready(3001, dec(9)), true, "test"))
 
             intervals.stepsFollow = false

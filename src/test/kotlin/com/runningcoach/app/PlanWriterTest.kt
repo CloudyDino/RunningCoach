@@ -21,6 +21,7 @@ import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.domain.schedule
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
@@ -330,7 +331,7 @@ class PlanWriterTest {
             assertTrue(server.requests.none { it.method == "PUT" })
             assertEquals(false, result.applied)
             // AC 92 for create only: the report is read back with GETs after the last workout POST.
-            assertEquals(NINE_CHECKS, result.report.checks.size)
+            assertEquals(TEN_CHECKS, result.report.checks.size)
             assertWrittenChecksPass(result)
             val afterWrites = server.requests.drop(server.requests.indexOfLast { it.method != "GET" } + 1)
             assertTrue(afterWrites.all { it.method == "GET" })
@@ -1121,7 +1122,7 @@ class PlanWriterTest {
         }
 
     @Test
-    fun `AC 92 a successful create and apply carries a nine-check report read with GETs after the last write`() =
+    fun `AC 92 a successful create and apply carries a ten-check report read with GETs after the last write`() =
         runTest {
             Intervals()
 
@@ -1136,6 +1137,7 @@ class PlanWriterTest {
                     CheckNames.DURATION,
                     CheckNames.PACE_TARGET,
                     CheckNames.LONG_RUN,
+                    CheckNames.RUN_SPIKES,
                     CheckNames.RACE_DATE,
                     CheckNames.CALENDAR,
                 )
@@ -1347,7 +1349,7 @@ class PlanWriterTest {
                     planType = "RACE",
                     taperWeeks = checkNotNull(spec.taper).weeks,
                     runCaps = emptyMap(),
-                    runDays = plan.workouts.filter { it.weekIndex == spec.weekIndex(1) }.map { it.date.dayOfWeek.name },
+                    runDays = schedule(spec).runDays.map { it.name },
                     longRunDay = "SUNDAY",
                     levels =
                         WeekLevelsRecord(
@@ -1494,6 +1496,6 @@ class PlanWriterTest {
         const val SHUFFLE_SEED = 7
         const val NAME_CHECK_WAIT_MS = 500L
         const val DATE_LENGTH = 10
-        const val NINE_CHECKS = 9
+        const val TEN_CHECKS = 10
     }
 }

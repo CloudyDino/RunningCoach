@@ -178,12 +178,12 @@ class GoalPrefillTest {
             assertNull(holder.state.value.selectedAnchor)
             assertEquals("" to false, holder.state.value.goalTime to (Prefill.GOAL in holder.state.value.prefilled))
 
-            // A 3:21 mile resolves at its own VDOT, but not 2 VDOT faster, over 16 weeks.
+            // A 3:05 mile, VDOT 103.6, is past the VDOT 100 RunningCoach paces even before a training gain.
             holder.addManualRace(bed.today.minusDays(3).toKotlinLocalDate(), METERS_PER_MILE, FAST_MILE_SEC).join()
             holder.setRaceDistance(METERS_PER_MILE)
             holder.setRaceDate(bed.raceDate.plusWeeks(4).toKotlinLocalDate())
             val beyond = holder.state.value
-            assertNotNull(GoalPrediction.predict(beyond.vdot(), METERS_PER_MILE, null), "the fixture resolves without a gain")
+            assertNull(GoalPrediction.predict(beyond.vdot(), METERS_PER_MILE, null))
             assertEquals("" to false, beyond.goalTime to (Prefill.GOAL in beyond.prefilled))
             session.close()
         }
@@ -424,7 +424,7 @@ class GoalPrefillTest {
         const val FULL_WEEKS = 12
         const val TYPED = "45:00"
         const val MANUAL_TEN_K_SEC = 2400.0
-        const val FAST_MILE_SEC = 201.0
+        const val FAST_MILE_SEC = 185.0
         const val FOLDER_ID = 900L
         const val CALENDAR_ID = 101L
         const val DOWN_WEEKS = 5

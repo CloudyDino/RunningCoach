@@ -23,6 +23,7 @@ import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.WorkoutTextEditor
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.ceilingOneDecimal
@@ -157,6 +158,7 @@ internal fun shortened(
     if (easyVolume <= 0.0) return null
     val written = writtenForms(workout)
     val amounts = easyLeaves.mapNotNull { leaf -> WrittenAmount.of(plan, written(leaf))?.let { leaf to it } }
+
     // What the easy steps keep, rounded down to a whole amount when that leaves any (a minute, or a tenth of the unit
     // the steps are written in, else of the plan's), so a single easy step reads as the title states it and the cut is
     // never less than [reduction].
@@ -189,6 +191,20 @@ internal fun shortened(
             val replacement = cut.lastOrNull { (leaf, _) -> leaf === node }
             if (replacement != null) replacement.second else node
         }.ifEmpty { null }
+}
+
+/** [steps] of an easy run with [increase] more easy running, in the method's unit. */
+internal fun extended(
+    plan: AnalysedPlan,
+    workout: ClassifiedWorkout,
+    steps: List<StepNode>,
+    increase: Double,
+): List<StepNode>? {
+    if (workout.kind != WorkoutKind.EASY || increase <= VOLUME_EPSILON) return null
+    val unit = ProgressionRule.roundingUnit(plan.method.volumeUnit, plan.distanceUnit)
+    val units = VolumeMath.wholeUnits(increase - VOLUME_EPSILON, unit)
+    if (units <= 0) return null
+    return steps + easyLeaf(plan, units * unit, ownEasyPace(plan, workout))
 }
 
 /**

@@ -6,15 +6,18 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanFixtures.day
 import com.runningcoach.testing.PostRaceChecks
 import com.runningcoach.testing.withBasis
+import com.runningcoach.testing.withLongRecentRun
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.assertTimeoutPreemptively
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
@@ -134,9 +137,56 @@ class PlanGeneratorPropertiesTest {
         override fun toString() = "${method.id} $raceDistanceM m $weeklyVolume a week $raceDay"
     }
 
+    /**
+     * The plans whose build once ran for over an hour (the spike guard's weekly targets out of its runs' reach, lowered
+     * and raised again): Singles runs with a Wednesday long run, 3 to 7 a week (4 hung), at every race distance, plan
+     * length and ceiling, from every start weekday, with and without down weeks, with a recorded recent run, with none, so
+     * the plan's own runs set every reference, and with a long run near the 30-day window's edge
+     * ([PlanFixtures.edgeHistory]). Each length's plans all build within the timeout, keep the guard and
+     * their own checks, and race week keeps its budget and the peak week's long run.
+     */
+    @ParameterizedTest(name = "{0} m, {1} weeks")
+    @MethodSource("wednesdaySinglesCases")
+    fun `Singles plans with a Wednesday long run build in seconds and keep the spike guard`(
+        raceDistanceM: Double,
+        weeks: Int,
+    ) {
+        assertTimeoutPreemptively(Duration.ofSeconds(WEDNESDAY_SINGLES_TIMEOUT_SEC)) {
+            for (runs in 3..7) {
+                for (ceiling in CEILING_FACTORS) {
+                    val case =
+                        Case(SinglesMethod(), runs, weeks, emptySet(), DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY, raceDistanceM, ceiling)
+                    val (request, current) = gridRequest(case)
+                    for (recorded in listOf(request, request.withBasis { copy(recentRuns = emptyList()) })) {
+                        PlanFixtures.forEachStartWeekday(
+                            PlanFixtures.planAt(recorded, minOf(ceiling * current, PlanFixtures.GENEROUS_CEILING)).spec,
+                        ) { started ->
+                            val edge = started.withBasis { copy(recentRuns = PlanFixtures.edgeHistory(case.method, started.startDate)) }
+                            for (spec in listOf(started, started.copy(downWeekEvery = null), edge)) {
+                                val plan = PlanGenerator.generate(spec)
+                                try {
+                                    PlanFixtures.assertIntentHolds(plan)
+                                    assertRaceWeekBudget(plan)
+                                } catch (e: AssertionError) {
+                                    throw AssertionError(
+                                        "$runs runs ×$ceiling from ${spec.startDate}, recent ${spec.basis.recentRuns}: ${e.message}",
+                                        e,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("grid")
-    fun `every generated plan keeps the plan-shape properties on every start weekday`(case: Case) {
+    fun `every generated plan keeps the plan-shape properties on every start weekday`(case: Case) = gridPlanHolds(case)
+
+    /** [case]'s request for the marathon-capable athlete, and their current volume. */
+    private fun gridRequest(case: Case): Pair<PlanRequest, Double> {
         val request =
             PlanFixtures.request(
                 case.method,
@@ -150,7 +200,12 @@ class PlanGeneratorPropertiesTest {
                 recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
                 downWeekEvery = case.method.defaultDownWeekEvery,
             )
-        val current = checkNotNull(request.basis.currentVolume)
+        return request to checkNotNull(request.basis.currentVolume)
+    }
+
+    /** Every plan-shape property of [case]'s plan, with down weeks and without, from every start weekday. */
+    private fun gridPlanHolds(case: Case) {
+        val (request, current) = gridRequest(case)
         val base = PlanFixtures.planAt(request, minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING)).spec
         // A start after the base's Monday has the race date and full weeks of the plan started the next Monday.
         val nextMonday =
@@ -180,6 +235,13 @@ class PlanGeneratorPropertiesTest {
                 if (spec.startDate != base.startDate) {
                     assertEquals(taperAndRaceWeeks(nextMonday), taperAndRaceWeeks(plan), "AC 135 taper and race weeks")
                 }
+                // After a long run near the edge of the spike guard's window, the plan still builds and holds.
+                val edge =
+                    PlanGenerator.generate(
+                        spec.withBasis { copy(recentRuns = PlanFixtures.edgeHistory(case.method, spec.startDate)) },
+                    )
+                PlanFixtures.assertIntentHolds(edge)
+                assertRaceWeekBudget(edge)
             } catch (e: AssertionError) {
                 throw AssertionError("start ${spec.startDate.toJavaLocalDate().dayOfWeek}: ${e.message}", e)
             }
@@ -875,8 +937,14 @@ class PlanGeneratorPropertiesTest {
         if (!ProgressionRule.raceLeftOutOfVolume(race.volume, spec.currentVolume)) {
             assertTrue(PlanFixtures.weekStepVolume(plan, spec.weeks - 1, unit) <= spec.volumeCeiling + 1e-6, "race week")
         }
+        // The runner has no recorded run, so the spike guard holds each run to 1.3 times the plan's own runs before it,
+        // which may hold week 1 under the current volume. With a recent run as long as a week to read, it has nothing to
+        // hold, and week 1 starts at the current volume; held by the guard, it is no more than that.
+        PlanFixtures.assertNoRunSpikes(plan)
         val week1 = PlanFixtures.weekStepVolume(plan, spec.weekIndex(1), unit)
-        assertEquals(spec.currentVolume, week1, tolerance, "week 1")
+        val unguarded = PlanFixtures.weekStepVolume(PlanGenerator.generate(spec.withLongRecentRun()), spec.weekIndex(1), unit)
+        assertEquals(spec.currentVolume, unguarded, tolerance, "week 1")
+        assertTrue(week1 <= spec.currentVolume + tolerance, "week 1 $week1 above ${spec.currentVolume}")
         if (spec.leadInWeeks == 1) {
             // AC 133 by the runs the lead-in keeps, as rule 1 prorates it.
             val runs = plan.workouts.count { it.weekIndex == 0 }
@@ -1054,7 +1122,9 @@ class PlanGeneratorPropertiesTest {
     @Test
     fun `a low-volume Daniels run too short for strides beside the minimum keeps the run and drops the strides`() {
         val request = PlanFixtures.requestAtMiles(DanielsMethod(), 7, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M)
-        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+        // With a recent run to read: with none, the spike guard holds week 1's long run to 1.3 times its first runs, and
+        // the volume it gives up lengthens the strides run enough to carry them.
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec.withLongRecentRun()
         val plan = PlanGenerator.generate(spec)
         val hasStrides = { w: PlannedWorkout -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.STRIDES) } }
         val stridesDay =
@@ -1367,6 +1437,14 @@ class PlanGeneratorPropertiesTest {
 
         // Ceilings as factors of current volume: at it, well above it, and effectively none (AC 54).
         private val CEILING_FACTORS = listOf(1.0, 3.0, 1e6)
+
+        // Seconds a length's 840 Wednesday Singles plans build and are checked in, with room for a slow machine.
+        private const val WEDNESDAY_SINGLES_TIMEOUT_SEC = 120L
+
+        @JvmStatic
+        fun wednesdaySinglesCases(): List<Arguments> =
+            RACE_DISTANCES.flatMap { distance -> listOf(6, 7, 12, 18, 30).map { Arguments.of(distance, it) } }
+
         private val AWAY_CEILING_FACTORS = listOf(1.0, 1e6)
 
         private val OFF_DAYS = listOf(emptySet(), setOf(DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY))
@@ -1540,9 +1618,12 @@ class PlanGeneratorPropertiesTest {
                 }
             }
 
-        /** Singles' sessions hold a 5 mi week to fewer runs through the peak, so its case is at 8 mi. */
+        /**
+         * Singles' sessions hold a 5 mi week to fewer runs through the peak, so its case is at 10 mi: from 8 mi, rising
+         * at most 30% a level (user decision 2026-12-14), it no longer has every run back by its peak.
+         */
         @JvmStatic
-        fun rampBackCases(): List<Arguments> = listOf(Arguments.of(MethodId.DANIELS, 5), Arguments.of(MethodId.SINGLES, 8))
+        fun rampBackCases(): List<Arguments> = listOf(Arguments.of(MethodId.DANIELS, 5), Arguments.of(MethodId.SINGLES, 10))
 
         /**
          * Every race distance with the ceiling setting the peak (1×) and the safe-ramp peak setting it (unbounded); Singles

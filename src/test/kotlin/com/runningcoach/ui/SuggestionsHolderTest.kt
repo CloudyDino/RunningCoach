@@ -1790,8 +1790,8 @@ class SuggestionsHolderTest {
         // 10:44/mi, far off the T pace of a 20:00 5K.
         const val OLD_THRESHOLD_MPS = 2.5
 
-        // A 52:00 goal, and 52:31 after one full week missed.
+        // A 52:00 goal, and 52:32 after one full week missed, rounded up.
         const val GOAL_SEC = 3120
-        const val MOVED_GOAL_SEC = 3151
+        const val MOVED_GOAL_SEC = 3152
     }
 }

@@ -439,12 +439,77 @@ class PlanRequestValidatorTest {
     }
 
     @Test
-    fun `Daniels checks only the race distance, so an anchor that cannot pace 30K still passes for a 10K (AC 11)`() {
+    fun `Daniels checks only the race distance, so an anchor that cannot pace 30K is refused for a 10K only as no runner's (AC 11)`() {
+        // The 5 km in 20 000 s Singles refuses for its 30K band (above) still predicts a 10K, and Daniels paces no band
+        // distance, so Daniels never tries the 30K: its VDOT of -2.3, under 10, is refused as no runner's fitness (user
+        // decision 2026-12-14), not as a distance the method cannot pace.
         val slow = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 20000.0)
+        assertEquals(emptyList(), daniels.bandRaceDistancesM)
+        assertNotNull(Vdot.raceTimeSecOrNull(AnchorSelector.anchorVdot(slow), TEN_K_M))
 
-        val validation = PlanRequestValidator.validate(PlanFixtures.request(daniels, anchor = slow, raceDistanceM = TEN_K_M))
+        val errors = errors(PlanFixtures.request(daniels, anchor = slow, raceDistanceM = TEN_K_M))
 
-        assertIs<PlanValidation.Ok>(validation)
+        assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field })
+        assertTrue("VDOT 10–100" in errors.single().message, errors.single().message)
+        assertFalse("this method can pace" in errors.single().message, errors.single().message)
+    }
+
+    @Test
+    fun `an anchor under VDOT 10 is refused on anchor, and one at VDOT 10 is not`() {
+        // A 5K in 71:24 is VDOT 9.9; in 70:55, just over VDOT 10.
+        val under = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 4284.0)
+        val at = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 4255.0)
+        assertEquals(9.9, AnchorSelector.anchorVdot(under), 0.01)
+        assertTrue(AnchorSelector.anchorVdot(at) >= Vdot.MIN_PLAUSIBLE_VDOT)
+
+        for (method in listOf(daniels, SinglesMethod())) {
+            val refused = errors(PlanFixtures.request(method, anchor = under, raceDistanceM = FIVE_K_M))
+            assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), refused.map { it.field }, "${method.id}")
+            assertTrue("VDOT 10–100" in refused.single().message, refused.single().message)
+            val accepted = PlanRequestValidator.validate(PlanFixtures.request(method, anchor = at, raceDistanceM = FIVE_K_M))
+            val anchorErrors =
+                (accepted as? PlanValidation.Invalid)?.errors.orEmpty().filter {
+                    it.field ==
+                        PlanRequestValidator.FIELD_ANCHOR
+                }
+            assertEquals(emptyList(), anchorErrors, "${method.id}")
+        }
+    }
+
+    @Test
+    fun `a slow runner below Daniels' table gets a plan from either method`() {
+        // A 33:20 5K is about VDOT 27: a real runner, paced however slow, not an anchor to refuse.
+        val slow = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 2000.0)
+        assertEquals(27.0, AnchorSelector.anchorVdot(slow), 0.5)
+
+        for ((method, distanceM) in listOf(daniels to HALF_MARATHON_M, SinglesMethod() to TEN_K_M)) {
+            val request =
+                PlanFixtures.request(
+                    method,
+                    weeks = 16,
+                    raceDistanceM = distanceM,
+                    anchor = slow,
+                    currentVolume =
+                        15 * METERS_PER_MILE,
+                )
+
+            assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "${method.id}")
+            PlanFixtures.assertIntentHolds(PlanFixtures.generate(request))
+        }
+    }
+
+    @Test
+    fun `an anchor faster than any runner is rejected on anchor, though the solver could pace it`() {
+        // A 10:30 5K is about VDOT 105, past the fastest plausible VDOT 100.
+        val fast = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 630.0)
+        assertNotNull(Vdot.raceTimeSecOrNull(AnchorSelector.anchorVdot(fast), TEN_K_M))
+
+        for (method in listOf(daniels, SinglesMethod())) {
+            val errors = errors(PlanFixtures.request(method, anchor = fast, raceDistanceM = TEN_K_M))
+
+            assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field }, "${method.id}")
+            assertTrue("VDOT" in errors.single().message, errors.single().message)
+        }
     }
 
     @Test

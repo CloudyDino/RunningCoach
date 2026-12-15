@@ -103,6 +103,7 @@ object RulesEngine {
             LimitedRule::drafts,
             VolumeRules::calendarRule1,
             VolumeRules::perRunCuts,
+            VolumeRules::spikeRules,
             VolumeRules::calendarRule2,
             CalendarRules::hardDays,
             CalendarRules::paces,
@@ -113,18 +114,37 @@ object RulesEngine {
      * [built] suggestions, each with its draft, without the rule 1 and 2 ones about a workout a rule 1 week card among them
      * already changes ([RuleDraft.edits]): the card cuts a long run within its share and, on a calendar schedule, a run to
      * its per-run limit, so their own cards would edit the same workout again; a long run the card can't bring within its
-     * share ([RuleDraft.uncovered]) keeps its rule 2 card. Only a week card still shown covers them, so once the athlete
+     * share ([RuleDraft.uncovered]) keeps its rule 2 card. A rule 9 card that edits a workout a rule 1 week card changes
+     * is dropped too, so no two cards change one run. Only a week card still shown covers them, so once the athlete
      * dismisses it, the cards it stood in for come back.
      */
     private fun withoutWeekCovered(built: List<Pair<RuleDraft, Suggestion>>): List<Pair<RuleDraft, Suggestion>> {
-        val edited = built.flatMap { (d, _) -> d.edits.map { it.run.workout.id } }.toSet()
-        if (edited.isEmpty()) return built
+        val weekCardEdited =
+            built
+                .filter { (d, _) -> d.ruleId == RuleIds.rule(1) }
+                .flatMap { (d, _) -> d.edits.map { it.run.workout.id } }
+                .toSet()
+        // A rule 9 card that would re-edit a run a rule 1 week card changes; it comes back if still due after that.
+        val reEdits = { d: RuleDraft -> d.ruleId == RuleIds.rule(9) && d.edits.any { it.run.workout.id in weekCardEdited } }
+        val kept = built.filterNot { (d, _) -> reEdits(d) }
+        val edited = kept.flatMap { (d, _) -> d.edits.map { it.run.workout.id } }.toSet()
+        val spikeRuns =
+            kept
+                .filter { (draft, _) -> draft.ruleId == RuleIds.rule(9) }
+                .flatMap { (draft, _) -> listOfNotNull(draft.about?.workout?.id) + draft.edits.map { it.run.workout.id } }
+                .toSet()
+        if (edited.isEmpty() && spikeRuns.isEmpty()) return kept
         // A long run the card can't bring within its share keeps only its rule 2 card (review RR2-2).
-        val shareFixed = edited - built.flatMap { (d, _) -> d.uncovered }.toSet()
-        return built.filterNot { (d, _) ->
+        val shareFixed = weekCardEdited - kept.flatMap { (d, _) -> d.uncovered }.toSet()
+        return kept.filterNot { (d, _) ->
             val about = d.about?.workout?.id
+            val perRunAdvisoryId = d.comparedValues.firstOrNull()?.toLongOrNull()
             d.edits.isEmpty() &&
-                ((d.ruleId == RuleIds.rule(1) && about in edited) || (d.ruleId == RuleIds.rule(2) && about in shareFixed))
+                (
+                    (d.ruleId == RuleIds.rule(1) && (about in edited || about in spikeRuns || perRunAdvisoryId in spikeRuns)) ||
+                        (d.ruleId == RuleIds.rule(9) && about in edited) ||
+                        (d.ruleId == RuleIds.rule(2) && about in shareFixed)
+                )
         }
     }
 
@@ -168,10 +188,11 @@ object RulesEngine {
             analyse(
                 planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, basis, intent),
                 consolidated = false,
-            ).groupBy { it.ruleId }
+            ).filterNot { it.ruleId == RuleIds.rule(9) && it.targetKind in setOf(WorkoutKind.QUALITY, WorkoutKind.RACE) }
+                .groupBy { it.ruleId }
         return Rule.entries
             .filter { it.checks(plan.method.id, intent.planType) }
-            .map { RuleCheck(it, byRule[it.id]?.firstOrNull(), checkNotNull(it.checkName(intent))) }
+            .map { rule -> RuleCheck(rule, byRule[rule.id]?.firstOrNull(), checkNotNull(rule.checkName(intent))) }
     }
 
     /**
@@ -397,7 +418,7 @@ object RulesEngine {
                 ),
             action = action,
             threshold = draft.threshold,
-            targetKind = target?.kind,
+            targetKind = target?.kind ?: draft.subject?.kind,
             afterVolume = targeted?.let { runningVolume(it.plan, it.target, it.afterSteps) },
             volumeUnit = method?.volumeUnit?.takeIf { after != null },
             change = (draft.change ?: Rule.of(draft.ruleId)?.change).takeIf { after != null },
@@ -452,29 +473,40 @@ object RulesEngine {
                 ) to "${cut.run.workout.id}:$stable"
             }
         val edits = built.map { it.first }
-        val writable = edits.any { it.writable }
+        // A spike card moves what it cuts onto other runs, so it is written whole or not at all: never its additions alone.
+        val whole = draft.ruleId == RuleIds.rule(9)
+        val writable = if (whole) edits.all { it.writable } else edits.any { it.writable }
         val volumes = draft.edits.associate { it.run.workout.id to it.run.volume }
         val shownCut = { e: WeekEdit -> e.shownCut }
+        // A cut as its row shows it, −, or + for volume a spike card moves onto an easy run.
+        val signed = { cut: Double -> if (cut < 0.0) "+${v(-cut)}" else "−${v(cut)}" }
         val rows =
             edits.map { e ->
                 val yourself = if (e.writable) "" else ", yourself"
                 PlanDiffLine(
                     "${formatShortDate(e.date)} · ${e.before.name}",
                     v(volumes.getValue(e.workoutId)),
-                    "${v(e.volumeAfter)} (−${v(shownCut(e))}$yourself)",
+                    "${v(e.volumeAfter)} (${signed(shownCut(e))}$yourself)",
                 )
             }
         val byHand = edits.filterNot { it.writable }
+        val names = byHand.joinToString("; ") { "${formatShortDate(it.date)} ${it.before.name}, ${signed(shownCut(it))}" }
+        val these = if (byHand.size == 1) "this one" else "these"
         val handNotes =
-            if (byHand.isEmpty() || !writable) {
-                emptyList()
-            } else {
-                val names = byHand.joinToString("; ") { "${formatShortDate(it.date)} ${it.before.name}, −${v(shownCut(it))}" }
-                listOf(
-                    "RunningCoach can't rewrite ${if (byHand.size == 1) "this one" else "these"} exactly, so make " +
-                        "${if (byHand.size == 1) "it" else "them"} yourself in intervals.icu: $names. Accept applies the rest, " +
-                        "${v(byHand.sumOf(shownCut))} short of the full cut until you do.",
-                )
+            when {
+                byHand.isEmpty() -> emptyList()
+                whole ->
+                    listOf(
+                        "RunningCoach can't rewrite $these exactly: $names. Accept can't write the card whole, so make " +
+                            "every change in the table yourself in intervals.icu.",
+                    )
+                !writable -> emptyList()
+                else ->
+                    listOf(
+                        "RunningCoach can't rewrite $these exactly, so make ${if (byHand.size == 1) "it" else "them"} " +
+                            "yourself in intervals.icu: $names. Accept applies the rest, ${v(byHand.sumOf(shownCut))} short " +
+                            "of the full cut until you do.",
+                    )
             }
         val dropped =
             if (calendar || !writable) {

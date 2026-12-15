@@ -27,6 +27,7 @@ object CheckNames {
     const val DURATION = "duration"
     const val PACE_TARGET = "pace-target"
     const val LONG_RUN = "long-run"
+    const val RUN_SPIKES = "run-spikes"
     const val RACE_DATE = "race-date"
     const val CALENDAR = "calendar"
 

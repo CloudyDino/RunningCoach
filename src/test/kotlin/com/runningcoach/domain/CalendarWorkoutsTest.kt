@@ -748,6 +748,7 @@ class CalendarWorkoutsTest {
         withPlan: Boolean = false,
         planLimits: Map<LocalDate, Double> = emptyMap(),
         unit: DistanceUnit = DistanceUnit.KM,
+        spikeBaselineKm: Double? = 100.0,
     ): Pair<CalendarSchedule, List<Suggestion>> {
         val schedule =
             checkNotNull(
@@ -762,7 +763,11 @@ class CalendarWorkoutsTest {
                 ),
             )
         val activitiesFrom = mondayOnOrBefore(today).minusWeeks(HISTORY_WEEKS.toLong())
-        val history =
+        val basis =
+            Analytics.volumeBasis(history, today.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), emptyList())
+        val spikeHistory =
+            spikeBaselineKm?.let { RunVolume(today.minusDays(1).toKotlinLocalDate(), it * 1000) }?.let { listOf(it) }.orEmpty()
+        val historyInput =
             AnalysisInput(
                 today = today.toKotlinLocalDate(),
                 plan = null,
@@ -779,10 +784,13 @@ class CalendarWorkoutsTest {
                 completedWorkouts = emptyList(),
                 rejectedFingerprints = emptySet(),
                 calendarSpans = spans,
-                athleteBasis = Analytics.volumeBasis(history, today.toKotlinLocalDate(), VolumeUnit.DISTANCE_M, emptyList(), emptyList()),
+                athleteBasis = basis.copy(recentRuns = basis.recentRuns + spikeHistory),
             )
         return schedule to
-            RulesEngine.analyseCalendar(schedule.analysisInput(history, null, planLimits.mapKeys { it.key.toKotlinLocalDate() }), withPlan)
+            RulesEngine.analyseCalendar(
+                schedule.analysisInput(historyInput, null, planLimits.mapKeys { it.key.toKotlinLocalDate() }),
+                withPlan,
+            )
     }
 
     private companion object {

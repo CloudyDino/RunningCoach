@@ -171,10 +171,15 @@ object PlanGrid {
     }
 
     // PlanIntent fields added after b131b522, left out of every fingerprint: new records of a plan, not changes to it.
-    private val ADDED_INTENT_FIELDS = listOf("danielsMaxRun")
+    private val ADDED_INTENT_FIELDS = listOf("danielsMaxRun", "recoveryDistanceM")
+
+    // The weeks the spike guard held; none in a plan it holds no week of, which is then as main recorded it.
+    private const val NO_GUARD_HELD_WEEKS = ", guardHeldWeeks=[]"
 
     private fun intentText(plan: GeneratedPlan): String =
-        ADDED_INTENT_FIELDS.fold(plan.intent.toString()) { text, field -> text.replace(Regex(", $field=[^,)]*"), "") }
+        ADDED_INTENT_FIELDS
+            .fold(plan.intent.toString()) { text, field -> text.replace(Regex(", $field=[^,)]*"), "") }
+            .replace(NO_GUARD_HELD_WEEKS, "")
 
     private fun hash(text: String): String =
         MessageDigest

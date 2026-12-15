@@ -122,7 +122,12 @@ class MoveCheckTest {
         external = false,
         runsPerWeek = 5,
         effectiveCeiling = null,
-        basis = ProgressionBasis(),
+        // A run the day before the plan longer than any of its runs, so the spike guard holds none of them until a test
+        // gives its own recent runs.
+        basis =
+            ProgressionBasis(
+                recentRuns = listOf(RunVolume(start.minusDays(1).toKotlinLocalDate(), 100 * METERS_PER_MILE)),
+            ),
     )
 
     private fun check(input: MoveCheckInput) = MoveCheck.check(input)
@@ -177,6 +182,60 @@ class MoveCheckTest {
         assertEquals(emptyList(), check(base(dec(12), dec(14))).hardBlocks)
         // AC 34: a plan without a race ends on its last workout.
         assertEquals(listOf("After the plan's end (Sun 20 Dec 2026)"), check(base(dec(15), dec(21))).hardBlocks)
+    }
+
+    @Test
+    fun `a long run moved past its 30-day reference to after a short run breaks the spike guard, and moved back does not`() {
+        // A 6 mi run the day before the plan covers the 7 mi long run on 13 Dec. Moved to 8 Jan, 33 days on, only the
+        // 3 mi run of 6 Jan is in the 30 days before it, and 7 mi is over its 3.9 mi limit.
+        val workouts =
+            listOf(
+                on(dec(7), listOf(easyMi(3.0)), "Easy 3 mi"),
+                on(dec(13), listOf(longMi(7.0)), "Long Run 7 mi"),
+                on(jan(6), listOf(easyMi(3.0)), "Easy 3 mi"),
+                on(jan(10), listOf(easyMi(3.0)), "Easy 3 mi"),
+            )
+        val plan = classify(workouts, raceDate = null, requestedStart = start)
+        val move = { destination: LocalDate ->
+            check(
+                input(plan, dec(13), destination).copy(
+                    raceDate = null,
+                    intent = PlanIntent(PlanType.BASE),
+                    basis = ProgressionBasis(recentRuns = listOf(RunVolume(dec(6).toKotlinLocalDate(), mi(6.0)))),
+                ),
+            )
+        }
+
+        val spike = move(jan(8)).violations.single { it.label == Rule.R9.checkName }
+        assertEquals(jan(4), spike.weekMonday?.toJavaLocalDate())
+        assertTrue(Rule.R9.checkName !in move(dec(12)).labels())
+    }
+
+    @Test
+    fun `an in-progress plan's runs before today count toward the spike guard of a moved run`() {
+        // The check reads no activities and the record stores no recent runs: the 7 mi long run of 13 Dec, before today,
+        // stands in for what was run, so the 7.5 mi long run moved from 20 to 21 Dec is within its 9.1 mi limit, not
+        // over 1.3 times the 4 mi run of 19 Dec.
+        val workouts =
+            listOf(
+                on(dec(8), listOf(easyMi(3.0)), "Easy 3 mi"),
+                on(dec(13), listOf(longMi(7.0)), "Long Run 7 mi"),
+                on(dec(16), listOf(easyMi(3.0)), "Easy 3 mi"),
+                on(dec(19), listOf(easyMi(4.0)), "Easy 4 mi"),
+                on(dec(20), listOf(longMi(7.5)), "Long Run 7.5 mi"),
+                on(dec(23), listOf(easyMi(3.0)), "Easy 3 mi"),
+            )
+        val plan = classify(workouts, raceDate = null, requestedStart = start)
+        val moved =
+            check(
+                input(plan, dec(20), dec(21), today = dec(16)).copy(
+                    raceDate = null,
+                    intent = PlanIntent(PlanType.BASE),
+                    basis = ProgressionBasis(),
+                ),
+            )
+
+        assertTrue(Rule.R9.checkName !in moved.labels(), moved.labels().toString())
     }
 
     @Test
@@ -526,7 +585,10 @@ class MoveCheckTest {
 
     @Test
     fun `availability AC 110 the next analysis raises no suggestion for a finding a deletion accepted, while its workouts stay`() {
-        val plan = weeks(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(8.0, 10.0))
+        // Week 3 takes the second long-run exception at 24 mi, so week 4 rises from it within the build-rise cap and only
+        // rule 2 speaks for its long run (a rule 1 week card for a steeper rise would cut that long run itself).
+        val plan =
+            weeks(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(6.0, 8.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(8.0, 10.0))
         val deleted = id(jan(1))
         val share = DeleteCheck.check(deletion(plan, jan(1))).violations.single { it.label == longRunShare }
         // As WorkoutDeleteService stores it: for its slot, on its date, with the reason "Deleted workout".

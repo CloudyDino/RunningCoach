@@ -188,7 +188,12 @@ class TooHardPlanTest {
         i: Int,
     ): Double = plan.week(i).filter { it.kind != WorkoutKind.RACE }.sumOf { it.volume }
 
-    /** A Base plan built from a typed 30 mi current volume for an athlete who ran 12 mi weeks: too hard every way. */
+    /**
+     * A Base plan built from a typed 30 mi current volume for an athlete who ran 12 mi weeks: too hard every way. It is
+     * too hard for the progression, not for being under-run: the spike guard holds its first runs to 1.3 times the
+     * athlete's 2.4 mi runs, so their 12 mi weeks keep up with those, and its later weeks still rise past what their
+     * running allows.
+     */
     private fun overreached(): Pair<GeneratedPlan, List<RunActivity>> {
         val history = prePlan(12.0)
         return plan(history = history, current = 30 * mile, ceiling = 40 * mile) to history
@@ -202,7 +207,7 @@ class TooHardPlanTest {
 
         val card = realignCards(input(plan, history)).single()
 
-        assertEquals(tooHardReason("today", ran(40)), card.reason)
+        assertEquals(tooHardReason("today", RISES), card.reason)
         val proposal = proposalOf(card)
         assertEquals(listOf(RealignOption.REBUILD), proposal.options, "no layoff, no shift")
         assertEquals(RealignOption.REBUILD, proposal.option)
@@ -252,7 +257,7 @@ class TooHardPlanTest {
 
         val card = realignCards(input(plan, history)).single()
 
-        assertEquals(tooHardReason("tomorrow", ran(40)), card.reason)
+        assertEquals(tooHardReason("tomorrow", RISES), card.reason)
         assertEquals(today.plusDays(1), assertNotNull(proposalOf(card).plan).spec.startDate.toJavaLocalDate())
     }
 
@@ -492,7 +497,7 @@ class TooHardPlanTest {
 
         val card = realignCards(input(plan, history)).single()
 
-        assertEquals(tooHardReason("today", ran(20)), card.reason)
+        assertEquals(tooHardReason("today", RISES), card.reason)
         val proposal = proposalOf(card)
         assertEquals(layoff, proposal.layoff)
         assertEquals(listOf(RealignOption.REBUILD, RealignOption.SHIFT_LATER), proposal.options)
@@ -722,7 +727,7 @@ class TooHardPlanTest {
     fun `COR-4 a rejected too-hard card still leaves a later layoff its own Realign card`() {
         val (plan, pre) = overreached()
         val rejected = realignCards(input(plan, pre + steady(12.0, planStart, today))).single()
-        assertEquals(tooHardReason("today", ran(40)), rejected.reason)
+        assertEquals(tooHardReason("today", RISES), rejected.reason)
         // Then ten days missed.
         val later = today.plusWeeks(1)
         val layoff = DateStretch(later.minusDays(10), later.minusDays(1))
@@ -744,7 +749,7 @@ class TooHardPlanTest {
             card.reason,
         )
         assertEquals(Realigner.fingerprint(layoff), card.fingerprint)
-        assertEquals(tooHardReason("today", ran(20)), realignCards(input.copy(rejectedFingerprints = emptySet())).single().reason)
+        assertEquals(tooHardReason("today", RISES), realignCards(input.copy(rejectedFingerprints = emptySet())).single().reason)
     }
 
     @Test
@@ -830,12 +835,13 @@ class TooHardPlanTest {
     fun `AC 21, 26 a too-hard Race plan's card keeps its race, and one too close to rebuild is not writable`() {
         val history = prePlan(12.0)
         val race = raceDay
+        // Overreached as [overreached] is, so too hard for the progression.
         val plan = plan(goal = race(), history = history, current = 30 * mile, ceiling = 40 * mile)
         val ran = history + steady(12.0, planStart, today)
 
         val card = realignCards(input(plan, ran)).single()
 
-        assertEquals(tooHardReason("today", ran(40)), card.reason)
+        assertEquals(tooHardReason("today", RISES), card.reason)
         val goal = assertNotNull(proposalOf(card).plan).spec.goal
         assertEquals(PlanGoal.Race(race.toKotlinLocalDate(), TEN_K_M), goal)
         assertTrue(card.writable)
@@ -844,6 +850,7 @@ class TooHardPlanTest {
         val close = race.minusWeeks(4)
         val late = history + steady(12.0, planStart, close)
         val tooClose = realignCards(input(plan, late, close)).single()
+        // By then the plan's weeks have risen past the athlete's, who ran under half of the last two.
         assertEquals(tooHardReason("today", ran(30)), tooClose.reason)
         assertFalse(proposalOf(tooClose).acceptable)
         assertFalse(tooClose.writable)

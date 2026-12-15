@@ -2563,7 +2563,11 @@ class GeneratorHolderTest {
             assertEquals(next, peak)
             assertEquals(peak, plan.spec.volumeCeiling)
             assertEquals("", holder.state.value.ceiling.text)
-            assertTrue(plan.weekVolume(plan.spec.weekIndex(1)) >= 29 * METERS_PER_MILE, "${plan.weeks}")
+            // The plan is built from the typed 30 mi, but the spike guard holds week 1's three runs to 1.3 times the
+            // athlete's recorded 5 mi runs, 6.5 mi each.
+            assertEquals(30 * METERS_PER_MILE, plan.spec.currentVolume, 1e-6)
+            val week1 = plan.weekVolume(plan.spec.weekIndex(1))
+            assertTrue(week1 in 18.5 * METERS_PER_MILE..3 * 6.5 * METERS_PER_MILE + 1e-6, "${plan.weeks}")
             assertNull(holder.state.value.warning)
 
             val start = PlanRequestValidator.defaultStartDate(today)
@@ -3284,7 +3288,8 @@ class GeneratorHolderTest {
                     "Each level above your biggest week of the past year held 4 weeks",
                 )
             assertEquals(listOf("Reaches the ceiling at the safe build rate") + newTerritory + rules, checks.map { it.name })
-            assertEquals(if (method == MethodId.DANIELS) 9 else 7, checks.size)
+            // Rule 9's row, the single-run spike guard, is one of the rules.
+            assertEquals(if (method == MethodId.DANIELS) 10 else 8, checks.size)
             // The form's 10K tapers in race week alone, so it peaks the week before.
             if (method == MethodId.DANIELS) {
                 assertTrue("Volume peaks 1 week out, then falls every week" in checks.map { it.name }, "$checks")

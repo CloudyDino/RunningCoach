@@ -83,6 +83,8 @@ data class VerificationInput(
      * still holds.
      */
     val deletedWorkoutIds: Set<Long> = emptySet(),
+    /** Comparable completed runs before the plan was built, in the method's distance or duration unit. */
+    val runHistory: List<RunVolume> = emptyList(),
 )
 
 /**
@@ -172,7 +174,14 @@ object PlanVerifier {
     // workout count, which it never changes, are never held as pre-existing; the long-run check already compares with
     // the count before the move, and a move skips the step checks.
     private val BASELINED =
-        setOf(CheckNames.START_ALIGNMENT, CheckNames.ID_ORDER, CheckNames.RACE_DATE, CheckNames.CALENDAR, CheckNames.DUPLICATE_EVENT)
+        setOf(
+            CheckNames.START_ALIGNMENT,
+            CheckNames.ID_ORDER,
+            CheckNames.RACE_DATE,
+            CheckNames.CALENDAR,
+            CheckNames.DUPLICATE_EVENT,
+            CheckNames.RUN_SPIKES,
+        )
 
     /** The `event-link` detail when a moved event reads back without its plan link (move SPEC AC 101). */
     const val LINK_DROPPED = "plan link dropped; matched by event id"
@@ -183,7 +192,7 @@ object PlanVerifier {
     private val RACE_EFFORT_ZONES = setOf(Zone.M, Zone.T, Zone.I, Zone.R, Zone.SUB_T)
 
     // The checks of the app's own plan rules; an external plan's structure still FAILs on every other check.
-    private val RULE_CHECKS = setOf(CheckNames.TITLE, CheckNames.PACE_TARGET, CheckNames.LONG_RUN)
+    private val RULE_CHECKS = setOf(CheckNames.TITLE, CheckNames.PACE_TARGET, CheckNames.LONG_RUN, CheckNames.RUN_SPIKES)
 
     /**
      * [plan] verified as it will be written, before any write: one new folder holding its workouts with ids ascending
@@ -204,6 +213,7 @@ object PlanVerifier {
             plan.bands,
             plan.intent,
             spec.distanceUnit,
+            runHistory = RunSpikeGuard.withPostRace(spec.basis.recentRuns, plan.intent, spec.method.volumeUnit),
         )
     }
 
@@ -216,6 +226,7 @@ object PlanVerifier {
         raceDate: LocalDate?,
         intent: PlanIntent,
         today: LocalDate,
+        runHistory: List<RunVolume> = emptyList(),
     ): VerificationReport =
         preWrite(
             plan.folder,
@@ -228,6 +239,7 @@ object PlanVerifier {
             intent,
             plan.distanceUnit,
             plan.walksCounted,
+            RunSpikeGuard.withPostRace(runHistory, intent, plan.method.volumeUnit),
         )
 
     private fun preWrite(
@@ -241,6 +253,7 @@ object PlanVerifier {
         intent: PlanIntent,
         distanceUnit: DistanceUnit,
         walksCounted: Boolean = false,
+        runHistory: List<RunVolume> = emptyList(),
     ): VerificationReport =
         verify(
             VerificationInput(
@@ -258,6 +271,7 @@ object PlanVerifier {
                 intent = intent,
                 distanceUnit = distanceUnit,
                 walksCounted = walksCounted,
+                runHistory = runHistory,
             ),
         )
 
@@ -496,7 +510,7 @@ object PlanVerifier {
                 ) +
                     steps +
                     longRun(plan, input)
-            ).map(Checked::of) + raceDate(plan, input) + calendar(plan, input)
+            ).map(Checked::of) + runSpikes(plan, input) + raceDate(plan, input) + calendar(plan, input)
         return if (input.external) checks.map(::asInfoWhenRule) else checks
     }
 
@@ -663,6 +677,56 @@ object PlanVerifier {
             result(CheckNames.LONG_RUN, violations.size <= limit, "$share; ${violations.size} weeks, at most $limit allowed"),
         )
     }
+
+    /**
+     * The single-run spike guard (DOMAIN "Single-run spike guard"): each run, in date order, within 1.3 times the longest
+     * of [VerificationInput.runHistory] and the plan's runs in the 30 days before it. An easy or long run over it FAILs; a
+     * session or race over it, which the rules only advise on, is INFO. Each week holding an easy or long run over it is
+     * one problem, as a move's check finds a rule broken per week ([MoveCheck]), so a move that leaves no other week over
+     * it finds those pre-existing.
+     */
+    private fun runSpikes(
+        plan: AnalysedPlan,
+        input: VerificationInput,
+    ): Checked {
+        val history = input.runHistory.toMutableList()
+        val violations =
+            plan.workouts.sortedBy { it.date }.mapNotNull { run ->
+                val cap = RunSpikeGuard.limit(run.date, history)
+                val violation =
+                    cap?.takeIf { run.volume > it + VolumeMath.VOLUME_EPSILON }?.let {
+                        run to
+                            "${run.workout.name} on ${formatShortDate(run.date)} is " +
+                            "${formatVolume(plan.method, run.volume, plan.distanceUnit)}, over the " +
+                            "${formatVolume(plan.method, it, plan.distanceUnit)} 1.3× limit."
+                    }
+                if (run.volume > VolumeMath.VOLUME_EPSILON) history += RunVolume(run.date, run.volume)
+                violation
+            }
+        val hard = violations.filterNot { (run, _) -> run.kind == WorkoutKind.QUALITY || run.kind == WorkoutKind.RACE }
+        val detail =
+            violations.map { it.second }.ifEmpty { listOf("No run spikes over 1.3× the past 30 days' longest.") }.joinToString("; ")
+        val result =
+            CheckResult(
+                CheckNames.RUN_SPIKES,
+                when {
+                    hard.isNotEmpty() -> CheckStatus.FAIL
+                    violations.isNotEmpty() -> CheckStatus.INFO
+                    else -> CheckStatus.PASS
+                },
+                detail,
+            )
+        return Checked(
+            result,
+            hard
+                .map { (run, _) ->
+                    ProblemKey(CheckNames.RUN_SPIKES, mondayOnOrBefore(run.date), null, SPIKE_PROBLEM)
+                }.toSet(),
+        )
+    }
+
+    // The problem a week with a run over its spike limit has ([runSpikes]).
+    private const val SPIKE_PROBLEM = "a run over 1.3× the past 30 days' longest"
 
     /**
      * The failed long-run [check] as INFO, with the reasons given, when no more than [allowed] of its [failing] weeks hold

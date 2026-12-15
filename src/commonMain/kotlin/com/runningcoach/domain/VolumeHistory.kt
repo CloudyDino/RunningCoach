@@ -25,6 +25,7 @@ internal object VolumeHistory {
             recentInjury = recentInjury(reports, spans, today, RECENT_INJURY_WEEKS.toInt()),
             recentLongestRun = longestRun(activities, today, CURRENT_VOLUME_WEEKS.toInt(), unit),
             peakWeek = peakWeek(activities, today, unit),
+            recentRuns = RunSpikeGuard.history(activities, today, unit),
         )
 
     fun currentVolume(

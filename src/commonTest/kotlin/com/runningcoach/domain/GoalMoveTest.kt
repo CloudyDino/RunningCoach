@@ -11,6 +11,7 @@ class GoalMoveTest {
         assertEquals(GoalLine("Goal 50:00 → 51:30", 3090), GoalMove.line(3000, 3000, listOf(14, 7, 5)))
         assertEquals(GoalLine("Goal 50:00: choose a new race", null), GoalMove.line(3000, 3000, listOf(29)))
         assertEquals(3182, GoalMove.movedSec(3150, 1))
+        assertEquals(3183, GoalMove.movedSec(3151, 1))
     }
 
     @Test

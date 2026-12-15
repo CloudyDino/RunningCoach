@@ -14,7 +14,7 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutKind
 import kotlin.math.floor
 
-/** One workout an over-limit week's card changes: [run] to [steps], [cut] less volume in the plan's unit. */
+/** One workout a week card changes: [run] to [steps], [cut] less volume in the plan's unit (negative adds volume). */
 internal class WeekCut(
     val run: ClassifiedWorkout,
     val steps: List<StepNode>,

@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlin.math.ceil
+import kotlin.math.floor
 
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
 data class ValidationError(
@@ -161,9 +162,33 @@ object PlanRequestValidator {
         fitted(spec)?.let { return PlanValidation.Ok(withHold(spec, it) { ceiling }.spec) }
         val unheld = spec.copy(availability = PlanAvailability.NONE)
         // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
-        val minimum = minimumCeiling(unheld) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)
+        val minimum =
+            minimumCeiling(unheld)
+                ?: return PlanValidation.Blocked(
+                    PlanGenerator.spikeBlockedLimit(unheld)?.let { spikeBlockedMessage(it, req.method, req.distanceUnit) }
+                        ?: NO_FITTING_CEILING_MESSAGE,
+                )
         val message = ceilingMessage(ceiling, minimum, req.runsPerWeek, req.method.volumeUnit, req.distanceUnit)
         return PlanValidation.Invalid(listOf(ValidationError(FIELD_VOLUME_CEILING, message)))
+    }
+
+    /**
+     * Why no plan fits when the spike guard holds a run to [limit], under [method]'s shortest run (DOMAIN "Single-run
+     * spike guard"): the most the athlete's recent runs allow, rounded down, beside that shortest run, rounded up.
+     */
+    internal fun spikeBlockedMessage(
+        limit: Double,
+        method: TrainingMethod,
+        distanceUnit: DistanceUnit,
+    ): String {
+        val most =
+            when (method.volumeUnit) {
+                VolumeUnit.DISTANCE_M -> "${formatOneDecimal(floor(limit / distanceUnit.metres * TENTHS) / TENTHS)} ${distanceUnit.label}"
+                VolumeUnit.TIME_SEC -> "${floor(limit / SECONDS_PER_MINUTE).toInt()} min"
+            }
+        return "Your runs of the past 30 days allow no run longer than $most, as no run may be more than 1.3 times the " +
+            "longest of the 30 days before it, and this method's shortest run is " +
+            "${volumeText(method.easyRunMinimum, method.volumeUnit, distanceUnit)}. Run a little longer first."
     }
 
     /**
@@ -387,6 +412,14 @@ object PlanRequestValidator {
                         ValidationError(
                             FIELD_ANCHOR,
                             "The fitness anchor (VDOT ${formatOneDecimal(anchorVdot)}) is outside the range this method can pace.",
+                        ),
+                    )
+                } else if (!Vdot.isPlausible(anchorVdot)) {
+                    add(
+                        ValidationError(
+                            FIELD_ANCHOR,
+                            "The fitness anchor (VDOT ${formatOneDecimal(anchorVdot)}) is no runner's: RunningCoach paces " +
+                                "VDOT ${Vdot.MIN_PLAUSIBLE_VDOT.toInt()}–${Vdot.MAX_PLAUSIBLE_VDOT.toInt()}.",
                         ),
                     )
                 }

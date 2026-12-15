@@ -27,12 +27,15 @@ import com.runningcoach.domain.PlanSpec
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PlanVerifier
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RecoveryRace
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RulesEngine
+import com.runningcoach.domain.RunSpikeGuard
+import com.runningcoach.domain.RunVolume
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.StepIntensity
@@ -41,6 +44,7 @@ import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
+import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.VolumeMath
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
@@ -53,6 +57,8 @@ import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.volume
 import com.runningcoach.domain.wireText
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.minus
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
@@ -73,6 +79,32 @@ object PlanFixtures {
     val FIVE_K_ANCHOR = AnchorCandidate(AnchorSource.MANUAL, TODAY.minusDays(10).toKotlinLocalDate(), FIVE_K_M, 1500.0, null)
 
     private const val EPSILON = 1e-6
+
+    /**
+     * The runs a request's basis holds for the spike guard when [recentLongestRun] is its recent longest run: that run,
+     * on the last day the app reads a recent longest run from (the Sunday before [TODAY]'s week), as the app's recent
+     * runs would hold it ([com.runningcoach.domain.VolumeHistory]); none without one.
+     */
+    fun recentRuns(recentLongestRun: Double?): List<RunVolume> =
+        listOfNotNull(
+            recentLongestRun?.let {
+                RunVolume(TODAY.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusDays(1).toKotlinLocalDate(), it)
+            },
+        )
+
+    /**
+     * A history whose long run, [athleteLongestRun], is 25 days before [start], near the edge of the spike guard's
+     * 30-day window, with three runs since, each short enough that 1.3 times one is under [method]'s shortest run: read
+     * without the plan's own runs, a day of week 1 whose window has lost the long run would allow no run at all.
+     */
+    fun edgeHistory(
+        method: TrainingMethod,
+        start: kotlinx.datetime.LocalDate = START.toKotlinLocalDate(),
+    ): List<RunVolume> {
+        val short = method.easyRunMinimum * 0.7
+        return listOf(RunVolume(start.minus(25, DateTimeUnit.DAY), athleteLongestRun(method))) +
+            listOf(20, 13, 6).map { RunVolume(start.minus(it, DateTimeUnit.DAY), short) }
+    }
 
     /** A ceiling every fixture plan fits under, in either unit. */
     const val GENEROUS_CEILING = PlanGenerator.LARGEST_CEILING
@@ -176,7 +208,12 @@ object PlanFixtures {
             longRunDay = kotlinx.datetime.DayOfWeek.valueOf(longRunDay.name),
             volumeCeiling = ceiling,
             today = TODAY.toKotlinLocalDate(),
-            basis = ProgressionBasis(currentVolume = currentVolume, recentLongestRun = recentLongestRun),
+            basis =
+                ProgressionBasis(
+                    currentVolume = currentVolume,
+                    recentLongestRun = recentLongestRun,
+                    recentRuns = recentRuns(recentLongestRun),
+                ),
             downWeekEvery = downWeekEvery,
             availability = availability,
             limitedWeekdays = limitedWeekdays.mapKeys { kotlinx.datetime.DayOfWeek.valueOf(it.key.name) },
@@ -185,7 +222,8 @@ object PlanFixtures {
 
     /**
      * The marathon-capable athlete's Post-race request after a [raceDistanceM] race on [raceDate], the day before [start]
-     * by default, with that athlete's volume as V_race and no ceiling, as the plan builder sends it (SPEC AC 108).
+     * by default, with that athlete's volume as V_race and no ceiling, as the plan builder sends it (SPEC AC 108). The
+     * race is among the athlete's recent runs, as the app reads a race already run.
      */
     fun postRaceRequest(
         method: TrainingMethod,
@@ -203,6 +241,17 @@ object PlanFixtures {
             postRace = RecoveryRace(raceDate.toKotlinLocalDate(), raceDistanceM),
             vRace = athleteVolume(method),
         ).copy(startDate = start.toKotlinLocalDate())
+            .withBasis { copy(recentRuns = recentRuns + RunVolume(raceDate.toKotlinLocalDate(), raceVolume(method, raceDistanceM))) }
+
+    /** A race of [distanceM] as [method] measures a run: its distance, or its time at the fixture anchor's VDOT. */
+    private fun raceVolume(
+        method: TrainingMethod,
+        distanceM: Double,
+    ): Double =
+        when (method.volumeUnit) {
+            VolumeUnit.DISTANCE_M -> distanceM
+            VolumeUnit.TIME_SEC -> Vdot.raceTimeSec(AnchorSelector.anchorVdot(FIVE_K_ANCHOR), distanceM)
+        }
 
     /**
      * The marathon-capable athlete's request: [runs] a week on the weekdays not [unavailable], [weeks] weeks to a race on
@@ -450,11 +499,30 @@ object PlanFixtures {
         ) * unit
     }
 
-    /** No plan-check finding on [plan] (SPEC AC 178) and no FAIL in its pre-write checks (AC 179). */
+    /**
+     * No plan-check finding on [plan] (SPEC AC 178), no FAIL in its pre-write checks (AC 179), and no run, a session's
+     * included, past the spike guard ([assertNoRunSpikes]), which the checks hold sessions to as advice only.
+     */
     fun assertIntentHolds(plan: GeneratedPlan) {
         val findings = RulesEngine.planChecks(plan, TODAY.toKotlinLocalDate()).mapNotNull { it.finding }
         assertEquals(emptyList(), findings.map { "${it.ruleId}: ${it.reason}" }, "AC 178 plan checks")
         assertEquals(emptyList(), PlanVerifier.preWrite(plan, TODAY.toKotlinLocalDate()).failing, "AC 179 pre-write checks")
+        assertNoRunSpikes(plan)
+    }
+
+    /**
+     * Every run of [plan] but its race within 1.3 times the longest run in the 30 days before it, read from the steps:
+     * the runs its basis records and, in a distance plan, a Post-race plan's race, then the plan's own runs by date.
+     */
+    fun assertNoRunSpikes(plan: GeneratedPlan) {
+        val unit = plan.spec.method.volumeUnit
+        val history = RunSpikeGuard.withPostRace(plan.spec.basis.recentRuns, plan.intent, unit).toMutableList()
+        for (run in plan.workouts.filter { it.kind != WorkoutKind.RACE }.sortedBy { it.date }) {
+            val volume = stepVolume(run, unit)
+            val limit = RunSpikeGuard.limit(run.date, history)
+            kotlin.test.assertTrue(limit == null || volume <= limit + EPSILON, "spike guard: ${run.date} ${run.name} $volume over $limit")
+            history += RunVolume(run.date, volume)
+        }
     }
 
     /**
@@ -491,13 +559,14 @@ object PlanFixtures {
 
     /**
      * Every suggestion on [plan] as the plan builder's checks read it (`RulesEngine.planChecks`), but judged with
-     * [intent], the race on [raceDate] and the athlete's [spans].
+     * [intent], the race on [raceDate] and the athlete's [spans], its workouts read as [written].
      */
     fun analyse(
         plan: GeneratedPlan,
         intent: PlanIntent,
         raceDate: LocalDate? = plan.spec.raceDate?.toJavaLocalDate(),
         spans: List<CalendarSpan> = emptyList(),
+        written: List<PlanWorkout> = plan.written(),
     ): List<Suggestion> {
         val spec = plan.spec
         return RulesEngine.analyse(
@@ -506,7 +575,7 @@ object PlanFixtures {
                 plan =
                     WorkoutClassifier.classify(
                         plan.previewFolder,
-                        plan.written(),
+                        written,
                         spec.method,
                         raceDate?.toKotlinLocalDate(),
                         requestedStartDate = spec.startDate,
@@ -578,3 +647,12 @@ fun PlanRequest.withBasis(change: ProgressionBasis.() -> ProgressionBasis): Plan
 
 /** This spec with its progression basis changed by [change]; its current volume stays [PlanSpec.currentVolume]. */
 fun PlanSpec.withBasis(change: ProgressionBasis.() -> ProgressionBasis): PlanSpec = copy(basis = basis.change())
+
+/**
+ * This spec as for a runner who ran a whole week's [currentVolume][PlanSpec.currentVolume] in one run the day before it
+ * starts: no run of its first weeks passes 1.3 times that, so the spike guard leaves them as without it.
+ */
+fun PlanSpec.withLongRecentRun(): PlanSpec {
+    val run = RunVolume(startDate.minus(1, kotlinx.datetime.DateTimeUnit.DAY), currentVolume)
+    return withBasis { copy(recentRuns = listOf(run)) }
+}

@@ -25,11 +25,13 @@ object DownWeeks {
         spec: PlanSpec,
         held: Set<Int>,
         sizeAfter: (previousFullWeek: Int) -> DownWeekSize?,
-    ): Map<Int, DownWeekSize> =
-        candidates(spec)
-            .filter { spec.weekIndex(it) !in held && spec.weekIndex(it) - 1 !in held }
-            .mapNotNull { fullWeek -> sizeAfter(fullWeek - 1)?.let { fullWeek to it } }
-            .toMap()
+    ): Map<Int, DownWeekSize> = eligible(spec, held).mapNotNull { fullWeek -> sizeAfter(fullWeek - 1)?.let { fullWeek to it } }.toMap()
+
+    /** The [candidates] that neither hold nor follow a [held] week index (AC 96): those [placed] sizes. */
+    internal fun eligible(
+        spec: PlanSpec,
+        held: Set<Int>,
+    ): List<Int> = candidates(spec).filter { spec.weekIndex(it) !in held && spec.weekIndex(it) - 1 !in held }
 
     /**
      * The down week after a full week of [previousVolume] whose long run is [previousLong], in whole [unit]s: [SHARE]

@@ -386,6 +386,7 @@ class RevisionService(
                     replacedLongestRuns =
                         PlanRevision.withChangedLongestRuns(weeks.replacedLongestRuns, plan, action.ops, start),
                     replacedVolumes = weeks.replacedVolumes,
+                    guardHeldWeeks = weeks.guardHeldWeeks.sorted(),
                     stretches =
                         replaced.stretches.filter { touches(it, start, last) } +
                             DtoMapping.stretchRecord(action.stretch, Availability.UNAVAILABLE),

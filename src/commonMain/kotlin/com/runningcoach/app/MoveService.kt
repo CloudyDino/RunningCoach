@@ -23,6 +23,7 @@ import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.RunSpikeGuard
 import com.runningcoach.domain.VerificationInput
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
@@ -711,6 +712,14 @@ class MoveService(
                 throw e
             }
         val intent = recorded.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE
+        val runHistory =
+            recorded.basis
+                ?.let(DtoMapping::progressionBasis)
+                ?.recentRuns
+                .orEmpty()
+                .let { history ->
+                    read.plan.method?.let { RunSpikeGuard.withPostRace(history, intent, it.volumeUnit) } ?: history
+                }
         val base =
             VerificationInput(
                 folder = read.folder,
@@ -735,6 +744,7 @@ class MoveService(
                 distanceUnit = recorded.planUnit,
                 walksCounted = recorded.walksCountedIn,
                 deletedWorkoutIds = recorded.recordedDeletions,
+                runHistory = runHistory,
             )
         val expectedEvents =
             moves.mapNotNull { m ->

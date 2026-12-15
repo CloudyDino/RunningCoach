@@ -1,7 +1,7 @@
 package com.runningcoach.domain
 
 /**
- * Rule ids a suggestion carries: `R/AGENTS.md` §6 rules 0–8, the injury-confirm advisory, the threshold advisory,
+ * Rule ids a suggestion carries: `R/AGENTS.md` §6 rules 0–9, the injury-confirm advisory, the threshold advisory,
  * the Away and Limited cards on time away and limited days (SPEC AC 61, 80) and the Realign card (AC 133).
  */
 object RuleIds {

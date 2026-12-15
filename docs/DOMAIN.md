@@ -177,6 +177,12 @@ override. Never use the athlete's past maximum. The allowed volume depends on th
   starts a new level, and a lower week counts toward the hold. Without a current volume the first week sets the level.
   A partial lead-in counts as if it had every weekly run. Its suggestions are advisory when the plan is not fully
   labelled, as for every rule.
+- Either way, a full week is also held to 30% over the full week before it as planned, a down week counting as the
+  week it replaced (see Weekly build-rise cap), and each level rises at most 30% of the one before. A week rule 1
+  does not judge (a calendar week the schedule only partly covers, a down week or the week after it), an empty week
+  and a week holding an unreadable run set no cap for the week after them. Walked from a basis, a week rises from the
+  larger of the week before and the level going in, so a cutback no record marks as a down week is read as one (user
+  review 2026-12-14).
 
 Decision: a plan the app built records its intent: its down weeks and its away, limited and return-window days. Rules
 1, 2 and 5 leave out each down week, the week after it and every week holding one of those days, since the generator
@@ -322,10 +328,48 @@ Test: [InjuryRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/Injury
 
 ## Pace maths
 
+### §6 rule 9: Single-run spike guard
+
+Each run from today longer than 1.3 times the longest run of the 30 days before it (see Single-run spike guard) is
+flagged. Its 30 days read the runs the plan's record stores, the athlete's activities up to today and the plan's runs
+from today on by date; a planned run before today counts only as the activity it became. The Checks card and a move
+preview read no activities, so there a planned run before today stands in for what was run that day. It holds a
+Post-race plan's runs too, though rule 1 holds that plan's volume to nothing. Each run is judged after the runs before
+it as the cards that can be written whole cut them, so accepting such a card raises none in a later week; a run a card
+only advises on, which the athlete may never shorten, leaves every later run judged as written, as the verifier judges
+it. Within a week, the card is first built with every easy or long run over the guard cut, and the week is judged
+again, assuming only the cuts the card does make, while it would leave one of them uncut; that set only shrinks, so
+the week settles. A week's easy and long runs over it get one card ("Run spike · week of 8 Mar") that trims each to
+its limit, the stricter of the guard's and rule 1's per-run limit, and moves what it cuts onto the week's other easy
+runs from today, each only as far as its own limits allow: its guard limit with the runs before it as edited, rule 1's
+per-run limit, Daniels' longest run, a limited day's cap, and the week's longest other run, so the long run stays the
+longest. What no easy run can take leaves the week smaller. Rows show a cut as − and an added amount as +. A session
+or race over its limit, a run the rules never edit or whose text cannot be rewritten, and a run with no easy run to
+take any of its cut get advice only. Rule 1's per-run advisory on a run the card covers is dropped, and while a rule 1
+week card changes any run the card would change, the rule 1 card stands in for it; the card returns if the run is
+still over once that card is accepted or dismissed. A card is written whole: when any of its changes can't be written
+exactly it has no Accept, and its note asks the athlete to make every change themselves. Accept writes the card as
+every week card is written, on desktop and in the browser alike. The Checks card's rule 9 row fails on an easy or long
+run over the guard, not on a session or race; the verifier's run-spikes check FAILs on one and is INFO for a session
+or race, and after a move or Accept only a week with a run over the guard that had none before fails it. A move
+preview flags a week the move puts a run over the guard in. Shift later in Realign shortens each easy and long run its
+return would put over the guard.
+
+Source: [VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt),
+[PlanVerifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanVerifier.kt),
+[Realigner.kt](/src/commonMain/kotlin/com/runningcoach/domain/Realigner.kt)
+Test: [RunSpikeRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/RunSpikeRulesTest.kt),
+[MoveCheckTest.kt](/src/test/kotlin/com/runningcoach/domain/MoveCheckTest.kt),
+[RealignerTest.kt](/src/test/kotlin/com/runningcoach/domain/RealignerTest.kt)
+
 ### Pace: VDOT from a race
 
 A race's distance and time give an average velocity. The oxygen cost of running at that velocity, divided by the
-share of VO2max a runner can hold for that race's duration, is the race's VDOT (Daniels ch. 5).
+share of VO2max a runner can hold for that race's duration, is the race's VDOT (Daniels ch. 5). Paces and race
+times are solved from the formulas at any VDOT the solver reaches, below Daniels' published table (VDOT 30–85, 4th ed.,
+Table 5.2) too, so a slow runner is paced however slow. Only a VDOT below 10 or above 100 is refused, as no runner's
+fitness: goal prefills return no prediction for it and plan validation points to the fitness anchor, naming the
+10–100 range. User decision (no book source).
 
 Source: [Vdot.kt](/src/commonMain/kotlin/com/runningcoach/domain/Vdot.kt)
 Test: [VdotTest.kt](/src/test/kotlin/com/runningcoach/domain/VdotTest.kt)
@@ -513,7 +557,39 @@ and chapter) or is marked as the app's own choice.
   LIMITED or UNAVAILABLE injured event covers any of those days (a NORMAL one does not), the plan builds from current
   volume at the build step, and the safe-build warning names the recent injury. app default (no book source)
 - **Build step**: from established volume, or from current volume with nothing to regain, a rise adds at most one
-  per-session step per weekly run, and never more than 10 steps (Daniels ch. 13).
+  per-session step per weekly run, and never more than 10 steps (Daniels ch. 13; ch. 4's "1 mile per run" a week, a
+  Singles step being a mile's time at the E band's fast end), and never more than 30% of the level it rises from (see
+  Weekly build-rise cap).
+- **Weekly build-rise cap**: no full week rises more than the lesser of its runs' per-session steps (at most 10) and
+  30% of the full week before it (30% cap: user decision 2026-12-14), in Daniels and Singles plans alike. A 6 mi week
+  over 7 runs rises to 7.8 mi, not 13; each level is still held its weeks. The generator caps both: each build level
+  rises at most 30% of the level before it, and each full week lands at most 30% over the full week before it as built
+  (a down week counts as the week it replaced, so the week back from a down week is not held back by the down week's
+  own, lower volume). The cap bounds where a week lands rather than lowering its target, so a
+  week whose capped runs take volume is still raised toward its level. Exempt: full week 1, which rises from no full
+  week; the regain tiers below established volume (1/3 to 1/2 to 3/4 to all, Daniels ch. 9); a week holding or after
+  time away, a limited day or a return window, whose graded return sets it; a week after one the spike guard held after
+  time away; a Post-race plan's recovery and rebuild; and the partial lead-in, taper and race weeks, which do not rise.
+  Rule 1 holds every week to the cap too, reading the weeks as planned. A generated plan with stored levels rises from
+  the full week before it as planned, so a week built at its level after a week cut by hand is flagged (user decision
+  2026-12-14). An external plan, a calendar schedule and a generated plan without a stored basis are walked from the
+  athlete's basis, and a week of theirs rises from the larger of the full week before it and the walked level going
+  in, so a cutback no record marks as a down week (30, 21, 30 mi) is not flagged, while a jump past 30% of the level
+  still is (user review 2026-12-14). A week rule 1 does not judge (a calendar week the schedule only partly covers or
+  whose runs cannot all be read, a down week or the week after it), a week with no volume (a gap, or runs deleted in
+  intervals.icu) and a week holding a run whose steps cannot be read set no cap for the week after them, as their
+  volume understates the athlete's. The cap skips the week after an empty week, with no card ahead of it, since the
+  athlete may still run that week unplanned; a real layoff is handled by rule 0 once it has passed (user decision
+  2026-12-15). Rule 1's card cuts the week back within the cap ("The week before holds 6.0 mi, and no week may rise
+  more than 30% over the week before it."), and the move preview flags a move that breaks it. The cap only lowers
+  what a week may hold, so it adds no loop: the passes' bounds still only fall, and the spike guard's rebuilds still
+  each lower a run's limit. A plan none of whose weeks or levels rises past 30% is built exactly as before. app default (no book source) for how the plan keeps it.
+  Source: [ProgressionRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/ProgressionRule.kt),
+  [PlanGenerator.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanGenerator.kt),
+  [VolumeRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
+  Test: [BuildRiseCapTest.kt](/src/test/kotlin/com/runningcoach/domain/BuildRiseCapTest.kt),
+  [ProgressionTest.kt](/src/test/kotlin/com/runningcoach/domain/ProgressionTest.kt),
+  [MainPlanEqualityTest.kt](/src/test/kotlin/com/runningcoach/domain/MainPlanEqualityTest.kt)
 - **Build hold**: each build level is held 4 weeks from the week it was first reached, the longer end of the book's
   range (Daniels ch. 4; Daniels ch. 13). A Daniels race plan whose 4-week plan falls short of its race's needs (see Plan
   fit) holds each level 3 weeks instead, the shorter end of the same range ("at least 3 or 4 weeks", Daniels ch. 4),
@@ -564,10 +640,44 @@ and chapter) or is marked as the app's own choice.
   a given target.
 - **Per-run step**: no run is longer than the larger of the athlete's longest run of the last 4 completed weeks and
   the longest run in earlier plan weeks, plus one per-session step: 1 mi for Daniels, the Singles time step below
-  for Singles. The plan builds its long runs up from the per-run baseline, so full week 1's longest run may sit below
+  for Singles, nor than the single-run spike guard below allows. The plan builds its long runs up from the per-run baseline, so full week 1's longest run may sit below
   that recent run. Decision (user, QA report 2026-12-05): that conservative start stays, and a Race or Base plan whose
   week-1 longest run is more than the rounding tolerance below the recent longest run says so in the preview: "Long
   runs start below your recent 3.0 mi and build up." app default (no book source)
+- **Single-run spike guard**: no run may be longer than 1.3 times the longest run of the 30 calendar days before it:
+  the runs completed before the plan (the 30 days of runs the plan's record stores) and, in a distance plan, a
+  Post-race plan's race, then the plan's own earlier runs by date, those earlier in the same week included. Daniels
+  compares distance, Singles moving duration; nothing compares load. A run with no run in its 30 days has no
+  reference and only the per-run step holds it, so for a runner with no recorded run the plan's first run is free
+  and every later one is held to the runs before it. The study found more injuries once a run passed the longest of
+  the 30 days before it by more than 10% (Brandt Frandsen et al., *BJSM* 59(17):1203–1210, 2025, PMID 40623829);
+  1.3 is the user's chosen limit, not a threshold the study set. Decision (user, 2026-12-14): the generator folds it
+  into the per-run limit, the stricter of the per-run step above and 1.3 times the reference. A week is built as
+  before; only when a run of it passes the guard is it built again under the stricter limit, at the most its runs can
+  reach each at that limit (the weekly target's runs-per-week term with the folded limit), so the week is aimed at a
+  volume it can hold, and a Daniels week reads its band from that target. Its limit is the lesser of a unit under the
+  limit before and the limit of its first run over the guard, and 1.3 times the longest run before the week as of its
+  first run day when a run can keep that; a later day's 30 days hold the week's own earlier runs, so a long run leaving
+  the window then blocks nothing those runs cover. Each rebuild lowers the limit a whole unit or more, so the rebuilds
+  end. The weekly level is not lowered: the
+  next week returns to its level as far as the guard then allows. Weeks are guarded one by one from what was built,
+  lead-in, down weeks, taper and race week (its kept long run too) included; a week as built before time away reads
+  the plan without its time away, and a week as run reads the runs as dated, so a week after a long stretch away or a
+  down week may be held lower than without it, and is then left out of the plan's shape and long-run share checks as
+  the weeks around time away are; the plan stores those weeks, so rule 5 leaves them out of its peak's shape too, while
+  rule 1 still holds them to their rise. Post-race recovery runs are shortened to the guard by date. A plan none of
+  whose runs passes the guard is built exactly as without it: the weeks' shape bounds (no week above the peak) are first
+  settled without the guard and the guarded build starts from them, so an earlier pass's run over the guard that the
+  shape then lowered changes nothing. When the athlete's recent runs hold a run under the method's
+  shortest run, no plan is built: "Your runs of the past 30 days allow no run longer than 18 min, as no run may be
+  more than 1.3 times the longest of the 30 days before it, and this method's shortest run is 20 min. Run a little
+  longer first." The analysis applies it as §6 rule 9. app default (no book source) for how the plan keeps it.
+  Source: [RunSpikeGuard.kt](/src/commonMain/kotlin/com/runningcoach/domain/RunSpikeGuard.kt),
+  [PlanGenerator.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanGenerator.kt)
+  Test: [RunSpikeGuardTest.kt](/src/commonTest/kotlin/com/runningcoach/domain/RunSpikeGuardTest.kt),
+  [RunSpikeExamplesTest.kt](/src/test/kotlin/com/runningcoach/domain/RunSpikeExamplesTest.kt),
+  [MainPlanEqualityTest.kt](/src/test/kotlin/com/runningcoach/domain/MainPlanEqualityTest.kt),
+  [PlanGeneratorPropertiesTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanGeneratorPropertiesTest.kt)
 - **Rounding tolerance**: the generator sizes runs in tenths of the plan's unit (Daniels: 0.1 mi, or 0.1 km in a
   plan written in kilometres) or whole minutes (Singles) and floors them, so a week may land up to 2 of those units
   from the volume its level gives it; the tolerance is 0.2 mi or 2 min in either unit. Rule 1
@@ -922,7 +1032,8 @@ Method. Every item names its book source (author, book and chapter) or is marked
   switch. Both methods plan every standard distance, so no switch has to change it. app default (no book source)
 - **Goal-time gain**: the goal time prefills with the time the selected anchor's VDOT predicts, plus 1 VDOT per 8 full
   weeks to the race, race week included (Daniels DRF ch. 16), at most +2, rounded up to the whole second; full weeks
-  away slow it 1% each (Daniels DRF ch. 9). Without an anchor there is no prefill, and a typed goal is never replaced.
+  away slow it 1% each (Daniels DRF ch. 9), with both away-adjustment paths rounding up to the slower whole second.
+  Without an anchor there is no prefill, and a typed goal is never replaced.
   Nor is there one for a distance whose race readiness tier the athlete does not meet for the method: a goal there is
   theirs to type, and only then does the readiness note advise on it. An untouched goal follows the distance and method.
   The +2 cap and the rounding are app defaults.

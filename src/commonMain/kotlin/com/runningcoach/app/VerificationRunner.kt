@@ -7,6 +7,7 @@ import com.runningcoach.domain.CheckResult
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanVerifier
+import com.runningcoach.domain.RunSpikeGuard
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VerificationInput
 import com.runningcoach.domain.VerificationReport
@@ -41,6 +42,14 @@ class VerificationRunner(
         val resources = preferenceReadResources(athleteId, session.verificationOwnerId, folderId)
         val prefs = session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
         val record = prefs.plans[folderId.toString()]
+        val intent = record?.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE
+        val basisRuns =
+            record
+                ?.basis
+                ?.let(DtoMapping::progressionBasis)
+                ?.recentRuns
+                .orEmpty()
+        val runHistory = method?.let { RunSpikeGuard.withPostRace(basisRuns, intent, it.volumeUnit) } ?: basisRuns
         return PlanVerifier.verify(
             VerificationInput(
                 folder = folder,
@@ -54,13 +63,14 @@ class VerificationRunner(
                 today = today,
                 scope = scope,
                 external = record?.external ?: true,
-                intent = record?.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,
+                intent = intent,
                 movedWorkoutIds = record?.movedWorkouts?.keys.orEmpty(),
                 movedEvents = record?.movedEventsOf(athleteId, futureEvents.orEmpty().map { it.id }).orEmpty(),
                 acceptedDeviations = record?.let(DtoMapping::acceptedDeviations).orEmpty(),
                 distanceUnit = record.planUnit,
                 walksCounted = record.walksCountedIn,
                 deletedWorkoutIds = record?.recordedDeletions.orEmpty(),
+                runHistory = runHistory,
             ),
         )
     }
@@ -75,6 +85,7 @@ class VerificationRunner(
                 CheckNames.DURATION,
                 CheckNames.PACE_TARGET,
                 CheckNames.LONG_RUN,
+                CheckNames.RUN_SPIKES,
                 CheckNames.RACE_DATE,
                 CheckNames.CALENDAR,
             ).map { CheckResult(it, CheckStatus.SKIPPED, detail) }

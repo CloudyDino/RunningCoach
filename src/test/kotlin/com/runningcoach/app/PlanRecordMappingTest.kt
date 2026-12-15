@@ -5,6 +5,7 @@ import com.runningcoach.data.DateRangeRecord
 import com.runningcoach.data.FitnessAnchorRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.data.RunVolumeRecord
 import com.runningcoach.data.StretchRecord
 import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.domain.AcceptedDeviation
@@ -118,7 +119,13 @@ class PlanRecordMappingTest {
                 requestedStartDate = spec.startDate.toJavaLocalDate().toString(),
                 runsPerWeek = spec.runsPerWeek,
                 peakCeiling = spec.volumeCeiling,
-                basis = ProgressionBasisRecord(spec.currentVolume, recentLongestRun = spec.basis.recentLongestRun),
+                basis =
+                    ProgressionBasisRecord(
+                        spec.currentVolume,
+                        recentLongestRun = spec.basis.recentLongestRun,
+                        // The recent runs the spike guard read, so the plan's checks read them again.
+                        recentRuns = spec.basis.recentRuns.map { RunVolumeRecord(it.date.toString(), it.volume) },
+                    ),
                 planType = "RACE",
                 // A 10K tapers in race week alone.
                 taperWeeks = 0,
@@ -243,7 +250,9 @@ class PlanRecordMappingTest {
                             PlanFixtures.TODAY.toKotlinLocalDate(),
                         ).associate { it.rule to it.finding?.reason }
 
-                assertEquals(preview, written, "${method.id}")
+                assertEquals(preview, written.checks, "${method.id}")
+                // A card the analysis lists says what the Checks card does; one a rule 1 week card stands in for is unlisted.
+                written.listed.forEach { (rule, reason) -> assertEquals(preview[rule], reason, "${method.id} $rule") }
             }
             assertTrue(
                 RulesEngine.planChecks(edited(built), PlanFixtures.TODAY.toKotlinLocalDate()).any { it.finding != null },
@@ -252,30 +261,35 @@ class PlanRecordMappingTest {
         }
     }
 
-    /** Each plan-shape rule's first finding on [plan] written and analysed from its [record], as the analysis reads it. */
+    /**
+     * Each plan-shape rule's first finding on [plan] written and judged from its [record], as the Checks card judges a
+     * plan ([checks]), and the first reason of each rule the written plan's analysis lists a card for ([listed]).
+     */
     private fun writtenChecks(
         plan: GeneratedPlan,
         record: PlanRecord,
-    ): Map<Rule, String?> {
+    ): WrittenChecks {
         val method = plan.spec.method
         val raceDate = record.raceDate?.let(LocalDate::parse)
         val basis = DtoMapping.progressionBasis(checkNotNull(record.basis))
+        val today = PlanFixtures.TODAY.toKotlinLocalDate()
+        val analysed =
+            WorkoutClassifier.classify(
+                plan.previewFolder,
+                plan.written(),
+                method,
+                raceDate?.toKotlinLocalDate(),
+                requestedStartDate = record.requestedStartDate?.let(kotlinx.datetime.LocalDate::parse),
+            )
         val input =
             AnalysisInput(
-                today = PlanFixtures.TODAY.toKotlinLocalDate(),
-                plan =
-                    WorkoutClassifier.classify(
-                        plan.previewFolder,
-                        plan.written(),
-                        method,
-                        raceDate?.toKotlinLocalDate(),
-                        requestedStartDate = record.requestedStartDate?.let(kotlinx.datetime.LocalDate::parse),
-                    ),
+                today = today,
+                plan = analysed,
                 methodKnown = true,
                 runsPerWeek = checkNotNull(record.runsPerWeek),
                 volumeCeiling = record.peakCeiling,
                 activities = emptyList(),
-                activitiesFrom = PlanFixtures.TODAY.toKotlinLocalDate(),
+                activitiesFrom = today,
                 wellness = emptyList(),
                 injuryReports = emptyList(),
                 anchorVdot = null,
@@ -287,15 +301,19 @@ class PlanRecordMappingTest {
                 planBasis = basis,
                 planIntent = DtoMapping.planIntent(record),
             )
+        val checks =
+            RulesEngine
+                .planChecks(analysed, today, input.runsPerWeek, input.volumeCeiling, input.raceDate, basis, input.planIntent)
+                .associate { it.rule to it.finding?.reason }
         val byRule = RulesEngine.analyse(input).groupBy { it.ruleId }
-        return Rule.entries
-            .filter {
-                it.checkName != null &&
-                    it.appliesTo(
-                        method.id,
-                    )
-            }.associateWith { byRule[it.id]?.firstOrNull()?.reason }
+        val listed = checks.keys.mapNotNull { rule -> byRule[rule.id]?.firstOrNull()?.let { rule to it.reason } }.toMap()
+        return WrittenChecks(checks, listed)
     }
+
+    private data class WrittenChecks(
+        val checks: Map<Rule, String?>,
+        val listed: Map<Rule, String>,
+    )
 
     /** [plan] hand-edited so rule 1 has something to say: its week 2 long run doubled, an easy run added in [raisedWeek]. */
     private fun edited(

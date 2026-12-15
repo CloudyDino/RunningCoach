@@ -136,8 +136,11 @@ class PostRacePlanTest {
             PostRaceChecks.assertRecoveryPlan(p)
             PlanFixtures.assertIntentHolds(p)
         }
-        // The half's weeks 2 and 3 hold a run past 35% of their week: a Race plan's analysis would flag one of them.
-        assertTrue(PlanFixtures.analyse(half, half.intent.copy(planType = PlanType.RACE)).any { it.ruleId == Rule.R2.id })
+        // The half's weeks 2 and 3 hold a run past 35% of their week: a Race plan's checks would flag one of them. (Its
+        // suggestions would not show rule 2's card: as a Race plan, its recovery weeks also rise past the build-rise cap,
+        // and rule 1's week card cuts the long run instead.)
+        val asRace = half.copy(intent = half.intent.copy(planType = PlanType.RACE))
+        assertNotNull(RulesEngine.planChecks(asRace, PlanFixtures.TODAY.toKotlinLocalDate()).single { it.rule == Rule.R2 }.finding)
         assertTrue(PlanFixtures.analyse(half, half.intent).none { it.ruleId == Rule.R2.id })
     }
 
