@@ -260,6 +260,47 @@ class RunSpikeRulesTest {
     }
 
     @Test
+    fun `a run only advised on is judged as written, so a later run within its limit gets no card`() {
+        // Monday's 8 mi is over 1.3 times the 5 mi run before the plan, but no easy run that week can take its cut: advice
+        // only (Wednesday's session takes none). As written it sets next Tuesday's limit at 10.4 mi, so the 10 mi long
+        // run is within it, as the verifier reads it; judged as if Monday were cut to 6.5 mi, it would be over 8.45 mi.
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(8.0))),
+                    workout(5, 2, session(4, tRep(1.0))),
+                    workout(2, 8, listOf(longMi(10.0))),
+                    workout(3, 10, listOf(easyMi(4.0))),
+                    workout(4, 12, listOf(easyMi(4.0))),
+                ),
+            )
+        val input =
+            input(plan).copy(
+                athleteBasis =
+                    ProgressionBasis(
+                        currentVolume = 100 * METERS_PER_MILE,
+                        recentLongestRun = 5 * METERS_PER_MILE,
+                        recentRuns = fiveMileHistory,
+                    ),
+                runsPerWeek = 3,
+            )
+
+        val spikes = RulesEngine.analyse(input).filter { it.ruleId == RuleIds.rule(9) }
+
+        val advice = spikes.single()
+        assertTrue(advice.reason.startsWith("Run 1 on"), advice.reason)
+        assertFalse(advice.writable)
+        val verified = PlanVerifier.preWrite(plan, null, PlanIntent.NONE, input.today, fiveMileHistory)
+        assertTrue(
+            verified.checks
+                .single { it.name == CheckNames.RUN_SPIKES }
+                .detail
+                .contains("Run 2")
+                .not(),
+        )
+    }
+
+    @Test
     fun `quality-session spike is advisory and has no accept action`() {
         val plan = plan(listOf(workout(1, 0, session(1, tRep(2.0)))))
         val input =
