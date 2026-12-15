@@ -471,8 +471,8 @@ class PlanRequestValidatorTest {
 
     @Test
     fun `an anchor faster than any runner is rejected on anchor, though the solver could pace it`() {
-        // An 11:30 5K is about VDOT 95, past the fastest plausible VDOT 90.
-        val fast = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 690.0)
+        // A 10:30 5K is about VDOT 105, past the fastest plausible VDOT 100.
+        val fast = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 630.0)
         assertNotNull(Vdot.raceTimeSecOrNull(AnchorSelector.anchorVdot(fast), TEN_K_M))
 
         for (method in listOf(daniels, SinglesMethod())) {

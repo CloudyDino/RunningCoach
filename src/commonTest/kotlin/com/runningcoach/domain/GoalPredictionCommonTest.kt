@@ -17,10 +17,10 @@ class GoalPredictionCommonTest {
 
     @Test
     fun aSlowRunnerGetsAPredictionAndNoRunnerPastTheFastestPlausibleOne() {
-        // VDOT 27 is a real runner below Daniels' table; past VDOT 90, faster than any runner, no time is extrapolated.
+        // VDOT 27 is a real runner below Daniels' table; past VDOT 100, faster than any runner, no time is extrapolated.
         assertNotNull(GoalPrediction.predict(27.0, 10000.0, 16))
-        assertNotNull(GoalPrediction.predict(90.0, 42195.0, null))
-        assertNull(GoalPrediction.predict(89.0, 42195.0, 16))
+        assertNotNull(GoalPrediction.predict(100.0, 42195.0, null))
+        assertNull(GoalPrediction.predict(99.0, 42195.0, 16))
     }
 
     @Test

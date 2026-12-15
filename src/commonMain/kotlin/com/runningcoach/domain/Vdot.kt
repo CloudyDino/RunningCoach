@@ -34,7 +34,7 @@ object Vdot {
     private const val RACE_TIME_MIN_SEC = 200.0
 
     /** The fastest fitness a plan or a goal prediction is built from: past it, a VDOT is no runner's (the record is ~85). */
-    const val MAX_PLAUSIBLE_VDOT = 90.0
+    const val MAX_PLAUSIBLE_VDOT = 100.0
 
     // Wider than the Python port's 20000 s so a slow marathon (a 6:00 marathon is VDOT 22.7) is solved, not clamped.
     private const val RACE_TIME_MAX_SEC = 100000.0
