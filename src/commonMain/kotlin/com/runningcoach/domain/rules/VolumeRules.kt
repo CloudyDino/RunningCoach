@@ -346,26 +346,44 @@ internal object VolumeRules {
 
     /**
      * The most week [i] may hold after the full week before it, by the weekly build-rise cap (DOMAIN "Weekly build-rise
-     * cap"), with that week's volume, races left out; a down week counts as the week it replaced. Null for a lead-in or
-     * full week 1, a week [regaining] established volume, a week holding or following a held day ([away]) or following a
-     * week the spike guard held after one ([PlanIntent.guardHeldWeeks]), and a plan that does not build.
+     * cap"), with the volume it rises from: that week's, races left out, a down week counting as the week it replaced,
+     * and at least [floor], the level a walked plan rises from, so a cutback its record does not mark as a down week is
+     * read as one. Null for a lead-in or full week 1, a week [regaining] established volume, a week holding or following
+     * a held day ([away]), following a week the spike guard held after one ([PlanIntent.guardHeldWeeks]) or one rule 1
+     * does not judge ([exempt]: a calendar week only partly scheduled, or a down week and the week after it) or that holds
+     * no volume or an unreadable run, and a plan that does not build.
      */
     private fun riseCapOf(
         input: AnalysisInput,
         plan: AnalysedPlan,
         i: Int,
         away: Set<Int>,
+        exempt: Set<Int>,
         regaining: Boolean,
-    ): Pair<Double, Double>? {
+        floor: Double? = null,
+    ): RiseCap? {
         val intent = input.planIntent
         if (intent.planType != PlanType.RACE && intent.planType != PlanType.BASE) return null
         val previous = i - 1
         if (previous < plan.leadInWeeks || i in away || previous in away || previous in intent.guardHeldWeeks || regaining) return null
+        if (!input.judgesWeek(previous) || previous in exempt) return null
+        val runs = plan.week(previous).filter { it.kind != WorkoutKind.RACE }
+        // An empty week (a gap, or runs deleted) or one holding a run whose steps cannot be read understates what the
+        // athlete can build from, so it sets no cap.
+        if (runs.sumOf { it.volume } <= VOLUME_EPSILON || runs.any { it.workout.doc == null }) return null
         val volume =
             intent.replacedVolumes[previous]?.takeIf { previous in intent.downWeekIndexes }
-                ?: plan.week(previous).filter { it.kind != WorkoutKind.RACE }.sumOf { it.volume }
-        return ProgressionRule.riseCap(volume) to volume
+                ?: runs.sumOf { it.volume }
+        val from = maxOf(volume, floor ?: volume)
+        return RiseCap(ProgressionRule.riseCap(from), from, fromLevel = from > volume)
     }
+
+    /** The build-rise cap on a week: its [limit], and what it rises [from], the week before or ([fromLevel]) its level. */
+    private class RiseCap(
+        val limit: Double,
+        val from: Double,
+        val fromLevel: Boolean,
+    )
 
     /**
      * The volume rule 1 holds each of [input]'s plan weeks ending today or later to, by its Monday: the lower of its
@@ -438,7 +456,7 @@ internal object VolumeRules {
         val level: Double,
         val runs: Int?,
         val races: Double,
-        val capFrom: Double? = null,
+        val cap: RiseCap? = null,
     )
 
     /**
@@ -464,7 +482,7 @@ internal object VolumeRules {
             val share = fullWeekShare(input, plan, i) ?: return@map null
             val w = (i - plan.leadInWeeks).coerceAtLeast(0)
             val from = if (w == 0) levels.beforeWeek1 else level(w - 1)
-            val cap = riseCapOf(input, plan, i, away, w > 0 && ProgressionRule.regaining(from, established))
+            val cap = riseCapOf(input, plan, i, away, exempt, w > 0 && ProgressionRule.regaining(from, established))
             riseOf(plan, i, level(w), share, from, cap)
         }
     }
@@ -505,8 +523,8 @@ internal object VolumeRules {
                 return@map null
             }
             val allowed = ProgressionRule.allowedAfter(from, held, established, input.runsPerWeek, step)
-            val cap = riseCapOf(input, plan, i, away, ProgressionRule.regaining(from, established))
-            val kept = minOf(volume, allowed, cap?.first ?: Double.POSITIVE_INFINITY)
+            val cap = riseCapOf(input, plan, i, away, exempt, ProgressionRule.regaining(from, established), floor = from)
+            val kept = minOf(volume, allowed, cap?.limit ?: Double.POSITIVE_INFINITY)
             if (kept > from + tolerance) {
                 level = kept
                 held = 1
@@ -527,12 +545,12 @@ internal object VolumeRules {
         level: Double,
         share: Double,
         from: Double,
-        cap: Pair<Double, Double>? = null,
+        cap: RiseCap? = null,
     ): Rise {
         val races = plan.week(i).filter { it.kind == WorkoutKind.RACE }.sumOf { it.volume }
         val runs = plan.week(i).count { it.kind != WorkoutKind.RACE }.takeIf { share < 1.0 }
-        val capped = cap?.takeIf { it.first < level * share }
-        return Rise((capped?.first ?: (level * share)) + races, from, level, runs, races, capped?.second)
+        val capped = cap?.takeIf { it.limit < level * share }
+        return Rise((capped?.limit ?: (level * share)) + races, from, level, runs, races, capped)
     }
 
     /**
@@ -813,10 +831,14 @@ internal object VolumeRules {
                 step < -VOLUME_EPSILON -> "your plan's progression sets this week's level at ${v(rise.level)}"
                 else -> "the progression rule holds each level for a few weeks before raising it"
             }
-        rise.capFrom?.let { before ->
+        rise.cap?.let { cap ->
+            val share = "${(ProgressionRule.MAX_RISE_SHARE * 100).roundToInt()}%"
             return listOfNotNull(
-                "The week before holds ${v(before)}, and no week may rise more than " +
-                    "${(ProgressionRule.MAX_RISE_SHARE * 100).roundToInt()}% over the week before it.",
+                if (cap.fromLevel) {
+                    "Your weekly level going in is ${v(cap.from)}, and no week may rise more than $share over it."
+                } else {
+                    "The week before holds ${v(cap.from)}, and no week may rise more than $share over the week before it."
+                },
                 "The ${v(rise.races)} of racing that week comes on top.".takeIf { rise.races > VOLUME_EPSILON },
             ).joinToString(" ")
         }

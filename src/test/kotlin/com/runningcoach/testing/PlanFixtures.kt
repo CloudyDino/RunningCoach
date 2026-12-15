@@ -27,6 +27,7 @@ import com.runningcoach.domain.PlanSpec
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PlanVerifier
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
@@ -558,13 +559,14 @@ object PlanFixtures {
 
     /**
      * Every suggestion on [plan] as the plan builder's checks read it (`RulesEngine.planChecks`), but judged with
-     * [intent], the race on [raceDate] and the athlete's [spans].
+     * [intent], the race on [raceDate] and the athlete's [spans], its workouts read as [written].
      */
     fun analyse(
         plan: GeneratedPlan,
         intent: PlanIntent,
         raceDate: LocalDate? = plan.spec.raceDate?.toJavaLocalDate(),
         spans: List<CalendarSpan> = emptyList(),
+        written: List<PlanWorkout> = plan.written(),
     ): List<Suggestion> {
         val spec = plan.spec
         return RulesEngine.analyse(
@@ -573,7 +575,7 @@ object PlanFixtures {
                 plan =
                     WorkoutClassifier.classify(
                         plan.previewFolder,
-                        plan.written(),
+                        written,
                         spec.method,
                         raceDate?.toKotlinLocalDate(),
                         requestedStartDate = spec.startDate,

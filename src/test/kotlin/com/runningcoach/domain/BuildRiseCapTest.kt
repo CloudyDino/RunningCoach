@@ -140,6 +140,86 @@ class BuildRiseCapTest {
         assertTrue(card(cutBefore, hold) != null, "no rule 1 card for week $hold: ${weeks(cutBefore, mile)}")
     }
 
+    /** A 6 mi, 7-run 10K plan, the week of its first rise, and rule 1's week cards on the week after it in [cards]. */
+    private fun riseAndHold(): Triple<GeneratedPlan, Int, (List<Suggestion>) -> List<Suggestion>> {
+        val request = PlanFixtures.requestAtMiles(DanielsMethod(), 6, weeks = 12, runsPerWeek = 7, raceDistanceM = TEN_K_M)
+        val plan = PlanFixtures.generate(request)
+        val levels = checkNotNull(plan.intent.levels).weeks
+        val rise = plan.spec.weekIndex(levels.indexOfFirst { it > levels.first() } + 1)
+        val dates = plan.workouts.filter { it.weekIndex == rise + 1 }.map { it.date }
+        return Triple(plan, rise) { cards ->
+            cards.filter { s -> s.ruleId == Rule.R1.id && s.weekEdits.isNotEmpty() && s.weekEdits.all { it.date in dates } }
+        }
+    }
+
+    @Test
+    fun `an empty week sets no build-rise cap, so the week after it is not cut`() {
+        val (plan, rise, holdCards) = riseAndHold()
+        // Every run of the week deleted, as in intervals.icu: a cap from it would be 0 and cut the next week whole.
+        val gap = plan.copy(workouts = plan.workouts.filterNot { it.weekIndex == rise })
+
+        assertEquals(emptyList(), holdCards(PlanFixtures.analyse(gap, gap.intent)).map { it.reason })
+    }
+
+    @Test
+    fun `a week holding an unreadable run sets no build-rise cap, so the week after it is not cut`() {
+        val (plan, rise, holdCards) = riseAndHold()
+        // Three of the week's runs unreadable, so it reads as the 3-run cut that a hand edit is flagged after.
+        val unread =
+            plan.workouts
+                .filter { it.weekIndex == rise && it.kind == WorkoutKind.EASY }
+                .take(3)
+                .map { it.day }
+        val written = plan.written().map { if (it.day in unread) it.copy(doc = null) else it }
+
+        assertEquals(emptyList(), holdCards(PlanFixtures.analyse(plan, plan.intent, written = written)).map { it.reason })
+    }
+
+    /** [weeks] of five even easy runs each, Monday to Friday from [RuleFixtures.START], [miles] a week. */
+    private fun evenWeeks(vararg miles: Double): AnalysedPlan =
+        RuleFixtures.plan(
+            miles.flatMapIndexed { w, total ->
+                (0 until 5).map { d -> RuleFixtures.workout(10L * w + d, 7 * w + d, listOf(RuleFixtures.easyMi(total / 5))) }
+            },
+        )
+
+    /** Rule 1's suggestions on [input]'s plan. */
+    private fun rule1Cards(input: AnalysisInput) = RulesEngine.analyse(input).filter { it.ruleId == Rule.R1.id }
+
+    @Test
+    fun `an external plan's cutback week is read as a down week, so the week back is held to its level, not 30% of the cutback`() {
+        // 10, 7, 10 mi with no down week recorded: from the 10 mi level, the week back is no rise at all, though it is
+        // over 30% more than the 7 mi cutback.
+        val walked = { plan: AnalysedPlan ->
+            RuleFixtures.input(plan).copy(athleteBasis = ProgressionBasis(currentVolume = 10 * mile), runsPerWeek = 5)
+        }
+
+        assertEquals(emptyList(), rule1Cards(walked(evenWeeks(10.0, 7.0, 10.0))).map { it.reason })
+        // A rise past 30% of the level is still held to it: 13 mi, under the five runs' 5 mi.
+        val steep = rule1Cards(walked(evenWeeks(10.0, 10.0, 10.0, 10.0, 14.0))).single()
+        assertTrue("over the 13.0 mi the progression rule allows" in steep.reason, steep.reason)
+    }
+
+    @Test
+    fun `a calendar week the schedule only partly covers sets no build-rise cap for the week after it`() {
+        // Today is Thursday: the 15 mi left this week is not a week the checks judge, so next week's normal 40 mi is not
+        // held to 1.3 times it.
+        val thursday = RuleFixtures.START.plusDays(3)
+        val plan =
+            RuleFixtures.plan(
+                (3 until 6).map { d -> RuleFixtures.workout(d.toLong(), d, listOf(RuleFixtures.easyMi(5.0))) } +
+                    (0 until 5).map { d -> RuleFixtures.workout(10L + d, 7 + d, listOf(RuleFixtures.easyMi(8.0))) },
+            )
+        val input =
+            RuleFixtures.input(plan, today = thursday).copy(
+                athleteBasis = ProgressionBasis(currentVolume = 40 * mile),
+                runsPerWeek = 5,
+                judgedWeeks = setOf(1),
+            )
+
+        assertEquals(emptyList(), rule1Cards(input).map { it.reason })
+    }
+
     @Test
     fun `before and after the cap, for the user's half, a 6 mi beginner and a 40 mi runner`() {
         val cases =

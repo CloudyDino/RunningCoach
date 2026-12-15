@@ -178,7 +178,11 @@ override. Never use the athlete's past maximum. The allowed volume depends on th
   A partial lead-in counts as if it had every weekly run. Its suggestions are advisory when the plan is not fully
   labelled, as for every rule.
 - Either way, a full week is also held to 30% over the full week before it as planned, a down week counting as the
-  week it replaced (see Weekly build-rise cap), and each level rises at most 30% of the one before.
+  week it replaced (see Weekly build-rise cap), and each level rises at most 30% of the one before. A week rule 1
+  does not judge (a calendar week the schedule only partly covers, a down week or the week after it), an empty week
+  and a week holding an unreadable run set no cap for the week after them. Walked from a basis, a week rises from the
+  larger of the week before and the level going in, so a cutback no record marks as a down week is read as one (user
+  review 2026-12-14).
 
 Decision: a plan the app built records its intent: its down weeks and its away, limited and return-window days. Rules
 1, 2 and 5 leave out each down week, the week after it and every week holding one of those days, since the generator
@@ -559,16 +563,22 @@ and chapter) or is marked as the app's own choice.
   30% of the full week before it (30% cap: user decision 2026-12-14), in Daniels and Singles plans alike. A 6 mi week
   over 7 runs rises to 7.8 mi, not 13; each level is still held its weeks. The generator caps both: each build level
   rises at most 30% of the level before it, and each full week lands at most 30% over the full week before it as built
-  (a down week counts as the week it replaced, so the week back from a down week is not held back; it is then at most
-  25% over the down week's own volume anyway). The cap bounds where a week lands rather than lowering its target, so a
+  (a down week counts as the week it replaced, so the week back from a down week is not held back by the down week's
+  own, lower volume). The cap bounds where a week lands rather than lowering its target, so a
   week whose capped runs take volume is still raised toward its level. Exempt: full week 1, which rises from no full
   week; the regain tiers below established volume (1/3 to 1/2 to 3/4 to all, Daniels ch. 9); a week holding or after
   time away, a limited day or a return window, whose graded return sets it; a week after one the spike guard held after
   time away; a Post-race plan's recovery and rebuild; and the partial lead-in, taper and race weeks, which do not rise.
-  Rule 1 holds every week to the cap too, on generated and external plans alike, reading the weeks as planned, so a
-  week built at its level after a week cut by hand is flagged; its card cuts the week back within it ("The week before
-  holds 6.0 mi, and no week may rise more than 30% over the week before it."), and the move preview flags a move that
-  breaks it. The cap only lowers what a week may hold, so it adds no loop: the passes' bounds still only fall, and the
+  Rule 1 holds every week to the cap too, reading the weeks as planned. A generated plan with stored levels rises from
+  the full week before it as planned, so a week built at its level after a week cut by hand is flagged (user decision
+  2026-12-14). An external plan, a calendar schedule and a generated plan without a stored basis are walked from the
+  athlete's basis, and a week of theirs rises from the larger of the full week before it and the walked level going
+  in, so a cutback no record marks as a down week (30, 21, 30 mi) is not flagged, while a jump past 30% of the level
+  still is (user review 2026-12-14). A week rule 1 does not judge (a calendar week the schedule only partly covers or
+  whose runs cannot all be read, a down week or the week after it), a week with no volume (a gap, or runs deleted in
+  intervals.icu) and a week holding a run whose steps cannot be read set no cap for the week after them, as their
+  volume understates the athlete's. Rule 1's card cuts the week back within the cap ("The week before holds 6.0 mi,
+  and no week may rise more than 30% over the week before it."), and the move preview flags a move that breaks it. The cap only lowers what a week may hold, so it adds no loop: the passes' bounds still only fall, and the
   spike guard's rebuilds still each lower a run's limit. A plan none of whose weeks or levels rises past 30% is built
   exactly as before. app default (no book source) for how the plan keeps it.
   Source: [ProgressionRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/ProgressionRule.kt),
