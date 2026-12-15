@@ -221,14 +221,15 @@ class DownWeeksTest {
 
     @Test
     fun `a week too small to hold a long run and an easy run at a mile each stays as in the Off plan (AC 97)`() {
-        // 2 mi a week over 5 runs holds 2 mi through full week 4: 0.8 of week 3 is under 2 mi. Weeks 8 and 12 have grown.
+        // 2 mi a week over 5 runs holds 2 mi through full week 3: 0.8 of week 3 is under 2 mi. Each rise is at most 30%
+        // (user decision 2026-12-14), so week 7's 3.3 mi is still too small for week 8; week 12 has grown.
         val request = PlanFixtures.requestAtMiles(DanielsMethod(), 2, weeks = 18, runsPerWeek = 5, raceDistanceM = FIVE_K_M)
         val (plan, off) = withOff(spec(request.copy(downWeekEvery = 3)))
         val week4 = plan.spec.weekIndex(4)
         val workouts = { p: GeneratedPlan -> p.workouts.filter { it.weekIndex == week4 } }
 
         assertTrue(0.8 * plan.weekVolume(week4 - 1) < 2 * METERS_PER_MILE, "${plan.weekVolume(week4 - 1)}")
-        assertEquals(listOf(8, 12), plan.weeks.filter { it.downWeek }.map { it.fullWeek })
+        assertEquals(listOf(12), plan.weeks.filter { it.downWeek }.map { it.fullWeek })
         assertEquals(workouts(off), workouts(plan))
         DownWeekChecks.assertDownWeeks(plan, off, lowerBound = false)
     }

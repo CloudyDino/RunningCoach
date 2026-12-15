@@ -47,6 +47,16 @@ object ProgressionRule {
     /** Most per-session steps one build rise may add, however many runs a week (AC 47). */
     const val MAX_BUILD_RISE_STEPS = 10
 
+    /**
+     * The most a build rise may add, as a share of the week it rises from: 30% (user decision 2026-12-14). A rise is the
+     * lesser of this and the per-session steps ([buildRise]); regain tiers, graded returns and recovery rebuilds are
+     * exempt.
+     */
+    const val MAX_RISE_SHARE = 0.30
+
+    /** Whether the generator applies [MAX_RISE_SHARE]; only a test that compares plans with main's turns it off. */
+    internal var riseCapping = true
+
     /** Easy pace assumed for the Singles time step when no E band is known: an app default of 10:00/mi. */
     private const val DEFAULT_EASY_SEC_PER_MI = 600.0
 
@@ -139,7 +149,8 @@ object ProgressionRule {
      * [established], or from week 1 without regain, each level is held [BUILD_HOLD_WEEKS] from the week it was first
      * reached then rises by the build step (AC 47, 48, 50). Empty when [buildWeeks] is not positive. A plan built with
      * [buildHoldWeeks] holds each build level that long instead, but a level above [fullHoldAbove] (the past year's
-     * biggest week, `NewTerritory`) still [BUILD_HOLD_WEEKS].
+     * biggest week, `NewTerritory`) still [BUILD_HOLD_WEEKS]. Each build rise is at most [MAX_RISE_SHARE] of the level
+     * it rises from, but in a Post-race plan's rebuild, which is not [riseCapped].
      */
     fun levels(
         current: Double,
@@ -149,13 +160,14 @@ object ProgressionRule {
         buildWeeks: Int,
         buildHoldWeeks: Int = BUILD_HOLD_WEEKS,
         fullHoldAbove: Double? = null,
+        riseCapped: Boolean = true,
     ): List<Double> {
         val result = mutableListOf<Double>()
         var level = current
         var weeksAtLevel = 0
         repeat(buildWeeks) {
             val hold = if (fullHoldAbove != null && level > fullHoldAbove) BUILD_HOLD_WEEKS else buildHoldWeeks
-            val allowed = allowedAfter(level, weeksAtLevel, established, runsPerWeek, perSessionStep, hold)
+            val allowed = allowedAfter(level, weeksAtLevel, established, runsPerWeek, perSessionStep, hold, riseCapped)
             if (allowed != level) {
                 level = allowed
                 weeksAtLevel = 0
@@ -184,9 +196,10 @@ object ProgressionRule {
         runsPerWeek: Int,
         perSessionStep: Double,
         buildHoldWeeks: Int = BUILD_HOLD_WEEKS,
+        riseCapped: Boolean = true,
     ): Double =
         if (weeksAtLevel >= holdWeeks(level, established, buildHoldWeeks)) {
-            nextLevel(level, established, runsPerWeek, perSessionStep)
+            nextLevel(level, established, runsPerWeek, perSessionStep, riseCapped)
         } else {
             level
         }
@@ -228,10 +241,17 @@ object ProgressionRule {
         currentVolume: Double?,
     ): Boolean = currentVolume != null && raceVolume > currentVolume
 
-    private fun regaining(
+    /** Whether [level] is below [established], so the level after it is a regain tier, not a build rise (AC 49). */
+    fun regaining(
         level: Double,
         established: Double?,
     ): Boolean = nextTier(level, established) != null
+
+    /**
+     * The most a full week may hold after a full week of [previous] that it rises from by a build rise: [previous] plus
+     * [MAX_RISE_SHARE] of it.
+     */
+    fun riseCap(previous: Double): Double = previous * (1 + MAX_RISE_SHARE)
 
     /** The first regain tier above [level], or null when [level] has reached [established] (within float rounding). */
     private fun nextTier(
@@ -245,11 +265,28 @@ object ProgressionRule {
         established: Double?,
         runsPerWeek: Int,
         perSessionStep: Double,
-    ): Double = nextTier(previous, established) ?: (previous + buildRise(runsPerWeek, perSessionStep))
+        riseCapped: Boolean,
+    ): Double =
+        nextTier(previous, established)
+            ?: (previous + if (riseCapped) buildRise(runsPerWeek, perSessionStep, previous) else buildRise(runsPerWeek, perSessionStep))
 
     /** One build rise: a [perSessionStep] per weekly run, at most [MAX_BUILD_RISE_STEPS] of them (AC 47). */
     fun buildRise(
         runsPerWeek: Int,
         perSessionStep: Double,
     ): Double = minOf(runsPerWeek, MAX_BUILD_RISE_STEPS) * perSessionStep
+
+    /**
+     * One build rise from a level of [from]: [buildRise], but no more than [MAX_RISE_SHARE] of [from]. Steps that come to
+     * that share but for float rounding stay the steps, so a plan whose rises never pass it is built as before the cap.
+     */
+    fun buildRise(
+        runsPerWeek: Int,
+        perSessionStep: Double,
+        from: Double,
+    ): Double {
+        val steps = buildRise(runsPerWeek, perSessionStep)
+        val share = riseCap(from) - from
+        return if (steps <= share + VolumeMath.VOLUME_EPSILON) steps else share
+    }
 }

@@ -467,6 +467,9 @@ internal class PlanContext(
     // Whether the last [guarded] call built its week again under a limit the guard lowered.
     private var guardLowered = false
 
+    // Whether [guarded] folds the guard in: off while the progression's shape bounds are first settled without it.
+    private var guarding = spikeGuard
+
     /** [spikeHeldWeeks] once the plan is built, which its intent stores so the analysis leaves them out as [fits] does. */
     val guardHeldWeeks: Set<Int> get() = spikeHeldWeeks.toSet()
 
@@ -506,6 +509,8 @@ internal class PlanContext(
                 spec.fullWeeks,
                 spec.buildHoldWeeks,
                 NewTerritory.peakWeek(spec),
+                // A Post-race plan's rebuild after its recovery is exempt from the build-rise cap.
+                riseCapped = ProgressionRule.riseCapping && spec.goal.type != PlanType.POST_RACE,
             )
         } else {
             List(spec.fullWeeks) { spec.currentVolume }
@@ -580,6 +585,28 @@ internal class PlanContext(
     }
 
     /**
+     * The most full week [fullWeek] may land at after [previous], the full week before it as built without down weeks, so
+     * a week after a down week rises from the week the down week replaced: [ProgressionRule.riseCap] of its volume (DOMAIN
+     * "Weekly build-rise cap"). It bounds the week rather than lowering its target, so a week whose capped runs take
+     * volume is raised toward its level as far as the cap allows ([raised]). Unbounded for full week 1, which rises from
+     * no full week; for a week regaining established volume (AC 49), holding or following a held day (time away, a
+     * limited day or a return window), or following a week the spike guard held after one; and for a plan that does not
+     * build, a Maintenance plan's flat weeks or a Post-race plan's recovery.
+     */
+    private fun riseCap(
+        fullWeek: Int,
+        previous: Week?,
+    ): Double {
+        if (!ProgressionRule.riseCapping || previous == null) return Double.POSITIVE_INFINITY
+        if (spec.goal.type != PlanType.RACE && spec.goal.type != PlanType.BASE) return Double.POSITIVE_INFINITY
+        val index = spec.weekIndex(fullWeek)
+        if (index in heldWeeks || previous.index in heldWeeks || previous.index in spikeHeldWeeks) return Double.POSITIVE_INFINITY
+        if (ProgressionRule.regaining(levels[fullWeek - 2], spec.basis.regainVolume)) return Double.POSITIVE_INFINITY
+        // Float headroom, so a week whose target is exactly the cap is built at its target.
+        return ProgressionRule.riseCap(previous.volume) + VolumeMath.VOLUME_EPSILON
+    }
+
+    /**
      * The runs completed before the plan that the spike guard compares a run with ([RunSpikeGuard]), in the plan's unit:
      * the request's recent runs and, in a distance plan, a Post-race plan's race.
      */
@@ -637,7 +664,7 @@ internal class PlanContext(
     ): Week {
         guardLowered = false
         var week = build(stepLimit)
-        if (!spikeGuard) return week
+        if (!guarding) return week
         var units = stepLimit?.let(::wholeUnits)
         while (true) {
             val over = RunSpikeGuard.firstOver(dated(week.workouts), history) ?: return week
@@ -756,7 +783,8 @@ internal class PlanContext(
                 val index = spec.weekIndex(fullWeek)
                 val target = target(fullWeek, runs)
                 bandVolumes[index] = target
-                val week = next(index, target, under[index] ?: Double.POSITIVE_INFINITY, band = true)
+                val bound = minOf(under[index] ?: Double.POSITIVE_INFINITY, riseCap(fullWeek, build.lastOrNull()))
+                val week = next(index, target, bound, band = true)
                 // A candidate is never full week 1, so its week before is in build.
                 val size =
                     build.lastOrNull()?.takeIf { fullWeek in candidates }?.let { before ->
@@ -778,8 +806,11 @@ internal class PlanContext(
 
         // The passes over full weeks 1..B after [leadIn], ending as the class comment says; the weeks as built, with and
         // without down weeks, and the bound each week ended under.
-        fun passes(leadIn: Week?): Triple<List<Week>, List<Week>, Map<Int, Double>> {
-            var under = emptyMap<Int, Double>()
+        fun passes(
+            leadIn: Week?,
+            seed: Map<Int, Double>,
+        ): Triple<List<Week>, List<Week>, Map<Int, Double>> {
+            var under = seed
             var built = buildWeeks(under, leadIn)
             while (true) {
                 val lowered = under + aboveShape(built.first).mapValues { (index, bound) -> minOf(bound, under[index] ?: bound) }
@@ -801,16 +832,30 @@ internal class PlanContext(
             return leadIn(raised(index, target(1, emptyList()), bound ?: Double.POSITIVE_INFINITY, perRunLimit(emptyList())))
                 .also { band?.let { bandVolumes[index] = it } }
         }
-        var leadIn = leadInUnder(null)
-        var (build, ramp, under) = passes(leadIn)
-        val resized = leadInUnder(under[spec.weekIndex(1)])
-        if (resized != null && resized.workouts != leadIn?.workouts) {
-            leadIn = resized
-            passes(leadIn).let { (b, r) ->
-                build = b
-                ramp = r
+
+        // The lead-in and full weeks, each week under [seed] at most; the lead-in sized again as the class comment says.
+        fun settled(seed: Map<Int, Double>): Pair<Week?, Triple<List<Week>, List<Week>, Map<Int, Double>>> {
+            var leadIn = leadInUnder(null)
+            var settled = passes(leadIn, seed)
+            val resized = leadInUnder(settled.third[spec.weekIndex(1)])
+            if (resized != null && resized.workouts != leadIn?.workouts) {
+                leadIn = resized
+                settled = passes(leadIn, seed)
             }
+            return leadIn to settled
         }
+        // With the guard, the shape's bounds are first settled without it, and the guarded passes start from them: a
+        // plan whose runs, so built, all keep the guard is then built exactly as without it, though an earlier pass
+        // without the guard may have put a run over it.
+        val seed =
+            if (spikeGuard) {
+                guarding = false
+                settled(emptyMap()).second.third.also { guarding = true }
+            } else {
+                emptyMap()
+            }
+        val (leadIn, weeks) = settled(seed)
+        val (build, ramp) = weeks
         if (!spec.goal.type.hasRace) return listOfNotNull(leadIn) + ramp
         val peak = build.last()
         planned.clear()

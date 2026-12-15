@@ -27,10 +27,11 @@ class ProgressionTest {
     @Test
     fun `singles time step is a mile at the E fast bound rounded to the minute and the rise is one step per run (AC 48)`() {
         val step = ProgressionRule.perSessionStep(VolumeUnit.TIME_SEC, 500.0)
-        val levels = ProgressionRule.levels(3600.0, null, 3, step, 5)
+        // From 2 h a week, whose 30% (36 min) is more than the 24 min of three steps.
+        val levels = ProgressionRule.levels(7200.0, null, 3, step, 5)
 
         assertEquals(480.0, step)
-        assertLevels(listOf(3600.0, 3600.0, 3600.0, 3600.0, 3600.0 + 3 * 480.0), levels)
+        assertLevels(listOf(7200.0, 7200.0, 7200.0, 7200.0, 7200.0 + 3 * 480.0), levels)
     }
 
     @Test
@@ -38,7 +39,7 @@ class ProgressionTest {
         val step = ProgressionRule.perSessionStep(VolumeUnit.TIME_SEC, 530.0)
 
         assertEquals(540.0, step)
-        assertEquals(4 * 540.0, maxRise(3600.0, null, 4, step), tolerance)
+        assertEquals(4 * 540.0, maxRise(10800.0, null, 4, step), tolerance)
     }
 
     @Test
@@ -79,8 +80,25 @@ class ProgressionTest {
 
     @Test
     fun `a build rise is capped at 10 steps however many runs a week`() {
-        assertEquals(10.0, maxRise(20.0, null, 12, 1.0), tolerance)
-        assertEquals(30.0, ProgressionRule.levels(20.0, null, 12, 1.0, 5).last(), tolerance)
+        // From 40, whose 30% is 12, more than the 10 steps.
+        assertEquals(10.0, maxRise(40.0, null, 12, 1.0), tolerance)
+        assertEquals(50.0, ProgressionRule.levels(40.0, null, 12, 1.0, 5).last(), tolerance)
+    }
+
+    @Test
+    fun `a build rise is at most 30 percent of the level it rises from, each level still held, while regain tiers rise more`() {
+        val mile = METERS_PER_MILE
+        // 6 mi a week over 7 runs: seven 1 mi steps would make 13 mi, but 30% of 6 mi is 1.8 mi (user decision 2026-12-14).
+        assertLevels(
+            listOf(6.0, 6.0, 6.0, 6.0, 7.8, 7.8, 7.8, 7.8, 10.14).map { it * mile },
+            ProgressionRule.levels(6 * mile, null, 7, mile, 9),
+        )
+        // Singles, 1 h a week over 3 runs of an 8 min step: 18 min, not 24.
+        assertEquals(1080.0, maxRise(3600.0, null, 3, 480.0), tolerance)
+        // A regain tier is no build rise: a third of 30 mi to a half is +50%.
+        assertLevels(listOf(10.0, 10.0, 15.0, 15.0).map { it * mile }, ProgressionRule.levels(10 * mile, 30 * mile, 3, mile, 4))
+        // A Post-race rebuild takes the whole rise.
+        assertEquals(13 * mile, ProgressionRule.levels(6 * mile, null, 7, mile, 5, riseCapped = false).last(), tolerance)
     }
 
     @Test

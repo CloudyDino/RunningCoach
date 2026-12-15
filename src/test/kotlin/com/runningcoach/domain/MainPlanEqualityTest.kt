@@ -8,9 +8,14 @@ import kotlin.test.assertTrue
 
 /**
  * Every plan of [PlanGrid] against the plan main (b131b522) generated for it, pinned in [PlanGrid.FINGERPRINTS] from
- * main's code: only the race-readiness and Daniels decisions and the single-run spike guard may change a plan. The
- * plans built without the guard ([RunSpikeGuard.generating] off) are compared with the pins as before the guard; every
- * plan built with it is then compared with that one:
+ * main's code: only the race-readiness and Daniels decisions, the weekly build-rise cap and the single-run spike guard may
+ * change a plan. The plans built without the cap and the guard ([ProgressionRule.riseCapping] and
+ * [RunSpikeGuard.generating] off) are compared with the pins as before them; every plan built with the cap is compared
+ * with that one, and every plan built with both with the one built with the cap alone:
+ *
+ * - A plan none of whose full weeks, built without the cap, rises past 30% of the full week before it, and none of whose
+ *   build levels rises past 30% of the level before it, is the same plan, byte for byte.
+ * - Every other plan is the same as without the cap in every week before the first such week.
  *
  * - A plan none of whose runs, built without the guard, passes 1.3 times the longest of the 30 days before it is the
  *   same plan, byte for byte.
@@ -43,6 +48,9 @@ class MainPlanEqualityTest {
     /** How a grid plan built with the spike guard compares with the one built without it. */
     private enum class Spike { SAME, SPIKE, SPIKE_BLOCKED }
 
+    /** How a grid plan built with the build-rise cap compares with the one built without it. */
+    private enum class Cap { SAME, CAPPED, CAPPED_HOLD }
+
     /** [block] with the generator building plans as it did before the spike guard. */
     private fun <T> withoutGuard(block: () -> T): T {
         RunSpikeGuard.generating = false
@@ -53,7 +61,17 @@ class MainPlanEqualityTest {
         }
     }
 
-    private fun outcomes(): Map<PlanGrid.Case, Pair<Outcome, Boolean>> = withoutGuard(::unguardedOutcomes)
+    /** [block] with the generator building plans as it did before the build-rise cap. */
+    private fun <T> withoutCap(block: () -> T): T {
+        ProgressionRule.riseCapping = false
+        try {
+            return block()
+        } finally {
+            ProgressionRule.riseCapping = true
+        }
+    }
+
+    private fun outcomes(): Map<PlanGrid.Case, Pair<Outcome, Boolean>> = withoutCap { withoutGuard(::unguardedOutcomes) }
 
     private fun unguardedOutcomes(): Map<PlanGrid.Case, Pair<Outcome, Boolean>> {
         val pinned = PlanGrid.readPinned()
@@ -203,6 +221,71 @@ class MainPlanEqualityTest {
         return null
     }
 
+    /**
+     * The first week of [plan], built without the cap, from which the cap may change it: the first full week whose build
+     * level rises past 30% of the level before it, or that rises past 30% of the full week before it, as the generator
+     * caps it (a down week counting as the week it replaced); none rising from full week 1, a regain tier, time away, a
+     * limited day or a return window. Null when no week does, and in a plan that does not build.
+     */
+    private fun firstRiseWeek(plan: GeneratedPlan): Int? {
+        val spec = plan.spec
+        if (spec.goal.type != PlanType.RACE && spec.goal.type != PlanType.BASE) return null
+        val levels = checkNotNull(plan.intent.levels).weeks
+        val established = spec.basis.regainVolume
+        val epsilon = 1e-6
+        val held = plan.intent.heldWeekIndexes(spec.folderStart, spec.startDate)
+        val level =
+            (1 until spec.buildWeeks).firstOrNull { w ->
+                !ProgressionRule.regaining(levels[w - 1], established) && levels[w] > ProgressionRule.riseCap(levels[w - 1]) + epsilon
+            }
+        // A down week's volume, as the cap reads it, is the week it replaced.
+        val volume = { index: Int -> plan.intent.replacedVolumes[index]?.takeIf { plan.weeks[index].downWeek } ?: plan.weeks[index].volume }
+        val week =
+            (2..spec.buildWeeks).firstOrNull { fullWeek ->
+                val index = spec.weekIndex(fullWeek)
+                val previous = index - 1
+                index !in held &&
+                    previous !in held &&
+                    !ProgressionRule.regaining(levels[fullWeek - 2], established) &&
+                    volume(index) > ProgressionRule.riseCap(volume(previous)) + epsilon
+            }
+        return listOfNotNull(level?.let { spec.weekIndex(it + 1) }, week?.let(spec::weekIndex)).minOrNull()
+    }
+
+    @Test
+    fun `the build-rise cap changes only the grid plans that rise past 30 percent, and those only from that week`() {
+        var comparedWeeks = 0
+        val unexplained = mutableListOf<String>()
+        val caps =
+            withoutGuard {
+                PlanGrid.cases.associateWith { case ->
+                    val uncapped = withoutCap { PlanGrid.outcome(case) }
+                    val capped = PlanGrid.outcome(case)
+                    val before = (uncapped as? PlanGrid.Outcome.Plan)?.plan
+                    val after = (capped as? PlanGrid.Outcome.Plan)?.plan
+                    val riseFrom = before?.let(::firstRiseWeek)
+                    val same = PlanGrid.fingerprint(capped) == PlanGrid.fingerprint(uncapped)
+                    when {
+                        same -> Cap.SAME.takeIf { riseFrom == null }
+                        riseFrom == null || after == null -> null
+                        else -> {
+                            // Capped short of its race's needs, a Daniels plan holds its levels 3 weeks: from its first rise.
+                            val hold = after.spec.buildHoldWeeks.takeIf { it != before.spec.buildHoldWeeks }
+                            val from = listOfNotNull(riseFrom, hold?.let { after.spec.weekIndex(it + 1) }).min()
+                            val weekRuns = { p: GeneratedPlan -> p.workouts.filter { it.weekIndex < from } }
+                            val cap = if (hold == null) Cap.CAPPED else Cap.CAPPED_HOLD
+                            cap.takeIf { weekRuns(after) == weekRuns(before) }.also { comparedWeeks += from }
+                        }
+                    } ?: Cap.SAME.also { unexplained += "${case.key} rise from $riseFrom same=$same blocked=${after == null}" }
+                }
+            }
+        assertEquals(emptyList(), unexplained, "plans the cap changes with no rise past it, or before its week")
+        val counts = caps.entries.groupingBy { (case, cap) -> case.method.id to cap }.eachCount()
+        println("Build-rise cap outcomes: $counts, weeks compared before the first capped rise: $comparedWeeks")
+        assertEquals(CAP_COUNTS, counts)
+        assertEquals(CAP_COMPARED_WEEKS, comparedWeeks)
+    }
+
     @Test
     fun `the spike guard changes only the grid plans with a run over it, and those only from its week`() {
         var comparedSpikeWeeks = 0
@@ -236,21 +319,37 @@ class MainPlanEqualityTest {
 
     private companion object {
         /**
+         * How many grid plans of each method the build-rise cap leaves, changes, or changes with a 3-week hold: capped, a
+         * Daniels race plan may fall short of its needs and hold its levels 3 weeks.
+         */
+        val CAP_COUNTS =
+            mapOf(
+                (MethodId.DANIELS to Cap.SAME) to 866,
+                (MethodId.DANIELS to Cap.CAPPED) to 448,
+                (MethodId.DANIELS to Cap.CAPPED_HOLD) to 36,
+                (MethodId.SINGLES to Cap.SAME) to 855,
+                (MethodId.SINGLES to Cap.CAPPED) to 495,
+            )
+
+        /** Weeks of the plans the cap changes, compared with the plan without it before its first capped rise. */
+        const val CAP_COMPARED_WEEKS = 3764
+
+        /**
          * How many grid plans of each method the guard leaves, changes, or blocks. The blocked plans are Singles runners
          * of 6 mi a week at VDOT 50, whose 1.8 mi longest run is 15 min: 1.3 times that is under the 20 min shortest
          * Singles run.
          */
         val SPIKE_COUNTS =
             mapOf(
-                (MethodId.DANIELS to Spike.SAME) to 1110,
-                (MethodId.DANIELS to Spike.SPIKE) to 240,
-                (MethodId.SINGLES to Spike.SAME) to 1065,
-                (MethodId.SINGLES to Spike.SPIKE) to 210,
+                (MethodId.DANIELS to Spike.SAME) to 1146,
+                (MethodId.DANIELS to Spike.SPIKE) to 204,
+                (MethodId.SINGLES to Spike.SAME) to 1075,
+                (MethodId.SINGLES to Spike.SPIKE) to 200,
                 (MethodId.SINGLES to Spike.SPIKE_BLOCKED) to 75,
             )
 
         /** Weeks of the plans the guard changes, compared with the plan without it before its first spike. */
-        const val SPIKE_COMPARED_WEEKS = 1679
+        const val SPIKE_COMPARED_WEEKS = 1448
 
         /** Daniels plans byte for byte main's. */
         const val DANIELS_EQUAL = 310

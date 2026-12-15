@@ -1618,9 +1618,12 @@ class PlanGeneratorPropertiesTest {
                 }
             }
 
-        /** Singles' sessions hold a 5 mi week to fewer runs through the peak, so its case is at 8 mi. */
+        /**
+         * Singles' sessions hold a 5 mi week to fewer runs through the peak, so its case is at 10 mi: from 8 mi, rising
+         * at most 30% a level (user decision 2026-12-14), it no longer has every run back by its peak.
+         */
         @JvmStatic
-        fun rampBackCases(): List<Arguments> = listOf(Arguments.of(MethodId.DANIELS, 5), Arguments.of(MethodId.SINGLES, 8))
+        fun rampBackCases(): List<Arguments> = listOf(Arguments.of(MethodId.DANIELS, 5), Arguments.of(MethodId.SINGLES, 10))
 
         /**
          * Every race distance with the ceiling setting the peak (1×) and the safe-ramp peak setting it (unbounded); Singles
