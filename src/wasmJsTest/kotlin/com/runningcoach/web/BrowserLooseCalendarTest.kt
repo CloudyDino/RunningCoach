@@ -20,7 +20,6 @@ import com.runningcoach.data.BrowserScopedWriteIntent
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.IntervalsClient
-import com.runningcoach.testing.eventually
 import com.runningcoach.testing.runHarnessTest
 import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
@@ -28,8 +27,6 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
 import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.withWriteHarness
-import com.runningcoach.ui.ReadOnlyViews
-import com.runningcoach.ui.shownLooseMove
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
@@ -448,77 +445,6 @@ class BrowserLooseCalendarTest {
                     assertIs<PendingEditResult.Settled>(edits.reconcileLooseEdits().single())
                     assertEquals(listOf("DELETE"), upstream.writes().map { it.method })
                     assertTrue(assertIs<PendingEdits.Listed<*>>(edits.pendingLooseEdits()).pending.isEmpty())
-                } finally {
-                    client.close()
-                }
-            }
-        }
-
-    @Test
-    fun noPlanRequiresHistoryThenOffersLooseMove() =
-        runHarnessTest {
-            initializeTimeZones()
-            val scope = this
-            withWriteHarness {
-                upstream.edit {
-                    it
-                        .withAppliedPlan(RUNNER, null)
-                        .withEvent(RUNNER, EventDto(8801, "WORKOUT", "${source}T07:15:00", name = "Easy", type = "Run"))
-                }
-                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
-                try {
-                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
-                    reads.select(RUNNER)
-                    val store = BrowserPreferencesStore(databaseName)
-                    val session = BrowserSession(client, reads, store, now)
-                    val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
-                    val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
-                    val calendar =
-                        ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now)
-                            .calendar(RUNNER, kotlinx.datetime.YearMonth(2027, 1))
-                            .second
-                    val entry =
-                        calendar.weeks
-                            .flatMap { it.days }
-                            .flatMap { it.entries }
-                            .first { it.event?.id == 8801L }
-                    actions.select(entry, calendar)
-                    assertTrue(eventually { !actions.editStatus.value.loading })
-                    assertTrue(actions.editStatus.value.needsHistory)
-                    assertTrue(actions.draggable(entry, calendar))
-                    actions.drop(entry, destination, calendar)
-                    assertNotNull(actions.startHistory()).join()
-                    assertTrue(
-                        eventually {
-                            actions.state.value.loose
-                                ?.preview != null
-                        },
-                    )
-                    assertEquals(
-                        listOf(destination),
-                        shownLooseMove(actions.state.value.loose, calendar.weeks) {
-                            actions.draggable(it, calendar)
-                        }.map { it.to },
-                    )
-                    assertNotNull(actions.saveLoose()).join()
-                    assertEquals("${destination}T07:15:00", upstream.state.event(RUNNER, 8801).startDateLocal)
-                    assertEquals(
-                        listOf(destination),
-                        actions.state.value.loose
-                            ?.landing
-                            ?.map { it.to },
-                    )
-                    val refreshed =
-                        ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now)
-                            .calendar(RUNNER, kotlinx.datetime.YearMonth(2027, 1))
-                            .second
-                    actions.calendarLoaded(refreshed)
-                    assertTrue(
-                        actions.state.value.loose
-                            ?.landing
-                            .orEmpty()
-                            .isEmpty(),
-                    )
                 } finally {
                     client.close()
                 }

@@ -81,6 +81,6 @@ internal class BrowserPreferencesAccess(
             } catch (e: BrowserPendingWriteException) {
                 throw PreferencesAccessException("An earlier browser write must be reconciled before continuing", e)
             }
-        return snapshot ?: throw PreferencesAccessException("Browser safety history is missing; writes cannot continue")
+        return snapshot ?: throw PreferencesAccessException("Browser safety history is missing; writes cannot continue", missing = true)
     }
 }

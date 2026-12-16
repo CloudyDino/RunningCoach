@@ -44,4 +44,5 @@ object PreferenceResources {
 class PreferencesAccessException(
     message: String,
     cause: Throwable? = null,
+    val missing: Boolean = false,
 ) : Exception(message, cause)

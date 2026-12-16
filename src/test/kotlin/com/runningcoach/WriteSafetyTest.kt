@@ -5,14 +5,15 @@ import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
-import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
+import com.runningcoach.app.SessionGraph
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.app.testPlanDetailsWriter
 import com.runningcoach.data.ApplyPlanDto
 import com.runningcoach.data.AvailabilityEventDto
@@ -38,13 +39,16 @@ import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.testing.bodyText
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
+import com.runningcoach.ui.AppCalendarSession
+import com.runningcoach.ui.CalendarHolder
 import com.runningcoach.ui.ConnectHolder
 import com.runningcoach.ui.DashboardHolder
 import com.runningcoach.ui.DesktopAcceptPolicy
 import com.runningcoach.ui.DesktopSuggestionsSession
+import com.runningcoach.ui.DesktopTimeOffSession
 import com.runningcoach.ui.DisplayHolder
 import com.runningcoach.ui.GeneratorHolder
-import com.runningcoach.ui.ReadOnlyViews
+import com.runningcoach.ui.GraphCalendarServices
 import com.runningcoach.ui.SuggestionsHolder
 import com.runningcoach.ui.followDisplayUnits
 import com.runningcoach.ui.testCalendarHolder
@@ -55,8 +59,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.plusMonth
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -913,9 +915,6 @@ class WriteSafetyTest {
             readOnlyRoutes()
             val client = testClient(server)
             val now = today.atTime(12, 0).toInstant(ZoneOffset.UTC).toKotlinInstant()
-            val reads = AthleteReads(client, OWNER, listOf(OWNER), { now }, { TimeZone.UTC })
-            val views = ReadOnlyViews(reads, { _, _ -> null }, { now })
-
             // The shared Dashboard as a browser with no record of the plan loads it: from the folder's shared details.
             val session = AthleteSession(client, OWNER, listOf(OWNER), services())
             val dashboard = DashboardHolder(session, backgroundScope, { _, _ -> null }, emptyFlow(), { it.message.orEmpty() }, {})
@@ -923,8 +922,18 @@ class WriteSafetyTest {
             assertNull(dashboard.state.value.error, "${dashboard.state.value}")
             assertNotNull(dashboard.state.value.plan, "${dashboard.state.value}")
             assertTrue(server.requests.any { it.path == "/athlete/$OWNER/folders" }, "${server.requests.map { it.path }}")
-            val (_, calendar) = views.calendar(OWNER, null)
-            views.calendar(OWNER, calendar.month?.plusMonth(), APPLIED_ID)
+
+            // The shared CalendarHolder reads the calendar and steps months without sending a write either.
+            val graph = SessionGraph(session, WriteRecoveries())
+            val holder =
+                CalendarHolder(
+                    AppCalendarSession(session),
+                    backgroundScope,
+                    GraphCalendarServices(graph),
+                    DesktopTimeOffSession(session, graph.availability),
+                )
+            holder.refresh().join()
+            holder.stepMonth(1).join()
 
             assertTrue(server.requests.isNotEmpty())
             assertTrue(server.writes().isEmpty(), "${server.writes()}")

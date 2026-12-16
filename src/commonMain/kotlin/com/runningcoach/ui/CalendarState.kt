@@ -23,7 +23,9 @@ import kotlinx.datetime.YearMonth
  * workouts supplying zones and volumes. [selection] is the chip or span whose detail is open (AC 30); [dismissed] is set
  * when the user closed the detail, until they choose a chip or span or change the month or plan. [methods] is the
  * training method each folder's stored record names, which the plan picker shows (CA-6). [awayUnreadable] is set while
- * the preferences could not be read, so the grid shows without the athlete's away periods. [move] is the move of the
+ * the preferences could not be read, so the grid shows without the athlete's away periods; [planSettingsUnknown] is set
+ * while the selected folder's plan record is not known on this device, so its plan settings show as unknown.
+ * [move] is the move of the
  * drawer's workout, and [deviations] the deviations the selected plan's record stores as accepted that apply, their
  * workout on their date, by workout (move SPEC AC 114, 126). [delete] is the deletion of the drawer's workout, and
  * [unfinishedDeletes] the selected plan's deletions its folder still holds or whose outcome is not known, which
@@ -46,6 +48,7 @@ data class CalendarState(
     val selection: CalendarSelection? = null,
     val dismissed: Boolean = false,
     val awayUnreadable: Boolean = false,
+    val planSettingsUnknown: Boolean = false,
     val move: MoveState? = null,
     val deviations: Map<Long, List<AcceptedDeviation>> = emptyMap(),
     val delete: DeleteState? = null,

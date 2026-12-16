@@ -13,6 +13,7 @@ interface PreferencesServices {
 class PreferencesException(
     message: String,
     cause: Throwable,
+    val missing: Boolean = false,
 ) : Exception(message, cause)
 
 /** The failed call a write result names when preferences fail after a remote write. */
@@ -26,7 +27,7 @@ suspend fun <T> PreferencesServices.preferencesIo(
     try {
         block(preferences)
     } catch (e: PreferencesAccessException) {
-        throw PreferencesException(e.message ?: "Preferences are unavailable", e)
+        throw PreferencesException(e.message ?: "Preferences are unavailable", e, e.missing)
     } catch (e: SerializationException) {
         throw PreferencesException("Could not $verb the preferences file: ${e.message}", e)
     } catch (e: Throwable) {

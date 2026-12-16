@@ -15,6 +15,7 @@ class FollowOnWebTest {
             { athleteId, folderId -> seen += "follow $athleteId $folderId" },
             { seen += "stale" },
             { seen += "builder" },
+            { seen += "away" },
         ) { stale ->
             seen += "reload $stale"
         }
@@ -42,6 +43,7 @@ class FollowOnWebTest {
                 "reload false",
                 "stale",
                 "builder",
+                "away",
                 "reload true",
                 "stale",
                 "builder",

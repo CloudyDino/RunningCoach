@@ -10,6 +10,9 @@ test("a calendar workout can be moved and deleted with browser history", async (
         { id: 8802, category: "WORKOUT", start_date_local: "2026-12-12T08:30:00", name: "Tempo", type: "Run" },
     ];
     const writes = [];
+    let releaseWrite;
+    let pauseFirstWrite = false;
+    let writeEntered;
     await page.route("https://intervals.icu/**", async route => {
         const request = route.request();
         const url = new URL(request.url());
@@ -26,6 +29,10 @@ test("a calendar workout can be moved and deleted with browser history", async (
             if (![8801, 8802].includes(id)) throw new Error(`Unexpected synthetic event write: ${path}`);
             const body = request.postDataJSON();
             writes.push({ method, path, body });
+            if (pauseFirstWrite && writes.length === 1) {
+                writeEntered();
+                await new Promise((resolve) => { releaseWrite = resolve; });
+            }
             events = events.map(event => event.id === id ? { ...event, ...body } : event);
             return route.fulfill({ status: 200, headers, json: events.find(event => event.id === id) });
         }
@@ -66,7 +73,17 @@ test("a calendar workout can be moved and deleted with browser history", async (
     await page.getByRole("button", { name: "Continue" }).scrollIntoViewIfNeeded();
     await page.getByRole("button", { name: "Continue" }).click({ force: true });
     await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
+    pauseFirstWrite = true;
+    writeEntered = () => {};
+    const entered = new Promise((resolve) => { writeEntered = resolve; });
     await page.getByRole("button", { name: "Save" }).click({ force: true });
+    await entered;
+    for (const name of ["Previous month", "Next month", "Today", "Refresh"]) {
+        await expect(page.getByRole("button", { name, exact: true })).toBeDisabled();
+    }
+    await expect(page.getByRole("button", { name: /^Easy run,/ })).toBeDisabled();
+    releaseWrite();
+    pauseFirstWrite = false;
     await expect.poll(() => writes.length).toBe(1);
     expect(writes[0]).toEqual({
         method: "PUT",
@@ -91,7 +108,9 @@ test("a calendar workout can be moved and deleted with browser history", async (
     await page.getByRole("button", { name: "Cancel", exact: true }).click({ force: true });
     expect(writes).toHaveLength(1);
 
-    await page.getByRole("button", { name: /^Easy run,/ }).click({ force: true });
+    const easyRun = page.getByRole("button", { name: /^Easy run,/ });
+    await expect(easyRun).toBeEnabled();
+    await easyRun.click({ force: true });
     await expect(page.getByRole("button", { name: "Move to…" })).toBeVisible();
     const movedAfterCancel = await page.getByRole("button", { name: /^Easy run,/ }).boundingBox();
     const partnerAfterCancel = await page.getByRole("button", { name: /^Tempo,/ }).boundingBox();
@@ -131,4 +150,65 @@ test("a calendar workout can be moved and deleted with browser history", async (
     await page.getByRole("button", { name: "Delete", exact: true }).click({ force: true });
     await expect.poll(() => writes.length).toBe(4);
     expect(writes[3]).toEqual({ method: "DELETE", path: "/events/8801" });
+});
+
+test("a lost loose move stays pending on Calendar until explicitly released", async ({ page }) => {
+    const athlete = "i900001";
+    const event = {
+        id: 8801,
+        category: "WORKOUT",
+        start_date_local: "2026-12-09T07:15:00",
+        name: "Uncertain run",
+        type: "Run",
+    };
+    let writes = 0;
+    await page.route("https://intervals.icu/**", async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const path = url.pathname.replace(`/api/v1/athlete/${athlete}`, "");
+        const headers = {
+            "access-control-allow-origin": "*",
+            "access-control-allow-methods": "GET, PUT, DELETE, OPTIONS",
+            "access-control-allow-headers": "authorization, content-type",
+        };
+        if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+        if (request.method() === "PUT" && path === "/events/8801") {
+            writes++;
+            return route.abort("failed");
+        }
+        let json;
+        if (path === "") json = { id: athlete, name: "Synthetic Runner", measurement_preference: "meters" };
+        else if (path === "/training-plan") json = { athlete_id: athlete, training_plan_id: null, timezone: "UTC" };
+        else if (path === "/events") json = [event];
+        else if (["/activities", "/wellness", "/folders", "/sport-settings"].includes(path)) json = [];
+        else throw new Error(`Unexpected synthetic request: ${request.method()} ${path}`);
+        return route.fulfill({ status: 200, headers, json });
+    });
+    await page.clock.setFixedTime(new Date("2026-12-07T18:00:00Z"));
+    await page.addInitScript(() => {
+        localStorage.setItem("runningcoach.signin.remember", "true");
+        localStorage.setItem("runningcoach.signin.record", JSON.stringify({
+            ownerId: "i900001",
+            secret: { account: "intervals-api-key", value: "synthetic-key", ownerId: "i900001" },
+        }));
+    });
+    await page.goto(PRODUCTION_URL);
+    await waitForCompose(page);
+    await page.getByRole("tab", { name: "Calendar", exact: true }).click({ force: true });
+    const chip = await page.getByRole("button", { name: /^Uncertain run,/ }).boundingBox();
+    const target = await page.getByText("11", { exact: true }).boundingBox();
+    await page.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x + 30, target.y + 35, { steps: 12 });
+    await page.mouse.up();
+    await page.getByRole("button", { name: "Continue" }).click({ force: true });
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Save", exact: true }).click({ force: true });
+
+    await expect(page.getByText(/An earlier change may still arrive/).first()).toBeVisible({ timeout: 30_000 });
+    const release = page.getByRole("button", { name: "I've checked intervals.icu — release" });
+    await expect(release).toBeEnabled();
+    await release.click({ force: true });
+    await expect(release).toHaveCount(0);
+    expect(writes).toBe(1);
 });

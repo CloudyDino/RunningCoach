@@ -23,6 +23,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -60,6 +61,7 @@ internal fun Modifier.markTimeOff(
     marked: Boolean,
     onMarkTimeOff: (LocalDate) -> Unit,
     shape: Shape = CircleShape,
+    enabled: Boolean = true,
 ): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -70,12 +72,16 @@ internal fun Modifier.markTimeOff(
         role = Role.Button
         contentDescription = dayActionLabel(day.date, day.isToday, marked)
         selected = marked
-        onClick(MARK_TIME_OFF) {
-            mark(day.date)
-            true
+        if (enabled) {
+            onClick(MARK_TIME_OFF) {
+                mark(day.date)
+                true
+            }
+        } else {
+            disabled()
         }
-    }.onKeyEvent { event -> activates(event).also { if (it) mark(day.date) } }
-        .focusable(interactionSource = interaction)
+    }.onKeyEvent { event -> enabled && activates(event).also { if (it && enabled) mark(day.date) } }
+        .focusable(enabled = enabled, interactionSource = interaction)
         .then(if (focused) Modifier.border(Strokes.focus, ring, shape) else Modifier)
 }
 

@@ -56,7 +56,7 @@ class CalendarMoveHolderTest {
 
     private suspend fun TestScope.loaded(vararg coached: String): CalendarHolder {
         session = calendar.session(*coached)
-        val holder = testCalendarHolder(session, backgroundScope) { moved++ }
+        val holder = testCalendarHolder(session, backgroundScope, onMoved = { moved++ })
         holder.refresh().join()
         return holder
     }

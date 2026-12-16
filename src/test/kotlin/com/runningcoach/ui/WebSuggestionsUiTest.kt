@@ -69,7 +69,6 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -250,79 +249,17 @@ class WebSuggestionsUiTest {
                     },
                     scope,
                 )
-            val calendarRecovery =
-                object : CalendarRecovery {
-                    override val state = MutableStateFlow(CalendarRecoveryState())
-
-                    override suspend fun refresh() = Unit
-
-                    override suspend fun confirmChecked(edit: CalendarPendingEdit) = Unit
-                }
-            val actions =
-                object : WebCalendarActions {
-                    override val state = MutableStateFlow(CalendarState())
-                    override val editStatus = MutableStateFlow(WebCalendarEditStatus())
-                    override val changes = MutableStateFlow(0)
-
-                    override fun openMovePicker() = Unit
-
-                    override fun chooseMoveDate(date: LocalDate): Job? = null
-
-                    override fun cancelMove() = Unit
-
-                    override fun setDeviationAccepted(accepted: Boolean) = Unit
-
-                    override fun setDeviationReason(reason: String) = Unit
-
-                    override fun saveMove(): Job? = null
-
-                    override fun openDeleteCheck(): Job? = null
-
-                    override fun cancelDelete() = Unit
-
-                    override fun confirmDelete(): Job? = null
-
-                    override fun retryDelete(workoutId: Long): Job? = null
-
-                    override fun checkDeletes(): Job? = null
-
-                    override fun openLoosePicker() = Unit
-
-                    override fun chooseLooseDate(date: LocalDate): Job? = null
-
-                    override fun openLooseDelete(): Job? = null
-
-                    override fun cancelLoose() = Unit
-
-                    override fun saveLoose(): Job? = null
-
-                    override fun select(
-                        entry: DayEntry?,
-                        calendar: CalendarState,
-                    ) = Unit
-
-                    override fun calendarLoaded(calendar: CalendarState) = Unit
-
-                    override fun startHistory(): Job? = null
-
-                    override fun chooseMethod(method: MethodId) = Unit
-
-                    override fun draggable(
-                        entry: DayEntry,
-                        calendar: CalendarState,
-                    ) = false
-
-                    override fun drop(
-                        entry: DayEntry,
-                        date: LocalDate?,
-                        calendar: CalendarState,
-                    ) = Unit
-                }
+            val calendar =
+                CalendarHolder(
+                    AppCalendarSession(fixture.session),
+                    scope,
+                    GraphCalendarServices(graph),
+                    DesktopTimeOffSession(fixture.session, graph.availability),
+                )
             val spanRecovery = ShellPendingWrites()
             val timeOff =
                 WebTimeOff(
                     fixture.holder,
-                    CalendarSpans(DesktopTimeOffSession(fixture.session), scope) {},
                     spanRecovery,
                     ShellWebThreshold(),
                 )
@@ -359,13 +296,11 @@ class WebSuggestionsUiTest {
                     RunningCoachTheme(ThemeMode.DARK) {
                         ReadOnlyShell(
                             fixture.session,
-                            { _, _ -> null },
                             scope,
                             signIn,
                             display,
                             PlatformChrome("key help", "connecting", "browser", "remove"),
-                            calendarRecovery,
-                            actions,
+                            calendar,
                             NoPlanRecovery,
                             generator,
                             gate,

@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
@@ -37,7 +38,12 @@ internal suspend fun AnalysisSession.sharedPlanRead(
             verificationTrainingPlan(it).trainingPlanId == folderId
         }
     val resources = preferenceReadResources(athleteId, analysisOwnerId, folderId)
-    val initial = verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
+    val initial =
+        try {
+            verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
+        } catch (e: PreferencesException) {
+            AppPreferences().takeIf { e.missing } ?: throw e
+        }
     val nameIds =
         setOfNotNull(
             athleteId,
@@ -49,7 +55,11 @@ internal suspend fun AnalysisSession.sharedPlanRead(
         if (nameResources == resources) {
             initial
         } else {
-            verificationPreferences.preferencesIo("read") { it.loadScoped(nameResources) }
+            try {
+                verificationPreferences.preferencesIo("read") { it.loadScoped(nameResources) }
+            } catch (e: PreferencesException) {
+                AppPreferences().takeIf { e.missing } ?: throw e
+            }
         }
     val record = prefs.plans[folderId.toString()]?.takeIf { it.ownerId == analysisOwnerId }
     val appliedStart = planDto.trainingPlanStartDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }

@@ -21,14 +21,16 @@ import com.runningcoach.app.SessionGraph
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.WebStorage
+import com.runningcoach.ui.AppCalendarSession
 import com.runningcoach.ui.AppGeneratorSession
 import com.runningcoach.ui.AppPlatform
 import com.runningcoach.ui.AthleteSummaries
 import com.runningcoach.ui.BrowserAcceptPolicy
-import com.runningcoach.ui.CalendarSpans
+import com.runningcoach.ui.CalendarHolder
 import com.runningcoach.ui.DESKTOP_DOWNLOAD
 import com.runningcoach.ui.DESKTOP_RECOMMENDED
 import com.runningcoach.ui.DashboardHolder
+import com.runningcoach.ui.GraphCalendarServices
 import com.runningcoach.ui.LocalScreenInsets
 import com.runningcoach.ui.LockSource
 import com.runningcoach.ui.LockState
@@ -155,30 +157,28 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
             remember(session, store) { BrowserAcceptRecoveryController(session.ownerId, store, accepting) }
         val detailsWriter = graph.planDetails
         val detailsRecovery = remember(session, store) { BrowserDetailsRecovery(detailsWriter) { session.reads.selectedAthleteId.value } }
-        val timeOff =
+        val timeOffSession =
             remember(session, store) {
                 val errorText = { e: IntervalsApiException ->
                     val signedIn = signIn.state.value
                     readLoadErrorText(e, signedIn.oauth, session.reads.athleteIds.drop(1), signedIn::nameOf)
                         .replace("Settings → Account", "Settings")
                 }
-                val timeOffSession =
-                    BrowserTimeOffSession(
-                        editSession,
-                        session.reads,
-                        store,
-                        recoveries.spanCreate,
-                        recoveries.spanChange,
-                        graph.availability,
-                        errorText,
-                    )
+                BrowserTimeOffSession(
+                    editSession,
+                    session.reads,
+                    store,
+                    recoveries.spanCreate,
+                    recoveries.spanChange,
+                    graph.availability,
+                    errorText,
+                )
+            }
+        val timeOff =
+            remember(session, store) {
                 val holder = TimeOffHolder(timeOffSession, scope, ::println) { events.emit(AppEvent.TimeOffChanged) }
                 WebTimeOff(
                     holder,
-                    CalendarSpans(timeOffSession, scope) {
-                        events.emit(AppEvent.SpansChanged)
-                        holder.load()
-                    },
                     BrowserSpanRecovery(timeOffSession) {
                         events.emit(AppEvent.TimeOffChanged)
                         holder.load()
@@ -288,22 +288,32 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     log = ::println,
                 )
             }
-        val actions =
-            remember(session, store) {
-                BrowserCalendarActions(editSession, store, edits, history, scope)
-            }
         // A plan write finished or released here changes what the plan builder read.
         LaunchedEffect(planRecovery, generator) { followPlanRecovery(planRecovery.state) { generator.reload() } }
-        // Calendar edits and suggestion writes count their changes; each is told to the session's other screens.
-        LaunchedEffect(actions) { actions.changes.drop(1).collect { events.emit(AppEvent.CalendarEdited) } }
+        // Suggestion writes are told to the session's other screens; the calendar holder tells its own through its callbacks.
         LaunchedEffect(suggestions) { suggestions.changes.drop(1).collect { events.emit(AppEvent.SuggestionWritten) } }
+        val actions =
+            remember(session, store) {
+                CalendarHolder(
+                    AppCalendarSession(editSession),
+                    scope,
+                    GraphCalendarServices(graph),
+                    timeOffSession,
+                    WebCalendarEditGate(editSession, store, history, scope),
+                    recovery,
+                    onDeleted = { events.emit(AppEvent.CalendarEdited) },
+                    onSpansChanged = { events.emit(AppEvent.SpansChanged) },
+                    onMoved = { events.emit(AppEvent.CalendarEdited) },
+                )
+            }
         // While a write, a recovery check or a setup step runs, nothing that would change what it applies to may start.
         val lock =
             remember(session, store) {
                 browserLockState(
                     listOf(
                         LockSource(actions.state, { it.lockHint != null || it.retrying || it.loose?.saving == true }, { it.lockHint }),
-                        LockSource(actions.editStatus, { it.loading }),
+                        LockSource(actions.gate.status, { it.loading }),
+                        LockSource(actions.recovery.state, { it.busy }),
                         LockSource(planRecovery.state, { it.busy }),
                         LockSource(acceptRecovery.state, { it.busy }),
                         LockSource(detailsRecovery.state, { it.busy }),
@@ -313,7 +323,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         LockSource(session.writes.inFlight, { it.isNotEmpty() }, { SAVING }),
                     ),
                     suggestionsRecovery,
-                )
+                ).also(actions::withLock)
             }
         val preferences: suspend (String, Long?) -> AppPreferences? =
             remember(session, store) {
@@ -338,12 +348,10 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
             }
         ReadOnlyShell(
             session,
-            preferences,
             scope,
             signIn,
             display,
             platform.chrome,
-            recovery,
             actions,
             planRecovery,
             generator,
