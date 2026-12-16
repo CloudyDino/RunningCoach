@@ -18,6 +18,7 @@ pub mod goal_prediction;
 pub mod hard_days;
 pub mod num;
 pub mod plan_goal;
+pub mod plan_availability;
 pub mod plan_type;
 pub mod post_race;
 pub mod progression_rule;

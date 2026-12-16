@@ -33,8 +33,9 @@ The Kotlin app in `../app` is the behavioural oracle. This file tracks the port'
 | `DayAvailability.kt` | `availability.rs` | availability enum + day cap |
 | `AvailabilityRules.kt` | `availability_rules.rs` | parse/effective/day rules |
 | `HardDays.kt` + `WorkoutKind.kt` | `hard_days.rs` | race windows, hard-day classification |
+| `PlanAvailability.kt` | `plan_availability.rs` | resolved availability (**core only** — `around` pending, needs `CalendarSpan`/`Availabilities`/`GradedReturn`) |
 
-**Tests:** 111 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
+**Tests:** 117 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
 test (10,072 doubles). All pass.
 
 ## Pending
@@ -46,6 +47,8 @@ test (10,072 doubles). All pass.
 - `RulesEngine.kt`, `PlanVerifier.kt`, `Realigner.kt`, `RaceReadiness.kt` — rules, verification, realignment.
 - `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
 - `Availabilities.kt` (`resolve`/`resolveRange`) — needs `CalendarSpan`.
+- `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
+  query methods are ported (`plan_availability.rs`).
 - `PlanIntent.kt`, `GradedReturn.kt`, `ReturnWindow.kt`, `WeekLevels` — plan intent and graded returns.
 - `RunSpikeGuard.withPostRace` — needs `PlanIntent`.
 
