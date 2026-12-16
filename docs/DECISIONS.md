@@ -38,6 +38,12 @@ behavioural oracle; nothing here drifts from it without being written down.
   `DayOfWeek.ordinal`→`Weekday::num_days_from_monday()`. Both are proleptic Gregorian, so day counts, weekday
   ordinals and arithmetic agree. Kotlin's truncating `Long / Int` is kept where it matters
   (`plan_weeks_between`), and floor division where Kotlin floors (`week_index_from`).
+- **`PlanAvailability` is ported core-only.** The struct and its four query methods (`at`, `awayStretches`,
+  `limitedStretches`, `limitedSpans`) are self-contained and land in `plan_availability.rs`. Its `around`
+  companion is deferred because it needs `CalendarSpan`, `Availabilities.resolveRange` and `GradedReturn.window`,
+  none of which are ported yet. `limitedSpans`' Kotlin `groupBy` + `sortedBy { first }` is reproduced with a
+  `HashMap` group then a sort by first day; that sort is a total order because two stretches can never share a
+  first day, so the result is deterministic despite the hash iteration.
 
 ## 2026-12-16 — Float and rounding semantics
 
