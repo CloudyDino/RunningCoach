@@ -1,0 +1,33 @@
+//! Pure-Rust port of the RunningCoach Kotlin domain layer (GitHub issue #22).
+//!
+//! Every module mirrors one Kotlin file under `app/src/commonMain/kotlin/com/runningcoach/domain/`,
+//! with `#[cfg(test)]` tests mirroring the Kotlin `commonTest` cases. The Kotlin app stays the
+//! behavioural oracle; this crate must not drift from it. No I/O, no UI, stdlib + chrono + ryu + regex only.
+
+pub mod anchor;
+pub mod availability;
+pub mod availability_rules;
+pub mod calendar_math;
+pub mod constants;
+pub mod daniels_bands;
+pub mod date_stretch;
+pub mod decimal_format;
+pub mod distance_band;
+pub mod english_date_format;
+pub mod goal_prediction;
+pub mod hard_days;
+pub mod num;
+pub mod plan_goal;
+pub mod plan_type;
+pub mod post_race;
+pub mod progression_rule;
+pub mod run_activity;
+pub mod run_spike_guard;
+pub mod taper_shape;
+pub mod time_format;
+pub mod training_method;
+pub mod vdot;
+pub mod volume_format;
+pub mod volume_math;
+pub mod week_volume;
+pub mod workout_model;

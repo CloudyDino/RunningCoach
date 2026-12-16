@@ -1,0 +1,93 @@
+# Decisions — Tauri + Svelte migration (issue #22)
+
+Every decision made during this migration, with the date and the reason. The Kotlin app in `../app` is the
+behavioural oracle; nothing here drifts from it without being written down.
+
+---
+
+## 2026-12-16 — Workspace and language
+
+- **Domain core is Rust.** Issue #22 recommends Option C (full Rust/TypeScript rewrite, pure-Rust domain
+  compiled natively for Tauri and to Wasm for the web). Chosen over a TypeScript-only domain because: typed
+  invariants (the Kotlin domain leans on sealed interfaces and exhaustive `when`s that TS lacks), one
+  implementation across desktop and web instead of two, native speed for the generator's search loops, and
+  deterministic float behaviour that can be differentially tested against the JVM. The cost — a second
+  language and a FFI boundary — is accepted; the TypeScript side stays thin (presentation + commands).
+- **Workspace lives at `tauri-app/`**, a sibling of `app/`, named per the repo owner's instruction. All
+  migration changes happen here; `app/` is untouched.
+- **`git init` inside `tauri-app/`** (local only, no remote) so the new workspace has its own history. Stated
+  as an assumption; the owner can re-point the remote later.
+- **Port order:** constants → VDOT → volume maths → decimal formatting → time/volume/date formatting →
+  training methods & taper → plan model types → anchors / spike guard / availability → (later) generator,
+  validator, rules, verifier. Logic first, UI later, per the owner's instruction.
+
+## 2026-12-16 — Domain modelling
+
+- **`TrainingMethod` is a closed enum, not a trait.** Kotlin's `TrainingMethod` interface has exactly two
+  implementations (`DanielsMethod`, `SinglesMethod`); the other hits are function parameters. A Rust enum
+  (`TrainingMethod::Daniels(..) | Singles(..)`) keeps a method a value, avoids `Box<dyn>`/generics, and makes
+  exhaustive matching compile-checked like Kotlin's `when`. The overridable constructor fields stay as public
+  struct fields with `Default`.
+- **Kotlin `internal var` globals (`ProgressionRule.riseCapping`, `RunSpikeGuard.generating`) become
+  `static AtomicBool`** with the same get/set semantics. They are test-only toggles in Kotlin; the atomic keeps
+  them safe across threads without changing behaviour.
+- **Kotlin types map as:** `Long`→`i64`, `Int`→`i32`, `Double`→`f64`, `String?`→`Option<String>`,
+  `List<T>`→`Vec<T>`, `Set<T>`→`HashSet<T>`/slice, `Map<K,V>`→`HashMap<K,V>`, sealed interface→enum,
+  data class→struct, `object`→module free functions.
+- **Dates:** kotlinx-datetime `LocalDate`→chrono `NaiveDate`, `LocalDateTime`→`NaiveDateTime`,
+  `DayOfWeek.ordinal`→`Weekday::num_days_from_monday()`. Both are proleptic Gregorian, so day counts, weekday
+  ordinals and arithmetic agree. Kotlin's truncating `Long / Int` is kept where it matters
+  (`plan_weeks_between`), and floor division where Kotlin floors (`week_index_from`).
+
+## 2026-12-16 — Float and rounding semantics
+
+- **Kotlin `roundToInt`/`roundToLong` (ties toward positive infinity) → `num::kotlin_round`.** This is *not*
+  Rust's `f64::round` (ties away from zero) and *not* `floor(x + 0.5)`: the addition misrounds the double one
+  ulp below a tie (`0.49999999999999994 + 0.5 == 1.0`, while Java's `Math.round` — which Kotlin/JVM delegates
+  to — correctly gives 0). The floor-then-remainder form matches the documented Kotlin contract on every
+  platform. Verified against the JVM.
+- **Decimal formatting rounds the shortest decimal representation, not the binary value.** The common
+  `roundedDecimal` algorithm is ported verbatim (notation-agnostic: it parses mantissa and exponent), using
+  `ryu` for the shortest round-trip representation. `formatDecimal(1.005) == "1.01"` and
+  `formatOneDecimal(9.95) == "10.0"` — both confirmed against a Java 21 oracle. Java's `String.format("%.1f")`
+  empirically rounds the shortest representation too (not the exact binary value), so one algorithm covers both
+  the JVM and Wasm actuals.
+- **Non-finite handling:** `formatDecimal`/`roundIntegralDecimal`/`ceilingOneDecimal` return `Err` where Kotlin
+  throws `IllegalArgumentException` (`require(isFinite)`); `formatOneDecimal`/`formatThreeDecimal` render
+  `NaN`/`±Infinity` as strings, as Kotlin does. `distanceFigure` errors for non-finite metres in the KM branch
+  (as both platforms do) and renders `±Infinity` in the MI branch.
+- **Differential oracle:** `crates/domain/tests/oracle/Oracle.java` replicates the JVM actuals from `Format.kt`
+  exactly and emits a 10,072-double corpus (curated edges + 5,000 from `Random(4893)` + 5,000 from
+  `Random(9348)`). `decimal_oracle.rs` asserts the Rust port matches bit-for-bit. Kotlin's `Random` is not
+  reproducible in Rust (different PRNG), so `java.util.Random` with the same seeds is used instead; the corpus
+  is committed as a fixture.
+
+## 2026-12-16 — Kotlin idioms with no direct Rust equivalent
+
+- **`require`/`requireNotNull` throws → `Result`** with per-module error types (`DecimalError`, `VdotError`,
+  `DateStretchError`). Error messages mirror the Kotlin text where practical.
+- **`maxWithOrNull(compareBy(...))` keeps the *first* maximum;** Rust's `max_by` keeps the *last*. `anchor::default_anchor`
+  folds with a strict comparison to match Kotlin.
+- **Anchor name-hint regexes use look-ahead** (`\b\d+\s?x(?=\d|\b)`), which the `regex` crate does not support.
+  Switched to `fancy-regex` so the patterns stay **verbatim** from `Anchor.kt` (auditability over a tiny
+  matching cost; the patterns are simple and fixed).
+- **`List(n) { x }` with a possibly-negative `n`** → `vec![x; n.max(0)]` or a guarded loop, matching Kotlin's
+  empty-list behaviour.
+
+## 2026-12-16 — Dependencies
+
+- **Domain crate:** `chrono` (dates), `ryu` (shortest decimal), `fancy-regex` (name hints). Otherwise
+  stdlib-only — no heavy scientific stack — matching the Kotlin repo's "keep builders/verifiers stdlib-only"
+  rule so the core works regardless of the environment.
+- **No ML/statistics models.** Issue #22 and the Kotlin `AGENTS.md` both record that the ML analysis fails
+  validation and must not inform training decisions; nothing here ports it.
+
+## 2026-12-16 — Desktop shell
+
+- **Tauri 2 + Svelte 5 + Vite 6 + TypeScript**, hand-written scaffolding (no interactive `npm create`).
+- **`bundle.active = false` for now** (no icon assets yet). Enable bundling and add icons when the real app is
+  packaged; `tauri dev`/`tauri build` work without them.
+- **Command surface is a narrow, honest slice** of the domain — `vdot_from_race`, `pace_zones`,
+  `format_decimal`, `distance_figure`, `race_distance_band`, `plan_weeks`, `format_pace`, `format_duration`.
+  More commands land as the generator, rules engine and verifier are ported. The UI is deliberately minimal;
+  the priority is feature and behavior parity of the domain.

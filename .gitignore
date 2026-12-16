@@ -1,0 +1,9 @@
+target/
+node_modules/
+dist/
+apps/desktop/src-tauri/gen/
+*.log
+.DS_Store
+
+# Java oracle build artefacts (Oracle.java is committed; its .class files are not)
+crates/domain/tests/oracle/*.class
