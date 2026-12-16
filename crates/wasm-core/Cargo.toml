@@ -1,0 +1,17 @@
+[package]
+name = "runningcoach-wasm-core"
+description = "WebAssembly bridge for the pure RunningCoach Rust domain core."
+edition.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+runningcoach-domain = { path = "../domain" }
+serde = { workspace = true }
+serde-wasm-bindgen = { workspace = true }
+wasm-bindgen = { workspace = true }
+
+[dev-dependencies]
+wasm-bindgen-test = { workspace = true }

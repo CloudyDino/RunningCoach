@@ -101,6 +101,21 @@ behavioural oracle; nothing here drifts from it without being written down.
   `format_decimal`, `distance_figure`, `race_distance_band`, `plan_weeks`, `format_pace`, `format_duration`.
   More commands land as the generator, rules engine and verifier are ported. The UI is deliberately minimal;
   the priority is feature and behavior parity of the domain.
+
+## 2026-12-16 — Review hardening: CSP, validation and Web/Wasm proof
+
+- **Production and development CSPs are explicit.** Tauri production allows its own assets and IPC only.
+  Development additionally permits the local Vite HMR WebSocket and inline development styles/scripts.
+  `freezePrototype` is enabled to reduce renderer tampering risk.
+- **Frontend values are validated at both boundaries.** Svelte rejects missing, non-finite and non-positive
+  race values; Tauri commands repeat the validation and return stable `INVALID_INPUT` errors. Invalid values
+  never reach domain operations that could create non-finite IPC values.
+- **Pace presentation stays in Rust.** The native and Wasm DTOs include the domain's `format_pace` output, so
+  JavaScript cannot accidentally render rollover values such as `5:60`.
+- **The first web vertical slice exists.** `crates/wasm-core` exports the same domain evaluation used by the
+  native app, and `apps/web` runs it through `wasm-bindgen` in a Svelte/Vite page. CI exercises the Wasm runtime
+  with `wasm-pack test --node` and builds both frontend targets.
+
 ## 2026-12-16 — Graded return and goal move (incremental port)
 
 - **Kotlin enum variants are converted from SCREAMING_CASE to Rust UpperCamelCase** (`NORMAL`→`Normal`,
