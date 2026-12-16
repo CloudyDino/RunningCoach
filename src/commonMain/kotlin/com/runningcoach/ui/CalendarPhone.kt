@@ -92,6 +92,7 @@ internal fun PhoneCalendarAgenda(
     onClickDay: (LocalDate) -> Unit,
     onDrop: (DayEntry, LocalDate) -> Unit,
     modifier: Modifier = Modifier,
+    selectionEnabled: Boolean = true,
 ) {
     CalendarAgenda(
         weeks,
@@ -118,6 +119,7 @@ internal fun PhoneCalendarAgenda(
             { state.ranging = false },
         ),
         state.todayRequests,
+        selectionEnabled = selectionEnabled,
     ) { entry, date ->
         if (open && date != null && date != entry.date) onDrop(entry, date)
     }

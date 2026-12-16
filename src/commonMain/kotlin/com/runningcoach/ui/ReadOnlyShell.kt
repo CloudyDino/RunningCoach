@@ -94,6 +94,7 @@ internal fun ReadOnlyShell(
                 { athleteId, folderId -> suggestions.followApplied(athleteId, folderId) },
                 { suggestions.markStale() },
                 { generator.reload() },
+                { calendar.reloadAwayPeriods() },
             ) { stale ->
                 refresh++
                 if (stale) analysisStale++
@@ -327,7 +328,9 @@ internal fun ReadOnlyShell(
                 CalendarScreen(
                     calendar,
                     athleteName = signInState.nameOf(athlete),
+                    lock = lock,
                     onManageAway = { if (!editLocked()) tab = AppTab.SETTINGS },
+                    pendingPanel = spanPending,
                 )
             tab == AppTab.DASHBOARD ->
                 DashboardScreen(
@@ -372,6 +375,7 @@ internal fun AppEvents.followOnWeb(
     followApplied: (athleteId: String, folderId: Long?) -> Unit,
     markStale: () -> Unit,
     reloadBuilder: () -> Unit,
+    reloadAwayPeriods: () -> Unit = {},
     reload: (stale: Boolean) -> Unit,
 ): () -> Unit =
     subscribe { event ->
@@ -387,7 +391,13 @@ internal fun AppEvents.followOnWeb(
             }
             // Time off, the calendar's spans or a plan written elsewhere marks the analysis out of date, as on the
             // desktop, so the Suggestions page shown re-analyses at once; the holder re-analyses its own writes itself.
-            AppEvent.TimeOffChanged, AppEvent.SpansChanged -> {
+            AppEvent.TimeOffChanged -> {
+                markStale()
+                reloadBuilder()
+                reloadAwayPeriods()
+                reload(true)
+            }
+            AppEvent.SpansChanged -> {
                 markStale()
                 reloadBuilder()
                 reload(true)

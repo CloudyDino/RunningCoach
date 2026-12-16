@@ -58,6 +58,7 @@ internal class WebCalendarEditGate(
         selectedLoose = isLoose(entry, calendar)
         externalMethod = null
         appliedPlanId = calendar.appliedPlanId
+        mutable.value = CalendarEditGateStatus(loading = true)
         val athlete = session.selectedAthleteId.value
         val current = generation
         return try {
@@ -65,10 +66,10 @@ internal class WebCalendarEditGate(
         } catch (e: CancellationException) {
             throw e
         } catch (e: BrowserPendingWriteException) {
-            refused(PENDING_CALENDAR_EDIT)
+            refused(PENDING_CALENDAR_EDIT, current)
         } catch (e: Exception) {
             println("Calendar edit preparation failed: ${e::class.simpleName}")
-            refused("Could not check or save this change. Check intervals.icu before trying again.")
+            refused("Could not check or save this change. Check intervals.icu before trying again.", current)
         }
     }
 
@@ -81,24 +82,17 @@ internal class WebCalendarEditGate(
     ): CalendarEditPreparation {
         // A picked non-applied plan has no calendar events: its move edits only the folder workout, and it has no deletions.
         if (entry.notApplied) {
-            if (entry.state != EntryState.PLANNED || entry.date < (calendar.today ?: entry.date)) return refused(null)
-            val folderId = calendar.selectedFolderId ?: return refused(null)
-            if (store.load(session.ownerId, setOf(PreferenceResources.plan("$folderId"))) == null) {
-                // Without a browser record the move offers its reason, and the plan's workouts cannot be checked.
-                return refused(null)
-            }
-            return if (current == generation) ready() else refused(null)
+            if (entry.state != EntryState.PLANNED || entry.date < (calendar.today ?: entry.date)) return refused(null, current)
+            val folderId = calendar.selectedFolderId ?: return refused(null, current)
+            store.load(session.ownerId, setOf(PreferenceResources.plan("$folderId")))
+            // A missing browser record is the move service's disabled NO_RECORD answer, not a gate error.
+            return if (current == generation) ready(current) else refused(null, current)
         }
-        val event = entry.event ?: return refused(null)
+        val event = entry.event ?: return refused(null, current)
         if (selectedLoose) return prepareLooseSelection(calendar, athlete, current)
-        val folderId = calendar.appliedPlanId ?: return refused(null)
-        val workout =
-            entry.workout
-                ?: return if (entry.state == EntryState.PLANNED && event.planFolderId == null && event.planWorkoutId == null) {
-                    refused("This workout isn't linked to this plan, or was changed outside RunningCoach on the web.")
-                } else {
-                    refused(null)
-                }
+        val folderId = calendar.appliedPlanId ?: return refused(null, current)
+        // Past, unlinked planned chips are read-only on every platform rather than a web-only error.
+        val workout = entry.workout ?: return refused(null, current)
         if (
             entry.state != EntryState.PLANNED ||
             event.planFolderId != null &&
@@ -106,33 +100,33 @@ internal class WebCalendarEditGate(
             event.planWorkoutId != null &&
             event.planWorkoutId != workout.id
         ) {
-            return refused(null)
+            return refused(null, current)
         }
-        mutable.value = CalendarEditGateStatus(loading = true)
+        if (current == generation) mutable.value = CalendarEditGateStatus(loading = true)
         val local = store.load(session.ownerId, setOf(PreferenceResources.plan("$folderId")))
-        if (current != generation || session.selectedAthleteId.value != athlete) return refused(null)
+        if (current != generation || session.selectedAthleteId.value != athlete) return refused(null, current)
         if (local?.preferences?.plans?.get("$folderId") == null) {
             return if (event.planFolderId != folderId || event.planWorkoutId != workout.id) {
-                refused("This workout was changed outside RunningCoach on the web.")
+                refused("This workout was changed outside RunningCoach on the web.", current)
             } else if (history.available(athlete, folderId)) {
-                mutable.value = CalendarEditGateStatus(needsHistory = true)
-                refused(null)
+                if (current == generation) mutable.value = CalendarEditGateStatus(needsHistory = true)
+                refused(null, current)
             } else if (history.owned(folderId)) {
-                mutable.value = CalendarEditGateStatus(needsMethod = true, external = true)
-                refused(null)
+                if (current == generation) mutable.value = CalendarEditGateStatus(needsMethod = true, external = true)
+                refused(null, current)
             } else {
-                refused("Plan details are unavailable; this plan cannot yet be edited on the web.")
+                refused("Plan details are unavailable; this plan cannot yet be edited on the web.", current)
             }
         }
         if (local.preferences.plans["$folderId"]?.external == true) {
             when (val result = history.start(athlete, folderId)) {
                 BrowserPlanHistoryResult.Started, BrowserPlanHistoryResult.Existing -> Unit
-                BrowserPlanHistoryResult.Busy -> return refused(ANOTHER_CHANGE)
-                is BrowserPlanHistoryResult.Refused -> return refused(result.message)
+                BrowserPlanHistoryResult.Busy -> return refused(ANOTHER_CHANGE, current)
+                is BrowserPlanHistoryResult.Refused -> return refused(result.message, current)
             }
         }
-        if (current != generation || session.selectedAthleteId.value != athlete) return refused(null)
-        return ready()
+        if (current != generation || session.selectedAthleteId.value != athlete) return refused(null, current)
+        return ready(current)
     }
 
     /** The loose entry's preparation: the applied plan's record and the athlete's own zone. */
@@ -144,17 +138,17 @@ internal class WebCalendarEditGate(
         val folderId = calendar.appliedPlanId
         val resources = setOfNotNull(folderId?.let { PreferenceResources.plan("$it") }, PreferenceResources.athlete(athlete))
         val prefs = store.load(session.ownerId, resources)?.preferences
-        if (current != generation || session.selectedAthleteId.value != athlete) return refused(null)
+        if (current != generation || session.selectedAthleteId.value != athlete) return refused(null, current)
         if (prefs == null && folderId == null) {
-            mutable.value = CalendarEditGateStatus(needsHistory = true)
-            return refused(null)
+            if (current == generation) mutable.value = CalendarEditGateStatus(needsHistory = true)
+            return refused(null, current)
         }
         if (folderId != null && prefs?.plans?.get("$folderId") == null) {
-            return refused("This workout isn't linked to this plan, or was changed outside RunningCoach on the web.")
+            return refused("This workout isn't linked to this plan, or was changed outside RunningCoach on the web.", current)
         }
         val plan = session.verificationTrainingPlan(athlete)
-        if (session.analysisAthleteToday(plan) == null) return refused(MoveCheck.NO_TIME_ZONE)
-        return if (current == generation) ready() else refused(null)
+        if (session.analysisAthleteToday(plan) == null) return refused(MoveCheck.NO_TIME_ZONE, current)
+        return if (current == generation) ready(current) else refused(null, current)
     }
 
     override fun startHistory(): Job? {
@@ -239,14 +233,26 @@ internal class WebCalendarEditGate(
             CalendarWorkouts.isLoose(event, emptySet())
     }
 
-    private fun ready(): CalendarEditPreparation {
-        mutable.value = CalendarEditGateStatus()
+    private fun ready(current: Int): CalendarEditPreparation {
+        if (current == generation) mutable.value = CalendarEditGateStatus()
         return CalendarEditPreparation.Ready
     }
 
-    private fun refused(message: String?): CalendarEditPreparation {
-        if (message != null) mutable.value = CalendarEditGateStatus(error = message)
+    private fun refused(
+        message: String?,
+        current: Int,
+    ): CalendarEditPreparation {
+        if (message != null && current == generation) mutable.value = CalendarEditGateStatus(error = message)
         return CalendarEditPreparation.Refused(message.orEmpty())
+    }
+
+    override fun reset() {
+        generation++
+        selected = null
+        selectedLoose = false
+        externalMethod = null
+        appliedPlanId = null
+        mutable.value = CalendarEditGateStatus()
     }
 
     private companion object {

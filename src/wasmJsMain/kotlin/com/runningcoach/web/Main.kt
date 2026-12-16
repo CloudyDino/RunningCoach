@@ -313,6 +313,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                     listOf(
                         LockSource(actions.state, { it.lockHint != null || it.retrying || it.loose?.saving == true }, { it.lockHint }),
                         LockSource(actions.gate.status, { it.loading }),
+                        LockSource(actions.recovery.state, { it.busy }),
                         LockSource(planRecovery.state, { it.busy }),
                         LockSource(acceptRecovery.state, { it.busy }),
                         LockSource(detailsRecovery.state, { it.busy }),
@@ -322,7 +323,7 @@ private fun BrowserApp(signIn: SignInHolder<BrowserSession>) {
                         LockSource(session.writes.inFlight, { it.isNotEmpty() }, { SAVING }),
                     ),
                     suggestionsRecovery,
-                )
+                ).also(actions::withLock)
             }
         val preferences: suspend (String, Long?) -> AppPreferences? =
             remember(session, store) {

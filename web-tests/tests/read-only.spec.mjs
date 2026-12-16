@@ -87,13 +87,17 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await expect(page.getByRole("button", { name: "Next month" })).toBeVisible();
     await page.waitForLoadState("networkidle");
     const monthRequests = calls.length;
-    await page.getByRole("button", { name: "Refresh" }).click({ force: true });
+    const refresh = page.getByRole("button", { name: "Refresh" });
+    await expect(refresh).toBeEnabled();
+    await refresh.click({ force: true });
     await expect.poll(() => calls.length).toBeGreaterThan(monthRequests);
-    await page.getByRole("tab", { name: "Plan", exact: true }).click({ force: true });
+    const planTab = page.getByRole("tab", { name: "Plan", exact: true });
+    await expect(planTab).toBeEnabled();
+    await planTab.dispatchEvent("click");
     await expect(page.getByText(
         "RunningCoach on the web keeps its own record of changes in this browser. Changes made in the desktop app, or before this browser's data was cleared, aren't known here.",
     )).toBeVisible();
-    await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
+    await page.getByRole("tab", { name: "Suggestions", exact: true }).dispatchEvent("click");
     await expect(page.getByText("RunningCoach on the web keeps its own record in this browser; changes made elsewhere aren't known here.")).toBeVisible();
     if (phone) {
         await page.getByRole("button", { name: "Athletes and settings" }).click({ force: true });

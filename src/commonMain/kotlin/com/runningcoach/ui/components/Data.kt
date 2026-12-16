@@ -319,13 +319,14 @@ private fun Modifier.chipFrame(
     selectedColor: Color,
     onClick: (() -> Unit)?,
     description: String? = null,
+    enabled: Boolean = true,
 ): Modifier =
     clip(shape)
         .then(fill)
         .then(if (selected) Modifier.border(SelectedBorder, selectedColor, shape) else Modifier)
         .then(
             if (onClick != null) {
-                Modifier.clickable(role = Role.Button, onClick = onClick).semantics {
+                Modifier.clickable(role = Role.Button, enabled = enabled, onClick = onClick).semantics {
                     description?.let { contentDescription = it }
                     this.selected = selected
                 }
@@ -354,6 +355,7 @@ fun WorkoutChip(
     selected: Boolean = false,
     description: String? = null,
     onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val missed = look == ChipLook.MISSED
@@ -363,7 +365,7 @@ fun WorkoutChip(
     val dashed = colors.outline
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val hover = if (hovered && onClick != null) Modifier.border(1.dp, color, ChipShape) else Modifier
+    val hover = if (hovered && onClick != null && enabled) Modifier.border(1.dp, color, ChipShape) else Modifier
     val fill =
         when (look) {
             ChipLook.MISSED ->
@@ -378,7 +380,7 @@ fun WorkoutChip(
             ChipLook.PLANNED -> Modifier.border(1.dp, color.copy(alpha = 0.6f), ChipShape)
         }
     Row(
-        modifier.hoverable(interaction).chipFrame(ChipShape, fill.then(hover), selected, colors.primary, onClick, description),
+        modifier.hoverable(interaction).chipFrame(ChipShape, fill.then(hover), selected, colors.primary, onClick, description, enabled),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
     ) {
@@ -451,6 +453,7 @@ fun SpanBar(
     hatched: Boolean = false,
     description: String? = null,
     onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     val start = if (starts) ChipCorner else 0.dp
     val end = if (ends) ChipCorner else 0.dp
@@ -466,6 +469,7 @@ fun SpanBar(
             MaterialTheme.colorScheme.primary,
             onClick,
             description,
+            enabled,
         ),
         style = MaterialTheme.typography.chipTitle,
         color = MaterialTheme.colorScheme.onSurface,

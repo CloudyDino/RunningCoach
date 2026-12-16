@@ -164,6 +164,7 @@ fun EntryChip(
     selected: Boolean = false,
     moving: Boolean = false,
     onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) = WorkoutChip(
     entry.title,
     entry.chipMeta(LocalUnits.current, singleLine),
@@ -176,4 +177,5 @@ fun EntryChip(
     selected = selected,
     description = onClick?.let { entry.spokenLabel(LocalUnits.current, moving, selected) },
     onClick = onClick,
+    enabled = enabled,
 )

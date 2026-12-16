@@ -47,6 +47,10 @@ internal class MutableCalendarEditGate : CalendarEditGate {
 
     override fun chooseMethod(method: MethodId) = Unit
 
+    override fun reset() {
+        mutable.value = CalendarEditGateStatus()
+    }
+
     /** Answers what [status] then shows. */
     fun setStatus(status: CalendarEditGateStatus) {
         mutable.value = status

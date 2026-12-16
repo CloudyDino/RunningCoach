@@ -110,9 +110,19 @@ internal class CalendarHolder(
     private var deleteCheckJob: Job? = null
     private var looseStatusJob: Job? = null
     private var looseCheckJob: Job? = null
+    private var recoveryJob: Job? = null
+    private var lockCheck: () -> Boolean = { false }
 
-    // A drop let go over a day whose edit the gate has not answered yet, applied once the gate answers (A-D32/D33).
-    private var dropDestination: LocalDate? = null
+    // A deferred drop belongs to the entry and selection whose gate is answering (A-D32/D33).
+    private data class DeferredDrop(
+        val entry: DayEntry,
+        val destination: LocalDate,
+        val selection: Int,
+    )
+
+    private var deferredDrop: DeferredDrop? = null
+    private var selectionToken = 0
+    private var preparedEntry: DayEntry? = null
 
     // Bumped when another athlete is selected, so a result for work begun under an earlier selection is dropped even
     // when the athlete id matches again, A→B→A included (A-D58); the jobs' cancellation is the first line, this the second.
@@ -144,13 +154,17 @@ internal class CalendarHolder(
         )
 
     init {
-        refresh()
-        scope.launch { settleDeletes() }
-        // The pending-write panels list what this device holds, which a write elsewhere may have changed (A-D54).
-        scope.launch { recovery.refresh() }
+        refreshCalendar()
+        recoveryJob =
+            scope.launch {
+                settleDeletes()
+                recovery.refresh()
+            }
         session.onAthleteChange(scope) {
             // The owner's folders and their methods stay; nothing of the previous athlete is shown under the new selection.
             generation++
+            selectionChanged()
+            gate.reset()
             listOf(refreshes, folderLoads, monthLoads, awayLoads).forEach(LoadRunner::cancel)
             // An open picker, preview or delete check closes with nothing sent (move SPEC AC 73).
             listOfNotNull(statusJob, previewJob, deleteStatusJob, deleteCheckJob, looseStatusJob, looseCheckJob).forEach(Job::cancel)
@@ -160,17 +174,27 @@ internal class CalendarHolder(
             monthActivities = emptyList()
             awaySpans = emptyList()
             folderWorkouts = emptyMap()
-            refresh()
-            scope.launch { settleDeletes() }
-            scope.launch { recovery.refresh() }
+            refreshCalendar()
+            val previousRecovery = recoveryJob
+            recoveryJob =
+                scope.launch {
+                    previousRecovery?.join()
+                    settleDeletes()
+                    recovery.refresh()
+                }
         }
         // A finished write (a plan created or applied, a suggestion accepted) may change the folders, the applied plan
         // and the workouts on the grid.
         scope.launch {
             session.writes.finishedWrites
                 .drop(1)
-                .collect { refresh() }
+                .collect { refreshCalendar() }
         }
+    }
+
+    /** Binds the session-wide lock after this holder has been created as one of the lock's sources. */
+    fun withLock(lock: LockState) {
+        lockCheck = lock::isLocked
     }
 
     /**
@@ -181,6 +205,13 @@ internal class CalendarHolder(
      * stops showing its sessions over the grid ([MoveState.landing]): the grid shows them as read, or the error.
      */
     fun refresh(): Job {
+        if (lockCheck()) return completedJob()
+        queueRecovery()
+        return refreshCalendar()
+    }
+
+    /** Reloads without consulting the lock, for lifecycle and post-write work already in progress. */
+    private fun refreshCalendar(): Job {
         val writes = session.writes.finishedWrites.value
         return refreshes.launch { rereading(writes) { reload(writes) } }
     }
@@ -193,18 +224,28 @@ internal class CalendarHolder(
         services.settleDeletes(athleteId).also { changed ->
             if (changed) {
                 onDeleted()
-                refresh()
+                refreshCalendar()
             }
         }
 
     /** Reads the pending-write panels again after a write that may have left one pending (A-D54). */
     private fun afterWrite() {
-        scope.launch { recovery.refresh() }
+        queueRecovery()
     }
 
     /** Reads the pending-write panels again on Check again, which sends nothing. */
     fun refreshRecovery() {
-        afterWrite()
+        if (lockCheck()) return
+        queueRecovery()
+    }
+
+    private fun queueRecovery() {
+        val previous = recoveryJob
+        recoveryJob =
+            scope.launch {
+                previous?.join()
+                recovery.refresh()
+            }
     }
 
     /** The athlete's display name, which the pending-write panels name their entries with. */
@@ -224,9 +265,18 @@ internal class CalendarHolder(
     /** Checks the pending calendar edit the user confirmed went through, then reads the calendar again. */
     fun confirmPendingEdit(edit: CalendarPendingEdit): Job? =
         scope.launch {
+            recoveryJob?.join()
             recovery.confirmChecked(edit)
-            refresh()
+            refreshCalendar()
         }
+
+    private fun selectionChanged() {
+        selectionToken++
+        deferredDrop = null
+        preparedEntry = null
+    }
+
+    private fun completedJob(): Job = Job().apply { complete() }
 
     /** [refresh]'s reads, the grid rebuilt from them as a reread begun once [writes] writes had finished. */
     private suspend fun reload(writes: Long) {
@@ -244,7 +294,17 @@ internal class CalendarHolder(
         // Another plan closes the previous one's move, as choosing it in the picker does (move SPEC AC 73).
         val switched = current.selectedFolderId != null && selected != current.selectedFolderId && current.lockHint == null
         val prefs = readPrefs(selected, athleteId)
-        val records = prefs?.plans?.values.orEmpty()
+        val ownedFolders = folders.filter { it.athleteId == session.ownerId }.map { it.id }.toSet()
+        val records =
+            prefs
+                ?.plans
+                ?.values
+                .orEmpty()
+                .filter {
+                    it.folderId in ownedFolders &&
+                        it.ownerId == session.ownerId &&
+                        it.athleteId == athleteId
+                }
         val recordMap = records.associateBy { it.folderId }
         this@CalendarHolder.records = recordMap
         applyAway(prefs?.settings(athleteId)?.awayPeriods)
@@ -327,7 +387,7 @@ internal class CalendarHolder(
             session.loadPreferences(preferenceReadResources(athleteId, session.ownerId, folderId))
         } catch (e: PreferencesException) {
             session.log("Calendar preferences unreadable: ${e.message}")
-            null
+            AppPreferences().takeIf { e.missing }
         }
 
     /** Keeps [periods] as the grid's away spans; null, the preferences unread, shows none and says so ([CalendarState.awayUnreadable]). */
@@ -341,9 +401,24 @@ internal class CalendarHolder(
      * dates, a saved move's for good ([MoveState.overlaid], COR-4).
      */
     fun showMonth(month: YearMonth): Job {
+        if (lockCheck()) return completedJob()
+        if (month == state.value.month) {
+            mutableState.update {
+                it.copy(
+                    dismissed = false,
+                    move = it.move?.copy(picking = false),
+                    loose = it.loose?.copy(picking = false),
+                )
+            }
+            return completedJob()
+        }
         mutableState.update { st ->
-            val move = st.move?.takeIf { month != st.month }?.copy(landing = emptyList(), overlaid = false) ?: st.move
-            val loose = st.loose?.takeIf { month != st.month }?.copy(landing = emptyList(), overlaid = false) ?: st.loose
+            val move =
+                st.move
+                    ?.copy(picking = false, landing = emptyList(), overlaid = false)
+            val loose =
+                st.loose
+                    ?.copy(picking = false, landing = emptyList(), overlaid = false)
             st.copy(month = month, dismissed = false, move = move, loose = loose)
         }
         return monthLoads.launch { loadMonth() }
@@ -359,12 +434,16 @@ internal class CalendarHolder(
 
     /** Shows the month holding today. */
     fun showToday(): Job =
-        state.value.today?.let { showMonth(it.yearMonth) }
-            ?: monthLoads.launch {
-                val today = today()
-                mutableState.update { it.copy(month = today.yearMonth) }
-                loadMonth()
-            }
+        if (lockCheck()) {
+            completedJob()
+        } else {
+            state.value.today?.let { showMonth(it.yearMonth) }
+                ?: monthLoads.launch {
+                    val today = today()
+                    mutableState.update { it.copy(month = today.yearMonth) }
+                    loadMonth()
+                }
+        }
 
     /**
      * Shows folder [id] on the calendar. Another plan closes the previous one's date picker and preview, and its Save
@@ -372,7 +451,9 @@ internal class CalendarHolder(
      * with its outcome in view ([CalendarState.lockHint], COR-4).
      */
     fun selectFolder(id: Long): Job {
-        if (state.value.lockHint != null) return Job().apply { complete() }
+        if (lockCheck() || state.value.lockHint != null) return completedJob()
+        selectionChanged()
+        gate.reset()
         if (id != state.value.selectedFolderId) {
             listOfNotNull(statusJob, previewJob, deleteStatusJob, deleteCheckJob, looseStatusJob, looseCheckJob).forEach(Job::cancel)
             mutableState.update { it.copy(move = null, delete = null, loose = null, unfinishedDeletes = emptyList(), retryError = null) }
@@ -383,6 +464,8 @@ internal class CalendarHolder(
 
     /** Opens [selection]'s detail, with the move of a movable workout (move SPEC AC 1–10), in place of an open editor. */
     fun select(selection: CalendarSelection) {
+        if (lockCheck()) return
+        selectionChanged()
         spans.cancel()
         mutableState.update { it.copy(selection = selection, dismissed = false, spanReceipt = null, spanNotice = null) }
         prepareEdit((selection as? CalendarSelection.Entry)?.entry)
@@ -396,7 +479,10 @@ internal class CalendarHolder(
      * chosen chip's does (move SPEC AC 1–10).
      */
     fun showDefault(shown: CalendarSelection?) {
-        if (state.value.selection != null) return
+        if (lockCheck() || state.value.selection != null) return
+        selectionChanged()
+        // A docked default is not a user choice: a partial-history device must not start its browser safety checks.
+        if (gate.partialHistory) return
         prepareEdit((shown as? CalendarSelection.Entry)?.entry)
     }
 
@@ -414,17 +500,20 @@ internal class CalendarHolder(
             return
         }
         val current = generation
+        val selection = selectionToken
+        preparedEntry = entry
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             when (gate.prepare(entry, state.value)) {
                 CalendarEditPreparation.Ready -> {
-                    if (current != generation) return@launch
+                    if (!preparationIsCurrent(current, selection, entry)) return@launch
                     startMove(entry)
                     startDelete(entry)
                     startLoose(entry)
-                    applyDeferredDrop()
+                    applyDeferredDrop(entry, selection)
                 }
                 is CalendarEditPreparation.Refused -> {
-                    if (current != generation) return@launch
+                    if (!preparationIsCurrent(current, selection, entry)) return@launch
+                    if (!gate.status.value.needsHistory && !gate.status.value.needsMethod) deferredDrop = null
                     startMove(null)
                     startDelete(null)
                     startLoose(null)
@@ -437,22 +526,35 @@ internal class CalendarHolder(
      * Applies a drop let go while the gate was still answering its day, once the edit is ready (A-D32/D33); the preview
      * shows a hard block as on the desktop, and nothing is applied for an edit that is not ready.
      */
-    private fun applyDeferredDrop() {
-        val destination = dropDestination
-        dropDestination = null
-        if (destination == null) return
+    private fun applyDeferredDrop(
+        entry: DayEntry,
+        selection: Int,
+    ) {
+        val drop = deferredDrop?.takeIf { it.selection == selection && it.entry.sameAs(entry) } ?: return
+        deferredDrop = null
         if (state.value.loose != null) {
-            chooseLooseDate(destination)
+            chooseLooseDate(drop.destination)
         } else if (state.value.move != null) {
-            chooseMoveDate(destination)
+            chooseMoveDate(drop.destination)
         }
     }
+
+    private fun preparationIsCurrent(
+        generation: Int,
+        selection: Int,
+        entry: DayEntry,
+    ): Boolean =
+        generation == this.generation &&
+            selection == selectionToken &&
+            preparedEntry?.sameAs(entry) == true
 
     /**
      * Closes the detail, the docked default included, until a chip or span is chosen or the month or plan changes; Esc
      * on the overlaid detail calls it too (SPEC AC 112).
      */
     fun clearSelection() {
+        selectionChanged()
+        gate.reset()
         spans.cancel()
         mutableState.update { it.copy(selection = null, dismissed = true, spanReceipt = null) }
         startMove(null)
@@ -496,7 +598,7 @@ internal class CalendarHolder(
     }
 
     /** Whether [entry]'s chip can be dragged: a movable workout other than the race (move SPEC AC 19). */
-    fun draggable(entry: DayEntry): Boolean = (movable(entry) || looseWorkout(entry)) && !entry.race
+    fun draggable(entry: DayEntry): Boolean = !lockCheck() && (movable(entry) || looseWorkout(entry)) && !entry.race
 
     /**
      * The move of [entry], the drawer's workout now, when it is movable; the move being saved stays as it is, and so does
@@ -599,12 +701,14 @@ internal class CalendarHolder(
         entry: DayEntry,
         date: LocalDate?,
     ): Job? {
+        if (lockCheck()) return null
         if (date == null || date == entry.date || !draggable(entry)) return null
-        select(entry)
+        val selected = (state.value.selection as? CalendarSelection.Entry)?.entry
+        if (selected?.sameAs(entry) != true) select(entry)
         // The web gate prepares the edit asynchronously, so the edit may not be ready yet; the drop is then deferred.
         val ready = if (looseWorkout(entry)) state.value.loose != null else state.value.move != null
         if (!ready) {
-            dropDestination = date
+            deferredDrop = DeferredDrop(entry, date, selectionToken)
             return null
         }
         return if (looseWorkout(entry)) chooseLooseDate(date) else chooseMoveDate(date)
@@ -678,7 +782,7 @@ internal class CalendarHolder(
             } catch (e: Exception) {
                 session.log("Move save failed: $e")
                 // What it wrote is unknown (COR-3); its sessions no longer show on their new dates.
-                onMoved()
+                if (calendarWriteFailure(e) == null) onMoved()
                 if (current == generation && session.selectedAthleteId.value == athleteId) {
                     updateMove(move.workoutId) { it.copy(error = moveFailed(e), overlaid = false) }
                 }
@@ -691,7 +795,8 @@ internal class CalendarHolder(
 
     /** The move's error once its save stopped on [e], which no result describes: what it wrote may need checking. */
     private fun moveFailed(e: Exception): String =
-        "Saving the move failed unexpectedly (${e.message ?: e::class.simpleName}). Check this plan's workouts in intervals.icu."
+        calendarWriteFailure(e)
+            ?: "Saving the move failed unexpectedly (${e.message ?: e::class.simpleName}). Check this plan's workouts in intervals.icu."
 
     /** This move once its save returned [result]. */
     private fun MoveState.saved(result: MoveSaveResult): MoveState {
@@ -811,7 +916,7 @@ internal class CalendarHolder(
                 throw e
             } catch (e: Exception) {
                 session.log("Workout deletion failed: $e")
-                onDeleted()
+                if (calendarWriteFailure(e) == null) onDeleted()
                 if (current == generation && session.selectedAthleteId.value == athleteId) {
                     updateDelete(delete.workoutId) { it.copy(error = deleteFailed(e)) }
                 }
@@ -832,7 +937,8 @@ internal class CalendarHolder(
 
     /** The deletion's error once it stopped on [e], which no result describes: what it removed may need checking. */
     private fun deleteFailed(e: Exception): String =
-        "Deleting failed unexpectedly (${e.message ?: e::class.simpleName}). Check this workout in intervals.icu."
+        calendarWriteFailure(e)
+            ?: "Deleting failed unexpectedly (${e.message ?: e::class.simpleName}). Check this workout in intervals.icu."
 
     /** This deletion once its confirmation returned [result]. */
     private fun DeleteState.confirmed(result: DeleteResult): DeleteState {
@@ -1066,7 +1172,7 @@ internal class CalendarHolder(
                 throw e
             } catch (e: Exception) {
                 session.log("Calendar workout edit failed: $e")
-                changed()
+                if (calendarWriteFailure(e) == null) changed()
                 if (current == generation && session.selectedAthleteId.value == athleteId) {
                     updateLoose(loose.eventId) {
                         it.copy(error = looseFailed(e))
@@ -1081,7 +1187,8 @@ internal class CalendarHolder(
 
     /** The loose edit's error once its save stopped on [e], which no result describes: what it wrote may need checking. */
     private fun looseFailed(e: Exception): String =
-        "Saving failed unexpectedly (${e.message ?: e::class.simpleName}). Check this workout in intervals.icu."
+        calendarWriteFailure(e)
+            ?: "Saving failed unexpectedly (${e.message ?: e::class.simpleName}). Check this workout in intervals.icu."
 
     /** This edit once its save returned [result]. */
     private fun LooseState.saved(result: LooseSaveResult): LooseState {
@@ -1116,10 +1223,13 @@ internal class CalendarHolder(
         get() = state.value.move?.open != true && state.value.delete?.open != true && state.value.loose?.open != true
 
     /** A click on [date]'s empty day space, a past day's or another month's included: the editor on that day (AC 1, 6, 9). */
-    fun clickDay(date: LocalDate) = openSpanEditor(date, date)
+    fun clickDay(date: LocalDate) {
+        if (!lockCheck()) openSpanEditor(date, date)
+    }
 
     /** A press on [date]'s empty day space dragged past the drag slop: a range from it, [date] marked (AC 2, 3, SPEC-8). */
     fun startRange(date: LocalDate) {
+        if (lockCheck()) return
         if (dayGesturesOpen) mutableState.update { it.copy(range = RangeDrag(date, date)) }
     }
 
@@ -1128,6 +1238,7 @@ internal class CalendarHolder(
 
     /** The range drag let go: the editor over its days, or nothing outside every day; either way no day stays marked (AC 2, 4). */
     fun endRange() {
+        if (lockCheck()) return
         val days = state.value.range?.days
         mutableState.update { it.copy(range = null) }
         days?.let { openSpanEditor(it.start, it.endInclusive) }

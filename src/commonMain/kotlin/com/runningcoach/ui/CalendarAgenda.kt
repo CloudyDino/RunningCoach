@@ -163,6 +163,7 @@ internal fun CalendarAgenda(
     marked: ClosedRange<LocalDate>?,
     dayGestures: DayGestures,
     scrollToToday: Int,
+    selectionEnabled: Boolean = true,
     onDrop: (DayEntry, LocalDate?) -> Unit,
 ) {
     val agenda = remember(weeks) { agendaWeeks(weeks) }
@@ -204,6 +205,7 @@ internal fun CalendarAgenda(
                             AgendaSpanRow(
                                 row.entry,
                                 (selection as? CalendarSelection.Span)?.entry?.span?.eventId == row.entry.span.eventId,
+                                selectionEnabled,
                             ) {
                                 onSelect(CalendarSelection.Span(row.entry))
                             }
@@ -218,6 +220,7 @@ internal fun CalendarAgenda(
                                 modifier = Modifier.onGloballyPositioned { rows[row.day.date] = it.boundsInRoot() },
                                 chipDrag = chipDrag,
                                 onSelect = onSelect,
+                                selectionEnabled = selectionEnabled,
                             )
                     }
                 }
@@ -273,6 +276,7 @@ private fun AgendaWeekHeader(
 private fun AgendaSpanRow(
     entry: SpanEntry,
     selected: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val color = ext.span(entry.span.kind)
@@ -284,7 +288,7 @@ private fun AgendaSpanRow(
             .clip(shape)
             .background(color.copy(alpha = if (entry.light) ext.spanLightAlpha else SPAN_TINT_ALPHA))
             .then(if (selected) Modifier.border(AgendaSize.selected, MaterialTheme.colorScheme.primary, shape) else Modifier)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
             .semantics {
                 contentDescription = spanSpokenLabel(entry, selected)
                 this.selected = selected
@@ -321,6 +325,7 @@ private fun AgendaDayRow(
     modifier: Modifier,
     chipDrag: ChipDragging,
     onSelect: (CalendarSelection) -> Unit,
+    selectionEnabled: Boolean,
 ) {
     val day = row.day
     val colors = MaterialTheme.colorScheme
@@ -342,7 +347,7 @@ private fun AgendaDayRow(
         verticalAlignment = if (row.empty) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
-        AgendaDate(day, marked, onMarkTimeOff)
+        AgendaDate(day, marked, onMarkTimeOff, selectionEnabled)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             if (row.rest) Muted("Rest", small = false)
             day.entries.forEach { entry ->
@@ -363,6 +368,7 @@ private fun AgendaDayRow(
                     selected = entry == selected,
                     moving = entry == moving,
                     onClick = { onSelect(CalendarSelection.Entry(entry)) },
+                    enabled = selectionEnabled,
                 )
             }
         }
@@ -375,11 +381,12 @@ private fun AgendaDate(
     day: CalendarDay,
     marked: Boolean,
     onMarkTimeOff: (LocalDate) -> Unit,
+    enabled: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     // The whole column is the control, a full touch target for assistive technology; the disc alone is too small.
     Column(
-        Modifier.markTimeOff(day, marked, onMarkTimeOff, MaterialTheme.shapes.small).width(AgendaSize.dateColumn),
+        Modifier.markTimeOff(day, marked, onMarkTimeOff, MaterialTheme.shapes.small, enabled).width(AgendaSize.dateColumn),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Cap(
@@ -419,6 +426,7 @@ private fun AgendaCard(
     selected: Boolean = false,
     moving: Boolean = false,
     onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     val units = LocalUnits.current
     val colors = MaterialTheme.colorScheme
@@ -462,7 +470,7 @@ private fun AgendaCard(
             .then(if (selected) Modifier.border(AgendaSize.selected, colors.primary, shape) else Modifier)
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(role = Role.Button, onClick = onClick).semantics {
+                    Modifier.clickable(role = Role.Button, enabled = enabled, onClick = onClick).semantics {
                         contentDescription = description
                         this.selected = selected
                     }

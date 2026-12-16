@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlin.coroutines.CoroutineContext
@@ -76,14 +77,67 @@ class CalendarHolderContractTest {
         }
     }
 
+    @Test
+    fun foreignRecordsAndFoldersCannotSupplyPlanDetails() =
+        runTest {
+            for (
+            record in
+            listOf(
+                PlanRecord(folderId = 8L, ownerId = "other", athleteId = RUNNER, method = MethodId.DANIELS.name),
+                PlanRecord(folderId = 8L, ownerId = OWNER, athleteId = "other", method = MethodId.DANIELS.name),
+                PlanRecord(folderId = 9L, ownerId = OWNER, athleteId = RUNNER, method = MethodId.DANIELS.name),
+            )
+            ) {
+                fixture(CalendarFakeProfile.BROWSER).apply {
+                    session.prefs = AppPreferences(plans = mapOf("${record.folderId}" to record))
+                    holder.refresh().join()
+                    runCurrent()
+
+                    assertNull(holder.state.value.methods[8L])
+                    assertTrue(holder.state.value.planSettingsUnknown)
+                }
+            }
+            fixture(CalendarFakeProfile.BROWSER).apply {
+                session.folders = FOLDERS.map { it.copy(athleteId = "other") }
+                session.prefs =
+                    AppPreferences(
+                        plans =
+                            mapOf(
+                                "8" to
+                                    PlanRecord(8L, OWNER, RUNNER, MethodId.DANIELS.name),
+                            ),
+                    )
+                holder.refresh().join()
+                runCurrent()
+
+                assertNull(holder.state.value.methods[8L])
+                assertTrue(holder.state.value.planSettingsUnknown)
+            }
+        }
+
+    @Test
+    fun missingBrowserHistoryHasNoAwayPeriodsAndUnknownPlanSettings() =
+        runTest {
+            fixture(CalendarFakeProfile.BROWSER).apply {
+                session.prefsMissing = true
+                holder.refresh().join()
+                runCurrent()
+
+                assertFalse(holder.state.value.awayUnreadable)
+                assertTrue(holder.state.value.planSettingsUnknown)
+            }
+        }
+
     private fun TestScope.fixture(
         profile: CalendarFakeProfile,
         configure: (ContractCalendarServices) -> Unit = {},
-        gate: CalendarEditGate = AlwaysReadyCalendarEditGate(),
-        recovery: CalendarRecovery = NoCalendarRecovery(),
+        gate: CalendarEditGate? = null,
+        recovery: CalendarRecovery? = null,
     ): Fixture {
         val session = ContractCalendarSession(profile)
         val services = ContractCalendarServices().apply(configure)
+        val editGate = gate ?: ContractCalendarEditGate(profile)
+        val calendarRecovery = recovery ?: ContractCalendarRecovery(profile)
         var moved = 0
         var deleted = 0
         val holder =
@@ -92,12 +146,12 @@ class CalendarHolderContractTest {
                 backgroundScope,
                 services,
                 ContractTimeOffSession(session),
-                gate,
-                recovery,
+                editGate,
+                calendarRecovery,
                 onMoved = { moved++ },
                 onDeleted = { deleted++ },
             )
-        return Fixture(session, services, holder, profile, { moved }, { deleted })
+        return Fixture(session, services, holder, profile, editGate, calendarRecovery, { moved }, { deleted })
     }
 
     private class Fixture(
@@ -105,6 +159,8 @@ class CalendarHolderContractTest {
         val services: ContractCalendarServices,
         val holder: CalendarHolder,
         val platform: CalendarFakeProfile,
+        val gate: CalendarEditGate,
+        val recovery: CalendarRecovery,
         private val movedCount: () -> Int,
         private val deletedCount: () -> Int,
     ) {
@@ -281,6 +337,21 @@ class CalendarHolderContractTest {
                 holder.showToday().join()
                 runCurrent()
                 assertEquals(YearMonth(2027, 3), holder.state.value.month)
+            }
+        }
+
+    @Test
+    fun todayOnTheShownMonthDoesNotReadAgain() =
+        runTest {
+            bothProfiles {
+                holder.refresh().join()
+                runCurrent()
+                val reads = session.eventReads
+
+                holder.showToday().join()
+                runCurrent()
+
+                assertEquals(reads, session.eventReads)
             }
         }
 
@@ -597,6 +668,32 @@ class CalendarHolderContractTest {
         }
 
     @Test
+    fun aMonthChangeClosesThePickerButKeepsTheSelection() =
+        runTest {
+            bothProfiles {
+                holder.refresh().join()
+                runCurrent()
+                holder.select(chip())
+                runCurrent()
+                holder.openMovePicker()
+                assertTrue(
+                    holder.state.value.move
+                        ?.picking == true,
+                )
+
+                holder.showMonth(YearMonth(2027, 4)).join()
+                runCurrent()
+
+                assertNotNull(holder.state.value.selection)
+                assertNotNull(holder.state.value.move)
+                assertFalse(
+                    holder.state.value.move
+                        ?.picking == true,
+                )
+            }
+        }
+
+    @Test
     fun aDropWhileTheGateAnswersIsDeferredUntilItDoes() =
         runTest {
             // The web gate answers asynchronously, so a drop let go before it answers is deferred to it (A-D32/D33).
@@ -627,6 +724,100 @@ class CalendarHolderContractTest {
                         ?.to,
                 )
             }
+
+            @Test
+            fun aStaleRefusalCannotClearTheNewSelection() =
+                runTest {
+                    val gate = ControllableGate()
+                    fixture(CalendarFakeProfile.BROWSER, gate = gate).apply {
+                        holder.refresh().join()
+                        runCurrent()
+                        holder.select(chip())
+                        holder.select(loose())
+                        runCurrent()
+
+                        gate.answer(1, CalendarEditPreparation.Ready)
+                        runCurrent()
+                        assertNotNull(holder.state.value.loose)
+                        gate.answer(0, CalendarEditPreparation.Refused("older"))
+                        runCurrent()
+                        assertNotNull(holder.state.value.loose)
+                    }
+                }
+
+            @Test
+            fun aGateAnswerAfterClearSelectionCannotReopenTheEdit() =
+                runTest {
+                    val gate = ControllableGate()
+                    fixture(CalendarFakeProfile.BROWSER, gate = gate).apply {
+                        holder.refresh().join()
+                        runCurrent()
+                        holder.select(chip())
+                        holder.clearSelection()
+
+                        gate.answer(0, CalendarEditPreparation.Ready)
+                        runCurrent()
+
+                        assertNull(holder.state.value.selection)
+                        assertNull(holder.state.value.move)
+                    }
+                }
+
+            @Test
+            fun aDeferredDropStaysWithItsEntry() =
+                runTest {
+                    val gate = ControllableGate()
+                    fixture(
+                        CalendarFakeProfile.BROWSER,
+                        configure = { it.loosePreviewResult = LoosePreviewResult.Ready(loosePreview(LocalDate(2027, 3, 20))) },
+                        gate = gate,
+                    ).apply {
+                        holder.refresh().join()
+                        runCurrent()
+                        holder.drop(chip(), LocalDate(2027, 3, 12))
+                        holder.select(loose())
+                        runCurrent()
+
+                        gate.answer(1, CalendarEditPreparation.Ready)
+                        runCurrent()
+                        assertNull(
+                            holder.state.value.loose
+                                ?.to,
+                        )
+                        gate.answer(0, CalendarEditPreparation.Ready)
+                        runCurrent()
+                        assertNull(holder.state.value.move)
+                        assertNull(
+                            holder.state.value.loose
+                                ?.to,
+                        )
+                    }
+                }
+
+            @Test
+            fun theSessionLockGuardsCalendarNavigation() =
+                runTest {
+                    val locked = MutableStateFlow(true)
+                    fixture(CalendarFakeProfile.BROWSER).apply {
+                        holder.refresh().join()
+                        runCurrent()
+                        holder.withLock(LockState(listOf(LockSource(locked, locks = { it }))))
+                        val month = holder.state.value.month
+                        val reads = session.eventReads
+
+                        holder.select(chip())
+                        holder.showMonth(YearMonth(2027, 4)).join()
+                        holder.selectFolder(7).join()
+                        holder.drop(chip(), LocalDate(2027, 3, 12))
+                        holder.refresh().join()
+                        runCurrent()
+
+                        assertNull(holder.state.value.selection)
+                        assertEquals(month, holder.state.value.month)
+                        assertEquals(8L, holder.state.value.selectedFolderId)
+                        assertEquals(reads, session.eventReads)
+                    }
+                }
         }
 
     // ---------------------------------------------------------------- delete
@@ -992,6 +1183,24 @@ class CalendarHolderContractTest {
     // ---------------------------------------------------------------- gate and recovery
 
     @Test
+    fun browserContractsUsePartialHistoryRecoveryAndRequiredZones() =
+        runTest {
+            fixture(CalendarFakeProfile.BROWSER).apply {
+                assertTrue(gate.partialHistory)
+                assertTrue(recovery is ContractCalendarRecovery)
+                assertTrue(platform.athleteZoneRequired)
+                assertTrue(platform.journalWrites)
+                holder.refresh().join()
+                runCurrent()
+
+                session.plan = session.plan.copy(timezone = null)
+                holder.refresh().join()
+                runCurrent()
+                assertNotNull(holder.state.value.error)
+            }
+        }
+
+    @Test
     fun theDesktopGateIsReadyWithoutSuspension() =
         runTest {
             val gate = AlwaysReadyCalendarEditGate()
@@ -1036,6 +1245,40 @@ class CalendarHolderContractTest {
 
                 // And again when another athlete is selected.
                 assertTrue(recovery.refreshes > shown)
+            }
+        }
+
+    @Test
+    fun refreshAlsoReadsTheRecovery() =
+        runTest {
+            val recovery = CountingCalendarRecovery()
+            fixture(CalendarFakeProfile.BROWSER, recovery = recovery).apply {
+                runCurrent()
+                val before = recovery.refreshes
+
+                holder.refresh().join()
+                runCurrent()
+
+                assertTrue(recovery.refreshes > before)
+            }
+        }
+
+    @Test
+    fun showSerialisesDeleteSettlingAndRecoveryRefresh() =
+        runTest {
+            fixture(CalendarFakeProfile.BROWSER).apply {
+                services.settleBarrier = CompletableDeferred()
+                runCurrent()
+                val recovery = recovery as ContractCalendarRecovery
+                assertTrue(services.settleStarted.isCompleted)
+                assertFalse(recovery.state.value.busy)
+                assertEquals(0, recovery.refreshes)
+
+                services.settleBarrier?.complete(Unit)
+                runCurrent()
+                assertEquals(1, recovery.refreshes)
+                assertFalse(recovery.state.value.busy)
+                assertNull(recovery.state.value.message)
             }
         }
 
@@ -1181,6 +1424,7 @@ private class ContractCalendarSession(
 
     /** How many times the applied plan has been read, so a reread after a settle or a confirmed edit shows. */
     var planReads = 0
+    var eventReads = 0
 
     override suspend fun trainingPlan(athleteId: String): TrainingPlanDto {
         planReads++
@@ -1189,23 +1433,32 @@ private class ContractCalendarSession(
 
     override suspend fun today() = TODAY
 
-    override fun today(plan: TrainingPlanDto) = TODAY
+    override fun today(plan: TrainingPlanDto): LocalDate {
+        require(!platform.athleteZoneRequired || !plan.timezone.isNullOrBlank()) { "athlete zone required" }
+        return TODAY
+    }
 
     override fun deviceToday() = TODAY
 
-    override suspend fun ownerFolders() = FOLDERS
+    var folders = FOLDERS
+    var prefsMissing = false
+
+    override suspend fun ownerFolders() = folders
 
     override suspend fun folderWorkouts(folderId: Long) = WORKOUTS[folderId].orEmpty()
 
     override suspend fun events(
         from: LocalDate,
         to: LocalDate,
-    ) = EVENTS
+    ): List<CalendarEvent> {
+        eventReads++
+        return EVENTS
+    }
 
     override suspend fun eventsWithLookback(
         from: LocalDate,
         to: LocalDate,
-    ) = EVENTS
+    ): List<CalendarEvent> = EVENTS
 
     override suspend fun eventsOverlapping(
         from: LocalDate,
@@ -1225,6 +1478,13 @@ private class ContractCalendarSession(
 
     override suspend fun loadPreferences(resources: Set<String>): AppPreferences {
         prefReads += resources
+        if (prefsMissing) {
+            throw PreferencesException(
+                "Browser safety history is missing; writes cannot continue",
+                IllegalStateException(),
+                missing = true,
+            )
+        }
         return prefs ?: throw PreferencesException("unreadable", IllegalStateException("private detail"))
     }
 
@@ -1250,6 +1510,8 @@ private class ContractCalendarServices : CalendarServices {
     var looseStatus: MoveEntryStatus = MoveEntryStatus.Enabled
     var loosePreviewResult: LoosePreviewResult = LoosePreviewResult.Disabled("No preview.")
     var looseSaveResult: LooseSaveResult = LooseSaveResult.NotWritable("Nothing to save.")
+    val settleStarted = CompletableDeferred<Unit>()
+    var settleBarrier: CompletableDeferred<Unit>? = null
 
     override suspend fun moveStatus(
         folderId: Long,
@@ -1295,6 +1557,8 @@ private class ContractCalendarServices : CalendarServices {
 
     override suspend fun settleDeletes(athleteId: String): Boolean {
         settledFor += athleteId
+        settleStarted.complete(Unit)
+        settleBarrier?.await()
         return settleChanged
     }
 
@@ -1360,12 +1624,96 @@ private class ContractTimeOffSession(
     override fun loadErrorText(e: IntervalsApiException) = e.message.orEmpty()
 }
 
+/** The browser profile really suspends while partial history is checked; desktop remains synchronous. */
+private class ContractCalendarEditGate(
+    private val profile: CalendarFakeProfile,
+) : CalendarEditGate {
+    private val mutable = MutableStateFlow(CalendarEditGateStatus())
+    override val status: StateFlow<CalendarEditGateStatus> = mutable
+    override val partialHistory = profile.partialHistory
+
+    override suspend fun prepare(
+        entry: DayEntry,
+        calendar: CalendarState,
+    ): CalendarEditPreparation {
+        if (profile.partialHistory) {
+            mutable.value = CalendarEditGateStatus(loading = true)
+            yield()
+        }
+        mutable.value = CalendarEditGateStatus()
+        return CalendarEditPreparation.Ready
+    }
+
+    override fun startHistory(): Job? = null
+
+    override fun chooseMethod(method: MethodId) = Unit
+
+    override fun reset() {
+        mutable.value = CalendarEditGateStatus()
+    }
+}
+
+/** A journal-backed recovery fake for the browser profile and an empty recovery for desktop. */
+private class ContractCalendarRecovery(
+    private val profile: CalendarFakeProfile,
+) : CalendarRecovery {
+    private val journal = mutableListOf<String>()
+    var refreshes = 0
+    override val state = MutableStateFlow(CalendarRecoveryState())
+
+    override suspend fun refresh() {
+        refreshes++
+        state.value = state.value.copy(busy = true)
+        if (profile.journalWrites) yield()
+        state.value = state.value.copy(pending = journal.map { CalendarPendingEdit(it, it, false, RUNNER) }, busy = false)
+    }
+
+    override suspend fun confirmChecked(edit: CalendarPendingEdit) {
+        journal.remove(edit.id)
+        state.value = state.value.copy(pending = journal.map { CalendarPendingEdit(it, it, false, RUNNER) })
+    }
+}
+
+/** Gate with independently completed answers, used to return preparations out of selection order. */
+private class ControllableGate : CalendarEditGate {
+    private val mutable = MutableStateFlow(CalendarEditGateStatus())
+    override val status: StateFlow<CalendarEditGateStatus> = mutable
+    override val partialHistory = true
+    private val answers = mutableListOf<CompletableDeferred<CalendarEditPreparation>>()
+
+    override suspend fun prepare(
+        entry: DayEntry,
+        calendar: CalendarState,
+    ): CalendarEditPreparation {
+        val answer = CompletableDeferred<CalendarEditPreparation>()
+        answers += answer
+        mutable.value = CalendarEditGateStatus(loading = true)
+        return answer.await()
+    }
+
+    fun answer(
+        call: Int,
+        preparation: CalendarEditPreparation,
+    ) {
+        answers[call].complete(preparation)
+        mutable.value = CalendarEditGateStatus()
+    }
+
+    override fun startHistory(): Job? = null
+
+    override fun chooseMethod(method: MethodId) = Unit
+
+    override fun reset() {
+        mutable.value = CalendarEditGateStatus()
+    }
+}
+
 /** A [CalendarEditGate] that answers asynchronously, like the web's, once [answer] completes. */
 private class SuspendingGate : CalendarEditGate {
     private val mutable = MutableStateFlow(CalendarEditGateStatus())
     override val status: StateFlow<CalendarEditGateStatus> = mutable
 
-    override val partialHistory = false
+    override val partialHistory = true
 
     /** Completes to let [prepare] answer. */
     val answer = CompletableDeferred<Unit>()
@@ -1381,6 +1729,8 @@ private class SuspendingGate : CalendarEditGate {
     override fun startHistory(): Job? = null
 
     override fun chooseMethod(method: MethodId) = Unit
+
+    override fun reset() = Unit
 }
 
 private const val OWNER = "coach"
@@ -1444,6 +1794,19 @@ private fun movePreview(date: LocalDate) =
                 violations = emptyList(),
                 weekVolumes = emptyList(),
             ),
+        snapshotFingerprint = "fp",
+    )
+
+private fun loosePreview(date: LocalDate) =
+    LoosePreview(
+        athleteId = RUNNER,
+        selection = 0L,
+        eventId = LOOSE_EVENT_ID,
+        title = "Loose run",
+        date = LocalDate(2027, 3, 17),
+        destination = date,
+        check = LooseEditCheck(emptyList(), null, emptyList()),
+        warnings = emptyList(),
         snapshotFingerprint = "fp",
     )
 

@@ -236,6 +236,7 @@ internal fun MonthGridView(
     shown: List<MoveChange>,
     marked: ClosedRange<LocalDate>?,
     dayGestures: DayGestures,
+    selectionEnabled: Boolean = true,
     onDrop: (DayEntry, LocalDate?) -> Unit,
 ) {
     // With [strips] the week column becomes a strip above each week; below Compact chips show their title only.
@@ -337,6 +338,7 @@ internal fun MonthGridView(
                             moving = moving,
                             chips = chips,
                             slots = slots,
+                            selectionEnabled = selectionEnabled,
                         )
                     }
                     if (!strips) WeekSummary(week, Modifier.width(WeekColumnWidth).fillMaxHeight())
@@ -646,6 +648,7 @@ private fun DayCell(
     moving: Set<DayEntry>,
     chips: MutableMap<Pair<LocalDate, Long>, Rect>,
     slots: MutableMap<LocalDate, Offset>,
+    selectionEnabled: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val background =
@@ -665,7 +668,7 @@ private fun DayCell(
     ) {
         Box(
             Modifier
-                .markTimeOff(day, marked, onMarkTimeOff)
+                .markTimeOff(day, marked, onMarkTimeOff, enabled = selectionEnabled)
                 .size(22.dp)
                 .clip(CircleShape)
                 .background(if (day.isToday) colors.primary else colors.primary.copy(alpha = 0f)),
@@ -698,6 +701,7 @@ private fun DayCell(
                     hatched = entry.hatched,
                     description = spanSpokenLabel(entry, chosen),
                     onClick = { onSelect(CalendarSelection.Span(entry)) },
+                    enabled = selectionEnabled,
                 )
             }
         }
@@ -726,6 +730,7 @@ private fun DayCell(
                     selected = entry == selectedEntry,
                     moving = entry in moving,
                     onClick = { onSelect(CalendarSelection.Entry(entry)) },
+                    enabled = selectionEnabled,
                 )
             }
         }

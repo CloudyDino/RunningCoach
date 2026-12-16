@@ -197,7 +197,7 @@ private fun Shell(
                     LockSource(generator.writeLaunches, { it > 0 }),
                     LockSource(session.writes.inFlight, { it.isNotEmpty() }, { SAVING }),
                 ),
-            )
+            ).also(calendar::withLock)
         }
     // The Suggestions holder's analysis feeds the sidebar's count, the switcher's flags and the Dashboard's card, which keep
     // the last finished one while the next runs (SPEC AC 101, 102).
@@ -283,7 +283,7 @@ private fun Shell(
                             onTab,
                         )
                     }
-                    AppTab.CALENDAR -> CalendarScreen(calendar, athleteName) { onTab(AppTab.SETTINGS) }
+                    AppTab.CALENDAR -> CalendarScreen(calendar, athleteName, lock) { onTab(AppTab.SETTINGS) }
                     AppTab.GENERATE ->
                         PlanScreen(
                             generator,

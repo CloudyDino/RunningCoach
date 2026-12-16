@@ -48,6 +48,8 @@ import kotlinx.datetime.format
 internal fun CalendarScreen(
     holder: CalendarHolder,
     athleteName: String? = null,
+    lock: LockState? = null,
+    pendingPanel: @Composable () -> Unit = {},
     onManageAway: () -> Unit = {},
 ) {
     val state by holder.state.collectAsState()
@@ -57,6 +59,8 @@ internal fun CalendarScreen(
     // history and loses no write, so nothing web-only renders there (§3.5, §3.6).
     val gateStatus by holder.gate.status.collectAsState()
     val recoveryState by holder.recovery.state.collectAsState()
+    val locked = lock?.locked() ?: false
+    LaunchedEffect(holder) { holder.refreshRecovery() }
     val width = LocalWindowWidth.current
     // In a phone frame the month is the shared agenda, day by day, and the detail a bottom sheet (PLAN phase 4).
     val phone = windowClass.compact
@@ -88,7 +92,7 @@ internal fun CalendarScreen(
                             Muted(methodQuestion(null))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                                 MethodId.entries.forEach { method ->
-                                    AppButton(method.displayName, { holder.gate.chooseMethod(method) })
+                                    AppButton(method.displayName, { holder.gate.chooseMethod(method) }, enabled = !locked)
                                 }
                             }
                         }
@@ -99,7 +103,7 @@ internal fun CalendarScreen(
                             Muted(
                                 "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
                             )
-                            AppButton("Continue", { holder.startGateHistory() })
+                            AppButton("Continue", { holder.startGateHistory() }, enabled = !locked)
                         }
                         if ((state.move?.preview != null || state.delete?.preview != null) && holder.gate.partialHistory) {
                             val notes =
@@ -162,15 +166,15 @@ internal fun CalendarScreen(
             loading = state.loading,
             // Month navigation sits by the title it changes, the plan picker at the far right (SPEC AC 111).
             titleActions = {
-                IconAction(AppIcons.ChevronLeft, "Previous month", { holder.stepMonth(-1) })
-                IconAction(AppIcons.ChevronRight, "Next month", { holder.stepMonth(1) })
+                IconAction(AppIcons.ChevronLeft, "Previous month", { holder.stepMonth(-1) }, enabled = !locked)
+                IconAction(AppIcons.ChevronRight, "Next month", { holder.stepMonth(1) }, enabled = !locked)
                 AppButton("Today", {
                     holder.showToday()
                     if (phone) agenda.showToday()
-                })
+                }, enabled = !locked)
             },
             actions = {
-                IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading)
+                IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading && !locked)
                 if (state.folders.isNotEmpty()) {
                     val folder = state.folders.firstOrNull { it.id == state.selectedFolderId }
                     // No other plan while a move saves or a deletion is sent, so its outcome stays in view (move-B RR-2, COR-4).
@@ -182,13 +186,13 @@ internal fun CalendarScreen(
                         { f -> f?.let { holder.selectFolder(it.id) } },
                         Modifier.widthIn(max = 340.dp),
                         prefix = "Plan",
-                        enabled = state.lockHint == null,
+                        enabled = state.lockHint == null && !locked,
                         subtitleOf = { f -> "Applied".takeIf { f != null && f.id == state.appliedPlanId } },
                     )
                 }
             },
             footer =
-                agenda.rangeBar(phone && gesturesOpen && editor == null) { days, kind ->
+                agenda.rangeBar(phone && gesturesOpen && !locked && editor == null) { days, kind ->
                     holder.startRange(days.start)
                     holder.rangeTo(days.endInclusive)
                     holder.endRange()
@@ -204,6 +208,7 @@ internal fun CalendarScreen(
             if (selection !is CalendarSelection.Entry) gateStatus.error?.let { ErrorText(it) }
             state.error?.let { ErrorText(it) }
             recoveryState.message?.let { Muted(it) }
+            pendingPanel()
             if (recoveryState.pending.isNotEmpty()) {
                 Muted(PENDING_CALENDAR_EDIT)
                 recoveryState.pending.groupBy { it.athleteId }.forEach { (pendingAthleteId, pending) ->
@@ -213,10 +218,15 @@ internal fun CalendarScreen(
                             Text(edit.label, style = MaterialTheme.typography.bodyMedium)
                             Muted("Check this athlete's calendar. The earlier request could still arrive after release.")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                                AppButton("Check again", { holder.refreshRecovery() })
+                                AppButton(
+                                    "Check again",
+                                    { holder.refreshRecovery() },
+                                    enabled = !recoveryState.busy && !locked,
+                                )
                                 AppButton(
                                     "I've checked intervals.icu — release",
                                     { holder.confirmPendingEdit(edit) },
+                                    enabled = !recoveryState.busy && !locked,
                                 )
                             }
                         }
@@ -226,6 +236,7 @@ internal fun CalendarScreen(
             state.unfinishedDeletes.forEach { UnfinishedDeleteNotice(it, state.retrying, holder) }
             state.retryError?.let { Notice(it, tone = Tone.DANGER) }
             state.spanNotice?.let { Notice(it, tone = Tone.ATTENTION) }
+            if (state.planSettingsUnknown && holder.gate.partialHistory) Muted(PLAN_SETTINGS_UNKNOWN)
             if (state.awayUnreadable) Notice(AWAY_UNREADABLE_NOTE, tone = Tone.ATTENTION)
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             if (phone) {
@@ -233,12 +244,13 @@ internal fun CalendarScreen(
                     agenda,
                     previewWeeks(state.weeks, moved),
                     selection,
-                    gesturesOpen,
+                    gesturesOpen && !locked,
                     holder::draggable,
-                    holder::select,
+                    { if (!locked) holder.select(it) },
                     holder::clickDay,
                     { entry, day -> holder.drop(entry, day) },
                     Modifier.fillMaxWidth(),
+                    selectionEnabled = !locked,
                 )
                 if (state.weeks.isEmpty() && !state.loading) Muted("Nothing on the calendar for this month.")
                 return@Page
@@ -250,11 +262,12 @@ internal fun CalendarScreen(
                     selection,
                     strips = !docked,
                     Modifier.weight(1f),
-                    holder::select,
-                    holder::draggable,
+                    { if (!locked) holder.select(it) },
+                    { !locked && holder.draggable(it) },
                     moved,
                     state.range?.days,
                     DayGestures(holder::clickDay, holder::startRange, holder::rangeTo, holder::endRange),
+                    selectionEnabled = !locked,
                 ) { entry, day ->
                     holder.drop(entry, day)
                 }

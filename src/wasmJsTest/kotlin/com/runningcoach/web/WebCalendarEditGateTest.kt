@@ -1,7 +1,11 @@
 package com.runningcoach.web
 
+import com.runningcoach.app.BrowserCalendarEdits
+import com.runningcoach.app.MoveEntryStatus
+import com.runningcoach.app.MoveService
 import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
@@ -92,7 +96,7 @@ class WebCalendarEditGateTest {
     }
 
     @Test
-    fun aPickedPlanWithNoBrowserRecordIsRefusedQuietly() =
+    fun aPickedPlanWithNoBrowserRecordLetsTheMoveShowItsDisabledReason() =
         runHarnessTest {
             val scope = this
             initializeTimeZones()
@@ -104,9 +108,14 @@ class WebCalendarEditGateTest {
 
                     val answer = f.gate.prepare(f.pickedEntry, f.applied.copy(selectedFolderId = PLAN_FOLDER))
 
-                    assertIs<CalendarEditPreparation.Refused>(answer)
-                    assertEquals("", answer.message, "the move offers its own reason, not a page error")
+                    assertIs<CalendarEditPreparation.Ready>(answer)
                     assertEquals(null, f.gate.status.value.error)
+                    val moves = BrowserCalendarEdits(f.session, BrowserWriteJournal(databaseName, COACH)).moves
+                    val workout = f.session.folderWorkouts(PLAN_FOLDER).first()
+                    assertEquals(
+                        MoveEntryStatus.Disabled(MoveService.NO_RECORD),
+                        moves.entryStatus(PLAN_FOLDER, workout.id),
+                    )
                     assertTrue(upstream.writes().isEmpty())
                 } finally {
                     client.close()
@@ -255,7 +264,7 @@ class WebCalendarEditGateTest {
         }
 
     @Test
-    fun anUnlinkedPlannedChipIsRefusedWithTheOutsideChangeLine() =
+    fun aPastUnlinkedPlannedChipHasNoWebOnlyError() =
         runHarnessTest {
             val scope = this
             initializeTimeZones()
@@ -266,6 +275,7 @@ class WebCalendarEditGateTest {
                     val f = fixture(client, store, scope)
                     val unlinked =
                         f.plannedEntry.copy(
+                            date = LocalDate(2026, 12, 6),
                             workout = null,
                             event = f.plannedEntry.event?.copy(planFolderId = null, planWorkoutId = null),
                         )
@@ -273,10 +283,7 @@ class WebCalendarEditGateTest {
                     val answer = f.gate.prepare(unlinked, f.applied)
 
                     assertIs<CalendarEditPreparation.Refused>(answer)
-                    assertEquals(
-                        "This workout isn't linked to this plan, or was changed outside RunningCoach on the web.",
-                        f.gate.status.value.error,
-                    )
+                    assertNull(f.gate.status.value.error)
                     assertTrue(upstream.writes().isEmpty())
                 } finally {
                     client.close()

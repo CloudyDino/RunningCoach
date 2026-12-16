@@ -167,7 +167,10 @@ async function startPlanRecord(page) {
 test("a plan workout lifted by a long press and let go on another day opens its checked move", async ({ page }) => {
     const fake = await openPlanCalendar(page);
     await bringIntoView(page, planRun(page));
-    await longPressDrag(page, await centre(planRun(page)), await centre(page.getByText("11", { exact: true }).first()));
+    await page.waitForTimeout(300);
+    const source = await centre(planRun(page));
+    const destination = await centre(page.getByText("11", { exact: true }).first());
+    await longPressDrag(page, source, destination);
     await startPlanRecord(page);
 
     await expect(page.getByText("Easy 8 km: Wed 9 Dec → Fri 11 Dec")).toBeAttached({ timeout: 30_000 });

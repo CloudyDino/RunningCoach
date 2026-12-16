@@ -331,6 +331,9 @@ internal interface CalendarEditGate {
 
     /** Answers the method question [CalendarEditGateStatus.needsMethod] asked. */
     fun chooseMethod(method: MethodId)
+
+    /** Forgets the entry and answer owned by a selection that is no longer shown. */
+    fun reset()
 }
 
 /** The desktop's gate: every edit is ready at once, with no history or method question. */
@@ -348,6 +351,8 @@ internal class AlwaysReadyCalendarEditGate : CalendarEditGate {
     override fun startHistory(): Job? = null
 
     override fun chooseMethod(method: MethodId) = Unit
+
+    override fun reset() = Unit
 }
 
 /** The desktop's calendar recovery: nothing is ever pending, and a check settles nothing. */
