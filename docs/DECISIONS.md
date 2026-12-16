@@ -97,3 +97,18 @@ behavioural oracle; nothing here drifts from it without being written down.
   `format_decimal`, `distance_figure`, `race_distance_band`, `plan_weeks`, `format_pace`, `format_duration`.
   More commands land as the generator, rules engine and verifier are ported. The UI is deliberately minimal;
   the priority is feature and behavior parity of the domain.
+## 2026-12-16 — Graded return and goal move (incremental port)
+
+- **Kotlin enum variants are converted from SCREAMING_CASE to Rust UpperCamelCase** (`NORMAL`→`Normal`,
+  `EASY_ONLY`→`EasyOnly`), matching the existing `Availability`/`PlanType`/`StepIntensity` ports and Rust's
+  naming lint. `ReturnKind` follows: `None`, `EasyOnly`, `Halves`, `Thirds`.
+- **`GradedReturn`'s two overloaded `cap` functions** become `cap` (window + date, returns `Option<i32>`) and
+  `cap_from_share` (the pure share maths, returns `i32`); Rust has no overloading. The `ReturnShares` object's
+  two constants are inlined as `HALF_SHARE`/`THREE_QUARTER_SHARE`.
+- **`cap` returns whole `rounding_unit`s** (0.1 mi, or a minute), not metres/seconds — the Kotlin tests multiply
+  by `ProgressionRule.roundingUnit` to read them back. Tests here assert the raw unit count.
+- **`GoalBeforeLayoff`'s defaulted `layoffLast`** becomes `GoalBeforeLayoff::new(start, goal_sec,
+  Option<last>)`, passing `None` for the Kotlin default.
+- **`GoalMove` lands with `GoalBeforeLayoff` + `GoalUpdate`** (one Kotlin test file covers all three) and is a
+  clean fit: it needs only the already-ported `format_duration`, `DAYS_PER_WEEK`, `DateStretch` and
+  `GradedReturn.LAYOFF_MIN_DAYS`.
