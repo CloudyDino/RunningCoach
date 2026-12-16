@@ -178,6 +178,7 @@ class WebCalendarEditGateTest {
 
                     assertIs<CalendarEditPreparation.Refused>(answer)
                     assertTrue(f.gate.status.value.needsHistory, "the browser keeps its own record, which it must confirm")
+                    assertFalse(f.gate.status.value.loading)
                     assertNull(f.gate.status.value.error)
                     assertNull(store.load(COACH), "nothing is kept before the confirmation")
                     assertTrue(upstream.writes().isEmpty())
@@ -216,6 +217,7 @@ class WebCalendarEditGateTest {
                     val f = fixture(client, store, scope)
 
                     assertIs<CalendarEditPreparation.Refused>(f.gate.prepare(f.plannedEntry, f.applied))
+                    assertFalse(f.gate.status.value.loading)
                     assertNotNull(f.gate.startHistory())!!.join()
 
                     val answer = f.gate.prepare(f.plannedEntry, f.applied)
@@ -253,6 +255,7 @@ class WebCalendarEditGateTest {
                     assertIs<CalendarEditPreparation.Refused>(answer)
                     assertTrue(f.gate.status.value.needsMethod)
                     assertTrue(f.gate.status.value.external)
+                    assertFalse(f.gate.status.value.loading)
                     f.gate.chooseMethod(MethodId.DANIELS)
                     assertTrue(f.gate.status.value.needsHistory)
                     assertTrue(f.gate.status.value.external)
@@ -283,6 +286,7 @@ class WebCalendarEditGateTest {
                     val answer = f.gate.prepare(unlinked, f.applied)
 
                     assertIs<CalendarEditPreparation.Refused>(answer)
+                    assertFalse(f.gate.status.value.loading)
                     assertNull(f.gate.status.value.error)
                     assertTrue(upstream.writes().isEmpty())
                 } finally {

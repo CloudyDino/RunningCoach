@@ -26,6 +26,9 @@ import com.runningcoach.ui.AppCalendarSession
 import com.runningcoach.ui.CalendarHolder
 import com.runningcoach.ui.CalendarServices
 import com.runningcoach.ui.DayEntry
+import com.runningcoach.ui.EntryState
+import com.runningcoach.ui.LockSource
+import com.runningcoach.ui.LockState
 import com.runningcoach.ui.shownLooseMove
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,11 +39,36 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class BrowserCalendarHolderIntegrationTest {
+    @Test
+    fun selectingACompletedChipDoesNotLeaveTheWebGateLocked() =
+        runHarnessTest {
+            val scope = CoroutineScope(Dispatchers.Default + Job())
+            initializeTimeZones()
+            withWriteHarness {
+                seedPreferences(calendarEditPreferences())
+                val client = client()
+                try {
+                    val fixture = fixture(client, scope)
+                    val lock = LockState(listOf(LockSource(fixture.gate.status, locks = { it.loading })))
+                    fixture.holder.withLock(lock)
+
+                    fixture.holder.select(fixture.entry(EDITED_EVENT).copy(state = EntryState.COMPLETED))
+                    assertTrue(eventually { !fixture.gate.status.value.loading })
+
+                    assertFalse(lock.isLocked())
+                } finally {
+                    scope.cancel()
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun noPlanRequiresHistoryThenOffersLooseMoveThroughSharedHolder() =
         runHarnessTest {

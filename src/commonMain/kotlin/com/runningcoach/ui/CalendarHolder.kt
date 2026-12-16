@@ -295,7 +295,7 @@ internal class CalendarHolder(
         val switched = current.selectedFolderId != null && selected != current.selectedFolderId && current.lockHint == null
         val prefs = readPrefs(selected, athleteId)
         val ownedFolders = folders.filter { it.athleteId == session.ownerId }.map { it.id }.toSet()
-        val records =
+        val ownedRecords =
             prefs
                 ?.plans
                 ?.values
@@ -303,15 +303,17 @@ internal class CalendarHolder(
                 .filter {
                     it.folderId in ownedFolders &&
                         it.ownerId == session.ownerId &&
-                        it.athleteId == athleteId
+                        it.athleteId in session.athleteIds
                 }
+        val records = ownedRecords.filter { it.athleteId == athleteId }
         val recordMap = records.associateBy { it.folderId }
         this@CalendarHolder.records = recordMap
         applyAway(prefs?.settings(athleteId)?.awayPeriods)
         mutableState.update {
             it.copy(
                 folders = folders,
-                methods = records.mapNotNull { r -> r.methodId?.let { r.folderId to it } }.toMap(),
+                // The picker names methods for the owner's library regardless of which athlete a folder last served.
+                methods = ownedRecords.mapNotNull { r -> r.methodId?.let { r.folderId to it } }.toMap(),
                 appliedPlanId = appliedPlanId,
                 selectedFolderId = selected,
                 today = today,
@@ -465,6 +467,11 @@ internal class CalendarHolder(
     /** Opens [selection]'s detail, with the move of a movable workout (move SPEC AC 1–10), in place of an open editor. */
     fun select(selection: CalendarSelection) {
         if (lockCheck()) return
+        selectForDetail(selection)
+    }
+
+    /** Selects a holder-owned result even while its write still holds the session lock. */
+    private fun selectForDetail(selection: CalendarSelection) {
         selectionChanged()
         spans.cancel()
         mutableState.update { it.copy(selection = selection, dismissed = false, spanReceipt = null, spanNotice = null) }
@@ -704,7 +711,7 @@ internal class CalendarHolder(
         if (lockCheck()) return null
         if (date == null || date == entry.date || !draggable(entry)) return null
         val selected = (state.value.selection as? CalendarSelection.Entry)?.entry
-        if (selected?.sameAs(entry) != true) select(entry)
+        if (selected?.sameAs(entry) != true) selectForDetail(CalendarSelection.Entry(entry))
         // The web gate prepares the edit asynchronously, so the edit may not be ready yet; the drop is then deferred.
         val ready = if (looseWorkout(entry)) state.value.loose != null else state.value.move != null
         if (!ready) {
@@ -1272,10 +1279,10 @@ internal class CalendarHolder(
      * nothing once it was deleted, or nothing and a line once it was gone or its deletion was not read back. The write ran under the lock, so the grid and
      * the Dashboard read again; [onSpansChanged] runs whenever it may have written.
      */
-    private fun spanWritten(result: SpanWriteResult) {
+    internal fun spanWritten(result: SpanWriteResult) {
         when (result) {
             is SpanWriteResult.Saved -> {
-                select(CalendarSelection.Span(SpanEntry(result.span, result.span.first)))
+                selectForDetail(CalendarSelection.Span(SpanEntry(result.span, result.span.first)))
                 mutableState.update { it.copy(spanReceipt = SPAN_SAVED) }
             }
             SpanWriteResult.Removed -> clearSelection()

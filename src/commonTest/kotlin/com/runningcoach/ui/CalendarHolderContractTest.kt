@@ -12,6 +12,7 @@ import com.runningcoach.app.MovePreview
 import com.runningcoach.app.MovePreviewResult
 import com.runningcoach.app.MoveSaveResult
 import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.app.WorkoutDeleteService
 import com.runningcoach.app.WriteCoordinator
 import com.runningcoach.data.ApiCredentials
@@ -25,6 +26,7 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DeleteCheckResult
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
@@ -35,6 +37,7 @@ import com.runningcoach.domain.MoveCheckResult
 import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VolumeUnit
 import io.ktor.client.engine.HttpClientEngine
@@ -111,6 +114,31 @@ class CalendarHolderContractTest {
                 runCurrent()
 
                 assertNull(holder.state.value.methods[8L])
+                assertTrue(holder.state.value.planSettingsUnknown)
+            }
+        }
+
+    @Test
+    fun thePickerKeepsMethodsFromTheOwnersOtherConnectedAthletes() =
+        runTest {
+            fixture(CalendarFakeProfile.DESKTOP).apply {
+                session.prefs =
+                    AppPreferences(
+                        plans =
+                            mapOf(
+                                "8" to
+                                    PlanRecord(
+                                        folderId = 8L,
+                                        ownerId = OWNER,
+                                        athleteId = OWNER,
+                                        method = MethodId.DANIELS.name,
+                                    ),
+                            ),
+                    )
+                holder.refresh().join()
+                runCurrent()
+
+                assertEquals(MethodId.DANIELS, holder.state.value.methods[8L])
                 assertTrue(holder.state.value.planSettingsUnknown)
             }
         }
@@ -724,100 +752,100 @@ class CalendarHolderContractTest {
                         ?.to,
                 )
             }
+        }
 
-            @Test
-            fun aStaleRefusalCannotClearTheNewSelection() =
-                runTest {
-                    val gate = ControllableGate()
-                    fixture(CalendarFakeProfile.BROWSER, gate = gate).apply {
-                        holder.refresh().join()
-                        runCurrent()
-                        holder.select(chip())
-                        holder.select(loose())
-                        runCurrent()
+    @Test
+    fun aStaleRefusalCannotClearTheNewSelection() =
+        runTest {
+            val gate = ControllableGate()
+            fixture(CalendarFakeProfile.BROWSER, gate = gate).apply {
+                holder.refresh().join()
+                runCurrent()
+                holder.select(chip())
+                holder.select(loose())
+                runCurrent()
 
-                        gate.answer(1, CalendarEditPreparation.Ready)
-                        runCurrent()
-                        assertNotNull(holder.state.value.loose)
-                        gate.answer(0, CalendarEditPreparation.Refused("older"))
-                        runCurrent()
-                        assertNotNull(holder.state.value.loose)
-                    }
-                }
+                gate.answer(1, CalendarEditPreparation.Ready)
+                runCurrent()
+                assertNotNull(holder.state.value.loose)
+                gate.answer(0, CalendarEditPreparation.Refused("older"))
+                runCurrent()
+                assertNotNull(holder.state.value.loose)
+            }
+        }
 
-            @Test
-            fun aGateAnswerAfterClearSelectionCannotReopenTheEdit() =
-                runTest {
-                    val gate = ControllableGate()
-                    fixture(CalendarFakeProfile.BROWSER, gate = gate).apply {
-                        holder.refresh().join()
-                        runCurrent()
-                        holder.select(chip())
-                        holder.clearSelection()
+    @Test
+    fun aGateAnswerAfterClearSelectionCannotReopenTheEdit() =
+        runTest {
+            val gate = ControllableGate()
+            fixture(CalendarFakeProfile.BROWSER, gate = gate).apply {
+                holder.refresh().join()
+                runCurrent()
+                holder.select(chip())
+                holder.clearSelection()
 
-                        gate.answer(0, CalendarEditPreparation.Ready)
-                        runCurrent()
+                gate.answer(0, CalendarEditPreparation.Ready)
+                runCurrent()
 
-                        assertNull(holder.state.value.selection)
-                        assertNull(holder.state.value.move)
-                    }
-                }
+                assertNull(holder.state.value.selection)
+                assertNull(holder.state.value.move)
+            }
+        }
 
-            @Test
-            fun aDeferredDropStaysWithItsEntry() =
-                runTest {
-                    val gate = ControllableGate()
-                    fixture(
-                        CalendarFakeProfile.BROWSER,
-                        configure = { it.loosePreviewResult = LoosePreviewResult.Ready(loosePreview(LocalDate(2027, 3, 20))) },
-                        gate = gate,
-                    ).apply {
-                        holder.refresh().join()
-                        runCurrent()
-                        holder.drop(chip(), LocalDate(2027, 3, 12))
-                        holder.select(loose())
-                        runCurrent()
+    @Test
+    fun aDeferredDropStaysWithItsEntry() =
+        runTest {
+            val gate = ControllableGate()
+            fixture(
+                CalendarFakeProfile.BROWSER,
+                configure = { it.loosePreviewResult = LoosePreviewResult.Ready(loosePreview(LocalDate(2027, 3, 20))) },
+                gate = gate,
+            ).apply {
+                holder.refresh().join()
+                runCurrent()
+                holder.drop(chip(), LocalDate(2027, 3, 12))
+                holder.select(loose())
+                runCurrent()
 
-                        gate.answer(1, CalendarEditPreparation.Ready)
-                        runCurrent()
-                        assertNull(
-                            holder.state.value.loose
-                                ?.to,
-                        )
-                        gate.answer(0, CalendarEditPreparation.Ready)
-                        runCurrent()
-                        assertNull(holder.state.value.move)
-                        assertNull(
-                            holder.state.value.loose
-                                ?.to,
-                        )
-                    }
-                }
+                gate.answer(1, CalendarEditPreparation.Ready)
+                runCurrent()
+                assertNull(
+                    holder.state.value.loose
+                        ?.to,
+                )
+                gate.answer(0, CalendarEditPreparation.Ready)
+                runCurrent()
+                assertNull(holder.state.value.move)
+                assertNull(
+                    holder.state.value.loose
+                        ?.to,
+                )
+            }
+        }
 
-            @Test
-            fun theSessionLockGuardsCalendarNavigation() =
-                runTest {
-                    val locked = MutableStateFlow(true)
-                    fixture(CalendarFakeProfile.BROWSER).apply {
-                        holder.refresh().join()
-                        runCurrent()
-                        holder.withLock(LockState(listOf(LockSource(locked, locks = { it }))))
-                        val month = holder.state.value.month
-                        val reads = session.eventReads
+    @Test
+    fun theSessionLockGuardsCalendarNavigation() =
+        runTest {
+            val locked = MutableStateFlow(true)
+            fixture(CalendarFakeProfile.BROWSER).apply {
+                holder.refresh().join()
+                runCurrent()
+                holder.withLock(LockState(listOf(LockSource(locked, locks = { it }))))
+                val month = holder.state.value.month
+                val reads = session.eventReads
 
-                        holder.select(chip())
-                        holder.showMonth(YearMonth(2027, 4)).join()
-                        holder.selectFolder(7).join()
-                        holder.drop(chip(), LocalDate(2027, 3, 12))
-                        holder.refresh().join()
-                        runCurrent()
+                holder.select(chip())
+                holder.showMonth(YearMonth(2027, 4)).join()
+                holder.selectFolder(7).join()
+                holder.drop(chip(), LocalDate(2027, 3, 12))
+                holder.refresh().join()
+                runCurrent()
 
-                        assertNull(holder.state.value.selection)
-                        assertEquals(month, holder.state.value.month)
-                        assertEquals(8L, holder.state.value.selectedFolderId)
-                        assertEquals(reads, session.eventReads)
-                    }
-                }
+                assertNull(holder.state.value.selection)
+                assertEquals(month, holder.state.value.month)
+                assertEquals(8L, holder.state.value.selectedFolderId)
+                assertEquals(reads, session.eventReads)
+            }
         }
 
     // ---------------------------------------------------------------- delete
@@ -1177,6 +1205,44 @@ class CalendarHolderContractTest {
 
                 assertNull(holder.state.value.range)
                 assertNotNull(holder.spans.state.value.editor)
+            }
+        }
+
+    @Test
+    fun aSavedSpanStaysSelectedAcrossItsWriteReloadsAndAnotherMonth() =
+        runTest {
+            bothProfiles {
+                holder.refresh().join()
+                runCurrent()
+                val locked = MutableStateFlow(true)
+                holder.withLock(LockState(listOf(LockSource(locked, locks = { it }))))
+                val span =
+                    CalendarSpan(
+                        eventId = 999L,
+                        kind = SpanKind.HOLIDAY,
+                        first = LocalDate(2027, 3, 15),
+                        last = LocalDate(2027, 3, 18),
+                        name = "Holiday",
+                        note = "Ski trip",
+                    )
+
+                holder.spanWritten(SpanWriteResult.Saved(span))
+                runCurrent()
+
+                val selected = assertIs<CalendarSelection.Span>(holder.state.value.selection)
+                assertEquals(999L, selected.entry.span.eventId)
+                assertEquals(SPAN_SAVED, holder.state.value.spanReceipt)
+
+                holder.showMonth(YearMonth(2027, 4))
+                locked.value = false
+                holder.showMonth(YearMonth(2027, 4)).join()
+                runCurrent()
+                holder.refresh().join()
+                runCurrent()
+
+                val reselected = assertIs<CalendarSelection.Span>(holder.state.value.selection)
+                assertEquals(999L, reselected.entry.span.eventId)
+                assertEquals(SPAN_SAVED, holder.state.value.spanReceipt)
             }
         }
 

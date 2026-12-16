@@ -242,7 +242,15 @@ internal class WebCalendarEditGate(
         message: String?,
         current: Int,
     ): CalendarEditPreparation {
-        if (message != null && current == generation) mutable.value = CalendarEditGateStatus(error = message)
+        if (current == generation) {
+            val status = mutable.value
+            mutable.value =
+                when {
+                    message != null -> CalendarEditGateStatus(error = message)
+                    !status.needsHistory && !status.needsMethod && status.loading -> CalendarEditGateStatus()
+                    else -> status
+                }
+        }
         return CalendarEditPreparation.Refused(message.orEmpty())
     }
 

@@ -88,9 +88,10 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await page.waitForLoadState("networkidle");
     const monthRequests = calls.length;
     const refresh = page.getByRole("button", { name: "Refresh" });
-    await expect(refresh).toBeEnabled();
-    await refresh.click({ force: true });
-    await expect.poll(() => calls.length).toBeGreaterThan(monthRequests);
+    await expect.poll(async () => {
+        if (await refresh.isEnabled()) await refresh.click({ force: true });
+        return calls.length;
+    }).toBeGreaterThan(monthRequests);
     const planTab = page.getByRole("tab", { name: "Plan", exact: true });
     await expect(planTab).toBeEnabled();
     await planTab.dispatchEvent("click");

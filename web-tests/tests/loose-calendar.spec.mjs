@@ -108,7 +108,9 @@ test("a calendar workout can be moved and deleted with browser history", async (
     await page.getByRole("button", { name: "Cancel", exact: true }).click({ force: true });
     expect(writes).toHaveLength(1);
 
-    await page.getByRole("button", { name: /^Easy run,/ }).click({ force: true });
+    const easyRun = page.getByRole("button", { name: /^Easy run,/ });
+    await expect(easyRun).toBeEnabled();
+    await easyRun.click({ force: true });
     await expect(page.getByRole("button", { name: "Move to…" })).toBeVisible();
     const movedAfterCancel = await page.getByRole("button", { name: /^Easy run,/ }).boundingBox();
     const partnerAfterCancel = await page.getByRole("button", { name: /^Tempo,/ }).boundingBox();
