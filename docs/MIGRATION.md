@@ -36,8 +36,9 @@ The Kotlin app in `../app` is the behavioural oracle. This file tracks the port'
 | `PlanAvailability.kt` | `plan_availability.rs` | resolved availability (**core only** — `around` pending, needs `CalendarSpan`/`Availabilities`) |
 | `GradedReturn.kt` + `ReturnWindow` + `ReturnShares` | `graded_return.rs` | graded return after time away (kinds, window, shares, caps, strides) |
 | `GoalMove.kt` + `GoalBeforeLayoff.kt` + `GoalUpdate` | `goal_move.rs` | how time away moves a race goal |
+| `DisplayDateParse.kt` | `display_date_parse.rs` | java.time-compatible `d MMM yyyy` / ISO date parser (**year-range deviation**, see DECISIONS) |
 
-**Tests:** 134 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
+**Tests:** 137 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
 test (10,072 doubles). All pass.
 
 ## Pending
