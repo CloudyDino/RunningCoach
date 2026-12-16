@@ -44,7 +44,7 @@ internal interface PendingWrites {
  * confirmed it in [ThresholdConfirm]: it reserves the athlete's sport settings and safety history, records the change
  * before the PUT, and keeps it pending until the read-back matches or the user releases it here.
  */
-internal interface WebThreshold : PendingWrites {
+internal interface ThresholdWriteRecovery : PendingWrites {
     suspend fun write(
         athleteId: String,
         action: SuggestionAction.WriteThreshold,
@@ -52,14 +52,14 @@ internal interface WebThreshold : PendingWrites {
 }
 
 /** What the browser shows of Time off, the calendar's span editing and the threshold writes. */
-internal class WebTimeOff(
+internal class TimeOffComponents(
     val holder: TimeOffHolder,
     val spanRecovery: PendingWrites,
-    val threshold: WebThreshold,
+    val threshold: ThresholdWriteRecovery,
 )
 
 /** Shown with the browser's Time off list: what it can't know. */
-internal const val WEB_TIME_OFF_NOTE =
+internal const val DEVICE_TIME_OFF_NOTE =
     "Away periods and legacy injury reports are kept only in this browser. New injury and illness reports are shared through intervals.icu."
 
 /** The pending list's explanation of what the earlier request can still do. */

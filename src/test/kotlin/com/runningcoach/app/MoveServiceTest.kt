@@ -182,7 +182,9 @@ class MoveServiceTest {
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") { respondJson("""{"training_plan_id":$ownerApplied}""") }
             server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
-                respondJson("""[{"id":$FOLDER_ID,"name":"Winter block","start_date_local":"${start}T00:00:00"}]""")
+                respondJson(
+                    """[{"id":$FOLDER_ID,"athlete_id":"$OWNER","name":"Winter block","start_date_local":"${start}T00:00:00"}]""",
+                )
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") {
                 if (failReadBack && server.writes().isNotEmpty()) return@on respondJson("{}", HttpStatusCode.BadRequest)

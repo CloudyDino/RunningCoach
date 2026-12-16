@@ -153,6 +153,25 @@ class AthleteSessionTest {
         }
 
     @Test
+    fun `desktop refuses to write a library folder without an athlete id`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":7,"name":"Unowned","type":"FOLDER"}]""",
+            )
+            val session = session()
+
+            val folders = session.ownerFolders()
+            assertNull(folders.single().athleteId)
+            assertNull(session.sharedPlanRead(7, OWNER))
+            assertTrue(server.requests.none { it.path.endsWith("/workouts") })
+
+            session.close()
+        }
+
+    @Test
     fun `analysis injury-event reads use the requested athlete instead of the selected athlete`() =
         runTest {
             server.onJson(

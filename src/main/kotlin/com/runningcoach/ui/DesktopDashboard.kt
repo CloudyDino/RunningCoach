@@ -5,11 +5,11 @@ import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AppPreferences
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * The desktop's Dashboard for [session]: its preferences file, an unreadable one read as empty, with no stored ceiling or
- * plan record (logged), and loaded again after every write the session finishes.
+ * plan record (logged); the shared shell reloads it after an [com.runningcoach.app.AppEvent], not a write-gate tick.
  */
 fun DashboardHolder(
     session: AthleteSession,
@@ -26,7 +26,7 @@ fun DashboardHolder(
                 AppPreferences()
             }
         },
-        session.writes.finishedWrites.drop(1),
+        emptyFlow(),
         { loadErrorText(it, session) },
         session.services.logger,
     )

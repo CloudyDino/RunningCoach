@@ -35,8 +35,8 @@ import com.runningcoach.ui.PendingWrite
 import com.runningcoach.ui.PendingWrites
 import com.runningcoach.ui.PendingWritesState
 import com.runningcoach.ui.SpanEntry
+import com.runningcoach.ui.ThresholdWriteRecovery
 import com.runningcoach.ui.TimeOffSession
-import com.runningcoach.ui.WebThreshold
 import com.runningcoach.ui.format
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -299,7 +299,7 @@ internal class BrowserThreshold(
     private val recovery: ThresholdRecovery,
     private val athleteIds: () -> List<String>,
     private val selectedAthleteId: () -> String,
-) : WebThreshold {
+) : ThresholdWriteRecovery {
     private val mutex = Mutex()
     private val mutable = MutableStateFlow(PendingWritesState())
     override val state = mutable.asStateFlow()

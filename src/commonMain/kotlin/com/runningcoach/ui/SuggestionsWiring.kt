@@ -1,6 +1,16 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.AppEvent
+import com.runningcoach.app.AppEvents
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
+
+internal suspend fun followSuggestionWrites(
+    suggestions: SuggestionsHolder,
+    events: AppEvents,
+) {
+    suggestions.changes.drop(1).collect { events.emit(AppEvent.SuggestionWritten) }
+}
 
 internal fun realignSelectionEpoch(
     stateEpoch: Long?,

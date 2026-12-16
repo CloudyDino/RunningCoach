@@ -46,7 +46,7 @@ class GeneratorFormLayoutTest {
     /** Every text the form shows for [state]. */
     private fun texts(
         state: GeneratorState,
-        holder: GeneratorHolder,
+        holder: SharedGeneratorHolder,
     ): Set<String> {
         val scene =
             ImageComposeScene(FORM_WIDTH, FORM_HEIGHT, Density(1f)) {
@@ -74,7 +74,7 @@ class GeneratorFormLayoutTest {
     /** The texts [PlanNoticeRows] shows for [state]. */
     private fun noticeTexts(
         state: GeneratorState,
-        holder: GeneratorHolder,
+        holder: SharedGeneratorHolder,
     ): List<String> {
         val scene =
             ImageComposeScene(FORM_WIDTH, FORM_HEIGHT, Density(1f)) {

@@ -72,7 +72,7 @@ internal fun ThresholdRecoveryPanel(
     state: PendingWritesState,
     locked: Boolean,
     athleteName: (String) -> String,
-    threshold: WebThreshold,
+    threshold: ThresholdWriteRecovery,
     scope: CoroutineScope,
     selected: String,
     afterCheck: suspend () -> Unit,

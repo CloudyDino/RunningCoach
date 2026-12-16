@@ -5,13 +5,12 @@ import com.runningcoach.app.AppEvents
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class FollowOnWebTest {
+class FollowSharedTest {
     @Test
     fun eachChangeIsFollowedAsTheDesktopFollowsIt() {
         val events = AppEvents()
         val seen = mutableListOf<String>()
-        var pageShown = false
-        events.followOnWeb(
+        events.followShared(
             { athleteId, folderId -> seen += "follow $athleteId $folderId" },
             { seen += "stale" },
             { seen += "builder" },
@@ -30,8 +29,8 @@ class FollowOnWebTest {
         // An Away revision accepted on Suggestions applies a plan the builder reads again.
         events.emit(AppEvent.SuggestionWritten)
         // A Realign change marks the analysis out of date whatever tab is shown; the page reads itself again.
-        pageShown = true
         events.emit(AppEvent.RealignChanged)
+        events.emit(AppEvent.RecoverySettled)
 
         assertEquals(
             listOf(
@@ -54,6 +53,10 @@ class FollowOnWebTest {
                 "reload true",
                 "stale",
                 "reload false",
+                "stale",
+                "builder",
+                "away",
+                "reload true",
             ),
             seen,
         )

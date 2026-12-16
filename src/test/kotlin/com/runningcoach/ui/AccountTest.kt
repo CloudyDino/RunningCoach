@@ -253,7 +253,8 @@ class AccountTest {
         runTest {
             val holder = connected(this, COACHED, names = mapOf(OWNER to "Owner Example"))
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
-            val display = DisplayHolder(services, backgroundScope, holder.localDataCleared)
+            val display =
+                DisplayHolder(PreferencesDisplayStore(services), backgroundScope, services.logger, holder.localDataCleared)
             display.setUnits(Units.KILOMETRES).join()
             display.setTheme(com.runningcoach.ui.theme.ThemeMode.DARK).join()
             assertEquals(DisplayPrefs(units = "KILOMETRES", theme = "DARK"), prefs.load().display)
@@ -273,7 +274,8 @@ class AccountTest {
         runTest {
             val holder = connected(this, COACHED, names = mapOf(OWNER to "Owner Example"))
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
-            val display = DisplayHolder(services, backgroundScope, holder.localDataCleared)
+            val display =
+                DisplayHolder(PreferencesDisplayStore(services), backgroundScope, services.logger, holder.localDataCleared)
             display.setTheme(com.runningcoach.ui.theme.ThemeMode.DARK).join()
 
             holder.logout(clearLocalData = false).join()
@@ -308,7 +310,11 @@ class AccountTest {
     @Test
     fun `P3-2 the owner's units read clears a failure to read them`() =
         runTest {
-            val display = DisplayHolder(AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}), backgroundScope)
+            val display =
+                DisplayHolder(
+                    PreferencesDisplayStore(AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})),
+                    backgroundScope,
+                )
 
             display.ownerUnitsUnread()
             assertNotNull(display.errors.value.units)
@@ -322,7 +328,7 @@ class AccountTest {
     fun `P3-2 a new session whose owner's units can't be read shows the default, not the last account's`() =
         runTest {
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
-            val display = DisplayHolder(services, backgroundScope)
+            val display = DisplayHolder(PreferencesDisplayStore(services), backgroundScope)
             server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER","measurement_preference":"meters"}""")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER", HttpStatusCode.Forbidden, "{}")
             followOwnerUnits(session(services), display) {}
@@ -340,7 +346,7 @@ class AccountTest {
     fun `P3-2 an owner's units read once more clears the last failure to, and a new session forgets another's`() =
         runTest {
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
-            val display = DisplayHolder(services, backgroundScope)
+            val display = DisplayHolder(PreferencesDisplayStore(services), backgroundScope)
             server.onJson(HttpMethod.Get, "/athlete/$OWNER", HttpStatusCode.Forbidden, "{}")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER","measurement_preference":"meters"}""")
 
@@ -356,7 +362,7 @@ class AccountTest {
     fun `P3-2 an owner's units read cut off by a log out says nothing, and the last session's failure is gone`() =
         runTest {
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
-            val display = DisplayHolder(services, backgroundScope)
+            val display = DisplayHolder(PreferencesDisplayStore(services), backgroundScope)
             val answered = CompletableDeferred<Unit>()
             server.onJson(HttpMethod.Get, "/athlete/$OWNER", HttpStatusCode.Forbidden, "{}")
             server.on(HttpMethod.Get, "/athlete/$OWNER") {
@@ -382,12 +388,12 @@ class AccountTest {
     fun `display choices are saved in the preferences and read back`() =
         runTest {
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
-            val display = DisplayHolder(services, this)
+            val display = DisplayHolder(PreferencesDisplayStore(services), this)
 
             display.setUnits(Units.KILOMETRES).join()
             display.setTheme(com.runningcoach.ui.theme.ThemeMode.DARK).join()
             display.setFormDisplay(FormDisplay.PERCENT_OF_FITNESS).join()
-            val reloaded = DisplayHolder(services, this)
+            val reloaded = DisplayHolder(PreferencesDisplayStore(services), this)
 
             assertEquals(
                 DisplayState(
@@ -404,7 +410,7 @@ class AccountTest {
     fun `following intervals form reads the owner's actual profile preference until this device overrides it`() =
         runTest {
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
-            val display = DisplayHolder(services, this)
+            val display = DisplayHolder(PreferencesDisplayStore(services), this)
             repeat(2) {
                 server.onJson(
                     HttpMethod.Get,
@@ -434,7 +440,7 @@ class AccountTest {
     fun `a failed owner Form read is shown if Follow is selected after the failure`() =
         runTest {
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {})
-            val display = DisplayHolder(services, this)
+            val display = DisplayHolder(PreferencesDisplayStore(services), this)
             display.setUnits(Units.KILOMETRES).join()
             display.setFormDisplay(FormDisplay.ABSOLUTE).join()
             server.onJson(HttpMethod.Get, "/athlete/$OWNER", HttpStatusCode.Forbidden, "{}")
@@ -523,10 +529,10 @@ class AccountTest {
         val idle = CoroutineScope(StandardTestDispatcher())
         prefs.save(AppPreferences(display = DisplayPrefs(theme = "DARK")))
 
-        assertEquals(com.runningcoach.ui.theme.ThemeMode.DARK, DisplayHolder(services, idle).state.value.theme)
+        assertEquals(com.runningcoach.ui.theme.ThemeMode.DARK, DisplayHolder(PreferencesDisplayStore(services), idle).state.value.theme)
 
         Files.writeString(dir.resolve("preferences.json"), "{not json")
-        assertEquals(DisplayState(), DisplayHolder(services, idle).state.value)
+        assertEquals(DisplayState(), DisplayHolder(PreferencesDisplayStore(services), idle).state.value)
         assertTrue(logged.single().startsWith("Could not read the preferences file"), "$logged")
     }
 

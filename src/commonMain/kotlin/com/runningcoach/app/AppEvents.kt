@@ -28,6 +28,9 @@ sealed interface AppEvent {
 
     /** A suggestion was accepted, rejected or saved (a goal, a threshold, an Away revision). */
     data object SuggestionWritten : AppEvent
+
+    /** A user explicitly checked or released an unfinished write, so dependent reads may run once more. */
+    data object RecoverySettled : AppEvent
 }
 
 /**

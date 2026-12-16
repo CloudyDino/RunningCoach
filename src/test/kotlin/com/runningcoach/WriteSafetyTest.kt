@@ -47,8 +47,8 @@ import com.runningcoach.ui.DesktopAcceptPolicy
 import com.runningcoach.ui.DesktopSuggestionsSession
 import com.runningcoach.ui.DesktopTimeOffSession
 import com.runningcoach.ui.DisplayHolder
-import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.GraphCalendarServices
+import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SuggestionsHolder
 import com.runningcoach.ui.followDisplayUnits
 import com.runningcoach.ui.testCalendarHolder
@@ -699,7 +699,8 @@ class WriteSafetyTest {
         server.onJson(
             HttpMethod.Get,
             "/athlete/$OWNER/folders",
-            body = """[{"id":$APPLIED_ID,"name":"Current block","start_date_local":"${start}T00:00:00"}]""",
+            body =
+                """[{"id":$APPLIED_ID,"athlete_id":"$OWNER","name":"Current block","start_date_local":"${start}T00:00:00"}]""",
         )
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
         server.onJson(
@@ -950,7 +951,13 @@ class WriteSafetyTest {
             connect.save().join()
             val session = assertNotNull(connect.state.value.session, "${connect.state.value}")
             // As the app root does: the session's analyses go by the units shown, the owner's until chosen.
-            backgroundScope.launch { followDisplayUnits(session, DisplayHolder(services(), backgroundScope)) {} }
+            val services = services()
+            backgroundScope.launch {
+                followDisplayUnits(
+                    session,
+                    DisplayHolder(com.runningcoach.ui.PreferencesDisplayStore(services), backgroundScope),
+                ) {}
+            }
 
             val dashboard = DashboardHolder(session, backgroundScope)
             dashboard.refresh().join()
@@ -960,12 +967,16 @@ class WriteSafetyTest {
             assertNull(calendar.state.value.error, "${calendar.state.value}")
 
             val generator =
-                GeneratorHolder(
-                    session,
+                SharedGeneratorHolder(
+                    com.runningcoach.ui.AppGeneratorSession(
+                        session,
+                        { com.runningcoach.ui.loadErrorText(it, session) },
+                        {},
+                    ),
                     PlanWriter(session, VerificationRunner(session)),
-                    testPlanDetailsWriter(session),
                     backgroundScope,
                     StandardTestDispatcher(testScheduler),
+                    planDetailsWriter = testPlanDetailsWriter(session),
                 )
             testScheduler.runCurrent()
             generator.load().join()
@@ -1135,10 +1146,17 @@ class WriteSafetyTest {
 
     @Test
     fun `obsolete Suggestions recovery effects remain deleted`() {
-        val shell = productionSource("ui/ReadOnlyShell.kt")
+        val shell = productionSource("ui/ConnectedShell.kt")
         assertFalse("LaunchedEffect(acceptRecovery, tab, athlete)" in shell)
         assertFalse("LaunchedEffect(planRecovery, tab, athlete)" in shell)
         assertFalse("LaunchedEffect(detailsRecovery, tab, athlete)" in shell)
+    }
+
+    @Test
+    fun `connected shell reloads from events rather than finished writes`() {
+        val shell = productionSource("ui/ConnectedShell.kt")
+        assertFalse("finishedWrites" in shell)
+        assertFalse("followPlanRecovery" in shell)
     }
 
     @Test

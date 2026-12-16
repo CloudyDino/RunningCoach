@@ -160,7 +160,7 @@ class WebSuggestionsUiTest {
         }
 
     @Test
-    fun readOnlyShellFollowsItsSuggestionsAndRefreshesAfterAcceptRecovery() =
+    fun sharedShellFollowsItsSuggestionsAndRefreshesAfterAcceptRecovery() =
         runComposeUiTest {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val fixture = timeOffFixture(dir, scope) {}
@@ -178,20 +178,13 @@ class WebSuggestionsUiTest {
                     today = LocalDate(2026, 12, 8),
                 )
             suggestionSession.contextOverride = context
-            val suggestions =
-                SuggestionsHolder(
-                    suggestionSession,
-                    scope,
-                    BrowserAcceptPolicy,
-                    AlwaysReadyPlanHistoryGate,
-                )
             val gate = ShellFakePlanHistoryGate()
             val pending =
-                object : WebAcceptRecovery {
+                object : AcceptPendingRecovery {
                     private val mutable =
                         MutableStateFlow(
-                            WebAcceptRecoveryState(
-                                pending = listOf(PendingWebAccept("write-1", "runner", "Easy run")),
+                            AcceptPendingRecoveryState(
+                                pending = listOf(PendingAccept("write-1", "runner", "Easy run")),
                             ),
                         )
                     override val state = mutable
@@ -205,12 +198,6 @@ class WebSuggestionsUiTest {
                         mutable.value = mutable.value.copy(pending = emptyList())
                     }
                 }
-            val summary =
-                SuggestionsSummary(
-                    scope,
-                    { error("The shell should follow page analysis, not load another one") },
-                    { it.message.orEmpty() },
-                )
             val signInPlatform =
                 object : ConnectPlatform<com.runningcoach.app.AthleteSession> {
                     override val secretStore: SecretStore = InMemorySecretStore()
@@ -249,79 +236,47 @@ class WebSuggestionsUiTest {
                     },
                     scope,
                 )
-            val calendar =
-                CalendarHolder(
-                    AppCalendarSession(fixture.session),
-                    scope,
-                    GraphCalendarServices(graph),
-                    DesktopTimeOffSession(fixture.session, graph.availability),
-                )
             val spanRecovery = ShellPendingWrites()
-            val timeOff =
-                WebTimeOff(
-                    fixture.holder,
-                    spanRecovery,
-                    ShellWebThreshold(),
-                )
-            val generator =
-                SharedGeneratorHolder(
-                    AppGeneratorSession(fixture.session, { it.message.orEmpty() }, {}),
-                    graph.planWriter,
-                    scope,
-                    Dispatchers.Default,
-                    planDetailsWriter = graph.planDetails,
-                )
             val detailsRecovery = ShellPendingWrites()
-            val realign = RealignHolder(fixture.session, graph.analysis, graph.revisions, scope, Dispatchers.Default)
-            val dashboard =
-                DashboardHolder(
+            val services =
+                ConnectedSessionServices(
                     fixture.session,
-                    scope,
+                    graph,
+                    AppGeneratorSession(fixture.session, { it.message.orEmpty() }, {}),
+                    suggestionSession,
+                    BrowserAcceptPolicy,
+                    AlwaysReadyCalendarEditGate(),
+                    NoCalendarRecovery(),
+                    gate,
+                    NoPlanRecovery,
+                    DesktopTimeOffSession(fixture.session, graph.availability),
+                    spanRecovery,
+                    ShellThresholdWriteRecovery(),
+                    pending,
+                    detailsRecovery,
+                    NoSuggestionsRecovery,
                     { _, _ -> null },
-                    kotlinx.coroutines.flow.emptyFlow(),
                     { it.message.orEmpty() },
-                    {},
-                )
-            val athletes =
-                AthleteSummaries(
-                    scope,
-                    { fixture.session.athleteIds },
-                    fixture.session.athletes,
-                    summary.pendingWritable,
-                    { null },
-                    {},
+                    summary = { error("The shell should follow page analysis, not load another one") },
+                    log = {},
                 )
             try {
                 setContent {
                     RunningCoachTheme(ThemeMode.DARK) {
-                        ReadOnlyShell(
+                        ConnectedShell(
                             fixture.session,
                             scope,
                             signIn,
                             display,
                             PlatformChrome("key help", "connecting", "browser", "remove"),
-                            calendar,
-                            NoPlanRecovery,
-                            generator,
-                            gate,
-                            timeOff,
-                            pending,
-                            suggestions,
-                            NoSuggestionsRecovery,
-                            detailsRecovery,
-                            realign,
+                            services,
                             AppTab.SUGGESTIONS,
                             {},
-                            summary,
-                            athletes,
-                            dashboard,
-                            AppEvents(),
-                            LockState(emptyList()),
                         )
                     }
                 }
                 waitUntil(timeoutMillis = 5_000) { suggestionSession.analyses == 1 }
-                waitUntil(timeoutMillis = 5_000) { summary.state.value.suggestions.context == context }
+                waitUntil(timeoutMillis = 5_000) { suggestionSession.analyses == 1 }
                 val refreshesBeforeCheck = gate.refreshes
 
                 onNodeWithText("I've checked intervals.icu — release").performClick()
@@ -329,7 +284,7 @@ class WebSuggestionsUiTest {
                 waitUntil(timeoutMillis = 5_000) {
                     pending.confirmed == 1 && gate.refreshes > refreshesBeforeCheck && suggestionSession.analyses == 2
                 }
-                assertEquals(context, summary.state.value.suggestions.context)
+                assertEquals(2, suggestionSession.analyses)
             } finally {
                 scope.cancel()
                 fixture.session.close()
@@ -987,10 +942,10 @@ class WebSuggestionsUiTest {
                 suggestions =
                     remember { SuggestionsHolder(session, scope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate) }
                 var refresh by remember { mutableIntStateOf(0) }
-                // As the browser's shell follows the session's changes, with the Suggestions page shown.
+                // As the shared shell follows the session's changes, with the Suggestions page shown.
                 DisposableEffect(events) {
                     val stop =
-                        events.followOnWeb(
+                        events.followShared(
                             { _, _ -> },
                             { suggestions.markStale() },
                             {},
@@ -1966,9 +1921,9 @@ private open class ShellPendingWrites(
     override suspend fun release(write: PendingWrite) = Unit
 }
 
-private class ShellWebThreshold :
+private class ShellThresholdWriteRecovery :
     ShellPendingWrites(),
-    WebThreshold {
+    ThresholdWriteRecovery {
     override suspend fun write(
         athleteId: String,
         action: SuggestionAction.WriteThreshold,

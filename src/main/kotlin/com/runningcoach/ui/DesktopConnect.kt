@@ -70,7 +70,7 @@ internal val DesktopChrome =
 
 /** The desktop's [AppPlatform] on [services]: display choices in its preferences file, its log. */
 internal fun desktopPlatform(services: AppServices): AppPlatform =
-    AppPlatform(DesktopChrome, PreferencesDisplayStore(services), services.logger)
+    AppPlatform(DesktopChrome, PreferencesDisplayStore(services), services.logger, desktopSessionFactory(services))
 
 /** [path] with the user's home directory shown as `~`, so the About line names no user. */
 private fun homeRelative(path: Path): String {

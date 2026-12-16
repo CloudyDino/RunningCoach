@@ -292,7 +292,7 @@ class BrowserCalendarHolderIntegrationTest {
                 BrowserRecordPresence(databaseName, COACH),
                 { it.message.orEmpty() },
             )
-        val gate = WebCalendarEditGate(session, store, BrowserPlanHistory(session, store), scope)
+        val gate = BrowserCalendarEditGate(session, store, BrowserPlanHistory(session, store), scope)
         var moved = 0
         val holder =
             CalendarHolder(
@@ -310,7 +310,7 @@ class BrowserCalendarHolderIntegrationTest {
 
     private class Fixture(
         val holder: CalendarHolder,
-        val gate: WebCalendarEditGate,
+        val gate: BrowserCalendarEditGate,
         val recovery: BrowserCalendarRecovery,
         private val movedCount: () -> Int,
     ) {

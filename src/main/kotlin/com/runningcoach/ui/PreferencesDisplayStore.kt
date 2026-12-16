@@ -6,9 +6,6 @@ import com.runningcoach.app.prefsBlocking
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.ui.theme.ThemeMode
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * The display choices in the preferences file. An unreadable file reads as the defaults, its failure logged: display
@@ -43,10 +40,3 @@ internal class PreferencesDisplayStore(
         }
     }
 }
-
-/** The desktop's display choices in [services]' preferences file; a logout removing all local data resets them. */
-fun DisplayHolder(
-    services: AppServices,
-    scope: CoroutineScope,
-    cleared: Flow<Int> = emptyFlow(),
-): DisplayHolder = DisplayHolder(PreferencesDisplayStore(services), scope, services.logger, cleared)

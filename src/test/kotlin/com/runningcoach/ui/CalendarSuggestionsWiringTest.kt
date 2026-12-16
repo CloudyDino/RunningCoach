@@ -27,7 +27,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The calendar as the App wires it ([calendarHolder], [followOnDesktop]) to a real [SuggestionsHolder] (availability SPEC AC 105, COR-6), on
+ * The calendar and the shared shell's events to a real [SuggestionsHolder] (availability SPEC AC 105, COR-6), on
  * [MoveCalendar]: a confirmed delete, and a settling that changes a deletion, each mark the analysis out of date.
  */
 class CalendarSuggestionsWiringTest {
@@ -36,7 +36,7 @@ class CalendarSuggestionsWiringTest {
 
     private val calendar by lazy { MoveCalendar(dir) }
 
-    /** The App's Suggestions and calendar on one [SessionGraph], the calendar's changes followed as the desktop follows them. */
+    /** The shared shell's Suggestions and calendar on one [SessionGraph]. */
     private fun wired(
         session: AthleteSession,
         scope: CoroutineScope,
@@ -57,8 +57,23 @@ class CalendarSuggestionsWiringTest {
                 DesktopAcceptPolicy,
                 com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
             )
-        graph.events.followOnDesktop(suggestions, reloadBuilder) {}
-        return suggestions to calendarHolder(session, scope, graph)
+        graph.events.followShared(
+            { athleteId, folderId -> suggestions.followApplied(athleteId, folderId) },
+            suggestions::markStale,
+            reloadBuilder,
+        ) {}
+        return suggestions to
+            CalendarHolder(
+                AppCalendarSession(session),
+                scope,
+                GraphCalendarServices(graph),
+                DesktopTimeOffSession(session, graph.availability),
+                AlwaysReadyCalendarEditGate(),
+                NoCalendarRecovery(),
+                onDeleted = { graph.events.emit(AppEvent.CalendarEdited) },
+                onSpansChanged = { graph.events.emit(AppEvent.SpansChanged) },
+                onMoved = { graph.events.emit(AppEvent.CalendarEdited) },
+            )
     }
 
     @Test
@@ -81,7 +96,7 @@ class CalendarSuggestionsWiringTest {
                     com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 )
             var reloads = 0
-            graph.events.followOnDesktop(suggestions, { reloads++ }) {}
+            graph.events.followShared(suggestions::followApplied, suggestions::markStale, { reloads++ }) {}
 
             graph.events.emit(AppEvent.SuggestionWritten)
 
@@ -129,7 +144,7 @@ class CalendarSuggestionsWiringTest {
             val suggestions =
                 SuggestionsHolder(suggestionsSession, backgroundScope, DesktopAcceptPolicy, com.runningcoach.ui.AlwaysReadyPlanHistoryGate)
             var builderReloads = 0
-            graph.events.followOnDesktop(suggestions, { builderReloads++ }) {}
+            graph.events.followShared(suggestions::followApplied, suggestions::markStale, { builderReloads++ }) {}
             backgroundScope.launch { followSuggestionWrites(suggestions, graph.events) }
             runCurrent()
             suggestions.analyse().join()

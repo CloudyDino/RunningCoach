@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
  * [CalendarEditPreparation.Ready]. The edits themselves are the shared holder's, on the same services and durable
  * recovery as desktop's.
  */
-internal class WebCalendarEditGate(
+internal class BrowserCalendarEditGate(
     private val session: BrowserSession,
     private val store: BrowserPreferencesStore,
     private val history: BrowserPlanHistory,

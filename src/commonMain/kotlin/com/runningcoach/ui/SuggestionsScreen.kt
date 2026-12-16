@@ -251,7 +251,7 @@ internal fun SuggestionsScreen(
             WriteRule(athleteName)
             // What this device can't know, said once under the write rule; on a phone folded into one line (G9).
             if (unknown) {
-                val notes = "$DESKTOP_SETTINGS_UNKNOWN $WEB_TIME_OFF_NOTE $ONE_PLACE_AT_A_TIME"
+                val notes = "$DESKTOP_SETTINGS_UNKNOWN $DEVICE_TIME_OFF_NOTE $ONE_PLACE_AT_A_TIME"
                 if (windowClass.compact) Disclosure(ABOUT_WEB_CHANGES, notes) else Muted(notes)
             }
             if (context.folderId != null && !context.methodKnown && !gate.partialHistory) {

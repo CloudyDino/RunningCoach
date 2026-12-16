@@ -53,12 +53,12 @@ class SettingsLayoutTest {
             val holders = CoroutineScope(coroutineContext + SupervisorJob())
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}, main)
             val connect = ConnectHolder(services, holders).also { it.restore().join() }
-            val display = DisplayHolder(services, holders)
+            val display = DisplayHolder(PreferencesDisplayStore(services), holders)
             val scene =
                 ImageComposeScene(1440, 960, Density(1f), coroutineContext) {
                     RunningCoachTheme(ThemeMode.DARK) {
                         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                            SettingsScreen(connect, display)
+                            SettingsPage(connect, connect.state.value.session!!, display, DesktopChrome, LockState(emptyList()))
                         }
                     }
                 }
@@ -92,12 +92,12 @@ class SettingsLayoutTest {
             val holders = CoroutineScope(coroutineContext + SupervisorJob())
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}, main)
             val connect = ConnectHolder(services, holders).also { it.restore().join() }
-            val display = DisplayHolder(services, holders)
+            val display = DisplayHolder(PreferencesDisplayStore(services), holders)
             val scene =
                 ImageComposeScene(1440, 960, Density(1f), coroutineContext) {
                     RunningCoachTheme(ThemeMode.DARK) {
                         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                            SettingsScreen(connect, display)
+                            SettingsPage(connect, connect.state.value.session!!, display, DesktopChrome, LockState(emptyList()))
                         }
                     }
                 }
@@ -131,12 +131,12 @@ class SettingsLayoutTest {
             val holders = CoroutineScope(coroutineContext + SupervisorJob())
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}, main)
             val connect = ConnectHolder(services, holders).also { it.restore().join() }
-            val display = DisplayHolder(services, holders)
+            val display = DisplayHolder(PreferencesDisplayStore(services), holders)
             val scene =
                 ImageComposeScene(1440, 960, Density(1f), coroutineContext) {
                     RunningCoachTheme(ThemeMode.DARK) {
                         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                            SettingsScreen(connect, display)
+                            SettingsPage(connect, connect.state.value.session!!, display, DesktopChrome, LockState(emptyList()))
                         }
                     }
                 }
@@ -167,12 +167,12 @@ class SettingsLayoutTest {
             val holders = CoroutineScope(coroutineContext + SupervisorJob())
             val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}, main)
             val connect = ConnectHolder(services, holders).also { it.restore().join() }
-            val display = DisplayHolder(services, holders)
+            val display = DisplayHolder(PreferencesDisplayStore(services), holders)
             val scene =
                 ImageComposeScene(1440, 960, Density(1f), coroutineContext) {
                     RunningCoachTheme(ThemeMode.DARK) {
                         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                            SettingsScreen(connect, display)
+                            SettingsPage(connect, connect.state.value.session!!, display, DesktopChrome, LockState(emptyList()))
                         }
                     }
                 }

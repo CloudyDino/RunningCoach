@@ -44,7 +44,7 @@ import com.runningcoach.testing.syntheticSuggestion
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.DesktopAcceptPolicy
 import com.runningcoach.ui.DesktopSuggestionsSession
-import com.runningcoach.ui.GeneratorHolder
+import com.runningcoach.ui.SharedGeneratorHolder
 import com.runningcoach.ui.SuggestionsHolder
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -1378,12 +1378,12 @@ class AcceptServiceTest {
                     com.runningcoach.ui.AlwaysReadyPlanHistoryGate,
                 )
             val generator =
-                GeneratorHolder(
-                    session,
+                SharedGeneratorHolder(
+                    com.runningcoach.ui.AppGeneratorSession(session, { com.runningcoach.ui.loadErrorText(it, session) }, {}),
                     writer,
-                    testPlanDetailsWriter(session),
                     backgroundScope,
                     StandardTestDispatcher(testScheduler),
+                    planDetailsWriter = testPlanDetailsWriter(session),
                 )
             val plan = PlanFixtures.plan(PlanFixtures.request(method), 1.2)
 

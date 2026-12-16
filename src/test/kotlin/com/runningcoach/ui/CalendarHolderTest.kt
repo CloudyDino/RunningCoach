@@ -61,9 +61,9 @@ class CalendarHolderTest {
             "/athlete/$OWNER/folders",
             body =
                 """
-                [{"id":7,"name":"Wednesday plan","start_date_local":"2027-03-03T00:00:00"},
-                 {"id":8,"name":"Monday plan","start_date_local":"2027-03-01T00:00:00"},
-                 {"id":9,"name":"Other Monday plan","start_date_local":"2027-03-01T00:00:00"}]
+                [{"id":7,"name":"Wednesday plan","athlete_id":"$OWNER","start_date_local":"2027-03-03T00:00:00"},
+                 {"id":8,"name":"Monday plan","athlete_id":"$OWNER","start_date_local":"2027-03-01T00:00:00"},
+                 {"id":9,"name":"Other Monday plan","athlete_id":"$OWNER","start_date_local":"2027-03-01T00:00:00"}]
                 """.trimIndent(),
         )
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = """[{"id":81,"folder_id":8,"day":0,"name":"Easy"}]""")
@@ -112,7 +112,7 @@ class CalendarHolderTest {
                 HttpMethod.Get,
                 "/athlete/$OWNER/folders",
                 body =
-                    """[{"id":8,"name":"Base plan","start_date_local":"2027-03-01T00:00:00"},{"id":9,"name":"New plan","start_date_local":"2027-03-08T00:00:00"}]""",
+                    """[{"id":8,"name":"Base plan","athlete_id":"$OWNER","start_date_local":"2027-03-01T00:00:00"},{"id":9,"name":"New plan","athlete_id":"$OWNER","start_date_local":"2027-03-08T00:00:00"}]""",
             )
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = """[{"id":91,"folder_id":9,"day":2,"name":"New easy"}]""")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
@@ -560,7 +560,9 @@ class CalendarHolderTest {
             server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/folders",
-                body = """[{"id":7,"name":"Wednesday plan"},{"id":10,"name":"New plan","start_date_local":"2027-03-08T00:00:00"}]""",
+                body =
+                    """[{"id":7,"name":"Wednesday plan","athlete_id":"$OWNER"},""" +
+                        """{"id":10,"name":"New plan","athlete_id":"$OWNER","start_date_local":"2027-03-08T00:00:00"}]""",
             )
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
@@ -590,9 +592,9 @@ class CalendarHolderTest {
             "/athlete/$OWNER/folders",
             body =
                 """
-                [{"id":7,"name":"Wednesday plan","start_date_local":"2027-03-03T00:00:00"},
-                 {"id":8,"name":"Monday plan","start_date_local":"2027-03-01T00:00:00"},
-                 {"id":10,"name":"New plan","start_date_local":"2027-03-01T00:00:00"}]
+                [{"id":7,"name":"Wednesday plan","athlete_id":"$OWNER","start_date_local":"2027-03-03T00:00:00"},
+                 {"id":8,"name":"Monday plan","athlete_id":"$OWNER","start_date_local":"2027-03-01T00:00:00"},
+                 {"id":10,"name":"New plan","athlete_id":"$OWNER","start_date_local":"2027-03-01T00:00:00"}]
                 """.trimIndent(),
         )
         server.onJson(

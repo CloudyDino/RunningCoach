@@ -39,14 +39,14 @@ import kotlin.time.Instant
  * The browser's edit gate on the synthetic upstream: what it answers before an edit may run — the plan record, the
  * browser's plan history and the method question — and what it refuses with, once the shared holder owns the edits.
  */
-class WebCalendarEditGateTest {
+class BrowserCalendarEditGateTest {
     private val today = LocalDate(2026, 12, 7)
 
     /** The gate over a fresh session on the harness, with the entry and calendar its answers are asked about. */
     private class Fixture(
         val session: com.runningcoach.web.BrowserSession,
         val store: com.runningcoach.data.BrowserPreferencesStore,
-        val gate: WebCalendarEditGate,
+        val gate: BrowserCalendarEditGate,
         val applied: CalendarState,
         val plannedEntry: DayEntry,
         val pickedEntry: DayEntry,
@@ -61,7 +61,7 @@ class WebCalendarEditGateTest {
         val reads = com.runningcoach.app.AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
         reads.select(RUNNER)
         val session = com.runningcoach.web.BrowserSession(client, reads, store, now)
-        val gate = WebCalendarEditGate(session, store, com.runningcoach.web.BrowserPlanHistory(session, store), scope)
+        val gate = BrowserCalendarEditGate(session, store, com.runningcoach.web.BrowserPlanHistory(session, store), scope)
         val workout = PlanWorkout(81L, PLAN_FOLDER, 4, "Easy 5 mi", "- 5mi easy", null)
         val event =
             CalendarEvent(
