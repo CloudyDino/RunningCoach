@@ -1018,6 +1018,96 @@ class SharedCalendarHolderContractTest {
             }
         }
 
+    @Test
+    fun theRecoveryIsReadOnShowAndOnAthleteChange() =
+        runTest {
+            val recovery = CountingCalendarRecovery()
+            fixture(CalendarFakeProfile.DESKTOP, recovery = recovery).apply {
+                runCurrent()
+                runCurrent()
+
+                // The panels are read when the calendar shows.
+                assertTrue(recovery.refreshes > 0)
+                val shown = recovery.refreshes
+
+                session.athlete.value = OWNER
+                runCurrent()
+                runCurrent()
+
+                // And again when another athlete is selected.
+                assertTrue(recovery.refreshes > shown)
+            }
+        }
+
+    @Test
+    fun aWriteReadsTheRecoveryAgain() =
+        runTest {
+            val recovery = CountingCalendarRecovery()
+            fixture(
+                CalendarFakeProfile.DESKTOP,
+                configure = {
+                    it.movePreviewResult = MovePreviewResult.Ready(movePreview(LocalDate(2027, 3, 12)))
+                    it.moveSaveResult = MoveSaveResult.Success(VerificationReport(emptyList()))
+                },
+                recovery = recovery,
+            ).apply {
+                holder.refresh().join()
+                runCurrent()
+                holder.select(chip())
+                runCurrent()
+                holder.chooseMoveDate(LocalDate(2027, 3, 12))?.join()
+                runCurrent()
+                val written = recovery.refreshes
+
+                holder.saveMove()?.join()
+                runCurrent()
+                runCurrent()
+
+                // The write may have left a pending edit, so the panels read again.
+                assertTrue(recovery.refreshes > written)
+            }
+        }
+
+    @Test
+    fun confirmingAPendingEditChecksItAndReadsTheCalendarAgain() =
+        runTest {
+            val recovery = CountingCalendarRecovery()
+            fixture(CalendarFakeProfile.DESKTOP, recovery = recovery).apply {
+                holder.refresh().join()
+                runCurrent()
+                runCurrent()
+                val reads = session.planReads
+
+                holder.confirmPendingEdit(CalendarPendingEdit("edit-1", "Move", false, RUNNER))?.join()
+                runCurrent()
+
+                assertEquals(listOf("edit-1"), recovery.confirmed)
+                // The calendar reads again after the checked edit settles.
+                assertTrue(session.planReads > reads)
+            }
+        }
+
+    @Test
+    fun aSettledDeletionReadsTheCalendarAgain() =
+        runTest {
+            bothProfiles {
+                session.prefs = unfinishedDeletePrefs()
+                holder.refresh().join()
+                runCurrent()
+                runCurrent()
+
+                services.settleChanged = true
+                val reads = session.planReads
+
+                holder.checkDeletes()?.join()
+                runCurrent()
+                runCurrent()
+
+                // The settling changed a deletion, so the read it settled shows again.
+                assertTrue(session.planReads > reads)
+            }
+        }
+
     // ---------------------------------------------------------------- fixtures
 
     private fun unfinishedDeletePrefs() =
@@ -1089,7 +1179,13 @@ private class ContractCalendarSession(
     /** The preference partitions each [loadPreferences] read asked for, in order. */
     val prefReads = mutableListOf<Set<String>>()
 
-    override suspend fun trainingPlan(athleteId: String): TrainingPlanDto = planFailure?.let { throw it } ?: plan
+    /** How many times the applied plan has been read, so a reread after a settle or a confirmed edit shows. */
+    var planReads = 0
+
+    override suspend fun trainingPlan(athleteId: String): TrainingPlanDto {
+        planReads++
+        return planFailure?.let { throw it } ?: plan
+    }
 
     override suspend fun today() = TODAY
 
@@ -1217,6 +1313,22 @@ private class ContractCalendarServices : CalendarServices {
         preview: LoosePreview,
         athleteId: String,
     ) = looseSaveResult
+}
+
+/** A [CalendarRecovery] fake that counts its reads and records the edits it checked. */
+private class CountingCalendarRecovery : CalendarRecovery {
+    var refreshes = 0
+    val confirmed = mutableListOf<String>()
+
+    override val state = MutableStateFlow(CalendarRecoveryState())
+
+    override suspend fun refresh() {
+        refreshes++
+    }
+
+    override suspend fun confirmChecked(edit: CalendarPendingEdit) {
+        confirmed += edit.id
+    }
 }
 
 /** A [TimeOffSession] fake over the fake calendar session, for the holder's span editor. */

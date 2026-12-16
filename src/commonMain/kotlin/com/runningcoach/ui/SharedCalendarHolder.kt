@@ -113,6 +113,10 @@ internal class SharedCalendarHolder(
     // A drop let go over a day whose edit the gate has not answered yet, applied once the gate answers (A-D32/D33).
     private var dropDestination: LocalDate? = null
 
+    // Bumped when another athlete is selected, so a result for work begun under an earlier selection is dropped even
+    // when the athlete id matches again, A→B→A included (A-D58); the jobs' cancellation is the first line, this the second.
+    private var generation = 0
+
     // The applied plan's events on the grid that its record maps to its workouts: never a loose calendar workout.
     private var appliedMovedEvents: Set<Long> = emptySet()
 
@@ -141,8 +145,11 @@ internal class SharedCalendarHolder(
     init {
         refresh()
         scope.launch { settleDeletes() }
+        // The pending-write panels list what this device holds, which a write elsewhere may have changed (A-D54).
+        scope.launch { recovery.refresh() }
         session.onAthleteChange(scope) {
             // The owner's folders and their methods stay; nothing of the previous athlete is shown under the new selection.
+            generation++
             listOf(refreshes, folderLoads, monthLoads, awayLoads).forEach(LoadRunner::cancel)
             // An open picker, preview or delete check closes with nothing sent (move SPEC AC 73).
             listOfNotNull(statusJob, previewJob, deleteStatusJob, deleteCheckJob, looseStatusJob, looseCheckJob).forEach(Job::cancel)
@@ -154,6 +161,7 @@ internal class SharedCalendarHolder(
             folderWorkouts = emptyMap()
             refresh()
             scope.launch { settleDeletes() }
+            scope.launch { recovery.refresh() }
         }
         // A finished write (a plan created or applied, a suggestion accepted) may change the folders, the applied plan
         // and the workouts on the grid.
@@ -176,9 +184,29 @@ internal class SharedCalendarHolder(
         return refreshes.launch { rereading(writes) { reload(writes) } }
     }
 
-    /** Settles the athlete's unfinished deletions; one that changed makes the analysis out of date (COR-6). */
+    /**
+     * Settles the athlete's unfinished deletions; one that changed makes the analysis out of date (COR-6) and the
+     * calendar reads again, the read it settled differing from the one on the grid.
+     */
     private suspend fun settleDeletes(athleteId: String = session.selectedAthleteId.value): Boolean =
-        services.settleDeletes(athleteId).also { changed -> if (changed) onDeleted() }
+        services.settleDeletes(athleteId).also { changed ->
+            if (changed) {
+                onDeleted()
+                refresh()
+            }
+        }
+
+    /** Reads the pending-write panels again after a write that may have left one pending (A-D54). */
+    private fun afterWrite() {
+        scope.launch { recovery.refresh() }
+    }
+
+    /** Checks the pending calendar edit the user confirmed went through, then reads the calendar again. */
+    fun confirmPendingEdit(edit: CalendarPendingEdit): Job? =
+        scope.launch {
+            recovery.confirmChecked(edit)
+            refresh()
+        }
 
     /** [refresh]'s reads, the grid rebuilt from them as a reread begun once [writes] writes had finished. */
     private suspend fun reload(writes: Long) {
@@ -365,15 +393,18 @@ internal class SharedCalendarHolder(
             startLoose(null)
             return
         }
+        val current = generation
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             when (gate.prepare(entry, state.value)) {
                 CalendarEditPreparation.Ready -> {
+                    if (current != generation) return@launch
                     startMove(entry)
                     startDelete(entry)
                     startLoose(entry)
                     applyDeferredDrop()
                 }
                 is CalendarEditPreparation.Refused -> {
+                    if (current != generation) return@launch
                     startMove(null)
                     startDelete(null)
                     startLoose(null)
@@ -608,6 +639,7 @@ internal class SharedCalendarHolder(
         if (preview == null || !move.canSave) return null
         updateMove(move.workoutId) { it.copy(saving = true, notice = null, error = null, overlaid = true) }
         val athleteId = session.selectedAthleteId.value
+        val current = generation
         return scope.launch {
             try {
                 val result = services.moveSave(preview, move.accepted, move.reason, athleteId)
@@ -616,7 +648,9 @@ internal class SharedCalendarHolder(
                 }
                 // Only a reread begun after these writes shows the move.
                 if (result is MoveSaveResult.Success) landingAfter = session.writes.finishedWrites.value
-                if (session.selectedAthleteId.value == athleteId) updateMove(move.workoutId) { it.saved(result) }
+                if (current == generation && session.selectedAthleteId.value == athleteId) {
+                    updateMove(move.workoutId) { it.saved(result) }
+                }
             } catch (e: CancellationException) {
                 // Cancelled, it may have written before it restored (move-C RR-3), so the analysis is told (COR-3).
                 onMoved()
@@ -625,11 +659,12 @@ internal class SharedCalendarHolder(
                 session.log("Move save failed: $e")
                 // What it wrote is unknown (COR-3); its sessions no longer show on their new dates.
                 onMoved()
-                if (session.selectedAthleteId.value == athleteId) {
+                if (current == generation && session.selectedAthleteId.value == athleteId) {
                     updateMove(move.workoutId) { it.copy(error = moveFailed(e), overlaid = false) }
                 }
             } finally {
                 updateMove(move.workoutId) { it.copy(saving = false) }
+                afterWrite()
             }
         }
     }
@@ -743,22 +778,26 @@ internal class SharedCalendarHolder(
         if (preview == null || delete.deleting || preview.check.hardBlocks.isNotEmpty()) return null
         updateDelete(delete.workoutId) { it.copy(deleting = true, notice = null, error = null) }
         val athleteId = session.selectedAthleteId.value
+        val current = generation
         return scope.launch {
             try {
                 val result = services.deleteConfirm(preview, athleteId)
                 if (result.mayHaveRemoved) onDeleted()
-                if (session.selectedAthleteId.value == athleteId) updateDelete(delete.workoutId) { it.confirmed(result) }
+                if (current == generation && session.selectedAthleteId.value == athleteId) {
+                    updateDelete(delete.workoutId) { it.confirmed(result) }
+                }
             } catch (e: CancellationException) {
                 onDeleted()
                 throw e
             } catch (e: Exception) {
                 session.log("Workout deletion failed: $e")
                 onDeleted()
-                if (session.selectedAthleteId.value == athleteId) {
+                if (current == generation && session.selectedAthleteId.value == athleteId) {
                     updateDelete(delete.workoutId) { it.copy(error = deleteFailed(e)) }
                 }
             } finally {
                 updateDelete(delete.workoutId) { it.copy(deleting = false) }
+                afterWrite()
             }
         }
     }
@@ -835,6 +874,7 @@ internal class SharedCalendarHolder(
                 retryShown(athleteId, folderId, error)
             } finally {
                 mutableState.update { it.copy(retrying = false) }
+                afterWrite()
             }
         }
     }
@@ -991,26 +1031,30 @@ internal class SharedCalendarHolder(
         if (preview == null || !loose.canSave) return null
         updateLoose(loose.eventId) { it.copy(saving = true, notice = null, error = null) }
         val athleteId = session.selectedAthleteId.value
+        val current = generation
         val changed = if (preview.delete) onDeleted else onMoved
         return scope.launch {
             try {
                 val result = services.looseSave(preview, athleteId)
                 if (result is LooseSaveResult.Success && !preview.delete) landingAfter = session.writes.finishedWrites.value
                 if (result is LooseSaveResult.Success || result is LooseSaveResult.Failure) changed()
-                if (session.selectedAthleteId.value == athleteId) updateLoose(loose.eventId) { it.saved(result) }
+                if (current == generation && session.selectedAthleteId.value == athleteId) {
+                    updateLoose(loose.eventId) { it.saved(result) }
+                }
             } catch (e: CancellationException) {
                 changed()
                 throw e
             } catch (e: Exception) {
                 session.log("Calendar workout edit failed: $e")
                 changed()
-                if (session.selectedAthleteId.value == athleteId) {
+                if (current == generation && session.selectedAthleteId.value == athleteId) {
                     updateLoose(loose.eventId) {
                         it.copy(error = looseFailed(e))
                     }
                 }
             } finally {
                 updateLoose(loose.eventId) { it.copy(saving = false) }
+                afterWrite()
             }
         }
     }
@@ -1116,7 +1160,10 @@ internal class SharedCalendarHolder(
                 }
             else -> Unit
         }
-        if (result.mayHaveWritten) onSpansChanged()
+        if (result.mayHaveWritten) {
+            onSpansChanged()
+            afterWrite()
+        }
     }
 
     /** Today in the athlete's timezone, read once and kept, so every load can build the grid. */
