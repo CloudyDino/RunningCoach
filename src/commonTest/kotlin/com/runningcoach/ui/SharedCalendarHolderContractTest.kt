@@ -697,6 +697,33 @@ class SharedCalendarHolderContractTest {
         }
 
     @Test
+    fun aRefusedDeleteConfirmationSignalsNoChange() =
+        runTest {
+            bothProfiles {
+                fixture(
+                    platform,
+                    configure = {
+                        it.deleteCheckResult = DeletePreviewResult.Ready(deletePreview(LocalDate(2027, 3, 10)))
+                        it.deleteConfirmResult = DeleteResult.NotWritable("Another write is running.")
+                    },
+                ).apply {
+                    holder.refresh().join()
+                    runCurrent()
+                    holder.select(chip())
+                    runCurrent()
+                    holder.openDeleteCheck()?.join()
+                    runCurrent()
+
+                    holder.confirmDelete()?.join()
+                    runCurrent()
+
+                    // A refusal removed nothing, so the analysis is not marked out of date (A-D41).
+                    assertEquals(0, deleted)
+                }
+            }
+        }
+
+    @Test
     fun unfinishedDeletesAreListedAndCheckAgainSaysSoWhenNothingChanged() =
         runTest {
             bothProfiles {
@@ -752,6 +779,26 @@ class SharedCalendarHolderContractTest {
                 runCurrent()
 
                 assertTrue(services.settledFor.contains(RUNNER), services.settledFor.toString())
+            }
+        }
+
+    @Test
+    fun theHolderSettlesUnfinishedDeletesWhenTheAthleteChanges() =
+        runTest {
+            bothProfiles {
+                holder.refresh().join()
+                runCurrent()
+                runCurrent()
+
+                // The first athlete is settled as the calendar loads.
+                assertTrue(services.settledFor.contains(RUNNER), services.settledFor.toString())
+
+                session.athlete.value = OWNER
+                runCurrent()
+                runCurrent()
+
+                // The new athlete is settled when the athlete changes.
+                assertTrue(services.settledFor.contains(OWNER), services.settledFor.toString())
             }
         }
 
