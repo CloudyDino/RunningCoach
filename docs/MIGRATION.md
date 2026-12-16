@@ -69,6 +69,7 @@ test (10,072 doubles). All pass.
 - The Tauri command surface grows as each domain piece lands.
 
 ### Parity harness (issue #22)
+- `crates/wasm-core` and `apps/web` prove one Rust domain call through `wasm-bindgen` and a Svelte/Vite build.
 - Golden fixtures (`tests/golden`), proptest suites, Playwright end-to-end tests.
 
 ## How to extend
@@ -77,3 +78,4 @@ test (10,072 doubles). All pass.
 2. Mirror its `commonTest` cases as `#[cfg(test)]` tests; add a differential oracle where floats are involved.
 3. Record any deviation in `DECISIONS.md`.
 4. Add the Tauri command(s) that expose it, and note them here.
+5. Add or extend the shared Wasm export when the web app needs the operation.

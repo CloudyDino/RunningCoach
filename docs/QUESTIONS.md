@@ -23,11 +23,11 @@ The cost — a second language and an FFI boundary — is accepted; the TypeScri
 + commands). **If you'd prefer a TypeScript-only domain** (simpler toolchain, one language, but slower and
 duplicating logic across native/web), say so and I'll restructure before more is ported.
 
-## 2. Wasm/web target — now or later?
+## 2. Wasm/web target — resolved
 
-Issue #22 describes the domain compiled **natively (Tauri) and to Wasm (web)**. I've set up the native
-(Tauri) side. Should I add the `wasm-core` crate and `apps/web` now, or wait until the desktop shell is
-feature-complete? (Adding Wasm later is cheap — the domain crate is already pure Rust with no I/O.)
+The first native-and-web vertical slice is now implemented: `crates/wasm-core` uses `wasm-bindgen`,
+`apps/web` executes the exported domain call in a Svelte page, and CI runs the Wasm package under Node.
+Broader browser E2E coverage remains pending with the rest of the UI port.
 
 ## 3. Port order — generator next, or rules/verifier first?
 
