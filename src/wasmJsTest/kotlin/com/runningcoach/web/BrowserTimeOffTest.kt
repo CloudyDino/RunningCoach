@@ -31,11 +31,10 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUN_SETTINGS
 import com.runningcoach.testing.upstream.SyntheticIntervals.TODAY
 import com.runningcoach.testing.withWriteHarness
-import com.runningcoach.ui.CalendarSpans
-import com.runningcoach.ui.CalendarState
 import com.runningcoach.ui.PendingWritesState
 import com.runningcoach.ui.SPAN_CHANGED
 import com.runningcoach.ui.SPAN_NOT_THERE
+import com.runningcoach.ui.SpanEditorHolder
 import com.runningcoach.ui.TimeOffEntry
 import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.timeOffRows
@@ -68,16 +67,15 @@ class BrowserTimeOffTest {
     fun createWithLostAnswerSettlesInAFreshTabWithoutAnotherPost() =
         timeOffTest {
             val first = tab()
-            val spans = CalendarSpans(first.session, first.scope) {}
-            spans.calendarLoaded(CalendarState(today = TODAY))
-            spans.clickDay(day)
+            val spans = SpanEditorHolder(first.session, first.scope)
+            spans.openNew(day, day, TODAY)
             upstream.script(method = "POST", behavior = Faults.landThenDisconnect())
-            spans.spans.save()!!.join()
-            val editor = assertNotNull(spans.spans.state.value.editor)
+            spans.save()!!.join()
+            val editor = assertNotNull(spans.state.value.editor)
             assertNotNull(editor.unconfirmed)
             assertNotNull(editor.intentId)
             assertTrue(editor.error.orEmpty().contains("may still arrive"), editor.error)
-            assertNull(spans.spans.save(), "Save stays blocked until the create is checked")
+            assertNull(spans.save(), "Save stays blocked until the create is checked")
             assertEquals(1, upstream.landedWrites().size)
 
             val second = tab()
@@ -91,8 +89,8 @@ class BrowserTimeOffTest {
                     .orEmpty()
                     .startsWith("Found in intervals.icu"),
             )
-            spans.spans.checkAgain()!!.join()
-            assertNull(spans.spans.state.value.editor)
+            spans.checkAgain()!!.join()
+            assertNull(spans.state.value.editor)
             assertEquals(listOf("POST"), upstream.writes().map { it.method })
         }
 
@@ -133,13 +131,12 @@ class BrowserTimeOffTest {
     fun createThatNeverArrivedIsResentOnlyAfterTheUserReleasesIt() =
         timeOffTest {
             val first = tab()
-            val spans = CalendarSpans(first.session, first.scope) {}
-            spans.calendarLoaded(CalendarState(today = TODAY))
-            spans.clickDay(day)
+            val spans = SpanEditorHolder(first.session, first.scope)
+            spans.openNew(day, day, TODAY)
             upstream.script(method = "POST", behavior = Faults.transportFailure())
-            spans.spans.save()!!.join()
+            spans.save()!!.join()
             assertNotNull(
-                spans.spans.state.value.editor
+                spans.state.value.editor
                     ?.unconfirmed,
             )
 
@@ -153,9 +150,9 @@ class BrowserTimeOffTest {
             assertTrue(pending.label.startsWith("Adding Holiday"), pending.label)
             second.recovery.check(pending)
             assertEquals(1, second.recovery.state.value.pending.size)
-            spans.spans.checkAgain()!!.join()
+            spans.checkAgain()!!.join()
             assertNotNull(
-                spans.spans.state.value.editor
+                spans.state.value.editor
                     ?.unconfirmed,
                 "A read alone never frees the create",
             )
@@ -171,14 +168,14 @@ class BrowserTimeOffTest {
             assertTrue(said.contains("add it again") && said.contains("could still arrive"), said)
             assertEquals(1, upstream.writes().size)
 
-            spans.spans.checkAgain()!!.join()
+            spans.checkAgain()!!.join()
             assertEquals(
                 SPAN_NOT_THERE,
-                spans.spans.state.value.editor
+                spans.state.value.editor
                     ?.notice,
             )
-            spans.spans.save()!!.join()
-            assertNull(spans.spans.state.value.editor)
+            spans.save()!!.join()
+            assertNull(spans.state.value.editor)
             assertEquals(listOf("POST", "POST"), upstream.writes().map { it.method })
             assertEquals(1, upstream.landedWrites().size)
         }
@@ -187,17 +184,16 @@ class BrowserTimeOffTest {
     fun createFoundChangedOutsideRunningCoachSettlesForReview() =
         timeOffTest {
             val first = tab()
-            val spans = CalendarSpans(first.session, first.scope) {}
-            spans.calendarLoaded(CalendarState(today = TODAY))
-            spans.clickDay(day)
+            val spans = SpanEditorHolder(first.session, first.scope)
+            spans.openNew(day, day, TODAY)
             upstream.script(method = "POST", behavior = Faults.landThenDisconnect())
-            spans.spans.save()!!.join()
+            spans.save()!!.join()
             assertNotNull(
-                spans.spans.state.value.editor
+                spans.state.value.editor
                     ?.unconfirmed,
             )
             assertNotNull(
-                spans.spans.state.value.editor
+                spans.state.value.editor
                     ?.externalId,
             )
             val eventId =
@@ -221,8 +217,8 @@ class BrowserTimeOffTest {
                 second.recovery.state.value.message,
             )
 
-            spans.spans.checkAgain()!!.join()
-            val editor = assertNotNull(spans.spans.state.value.editor)
+            spans.checkAgain()!!.join()
+            val editor = assertNotNull(spans.state.value.editor)
             assertNull(editor.unconfirmed)
             assertEquals(SPAN_CHANGED, editor.notice)
             assertEquals(eventId, editor.shown?.eventId)
@@ -234,11 +230,10 @@ class BrowserTimeOffTest {
     fun aStaleListedCreateSettledElsewhereIsFoundByItsKeyAndNeverOfferedAgain() =
         timeOffTest {
             val first = tab()
-            val spans = CalendarSpans(first.session, first.scope) {}
-            spans.calendarLoaded(CalendarState(today = TODAY))
-            spans.clickDay(day)
+            val spans = SpanEditorHolder(first.session, first.scope)
+            spans.openNew(day, day, TODAY)
             upstream.script(method = "POST", behavior = Faults.landThenDisconnect())
-            spans.spans.save()!!.join()
+            spans.save()!!.join()
             // Tab A lists the create while its read fails, so it stays listed there.
             upstream.script(method = "GET", route = "/athlete/$RUNNER/events.*", behavior = Faults.status(403))
             first.recovery.refresh()
@@ -271,11 +266,10 @@ class BrowserTimeOffTest {
         timeOffTest {
             val first = tab()
             var changes = 0
-            val spans = CalendarSpans(first.session, first.scope) { changes++ }
-            spans.calendarLoaded(CalendarState(today = TODAY))
-            spans.clickDay(day)
+            val spans = SpanEditorHolder(first.session, first.scope, onResult = { changes++ })
+            spans.openNew(day, day, TODAY)
             upstream.script(method = "POST", behavior = Faults.landThenDisconnect())
-            spans.spans.save()!!.join()
+            spans.save()!!.join()
             val before = changes
             val eventId =
                 upstream.state
@@ -283,10 +277,10 @@ class BrowserTimeOffTest {
                     .single { it.externalId != null }
                     .id
             upstream.edit { it.editEvent(RUNNER, eventId) { event -> event.copy(name = "Renamed elsewhere") } }
-            spans.spans.checkAgain()!!.join()
+            spans.checkAgain()!!.join()
             assertEquals(
                 SPAN_CHANGED,
-                spans.spans.state.value.editor
+                spans.state.value.editor
                     ?.notice,
             )
             assertEquals(before + 1, changes)
@@ -308,13 +302,12 @@ class BrowserTimeOffTest {
             upstream.script(method = "PUT", behavior = Faults.landThenFail(502))
             holder.spans.save()!!.join()
 
-            val spans = CalendarSpans(first.session, first.scope) {}
-            spans.calendarLoaded(CalendarState(today = TODAY))
-            spans.clickDay(LocalDate(2026, 12, 25))
-            spans.spans.save()!!.join()
+            val spans = SpanEditorHolder(first.session, first.scope)
+            spans.openNew(LocalDate(2026, 12, 25), LocalDate(2026, 12, 25), TODAY)
+            spans.save()!!.join()
             assertEquals(
                 PENDING_ON_THESE_DAYS,
-                spans.spans.state.value.editor
+                spans.state.value.editor
                     ?.error,
             )
             assertEquals(listOf("PUT"), upstream.writes().map { it.method })
@@ -329,13 +322,12 @@ class BrowserTimeOffTest {
             val threshold = first.threshold()
             threshold.refresh()
             assertEquals(PendingWritesState(), threshold.state.value)
-            val spans = CalendarSpans(first.session, first.scope) {}
-            spans.calendarLoaded(CalendarState(today = TODAY))
-            spans.clickDay(day)
-            spans.spans.save()!!.join()
+            val spans = SpanEditorHolder(first.session, first.scope)
+            spans.openNew(day, day, TODAY)
+            spans.save()!!.join()
             assertNull(
-                spans.spans.state.value.editor,
-                spans.spans.state.value.editor
+                spans.state.value.editor,
+                spans.state.value.editor
                     ?.error,
             )
             assertEquals(listOf("POST"), upstream.writes().map { it.method })

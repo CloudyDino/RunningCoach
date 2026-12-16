@@ -317,6 +317,9 @@ internal sealed interface CalendarEditPreparation {
 internal interface CalendarEditGate {
     val status: StateFlow<CalendarEditGateStatus>
 
+    /** Whether this device's plan history may be missing or partial, so the drawer says what it cannot know (§3.6). */
+    val partialHistory: Boolean
+
     /** Prepares [entry]'s edit under [calendar]; the desktop's gate answers without suspending. */
     suspend fun prepare(
         entry: DayEntry,
@@ -334,6 +337,8 @@ internal interface CalendarEditGate {
 internal class AlwaysReadyCalendarEditGate : CalendarEditGate {
     private val mutable = kotlinx.coroutines.flow.MutableStateFlow(CalendarEditGateStatus())
     override val status: StateFlow<CalendarEditGateStatus> = mutable
+
+    override val partialHistory = false
 
     override suspend fun prepare(
         entry: DayEntry,

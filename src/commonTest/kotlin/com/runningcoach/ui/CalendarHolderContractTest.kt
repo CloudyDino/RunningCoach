@@ -1365,6 +1365,8 @@ private class SuspendingGate : CalendarEditGate {
     private val mutable = MutableStateFlow(CalendarEditGateStatus())
     override val status: StateFlow<CalendarEditGateStatus> = mutable
 
+    override val partialHistory = false
+
     /** Completes to let [prepare] answer. */
     val answer = CompletableDeferred<Unit>()
 

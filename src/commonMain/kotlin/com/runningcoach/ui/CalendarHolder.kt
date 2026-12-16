@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.ANALYSIS_EVENTS_AHEAD_DAYS
 import com.runningcoach.app.AnalysisService
+import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.DeletePreviewResult
 import com.runningcoach.app.DeleteResult
 import com.runningcoach.app.DtoMapping
@@ -67,8 +68,8 @@ internal class CalendarHolder(
     private val scope: CoroutineScope,
     private val services: CalendarServices,
     private val timeOff: TimeOffSession,
-    private val gate: CalendarEditGate = AlwaysReadyCalendarEditGate(),
-    private val recovery: CalendarRecovery = NoCalendarRecovery(),
+    val gate: CalendarEditGate = AlwaysReadyCalendarEditGate(),
+    val recovery: CalendarRecovery = NoCalendarRecovery(),
     private val onDeleted: () -> Unit = {},
     private val onSpansChanged: () -> Unit = {},
     private val onMoved: () -> Unit = {},
@@ -199,6 +200,25 @@ internal class CalendarHolder(
     /** Reads the pending-write panels again after a write that may have left one pending (A-D54). */
     private fun afterWrite() {
         scope.launch { recovery.refresh() }
+    }
+
+    /** Reads the pending-write panels again on Check again, which sends nothing. */
+    fun refreshRecovery() {
+        afterWrite()
+    }
+
+    /** The athlete's display name, which the pending-write panels name their entries with. */
+    val athleteNames: (String) -> String
+        get() = session.athleteName
+
+    /** Starts the plan history the gate needs for the shown entry, and prepares its edit again once it is verified (A-D24). */
+    fun startGateHistory(): Job? {
+        val job = gate.startHistory() ?: return null
+        scope.launch {
+            job.join()
+            if (!job.isCancelled) prepareEdit((state.value.selection as? CalendarSelection.Entry)?.entry)
+        }
+        return job
     }
 
     /** Checks the pending calendar edit the user confirmed went through, then reads the calendar again. */
@@ -1160,7 +1180,14 @@ internal class CalendarHolder(
                 }
             else -> Unit
         }
-        if (result.mayHaveWritten) {
+        // A create's Check again that finds it changed in intervals.icu settles it too, which the pending list follows (A-D53).
+        val settledCreate =
+            result is SpanWriteResult.Changed &&
+                spans.state.value.editor
+                    ?.externalId != null ||
+                result is SpanWriteResult.NotWritable &&
+                result.reason == AvailabilityService.FOUND_NOT_A_SPAN
+        if (result.mayHaveWritten || settledCreate) {
             onSpansChanged()
             afterWrite()
         }

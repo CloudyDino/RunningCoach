@@ -2,12 +2,15 @@ package com.runningcoach.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -16,12 +19,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.runningcoach.app.PENDING_CALENDAR_EDIT
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.Cap
+import com.runningcoach.ui.components.Disclosure
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.IconAction
@@ -47,6 +53,10 @@ internal fun CalendarScreen(
     val state by holder.state.collectAsState()
     val editing by holder.spans.state.collectAsState()
     val editor = editing.editor
+    // The edit gate's answer and the pending-write panels: both stay empty and quiet on a device that keeps no
+    // history and loses no write, so nothing web-only renders there (§3.5, §3.6).
+    val gateStatus by holder.gate.status.collectAsState()
+    val recoveryState by holder.recovery.state.collectAsState()
     val width = LocalWindowWidth.current
     // In a phone frame the month is the shared agenda, day by day, and the detail a bottom sheet (PLAN phase 4).
     val phone = windowClass.compact
@@ -65,6 +75,46 @@ internal fun CalendarScreen(
                 {
                     val workoutId = selection.entry.workout?.id
                     WorkoutDetail(selection.entry, holder::clearSelection, state.deviations[workoutId].orEmpty()) {
+                        if (gateStatus.loading) Muted("Checking this workout…")
+                        gateStatus.notice?.let { Muted(it) }
+                        gateStatus.error?.let { ErrorText(it) }
+                        if (gateStatus.external) {
+                            Muted(
+                                "This plan's details aren't in intervals.icu yet, so it's checked as an outside plan. A new plan, revision or realign in the desktop app can enable full checks.",
+                            )
+                            if (state.move?.preview == null && state.delete?.preview == null) Muted(DESKTOP_SETTINGS_UNKNOWN)
+                        }
+                        if (gateStatus.needsMethod) {
+                            Muted(methodQuestion(null))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                                MethodId.entries.forEach { method ->
+                                    AppButton(method.displayName, { holder.gate.chooseMethod(method) })
+                                }
+                            }
+                        }
+                        if (gateStatus.needsHistory) {
+                            Muted(
+                                "RunningCoach on the web keeps its own record of your changes in this browser. Changes made in the desktop app, or before this browser's data was cleared, aren't known here.",
+                            )
+                            Muted(
+                                "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
+                            )
+                            AppButton("Continue", { holder.startGateHistory() })
+                        }
+                        if ((state.move?.preview != null || state.delete?.preview != null) && holder.gate.partialHistory) {
+                            val notes =
+                                listOfNotNull(
+                                    "Away periods set only in the desktop app aren't known here. Add them in intervals.icu.",
+                                    DESKTOP_SETTINGS_UNKNOWN.takeIf { gateStatus.external },
+                                    "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
+                                )
+                            // On a phone they fold into one line over the check (G9).
+                            if (windowClass.compact) {
+                                Disclosure(ABOUT_WEB_CHANGES, notes.joinToString(" "))
+                            } else {
+                                notes.forEach { Muted(it) }
+                            }
+                        }
                         val move = state.move?.takeIf { it.workoutId == workoutId }
                         val delete = state.delete?.takeIf { it.workoutId == workoutId }
                         // An open move hides the deletion (availability SPEC AC 86), and an open delete check the move.
@@ -151,7 +201,28 @@ internal fun CalendarScreen(
             // From the Medium width the legend also explains the chip states; the agenda's cards name their zones.
             val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
             if (!phone) Legend(width >= Breakpoints.Medium, strides)
+            if (selection !is CalendarSelection.Entry) gateStatus.error?.let { ErrorText(it) }
             state.error?.let { ErrorText(it) }
+            recoveryState.message?.let { Muted(it) }
+            if (recoveryState.pending.isNotEmpty()) {
+                Muted(PENDING_CALENDAR_EDIT)
+                recoveryState.pending.groupBy { it.athleteId }.forEach { (pendingAthleteId, pending) ->
+                    Text(holder.athleteNames(pendingAthleteId), style = MaterialTheme.typography.titleSmall)
+                    pending.forEach { edit ->
+                        Panel(Modifier.fillMaxWidth()) {
+                            Text(edit.label, style = MaterialTheme.typography.bodyMedium)
+                            Muted("Check this athlete's calendar. The earlier request could still arrive after release.")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                                AppButton("Check again", { holder.refreshRecovery() })
+                                AppButton(
+                                    "I've checked intervals.icu — release",
+                                    { holder.confirmPendingEdit(edit) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             state.unfinishedDeletes.forEach { UnfinishedDeleteNotice(it, state.retrying, holder) }
             state.retryError?.let { Notice(it, tone = Tone.DANGER) }
             state.spanNotice?.let { Notice(it, tone = Tone.ATTENTION) }

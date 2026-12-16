@@ -1,10 +1,7 @@
 package com.runningcoach.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -27,14 +24,12 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.SpanKind
-import com.runningcoach.ui.MoveCalendar.Companion.OWNER
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -58,87 +53,26 @@ class CalendarAgendaUiTest {
 
     private fun mar(day: Int) = LocalDate(2027, 3, day)
 
-    /** The athlete the shell has chosen, which a test may switch. */
-    private val athlete = mutableStateOf(OWNER)
-
     /** Runs [test] on [MoveCalendar]'s calendar in the browser's phone frame, once its weeks have loaded. */
-    private fun onAgenda(test: ComposeUiTest.(CalendarHolder, MoveCalendar, WebTimeOff) -> Unit) {
+    private fun onAgenda(test: ComposeUiTest.(CalendarHolder, MoveCalendar, com.runningcoach.app.AthleteSession) -> Unit) {
         val calendar = MoveCalendar(dir)
-        val session = calendar.session()
+        // The coached athlete is selectable, so an athlete switch is a real session selection.
+        val session = calendar.session(MoveCalendar.COACHED)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val holder = testCalendarHolder(session, scope)
             runBlocking { holder.state.first { s -> !s.loading && s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } } } }
-            val actions =
-                object : WebCalendarActions, CalendarEditActions by holder, LooseCalendarActions by holder {
-                    override val state get() = holder.state
-                    override val editStatus = MutableStateFlow(WebCalendarEditStatus())
-                    override val changes = MutableStateFlow(0)
-
-                    override fun draggable(
-                        entry: DayEntry,
-                        calendar: CalendarState,
-                    ) = holder.draggable(entry)
-
-                    override fun drop(
-                        entry: DayEntry,
-                        date: LocalDate?,
-                        calendar: CalendarState,
-                    ) {
-                        holder.drop(entry, date)
-                    }
-
-                    override fun select(
-                        entry: DayEntry?,
-                        calendar: CalendarState,
-                    ) {
-                        entry?.let(holder::select)
-                    }
-
-                    override fun calendarLoaded(calendar: CalendarState) = Unit
-
-                    override fun startHistory() = null
-
-                    override fun chooseMethod(method: com.runningcoach.domain.MethodId) = Unit
-                }
-            val timeOff = webTimeOff(session, scope)
-            timeOff.calendar.calendarLoaded(holder.state.value)
             runDesktopComposeUiTest(WIDTH, HEIGHT) {
                 setContent {
                     val size = DpSize(WIDTH.dp, HEIGHT.dp)
                     CompositionLocalProvider(LocalWindowSize provides size, LocalWindowWidth provides size.width) {
                         RunningCoachTheme(ThemeMode.DARK) {
-                            val state by holder.state.collectAsState()
-                            var selection by remember { mutableStateOf<CalendarSelection?>(null) }
-                            ReadOnlyCalendar(
-                                state,
-                                "Runner",
-                                selection,
-                                { value ->
-                                    timeOff.calendar.selectionChanged()
-                                    selection = value
-                                    actions.select((value as? CalendarSelection.Entry)?.entry, state)
-                                },
-                                {},
-                                {},
-                                CalendarRecoveryState(),
-                                {},
-                                {},
-                                actions,
-                                state,
-                                WebCalendarEditStatus(),
-                                false,
-                                { it },
-                                timeOff,
-                                {},
-                                {},
-                                athlete = athlete.value,
-                            )
+                            CalendarScreen(holder, athleteName = "Runner")
                         }
                     }
                 }
                 waitForIdle()
-                test(holder, calendar, timeOff)
+                test(holder, calendar, session)
             }
         } finally {
             scope.cancel()
@@ -247,17 +181,17 @@ class CalendarAgendaUiTest {
 
     @Test
     fun `a long press then a drag across day rows marks them and offers the range to time off, which opens the editor`() =
-        onAgenda { _, calendar, timeOff ->
+        onAgenda { holder, calendar, _ ->
             holdTouch(dayNumber(1).center)
             dragTouchTo(dayNumber(3).center)
 
             assertEquals(3, onAllNodes(markedDay).fetchSemanticsNodes().size)
             onNodeWithText(rangeBarLabel(mar(1)..mar(3))).assertExists()
-            assertNull(timeOff.calendar.spans.state.value.editor, "nothing opens before the bar is answered")
+            assertNull(holder.spans.state.value.editor, "nothing opens before the bar is answered")
 
             onNodeWithText(MARK_INJURY).performClick()
             waitForIdle()
-            val editor = timeOff.calendar.spans.state.value.editor!!
+            val editor = holder.spans.state.value.editor!!
             assertEquals(Triple(mar(1), mar(3), SpanKind.INJURED), Triple(editor.first, editor.last, editor.kind))
             onNodeWithText("ADD TO CALENDAR").assertExists()
             onNodeWithText(rangeBarLabel(mar(1)..mar(3))).assertDoesNotExist()
@@ -266,12 +200,12 @@ class CalendarAgendaUiTest {
 
     @Test
     fun `switching athletes drops the marked range and its bar`() =
-        onAgenda { _, calendar, _ ->
+        onAgenda { _, calendar, session ->
             holdTouch(dayNumber(1).center)
             dragTouchTo(dayNumber(3).center)
             onNodeWithText(rangeBarLabel(mar(1)..mar(3))).assertExists()
 
-            athlete.value = OTHER_ATHLETE
+            session.reads.select(MoveCalendar.COACHED)
             waitForIdle()
             onNodeWithText(rangeBarLabel(mar(1)..mar(3))).assertDoesNotExist()
             assertTrue(onAllNodes(markedDay).fetchSemanticsNodes().isEmpty(), "no day stays marked")
@@ -280,7 +214,7 @@ class CalendarAgendaUiTest {
 
     @Test
     fun `a swipe over the day rows scrolls the page and marks nothing`() =
-        onAgenda { _, _, timeOff ->
+        onAgenda { holder, _, _ ->
             val before = dayNumber(4).top
             val from = dayNumber(4).center
             firstRoot().performTouchInput { swipe(from, from - Offset(0f, SWIPE), durationMillis = 200) }
@@ -289,7 +223,7 @@ class CalendarAgendaUiTest {
             assertTrue(dayNumber(4).top < before - SWIPE / 2, "the page scrolled: ${dayNumber(4).top} from $before")
             assertEquals(0, onAllNodes(markedDay).fetchSemanticsNodes().size)
             onNodeWithText(MARK_AWAY).assertDoesNotExist()
-            assertNull(timeOff.calendar.spans.state.value.editor)
+            assertNull(holder.spans.state.value.editor)
         }
 
     @Test
@@ -311,29 +245,6 @@ class CalendarAgendaUiTest {
             assertTrue(calendar.server.writes().isEmpty(), "nothing is written before the move is confirmed")
         }
 
-    private fun webTimeOff(
-        session: com.runningcoach.app.AthleteSession,
-        scope: CoroutineScope,
-    ): WebTimeOff {
-        val timeOff = testDesktopTimeOffSession(session)
-        val none =
-            object : WebThreshold {
-                override val state = MutableStateFlow(PendingWritesState())
-
-                override suspend fun refresh() = Unit
-
-                override suspend fun check(write: PendingWrite) = Unit
-
-                override suspend fun release(write: PendingWrite) = Unit
-
-                override suspend fun write(
-                    athleteId: String,
-                    action: com.runningcoach.domain.SuggestionAction.WriteThreshold,
-                ) = error("Not used")
-            }
-        return WebTimeOff(TimeOffHolder(timeOff, scope), CalendarSpans(timeOff, scope) {}, none, none)
-    }
-
     private companion object {
         const val WIDTH = 360
         const val HEIGHT = 640
@@ -345,7 +256,5 @@ class CalendarAgendaUiTest {
 
         /** A swipe well past the touch slop. */
         const val SWIPE = 200f
-
-        const val OTHER_ATHLETE = "i2"
     }
 }

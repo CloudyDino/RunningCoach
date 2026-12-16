@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,7 +21,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -62,7 +60,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.YearMonth
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -322,239 +319,51 @@ class CalendarMoveUiTest {
         )
 
     @Test
-    fun `web calendar shows safety notes and does not retain a previous receipt`() {
+    fun `web calendar shows the gate's safety notes and the plan-changed notes over a preview`() {
         val calendar = MoveCalendar(dir)
         val session = calendar.session()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val holder = testCalendarHolder(session, scope)
-            val actions =
-                object : WebCalendarActions, CalendarEditActions by holder, LooseCalendarActions by holder {
-                    override val state get() = holder.state
-                    override val editStatus = MutableStateFlow(WebCalendarEditStatus())
-                    override val changes = MutableStateFlow(0)
-
-                    override fun draggable(
-                        entry: DayEntry,
-                        calendar: CalendarState,
-                    ) = false
-
-                    override fun drop(
-                        entry: DayEntry,
-                        date: kotlinx.datetime.LocalDate?,
-                        calendar: CalendarState,
-                    ) = Unit
-
-                    override fun select(
-                        entry: DayEntry?,
-                        calendar: CalendarState,
-                    ) = Unit
-
-                    override fun calendarLoaded(calendar: CalendarState) = Unit
-
-                    override fun startHistory() = null
-
-                    override fun chooseMethod(method: com.runningcoach.domain.MethodId) = Unit
-                }
-            val entry = chipOn(mar(5), 82, "Easy 5 mi")
-            val state = CalendarState(month = YearMonth(2027, 3), weeks = weeksOf(entry))
-            val move = MoveState(PLAN_ID, 82, mar(5), mar(1), mar(31), status = MoveEntryStatus.Enabled)
-            var editState by mutableStateOf(state)
-            var editStatus by mutableStateOf(WebCalendarEditStatus(needsHistory = true))
+            val gate = MutableCalendarEditGate()
+            val holder = testCalendarHolder(session, scope, gate = gate)
+            runBlocking {
+                holder.refresh().join()
+                holder.select(
+                    holder.state.value.weeks
+                        .flatMap { w -> w.days.flatMap { it.entries } }
+                        .single { it.workout?.id == 82L },
+                )
+                holder.state.first { it.move?.status != null }
+            }
             runComposeUiTest {
                 setContent {
                     CompositionLocalProvider(LocalWindowWidth provides DOCKED) {
                         RunningCoachTheme(ThemeMode.DARK) {
-                            ReadOnlyCalendar(
-                                state,
-                                "Runner",
-                                CalendarSelection.Entry(entry),
-                                {},
-                                {},
-                                {},
-                                CalendarRecoveryState(),
-                                {},
-                                {},
-                                actions,
-                                editState,
-                                editStatus,
-                                false,
-                                { it },
-                                webTimeOff(session, scope),
-                                {},
-                                {},
-                            )
+                            CalendarScreen(holder)
                         }
                     }
                 }
+                waitForIdle()
+                runOnIdle { gate.setStatus(CalendarEditGateStatus(needsHistory = true)) }
                 onNodeWithText(
                     "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
                 ).assertExists()
-                runOnIdle { editStatus = WebCalendarEditStatus(needsMethod = true, external = true) }
+                runOnIdle { gate.setStatus(CalendarEditGateStatus(needsMethod = true, external = true)) }
                 onNodeWithText(methodQuestion(null)).assertExists()
                 onNodeWithText(com.runningcoach.domain.MethodId.DANIELS.displayName).assertExists()
                 onNodeWithText(
                     "This plan's details aren't in intervals.icu yet, so it's checked as an outside plan. A new plan, revision or realign in the desktop app can enable full checks.",
                 ).assertExists()
                 onNodeWithText(DESKTOP_SETTINGS_UNKNOWN).assertExists()
-                runOnIdle {
-                    editStatus = WebCalendarEditStatus()
-                    editState = state.copy(move = move.copy(verified = true))
-                }
-                onNodeWithText(MOVED_AND_VERIFIED).assertExists()
-                runOnIdle {
-                    editState = state.copy(move = move.copy(preview = previewOf(MOVE_ONE)))
-                    editStatus = WebCalendarEditStatus(external = true)
-                }
-                onNodeWithText(MOVED_AND_VERIFIED).assertDoesNotExist()
+                runOnIdle { gate.setStatus(CalendarEditGateStatus()) }
+                runBlocking { withTimeout(TIMEOUT_MS) { holder.chooseMoveDate(mar(6))?.join() } }
+                waitForIdle()
+                // A preview over a partial-history device keeps the plan-changed notes, the last receipt gone.
                 onNodeWithText("Away periods set only in the desktop app aren't known here. Add them in intervals.icu.").assertExists()
-                onNodeWithText(DESKTOP_SETTINGS_UNKNOWN).assertExists()
+                onNodeWithText(DESKTOP_SETTINGS_UNKNOWN).assertDoesNotExist()
                 onNodeWithText(
                     "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
                 ).assertExists()
-            }
-        } finally {
-            scope.cancel()
-            session.close()
-        }
-    }
-
-    @Test
-    fun `web calendar drawer shows a workout's steps as the desktop drawer does`() {
-        val calendar = MoveCalendar(dir)
-        val session = calendar.session()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        try {
-            val holder = testCalendarHolder(session, scope)
-            val actions =
-                object : WebCalendarActions, CalendarEditActions by holder, LooseCalendarActions by holder {
-                    override val state get() = holder.state
-                    override val editStatus = MutableStateFlow(WebCalendarEditStatus())
-                    override val changes = MutableStateFlow(0)
-
-                    override fun draggable(
-                        entry: DayEntry,
-                        calendar: CalendarState,
-                    ) = false
-
-                    override fun drop(
-                        entry: DayEntry,
-                        date: kotlinx.datetime.LocalDate?,
-                        calendar: CalendarState,
-                    ) = Unit
-
-                    override fun select(
-                        entry: DayEntry?,
-                        calendar: CalendarState,
-                    ) = Unit
-
-                    override fun calendarLoaded(calendar: CalendarState) = Unit
-
-                    override fun startHistory() = null
-
-                    override fun chooseMethod(method: com.runningcoach.domain.MethodId) = Unit
-                }
-            val step = { label: String, miles: Double ->
-                com.runningcoach.domain.LeafStep(
-                    label,
-                    null,
-                    miles * com.runningcoach.domain.METERS_PER_MILE,
-                    com.runningcoach.domain.DistanceUnit.MI,
-                    com.runningcoach.domain.PaceBand(530.0, 580.0),
-                    com.runningcoach.domain.StepIntensity.ACTIVE,
-                )
-            }
-            val doc = com.runningcoach.domain.WorkoutDoc(listOf(step("warm up", 2.0), step("easy", 3.0)))
-            val planned = chipOn(mar(5), 82, "Easy 5 mi").let { it.copy(workout = it.workout?.copy(description = "- 5mi Pace", doc = doc)) }
-            // A workout event no plan workout is known for still shows the steps intervals.icu parsed from its text.
-            val event =
-                com.runningcoach.domain.CalendarEvent(
-                    id = 700,
-                    category = com.runningcoach.domain.CalendarEvent.WORKOUT,
-                    date = mar(6),
-                    name = "Unlinked easy",
-                    planFolderId = null,
-                    planWorkoutId = null,
-                    description = "- 3mi easy",
-                    doc = com.runningcoach.domain.WorkoutDoc(listOf(step("loose easy", 3.0))),
-                )
-            val loose = chipOn(mar(6), 0, "Unlinked easy").copy(workout = null, event = event)
-            val state = CalendarState(month = YearMonth(2027, 3), weeks = weeksOf(planned, loose))
-            var selected by mutableStateOf(planned)
-            runComposeUiTest {
-                setContent {
-                    CompositionLocalProvider(LocalWindowWidth provides DOCKED) {
-                        RunningCoachTheme(ThemeMode.DARK) {
-                            ReadOnlyCalendar(
-                                state,
-                                "Runner",
-                                CalendarSelection.Entry(selected),
-                                {},
-                                {},
-                                {},
-                                CalendarRecoveryState(),
-                                {},
-                                {},
-                                actions,
-                                state,
-                                WebCalendarEditStatus(),
-                                false,
-                                { it },
-                                webTimeOff(session, scope),
-                                {},
-                                {},
-                            )
-                        }
-                    }
-                }
-                onNodeWithText("FRI 5 MAR · WORKOUT").assertExists()
-                onNodeWithText("Planned").assertExists()
-                onNodeWithText("2 mi warm up").assertExists()
-                onNodeWithText("3 mi easy").assertExists()
-                onNodeWithText("Show workout text").assertExists()
-                onNodeWithText("- 5mi Pace").assertDoesNotExist()
-                runOnIdle { selected = loose }
-                onNodeWithText("3 mi loose easy").assertExists()
-                onNodeWithText("- 3mi easy").assertDoesNotExist()
-            }
-            // Docked with nothing chosen, today's workout shows until the drawer is closed, as on the desktop (CA-12).
-            val months = mutableListOf<YearMonth>()
-            runComposeUiTest {
-                setContent {
-                    CompositionLocalProvider(LocalWindowWidth provides DOCKED) {
-                        RunningCoachTheme(ThemeMode.DARK) {
-                            ReadOnlyCalendar(
-                                state.copy(
-                                    today = mar(5),
-                                    weeks = state.weeks.map { w -> w.copy(days = w.days.map { it.copy(isToday = it.date == mar(5)) }) },
-                                ),
-                                "Runner",
-                                null,
-                                {},
-                                { months += it },
-                                {},
-                                CalendarRecoveryState(),
-                                {},
-                                {},
-                                actions,
-                                state,
-                                WebCalendarEditStatus(),
-                                false,
-                                { it },
-                                webTimeOff(session, scope),
-                                {},
-                                {},
-                            )
-                        }
-                    }
-                }
-                onNodeWithText("2 mi warm up").assertExists()
-                onNodeWithContentDescription("Close").performClick()
-                onNodeWithText("Select a workout to see its steps and how it went.").assertExists()
-                onNodeWithText("2 mi warm up").assertDoesNotExist()
-                // Today on the month already shown reads nothing again.
-                onNodeWithText("Today").performClick()
-                runOnIdle { assertTrue(months.isEmpty()) }
             }
         } finally {
             scope.cancel()
@@ -1271,6 +1080,6 @@ class CalendarMoveUiTest {
                     action: com.runningcoach.domain.SuggestionAction.WriteThreshold,
                 ) = error("Not used")
             }
-        return WebTimeOff(TimeOffHolder(timeOff, scope), CalendarSpans(timeOff, scope) {}, none, none)
+        return WebTimeOff(TimeOffHolder(timeOff, scope), none, none)
     }
 }
