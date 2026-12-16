@@ -131,3 +131,32 @@ behavioural oracle; nothing here drifts from it without being written down.
 - **`GoalMove` lands with `GoalBeforeLayoff` + `GoalUpdate`** (one Kotlin test file covers all three) and is a
   clean fit: it needs only the already-ported `format_duration`, `DAYS_PER_WEEK`, `DateStretch` and
   `GradedReturn.LAYOFF_MIN_DAYS`.
+
+## 2026-12-16 — Plan-generator reading helpers (generator port, batches 1–2)
+
+First slices of the `PlanGenerator.kt` dependency chain, ported reading-side first so the generator itself
+(the largest remaining piece) lands on a stable base. No behaviour changes to existing modules.
+
+- **`WeekLevels`, `DownWeekMath`, `NewTerritoryMath`, `LaterRaceDate`, `LaterRaceNote`** are direct ports. The
+  `DownWeeks` and `NewTerritory` *objects* that wrap the math are **not** ported yet — they need `PlanSpec`, so
+  they land with the generator. `DownWeekSize`/`NewTerritoryCap` return the raw shares/caps the Kotlin tests
+  read back.
+- **Kotlin `object` builders become unit structs / free functions.** `WorkoutEncoder`, `WorkoutEncodability` and
+  `TitleDeriver` are Kotlin `object`s; in Rust they are free functions in their own modules (no instance state).
+- **Defaulted parameters become explicit or `Option`.** Kotlin's `encode(steps, paceUnit = MI)` and
+  `encodeLeaf(step, amount = amount(step), paceUnit = MI)` defaults are explicit: `encode(steps, pace_unit)`,
+  `encode_leaf(step, pace_unit)` (computes the amount) and `encode_leaf_with_amount(step, amount, pace_unit)`
+  (an edit keeps a step's original amount text). `TitleDeriver.derive(doc, current_name, style, unit)` likewise.
+- **Throwing becomes `Result`.** Kotlin's `WorkoutEncoder` throws `IllegalArgumentException` (no pace target on
+  a step that needs one; no duration or distance) and its decimal helpers can throw `NumberFormatException`. The
+  Rust encoder returns `Result<_, EncodeError>` (a newtype over the message, mirroring the exception text) and
+  `TitleDeriver::derive` returns `Result<_, DecimalError>`. The generator will `.expect()` these — generated and
+  parsed workouts always carry finite amounts and paces, so the error paths are unreachable in practice, matching
+  Kotlin where they are also unreachable.
+- **Reference-identity exclusion becomes index exclusion.** `TitleDeriver`'s `easyDistance(doc, exclude)` drops
+  the threshold-touch step by Kotlin reference identity (`it !== exclude`); Rust passes that step's position in
+  the top-level leaf list (`Option<usize>`) instead, which excludes exactly the same step.
+- **`kotlin.math.round` reuses `num::kotlin_round`** (nearest, ties toward +∞) in `rep_amount`; the values there
+  (rep distances / 100) never land on a tie, so the tie policy is moot.
+- **Case-insensitive label matching** uses `to_lowercase().contains(...)` for the stride/hill zone sniff, which
+  is equivalent to Kotlin's `contains(ignoreCase = true)` for the ASCII labels involved.
