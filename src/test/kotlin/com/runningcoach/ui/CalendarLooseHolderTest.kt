@@ -341,7 +341,8 @@ class CalendarLooseHolderTest {
             holder.saveLoose()!!.join()
             loose = assertNotNull(holder.state.value.loose)
             assertEquals(CHANGE_BUSY, loose.error)
-            assertTrue(!loose.saving && loose.preview != null)
+            // A Busy save may have lost the calendar under it, so the preview is dropped (A-D47).
+            assertTrue(!loose.saving && loose.preview == null)
             assertEquals(1, moved)
             gate.complete(Unit)
         }

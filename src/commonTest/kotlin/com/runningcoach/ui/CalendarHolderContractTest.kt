@@ -68,7 +68,7 @@ import kotlin.test.assertTrue
  * profile supplies a journal, partial history and a required athlete time zone; the desktop profile restores without
  * one. These tests cover holder-owned state and guards; service behavior has separate platform tests.
  */
-class SharedCalendarHolderContractTest {
+class CalendarHolderContractTest {
     /** Runs [body] once per platform profile, each with a fresh fake session, services and holder. */
     private suspend fun TestScope.bothProfiles(body: suspend Fixture.() -> Unit) {
         for (profile in CalendarFakeProfile.entries) {
@@ -87,7 +87,7 @@ class SharedCalendarHolderContractTest {
         var moved = 0
         var deleted = 0
         val holder =
-            SharedCalendarHolder(
+            CalendarHolder(
                 session,
                 backgroundScope,
                 services,
@@ -103,7 +103,7 @@ class SharedCalendarHolderContractTest {
     private class Fixture(
         val session: ContractCalendarSession,
         val services: ContractCalendarServices,
-        val holder: SharedCalendarHolder,
+        val holder: CalendarHolder,
         val platform: CalendarFakeProfile,
         private val movedCount: () -> Int,
         private val deletedCount: () -> Int,
@@ -407,7 +407,7 @@ class SharedCalendarHolderContractTest {
 
                 val move = holder.state.value.move
                 assertNotNull(move)
-                assertEquals(SharedCalendarHolder.STALE_MOVE, move.notice)
+                assertEquals(CalendarHolder.STALE_MOVE, move.notice)
                 assertNotNull(move.preview)
             }
         }
@@ -740,7 +740,7 @@ class SharedCalendarHolderContractTest {
                 services.settleChanged = false
                 holder.checkDeletes()?.join()
                 runCurrent()
-                assertEquals(SharedCalendarHolder.STILL_NOT_KNOWN, holder.state.value.retryError)
+                assertEquals(CalendarHolder.STILL_NOT_KNOWN, holder.state.value.retryError)
 
                 services.settleChanged = true
                 holder.checkDeletes()?.join()

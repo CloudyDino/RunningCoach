@@ -63,9 +63,12 @@ internal fun calendarHolder(
     graph: SessionGraph,
 ): CalendarHolder =
     CalendarHolder(
-        session,
+        AppCalendarSession(session),
         scope,
-        graph,
+        GraphCalendarServices(graph),
+        DesktopTimeOffSession(session, graph.availability),
+        AlwaysReadyCalendarEditGate(),
+        NoCalendarRecovery(),
         onDeleted = { graph.events.emit(AppEvent.CalendarEdited) },
         onSpansChanged = { graph.events.emit(AppEvent.SpansChanged) },
         onMoved = { graph.events.emit(AppEvent.CalendarEdited) },

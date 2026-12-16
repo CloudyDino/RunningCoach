@@ -13,7 +13,17 @@ internal fun testCalendarHolder(
     onMoved: () -> Unit = {},
 ): CalendarHolder {
     val graph = SessionGraph(session, WriteRecoveries())
-    return CalendarHolder(session, scope, graph, onDeleted, onSpansChanged, onMoved)
+    return CalendarHolder(
+        AppCalendarSession(session),
+        scope,
+        GraphCalendarServices(graph),
+        DesktopTimeOffSession(session, graph.availability),
+        AlwaysReadyCalendarEditGate(),
+        NoCalendarRecovery(),
+        onDeleted,
+        onSpansChanged,
+        onMoved,
+    )
 }
 
 internal fun testDesktopTimeOffSession(session: AthleteSession): DesktopTimeOffSession {

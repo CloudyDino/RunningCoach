@@ -39,7 +39,7 @@ import kotlinx.datetime.format
  * an away period's detail offers [onManageAway], which opens Settings (availability SPEC AC 1–9, 32).
  */
 @Composable
-fun CalendarScreen(
+internal fun CalendarScreen(
     holder: CalendarHolder,
     athleteName: String? = null,
     onManageAway: () -> Unit = {},
