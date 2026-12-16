@@ -160,3 +160,22 @@ First slices of the `PlanGenerator.kt` dependency chain, ported reading-side fir
   (rep distances / 100) never land on a tie, so the tie policy is moot.
 - **Case-insensitive label matching** uses `to_lowercase().contains(...)` for the stride/hill zone sniff, which
   is equivalent to Kotlin's `contains(ignoreCase = true)` for the ASCII labels involved.
+
+## 2026-12-16 — PlanIntent (generator port, batch 3)
+
+`PlanIntent.kt` is a Kotlin `data class` with 18 defaulted fields and a `companion object`. Ported as:
+
+- **A `pub struct` with `Default` and a `const NONE`.** All fields are `pub`, so the generator's
+  `intent.copy(...)` becomes struct-update syntax (`PlanIntent { field: x, ..intent.clone() }`) over `Clone`;
+  there is no separate `copy` method. `PlanIntent::NONE` is a `const` (every field is const-constructible) and
+  `Default` delegates to it.
+- **`Set<Int>`/`Map<..>` become `BTreeSet`/`BTreeMap`**, not hash sets/maps: they are `Ord`-keyed, give
+  deterministic iteration (the exempt/held week-index sets are compared and unioned), and their `new()` is
+  `const`, which `NONE` needs. Set/membership semantics are unchanged.
+- **`limitedWeekdays: Map<DayOfWeek, Int?>` is keyed by `u32`** (the ISO weekday number, Mon=0..Sun=6, from
+  `Weekday::num_days_from_monday`). chrono's `Weekday` implements `PartialOrd` but not `Ord`, so it cannot key a
+  `BTreeMap`; the number key preserves the membership behaviour exactly. `caps_run`/`capped_on` look the day up
+  by `date.weekday().num_days_from_monday()`.
+- **The `companion object`'s private `weekIndexes`/`inLeadIn` become module-private free functions** (they use
+  no instance state). `peakWeeksBeforeRace` (a Kotlin computed `val`) becomes a method.
+- **`graded_return::window` takes `DateStretch` by value** (it is `Copy`), so `return_windows` passes `*s`.

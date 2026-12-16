@@ -25,6 +25,7 @@ pub mod later_race_note;
 pub mod num;
 pub mod new_territory_math;
 pub mod plan_goal;
+pub mod plan_intent;
 pub mod plan_availability;
 pub mod plan_type;
 pub mod post_race;
