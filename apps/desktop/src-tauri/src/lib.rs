@@ -9,14 +9,17 @@ use runningcoach_domain::{
     calendar_math, decimal_format, distance_band, time_format, vdot, workout_model,
 };
 use serde::Serialize;
+use std::fmt;
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PaceBandDto {
     pub fast_sec_per_mi: f64,
     pub slow_sec_per_mi: f64,
+    pub fast_display: String,
+    pub slow_display: String,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PaceZonesDto {
     pub vdot: f64,
     pub e: PaceBandDto,
@@ -27,24 +30,77 @@ pub struct PaceZonesDto {
     pub rest: PaceBandDto,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CommandError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl CommandError {
+    fn invalid_input(message: impl Into<String>) -> Self {
+        Self {
+            code: "INVALID_INPUT",
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for CommandError {}
+
 fn band(b: &workout_model::PaceBand) -> PaceBandDto {
     PaceBandDto {
         fast_sec_per_mi: b.fast_sec_per_mi,
         slow_sec_per_mi: b.slow_sec_per_mi,
+        fast_display: time_format::format_pace(b.fast_sec_per_mi),
+        slow_display: time_format::format_pace(b.slow_sec_per_mi),
     }
 }
 
 /// VDOT implied by covering `distance_m` in `time_sec`.
 #[tauri::command]
-fn vdot_from_race(distance_m: f64, time_sec: f64) -> f64 {
-    vdot::vdot(distance_m, time_sec)
+fn vdot_from_race(distance_m: f64, time_sec: f64) -> Result<f64, CommandError> {
+    if !distance_m.is_finite() || distance_m <= 0.0 {
+        return Err(CommandError::invalid_input(
+            "Race distance must be a positive finite number.",
+        ));
+    }
+    if !time_sec.is_finite() || time_sec <= 0.0 {
+        return Err(CommandError::invalid_input(
+            "Race time must be a positive finite number.",
+        ));
+    }
+    let result = vdot::vdot(distance_m, time_sec);
+    if !result.is_finite() {
+        return Err(CommandError::invalid_input(
+            "Those race values do not produce a finite VDOT.",
+        ));
+    }
+    if !vdot::is_plausible(result) {
+        return Err(CommandError::invalid_input(format!(
+            "Those race values produce an implausible VDOT ({result:.2})."
+        )));
+    }
+    Ok(result)
 }
 
 /// The pace bands one VDOT implies.
 #[tauri::command]
-fn pace_zones(vdot: f64) -> PaceZonesDto {
+fn pace_zones(vdot: f64) -> Result<PaceZonesDto, CommandError> {
+    if !vdot::is_plausible(vdot) {
+        return Err(CommandError::invalid_input(format!(
+            "VDOT must be between {} and {}.",
+            vdot::MIN_PLAUSIBLE_VDOT,
+            vdot::MAX_PLAUSIBLE_VDOT
+        )));
+    }
     let z = vdot::zones(vdot);
-    PaceZonesDto {
+    Ok(PaceZonesDto {
         vdot: z.vdot,
         e: band(&z.e),
         m: band(&z.m),
@@ -52,7 +108,7 @@ fn pace_zones(vdot: f64) -> PaceZonesDto {
         i: band(&z.i),
         r: band(&z.r),
         rest: band(&z.rest),
-    }
+    })
 }
 
 /// `value` rounded half-up to at most two decimal places, without trailing zeros.
@@ -81,7 +137,8 @@ fn race_distance_band(distance_m: f64) -> String {
 /// Weeks from the Monday on or before `start` through `race`'s week, inclusive; dates as `YYYY-MM-DD`.
 #[tauri::command]
 fn plan_weeks(start: String, race: String) -> Result<i32, String> {
-    let parse = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|e| e.to_string());
+    let parse =
+        |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|e| e.to_string());
     let start = parse(&start)?;
     let race = parse(&race)?;
     Ok(calendar_math::plan_weeks(start, race))
@@ -114,4 +171,38 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vdot_command_rejects_non_positive_or_non_finite_inputs() {
+        for (distance, time) in [
+            (0.0, 1.0),
+            (-1.0, 1.0),
+            (1.0, 0.0),
+            (1.0, f64::NAN),
+            (1.0, 1.0),
+        ] {
+            let error = vdot_from_race(distance, time).expect_err("invalid input");
+            assert_eq!(error.code, "INVALID_INPUT");
+        }
+    }
+
+    #[test]
+    fn pace_command_rejects_implausible_vdot() {
+        for input in [f64::NEG_INFINITY, 9.99, 100.01, f64::INFINITY, f64::NAN] {
+            let error = pace_zones(input).expect_err("implausible VDOT");
+            assert_eq!(error.code, "INVALID_INPUT");
+        }
+    }
+
+    #[test]
+    fn pace_dto_uses_domain_rollover_formatting() {
+        let dto = band(&workout_model::PaceBand::new(359.5, 599.9));
+        assert_eq!(dto.fast_display, "6:00");
+        assert_eq!(dto.slow_display, "10:00");
+    }
 }
