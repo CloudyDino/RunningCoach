@@ -363,14 +363,14 @@ by the lock.
 
 | Capability | Desktop | Required web release |
 |---|---|---|
-| Dashboard | Fitness, Form, race, weekly volume, workout, readiness, suggestions | Same information, units, Form display choice and failure/empty states |
-| Calendar | Month navigation, details, move/swap/delete, sick/injured/holiday spans | Same decisions and reviews; mouse, touch and keyboard-accessible alternatives, including drag-to-move plan workouts |
-| Plan | Daniels/Singles; Race, Base, Maintenance, Recovery; preview/apply/replace | Same inputs, plan output, safety checks, review and receipt; automatically calculated starting CTL/ATL, estimate-only workout load, and Fitness/Fatigue/Form preview with solid estimated lines, evenly spaced Monday ticks and no Start/Estimated chart callouts |
-| Suggestions | Rule-based review, reject/accept, Away, Limited and Realign | Same content, selection, stale-review safeguards and write behavior |
-| Settings | Athlete/coach, units, theme, Form shown as, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
-| Persistence | File and OS keyring | IndexedDB safety records, optional saved credentials, export/import and failure recovery |
-| Access | API key and OAuth; coached athletes | API key and OAuth; authorized coached athletes |
-| Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; no app keyboard shortcuts (see below) |
+| `keyboardShortcuts` | Yes, through `ShortcutRouter` | No |
+| `partialHistory` | No; full local history is available | Yes; setup and notes cover missing local history |
+| `athleteZoneRequired` | No; this device's zone is the fallback | Yes; writes refuse when the athlete's zone is unavailable |
+| `defaultEntryStartsChecks` | Yes, derived from `!partialHistory` | No |
+| `acceptPolicy` | Every supported suggestion and a non-applied plan | Applied plan plus the explicitly supported web card kinds |
+| `nonAppliedEdits` | Yes | No, until the web capability is enabled |
+| `looseCalendarEdits` | Yes | Yes, with recovery |
+| `credentials.offersRemember` | No | Yes |
 
 Planned figures (decision 2026-12-08): without a browser record for the
 applied plan, the Dashboard and Calendar show planned distances, paces, plan

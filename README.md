@@ -7,7 +7,9 @@ plan adjustments that you can accept or reject.
 Download the installers for macOS (Apple Silicon), Windows and Linux from the
 [latest release](https://github.com/CloudyDino/RunningCoach/releases/latest).
 The [web app](https://cloudydino.github.io/RunningCoach/) runs the same app in the browser, built from the same
-code as the desktop app.
+Compose Multiplatform code as the desktop app. Both boot one shared shell and the same Dashboard, Calendar, Plan,
+Suggestions and Settings screens; platform files provide only storage, credentials, recovery, chrome and other device
+services.
 
 ![Dashboard: race countdown, weekly running distance, today's workout, readiness, suggestions and fitness](docs/screenshots/dashboard.png)
 
@@ -120,7 +122,7 @@ The desktop app can use OAuth with PKCE. The public client id is `2225`, configu
 committed; **never put the client secret in the repo, CI, or the app**. A distributed binary cannot keep it confidential.
 
 In the intervals.icu application management page, enable **Public Client** and **Require PKCE** and register
-`http://127.0.0.1/` (the port is ignored) and `https://cloudydino.github.io/RunningCoach/` for the future web app.
+`http://127.0.0.1/` (the port is ignored) and `https://cloudydino.github.io/RunningCoach/` for the web app.
 The desktop app requests `ACTIVITY:READ` and `WELLNESS:READ` for training
 history and wellness, `CALENDAR:WRITE` for planned workouts and availability, `LIBRARY:WRITE` for plan workouts,
 and `SETTINGS:WRITE` for the threshold pace. Write scopes include read access.
@@ -128,7 +130,7 @@ and `SETTINGS:WRITE` for the threshold pace. Write scopes include read access.
 Choose **Sign in with intervals.icu**, complete authorization in the browser, and return to RunningCoach. The token
 is kept in the OS secret store. **Settings → Account → Disconnect** removes the token and attempts to revoke access.
 If revocation fails, revoke the app in intervals.icu Settings → Apps. Coaches' athletes must opt in to sharing with their coaches'
-apps in intervals.icu Settings → Apps. The web sign-in flow is not implemented yet.
+apps in intervals.icu Settings → Apps. The web app uses the same shared sign-in flow with browser redirect storage.
 
 ### Connect with an API key
 
@@ -181,8 +183,7 @@ apps in intervals.icu Settings → Apps. The web sign-in flow is not implemented
 ./gradlew test
 ```
 
-The Kotlin Multiplatform web target is under development; the published site is a landing page. To build
-its placeholder web distribution and run the Node.js tests, run:
+The Kotlin Multiplatform web target ships the shared app. To build its distribution and run the Node.js tests, run:
 
 ```bash
 ./gradlew wasmJsBrowserDistribution wasmJsNodeTest

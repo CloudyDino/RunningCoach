@@ -53,6 +53,18 @@ Sending a null description did not clear the existing description; read-back det
 establish a size limit or byte preservation for every description. Automated tests must not use real credentials or call
 the live API.
 
+## Device-local and shared data
+
+| Data | Owner |
+| --- | --- |
+| intervals.icu profile, athlete list, training-plan application, calendar events, workout library folders/workouts and shared plan-detail block | Shared through intervals.icu |
+| New SICK/INJURED reports with `runningcoach:injury:v1:*` identifiers | Shared through intervals.icu calendar events |
+| Away periods, rejected suggestion fingerprints, moved/deleted workout bookkeeping, dropped-link mappings, accepted deviations, legacy injury reports, hard-effort ticks and manual race results | Device-local preferences |
+| A plan's intent, method, race/volume settings, generated fitness anchor and explicit ceiling in the validated `runningcoach:v1` block | Shared through the plan folder |
+| A folder with no `athlete_id` | Unowned on every platform; never eligible for a write |
+| Browser write intents, reservations and uncertain-request journal records | Device-local IndexedDB; never proof that a sent request cannot still arrive |
+| Display choices and remembered credentials | Device-local; credentials stay in the desktop keychain or browser storage |
+
 | Move and delete input | Required source or conservative treatment |
 | --- | --- |
 | Owner, athlete, applied folder, sharing, folder start, workouts and linked events | Fresh intervals.icu reads; verify identities and application again under the write guard. Never identify an unlinked event by date or name. If browser history cannot map it, refuse the affected edit. |
