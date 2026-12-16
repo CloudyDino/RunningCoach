@@ -37,22 +37,33 @@ The Kotlin app in `../app` is the behavioural oracle. This file tracks the port'
 | `GradedReturn.kt` + `ReturnWindow` + `ReturnShares` | `graded_return.rs` | graded return after time away (kinds, window, shares, caps, strides) |
 | `GoalMove.kt` + `GoalBeforeLayoff.kt` + `GoalUpdate` | `goal_move.rs` | how time away moves a race goal |
 | `DisplayDateParse.kt` | `display_date_parse.rs` | java.time-compatible `d MMM yyyy` / ISO date parser (**year-range deviation**, see DECISIONS) |
+| `WeekLevels.kt` | `week_levels.rs` | plan week levels (build/peak/taper ladder) |
+| `DownWeekMath.kt` | `down_week_math.rs` | down-week share + candidate selection (**`DownWeeks` object pending** — needs `PlanSpec`) |
+| `NewTerritoryMath.kt` | `new_territory_math.rs` | new-territory cap + hold week (**`NewTerritory` object pending** — needs `PlanSpec`) |
+| `LaterRaceDate.kt` | `later_race_date.rs` | later-race date shift |
+| `LaterRaceNote.kt` | `later_race_note.rs` | later-race note message |
+| `WorkoutEncodability.kt` | `workout_encodability.rs` | whether a workout can be written back out (amount + pace, stride/hill exempt) |
+| `WorkoutEncoder.kt` | `workout_encoder.rs` | steps → intervals.icu workout text (**`Result`-returning**, see DECISIONS) |
+| `TitleDeriver.kt` | `title_deriver.rs` | workout title from parsed steps (**`Result`-returning**, see DECISIONS) |
 
-**Tests:** 137 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
+**Tests:** 158 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
 test (10,072 doubles). All pass.
 
 ## Pending
 
 ### Domain — calculation
 - **`PlanGenerator.kt`** (2,126 lines) + `DanielsPlanBuilder.kt` + `SinglesPlanBuilder.kt` + `PlanContext` +
-  `Layout` — the plan-building pipeline. **The largest remaining piece.**
+  `Layout` — the plan-building pipeline. **The largest remaining piece.** Its reading-side helpers are now
+  ported (`WeekLevels`, `DownWeekMath`, `NewTerritoryMath`, `LaterRaceDate`, `LaterRaceNote`,
+  `WorkoutEncodability`, `WorkoutEncoder`, `TitleDeriver`); what remains is `PlanSpec`/`PlanIntent`/`HeldDays`,
+  the `DownWeeks`/`NewTerritory` objects, and the generator + method builders themselves.
 - `PlanRequest.kt`, `PlanSpec.kt`, `PlanRequestValidator.kt` — request modelling and validation.
 - `RulesEngine.kt`, `PlanVerifier.kt`, `Realigner.kt`, `RaceReadiness.kt` — rules, verification, realignment.
 - `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
 - `Availabilities.kt` (`resolve`/`resolveRange`) — needs `CalendarSpan`.
 - `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
   query methods are ported (`plan_availability.rs`).
-- `PlanIntent.kt`, `WeekLevels` — plan intent and week levels. (`GradedReturn`/`ReturnWindow` are now ported.)
+- `PlanIntent.kt` — plan intent. (`WeekLevels` is now ported.)
 - `RunSpikeGuard.withPostRace` — needs `PlanIntent`.
 
 ### Domain — calendar
