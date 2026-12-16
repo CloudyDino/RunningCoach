@@ -45,8 +45,9 @@ The Kotlin app in `../app` is the behavioural oracle. This file tracks the port'
 | `WorkoutEncodability.kt` | `workout_encodability.rs` | whether a workout can be written back out (amount + pace, stride/hill exempt) |
 | `WorkoutEncoder.kt` | `workout_encoder.rs` | steps → intervals.icu workout text (**`Result`-returning**, see DECISIONS) |
 | `TitleDeriver.kt` | `title_deriver.rs` | workout title from parsed steps (**`Result`-returning**, see DECISIONS) |
+| `PlanIntent.kt` | `plan_intent.rs` | what a plan meant its weeks to be: return windows, run caps, exempt/held week indexes |
 
-**Tests:** 158 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
+**Tests:** 162 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
 test (10,072 doubles). All pass.
 
 ## Pending
@@ -55,7 +56,7 @@ test (10,072 doubles). All pass.
 - **`PlanGenerator.kt`** (2,126 lines) + `DanielsPlanBuilder.kt` + `SinglesPlanBuilder.kt` + `PlanContext` +
   `Layout` — the plan-building pipeline. **The largest remaining piece.** Its reading-side helpers are now
   ported (`WeekLevels`, `DownWeekMath`, `NewTerritoryMath`, `LaterRaceDate`, `LaterRaceNote`,
-  `WorkoutEncodability`, `WorkoutEncoder`, `TitleDeriver`); what remains is `PlanSpec`/`PlanIntent`/`HeldDays`,
+  `WorkoutEncodability`, `WorkoutEncoder`, `TitleDeriver`, `PlanIntent`); what remains is `PlanSpec`/`HeldDays`,
   the `DownWeeks`/`NewTerritory` objects, and the generator + method builders themselves.
 - `PlanRequest.kt`, `PlanSpec.kt`, `PlanRequestValidator.kt` — request modelling and validation.
 - `RulesEngine.kt`, `PlanVerifier.kt`, `Realigner.kt`, `RaceReadiness.kt` — rules, verification, realignment.
@@ -63,8 +64,7 @@ test (10,072 doubles). All pass.
 - `Availabilities.kt` (`resolve`/`resolveRange`) — needs `CalendarSpan`.
 - `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
   query methods are ported (`plan_availability.rs`).
-- `PlanIntent.kt` — plan intent. (`WeekLevels` is now ported.)
-- `RunSpikeGuard.withPostRace` — needs `PlanIntent`.
+- `RunSpikeGuard.withPostRace` — needs `PlanIntent` (now ported).
 
 ### Domain — calendar
 - `CalendarEvent.kt`, `CalendarSpan.kt`, `FolderCalendar.kt`, `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt`,
