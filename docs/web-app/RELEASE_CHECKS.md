@@ -83,6 +83,14 @@ Checked on 7 December 2026 with Playwright 1.65.2: all pass on macOS.
 Desktop Safari, Chrome and Firefox, mobile browsers, touch input and screen
 readers still need manual checks.
 
+`bootstrap.js` installs a small `requestAnimationFrame` wrapper before the
+Kotlin/Wasm runtime loads. It gives WebKit a fresh callback object for every
+registration, which works around iOS 27 failing to present Skiko's frames when
+the engine dispatches Compose's reused callback directly. The production
+Playwright spec guards both fresh callback identity and cancellation; recheck
+iOS 27 and the preceding iOS release when changing Compose, Skiko or frame
+scheduling. See `IOS27_WHITE_SCREEN.md` for the investigation and verification.
+
 ## Pages subpath
 
 Every resource resolves relative to the page. The webpack bundle locates its
