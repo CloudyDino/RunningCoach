@@ -903,6 +903,50 @@ class SharedCalendarHolderContractTest {
             }
         }
 
+    @Test
+    fun aBusyLooseSaveDropsThePreview() =
+        runTest {
+            bothProfiles {
+                fixture(
+                    platform,
+                    configure = {
+                        it.loosePreviewResult =
+                            LoosePreviewResult.Ready(
+                                LoosePreview(
+                                    athleteId = RUNNER,
+                                    selection = 0L,
+                                    eventId = LOOSE_EVENT_ID,
+                                    title = "Loose run",
+                                    date = LocalDate(2027, 3, 17),
+                                    destination = LocalDate(2027, 3, 19),
+                                    check = LooseEditCheck(emptyList(), null, emptyList()),
+                                    warnings = emptyList(),
+                                    snapshotFingerprint = "fp",
+                                ),
+                            )
+                        it.looseSaveResult = LooseSaveResult.Busy
+                    },
+                ).apply {
+                    holder.refresh().join()
+                    runCurrent()
+                    holder.select(loose())
+                    runCurrent()
+                    holder.chooseLooseDate(LocalDate(2027, 3, 19))?.join()
+                    runCurrent()
+
+                    holder.saveLoose()?.join()
+                    runCurrent()
+
+                    val loose = holder.state.value.loose
+                    assertNotNull(loose)
+                    // Another write may have changed the calendar, so the preview is dropped (A-D47).
+                    assertNull(loose.preview)
+                    assertEquals(CHANGE_BUSY, loose.error)
+                    assertEquals(0, moved)
+                }
+            }
+        }
+
     // ---------------------------------------------------------------- spans and gestures
 
     @Test

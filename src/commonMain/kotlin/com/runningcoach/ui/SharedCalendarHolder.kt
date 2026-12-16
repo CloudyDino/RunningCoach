@@ -1042,7 +1042,8 @@ internal class SharedCalendarHolder(
             is LooseSaveResult.Failure -> done.copy(error = result.message)
             is LooseSaveResult.Stale -> done.copy(preview = result.refreshedPreview, notice = STALE_DELETE)
             is LooseSaveResult.NotWritable -> done.copy(error = result.reason)
-            LooseSaveResult.Busy -> copy(saving = false, error = CHANGE_BUSY)
+            // Another write is in flight and may have changed the calendar, so the preview can no longer be trusted (A-D47).
+            LooseSaveResult.Busy -> done.copy(error = CHANGE_BUSY)
         }
     }
 
