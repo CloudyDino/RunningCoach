@@ -4,6 +4,8 @@
   interface PaceBand {
     fast_sec_per_mi: number;
     slow_sec_per_mi: number;
+    fast_display: string;
+    slow_display: string;
   }
 
   interface PaceZones {
@@ -16,19 +18,35 @@
     rest: PaceBand;
   }
 
-  let distanceM = $state(10000);
-  let timeSec = $state(3300);
+  let distanceM = $state<number | undefined>(10000);
+  let timeSec = $state<number | undefined>(3300);
   let zones = $state<PaceZones | null>(null);
   let vdot = $state<number | null>(null);
   let error = $state<string>("");
 
   async function recompute() {
     error = "";
+    if (
+      distanceM === undefined ||
+      timeSec === undefined ||
+      !Number.isFinite(distanceM) ||
+      !Number.isFinite(timeSec) ||
+      distanceM <= 0 ||
+      timeSec <= 0
+    ) {
+      error = "Enter a positive race distance and time.";
+      zones = null;
+      vdot = null;
+      return;
+    }
     try {
       vdot = await invoke<number>("vdot_from_race", { distanceM, timeSec });
       zones = await invoke<PaceZones>("pace_zones", { vdot });
     } catch (e) {
-      error = String(e);
+      error =
+        typeof e === "object" && e !== null && "message" in e
+          ? String((e as { message: unknown }).message)
+          : String(e);
       zones = null;
       vdot = null;
     }
@@ -36,12 +54,7 @@
 
   function fmtBand(b: PaceBand | undefined): string {
     if (!b) return "—";
-    const fmt = (s: number) => {
-      const m = Math.floor(s / 60);
-      const sec = Math.round(s % 60);
-      return `${m}:${sec.toString().padStart(2, "0")}`;
-    };
-    return `${fmt(b.fast_sec_per_mi)}–${fmt(b.slow_sec_per_mi)} /mi`;
+    return `${b.fast_display}–${b.slow_display} /mi`;
   }
 </script>
 
@@ -55,11 +68,11 @@
   <section>
     <label>
       Race distance (m)
-      <input type="number" bind:value={distanceM} />
+      <input type="number" min="1" step="any" required bind:value={distanceM} />
     </label>
     <label>
       Race time (s)
-      <input type="number" bind:value={timeSec} />
+      <input type="number" min="1" step="any" required bind:value={timeSec} />
     </label>
     <button onclick={recompute}>Compute VDOT &amp; zones</button>
   </section>
