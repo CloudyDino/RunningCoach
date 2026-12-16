@@ -12,6 +12,7 @@ pub mod constants;
 pub mod daniels_bands;
 pub mod date_stretch;
 pub mod decimal_format;
+pub mod display_date_parse;
 pub mod distance_band;
 pub mod english_date_format;
 pub mod goal_move;

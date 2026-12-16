@@ -38,6 +38,10 @@ behavioural oracle; nothing here drifts from it without being written down.
   `DayOfWeek.ordinal`→`Weekday::num_days_from_monday()`. Both are proleptic Gregorian, so day counts, weekday
   ordinals and arithmetic agree. Kotlin's truncating `Long / Int` is kept where it matters
   (`plan_weeks_between`), and floor division where Kotlin floors (`week_index_from`).
+- **Date-range deviation (chrono vs kotlinx):** kotlinx-datetime's `LocalDate` spans years ±999999999; chrono's
+  `NaiveDate` only spans ±262143. Realistic running dates (1900–2100) are unaffected, but an extreme year that
+  java.time accepts reads as `None` here — visible in `display_date_parse.rs` (`1 Jan +999999999`). This is a
+  known, accepted limit of the date library, not a logic difference.
 - **`PlanAvailability` is ported core-only.** The struct and its four query methods (`at`, `awayStretches`,
   `limitedStretches`, `limitedSpans`) are self-contained and land in `plan_availability.rs`. Its `around`
   companion is deferred because it needs `CalendarSpan`, `Availabilities.resolveRange` and `GradedReturn.window`,
