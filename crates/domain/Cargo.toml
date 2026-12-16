@@ -1,0 +1,12 @@
+[package]
+name = "runningcoach-domain"
+description = "Pure-Rust port of the RunningCoach Kotlin domain layer (issue #22). No I/O, no UI."
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+ryu = { workspace = true }
+# Kotlin's name-hint regexes use look-ahead (`(?=\d|\b)`), which the `regex` crate does not support;
+# fancy-regex keeps the patterns verbatim from Anchor.kt.
+fancy-regex = "0.14"

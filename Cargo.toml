@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/domain", "apps/desktop/src-tauri"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+
+[workspace.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+ryu = "1"
+
+[profile.release]
+lto = true
