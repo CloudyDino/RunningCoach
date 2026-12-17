@@ -44,6 +44,7 @@ pub mod planned_workout;
 pub mod post_race;
 pub mod progression_rule;
 pub mod race_plan_fit;
+pub mod race_readiness;
 pub mod recent_run_pattern;
 pub mod run_activity;
 pub mod run_spike_guard;
