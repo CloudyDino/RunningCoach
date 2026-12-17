@@ -99,8 +99,12 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `PlanLevels.kt` | `plan_levels.rs` | the four-argument `planLevels(AnalysedPlan, …)` overload |
 | `PlanRevision.kt` | `plan_revision.rs` | `RebasedWeeks`, `LAST_WEEK`, `rebase` (+ the facade delegations) |
 | `AnalysisInput.kt` | `analysis_input.rs` | everything one analysis reads: `judgesWeek`, `firstChangeableDay` |
+| `SuggestionDiff.kt` | `suggestion_diff.rs` | `PlanDiffLine`, `WorkoutSnapshot`, `Change`, `DiffLine`, `diffLines` (LCS + noise strip) |
+| `Rule.kt` | `rule.rs` | `ProposedChange`, `Rule` (every rule, its id/category/change/check/methods/planTypes/label/violation) |
+| `WeekEdit.kt` | `week_edit.rs` | one workout changed by a week card |
+| `RealignDiff.kt` | `realign_diff.rs` | `DiffWorkout`, `realignDiff` (week-by-week comparison) |
 
-**Tests:** 241 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 247 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
