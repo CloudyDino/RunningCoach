@@ -195,6 +195,7 @@ internal fun ConnectedShell(
     fun editLocked(): Boolean = lock.isLocked()
     val changes = rememberChangeCount(events)
     var calendarReloads by remember { mutableIntStateOf(0) }
+    var handledCalendarReloads by remember { mutableIntStateOf(0) }
     val summaryState by summary.state.collectAsState()
     val shownSuggestions = summaryState.suggestions.takeIf { summaryState.athleteId == athlete } ?: SuggestionsState()
     val suggestionCount = actionableCount(shownSuggestions.context?.suggestions.orEmpty())
@@ -216,7 +217,10 @@ internal fun ConnectedShell(
         onDispose { stop() }
     }
     LaunchedEffect(calendar, calendarReloads) {
-        if (calendarReloads > 0) calendar.refresh()
+        if (calendarReloads > handledCalendarReloads) {
+            handledCalendarReloads = calendarReloads
+            calendar.reloadAfterChange()
+        }
     }
 
     // As the desktop analyses each athlete as they are selected and again after a change made here, for the Dashboard's

@@ -326,6 +326,18 @@ class WebSuggestionsUiTest {
                     pending.confirmed == 1 && gate.refreshes > refreshesBeforeCheck && suggestionSession.analyses == 2
                 }
                 assertEquals(2, suggestionSession.analyses)
+                gate.setBusy(true)
+                waitForIdle()
+                val calendarReadsBeforeChange =
+                    fixture.server.requests.count { it.path == "/athlete/runner/folders" }
+                graph.events.emit(AppEvent.PlanWritten)
+                waitUntil(timeoutMillis = 5_000) {
+                    fixture.server.requests.count { it.path == "/athlete/runner/folders" } > calendarReadsBeforeChange &&
+                        fixture.server.inFlight == 0
+                }
+                waitForIdle()
+                assertTrue(gate.state.value.busy, "the event reloaded while the producer's lock was busy")
+                gate.setBusy(false)
                 onNode(hasClickAction() and hasText("Calendar")).performClick()
                 waitUntil(timeoutMillis = 5_000) { spanRecovery.refreshes == 1 }
                 graph.events.emit(AppEvent.SpansChanged)
@@ -1801,6 +1813,7 @@ class WebSuggestionsUiTest {
 private data class TimeOffFixture(
     val session: AthleteSession,
     val holder: TimeOffHolder,
+    val server: FakeIntervalsServer,
 )
 
 private fun timeOffFixture(
@@ -1816,7 +1829,7 @@ private fun timeOffFixture(
     val clock = Clock.fixed(Instant.parse("2026-12-08T08:00:00Z"), ZoneOffset.UTC)
     val services = AppServices({ server.engine }, InMemorySecretStore(), preferences, clock, {}, {})
     val session = AthleteSession(testClient(server), "runner", listOf("runner"), services)
-    return TimeOffFixture(session, testTimeOffHolder(session, scope, onChanged))
+    return TimeOffFixture(session, testTimeOffHolder(session, scope, onChanged), server)
 }
 
 private class MutableInjuryAnalysisSession : SuggestionsSession {
@@ -1957,6 +1970,10 @@ private class ShellFakePlanHistoryGate : PlanHistoryGate {
         athleteId: String,
         method: MethodId?,
     ) = Unit
+
+    fun setBusy(busy: Boolean) {
+        mutable.value = mutable.value.copy(busy = busy)
+    }
 }
 
 private open class ShellPendingWrites(

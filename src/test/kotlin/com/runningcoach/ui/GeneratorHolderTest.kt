@@ -11,8 +11,10 @@ import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
+import com.runningcoach.app.SessionGraph
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.app.testPlanDetailsWriter
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
@@ -147,8 +149,9 @@ class GeneratorHolderTest {
     /** The testbed's holder, generating on [compute] when given. */
     private fun TestScope.holder(
         compute: CoroutineDispatcher? = null,
+        onWritten: () -> Unit = {},
         onPlanGenerated: () -> Unit = {},
-    ): Pair<AthleteSession, SharedGeneratorHolder> = bed.holder(this, compute, onPlanGenerated = onPlanGenerated)
+    ): Pair<AthleteSession, SharedGeneratorHolder> = bed.holder(this, compute, onWritten = onWritten, onPlanGenerated = onPlanGenerated)
 
     /**
      * The owner's lookback: the 4 completed weeks before today's hold 20, 20, 15 and 23 km (10 + 8 km + a 5 km race),
@@ -587,6 +590,58 @@ class GeneratorHolderTest {
         }
         bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
     }
+
+    @Test
+    fun `a failed desktop plan write reloads the calendar while its launch still holds the shell lock`() =
+        runTest {
+            ownerActivities()
+            // The first workout POST fails after a folder was created; SharedGeneratorHolder then re-reads folder names.
+            bed.server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")
+            ownerWrites()
+            lateinit var generator: SharedGeneratorHolder
+            var eventWasLocked = false
+            val events = AppEvents()
+            val (session, holder) =
+                holder(
+                    onWritten = {
+                        eventWasLocked = generator.writeLaunches.value > 0
+                        events.emit(AppEvent.PlanWritten)
+                    },
+                )
+            generator = holder
+            val graph = SessionGraph(session, WriteRecoveries())
+            val calendar =
+                CalendarHolder(
+                    AppCalendarSession(session),
+                    backgroundScope,
+                    GraphCalendarServices(graph),
+                    DesktopTimeOffSession(session, graph.availability),
+                    AlwaysReadyCalendarEditGate(),
+                    NoCalendarRecovery(),
+                    onDeleted = { events.emit(AppEvent.CalendarEdited) },
+                    onSpansChanged = { events.emit(AppEvent.SpansChanged) },
+                    onMoved = { events.emit(AppEvent.CalendarEdited) },
+                )
+            calendar.withLock(LockState(listOf(LockSource(holder.writeLaunches, { it > 0 }))))
+            events.followShared({ _, _ -> }, {}, {}, reloadCalendar = { calendar.reloadAfterChange() }) {}
+            calendar.refresh().join()
+            val readsBeforeWrite =
+                bed.server.requests.count { it.method == HttpMethod.Get.value && it.path == "/athlete/$OWNER/training-plan" }
+
+            holder.previewValidPlan()
+            holder.createOnly().join()
+            advanceUntilIdle()
+
+            assertTrue(assertIs<CreateResult.Failure>(holder.state.value.result).failedCall.contains("/workouts"))
+            assertTrue(eventWasLocked, "PlanWritten is emitted before writeLaunches unlocks")
+            assertTrue(
+                bed.server.requests.count {
+                    it.method == HttpMethod.Get.value && it.path == "/athlete/$OWNER/training-plan"
+                } > readsBeforeWrite,
+                "the event reloaded the calendar while the producer's lock was busy",
+            )
+            session.close()
+        }
 
     /** Loads the owner, fills a valid form and previews it. */
     private suspend fun SharedGeneratorHolder.previewValidPlan() {

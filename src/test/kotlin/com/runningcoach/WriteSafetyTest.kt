@@ -1159,6 +1159,32 @@ class WriteSafetyTest {
     }
 
     @Test
+    fun `production reloads never follow finished writes`() {
+        // These are non-reactive snapshots: the reread's write watermark, then the two move-save landing watermarks.
+        val calendarSnapshots =
+            setOf(
+                "val writes = session.writes.finishedWrites.value",
+                "if (result is MoveSaveResult.Success) landingAfter = session.writes.finishedWrites.value",
+                "if (result is LooseSaveResult.Success && !preview.delete) " +
+                    "landingAfter = session.writes.finishedWrites.value",
+            )
+        val unexpected =
+            sourcesBySet().flatMap { (_, path, code) ->
+                code
+                    .lines()
+                    .map { it.trim() }
+                    .filter { "finishedWrites" in it }
+                    .filterNot { path == "app/WriteCoordinator.kt" }
+                    .filterNot {
+                        path == "ui/CalendarHolder.kt" &&
+                            it in calendarSnapshots
+                    }.map { "$path: $it" }
+            }
+
+        assertEquals(emptyList(), unexpected)
+    }
+
+    @Test
     fun `obsolete Suggestions seams stay deleted`() {
         val contract = productionSource("ui/SuggestionsSession.kt")
         val list = productionSource("ui/SuggestionsList.kt")

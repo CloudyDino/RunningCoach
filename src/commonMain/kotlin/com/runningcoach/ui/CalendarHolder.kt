@@ -202,6 +202,12 @@ internal class CalendarHolder(
         return refreshCalendar()
     }
 
+    /** Re-reads after an event-driven change, whose producer is already responsible for any write lock. */
+    internal fun reloadAfterChange(): Job {
+        queueRecovery()
+        return refreshCalendar()
+    }
+
     /** Reloads without consulting the lock, for lifecycle and post-write work already in progress. */
     private fun refreshCalendar(): Job {
         val writes = session.writes.finishedWrites.value

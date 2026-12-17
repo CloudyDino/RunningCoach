@@ -21,6 +21,7 @@ import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.toJavaLocalDate
@@ -570,6 +571,8 @@ class CalendarHolderTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
             val session = session()
             val holder = testCalendarHolder(session, backgroundScope)
+            val busy = MutableStateFlow(true)
+            holder.withLock(LockState(listOf(LockSource(busy, { it }))))
             val events = followCalendar(holder)
             holder.state.first { it.appliedPlanId == 7L && !it.loading }
 
@@ -584,7 +587,7 @@ class CalendarHolderTest {
 
     private fun followCalendar(holder: CalendarHolder): AppEvents =
         AppEvents().also { events ->
-            events.followShared({ _, _ -> }, {}, {}, reloadCalendar = { holder.refresh() }) {}
+            events.followShared({ _, _ -> }, {}, {}, reloadCalendar = { holder.reloadAfterChange() }) {}
         }
 
     /**

@@ -126,13 +126,13 @@ class CalendarSuggestionsWiringTest {
             val dashboard = DashboardHolder(session, backgroundScope)
             calendar.refresh().join()
             dashboard.refresh().join()
-            runCurrent()
+            settleRequestLog(::runCurrent)
             val reads = calendarFixtureReads()
             var events = 0
             graph.events.subscribe { events++ }
 
             session.writes.runOrBusy(OWNER, "no-op") { Unit }
-            runCurrent()
+            settleRequestLog(::runCurrent)
 
             assertEquals(reads, calendarFixtureReads())
             assertEquals(0, events)
@@ -265,4 +265,25 @@ class CalendarSuggestionsWiringTest {
     private fun calendarFixtureReads(): List<String> =
         this.calendar.server.requests
             .map { it.path }
+
+    private fun settleRequestLog(advance: () -> Unit) {
+        val timeout = System.nanoTime() + 5_000_000_000L
+        var observed = calendarFixtureReads()
+        var stableSince = System.nanoTime()
+        do {
+            Thread.sleep(20)
+            advance()
+            val current = calendarFixtureReads()
+            if (current != observed) {
+                observed = current
+                stableSince = System.nanoTime()
+            }
+            if (calendar.server.inFlight == 0 &&
+                System.nanoTime() - stableSince >= 300_000_000L
+            ) {
+                return
+            }
+        } while (System.nanoTime() < timeout)
+        error("The calendar request log did not settle")
+    }
 }
