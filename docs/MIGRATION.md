@@ -114,8 +114,9 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `rules/RuleDraft.kt` | `rule_draft.rs` | `RuleDraft` (+`about`), `wholePercent`, `percentageAboveLimit`, `easyLeaf` (+`easy_leaf_at_pace`), `ownEasyPace`, `easyOfEqualDuration`, `shortened`, `extended`, `WrittenAmount`, `easyVolume`, `workoutVolume`, `runningVolume` |
 | `rules/WeekSpread.kt` | `week_spread.rs` | `WeekCut`, `FirstCut`, `SpreadLimits`, `WeekSpread`, `shownVolume`, `WeekSpreads.easyFloor`, `WeekSpreads.spread` |
 | `rules/LayoffRule.kt` | `layoff_rule.rs` | `LayoffRule.rule0`, `.layoff`, `.missedStretches`, `.preBreakMean`, `NEW_RACE_ADVICE`, `CITATION` |
+| `rules/QualityRules.kt` | `quality_rules.rs` | `QualityRules.rule3`, `.rule4`, `.rule6`, `.threshold`, `.withinCaps` (+ the private cap/rep-search helpers) |
 
-**Tests:** 274 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 276 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -143,6 +144,9 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
   (JVM-only), which move with the rules-engine batch that ports `RuleFixtures`.
 - `LayoffRuleTest.kt` — JVM-only (701 lines), builds plans through `RuleFixtures`/`WorkoutClassifier`;
   it moves with the rules-engine batch. Its `commonTest` counterpart is mirrored in `layoff_rule.rs`.
+- `QualityRules.kt` has no JVM test file of its own; its rules-3/4/6 coverage inside `PlanRulesTest.kt`
+  (JVM-only) moves with the rules-engine batch. Its `commonTest` counterpart is mirrored in
+  `quality_rules.rs`.
 
 ### Domain — calendar
 - `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt` — both depend on `AnalysisInput` (the rules cluster),

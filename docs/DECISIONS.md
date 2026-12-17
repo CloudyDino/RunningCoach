@@ -585,3 +585,35 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   `update == null` early return.
 - **Mirrored tests:** `LayoffRuleCommonTest` (1), passes first run. `LayoffRuleTest.kt` (JVM, 701
   lines) moves with the rules-engine batch.
+
+## 2026-12-17 — QualityRules (batch 21)
+
+- **`zone_name` helper**: rule text interpolates zones (`"zone $zone work is …"`), and Kotlin's enum
+  `toString` spells them `SUB_T`/`STRIDE`/`HILL`/`REST`; the Rust enum variants are `SubT`/`Stride`/…,
+  so a private match reproduces the Kotlin spelling.
+- **`zones_over_cap` sorts the over-cap zones by declaration order.** Kotlin's `sessionZoneCaps` is a
+  `mapOf(T, I, R)`, whose `filter{}.keys.toList()` keeps that source order — the order the rule's
+  problem and cap lists quote in. A Rust `HashMap` does not, so the collected zones are sorted by enum
+  declaration order, which reproduces `T, I, R` for the caps the two methods define (Singles' map is
+  empty). Without the sort the joined strings would be nondeterministic.
+- **`fewerReps`'s local recursive `visit` became a module-private `RepSearch` struct** with `fit`,
+  `with_reps` and `visit` methods: a Rust closure cannot call itself, and the search state (best
+  candidate, best volume) has to outlive one call. `steps` is cloned in so the DFS can compare a
+  candidate against the original.
+- **The combination count keeps Kotlin's per-step `minOf(…, MAX+1)` cap** rather than a single
+  `.product().min(…)`: the product of many blocks' rep counts could overflow `i64` before a final
+  clamp, and Kotlin never lets it get there.
+- **`weekStart.toString()` reads `"null"`** for a folder without a start date — Kotlin's `null`
+  `toString` — and the port reproduces that literally.
+- **`drop(allowed)` became `skip(allowed.max(0) as usize)`**: Kotlin's `drop` with a negative count
+  drops nothing.
+- **`replaceFirstChar(Char::uppercase)` became `uppercase_first`**, using `char::to_uppercase` so a
+  multi-char uppercase (ß → SS, as Kotlin's `Char.uppercase` does) is preserved.
+- **`t?.let { … }` became `t.map(|_| …)`**: the `repaced` closure captures `t` from the environment
+  (it is `Copy`), so the `map` parameter itself is unused.
+- **`formatDecimal` is `.expect`-ed** behind its finite inputs, per the repo's standing convention;
+  `abs` and `roundToInt` map to `f64::abs` and `.round() as i32` (both round ties away from zero, as
+  Kotlin does).
+- **`WRITABLE_ANCHOR_SOURCES`** is a `const` array checked with `contains`, mirroring the Kotlin set.
+- **Mirrored test:** `QualityRulesCommonTest` (1), passes first run. The rules-3/4/6 coverage in
+  `PlanRulesTest.kt` (JVM) moves with the rules-engine batch.
