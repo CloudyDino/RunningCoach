@@ -102,6 +102,7 @@ internal fun webChrome(deviceName: String) =
         note = DESKTOP_RECOMMENDED,
         downloadUrl = DESKTOP_DOWNLOAD,
         privacyUrl = PRIVACY_PAGE,
+        showUpdatedAt = true,
     )
 
 private fun showStartupError(): Unit =

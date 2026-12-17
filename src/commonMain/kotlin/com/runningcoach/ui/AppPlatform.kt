@@ -23,6 +23,7 @@ data class PlatformChrome(
     val note: String? = null,
     val downloadUrl: String? = null,
     val privacyUrl: String? = null,
+    val showUpdatedAt: Boolean = false,
 )
 
 /**

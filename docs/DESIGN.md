@@ -83,7 +83,8 @@ holder, `AppEvents`, the write lock and all five screens.
 The frame is selected by window class, never by platform. Expanded uses the sidebar, narrower classes use an icon rail
 or compact rail, and phone uses `PhoneFrame` with the bottom bar and athlete sheet. A desktop window at a phone size
 therefore gets the phone frame too; normal desktop windows retain the minimum 640×600 render. Keyboard shortcuts are
-the one shell capability omitted by the web bootstrap.
+the one shell capability omitted by the web bootstrap: the web receives no `ShortcutRouter` or `LocalShortcuts`, so it
+shows neither the header shortcut button nor the Suggestions key hints.
 
 ## Dates
 

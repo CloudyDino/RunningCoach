@@ -1153,10 +1153,9 @@ class WriteSafetyTest {
     }
 
     @Test
-    fun `connected shell reloads from events rather than finished writes`() {
+    fun `plan recovery results emit through shared events`() {
         val shell = productionSource("ui/ConnectedShell.kt")
-        assertFalse("finishedWrites" in shell)
-        assertFalse("followPlanRecovery" in shell)
+        assertTrue("events.planRecoveryResult(planRecoveryState.result)" in shell)
     }
 
     @Test

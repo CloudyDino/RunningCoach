@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -166,12 +167,30 @@ class WebSuggestionsUiTest {
             val fixture = timeOffFixture(dir, scope) {}
             val graph = SessionGraph(fixture.session, WriteRecoveries())
             val suggestionSession = MutableInjuryAnalysisSession()
+            suggestionSession.select(fixture.session.selectedAthleteId.value)
+            val card =
+                Suggestion(
+                    ruleId = "summary",
+                    reason = "Keep this workout",
+                    citation = "Source",
+                    targetWorkoutId = 1,
+                    targetDate = LocalDate(2026, 12, 8),
+                    groupId = null,
+                    writable = true,
+                    before = WorkoutSnapshot("Unique summary run", null, "Before"),
+                    after = WorkoutSnapshot("Unique summary run", null, "After"),
+                    currentValue = null,
+                    proposedValue = null,
+                    fingerprint = "summary",
+                    action = SuggestionAction.WorkoutEdit,
+                    title = "Unique summary card",
+                )
             val context =
                 AnalysisContext(
                     emptyList(),
                     1,
                     true,
-                    emptyList(),
+                    listOf(card),
                     null,
                     false,
                     null,
@@ -236,7 +255,19 @@ class WebSuggestionsUiTest {
                     },
                     scope,
                 )
-            val spanRecovery = ShellPendingWrites()
+            val spanRecovery =
+                ShellPendingWrites { refreshes ->
+                    PendingWritesState(
+                        pending =
+                            listOf(
+                                PendingWrite(
+                                    "span-1",
+                                    fixture.session.selectedAthleteId.value,
+                                    "Adding uncertain holiday",
+                                ),
+                            ),
+                    ).takeIf { refreshes == 2 }
+                }
             val detailsRecovery = ShellPendingWrites()
             val services =
                 ConnectedSessionServices(
@@ -276,7 +307,17 @@ class WebSuggestionsUiTest {
                     }
                 }
                 waitUntil(timeoutMillis = 5_000) { suggestionSession.analyses == 1 }
-                waitUntil(timeoutMillis = 5_000) { suggestionSession.analyses == 1 }
+                waitForIdle()
+                onNode(hasContentDescription("Keyboard shortcuts")).assertDoesNotExist()
+                onNodeWithText("J", useUnmergedTree = true).assertDoesNotExist()
+                onNodeWithText("K", useUnmergedTree = true).assertDoesNotExist()
+                onNodeWithText("A", useUnmergedTree = true).assertDoesNotExist()
+                onNodeWithText("R", useUnmergedTree = true).assertDoesNotExist()
+                onNode(
+                    hasClickAction() and
+                        hasText("Suggestions") and
+                        hasText("1"),
+                ).assertExists()
                 val refreshesBeforeCheck = gate.refreshes
 
                 onNodeWithText("I've checked intervals.icu — release").performClick()
@@ -285,6 +326,15 @@ class WebSuggestionsUiTest {
                     pending.confirmed == 1 && gate.refreshes > refreshesBeforeCheck && suggestionSession.analyses == 2
                 }
                 assertEquals(2, suggestionSession.analyses)
+                onNode(hasClickAction() and hasText("Calendar")).performClick()
+                waitUntil(timeoutMillis = 5_000) { spanRecovery.refreshes == 1 }
+                graph.events.emit(AppEvent.SpansChanged)
+                waitUntil(timeoutMillis = 5_000) {
+                    "Adding uncertain holiday" in
+                        spanRecovery.state.value.pending
+                            .map { it.label }
+                }
+                onNodeWithText("Adding uncertain holiday").assertExists()
             } finally {
                 scope.cancel()
                 fixture.session.close()
@@ -1911,10 +1961,16 @@ private class ShellFakePlanHistoryGate : PlanHistoryGate {
 
 private open class ShellPendingWrites(
     initial: PendingWritesState = PendingWritesState(),
+    private val refreshed: (Int) -> PendingWritesState? = { null },
 ) : PendingWrites {
     override val state = MutableStateFlow(initial)
+    var refreshes = 0
+        private set
 
-    override suspend fun refresh() = Unit
+    override suspend fun refresh() {
+        refreshes++
+        refreshed(refreshes)?.let { state.value = it }
+    }
 
     override suspend fun check(write: PendingWrite) = Unit
 

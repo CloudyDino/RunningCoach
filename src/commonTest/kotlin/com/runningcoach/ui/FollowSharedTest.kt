@@ -2,10 +2,32 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AppEvent
 import com.runningcoach.app.AppEvents
+import com.runningcoach.app.CreateResult
+import com.runningcoach.domain.VerificationReport
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class FollowSharedTest {
+    @Test
+    fun aPlanRecoveryResultEmitsOneSharedRecoveryEvent() {
+        val events = AppEvents()
+        var recoveries = 0
+        events.subscribe { if (it == AppEvent.RecoverySettled) recoveries++ }
+
+        events.planRecoveryResult(null)
+        events.planRecoveryResult(
+            CreateResult.Success(
+                7,
+                emptyList(),
+                applied = false,
+                report = VerificationReport(emptyList()),
+                folderName = "A plan",
+            ),
+        )
+
+        assertEquals(1, recoveries)
+    }
+
     @Test
     fun eachChangeIsFollowedAsTheDesktopFollowsIt() {
         val events = AppEvents()
@@ -15,6 +37,7 @@ class FollowSharedTest {
             { seen += "stale" },
             { seen += "builder" },
             { seen += "away" },
+            { seen += "calendar" },
         ) { stale ->
             seen += "reload $stale"
         }
@@ -35,27 +58,33 @@ class FollowSharedTest {
         assertEquals(
             listOf(
                 "stale",
+                "calendar",
                 "reload true",
                 "follow a 7",
+                "calendar",
                 "reload false",
                 "stale",
-                "reload false",
-                "stale",
-                "builder",
-                "away",
-                "reload true",
-                "stale",
-                "builder",
-                "reload true",
-                "stale",
-                "reload true",
-                "builder",
-                "reload true",
-                "stale",
+                "calendar",
                 "reload false",
                 "stale",
                 "builder",
                 "away",
+                "calendar",
+                "reload true",
+                "stale",
+                "builder",
+                "reload true",
+                "stale",
+                "reload true",
+                "builder",
+                "calendar",
+                "reload true",
+                "stale",
+                "calendar",
+                "reload false",
+                "stale",
+                "builder",
+                "calendar",
                 "reload true",
             ),
             seen,

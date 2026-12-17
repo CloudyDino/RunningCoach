@@ -37,6 +37,7 @@ internal data class ConnectedSessionServices(
     val log: (String) -> Unit,
     val keyboardShortcuts: Boolean = false,
     val refreshPlanState: suspend (String) -> Unit = {},
+    val bindSpanRecoveryChanged: (() -> Unit) -> Unit = {},
 )
 
 internal data object NoPendingWrites : PendingWrites {

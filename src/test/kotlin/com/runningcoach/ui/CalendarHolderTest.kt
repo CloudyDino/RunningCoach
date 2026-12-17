@@ -1,5 +1,7 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.AppEvent
+import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.data.AppPreferences
@@ -568,14 +570,21 @@ class CalendarHolderTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
             val session = session()
             val holder = testCalendarHolder(session, backgroundScope)
+            val events = followCalendar(holder)
             holder.state.first { it.appliedPlanId == 7L && !it.loading }
 
             session.writes.runOrBusy(OWNER, "busy") { "wrote" }
+            events.emit(AppEvent.PlanApplied(OWNER, 10))
 
             val reloaded = holder.state.first { it.appliedPlanId == 10L && !it.loading }
             assertTrue(reloaded.folders.any { it.id == 10L })
             assertTrue(server.writes().isEmpty())
             session.close()
+        }
+
+    private fun followCalendar(holder: CalendarHolder): AppEvents =
+        AppEvents().also { events ->
+            events.followShared({ _, _ -> }, {}, {}, reloadCalendar = { holder.refresh() }) {}
         }
 
     /**
@@ -615,11 +624,13 @@ class CalendarHolderTest {
             switchingPlans({ applied })
             val session = session()
             val holder = testCalendarHolder(session, backgroundScope)
+            val events = followCalendar(holder)
             val before = holder.state.first { it.appliedPlanId == 7L && !it.loading && it.weeks.isNotEmpty() }
             assertEquals(7L, before.selectedFolderId)
 
             applied = 10L
             session.writes.runOrBusy(OWNER, "busy") { "wrote" }
+            events.emit(AppEvent.PlanApplied(OWNER, 10))
 
             val after = holder.state.first { it.appliedPlanId == 10L && !it.loading }
             assertEquals(10L, after.selectedFolderId, "the plan the write applied")
@@ -636,11 +647,13 @@ class CalendarHolderTest {
             switchingPlans({ applied })
             val session = session()
             val holder = testCalendarHolder(session, backgroundScope)
+            val events = followCalendar(holder)
             holder.state.first { it.appliedPlanId == 7L && !it.loading }
             holder.selectFolder(8).join()
 
             applied = 10L
             session.writes.runOrBusy(OWNER, "busy") { "wrote" }
+            events.emit(AppEvent.PlanApplied(OWNER, 10))
 
             val after = holder.state.first { it.appliedPlanId == 10L && !it.loading }
             assertEquals(8L, after.selectedFolderId, "their pick")
@@ -656,6 +669,7 @@ class CalendarHolderTest {
             switchingPlans({ applied }, { eventsFail })
             val session = session()
             val holder = testCalendarHolder(session, backgroundScope)
+            val events = followCalendar(holder)
             holder.state.first { it.appliedPlanId == 8L && !it.loading && it.weeks.isNotEmpty() }
             // The new plan, not applied yet, shows its workout as a chip, whose detail is open.
             holder.selectFolder(10).join()
@@ -670,6 +684,7 @@ class CalendarHolderTest {
             applied = 10L
             eventsFail = true
             session.writes.runOrBusy(OWNER, "busy") { "wrote" }
+            events.emit(AppEvent.PlanApplied(OWNER, 10))
 
             val failed = holder.state.first { it.appliedPlanId == 10L && !it.loading && it.error != null }
             assertEquals(10L, failed.selectedFolderId)

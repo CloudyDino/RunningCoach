@@ -10,6 +10,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -22,6 +23,7 @@ import androidx.compose.ui.input.key.type
 import com.runningcoach.app.AppEvent
 import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AppSession
+import com.runningcoach.app.CreateResult
 import com.runningcoach.ui.components.LocalOpenDialogs
 import com.runningcoach.ui.components.LocalTextFocus
 import com.runningcoach.ui.components.Muted
@@ -138,6 +140,12 @@ internal fun ConnectedShell(
                 onMoved = { events.emit(AppEvent.CalendarEdited) },
             )
         }
+    LaunchedEffect(timeOff, calendar) {
+        services.bindSpanRecoveryChanged {
+            timeOff.holder.reread()
+            calendar.reloadAwayPeriods()
+        }
+    }
     val dashboard =
         remember(services) {
             DashboardHolder(session, sessionScope, services.preferences, emptyFlow(), services.dashboardError, services.log)
@@ -186,6 +194,7 @@ internal fun ConnectedShell(
 
     fun editLocked(): Boolean = lock.isLocked()
     val changes = rememberChangeCount(events)
+    var calendarReloads by remember { mutableIntStateOf(0) }
     val summaryState by summary.state.collectAsState()
     val shownSuggestions = summaryState.suggestions.takeIf { summaryState.athleteId == athlete } ?: SuggestionsState()
     val suggestionCount = actionableCount(shownSuggestions.context?.suggestions.orEmpty())
@@ -201,12 +210,13 @@ internal fun ConnectedShell(
                 { athleteId, folderId -> suggestions.followApplied(athleteId, folderId) },
                 { suggestions.markStale() },
                 { generator.reload() },
-                {
-                    calendar.reloadAwayPeriods()
-                    timeOff.holder.load()
-                },
+                { calendar.reloadAwayPeriods() },
+                reloadCalendar = { calendarReloads++ },
             ) { dashboard.refresh() }
         onDispose { stop() }
+    }
+    LaunchedEffect(calendar, calendarReloads) {
+        if (calendarReloads > 0) calendar.refresh()
     }
 
     // As the desktop analyses each athlete as they are selected and again after a change made here, for the Dashboard's
@@ -232,12 +242,16 @@ internal fun ConnectedShell(
 
     LaunchedEffect(summary, athletes) { summary.keep(athletes) }
 
-    LaunchedEffect(timeOff, tab, athlete) {
+    LaunchedEffect(timeOff, tab, athlete, changes) {
         when (tab) {
             AppTab.CALENDAR, AppTab.SETTINGS ->
                 inSession(sessionScope) { timeOff.spanRecovery.refresh() }
             else -> Unit
         }
+    }
+
+    LaunchedEffect(planRecoveryState.result) {
+        events.planRecoveryResult(planRecoveryState.result)
     }
 
     val spanPending: @Composable () -> Unit = {
@@ -342,7 +356,7 @@ internal fun ConnectedShell(
                                             planRecovery.refresh(athlete, preserveFeedback = true)
                                             generatorSetup.refresh(athlete)
                                         },
-                                        markStale = { events.emit(AppEvent.RecoverySettled) },
+                                        markStale = {},
                                     )
                                 }
                             }
@@ -436,8 +450,8 @@ internal fun ConnectedShell(
         }
     }
     var updatedAt by remember(athlete) { mutableStateOf<Instant?>(null) }
-    LaunchedEffect(dashboardState.loadedAt, generatorSetup.partialHistory) {
-        if (generatorSetup.partialHistory && dashboardState.loadedAt != null) updatedAt = Clock.System.now()
+    LaunchedEffect(dashboardState.loadedAt, chrome.showUpdatedAt) {
+        if (chrome.showUpdatedAt && dashboardState.loadedAt != null) updatedAt = Clock.System.now()
     }
 
     val shortcuts = remember { ShortcutState() }
@@ -479,7 +493,11 @@ internal fun ConnectedShell(
         } else {
             Modifier
         }
-    CompositionLocalProvider(LocalShortcuts provides shortcuts, LocalTextFocus provides textFocus, LocalOpenDialogs provides dialogs) {
+    CompositionLocalProvider(
+        LocalShortcuts provides shortcuts.takeIf { services.keyboardShortcuts },
+        LocalTextFocus provides textFocus,
+        LocalOpenDialogs provides dialogs,
+    ) {
         AppShell(
             session,
             signIn,
@@ -521,25 +539,35 @@ internal fun AppEvents.followShared(
     markStale: () -> Unit,
     reloadBuilder: () -> Unit,
     reloadAwayPeriods: () -> Unit = {},
+    reloadCalendar: () -> Unit = {},
     reload: (stale: Boolean) -> Unit,
 ): () -> Unit =
     subscribe { event ->
         when (event) {
             is AppEvent.PlanApplied -> {
                 followApplied(event.athleteId, event.folderId)
+                reloadCalendar()
                 reload(false)
             }
             // A Realign change marks the analysis out of date; the page shown reads itself again on the reload.
             AppEvent.RealignChanged -> {
                 markStale()
+                reloadCalendar()
                 reload(false)
             }
             // Time off, the calendar's spans or a plan written elsewhere marks the analysis out of date, as on the
             // desktop, so the Suggestions page shown re-analyses at once; the holder re-analyses its own writes itself.
-            AppEvent.TimeOffChanged, AppEvent.RecoverySettled -> {
+            AppEvent.TimeOffChanged -> {
                 markStale()
                 reloadBuilder()
                 reloadAwayPeriods()
+                reloadCalendar()
+                reload(true)
+            }
+            AppEvent.RecoverySettled -> {
+                markStale()
+                reloadBuilder()
+                reloadCalendar()
                 reload(true)
             }
             AppEvent.SpansChanged -> {
@@ -551,14 +579,24 @@ internal fun AppEvents.followShared(
             // the names taken again (its own writes never tell of a suggestion).
             AppEvent.SuggestionWritten -> {
                 reloadBuilder()
+                reloadCalendar()
                 reload(true)
             }
-            AppEvent.CalendarEdited, AppEvent.PlanWritten -> {
+            AppEvent.CalendarEdited -> {
                 markStale()
+                reload(true)
+            }
+            AppEvent.PlanWritten -> {
+                markStale()
+                reloadCalendar()
                 reload(true)
             }
         }
     }
+
+internal fun AppEvents.planRecoveryResult(result: CreateResult?) {
+    if (result != null) emit(AppEvent.RecoverySettled)
+}
 
 private suspend fun <T> inSession(
     scope: CoroutineScope,

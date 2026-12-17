@@ -42,7 +42,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
@@ -183,13 +182,6 @@ internal class CalendarHolder(
                     recovery.refresh()
                 }
         }
-        // A finished write (a plan created or applied, a suggestion accepted) may change the folders, the applied plan
-        // and the workouts on the grid.
-        scope.launch {
-            session.writes.finishedWrites
-                .drop(1)
-                .collect { refreshCalendar() }
-        }
     }
 
     /** Binds the session-wide lock after this holder has been created as one of the lock's sources. */
@@ -228,8 +220,9 @@ internal class CalendarHolder(
             }
         }
 
-    /** Reads the pending-write panels again after a write that may have left one pending (A-D54). */
+    /** Re-reads the calendar and pending-write panels after a write this holder ran (A-D54, COR-6). */
     private fun afterWrite() {
+        refreshCalendar()
         queueRecovery()
     }
 

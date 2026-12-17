@@ -107,6 +107,39 @@ class CalendarSuggestionsWiringTest {
         }
 
     @Test
+    fun `a no-op write gate run emits no event and reloads neither calendar nor dashboard`() =
+        runTest {
+            val session = calendar.session()
+            val graph = SessionGraph(session, WriteRecoveries())
+            val calendar =
+                CalendarHolder(
+                    AppCalendarSession(session),
+                    backgroundScope,
+                    GraphCalendarServices(graph),
+                    DesktopTimeOffSession(session, graph.availability),
+                    AlwaysReadyCalendarEditGate(),
+                    NoCalendarRecovery(),
+                    onDeleted = { graph.events.emit(AppEvent.CalendarEdited) },
+                    onSpansChanged = { graph.events.emit(AppEvent.SpansChanged) },
+                    onMoved = { graph.events.emit(AppEvent.CalendarEdited) },
+                )
+            val dashboard = DashboardHolder(session, backgroundScope)
+            calendar.refresh().join()
+            dashboard.refresh().join()
+            runCurrent()
+            val reads = calendarFixtureReads()
+            var events = 0
+            graph.events.subscribe { events++ }
+
+            session.writes.runOrBusy(OWNER, "no-op") { Unit }
+            runCurrent()
+
+            assertEquals(reads, calendarFixtureReads())
+            assertEquals(0, events)
+            session.close()
+        }
+
+    @Test
     fun `the App translates a holder write into SuggestionWritten for the plan builder`() =
         runTest {
             val session = calendar.session()
@@ -228,4 +261,8 @@ class CalendarSuggestionsWiringTest {
             )
             assertTrue(calendar.server.writes().isEmpty(), "${calendar.server.writes()}")
         }
+
+    private fun calendarFixtureReads(): List<String> =
+        this.calendar.server.requests
+            .map { it.path }
 }

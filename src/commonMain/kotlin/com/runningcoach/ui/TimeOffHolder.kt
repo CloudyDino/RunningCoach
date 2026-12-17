@@ -79,7 +79,7 @@ class TimeOffHolder(
      */
     fun load(): Job {
         mutableState.update { it.copy(showOlder = false) }
-        return read()
+        return reread()
     }
 
     /**
@@ -102,7 +102,7 @@ class TimeOffHolder(
     fun today(): LocalDate = state.value.today ?: session.fallbackToday()
 
     /** [load] without collapsing the older entries, so a row just edited among them stays in view. */
-    private fun read(): Job {
+    internal fun reread(): Job {
         away.load()
         return loads.launch {
             val athleteId = session.selectedAthleteId.value
@@ -435,12 +435,15 @@ class TimeOffHolder(
                 else -> null
             }
         mutableState.update { it.copy(notice = said) }
-        if (result !is SpanWriteResult.Changed && result !is SpanWriteResult.NotWritable && result != SpanWriteResult.Busy) read()
+        if (result !is SpanWriteResult.Changed && result !is SpanWriteResult.NotWritable && result != SpanWriteResult.Busy) reread()
         if (result.mayHaveWritten) onChanged()
     }
 
     internal fun injuryRemovalFinished(result: SpanWriteResult) {
-        if (result == SpanWriteResult.Gone) onChanged()
+        if (result == SpanWriteResult.Gone) {
+            reread()
+            onChanged()
+        }
     }
 
     companion object {

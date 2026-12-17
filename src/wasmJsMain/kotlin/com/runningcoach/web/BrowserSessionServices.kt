@@ -83,6 +83,7 @@ internal fun browserSessionFactory(signIn: SignInHolder<BrowserSession>): Connec
             BrowserViewPreferences(store, session.ownerId) { athleteId, folderId ->
                 history.start(athleteId, folderId)
             }
+        var spanRecoveryChanged: () -> Unit = {}
         ConnectedSessionServices(
             session = session,
             graph = graph,
@@ -96,7 +97,7 @@ internal fun browserSessionFactory(signIn: SignInHolder<BrowserSession>): Connec
             timeOffSession = timeOffSession,
             spanRecovery =
                 BrowserSpanRecovery(timeOffSession) {
-                    // The shared shell observes only AppEvents; the next tab load refreshes this device's unfinished list.
+                    spanRecoveryChanged()
                 },
             thresholdRecovery = threshold,
             acceptRecovery = acceptRecovery,
@@ -123,6 +124,7 @@ internal fun browserSessionFactory(signIn: SignInHolder<BrowserSession>): Connec
                 planRecovery.refresh(athleteId)
                 generatorSetup.refresh(athleteId)
             },
+            bindSpanRecoveryChanged = { spanRecoveryChanged = it },
             log = ::println,
         )
     }
