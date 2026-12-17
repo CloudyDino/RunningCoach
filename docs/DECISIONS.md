@@ -288,3 +288,34 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   `readiness_date_matches_desktop_english_presentation`). All 23 passed on the first run, confirming the
   `note` arithmetic (join points, completion/performance weeks, earliest later race dates preserving the
   weekday, and every message string) against the desktop oracle.
+
+## 2026-12-17 — Calendar foundations (batch 8): SpanKind, CalendarEvent, CalendarSpan, FolderCalendar, Availabilities, EventStatus, CalendarEventRanges, CalendarPlanNotes
+
+- **Kotlin's `object`s become unit-struct namespaces** (`EventSpans`, `InjuryCalendarReport`) or free
+  functions (`Availabilities::resolve`/`resolve_range`, `CalendarEventRanges::last_covered_day`/`overlapping`,
+  `CalendarPlanNotes::*`, `event_statuses`, `folder_calendar`); sealed interfaces become enums
+  (`FolderCalendar::{Aligned,Misaligned}`, `EventState::{Completed,Missed,Planned}`).
+- **Data-class defaults become `new()` + pub fields + struct update** (`CalendarEvent`, `CalendarSpan`):
+  Kotlin's named arguments (`lastDate = date`, `availability = UNAVAILABLE`) have no Rust equivalent, so the
+  required fields go in `new()` and the rest are set by struct update, as the tests do.
+- **`EventSpans::covering` and `CalendarEventRanges::overlapping` return `Vec<&T>`, not owned `Vec<T>`**:
+  Kotlin's filtered lists hold the same objects, and borrowing avoids cloning; a noted deviation from the
+  owned `List<T>` the Kotlin signatures show.
+- **`CalendarEvent`'s companion constants (`WORKOUT`, `RACE_A/B/C`) become associated constants**, so they
+  read `CalendarEvent::WORKOUT` as `CalendarEvent.WORKOUT` does.
+- **`CalendarSpan`'s computed properties become methods** (`effective_availability()`, `stops_training()`,
+  `restricts()`, `label_name()`, `dims_planned_work()`, `note_name()`, `active_injury_report()`,
+  `injury_report_event()`, `injury_resolved_on()`).
+- **The misaligned-folder message's `${start.dayOfWeek}` needs the uppercase full weekday name**
+  ("TUESDAY"), which kotlinx-datetime's `DayOfWeek.toString` gives and chrono's `Weekday` Display ("Tue")
+  does not; a small `weekday_name` helper maps it.
+- **`InjuryCalendarReport::resolved_on`'s `runCatching { LocalDate.parse }.getOrNull` becomes
+  `NaiveDate::parse_from_str(...).ok()`**, and `last_covered_day` returns
+  `Result<_, CalendarEventRangesError>` because its test asserts the `IllegalArgumentException` on an
+  unparseable end ("2024-02-30"); chrono rejects that date too.
+- **`CalendarWorkouts.kt` and `CalendarWorkoutEdits.kt` are NOT in this batch** — they depend on the rules
+  cluster (`AnalysedPlan`, `AnalysisInput`, `WorkoutClassifier`, `Revisable`), all pending; the eight
+  foundational modules above are their prerequisites and are ported and tested here.
+- **Mirrored tests:** `CalendarSpanTest`, `EventStatusTest`, `FolderCalendarTest` (2),
+  `CalendarEventRangesTest` (2), `CalendarPlanNotesTest` (2) — all pass. `Availabilities` and
+  `InjuryCalendarReport` have no `commonTest`, so they carry small hand-written tests instead.
