@@ -110,8 +110,9 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `DeviationCarry.kt` | `deviation_carry.rs` | `IndexedValue`, `DeviationCarry`, `carryDeviations` |
 | `DeviationAcknowledgement.kt` | `deviation_acknowledgement.rs` | `acknowledgesDeviation` |
 | `PlanDeviations.kt` | `plan_deviations.rs` | the deviation facade: `storedReason`, notes, `live`, `involving`, `acknowledges`, `carry` |
+| `WorkoutTextEditor.kt` | `workout_text_editor.rs` | `edit` (+`edit_in_unit`), `normalised`, `as_written` — line-preserving workout-text rewrites |
 
-**Tests:** 256 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 270 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -131,6 +132,10 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 - `PlanDeviationTest.kt` — JVM-only. Its pure-function cases (`involving`, `storedReason`, `droppedNote`)
   are mirrored in `plan_deviations.rs`; the five cases that build plans via `RuleFixtures`/`WorkoutClassifier`
   move with the rules-engine batch that ports `RuleFixtures` (`RulesEngineTest.kt`'s fixture object).
+- `WorkoutTextEditorTest.kt` — JVM-only. 12 of its 14 cases are mirrored in `workout_text_editor.rs`; the two
+  that read a description back through `DtoMapping`/`IcuText` (the intervals.icu doc reader, `data/` layer)
+  move with that layer: `a single pace written alone keeps its text …` and the final read-back comparison of
+  `a walk written as a distance is rewritten …` (its edit assertions are mirrored).
 
 ### Domain — calendar
 - `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt` — both depend on `AnalysisInput` (the rules cluster),
