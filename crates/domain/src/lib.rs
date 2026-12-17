@@ -70,6 +70,7 @@ pub mod planned_week;
 pub mod planned_workout;
 pub mod post_race;
 pub mod progression_rule;
+pub mod quality_rules;
 pub mod race_plan_fit;
 pub mod race_readiness;
 pub mod realign_diff;
