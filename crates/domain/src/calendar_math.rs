@@ -55,15 +55,16 @@ pub fn default_plan_start(today: NaiveDate) -> NaiveDate {
 /// Weeks from the Monday on or before `start` through `race_date`'s week, inclusive.
 pub fn plan_weeks_between(start: NaiveDate, race_date: NaiveDate) -> i64 {
     // Kotlin's Long / Long truncates toward zero; keep that, do not floor.
-    crate::date_stretch::days_between_long(monday_on_or_before(start), monday_on_or_before(race_date))
-        / DAYS_PER_WEEK
+    crate::date_stretch::days_between_long(
+        monday_on_or_before(start),
+        monday_on_or_before(race_date),
+    ) / DAYS_PER_WEEK
         + 1
 }
 
 /// The inclusive week count, bounded to `i32`'s range.
 pub fn plan_weeks(start: NaiveDate, race_date: NaiveDate) -> i32 {
-    plan_weeks_between(start, race_date)
-        .clamp(i32::MIN as i64, i32::MAX as i64) as i32
+    plan_weeks_between(start, race_date).clamp(i32::MIN as i64, i32::MAX as i64) as i32
 }
 
 #[cfg(test)]

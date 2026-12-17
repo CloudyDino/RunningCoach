@@ -3,8 +3,8 @@
 
 use chrono::Duration;
 
-use crate::analysis_input::AnalysisInput;
 use crate::analysed_plan::AnalysedPlan;
+use crate::analysis_input::AnalysisInput;
 use crate::anchor::{self, AnchorSource};
 use crate::calendar_math;
 use crate::classified_workout::ClassifiedWorkout;
@@ -23,9 +23,7 @@ use crate::training_method::{MethodId, TrainingMethod};
 use crate::vdot::{self, ZonePoint};
 use crate::volume_math::VOLUME_EPSILON;
 use crate::workout_classifier;
-use crate::workout_model::{
-    step_labels, LeafStep, RepeatBlock, StepNode, WorkoutDoc, Zone,
-};
+use crate::workout_model::{step_labels, LeafStep, RepeatBlock, StepNode, WorkoutDoc, Zone};
 
 // Weeks before race week in which rule 4 allows no I work.
 const NO_INTERVAL_WEEKS: i32 = 3;
@@ -359,9 +357,7 @@ impl QualityRules {
             }
         });
         let write = match (anchor, input.threshold_settings_id) {
-            (Some(a), Some(settings_id))
-                if WRITABLE_ANCHOR_SOURCES.contains(&a.source) =>
-            {
+            (Some(a), Some(settings_id)) if WRITABLE_ANCHOR_SOURCES.contains(&a.source) => {
                 Some(SuggestionAction::WriteThreshold {
                     settings_id,
                     t_pace_sec_per_mi: t,
@@ -392,8 +388,12 @@ impl QualityRules {
     /// Whether `session` keeps the method's per-session caps for its week of `plan`, as rule 3 judges them
     /// (AC 50–54).
     pub fn within_caps(plan: &AnalysedPlan, session: &ClassifiedWorkout) -> bool {
-        Self::zones_over_cap(&plan.method, session, Self::week_distance(plan, session.week_index))
-            .is_empty()
+        Self::zones_over_cap(
+            &plan.method,
+            session,
+            Self::week_distance(plan, session.week_index),
+        )
+        .is_empty()
             && !Self::over_threshold_time(&plan.method, session)
     }
 
@@ -628,8 +628,7 @@ impl RepSearch<'_> {
     /// `candidate` reclassified, when its zone volumes and threshold time keep the session within its caps.
     fn fit(&self, candidate: &[StepNode]) -> Option<ClassifiedWorkout> {
         let cut = QualityRules::reclassified(self.plan, self.session, candidate);
-        let week = self.week_distance
-            - self.session.zone_distance_m.values().sum::<f64>()
+        let week = self.week_distance - self.session.zone_distance_m.values().sum::<f64>()
             + cut.zone_distance_m.values().sum::<f64>();
         if QualityRules::zones_over_cap(&self.plan.method, &cut, week).is_empty()
             && !QualityRules::over_threshold_time(&self.plan.method, &cut)

@@ -69,10 +69,27 @@ mod tests {
 
     #[test]
     fn resolve_takes_the_most_restrictive_covering_span() {
-        let sick = span(1, SpanKind::Sick, d(2027, 3, 1), d(2027, 3, 10), Availability::Unavailable, None);
-        let limited = span(2, SpanKind::Sick, d(2027, 3, 5), d(2027, 3, 15), Availability::Limited, Some(3600));
+        let sick = span(
+            1,
+            SpanKind::Sick,
+            d(2027, 3, 1),
+            d(2027, 3, 10),
+            Availability::Unavailable,
+            None,
+        );
+        let limited = span(
+            2,
+            SpanKind::Sick,
+            d(2027, 3, 5),
+            d(2027, 3, 15),
+            Availability::Limited,
+            Some(3600),
+        );
         // 3 Mar: only the sick span covers, UNAVAILABLE.
-        assert_eq!(resolve(&[sick.clone(), limited.clone()], d(2027, 3, 3)).availability, Availability::Unavailable);
+        assert_eq!(
+            resolve(&[sick.clone(), limited.clone()], d(2027, 3, 3)).availability,
+            Availability::Unavailable
+        );
         // 7 Mar: both cover; UNAVAILABLE is the most restrictive, and the cap stays off it.
         let both = resolve(&[sick, limited], d(2027, 3, 7));
         assert_eq!(both.availability, Availability::Unavailable);
@@ -81,8 +98,22 @@ mod tests {
 
     #[test]
     fn limited_day_cap_is_the_smallest_of_the_limited_spans() {
-        let a = span(1, SpanKind::Sick, d(2027, 3, 1), d(2027, 3, 10), Availability::Limited, Some(3600));
-        let b = span(2, SpanKind::Sick, d(2027, 3, 1), d(2027, 3, 10), Availability::Limited, Some(1800));
+        let a = span(
+            1,
+            SpanKind::Sick,
+            d(2027, 3, 1),
+            d(2027, 3, 10),
+            Availability::Limited,
+            Some(3600),
+        );
+        let b = span(
+            2,
+            SpanKind::Sick,
+            d(2027, 3, 1),
+            d(2027, 3, 10),
+            Availability::Limited,
+            Some(1800),
+        );
         let day = resolve(&[a, b], d(2027, 3, 5));
         assert_eq!(day.availability, Availability::Limited);
         assert_eq!(day.cap_sec, Some(1800));
@@ -90,7 +121,14 @@ mod tests {
 
     #[test]
     fn resolve_range_keeps_only_non_normal_days() {
-        let sick = span(1, SpanKind::Sick, d(2027, 3, 3), d(2027, 3, 4), Availability::Unavailable, None);
+        let sick = span(
+            1,
+            SpanKind::Sick,
+            d(2027, 3, 3),
+            d(2027, 3, 4),
+            Availability::Unavailable,
+            None,
+        );
         let range = resolve_range(&[sick], d(2027, 3, 1), d(2027, 3, 6));
         assert_eq!(range.len(), 2);
         assert!(range.contains_key(&d(2027, 3, 3)));

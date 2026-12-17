@@ -131,7 +131,9 @@ pub fn plausible_race_time_sec_or_null(vdot: f64, distance_m: f64) -> Option<f64
 
 /// The velocity whose aerobic demand is `vo2`; inverse of `vo2_at`.
 pub fn velocity_for_vo2(vo2: f64) -> f64 {
-    bisect(VELOCITY_MIN_M_PER_MIN, VELOCITY_MAX_M_PER_MIN, &|v| vo2_at(v) - vo2)
+    bisect(VELOCITY_MIN_M_PER_MIN, VELOCITY_MAX_M_PER_MIN, &|v| {
+        vo2_at(v) - vo2
+    })
 }
 
 pub fn pace_sec_per_mi(vdot: f64, point: ZonePoint) -> f64 {

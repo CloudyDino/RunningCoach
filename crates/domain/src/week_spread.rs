@@ -49,7 +49,10 @@ pub struct SpreadLimits<'a> {
 
 impl<'a> SpreadLimits<'a> {
     /// The Kotlin two-argument form; the rest default.
-    pub fn new(must_cut: &'a dyn Fn(&ClassifiedWorkout) -> f64, chain_need: f64) -> SpreadLimits<'a> {
+    pub fn new(
+        must_cut: &'a dyn Fn(&ClassifiedWorkout) -> f64,
+        chain_need: f64,
+    ) -> SpreadLimits<'a> {
         SpreadLimits {
             must_cut,
             chain_need,
@@ -141,13 +144,11 @@ impl WeekSpreads {
     /// plan's is that shortest run.
     pub fn easy_floor(method: &TrainingMethod, unit: DistanceUnit) -> f64 {
         match method.volume_unit() {
-            VolumeUnit::DistanceM => method
-                .easy_run_minimum()
-                .max(if unit == DistanceUnit::KM {
-                    Self::EASY_FLOOR_KM * unit.metres()
-                } else {
-                    Self::EASY_FLOOR_MI * unit.metres()
-                }),
+            VolumeUnit::DistanceM => method.easy_run_minimum().max(if unit == DistanceUnit::KM {
+                Self::EASY_FLOOR_KM * unit.metres()
+            } else {
+                Self::EASY_FLOOR_MI * unit.metres()
+            }),
             VolumeUnit::TimeSec => method.easy_run_minimum(),
         }
     }
@@ -224,8 +225,13 @@ impl<'a> Lane<'a> {
     }
 
     fn at(&self, k: i32) -> Option<(Vec<StepNode>, f64)> {
-        shortened(self.plan, &self.run, &self.steps, self.easy - k as f64 * self.unit)
-            .map(|it| (it.clone(), workout_volume(self.plan, &self.run, &it)))
+        shortened(
+            self.plan,
+            &self.run,
+            &self.steps,
+            self.easy - k as f64 * self.unit,
+        )
+        .map(|it| (it.clone(), workout_volume(self.plan, &self.run, &it)))
     }
 
     fn volume_at(&self, k: i32) -> f64 {
@@ -481,11 +487,7 @@ impl<'a> Spread<'a> {
 
     // The lane kinds in the order the spread cuts them: easy, long, quality; anything else last.
     fn kinds(&self, li: usize) -> i32 {
-        let order = [
-            WorkoutKind::Easy,
-            WorkoutKind::Long,
-            WorkoutKind::Quality,
-        ];
+        let order = [WorkoutKind::Easy, WorkoutKind::Long, WorkoutKind::Quality];
         order
             .iter()
             .position(|&k| k == self.lanes[li].run.kind)
@@ -536,11 +538,7 @@ impl<'a> Spread<'a> {
                 self.kinds(a)
                     .cmp(&self.kinds(b))
                     .then_with(|| self.ratio(b).total_cmp(&self.ratio(a)))
-                    .then_with(|| {
-                        self.lanes[b]
-                            .volume()
-                            .total_cmp(&self.lanes[a].volume())
-                    })
+                    .then_with(|| self.lanes[b].volume().total_cmp(&self.lanes[a].volume()))
             });
             let mut applied = false;
             for &li in &order {
@@ -584,18 +582,18 @@ impl<'a> Spread<'a> {
             });
             let mut back: Option<(usize, i32)> = None;
             for &li in &candidates {
-                let Some(up) = self.lanes[li].up() else { continue };
+                let Some(up) = self.lanes[li].up() else {
+                    continue;
+                };
                 let was = self.lanes[li].state;
                 let ok = self.share_ok();
                 let over = self.over_share();
                 self.lanes[li].state = up;
                 let fits = !self.over()
                     && self.lanes[li].volume()
-                        <= self.lanes[li].run.volume
-                            - (self.limits.must_cut)(&self.lanes[li].run)
+                        <= self.lanes[li].run.volume - (self.limits.must_cut)(&self.lanes[li].run)
                             + VOLUME_EPSILON
-                    && (self.share_ok()
-                        || (!ok && self.over_share() <= over + VOLUME_EPSILON));
+                    && (self.share_ok() || (!ok && self.over_share() <= over + VOLUME_EPSILON));
                 self.lanes[li].state = was;
                 if fits {
                     back = Some((li, up));

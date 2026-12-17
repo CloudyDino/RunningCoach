@@ -6,7 +6,7 @@ use chrono::NaiveDate;
 
 use crate::anchor::{self, AnchorSource};
 use crate::calendar_math;
-use crate::constants::{METERS_PER_MILE, MARATHON_M, SECONDS_PER_MINUTE};
+use crate::constants::{MARATHON_M, METERS_PER_MILE, SECONDS_PER_MINUTE};
 use crate::decimal_format::{format_decimal, format_one_decimal, kotlin_double_to_string};
 use crate::english_date_format::format_english_weekday_date;
 use crate::new_territory;
@@ -32,6 +32,7 @@ pub struct ValidationError {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)] // Validation returns the spec by value, matching the Kotlin API.
 pub enum PlanValidation {
     Ok {
         spec: PlanSpec,
@@ -348,23 +349,20 @@ struct Resolved {
 /// as [`default_ceiling`] and [`validate`] at that ceiling resolve it; None when `req` has an invalid
 /// field or its plan does not fit.
 fn resolve(req: &PlanRequest) -> Option<Resolved> {
-    let unbounded =
-        match check(&PlanRequest {
-            volume_ceiling: None,
-            ..req.clone()
-        }) {
-            PlanValidation::Ok { spec } => spec,
-            _ => return None,
-        };
+    let unbounded = match check(&PlanRequest {
+        volume_ceiling: None,
+        ..req.clone()
+    }) {
+        PlanValidation::Ok { spec } => spec,
+        _ => return None,
+    };
     let typed = req.volume_ceiling.filter(|v| *v > 0.0);
     let ceiling_for: Box<dyn Fn(&PlanSpec) -> f64> = if req.goal.r#type() == PlanType::PostRace {
         Box::new(|spec| spec.current_volume)
     } else if let Some(typed) = typed {
         Box::new(move |_| typed)
     } else {
-        Box::new(|spec| {
-            new_territory::default_ceiling(spec, plan_generator::safe_ramp_peak(spec))
-        })
+        Box::new(|spec| new_territory::default_ceiling(spec, plan_generator::safe_ramp_peak(spec)))
     };
     let spec = PlanSpec {
         volume_ceiling: ceiling_for(&unbounded),
@@ -372,7 +370,7 @@ fn resolve(req: &PlanRequest) -> Option<Resolved> {
     };
     let plan = match fitted(&spec) {
         Some(plan) => plan,
-        None => return typed.is_none().then(|| Resolved { spec, plan: None }),
+        None => return typed.is_none().then_some(Resolved { spec, plan: None }),
     };
     Some(with_hold(&spec, &plan, ceiling_for.as_ref()))
 }
@@ -394,9 +392,7 @@ fn fitted(spec: &PlanSpec) -> Option<GeneratedPlan> {
         if !plan_generator::fits_at(&unbounded, spec.volume_ceiling) {
             return None;
         }
-        Some(
-            plan_generator::generate(spec).expect("a validated spec's dates agree"),
-        )
+        Some(plan_generator::generate(spec).expect("a validated spec's dates agree"))
     }
 }
 
@@ -512,8 +508,11 @@ fn check(req: &PlanRequest) -> PlanValidation {
     let Some(current_volume) = (match req.goal.r#type() {
         // A Post-race plan's V_race is the current volume as of race day, else one the user typed
         // (SPEC AC 127).
-        PlanType::PostRace => v_race
-            .or_else(|| req.basis.current_volume.filter(|_| req.basis.current_volume_edited)),
+        PlanType::PostRace => v_race.or_else(|| {
+            req.basis
+                .current_volume
+                .filter(|_| req.basis.current_volume_edited)
+        }),
         PlanType::Race | PlanType::Base | PlanType::Maintenance => req.basis.current_volume,
     }) else {
         return PlanValidation::Blocked {
@@ -521,7 +520,9 @@ fn check(req: &PlanRequest) -> PlanValidation {
         };
     };
     let today = req.today;
-    let start = req.start_date.unwrap_or_else(|| calendar_math::default_plan_start(today));
+    let start = req
+        .start_date
+        .unwrap_or_else(|| calendar_math::default_plan_start(today));
     let available_days = 7 - req.unavailable_days.len() as i32;
     let race = match &req.goal {
         PlanGoalInput::Race { date, distance_m } => Some((*date, *distance_m)),
@@ -565,18 +566,20 @@ fn check(req: &PlanRequest) -> PlanValidation {
         });
     }
     if let Some((_, _)) = &race {
-        if weeks.is_none() {
+        if let Some(weeks) = weeks {
+            if !plan_weeks_range().contains(&weeks) {
+                errors.push(ValidationError {
+                    field: FIELD_RACE_DATE.to_string(),
+                    message: plan_weeks_message(
+                        race.as_ref().expect("checked just above").0,
+                        Some(weeks as i64),
+                    ),
+                });
+            }
+        } else {
             errors.push(ValidationError {
                 field: FIELD_RACE_DATE.to_string(),
                 message: RACE_DATE_MISSING.to_string(),
-            });
-        } else if !plan_weeks_range().contains(&weeks.expect("checked just above")) {
-            errors.push(ValidationError {
-                field: FIELD_RACE_DATE.to_string(),
-                message: plan_weeks_message(
-                    race.as_ref().expect("checked just above").0,
-                    weeks.map(|w| w as i64),
-                ),
             });
         }
     }
@@ -589,17 +592,17 @@ fn check(req: &PlanRequest) -> PlanValidation {
                 });
             }
         }
-        PlanGoalInput::PostRace { race: input_race, .. } => match input_race {
+        PlanGoalInput::PostRace {
+            race: input_race, ..
+        } => match input_race {
             None => errors.push(ValidationError {
                 field: FIELD_RACE_DAY.to_string(),
                 message: RACE_DAY_MISSING.to_string(),
             }),
-            Some(race_day) if race_day.race_date > start => {
-                errors.push(ValidationError {
-                    field: FIELD_RACE_DAY.to_string(),
-                    message: "The race day is after the start date.".to_string(),
-                })
-            }
+            Some(race_day) if race_day.race_date > start => errors.push(ValidationError {
+                field: FIELD_RACE_DAY.to_string(),
+                message: "The race day is after the start date.".to_string(),
+            }),
             Some(race_day) if start > race_day.last_recovery_day() => {
                 errors.push(ValidationError {
                     field: FIELD_START_DATE.to_string(),
@@ -822,7 +825,10 @@ mod tests {
         let PlanValidation::Ok { spec } = &result else {
             panic!("expected Ok, got {result:?}");
         };
-        assert!(!generate(spec).expect("a validated spec generates").workouts.is_empty());
+        assert!(!generate(spec)
+            .expect("a validated spec generates")
+            .workouts
+            .is_empty());
 
         let invalid_request = PlanRequest {
             start_date: Some(date(2026, 3, 3)),

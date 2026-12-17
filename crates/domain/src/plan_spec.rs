@@ -166,9 +166,10 @@ impl PlanSpec {
 
     /// Build weeks B ([crate::plan_type::PlanType::build_weeks]).
     pub fn build_weeks(&self) -> i32 {
-        self.goal
-            .r#type()
-            .build_weeks(self.full_weeks(), self.taper().map(|t| t.weeks() as i32).unwrap_or(0))
+        self.goal.r#type().build_weeks(
+            self.full_weeks(),
+            self.taper().map(|t| t.weeks() as i32).unwrap_or(0),
+        )
     }
 
     /// The plan's last day: race day, a Post-race plan's last recovery day (AC 128), or the Sunday of the last full

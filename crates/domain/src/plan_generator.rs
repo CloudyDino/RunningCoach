@@ -40,12 +40,12 @@ use crate::progression_rule;
 use crate::run_spike_guard::{self, RunVolume};
 use crate::singles_plan_builder::SinglesPlanBuilder;
 use crate::taper_shape::{RaceWeekShape, Sharpener, TaperShape};
-use crate::volume_math;
 use crate::training_method::{MethodBands, MethodId};
+use crate::volume_math;
 use crate::week_levels::WeekLevels;
 use crate::workout_encoder;
 use crate::workout_model::{
-    DistanceUnit, LeafStep, PaceBand, StepIntensity, StepNode, VolumeUnit, WorkoutDoc, step_labels,
+    step_labels, DistanceUnit, LeafStep, PaceBand, StepIntensity, StepNode, VolumeUnit, WorkoutDoc,
 };
 
 pub const LARGEST_CEILING: f64 = 1.0e6;
@@ -310,7 +310,12 @@ pub trait MethodPlanBuilder {
 
     /// `steps`, a session of full week `full_week` as built, run easy instead when the method holds no such session
     /// that week; None to keep it a session.
-    fn as_easy(&self, _plan: &PlanContext, _full_week: i32, _steps: &[StepNode]) -> Option<Vec<StepNode>> {
+    fn as_easy(
+        &self,
+        _plan: &PlanContext,
+        _full_week: i32,
+        _steps: &[StepNode],
+    ) -> Option<Vec<StepNode>> {
         None
     }
 
@@ -418,16 +423,13 @@ impl PlanContext {
         let volume_unit = spec.method.volume_unit();
         let unit = progression_rule::rounding_unit(volume_unit, spec.distance_unit);
         let rounding_loss = progression_rule::rounding_tolerance(volume_unit);
-        let shakeout_units =
-            volume_math::ceil_units(spec.method.easy_run_minimum(), unit);
+        let shakeout_units = volume_math::ceil_units(spec.method.easy_run_minimum(), unit);
 
         let capped_dates: Vec<NaiveDate> = spec
             .availability
             .days
             .iter()
-            .filter(|(_, d)| {
-                d.availability == Availability::Limited && d.cap_sec.is_some()
-            })
+            .filter(|(_, d)| d.availability == Availability::Limited && d.cap_sec.is_some())
             .map(|(k, _)| *k)
             .collect();
         let intent = PlanIntent {
@@ -436,8 +438,7 @@ impl PlanContext {
             capped_stretches: date_stretch::stretches_of(&capped_dates),
             ..PlanIntent::NONE
         };
-        let held_weeks =
-            intent.held_week_indexes(spec.folder_start(), Some(spec.start_date));
+        let held_weeks = intent.held_week_indexes(spec.folder_start(), Some(spec.start_date));
         let return_windows = intent.return_windows(Some(spec.start_date));
 
         let built_volumes = Rc::new(RefCell::new(BTreeMap::new()));
@@ -483,14 +484,12 @@ impl PlanContext {
         );
 
         let daniels_bands = spec.method.id() == MethodId::Daniels;
-        let max_run_units = volume_math::whole_units(
-            daniels_bands::pace_max_run(bands.e.slow_sec_per_mi),
-            unit,
-        )
-        .max(volume_math::ceil_units(
-            spec.current_volume / spec.runs_per_week as f64,
-            unit,
-        ));
+        let max_run_units =
+            volume_math::whole_units(daniels_bands::pace_max_run(bands.e.slow_sec_per_mi), unit)
+                .max(volume_math::ceil_units(
+                    spec.current_volume / spec.runs_per_week as f64,
+                    unit,
+                ));
 
         let completed_runs = {
             let mut runs = spec.basis.recent_runs.clone();
@@ -576,13 +575,17 @@ impl PlanContext {
     /// week the peak's; None for a plan that builds no week to a target (Post-race).
     fn band_volume(&self, index: i32) -> Option<f64> {
         let volumes = self.band_volumes.borrow();
-        volumes.get(&index).copied().or_else(|| {
-            if index < self.spec.lead_in_weeks() {
-                volumes.get(&self.spec.week_index(1)).copied()
-            } else {
-                None
-            }
-        }).or_else(|| volumes.get(&self.spec.peak_week_index()).copied())
+        volumes
+            .get(&index)
+            .copied()
+            .or_else(|| {
+                if index < self.spec.lead_in_weeks() {
+                    volumes.get(&self.spec.week_index(1)).copied()
+                } else {
+                    None
+                }
+            })
+            .or_else(|| volumes.get(&self.spec.peak_week_index()).copied())
     }
 
     /// Whether week `index` of a Daniels plan is in the Upper band ([`daniels_bands::UPPER_FROM_M`] and more).
@@ -704,7 +707,13 @@ impl PlanContext {
     /// week, and the week's runs before it; a week whose runs keep the guard is built exactly as without it. Else the
     /// guard is folded into the limit, the stricter of the two. Each rebuild lowers the limit by at least a rounding
     /// unit, so the rebuilds end.
-    fn guarded<F>(&self, index: i32, history: &[RunVolume], step_limit: Option<f64>, build: F) -> Week
+    fn guarded<F>(
+        &self,
+        index: i32,
+        history: &[RunVolume],
+        step_limit: Option<f64>,
+        build: F,
+    ) -> Week
     where
         F: Fn(Option<f64>) -> Week,
     {
@@ -724,7 +733,10 @@ impl PlanContext {
                 bound_candidates.push(u - 1);
             }
             bound_candidates.push(self.whole_units(over));
-            let bound = bound_candidates.into_iter().min().expect("a bound candidate");
+            let bound = bound_candidates
+                .into_iter()
+                .min()
+                .expect("a bound candidate");
             if bound < self.shakeout_units {
                 return week;
             }
@@ -764,7 +776,10 @@ impl PlanContext {
             }
             return weeks;
         }
-        let peak = build.last().expect("a race plan builds at least one full week").clone();
+        let peak = build
+            .last()
+            .expect("a race plan builds at least one full week")
+            .clone();
         {
             let mut planned = self.progress_planned.borrow_mut();
             planned.clear();
@@ -853,7 +868,9 @@ impl PlanContext {
         {
             let mut planned = self.progress_planned.borrow_mut();
             planned.clear();
-            let seed: Vec<Week> = lead_in.map(|l| vec![l.unscaled().clone()]).unwrap_or_default();
+            let seed: Vec<Week> = lead_in
+                .map(|l| vec![l.unscaled().clone()])
+                .unwrap_or_default();
             planned.extend(self.runs_before(&seed));
         }
         {
@@ -899,9 +916,12 @@ impl PlanContext {
                 });
             let placed = match size {
                 Some(sz) => {
-                    let w = self.guarded(index, &self.progress_history.borrow(), week.run_limit, |limit| {
-                        self.down_week(index, limit, sz)
-                    });
+                    let w = self.guarded(
+                        index,
+                        &self.progress_history.borrow(),
+                        week.run_limit,
+                        |limit| self.down_week(index, limit, sz),
+                    );
                     if self.guard_lowered.get() {
                         self.spike_held_weeks.borrow_mut().insert(index);
                     }
@@ -943,6 +963,7 @@ impl PlanContext {
 
     /// The lead-in and full weeks, each week under `seed` at most; the lead-in sized again as the class comment
     /// says.
+    #[allow(clippy::type_complexity)] // Mirrors the Kotlin helper's three-part return value.
     fn settled(
         &self,
         seed: &BTreeMap<i32, f64>,
@@ -989,17 +1010,22 @@ impl PlanContext {
             let runs = self.progress_runs.borrow();
             self.per_run_limit(&runs)
         };
-        let unscaled = self.guarded(index, &self.progress_planned.borrow(), Some(step), |limit| {
-            let reachable = if limit == Some(step) {
-                target
-            } else {
-                target.min(self.reachable(limit.expect("a per-run limit is set")))
-            };
-            if band {
-                self.band_volumes.borrow_mut().insert(index, reachable);
-            }
-            self.raised(index, reachable, bound, limit)
-        });
+        let unscaled = self.guarded(
+            index,
+            &self.progress_planned.borrow(),
+            Some(step),
+            |limit| {
+                let reachable = if limit == Some(step) {
+                    target
+                } else {
+                    target.min(self.reachable(limit.expect("a per-run limit is set")))
+                };
+                if band {
+                    self.band_volumes.borrow_mut().insert(index, reachable);
+                }
+                self.raised(index, reachable, bound, limit)
+            },
+        );
         let built = self.guarded(
             index,
             &self.progress_history.borrow(),
@@ -1015,8 +1041,15 @@ impl PlanContext {
         self.progress_planned
             .borrow_mut()
             .extend(self.dated(&unscaled.workouts));
-        self.built_volumes.borrow_mut().insert(index, built.volume());
-        if let Some(longest) = built.workouts.iter().map(|w| w.volume).max_by(f64::total_cmp) {
+        self.built_volumes
+            .borrow_mut()
+            .insert(index, built.volume());
+        if let Some(longest) = built
+            .workouts
+            .iter()
+            .map(|w| w.volume)
+            .max_by(f64::total_cmp)
+        {
             self.built_longest_runs.borrow_mut().insert(index, longest);
         }
         built
@@ -1027,7 +1060,11 @@ impl PlanContext {
     fn above_shape(&self, build: &[Week]) -> BTreeMap<i32, f64> {
         match self.spec.goal.r#type() {
             PlanType::Race => {
-                let peak = build.last().expect("a pass builds weeks").unscaled().volume();
+                let peak = build
+                    .last()
+                    .expect("a pass builds weeks")
+                    .unscaled()
+                    .volume();
                 let n = build.len();
                 build
                     .iter()
@@ -1058,7 +1095,8 @@ impl PlanContext {
 
     /// Week `index`'s `days` around time away and limited days ([`HeldDays::held`]).
     fn held(&self, index: i32, days: &[DayNum]) -> Held {
-        self.held_days().held(index, days, &|i, d| self.date_in(i, d))
+        self.held_days()
+            .held(index, days, &|i, d| self.date_in(i, d))
     }
 
     /// Full week `index`'s roles at `target`: [`PlanContext::full_week_roles`] unless an away day or a dated hold
@@ -1085,7 +1123,9 @@ impl PlanContext {
         held_days::kept(
             unscaled.volume(),
             self.schedule.run_days.len() as i32,
-            self.held(unscaled.index, &self.schedule.run_days).away.len() as i32,
+            self.held(unscaled.index, &self.schedule.run_days)
+                .away
+                .len() as i32,
         )
     }
 
@@ -1098,16 +1138,32 @@ impl PlanContext {
             if run_limit == unscaled.run_limit {
                 return unscaled.clone();
             }
-            let built = self.week_under(unscaled.index, unscaled.volume(), run_limit, &self.full_week_roles);
-            return Week::new(built.index, built.workouts, built.quality_days, built.run_limit)
-                .with_before_away(unscaled.clone());
+            let built = self.week_under(
+                unscaled.index,
+                unscaled.volume(),
+                run_limit,
+                &self.full_week_roles,
+            );
+            return Week::new(
+                built.index,
+                built.workouts,
+                built.quality_days,
+                built.run_limit,
+            )
+            .with_before_away(unscaled.clone());
         }
         let target = self.scaled_target(unscaled);
         let roles = self.roles_for(unscaled.index, target);
-        let built =
-            self.keeping_minimum(&roles, |r| self.week_under(unscaled.index, target, run_limit, r));
-        Week::new(built.index, built.workouts, built.quality_days, built.run_limit)
-            .with_before_away(unscaled.clone())
+        let built = self.keeping_minimum(&roles, |r| {
+            self.week_under(unscaled.index, target, run_limit, r)
+        });
+        Week::new(
+            built.index,
+            built.workouts,
+            built.quality_days,
+            built.run_limit,
+        )
+        .with_before_away(unscaled.clone())
     }
 
     /// A held week `build`s on `roles`, every run kept at the method minimum: no ceiling the validator checks
@@ -1162,7 +1218,13 @@ impl PlanContext {
             ..self.roles_for(index, size.target)
         };
         let built = self.week_under(index, size.target, run_limit, &roles);
-        Week::new(built.index, built.workouts, built.quality_days, built.run_limit).with_down_week()
+        Week::new(
+            built.index,
+            built.workouts,
+            built.quality_days,
+            built.run_limit,
+        )
+        .with_down_week()
     }
 
     /// Week 0 when the plan starts after its folder Monday, else None: easy runs on the schedule's run days from
@@ -1309,7 +1371,10 @@ impl PlanContext {
             PlanGoal::Race { date, distance_m } => {
                 self.race_layout(&self.progression_weeks(), *date, *distance_m)
             }
-            PlanGoal::Base { .. } => (self.with_hill_sprints(&self.progression_weeks()), Vec::new()),
+            PlanGoal::Base { .. } => (
+                self.with_hill_sprints(&self.progression_weeks()),
+                Vec::new(),
+            ),
             PlanGoal::Maintenance => (self.progression_weeks(), Vec::new()),
             PlanGoal::PostRace { race } => (self.recovery_weeks(race), Vec::new()),
         }
@@ -1321,7 +1386,12 @@ impl PlanContext {
     /// ([`MethodPlanBuilder::race_week_budget`]) and the ceiling with the race where the race counts toward it. A
     /// race week its time away or limited days hold is easy only, at what that race week keeps of the one planned
     /// without them.
-    fn race_layout(&self, weeks: &[Week], race_date: NaiveDate, distance_m: f64) -> (Vec<Week>, Vec<Draft>) {
+    fn race_layout(
+        &self,
+        weeks: &[Week],
+        race_date: NaiveDate,
+        distance_m: f64,
+    ) -> (Vec<Week>, Vec<Draft>) {
         let last_week = weeks.last().expect("a race plan has training weeks");
         let tapered = self.guarded(
             last_week.index,
@@ -1353,7 +1423,12 @@ impl PlanContext {
             unread_pace_units: None,
             stated_pace: None,
         };
-        let race = self.draft(race_date, WorkoutKind::Race, &[StepNode::Leaf(race_step)], None);
+        let race = self.draft(
+            race_date,
+            WorkoutKind::Race,
+            &[StepNode::Leaf(race_step)],
+            None,
+        );
         let peak = &weeks[self.spec.peak_week_index() as usize];
         let peak = peak.unscaled();
         let counted = if progression_rule::race_left_out_of_volume(
@@ -1475,9 +1550,7 @@ impl PlanContext {
             held: held.clone(),
             ..Roles::new(None, Vec::new())
         };
-        let runs = self
-            .shape(index, budget, budget, &roles, None, 0.0)
-            .easy;
+        let runs = self.shape(index, budget, budget, &roles, None, 0.0).easy;
         let kept = if share_trim {
             self.within_share(&runs, race_volume)
         } else {
@@ -1582,8 +1655,9 @@ impl<'a> RaceWeek<'a> {
             Some(self.session(day, &steps))
         });
         let sharpener = sharpener.filter(|d| {
-            d.volume <= self.budget.min(self.run_cap as f64 * self.plan.unit)
-                + volume_math::VOLUME_EPSILON
+            d.volume
+                <= self.budget.min(self.run_cap as f64 * self.plan.unit)
+                    + volume_math::VOLUME_EPSILON
         });
         let allowed = self.plan.schedule.quality_days.len() as i32;
         let count = self
@@ -1606,7 +1680,8 @@ impl<'a> RaceWeek<'a> {
             .copied()
             .filter(|&d| {
                 !taken.contains(&d)
-                    && self.days_before(d) as i64 >= self.plan.spec.method.quality_min_days_before_race()
+                    && self.days_before(d) as i64
+                        >= self.plan.spec.method.quality_min_days_before_race()
             })
             .collect();
         // Kotlin's `sortedBy(::daysBefore)`: nearest the race first.
@@ -1616,14 +1691,14 @@ impl<'a> RaceWeek<'a> {
                 break;
             }
             let all: Vec<DayNum> = taken.iter().chain(session_days.iter()).copied().collect();
-            if all
-                .iter()
-                .all(|&t| (t as i32 - day as i32).abs() > 1)
-            {
+            if all.iter().all(|&t| (t as i32 - day as i32).abs() > 1) {
                 session_days.push(day);
             }
         }
-        let fixed: Vec<Draft> = [sharpener, self.long.clone()].into_iter().flatten().collect();
+        let fixed: Vec<Draft> = [sharpener, self.long.clone()]
+            .into_iter()
+            .flatten()
+            .collect();
         let easy_days: Vec<DayNum> = self
             .days
             .iter()
@@ -1709,11 +1784,10 @@ impl<'a> RaceWeek<'a> {
             .collect();
         let trimmed = self.trimmed(&easy, &drafts);
         let mut runs = drafts.clone();
-        runs.extend(
-            trimmed
-                .iter()
-                .map(|&(day, units)| self.plan.easy_run(self.plan.date_in(self.index, day), units)),
-        );
+        runs.extend(trimmed.iter().map(|&(day, units)| {
+            self.plan
+                .easy_run(self.plan.date_in(self.index, day), units)
+        }));
         if runs.iter().map(|d| d.volume).sum::<f64>() <= budget + volume_math::VOLUME_EPSILON
             && trimmed.len() == easy.len()
         {
@@ -1725,7 +1799,12 @@ impl<'a> RaceWeek<'a> {
 
     /// `sessionDays`' sessions sized for `budget` and shortened to `run_cap`, fewer when they do not fit, and
     /// `easyDays` sharing what they leave.
-    fn shared_week(&self, session_days: &[DayNum], easy_days: &[DayNum], budget: f64) -> Vec<Draft> {
+    fn shared_week(
+        &self,
+        session_days: &[DayNum],
+        easy_days: &[DayNum],
+        budget: f64,
+    ) -> Vec<Draft> {
         let target = budget.max(0.0);
         let roles = Roles {
             long: None,
@@ -1739,9 +1818,14 @@ impl<'a> RaceWeek<'a> {
         #[allow(unused_assignments)]
         let mut runs: Vec<Draft> = Vec::new();
         loop {
-            let built = self
-                .plan
-                .shape(self.index, target, session_target, &roles, Some(self.run_cap), 0.0);
+            let built = self.plan.shape(
+                self.index,
+                target,
+                session_target,
+                &roles,
+                Some(self.run_cap),
+                0.0,
+            );
             let drafts: Vec<Draft> = built
                 .quality_days
                 .iter()
@@ -1750,15 +1834,18 @@ impl<'a> RaceWeek<'a> {
                 .collect();
             let trimmed = self.trimmed(&built.easy, &drafts);
             runs = drafts.clone();
-            runs.extend(
-                trimmed
-                    .iter()
-                    .map(|&(day, units)| self.plan.easy_run(self.plan.date_in(self.index, day), units)),
-            );
+            runs.extend(trimmed.iter().map(|&(day, units)| {
+                self.plan
+                    .easy_run(self.plan.date_in(self.index, day), units)
+            }));
             let kept = runs.iter().map(|d| d.volume).sum::<f64>();
             let sized = session_target;
             session_target = session_target.min(kept);
-            if drafts.is_empty() || !(kept < sized - self.plan.rounding_loss) {
+            if drafts.is_empty()
+                || kept
+                    .partial_cmp(&(sized - self.plan.rounding_loss))
+                    .is_none_or(|ordering| !ordering.is_lt())
+            {
                 break;
             }
         }
@@ -1780,8 +1867,7 @@ impl<'a> RaceWeek<'a> {
 
     /// A quality session of `steps` on `day` of race week.
     fn session(&self, day: DayNum, steps: &[StepNode]) -> Draft {
-        self.plan
-            .session(self.plan.date_in(self.index, day), steps)
+        self.plan.session(self.plan.date_in(self.index, day), steps)
     }
 
     /// `easy` kept within the long-run share beside `sessions` and the race when `share_trim`
@@ -1815,7 +1901,10 @@ impl<'a> RaceWeek<'a> {
         let trimmed = self.trimmed(&pairs, &[]);
         trimmed
             .iter()
-            .map(|&(day, units)| self.plan.easy_run(self.plan.date_in(self.index, day), units))
+            .map(|&(day, units)| {
+                self.plan
+                    .easy_run(self.plan.date_in(self.index, day), units)
+            })
             .collect()
     }
 }
@@ -1832,10 +1921,7 @@ fn kept_long_run(
     long_limit: Option<f64>,
 ) -> Option<Draft> {
     planned.long_run_days_before?;
-    let run = peak
-        .workouts
-        .iter()
-        .find(|w| w.kind == WorkoutKind::Long)?;
+    let run = peak.workouts.iter().find(|w| w.kind == WorkoutKind::Long)?;
     let day = day_num(run.date);
     if plan.schedule.race_week_easy_days.is_empty()
         || (day_num(race_date) as i32 - day as i32)
@@ -1865,14 +1951,16 @@ impl PlanContext {
     fn recovery_weeks(&self, post_race: &RecoveryRace) -> Vec<Week> {
         let distance = post_race.race_distance_m;
         let race_date = post_race.race_date;
-        let recovery_weeks = (crate::post_race::recovery_days(distance) / crate::constants::DAYS_PER_WEEK as i32) as i32;
+        let recovery_weeks =
+            crate::post_race::recovery_days(distance) / crate::constants::DAYS_PER_WEEK as i32;
         let mut formula: BTreeMap<NaiveDate, i32> = BTreeMap::new();
         for r in 1..=recovery_weeks {
-            let scheduled: Vec<(i32, NaiveDate)> = ((crate::constants::DAYS_PER_WEEK as i32 * (r - 1) + 1)
-                ..=(crate::constants::DAYS_PER_WEEK as i32 * r))
-                .map(|it| (it, race_date + Duration::days(it as i64)))
-                .filter(|(_, date)| self.schedule.run_days.contains(&day_num(*date)))
-                .collect();
+            let scheduled: Vec<(i32, NaiveDate)> =
+                ((crate::constants::DAYS_PER_WEEK as i32 * (r - 1) + 1)
+                    ..=(crate::constants::DAYS_PER_WEEK as i32 * r))
+                    .map(|it| (it, race_date + Duration::days(it as i64)))
+                    .filter(|(_, date)| self.schedule.run_days.contains(&day_num(*date)))
+                    .collect();
             let kept_count = crate::post_race::max_runs(distance, r)
                 .unwrap_or(scheduled.len() as i32)
                 .max(0) as usize;
@@ -1909,7 +1997,10 @@ impl PlanContext {
             // holds none.
             let held = self.held(
                 index,
-                &guarded_week.iter().map(|(d, _)| day_num(*d)).collect::<Vec<_>>(),
+                &guarded_week
+                    .iter()
+                    .map(|(d, _)| day_num(*d))
+                    .collect::<Vec<_>>(),
             );
             let unscaled: Vec<(NaiveDate, i32)> = guarded_week
                 .iter()
@@ -1946,13 +2037,10 @@ impl PlanContext {
             } else {
                 scaled
             };
-            history.extend(
-                runs.iter()
-                    .map(|(date, units)| RunVolume {
-                        date: *date,
-                        volume: *units as f64 * self.unit,
-                    }),
-            );
+            history.extend(runs.iter().map(|(date, units)| RunVolume {
+                date: *date,
+                volume: *units as f64 * self.unit,
+            }));
             if full {
                 earlier.extend(runs.iter().map(|(_, units)| *units as f64 * self.unit));
                 self.built_volumes.borrow_mut().insert(
@@ -1966,16 +2054,13 @@ impl PlanContext {
         // Kotlin's `lastOrNull`: the last matching day of the last recovery week.
         let strides_on = strides.as_ref().and_then(|step| {
             let last_week =
-                post_race.last_recovery_day() - Duration::days((crate::constants::DAYS_PER_WEEK - 1) as i64);
+                post_race.last_recovery_day() - Duration::days(crate::constants::DAYS_PER_WEEK - 1);
             week_runs
                 .iter()
                 .flatten()
                 .filter(|(date, units)| {
                     *date >= last_week
-                        && self
-                            .held_days()
-                            .hold(*date)
-                            .map_or(true, |h| h.extra)
+                        && self.held_days().hold(*date).is_none_or(|h| h.extra)
                         && *units - self.units_of(step) >= self.shakeout_units
                 })
                 .last()
@@ -1987,8 +2072,7 @@ impl PlanContext {
             .map(|(index, runs)| {
                 Week::new(
                     index as i32,
-                    runs
-                        .iter()
+                    runs.iter()
                         .map(|(date, units)| {
                             self.recovery_run(
                                 *date,
@@ -2006,7 +2090,11 @@ impl PlanContext {
 
     /// `runs` (date, units, in date order) each shortened to the spike guard's limit after `history` and the runs
     /// before it, floored to the unit, one then under the method minimum dropped.
-    fn spike_guarded(&self, runs: &[(NaiveDate, i32)], history: &[RunVolume]) -> Vec<(NaiveDate, i32)> {
+    fn spike_guarded(
+        &self,
+        runs: &[(NaiveDate, i32)],
+        history: &[RunVolume],
+    ) -> Vec<(NaiveDate, i32)> {
         let mut seen = history.to_vec();
         let mut out = Vec::new();
         for &(date, units) in runs {
@@ -2060,7 +2148,11 @@ impl PlanContext {
         let mut kept: Vec<(DayNum, i32)> = runs.to_vec();
         let share = self.spec.method.long_run_max_share();
         while !kept.is_empty() {
-            let longest = kept.iter().map(|(_, u)| *u).max().expect("kept is not empty");
+            let longest = kept
+                .iter()
+                .map(|(_, u)| *u)
+                .max()
+                .expect("kept is not empty");
             if (longest as f64) * self.unit
                 <= share
                     * (kept.iter().map(|(_, u)| *u).sum::<i32>() as f64 * self.unit + race_volume)
@@ -2088,13 +2180,13 @@ impl PlanContext {
 
     /// Whether every easy and long run among `drafts` keeps the method minimum, any extra it carries aside.
     fn keeps_minimum(&self, drafts: &[Draft]) -> bool {
-        drafts
-            .iter()
-            .filter(|d| self.easy_or_long(d))
-            .all(|d| {
-                volume_of(&d.steps.iter().take(1).cloned().collect::<Vec<_>>(), self.volume_unit, false)
-                    >= self.spec.method.easy_run_minimum() - volume_math::VOLUME_EPSILON
-            })
+        drafts.iter().filter(|d| self.easy_or_long(d)).all(|d| {
+            volume_of(
+                &d.steps.iter().take(1).cloned().collect::<Vec<_>>(),
+                self.volume_unit,
+                false,
+            ) >= self.spec.method.easy_run_minimum() - volume_math::VOLUME_EPSILON
+        })
     }
 
     /// Whether a week's longest easy or long run passes the method's long-run share of the week (AC 61), its easy
@@ -2122,10 +2214,10 @@ impl PlanContext {
                 &volumes,
                 capped,
                 if self.daniels_bands {
-            Some(self.max_run_units as f64 * self.unit)
-        } else {
-            None
-        },
+                    Some(self.max_run_units as f64 * self.unit)
+                } else {
+                    None
+                },
                 upper_share,
             )
     }
@@ -2222,7 +2314,8 @@ impl PlanContext {
         };
         let share_cap = roles.run_cap.unwrap_or_else(|| {
             volume_math::floor_units(
-                self.spec.method.long_run_max_share() * (target + shakeout_volume - self.rounding_loss),
+                self.spec.method.long_run_max_share()
+                    * (target + shakeout_volume - self.rounding_loss),
                 self.unit,
             )
             .max(0)
@@ -2261,14 +2354,18 @@ impl PlanContext {
                     .collect(),
             };
             let available = volume_math::floor_units(
-                target - sessions.iter().map(|s| volume_of(s, self.volume_unit, false)).sum::<f64>(),
+                target
+                    - sessions
+                        .iter()
+                        .map(|s| volume_of(s, self.volume_unit, false))
+                        .sum::<f64>(),
                 self.unit,
             )
             .max(0);
-            for easy_count in (min_easy.min(scheduled.len() as i32)..=scheduled.len() as i32).rev() {
+            for easy_count in (min_easy.min(scheduled.len() as i32)..=scheduled.len() as i32).rev()
+            {
                 let easy_count = easy_count as usize;
-                let runs =
-                    long_days.len() + sessions.len() + easy_count + roles.shakeouts.len();
+                let runs = long_days.len() + sessions.len() + easy_count + roles.shakeouts.len();
                 // A run cap stands in for the share; without one, a week of too few runs to be held to the share
                 // splits evenly instead.
                 let even =
@@ -2278,11 +2375,13 @@ impl PlanContext {
                 let upper_share = if upper && runs as i32 >= daniels_bands::UPPER_SHARE_MIN_RUNS {
                     let share = daniels_bands::UPPER_LONG_RUN_SHARE * (target + shakeout_volume);
                     let whole = volume_math::whole_units(share, self.unit);
-                    Some(if whole * (runs as i32) < self.whole_units(target + shakeout_volume) {
-                        volume_math::ceil_units(share, self.unit)
-                    } else {
-                        whole
-                    })
+                    Some(
+                        if whole * (runs as i32) < self.whole_units(target + shakeout_volume) {
+                            volume_math::ceil_units(share, self.unit)
+                        } else {
+                            whole
+                        },
+                    )
                 } else {
                     None
                 };
@@ -2294,21 +2393,26 @@ impl PlanContext {
                 let max_run = run_limit_units.map(|l| cap.min(l)).unwrap_or(cap);
                 // The long run grows past its share only as far as the easy runs need to stay under it.
                 let divisor = easy_count as i32 + 1;
-                let grown = volume_math::floor_units(LONG_RUN_SHARE * target, self.unit).max(
-                    available / divisor + if available % divisor == 0 { 0 } else { 1 },
-                );
+                let grown = volume_math::floor_units(LONG_RUN_SHARE * target, self.unit)
+                    .max(available / divisor + if available % divisor == 0 { 0 } else { 1 });
                 let long_run = roles.long.map(|d| {
                     (
                         d,
-                        max_run
-                            .min(roles.long_cap.unwrap_or(max_run))
-                            .min(if even { available / divisor } else { grown }),
+                        max_run.min(roles.long_cap.unwrap_or(max_run)).min(if even {
+                            available / divisor
+                        } else {
+                            grown
+                        }),
                     )
                 });
                 let long = long_run.map(|(_, u)| u);
                 let run_cap = long.unwrap_or(max_run);
                 let easy_days: Vec<DayNum> = match &roles.race_week_days {
-                    Some(r) => r.iter().skip(r.len().saturating_sub(easy_count)).copied().collect(),
+                    Some(r) => r
+                        .iter()
+                        .skip(r.len().saturating_sub(easy_count))
+                        .copied()
+                        .collect(),
                     None => {
                         let fixed: BTreeSet<DayNum> = long_days
                             .iter()
@@ -2319,10 +2423,11 @@ impl PlanContext {
                         pick_spaced(&scheduled, easy_count as i32, &fixed)
                     }
                 };
-                let shares: Vec<i32> = distribute((available - long.unwrap_or(0)).max(0), easy_count as i32)
-                    .iter()
-                    .map(|&u| u.min(run_cap))
-                    .collect();
+                let shares: Vec<i32> =
+                    distribute((available - long.unwrap_or(0)).max(0), easy_count as i32)
+                        .iter()
+                        .map(|&u| u.min(run_cap))
+                        .collect();
                 // A held day's run takes no more than its cap (SPEC AC 33, 34, 50).
                 let easy_units: Vec<i32> = easy_days
                     .iter()
@@ -2342,8 +2447,12 @@ impl PlanContext {
                 let shape = Shape {
                     sessions: sessions.clone(),
                     quality_days: quality_days.clone(),
-                    long: long_run.clone(),
-                    easy: easy_days.iter().zip(easy_units.iter()).map(|(&d, &u)| (d, u)).collect(),
+                    long: long_run,
+                    easy: easy_days
+                        .iter()
+                        .zip(easy_units.iter())
+                        .map(|(&d, &u)| (d, u))
+                        .collect(),
                     spare,
                     run_cap,
                     holds,
@@ -2435,13 +2544,13 @@ impl PlanContext {
                         && (!even_split || roles.held.caps.contains_key(&day))
                 })
                 .and_then(|(_, step)| self.easy_with(date, units, step));
-            others.push(
-                with_extra.unwrap_or_else(|| self.easy_run(date, units)),
-            );
+            others.push(with_extra.unwrap_or_else(|| self.easy_run(date, units)));
         }
         others.extend(shakeouts.iter().cloned());
         let long = shape.long.as_ref().map(|&(day, units)| {
-            let mut step = self.builder.easy(self.even_split_long(units, &others, roles), self);
+            let mut step = self
+                .builder
+                .easy(self.even_split_long(units, &others, roles), self);
             step.label = Some(step_labels::LONG.to_string());
             self.draft(
                 self.date_in(index, day),
@@ -2462,9 +2571,8 @@ impl PlanContext {
     /// A quality session of `steps` on `date`, or the easy run its method runs instead
     /// ([`MethodPlanBuilder::as_easy`]).
     fn session(&self, date: NaiveDate, steps: &[StepNode]) -> Draft {
-        let week_offset =
-            date_stretch::days_between_long(self.spec.folder_start(), date) as i32
-                / crate::constants::DAYS_PER_WEEK as i32;
+        let week_offset = date_stretch::days_between_long(self.spec.folder_start(), date) as i32
+            / crate::constants::DAYS_PER_WEEK as i32;
         let easy = self
             .spec
             .full_week_of(week_offset)
@@ -2549,7 +2657,10 @@ impl PlanContext {
 
     /// The whole units `step` takes out of the run it rides in.
     fn units_of(&self, step: &StepNode) -> i32 {
-        volume_math::ceil_units(volume_of(&[step.clone()], self.volume_unit, false), self.unit)
+        volume_math::ceil_units(
+            volume_of(std::slice::from_ref(step), self.volume_unit, false),
+            self.unit,
+        )
     }
 
     /// An easy run of `units` on `date`.
@@ -2635,9 +2746,9 @@ impl PlanContext {
             .filter(|(_, w)| w.kind == WorkoutKind::Easy && !w.session)
             .map(|(i, _)| i)
             .collect();
-        let hills = self
-            .builder
-            .hill_sprints(full_week, hill_weeks, easy.len() as i32, &self.bands)?;
+        let hills =
+            self.builder
+                .hill_sprints(full_week, hill_weeks, easy.len() as i32, &self.bands)?;
         let held = self.held(week.index, &self.schedule.run_days);
         if self.splits_evenly(&held) {
             return None;
@@ -2647,7 +2758,8 @@ impl PlanContext {
         let plain: Vec<usize> = easy
             .into_iter()
             .filter(|&i| {
-                week.workouts[i].steps.len() == 1 && !held.blocked.contains(&day_num(week.workouts[i].date))
+                week.workouts[i].steps.len() == 1
+                    && !held.blocked.contains(&day_num(week.workouts[i].date))
             })
             .collect();
         if plain.is_empty() {
@@ -2660,15 +2772,25 @@ impl PlanContext {
             .filter(|(i, _)| !plain.contains(i))
             .map(|(_, w)| day_num(w.date))
             .collect();
-        let plain_days: Vec<DayNum> = plain.iter().map(|&i| day_num(week.workouts[i].date)).collect();
+        let plain_days: Vec<DayNum> = plain
+            .iter()
+            .map(|&i| day_num(week.workouts[i].date))
+            .collect();
         let day = *pick_spaced(&plain_days, 1, &others).first()?;
-        let run_idx = *plain.iter().find(|&&i| day_num(week.workouts[i].date) == day)?;
+        let run_idx = *plain
+            .iter()
+            .find(|&&i| day_num(week.workouts[i].date) == day)?;
         let run = &week.workouts[run_idx];
         let hill_run = self.easy_with(run.date, self.whole_units(run.volume), &hills)?;
         let mut workouts = week.workouts.clone();
         workouts[run_idx] = hill_run;
-        let with_hills = Week::new(week.index, workouts, week.quality_days.clone(), week.run_limit)
-            .with_before_away(week.unscaled().clone());
+        let with_hills = Week::new(
+            week.index,
+            workouts,
+            week.quality_days.clone(),
+            week.run_limit,
+        )
+        .with_before_away(week.unscaled().clone());
         let with_hills = if week.down_week {
             with_hills.with_down_week()
         } else {
@@ -2704,7 +2826,11 @@ impl PlanContext {
             let sessions = self.builder.sessions(self, full_week, count, t);
             let longest = sessions
                 .as_ref()
-                .map(|s| s.iter().map(|it| volume_of(it, self.volume_unit, false)).fold(0.0, f64::max))
+                .map(|s| {
+                    s.iter()
+                        .map(|it| volume_of(it, self.volume_unit, false))
+                        .fold(0.0, f64::max)
+                })
                 .unwrap_or(0.0);
             if longest <= limit + volume_math::VOLUME_EPSILON {
                 return sessions;
@@ -2722,20 +2848,18 @@ impl PlanContext {
     pub fn guarded_longest_run(&self, planned: &Week) -> Option<f64> {
         // The guard shortens the week as built, before its away days scale it.
         let week = planned.unscaled();
-        if week.run_limit.is_none() {
-            return None;
-        }
-        let longest = week.workouts.iter().map(|w| w.volume).fold(
-            f64::NEG_INFINITY,
-            |acc, v| if v > acc { v } else { acc },
-        );
-        let full_week = self
-            .spec
-            .full_week_of(week.index)
-            .expect("no full week");
+        week.run_limit?;
+        let longest = week
+            .workouts
+            .iter()
+            .map(|w| w.volume)
+            .fold(f64::NEG_INFINITY, |acc, v| if v > acc { v } else { acc });
+        let full_week = self.spec.full_week_of(week.index).expect("no full week");
         let unguarded = self.week(
             week.index,
-            self.spec.volume_ceiling.min(self.levels[(full_week - 1) as usize]),
+            self.spec
+                .volume_ceiling
+                .min(self.levels[(full_week - 1) as usize]),
             &self.full_week_roles,
             None,
         );
@@ -2772,9 +2896,8 @@ impl PlanContext {
                         None => node.clone(),
                         Some(add) => {
                             let mut leaf2 = leaf.clone();
-                            if leaf.distance_m.is_some() {
-                                leaf2.distance_m =
-                                    Some(leaf.distance_m.expect("some") + add as f64 * self.unit);
+                            if let Some(distance_m) = leaf.distance_m {
+                                leaf2.distance_m = Some(distance_m + add as f64 * self.unit);
                             } else {
                                 leaf2.duration_sec = Some(
                                     leaf.duration_sec.expect("a timed step")
@@ -2820,9 +2943,11 @@ impl PlanContext {
         race_date: NaiveDate,
         run_limit: Option<f64>,
     ) -> Week {
-        let days_before = |day: DayNum| date_stretch::days_between_long(self.date_in(week.index, day), race_date);
+        let days_before =
+            |day: DayNum| date_stretch::days_between_long(self.date_in(week.index, day), race_date);
         let long_out = roles.long.filter(|&d| {
-            days_before(d) < hard_days::long_run_window(&self.spec.method, Some(&self.taper().race_week))
+            days_before(d)
+                < hard_days::long_run_window(&self.spec.method, Some(&self.taper().race_week))
         });
         let quality_out: Vec<DayNum> = week
             .quality_days
@@ -2882,13 +3007,16 @@ impl PlanContext {
     }
 
     pub fn date_in(&self, week_index: i32, day: DayNum) -> NaiveDate {
-        self.spec
-            .folder_start()
-            + Duration::weeks(week_index as i64)
-            + Duration::days(day as i64)
+        self.spec.folder_start() + Duration::weeks(week_index as i64) + Duration::days(day as i64)
     }
 
-    fn draft(&self, date: NaiveDate, kind: WorkoutKind, steps: &[StepNode], note: Option<&str>) -> Draft {
+    fn draft(
+        &self,
+        date: NaiveDate,
+        kind: WorkoutKind,
+        steps: &[StepNode],
+        note: Option<&str>,
+    ) -> Draft {
         Draft {
             date,
             kind,
@@ -2970,7 +3098,10 @@ impl PlanContext {
             .collect();
         let recovery = !self.spec.goal.r#type().has_long_runs();
         let mut combined: Vec<(i32, Vec<Draft>)> = Vec::new();
-        for w in training.iter().skip(self.spec.lead_in_weeks().max(0) as usize) {
+        for w in training
+            .iter()
+            .skip(self.spec.lead_in_weeks().max(0) as usize)
+        {
             combined.push((combined.len() as i32, w.workouts.clone()));
         }
         combined.push((combined.len() as i32, race_week.to_vec()));
@@ -2980,7 +3111,7 @@ impl PlanContext {
                 // A week without a long run takes no share check: one its away days left without one (AC 39), one
                 // its limited weekdays leave too few run days for one (AC 40, 58), and every recovery week (AC 126),
                 // which the analysis does not hold to the share either ([`PlanType::has_long_runs`]).
-                let skip = (away.contains(&i) || self.full_week_roles.long.is_none() || recovery)
+                let skip = (away.contains(i) || self.full_week_roles.long.is_none() || recovery)
                     && workouts.iter().all(|w| w.kind != WorkoutKind::Long);
                 !skip
             })
@@ -3005,14 +3136,11 @@ impl PlanContext {
             && exceptions.len() as i32 <= method.long_run_exception_allowance()
             && !exceptions.windows(2).any(|pair| pair[1] == pair[0] + 1)
             && match self.spec.goal.r#type() {
-                PlanType::Race => {
-                    self.builder.shape_holds(
-                        &shape_volumes
-                            [self.spec.lead_in_weeks().max(0) as usize..],
-                        self.spec.build_weeks() - 1,
-                        &away,
-                    )
-                }
+                PlanType::Race => self.builder.shape_holds(
+                    &shape_volumes[self.spec.lead_in_weeks().max(0) as usize..],
+                    self.spec.build_weeks() - 1,
+                    &away,
+                ),
                 PlanType::Base => self.base_shape_holds(training),
                 PlanType::Maintenance | PlanType::PostRace => true,
             }
@@ -3038,8 +3166,11 @@ impl PlanContext {
         };
         let vol = |w: &Week| w.unscaled().volume();
         !clean.windows(2).any(|pair| {
-            pair[1].index == pair[0].index + 1 && vol(pair[1]) < vol(pair[0]) - volume_math::VOLUME_EPSILON
-        }) && clean.iter().all(|w| vol(w) <= vol(last) + volume_math::VOLUME_EPSILON)
+            pair[1].index == pair[0].index + 1
+                && vol(pair[1]) < vol(pair[0]) - volume_math::VOLUME_EPSILON
+        }) && clean
+            .iter()
+            .all(|w| vol(w) <= vol(last) + volume_math::VOLUME_EPSILON)
     }
 }
 
@@ -3084,12 +3215,15 @@ fn roles_around(spec: &PlanSpec, schedule: &Schedule, held: &Held) -> Roles {
     } else {
         None
     };
-    let open_without_long: Vec<DayNum> = open
-        .iter()
-        .filter(|&&d| Some(d) != long)
-        .copied()
-        .collect();
-    let quality = quality_on(spec, schedule, &open_without_long, run_days.len() as i32, long);
+    let open_without_long: Vec<DayNum> =
+        open.iter().filter(|&&d| Some(d) != long).copied().collect();
+    let quality = quality_on(
+        spec,
+        schedule,
+        &open_without_long,
+        run_days.len() as i32,
+        long,
+    );
     Roles {
         long,
         quality,
@@ -3107,7 +3241,11 @@ pub struct Layout {
 
 impl Layout {
     pub fn workouts(&self) -> Vec<Draft> {
-        let mut all: Vec<Draft> = self.training.iter().flat_map(|w| w.workouts.clone()).collect();
+        let mut all: Vec<Draft> = self
+            .training
+            .iter()
+            .flat_map(|w| w.workouts.clone())
+            .collect();
         all.extend(self.race_week.iter().cloned());
         all
     }
@@ -3173,7 +3311,11 @@ pub fn keeps_away_share(plan: &GeneratedPlan, unheld: &GeneratedPlan) -> bool {
         let away_days = run_days
             .iter()
             .filter(|&&d| {
-                away.contains(&(spec.folder_start() + Duration::weeks(week as i64) + Duration::days(d as i64)))
+                away.contains(
+                    &(spec.folder_start()
+                        + Duration::weeks(week as i64)
+                        + Duration::days(d as i64)),
+                )
             })
             .count() as i32;
         if away_days == 0 {
@@ -3402,7 +3544,10 @@ pub fn schedule(spec: &PlanSpec) -> Schedule {
     let quality_count = spec
         .goal
         .r#type()
-        .sessions_per_week(spec.method.max_quality_sessions_per_week(spec.runs_per_week))
+        .sessions_per_week(
+            spec.method
+                .max_quality_sessions_per_week(spec.runs_per_week),
+        )
         .min(spec.runs_per_week - MIN_NON_QUALITY_RUNS);
     // The race itself is exempt from unavailability; the runs before it are not. A plan without a race has no race
     // week.
@@ -3554,7 +3699,10 @@ mod tests {
 
     #[test]
     fn pick_spaced_clamps_corrupt_counts_to_available_days() {
-        assert_eq!(pick_spaced(&[MON, WED], 4, &BTreeSet::from([SUN])), vec![MON, WED]);
+        assert_eq!(
+            pick_spaced(&[MON, WED], 4, &BTreeSet::from([SUN])),
+            vec![MON, WED]
+        );
     }
 
     #[test]
@@ -3614,7 +3762,7 @@ mod tests {
                     "Synthetic plan".to_string(),
                     method.clone(),
                     start,
-                    goal.clone(),
+                    *goal,
                     goal.weeks(start),
                     5,
                     BTreeSet::new(),
@@ -3685,4 +3833,3 @@ mod tests {
         );
     }
 }
-

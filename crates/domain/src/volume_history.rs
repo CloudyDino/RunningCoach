@@ -31,12 +31,7 @@ pub fn basis(
 ) -> ProgressionBasis {
     ProgressionBasis {
         current_volume: current_volume(activities, today, unit, spans, reports),
-        recent_longest_run: longest_run(
-            activities,
-            today,
-            CURRENT_VOLUME_WEEKS as i32,
-            unit,
-        ),
+        recent_longest_run: longest_run(activities, today, CURRENT_VOLUME_WEEKS as i32, unit),
         peak_week: peak_week(activities, today, unit),
         recent_runs: run_spike_guard::history(activities, today, unit),
         ..Default::default()
@@ -100,11 +95,7 @@ pub fn left_out(
 /// The athlete's biggest week in `unit`: the largest volume of the [`PEAK_WEEK_LOOKBACK_WEEKS`]
 /// completed weeks before `today`'s week; None when none holds a run. Weeks under any span count like
 /// the rest, as time away only lowers a week (DOMAIN "New territory").
-pub fn peak_week(
-    activities: &[RunActivity],
-    today: NaiveDate,
-    unit: VolumeUnit,
-) -> Option<f64> {
+pub fn peak_week(activities: &[RunActivity], today: NaiveDate, unit: VolumeUnit) -> Option<f64> {
     completed_weeks(activities, today, PEAK_WEEK_LOOKBACK_WEEKS as i32)
         .iter()
         .map(|w| w.volume(unit))
@@ -149,11 +140,7 @@ pub fn longest_run(
     best
 }
 
-fn completed_weeks(
-    activities: &[RunActivity],
-    today: NaiveDate,
-    weeks: i32,
-) -> Vec<WeekVolume> {
+fn completed_weeks(activities: &[RunActivity], today: NaiveDate, weeks: i32) -> Vec<WeekVolume> {
     let current_week = monday_on_or_before(today);
     week_volume::weekly_volumes(
         activities,
@@ -225,7 +212,10 @@ mod tests {
             &[],
             std::slice::from_ref(&injury),
         );
-        assert_eq!((4000.0 + 12000.0 + 16000.0) / 3.0, basis.current_volume.unwrap());
+        assert_eq!(
+            (4000.0 + 12000.0 + 16000.0) / 3.0,
+            basis.current_volume.unwrap()
+        );
         assert_eq!(16000.0, basis.peak_week.unwrap());
         assert_eq!(16000.0, basis.recent_longest_run.unwrap());
     }

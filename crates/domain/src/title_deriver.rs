@@ -59,7 +59,8 @@ pub fn derive(
     if let Some(feature) = feature_title(doc, style, unit)? {
         return Ok(feature);
     }
-    if base.contains(RACE_NAME_MARKER) || doc.leaves().iter().any(|l| l.has_label(step_labels::RACE))
+    if base.contains(RACE_NAME_MARKER)
+        || doc.leaves().iter().any(|l| l.has_label(step_labels::RACE))
     {
         return Ok(base);
     }
@@ -99,7 +100,9 @@ fn feature_title(
             _ => continue,
         };
         // Only an INTERVAL work step names a feature title.
-        let work = block.work().filter(|w| w.intensity == StepIntensity::Interval);
+        let work = block
+            .work()
+            .filter(|w| w.intensity == StepIntensity::Interval);
         let kind = work.and_then(|w| {
             WORK_KINDS
                 .iter()
@@ -163,7 +166,11 @@ fn feature_title(
 
 /// [metres] as a title states a run's distance in [unit]: `4.5 mi`, `7.2 km`, `16 km`.
 fn distance(metres: f64, unit: DistanceUnit) -> Result<String, DecimalError> {
-    Ok(format!("{} {}", distance_figure(metres, unit)?, unit.label()))
+    Ok(format!(
+        "{} {}",
+        distance_figure(metres, unit)?,
+        unit.label()
+    ))
 }
 
 /// Metres of the top-level steps outside repeat blocks, minus the leaf at index [exclude]: the number before a
@@ -239,7 +246,13 @@ mod tests {
 
     #[test]
     fn titles_retain_their_distance_unit() {
-        let easy = leaf(step_labels::EASY, None, Some(2200.0), Some(DistanceUnit::KM), StepIntensity::Active);
+        let easy = leaf(
+            step_labels::EASY,
+            None,
+            Some(2200.0),
+            Some(DistanceUnit::KM),
+            StepIntensity::Active,
+        );
         let doc = WorkoutDoc {
             steps: vec![StepNode::Leaf(easy)],
         };
@@ -251,7 +264,13 @@ mod tests {
 
     #[test]
     fn a_plain_mile_run_takes_its_distance_base() {
-        let easy = leaf(step_labels::EASY, Some(1800), Some(4800.0), Some(DistanceUnit::MI), StepIntensity::Active);
+        let easy = leaf(
+            step_labels::EASY,
+            Some(1800),
+            Some(4800.0),
+            Some(DistanceUnit::MI),
+            StepIntensity::Active,
+        );
         let doc = WorkoutDoc {
             steps: vec![StepNode::Leaf(easy)],
         };
@@ -279,8 +298,20 @@ mod tests {
 
     #[test]
     fn a_strides_block_reads_easy_plus_feature() {
-        let stride = leaf(step_labels::STRIDES, Some(20), None, None, StepIntensity::Active);
-        let easy = leaf(step_labels::EASY, Some(1800), Some(4800.0), Some(DistanceUnit::MI), StepIntensity::Active);
+        let stride = leaf(
+            step_labels::STRIDES,
+            Some(20),
+            None,
+            None,
+            StepIntensity::Active,
+        );
+        let easy = leaf(
+            step_labels::EASY,
+            Some(1800),
+            Some(4800.0),
+            Some(DistanceUnit::MI),
+            StepIntensity::Active,
+        );
         let block = StepNode::Repeat(crate::workout_model::RepeatBlock {
             reps: 6,
             steps: vec![stride],
@@ -296,7 +327,13 @@ mod tests {
 
     #[test]
     fn an_embedded_threshold_touch_is_subtracted_from_the_easy_volume() {
-        let easy = leaf(step_labels::EASY, Some(1800), Some(4800.0), Some(DistanceUnit::MI), StepIntensity::Active);
+        let easy = leaf(
+            step_labels::EASY,
+            Some(1800),
+            Some(4800.0),
+            Some(DistanceUnit::MI),
+            StepIntensity::Active,
+        );
         let touch = leaf("T", Some(300), None, None, StepIntensity::Interval);
         let doc = WorkoutDoc {
             steps: vec![StepNode::Leaf(easy), StepNode::Leaf(touch)],
@@ -309,7 +346,13 @@ mod tests {
 
     #[test]
     fn a_race_labelled_session_is_titled_race() {
-        let race = leaf(step_labels::RACE, Some(3600), Some(10000.0), Some(DistanceUnit::MI), StepIntensity::Active);
+        let race = leaf(
+            step_labels::RACE,
+            Some(3600),
+            Some(10000.0),
+            Some(DistanceUnit::MI),
+            StepIntensity::Active,
+        );
         let doc = WorkoutDoc {
             steps: vec![StepNode::Leaf(race)],
         };
@@ -321,20 +364,38 @@ mod tests {
 
     #[test]
     fn a_current_name_keeps_its_base_but_loses_a_trailing_volume() {
-        let easy = leaf(step_labels::EASY, Some(1800), Some(4800.0), Some(DistanceUnit::MI), StepIntensity::Active);
+        let easy = leaf(
+            step_labels::EASY,
+            Some(1800),
+            Some(4800.0),
+            Some(DistanceUnit::MI),
+            StepIntensity::Active,
+        );
         let doc = WorkoutDoc {
             steps: vec![StepNode::Leaf(easy)],
         };
         // "Long Run 5 mi" keeps its "Long Run" base (the trailing volume is stripped), then the derived volume follows.
         assert_eq!(
-            derive(&doc, Some("Long Run 5 mi"), TitleStyle::Distance, DistanceUnit::MI).unwrap(),
+            derive(
+                &doc,
+                Some("Long Run 5 mi"),
+                TitleStyle::Distance,
+                DistanceUnit::MI
+            )
+            .unwrap(),
             "Long Run 3.0 mi"
         );
     }
 
     #[test]
     fn minutes_style_states_the_whole_minute_total() {
-        let easy = leaf(step_labels::EASY, Some(1800), None, None, StepIntensity::Active);
+        let easy = leaf(
+            step_labels::EASY,
+            Some(1800),
+            None,
+            None,
+            StepIntensity::Active,
+        );
         let doc = WorkoutDoc {
             steps: vec![StepNode::Leaf(easy)],
         };
@@ -347,7 +408,13 @@ mod tests {
     #[test]
     fn a_round_metric_rep_is_shown_metric() {
         // 400 m rep in a mile plan: a round metric rep stays metric.
-        let work = leaf("I", Some(180), Some(400.0), Some(DistanceUnit::MI), StepIntensity::Interval);
+        let work = leaf(
+            "I",
+            Some(180),
+            Some(400.0),
+            Some(DistanceUnit::MI),
+            StepIntensity::Interval,
+        );
         let block = StepNode::Repeat(crate::workout_model::RepeatBlock {
             reps: 6,
             steps: vec![work],

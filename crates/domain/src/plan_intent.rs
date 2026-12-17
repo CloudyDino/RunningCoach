@@ -82,7 +82,8 @@ impl PlanIntent {
                 run,
                 week_runs,
                 capped_runs,
-                self.daniels_max_run.filter(|_| method.id() == MethodId::Daniels),
+                self.daniels_max_run
+                    .filter(|_| method.id() == MethodId::Daniels),
                 true,
             )
     }
@@ -194,8 +195,7 @@ impl PlanIntent {
     /// Whether this plan was built after `layoff` ended (user feedback 2026-12-05): its last day is before
     /// yesterday, so a day before `today` followed it unmissed, and before `built_on`.
     pub fn built_after(&self, layoff: DateStretch, today: NaiveDate) -> bool {
-        layoff.last < today - Duration::days(1)
-            && self.built_on.is_some_and(|bo| layoff.last < bo)
+        layoff.last < today - Duration::days(1) && self.built_on.is_some_and(|bo| layoff.last < bo)
     }
 }
 
@@ -291,10 +291,8 @@ mod tests {
     fn a_stretch_running_into_full_week_1_keeps_its_whole_length_and_short_stretches_add_none() {
         let monday = monday();
         let tuesday = tuesday();
-        let into_week1 =
-            DateStretch::new(monday + Duration::days(5), monday + Duration::days(8));
-        let two_days =
-            DateStretch::new(monday + Duration::days(20), monday + Duration::days(21));
+        let into_week1 = DateStretch::new(monday + Duration::days(5), monday + Duration::days(8));
+        let two_days = DateStretch::new(monday + Duration::days(20), monday + Duration::days(21));
 
         let windows = PlanIntent {
             away_stretches: vec![into_week1, two_days],
@@ -302,7 +300,12 @@ mod tests {
         }
         .return_windows(Some(tuesday));
 
-        assert_eq!(vec![ReturnWindow { stretch: into_week1 }], windows);
+        assert_eq!(
+            vec![ReturnWindow {
+                stretch: into_week1
+            }],
+            windows
+        );
         assert_eq!(windows.len(), 1);
         assert_eq!(windows[0].stretch.days(), 4);
     }
@@ -333,7 +336,10 @@ mod tests {
             ..Default::default()
         };
 
-        assert_eq!(set(&[0, 1, 2, 3, 4, 6]), intent.held_week_indexes(monday, Some(monday)));
+        assert_eq!(
+            set(&[0, 1, 2, 3, 4, 6]),
+            intent.held_week_indexes(monday, Some(monday))
+        );
         assert_eq!(
             set(&[0, 1, 2, 3, 4, 6, 7, 8]),
             intent.exempt_week_indexes(monday, Some(monday))
@@ -354,18 +360,8 @@ mod tests {
             built_on: Some(monday + Duration::days(4)),
             ..Default::default()
         };
-        assert!(intent.caps_run(
-            tuesday,
-            5.0,
-            Some(monday),
-            VolumeUnit::DistanceM
-        ));
-        assert!(!intent.caps_run(
-            tuesday,
-            10000.0,
-            Some(monday),
-            VolumeUnit::DistanceM
-        ));
+        assert!(intent.caps_run(tuesday, 5.0, Some(monday), VolumeUnit::DistanceM));
+        assert!(!intent.caps_run(tuesday, 10000.0, Some(monday), VolumeUnit::DistanceM));
         assert!(intent.built_after(layoff, monday + Duration::days(5)));
         assert!(!intent.built_after(layoff, monday + Duration::days(3)));
     }

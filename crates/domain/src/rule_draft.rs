@@ -17,12 +17,12 @@ use crate::suggestion_action::SuggestionAction;
 use crate::suggestion_diff::PlanDiffLine;
 use crate::threshold_basis::ThresholdBasis;
 use crate::volume_math;
+use crate::week_spread::WeekCut;
 use crate::workout_classifier;
 use crate::workout_model::{
     step_labels, DistanceUnit, LeafStep, PaceBand, StepAmount, StepIntensity, StepNode, VolumeUnit,
     WorkoutDoc, Zone,
 };
-use crate::week_spread::WeekCut;
 use crate::workout_text_editor;
 
 /// One rule's proposal before the engine turns it into a suggestion. `target` and `after_steps`
@@ -147,11 +147,7 @@ pub fn easy_leaf(plan: &AnalysedPlan, volume: f64) -> LeafStep {
 }
 
 /// [`easy_leaf`] at an explicit pace.
-pub fn easy_leaf_at_pace(
-    plan: &AnalysedPlan,
-    volume: f64,
-    pace: Option<PaceBand>,
-) -> LeafStep {
+pub fn easy_leaf_at_pace(plan: &AnalysedPlan, volume: f64, pace: Option<PaceBand>) -> LeafStep {
     match plan.method.volume_unit() {
         VolumeUnit::DistanceM => LeafStep::new(
             Some(step_labels::EASY),
@@ -174,10 +170,7 @@ pub fn easy_leaf_at_pace(
 
 /// The easy pace a run edited to easy running keeps: `workout`'s own E-labelled pace, else `plan`'s
 /// ("pace bands stay").
-pub fn own_easy_pace(
-    plan: &AnalysedPlan,
-    workout: &ClassifiedWorkout,
-) -> Option<PaceBand> {
+pub fn own_easy_pace(plan: &AnalysedPlan, workout: &ClassifiedWorkout) -> Option<PaceBand> {
     workout_classifier::labelled_paces(std::slice::from_ref(&workout.workout))
         .get(&Zone::E)
         .copied()
@@ -234,7 +227,11 @@ pub fn shortened(
         .iter()
         .filter_map(|&i| {
             let leaf = leaf_at(steps, i);
-            let form = written.get(i).cloned().flatten().unwrap_or_else(|| leaf.clone());
+            let form = written
+                .get(i)
+                .cloned()
+                .flatten()
+                .unwrap_or_else(|| leaf.clone());
             WrittenAmount::of(plan, &form).map(|amount| (leaf.clone(), amount))
         })
         .collect();
@@ -413,7 +410,10 @@ impl WrittenAmount {
 
     /// `amount` rounded down to what the encoder can write.
     pub fn rounded_down(&self, amount: f64) -> f64 {
-        self.on_grid(amount + self.grid.unwrap_or(0.0) * volume_math::UNIT_SLACK, DecimalRounding::Floor)
+        self.on_grid(
+            amount + self.grid.unwrap_or(0.0) * volume_math::UNIT_SLACK,
+            DecimalRounding::Floor,
+        )
     }
 
     fn on_grid(&self, amount: f64, mode: DecimalRounding) -> f64 {
@@ -430,10 +430,7 @@ impl WrittenAmount {
         if self.time {
             LeafStep {
                 duration_sec: Some(kotlin_round(amount) as i32),
-                distance_m: self
-                    .leaf
-                    .distance_m
-                    .map(|d| d * (amount / self.own)),
+                distance_m: self.leaf.distance_m.map(|d| d * (amount / self.own)),
                 ..self.leaf.clone()
             }
         } else {
@@ -510,13 +507,12 @@ fn easy_leaf_indices(plan: &AnalysedPlan, steps: &[StepNode]) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter(|(_, node)| {
-            matches!(node, StepNode::Leaf(_))
-                && {
-                    let StepNode::Leaf(leaf) = node else {
-                        unreachable!()
-                    };
-                    !leaf.is_walk() && workout_classifier::zone_in(plan, leaf) == Zone::E
-                }
+            matches!(node, StepNode::Leaf(_)) && {
+                let StepNode::Leaf(leaf) = node else {
+                    unreachable!()
+                };
+                !leaf.is_walk() && workout_classifier::zone_in(plan, leaf) == Zone::E
+            }
         })
         .map(|(i, _)| i)
         .collect()
@@ -531,11 +527,7 @@ fn leaf_at(steps: &[StepNode], i: usize) -> &LeafStep {
 
 /// The volume, in `plan`'s unit, of `workout` with `steps`: how the analysis will measure it once
 /// edited.
-pub fn workout_volume(
-    plan: &AnalysedPlan,
-    workout: &ClassifiedWorkout,
-    steps: &[StepNode],
-) -> f64 {
+pub fn workout_volume(plan: &AnalysedPlan, workout: &ClassifiedWorkout, steps: &[StepNode]) -> f64 {
     let edited = PlanWorkout {
         doc: Some(WorkoutDoc {
             steps: steps.to_vec(),
@@ -562,11 +554,7 @@ pub fn workout_volume(
 /// The volume, in `plan`'s unit, of `workout`'s running outside repeat blocks with `steps`: the figure
 /// its derived title leads with ("Easy 3.8 mi + 6 Strides"), and so the one a suggestion's title and
 /// reason name a cut run by.
-pub fn running_volume(
-    plan: &AnalysedPlan,
-    workout: &ClassifiedWorkout,
-    steps: &[StepNode],
-) -> f64 {
+pub fn running_volume(plan: &AnalysedPlan, workout: &ClassifiedWorkout, steps: &[StepNode]) -> f64 {
     let leaves: Vec<StepNode> = steps
         .iter()
         .filter(|node| matches!(node, StepNode::Leaf(_)))
@@ -641,8 +629,13 @@ mod tests {
             }),
         ];
         let (plan, steps) = plan_for(steps);
-        let cut = shortened(&plan, plan.workouts.first().expect("the plan holds it"), &steps, 0.9 * METERS_PER_MILE)
-            .expect("the cut applies");
+        let cut = shortened(
+            &plan,
+            plan.workouts.first().expect("the plan holds it"),
+            &steps,
+            0.9 * METERS_PER_MILE,
+        )
+        .expect("the cut applies");
         let miles: Vec<f64> = cut
             .iter()
             .map(|node| match node {
@@ -677,8 +670,13 @@ mod tests {
             StepNode::Leaf(long),
         ];
         let (plan, steps) = plan_for(steps);
-        let cut = shortened(&plan, plan.workouts.first().expect("the plan holds it"), &steps, 9.92 * METERS_PER_MILE)
-            .expect("the cut applies");
+        let cut = shortened(
+            &plan,
+            plan.workouts.first().expect("the plan holds it"),
+            &steps,
+            9.92 * METERS_PER_MILE,
+        )
+        .expect("the cut applies");
         assert_eq!(1, cut.len());
         let StepNode::Leaf(only) = &cut[0] else {
             panic!("a leaf")
@@ -712,8 +710,13 @@ mod tests {
             )),
         ];
         let (plan, steps) = plan_for(steps);
-        let cut = shortened(&plan, plan.workouts.first().expect("the plan holds it"), &steps, 0.9 * METERS_PER_MILE)
-            .expect("the cut applies");
+        let cut = shortened(
+            &plan,
+            plan.workouts.first().expect("the plan holds it"),
+            &steps,
+            0.9 * METERS_PER_MILE,
+        )
+        .expect("the cut applies");
         let distances: Vec<f64> = cut
             .iter()
             .map(|node| match node {

@@ -81,10 +81,7 @@ mod tests {
 
     #[test]
     fn cap_survives_only_on_limited() {
-        assert_eq!(
-            day(Availability::Limited, Some(3600)).cap_sec,
-            Some(3600)
-        );
+        assert_eq!(day(Availability::Limited, Some(3600)).cap_sec, Some(3600));
         assert_eq!(day(Availability::Normal, Some(3600)).cap_sec, None);
         assert_eq!(day(Availability::Unavailable, Some(3600)).cap_sec, None);
         assert_eq!(day(Availability::Limited, None).cap_sec, None);

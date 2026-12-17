@@ -15,9 +15,13 @@ pub fn rebase_levels(
     revised_weeks: i32,
     lead_in: bool,
 ) -> WeekLevels {
-    let offset = (date_stretch::days_between_long(replaced_week1, revised_week1) / DAYS_PER_WEEK)
-        as i32;
-    let last = replaced.weeks.last().copied().unwrap_or(replaced.before_week1);
+    let offset =
+        (date_stretch::days_between_long(replaced_week1, revised_week1) / DAYS_PER_WEEK) as i32;
+    let last = replaced
+        .weeks
+        .last()
+        .copied()
+        .unwrap_or(replaced.before_week1);
     let level = |week: i32| -> f64 {
         if week < 0 {
             replaced.before_week1

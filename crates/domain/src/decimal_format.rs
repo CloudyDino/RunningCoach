@@ -35,7 +35,9 @@ fn require_finite(value: f64) -> Result<(), DecimalError> {
     if value.is_finite() {
         Ok(())
     } else {
-        Err(DecimalError("A finite decimal value is required".to_string()))
+        Err(DecimalError(
+            "A finite decimal value is required".to_string(),
+        ))
     }
 }
 
@@ -57,7 +59,12 @@ pub fn kotlin_double_to_string(value: f64) -> String {
         return if value > 0.0 { "Infinity" } else { "-Infinity" }.to_string();
     }
     if value == 0.0 {
-        return if value.is_sign_negative() { "-0.0" } else { "0.0" }.to_string();
+        return if value.is_sign_negative() {
+            "-0.0"
+        } else {
+            "0.0"
+        }
+        .to_string();
     }
     let mut buffer = ryu::Buffer::new();
     let shortest = buffer.format_finite(value);
@@ -136,7 +143,14 @@ fn fixed_decimal(value: f64, scale: i32) -> String {
     if value == f64::NEG_INFINITY {
         return "-Infinity".to_string();
     }
-    rounded_decimal_core(value, scale, true, true, &shortest_decimal(value), DecimalRounding::HalfUp)
+    rounded_decimal_core(
+        value,
+        scale,
+        true,
+        true,
+        &shortest_decimal(value),
+        DecimalRounding::HalfUp,
+    )
 }
 
 /// [metres] in [unit] as a title states a run's distance: one decimal in miles, or up to one decimal in kilometres.
@@ -146,7 +160,13 @@ pub fn distance_figure(metres: f64, unit: DistanceUnit) -> Result<String, Decima
         DistanceUnit::KM => {
             // JVM: formatDecimal(BigDecimal.valueOf(metres / unit.metres).setScale(1, HALF_UP).toDouble());
             // Wasm: formatDecimal(parseDecimal(rounded(metres / unit.metres, 1, fixed, preserveNegativeZero=false))).
-            let rounded = rounded_decimal(metres / METERS_PER_KM, 1, true, false, DecimalRounding::HalfUp)?;
+            let rounded = rounded_decimal(
+                metres / METERS_PER_KM,
+                1,
+                true,
+                false,
+                DecimalRounding::HalfUp,
+            )?;
             let parsed: f64 = rounded
                 .parse()
                 .map_err(|_| DecimalError(format!("cannot parse {rounded}")))?;
@@ -201,9 +221,7 @@ fn rounded_decimal_core(
         Some(at) => (
             unsigned[..at].to_string(),
             // ryu always emits a valid exponent; a bad one is a bug, not user input.
-            unsigned[at + 1..]
-                .parse::<i32>()
-                .expect("ryu exponent"),
+            unsigned[at + 1..].parse::<i32>().expect("ryu exponent"),
         ),
     };
     let dot = mantissa.find('.').unwrap_or(mantissa.len());
@@ -295,7 +313,11 @@ mod tests {
             (-0.001, "0", "-0.0"),
             (-0.0, "0", "-0.0"),
             (1e-7, "0", "0.0"),
-            (1e23, "100000000000000000000000", "100000000000000000000000.0"),
+            (
+                1e23,
+                "100000000000000000000000",
+                "100000000000000000000000.0",
+            ),
             (
                 999999999999999872.0,
                 "999999999999999900",

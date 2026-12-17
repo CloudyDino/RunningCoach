@@ -289,10 +289,7 @@ mod tests {
             ..PlanIntent::NONE
         };
         let label = "Volume peaks 3 weeks out, then falls every week";
-        assert_eq!(
-            Some(label.to_string()),
-            Rule::R5.check_name_for(&intent)
-        );
+        assert_eq!(Some(label.to_string()), Rule::R5.check_name_for(&intent));
         assert!(Rule::names_peak_check(label));
         assert_eq!(
             "Volume does not peak 3 weeks out, then fall",

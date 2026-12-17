@@ -85,12 +85,23 @@ pub fn for_stretches(
     stored: Option<GoalBeforeLayoff>,
     stretches: &[DateStretch],
 ) -> (GoalLine, Option<GoalUpdate>) {
-    let first = stretches.iter().map(|s| s.first).min().expect("non-empty stretches");
-    let last = stretches.iter().map(|s| s.last).max().expect("non-empty stretches");
+    let first = stretches
+        .iter()
+        .map(|s| s.first)
+        .min()
+        .expect("non-empty stretches");
+    let last = stretches
+        .iter()
+        .map(|s| s.last)
+        .max()
+        .expect("non-empty stretches");
     // A goal moved at once for these days and more, as a realigned plan moves it for its layoff and the stretches it
     // adds, already allows for them: moving it again for these alone would undo the others' share (SPEC AC 148).
     if let Some(s) = stored.as_ref() {
-        if s.layoff_start <= first && s.layoff_last >= last && (s.layoff_start < first || s.layoff_last > last) {
+        if s.layoff_start <= first
+            && s.layoff_last >= last
+            && (s.layoff_start < first || s.layoff_last > last)
+        {
             return (line(goal_sec, goal_sec, &[]), None);
         }
     }

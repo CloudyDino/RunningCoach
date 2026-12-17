@@ -11,12 +11,12 @@ use crate::daniels_bands;
 use crate::plan_generator::{self, DayNum, MethodPlanBuilder, PlanContext};
 use crate::plan_type::PlanType;
 use crate::progression_rule;
+use crate::training_method::MethodBands;
 use crate::volume_math;
 use crate::workout_model::{
-    DistanceUnit, LeafStep, PaceBand, RepeatBlock, StepIntensity, StepNode, VolumeUnit, Zone,
-    step_labels,
+    step_labels, DistanceUnit, LeafStep, PaceBand, RepeatBlock, StepIntensity, StepNode,
+    VolumeUnit, Zone,
 };
-use crate::training_method::MethodBands;
 
 /// Training phase of a Daniels week, in plan order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,7 +150,11 @@ impl MethodPlanBuilder for DanielsPlanBuilder {
                 .base_quality_week(full_week)
                 .then(|| sessions_for(Phase::T).expect("the T session always exists")),
             // T in weeks 1 and 3 of each 4-week block, R in weeks 2 and 4 (SPEC AC 120).
-            PlanType::Maintenance => sessions_for(if full_week % 2 == 1 { Phase::T } else { Phase::R }),
+            PlanType::Maintenance => sessions_for(if full_week % 2 == 1 {
+                Phase::T
+            } else {
+                Phase::R
+            }),
             // A recovery plan holds no session (SPEC AC 126).
             PlanType::PostRace => None,
         };
@@ -370,7 +374,11 @@ fn quality(session: &Session, plan: &PlanContext, target: f64) -> Option<Vec<Ste
     let mut best: Option<(Rep, i32)> = None;
     for rep in &session.reps {
         // A mile rep is run as 1.6 km in a plan written in kilometres.
-        let rep = if rep.unit == DistanceUnit::MI { mile } else { *rep };
+        let rep = if rep.unit == DistanceUnit::MI {
+            mile
+        } else {
+            *rep
+        };
         let by_cap = MAX_REPS.min(volume_math::floor_units(zone_budget, rep.distance_m));
         // The band's slow end gives the longest a rep can take.
         let rep_sec = rep.distance_m / METERS_PER_MILE * band.slow_sec_per_mi;
@@ -456,7 +464,9 @@ pub fn shape_volume(volume: f64, races: &[(f64, bool)], current_volume: Option<f
     volume
         - races
             .iter()
-            .filter(|(race, goal)| *goal || progression_rule::race_left_out_of_volume(*race, current_volume))
+            .filter(|(race, goal)| {
+                *goal || progression_rule::race_left_out_of_volume(*race, current_volume)
+            })
             .map(|(race, _)| *race)
             .sum::<f64>()
 }

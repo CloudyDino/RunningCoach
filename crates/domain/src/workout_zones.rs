@@ -6,9 +6,7 @@ use std::collections::HashMap;
 use crate::plan_workout::PlanWorkout;
 use crate::training_method::MethodBands;
 use crate::workout_encodability::label_zone;
-use crate::workout_model::{
-    step_labels, LeafStep, PaceBand, StepIntensity, Zone,
-};
+use crate::workout_model::{step_labels, LeafStep, PaceBand, StepIntensity, Zone};
 
 pub const INJURY_CUT_LABEL: &str = "injury cut";
 
@@ -207,9 +205,17 @@ mod tests {
         );
         assert_eq!(
             Zone::E,
-            leaf_zone(&step(Some("  Injury cut 8 Mar"), StepIntensity::Active, None))
+            leaf_zone(&step(
+                Some("  Injury cut 8 Mar"),
+                StepIntensity::Active,
+                None
+            ))
         );
-        assert!(!is_labelled(&step(Some("unknown"), StepIntensity::Active, None)));
+        assert!(!is_labelled(&step(
+            Some("unknown"),
+            StepIntensity::Active,
+            None
+        )));
         assert!(is_labelled(&step(
             Some("Race effort"),
             StepIntensity::Active,
@@ -226,11 +232,7 @@ mod tests {
             steps: vec![
                 StepNode::Leaf(step(Some("T"), StepIntensity::Active, Some(first))),
                 StepNode::Leaf(step(Some("T"), StepIntensity::Active, Some(second))),
-                StepNode::Leaf(step(
-                    Some("stride"),
-                    StepIntensity::Active,
-                    Some(second),
-                )),
+                StepNode::Leaf(step(Some("stride"), StepIntensity::Active, Some(second))),
             ],
         };
         let workout = workout(Some(doc));
@@ -244,10 +246,15 @@ mod tests {
         let easy = step(Some("easy"), StepIntensity::Active, None);
         let recovery = step(None, StepIntensity::Rest, None);
         assert!(is_fully_labelled(&[workout(Some(WorkoutDoc {
-            steps: vec![StepNode::Leaf(easy.clone()), StepNode::Leaf(recovery.clone())],
+            steps: vec![
+                StepNode::Leaf(easy.clone()),
+                StepNode::Leaf(recovery.clone())
+            ],
         }))]));
         assert!(!is_fully_labelled(&[workout(None)]));
-        assert!(!is_fully_labelled(&[workout(Some(WorkoutDoc { steps: vec![] }))]));
+        assert!(!is_fully_labelled(&[workout(Some(WorkoutDoc {
+            steps: vec![]
+        }))]));
         assert!(!is_fully_labelled(&[workout(Some(WorkoutDoc {
             steps: vec![
                 StepNode::Leaf(easy.clone()),

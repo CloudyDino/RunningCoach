@@ -16,7 +16,9 @@ pub struct Prediction {
 
 /// The VDOT gain over `full_weeks` full weeks, race week included and the lead-in left out; 0 without a race date.
 fn gain(full_weeks: Option<i32>) -> i32 {
-    full_weeks.map(|weeks| MAX_GAIN.min(weeks / WEEKS_PER_VDOT)).unwrap_or(0)
+    full_weeks
+        .map(|weeks| MAX_GAIN.min(weeks / WEEKS_PER_VDOT))
+        .unwrap_or(0)
 }
 
 /// The race time over `distance_m` at `anchor_vdot` plus `gain`, rounded up; None when the VDOT tables cannot pace it.
@@ -61,7 +63,7 @@ mod tests {
         let predicted = vdot::plausible_race_time_sec_or_null(34.0, 10000.0).unwrap();
         assert_eq!(p.time_sec, predicted.ceil() as i32);
         assert!(p.time_sec < base.ceil() as i32); // fitter -> faster
-        // An implausible anchor VDOT gives None.
+                                                  // An implausible anchor VDOT gives None.
         assert!(predict(5.0, 10000.0, Some(8)).is_none());
     }
 

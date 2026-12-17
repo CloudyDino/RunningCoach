@@ -70,7 +70,10 @@ mod tests {
     fn pace_needs_positive_distance_and_moving_time() {
         // 1500 s over 5 km: 1500 / (5000/1609.344) = 482.8032 s/mi.
         let expected = 1500.0 / (5000.0 / 1609.344);
-        assert_eq!(activity(Some(5000.0), Some(1500)).pace_sec_per_mi(), Some(expected));
+        assert_eq!(
+            activity(Some(5000.0), Some(1500)).pace_sec_per_mi(),
+            Some(expected)
+        );
         assert!(activity(Some(0.0), Some(1500)).pace_sec_per_mi().is_none());
         assert!(activity(None, Some(1500)).pace_sec_per_mi().is_none());
         assert!(activity(Some(5000.0), None).pace_sec_per_mi().is_none());

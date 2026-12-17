@@ -278,7 +278,9 @@ mod tests {
     fn stored_reason_is_trimmed_and_capped_and_dropped_notes_name_the_problem() {
         assert_eq!(PlanDeviations::stored_reason("  Work trip \n"), "Work trip");
         assert_eq!(
-            PlanDeviations::stored_reason(&"x".repeat(250)).chars().count(),
+            PlanDeviations::stored_reason(&"x".repeat(250))
+                .chars()
+                .count(),
             MAX_REASON_LENGTH
         );
         let dropped = AcceptedDeviation {
@@ -292,10 +294,13 @@ mod tests {
         );
         let expected = PlanDeviations::dropped_note(&dropped);
         assert_eq!(
-            PlanDeviations::dropped_notes(&[dropped.clone(), AcceptedDeviation {
-                reason: PlanDeviations::DELETION_REASON.to_string(),
-                ..dropped
-            }]),
+            PlanDeviations::dropped_notes(&[
+                dropped.clone(),
+                AcceptedDeviation {
+                    reason: PlanDeviations::DELETION_REASON.to_string(),
+                    ..dropped
+                }
+            ]),
             vec![expected]
         );
     }

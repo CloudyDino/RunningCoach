@@ -10,7 +10,7 @@ use crate::constants::{
 };
 use crate::num::kotlin_round;
 use crate::taper_shape::{RaceWeekShape, Sharpener, TaperShape};
-use crate::vdot::{self, ZonePoint, VdotError};
+use crate::vdot::{self, VdotError, ZonePoint};
 use crate::volume_math::VOLUME_EPSILON;
 use crate::workout_model::{PaceBand, TitleStyle, VolumeUnit, Zone};
 
@@ -49,11 +49,12 @@ impl MethodBands {
             self.sub_t6,
             self.sub_t10,
             Some(self.rest),
-        ] {
-            if let Some(band) = band {
-                if !out.contains(&band) {
-                    out.push(band);
-                }
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !out.contains(&band) {
+                out.push(band);
             }
         }
         out
@@ -161,7 +162,11 @@ impl TrainingMethod {
         let total: f64 = week_runs.iter().sum();
         run <= self.long_run_max_share() * total + VOLUME_EPSILON
             || (!self.long_run_share_binds(week_runs.len() as i32 - capped_runs)
-                && week_runs.iter().filter(|v| **v >= run - VOLUME_EPSILON).count() > 1)
+                && week_runs
+                    .iter()
+                    .filter(|v| **v >= run - VOLUME_EPSILON)
+                    .count()
+                    > 1)
     }
 
     /// Per-session zone volume cap as a share of the week's volume, by zone.
@@ -351,7 +356,11 @@ impl DanielsMethod {
         } else {
             MARATHON_TAPER_SHARES.to_vec()
         };
-        TaperShape::new(weeks, DANIELS_RACE_WEEK_SHARE, self.race_week(race_distance_m))
+        TaperShape::new(
+            weeks,
+            DANIELS_RACE_WEEK_SHARE,
+            self.race_week(race_distance_m),
+        )
     }
 
     fn race_week(&self, race_distance_m: f64) -> RaceWeekShape {
@@ -463,7 +472,11 @@ impl SinglesMethod {
         } else {
             vec![MARATHON_TAPER_SHARE; self.marathon_taper_weeks(weekly_volume)]
         };
-        TaperShape::new(weeks, SINGLES_RACE_WEEK_SHARE, self.race_week(race_distance_m))
+        TaperShape::new(
+            weeks,
+            SINGLES_RACE_WEEK_SHARE,
+            self.race_week(race_distance_m),
+        )
     }
 
     fn race_week(&self, race_distance_m: f64) -> RaceWeekShape {
@@ -524,7 +537,8 @@ impl SinglesMethod {
     /// the first 7 days, and the rest round to whole weeks before it.
     fn marathon_taper_weeks(&self, weekly_sec: f64) -> usize {
         let hours = weekly_sec / SECONDS_PER_HOUR as f64;
-        let load = ((hours - SHORT_TAPER_HOURS) / (LONG_TAPER_HOURS - SHORT_TAPER_HOURS)).clamp(0.0, 1.0);
+        let load =
+            ((hours - SHORT_TAPER_HOURS) / (LONG_TAPER_HOURS - SHORT_TAPER_HOURS)).clamp(0.0, 1.0);
         let days = SHORT_TAPER_DAYS + load * (LONG_TAPER_DAYS - SHORT_TAPER_DAYS);
         kotlin_round((days - 7.0) / 7.0) as usize
     }
@@ -679,7 +693,14 @@ mod tests {
         assert_eq!(ten_k.race_week.easy_cuts, Some(vec![0.4, 0.3]));
         // Half: sharpener at 30K pace, cuts [0.4, 0.4, 0.2].
         let half = m.taper_shape(21097.5, 30000.0);
-        assert_eq!(half.race_week.sharpener.as_ref().unwrap().rep_pace_distance_m, 30000.0);
+        assert_eq!(
+            half.race_week
+                .sharpener
+                .as_ref()
+                .unwrap()
+                .rep_pace_distance_m,
+            30000.0
+        );
         assert_eq!(half.race_week.easy_cuts, Some(vec![0.4, 0.4, 0.2]));
         // Marathon: taper weeks scale with load.
         let light = m.taper_shape(42195.0, 6.0 * 3600.0); // 6 h -> load 0 -> 7 days -> 0 weeks
@@ -706,7 +727,7 @@ mod tests {
         assert!(sb.sub_t6.is_some());
         assert!(sb.sub_t10.is_some());
         assert_eq!(sb.by_zone().len(), 4); // E + 3 sub-T
-        // Sub-T spans race pace to 2% slower.
+                                           // Sub-T spans race pace to 2% slower.
         let sub_t3 = sb.sub_t3.unwrap();
         assert!((sub_t3.slow_sec_per_mi / sub_t3.fast_sec_per_mi - 1.02).abs() < 1e-9);
     }

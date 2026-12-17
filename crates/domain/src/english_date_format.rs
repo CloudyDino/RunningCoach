@@ -23,7 +23,11 @@ pub fn format_english_date(date: NaiveDate) -> String {
 
 /// Match the desktop's English `EEE d MMM yyyy` date presentation.
 pub fn format_english_weekday_date(date: NaiveDate) -> String {
-    format!("{} {}", WEEKDAYS[date.weekday().num_days_from_monday() as usize], format_english_date(date))
+    format!(
+        "{} {}",
+        WEEKDAYS[date.weekday().num_days_from_monday() as usize],
+        format_english_date(date)
+    )
 }
 
 /// Match the desktop's English `EEE d MMM` date presentation.

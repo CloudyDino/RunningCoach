@@ -28,7 +28,10 @@ impl PlanAvailability {
     }
 
     pub fn at(&self, date: NaiveDate) -> DayAvailability {
-        self.days.get(&date).copied().unwrap_or(DayAvailability::NORMAL)
+        self.days
+            .get(&date)
+            .copied()
+            .unwrap_or(DayAvailability::NORMAL)
     }
 
     /// The maximal runs of consecutive UNAVAILABLE `days` and `earlier_stretches` days, by first day: adjacent
@@ -75,7 +78,7 @@ impl PlanAvailability {
             }
         }
         // Stretches have unique first days, so this total order is deterministic.
-        out.sort_by(|a, b| a.0.first.cmp(&b.0.first));
+        out.sort_by_key(|a| a.0.first);
         out
     }
 }

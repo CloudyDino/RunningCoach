@@ -27,16 +27,12 @@ pub fn classify(workout: &PlanWorkout, zones: &[Zone], on_race_day: bool) -> Wor
         .starts_with(&LONG_RUN_TITLE.to_lowercase())
     {
         WorkoutKind::Long
-    } else if zones
-        .iter()
-        .any(|zone| QUALITY_ZONES.contains(zone))
+    } else if zones.iter().any(|zone| QUALITY_ZONES.contains(zone))
         || mentions(workout, TIME_TRIAL_MARKER)
     {
         WorkoutKind::Quality
     } else if workout.name.to_lowercase().contains(step_labels::LONG)
-        || leaves
-            .iter()
-            .any(|leaf| leaf.has_label(step_labels::LONG))
+        || leaves.iter().any(|leaf| leaf.has_label(step_labels::LONG))
     {
         WorkoutKind::Long
     } else {
@@ -120,6 +116,9 @@ mod tests {
             WorkoutKind::Long,
             classify(&workout("Easy", Some("Long")), &[], false)
         );
-        assert_eq!(WorkoutKind::Easy, classify(&workout("Easy", None), &[], false));
+        assert_eq!(
+            WorkoutKind::Easy,
+            classify(&workout("Easy", None), &[], false)
+        );
     }
 }

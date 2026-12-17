@@ -114,11 +114,11 @@ mod tests {
     fn recent_longest_window_matches_kotlin() {
         let date = d(2026, 11, 20);
         let runs = vec![
-            run(d(2026, 11, 19), 10.0),   // in window
-            run(d(2026, 10, 21), 50.0),   // exactly `from` (30 days before): included (date >= from)
-            run(d(2026, 10, 22), 20.0),   // in window
-            run(d(2026, 11, 20), 100.0),  // on date: excluded (date < date fails)
-            run(d(2026, 9, 1), 200.0),    // outside: excluded
+            run(d(2026, 11, 19), 10.0),  // in window
+            run(d(2026, 10, 21), 50.0),  // exactly `from` (30 days before): included (date >= from)
+            run(d(2026, 10, 22), 20.0),  // in window
+            run(d(2026, 11, 20), 100.0), // on date: excluded (date < date fails)
+            run(d(2026, 9, 1), 200.0),   // outside: excluded
         ];
         assert_eq!(recent_longest(date, &runs), Some(50.0));
     }
@@ -168,10 +168,14 @@ mod tests {
             average_heartrate: None,
             icu_training_load: None,
         };
-        let distance = history(&[activity.clone()], today, VolumeUnit::DistanceM);
+        let distance = history(
+            std::slice::from_ref(&activity),
+            today,
+            VolumeUnit::DistanceM,
+        );
         assert_eq!(distance.len(), 1);
         assert_eq!(distance[0].volume, 5000.0);
-        let time = history(&[activity.clone()], today, VolumeUnit::TimeSec);
+        let time = history(std::slice::from_ref(&activity), today, VolumeUnit::TimeSec);
         assert_eq!(time[0].volume, 1500.0);
         // An activity on today is excluded (date >= today).
         let on_today = RunActivity {

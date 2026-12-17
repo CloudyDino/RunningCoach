@@ -16,7 +16,12 @@ const MIN_RUNS: i32 = 2;
 pub const DOWN_WEEK_SHARE: f64 = 0.8;
 
 /// The full weeks that may become down weeks, before availability and size constraints.
-pub fn down_week_candidates(every: Option<i32>, weeks: i32, build_weeks: i32, r#type: PlanType) -> Vec<i32> {
+pub fn down_week_candidates(
+    every: Option<i32>,
+    weeks: i32,
+    build_weeks: i32,
+    r#type: PlanType,
+) -> Vec<i32> {
     let interval = match every {
         Some(interval) => interval,
         None => return Vec::new(),
@@ -58,7 +63,8 @@ pub fn down_week_size(
     let previous_long = previous_long?;
     let long_cap = volume_math::whole_units(DOWN_WEEK_SHARE * previous_long, unit);
     let target = DOWN_WEEK_SHARE * previous_volume;
-    if long_cap < minimum_units || volume_math::whole_units(target, unit) < MIN_RUNS * minimum_units {
+    if long_cap < minimum_units || volume_math::whole_units(target, unit) < MIN_RUNS * minimum_units
+    {
         return None;
     }
     Some(DownWeekSize {
@@ -73,10 +79,22 @@ mod tests {
 
     #[test]
     fn candidate_weeks_respect_plan_type_and_short_plans() {
-        assert_eq!(down_week_candidates(Some(3), 17, 17, PlanType::Base), vec![4, 8, 12, 16]);
-        assert_eq!(down_week_candidates(Some(3), 17, 17, PlanType::Race), vec![4, 8, 12]);
-        assert_eq!(down_week_candidates(Some(3), 8, 8, PlanType::Base), Vec::<i32>::new());
-        assert_eq!(down_week_candidates(None, 17, 17, PlanType::Base), Vec::<i32>::new());
+        assert_eq!(
+            down_week_candidates(Some(3), 17, 17, PlanType::Base),
+            vec![4, 8, 12, 16]
+        );
+        assert_eq!(
+            down_week_candidates(Some(3), 17, 17, PlanType::Race),
+            vec![4, 8, 12]
+        );
+        assert_eq!(
+            down_week_candidates(Some(3), 8, 8, PlanType::Base),
+            Vec::<i32>::new()
+        );
+        assert_eq!(
+            down_week_candidates(None, 17, 17, PlanType::Base),
+            Vec::<i32>::new()
+        );
     }
 
     #[test]

@@ -9,7 +9,11 @@ use crate::workout_model::{DistanceUnit, VolumeUnit};
 pub fn format_volume(method: &TrainingMethod, volume: f64, unit: DistanceUnit) -> String {
     match method.volume_unit() {
         VolumeUnit::DistanceM => {
-            format!("{} {}", format_one_decimal(volume / unit.metres()), unit.label())
+            format!(
+                "{} {}",
+                format_one_decimal(volume / unit.metres()),
+                unit.label()
+            )
         }
         VolumeUnit::TimeSec => format_minutes(volume),
     }
@@ -23,9 +27,18 @@ mod tests {
     #[test]
     fn distance_methods_format_miles_or_km() {
         let daniels = method_for(MethodId::Daniels);
-        assert_eq!(format_volume(&daniels, 4.2 * 1609.344, DistanceUnit::MI), "4.2 mi");
-        assert_eq!(format_volume(&daniels, 6.8 * 1000.0, DistanceUnit::KM), "6.8 km");
-        assert_eq!(format_volume(&daniels, 1609.344, DistanceUnit::MI), "1.0 mi");
+        assert_eq!(
+            format_volume(&daniels, 4.2 * 1609.344, DistanceUnit::MI),
+            "4.2 mi"
+        );
+        assert_eq!(
+            format_volume(&daniels, 6.8 * 1000.0, DistanceUnit::KM),
+            "6.8 km"
+        );
+        assert_eq!(
+            format_volume(&daniels, 1609.344, DistanceUnit::MI),
+            "1.0 mi"
+        );
     }
 
     #[test]

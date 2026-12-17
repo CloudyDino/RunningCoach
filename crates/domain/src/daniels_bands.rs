@@ -51,9 +51,10 @@ pub fn long_run_keeps_cap(
         return true;
     }
     week_runs.len() as i32 - capped_runs < UPPER_SHARE_MIN_RUNS
-        || run <= UPPER_LONG_RUN_SHARE * week
-            + progression_rule::rounding_tolerance(VolumeUnit::DistanceM)
-            + VOLUME_EPSILON
+        || run
+            <= UPPER_LONG_RUN_SHARE * week
+                + progression_rule::rounding_tolerance(VolumeUnit::DistanceM)
+                + VOLUME_EPSILON
 }
 
 #[cfg(test)]
@@ -88,19 +89,60 @@ mod tests {
         // No cap: always true.
         assert!(long_run_keeps_cap(100.0, &[100.0], 0, None, true));
         // Over the cap: false.
-        assert!(!long_run_keeps_cap(25000.0, &[25000.0], 0, Some(24140.16), true));
+        assert!(!long_run_keeps_cap(
+            25000.0,
+            &[25000.0],
+            0,
+            Some(24140.16),
+            true
+        ));
         // Under the cap in a small week: true.
-        assert!(long_run_keeps_cap(10000.0, &[10000.0, 8000.0], 0, Some(24140.16), true));
+        assert!(long_run_keeps_cap(
+            10000.0,
+            &[10000.0, 8000.0],
+            0,
+            Some(24140.16),
+            true
+        ));
         // A 40+ mi week with 4+ runs: within 25% of the week (75 mi total -> 18.75 mi share).
-        let week = vec![45.0 * 1609.344, 10.0 * 1609.344, 10.0 * 1609.344, 10.0 * 1609.344];
+        let week = vec![
+            45.0 * 1609.344,
+            10.0 * 1609.344,
+            10.0 * 1609.344,
+            10.0 * 1609.344,
+        ];
         let cap = 45.0 * 1609.344;
         // 11.25 mi is under the 18.75 mi share: passes.
-        assert!(long_run_keeps_cap(11.25 * 1609.344, &week, 0, Some(cap), true));
+        assert!(long_run_keeps_cap(
+            11.25 * 1609.344,
+            &week,
+            0,
+            Some(cap),
+            true
+        ));
         // 20 mi is over the share + tolerance: fails.
-        assert!(!long_run_keeps_cap(20.0 * 1609.344, &week, 0, Some(cap), true));
+        assert!(!long_run_keeps_cap(
+            20.0 * 1609.344,
+            &week,
+            0,
+            Some(cap),
+            true
+        ));
         // Fewer than 4 uncapped runs: the share does not apply.
-        assert!(long_run_keeps_cap(20.0 * 1609.344, &week, 2, Some(cap), true));
+        assert!(long_run_keeps_cap(
+            20.0 * 1609.344,
+            &week,
+            2,
+            Some(cap),
+            true
+        ));
         // upperShare false: the share does not apply.
-        assert!(long_run_keeps_cap(20.0 * 1609.344, &week, 0, Some(cap), false));
+        assert!(long_run_keeps_cap(
+            20.0 * 1609.344,
+            &week,
+            0,
+            Some(cap),
+            false
+        ));
     }
 }

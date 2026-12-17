@@ -12,7 +12,7 @@ use crate::volume_math::{self, VOLUME_EPSILON};
 use crate::workout_model::{DistanceUnit, VolumeUnit};
 
 /// The athlete volumes a plan's progression is built from (SPEC AC 40, 56, 65).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ProgressionBasis {
     /// Null without recent runs.
     pub current_volume: Option<f64>,
@@ -23,18 +23,6 @@ pub struct ProgressionBasis {
     pub peak_week: Option<f64>,
     /// Dated, comparable runs in the 30 days before the plan request, in this basis's method unit.
     pub recent_runs: Vec<RunVolume>,
-}
-
-impl Default for ProgressionBasis {
-    fn default() -> Self {
-        ProgressionBasis {
-            current_volume: None,
-            recent_longest_run: None,
-            current_volume_edited: false,
-            peak_week: None,
-            recent_runs: vec![],
-        }
-    }
 }
 
 /// Weeks each build level is held before it rises (AC 47, 48).
@@ -146,7 +134,15 @@ pub fn levels(
     per_session_step: f64,
     build_weeks: i32,
 ) -> Vec<f64> {
-    levels_with(current, runs_per_week, per_session_step, build_weeks, BUILD_HOLD_WEEKS, None, true)
+    levels_with(
+        current,
+        runs_per_week,
+        per_session_step,
+        build_weeks,
+        BUILD_HOLD_WEEKS,
+        None,
+        true,
+    )
 }
 
 /// `levels` with the Kotlin named parameters spelled out. A plan built with `build_hold_weeks` holds each build
@@ -171,8 +167,14 @@ pub fn levels_with(
         } else {
             build_hold_weeks
         };
-        let allowed =
-            allowed_after_with(level, weeks_at_level, runs_per_week, per_session_step, hold, rise_capped);
+        let allowed = allowed_after_with(
+            level,
+            weeks_at_level,
+            runs_per_week,
+            per_session_step,
+            hold,
+            rise_capped,
+        );
         if allowed != level {
             level = allowed;
             weeks_at_level = 0;
@@ -192,7 +194,14 @@ pub fn allowed_after(
     runs_per_week: i32,
     per_session_step: f64,
 ) -> f64 {
-    allowed_after_with(level, weeks_at_level, runs_per_week, per_session_step, BUILD_HOLD_WEEKS, true)
+    allowed_after_with(
+        level,
+        weeks_at_level,
+        runs_per_week,
+        per_session_step,
+        BUILD_HOLD_WEEKS,
+        true,
+    )
 }
 
 /// `allowed_after` with the Kotlin named parameters spelled out.
@@ -205,11 +214,12 @@ pub fn allowed_after_with(
     rise_capped: bool,
 ) -> f64 {
     if weeks_at_level >= build_hold_weeks {
-        level + if rise_capped {
-            build_rise_from(runs_per_week, per_session_step, level)
-        } else {
-            build_rise(runs_per_week, per_session_step)
-        }
+        level
+            + if rise_capped {
+                build_rise_from(runs_per_week, per_session_step, level)
+            } else {
+                build_rise(runs_per_week, per_session_step)
+            }
     } else {
         level
     }
@@ -240,7 +250,8 @@ pub fn baseline_run(
             return longest.max(minimum_run);
         }
     }
-    let share = (kotlin_round(current / runs_per_week as f64 / rounding_step) as i32) as f64 * rounding_step;
+    let share = (kotlin_round(current / runs_per_week as f64 / rounding_step) as i32) as f64
+        * rounding_step;
     recent_longest.unwrap_or(0.0).max(share).max(minimum_run)
 }
 
@@ -282,8 +293,14 @@ mod tests {
 
     #[test]
     fn rounding_unit_and_tolerance() {
-        assert_eq!(rounding_unit(VolumeUnit::DistanceM, DistanceUnit::MI), 160.9344);
-        assert_eq!(rounding_unit(VolumeUnit::DistanceM, DistanceUnit::KM), 100.0);
+        assert_eq!(
+            rounding_unit(VolumeUnit::DistanceM, DistanceUnit::MI),
+            160.9344
+        );
+        assert_eq!(
+            rounding_unit(VolumeUnit::DistanceM, DistanceUnit::KM),
+            100.0
+        );
         assert_eq!(rounding_unit(VolumeUnit::TimeSec, DistanceUnit::MI), 60.0);
         // The tolerance is the mile's whatever the plan's unit.
         assert!((rounding_tolerance(VolumeUnit::DistanceM) - 321.8688).abs() < 1e-9);
@@ -293,10 +310,19 @@ mod tests {
     #[test]
     fn cap_volume_floors_to_whole_units() {
         // 3600 s capped on a distance plan at a 600 s/mi slow edge: 3600/600*1609.344 = 9656.064 m -> 60 tenths.
-        assert_eq!(cap_volume(3600, VolumeUnit::DistanceM, 600.0, DistanceUnit::MI), 60);
+        assert_eq!(
+            cap_volume(3600, VolumeUnit::DistanceM, 600.0, DistanceUnit::MI),
+            60
+        );
         // Time plan: whole minutes floored.
-        assert_eq!(cap_volume(3600, VolumeUnit::TimeSec, 600.0, DistanceUnit::MI), 60);
-        assert_eq!(cap_volume(3599, VolumeUnit::TimeSec, 600.0, DistanceUnit::MI), 59);
+        assert_eq!(
+            cap_volume(3600, VolumeUnit::TimeSec, 600.0, DistanceUnit::MI),
+            60
+        );
+        assert_eq!(
+            cap_volume(3599, VolumeUnit::TimeSec, 600.0, DistanceUnit::MI),
+            59
+        );
     }
 
     #[test]
@@ -339,7 +365,15 @@ mod tests {
     fn levels_full_hold_above_forces_the_long_hold() {
         // current 15 is above full_hold_above 12, so it is held BUILD_HOLD_WEEKS (4) even though the plan's
         // build_hold_weeks is the short 3: weeks 1-4 stay at 15, then the rise (capped at 30% of 15 = 4.5) gives 19.5.
-        let result = levels_with(15.0, 4, 1609.344, 8, SHORT_BUILD_HOLD_WEEKS, Some(12.0), true);
+        let result = levels_with(
+            15.0,
+            4,
+            1609.344,
+            8,
+            SHORT_BUILD_HOLD_WEEKS,
+            Some(12.0),
+            true,
+        );
         assert_eq!(result[0], 15.0);
         assert_eq!(result[1], 15.0);
         assert_eq!(result[2], 15.0);
@@ -347,7 +381,15 @@ mod tests {
         assert!((result[4] - 19.5).abs() < 1e-9, "result[4]={}", result[4]);
         // Below full_hold_above the short hold applies: weeks_at_level reaches 3 at index 3 and 3 >= 3, so index 3
         // is the first risen week: 10 + min(4 mi, 30% of 10 = 3) = 13.
-        let short = levels_with(10.0, 4, 1609.344, 8, SHORT_BUILD_HOLD_WEEKS, Some(12.0), true);
+        let short = levels_with(
+            10.0,
+            4,
+            1609.344,
+            8,
+            SHORT_BUILD_HOLD_WEEKS,
+            Some(12.0),
+            true,
+        );
         assert_eq!(short[0], 10.0);
         assert_eq!(short[1], 10.0);
         assert_eq!(short[2], 10.0);
@@ -360,7 +402,10 @@ mod tests {
         let risen = allowed_after(10.0, 4, 4, 1609.344);
         assert!(risen > 10.0);
         // Uncapped rise: 4 steps of 1 mi.
-        assert!((allowed_after_with(10.0, 4, 4, 1609.344, 4, false) - 10.0 - 4.0 * 1609.344).abs() < 1e-9);
+        assert!(
+            (allowed_after_with(10.0, 4, 4, 1609.344, 4, false) - 10.0 - 4.0 * 1609.344).abs()
+                < 1e-9
+        );
     }
 
     #[test]

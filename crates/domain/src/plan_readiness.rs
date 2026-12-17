@@ -64,19 +64,19 @@ pub fn assess(
     }
     let runs = request.runs_per_week + 1;
     let days = 7 - request.unavailable_days.len() as i32;
-    if runs <= *plan_request_validator::runs_per_week().end() && runs <= days {
-        if plan_request_validator::plan(&PlanRequest {
+    if runs <= *plan_request_validator::runs_per_week().end()
+        && runs <= days
+        && plan_request_validator::plan(&PlanRequest {
             runs_per_week: runs,
             ..request.clone()
         })
         .map(|plan| race_plan_fit::meets(&plan))
             == Some(true)
-        {
-            return Some(GeneratedPlanReadiness {
-                more_runs: Some(runs),
-                ..GeneratedPlanReadiness::new(fit)
-            });
-        }
+    {
+        return Some(GeneratedPlanReadiness {
+            more_runs: Some(runs),
+            ..GeneratedPlanReadiness::new(fit)
+        });
     }
     Some(GeneratedPlanReadiness {
         later_race_date: later_race_date(request, plan),

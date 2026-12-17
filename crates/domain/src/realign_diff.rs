@@ -102,7 +102,8 @@ mod tests {
                     proposed: Some("5 · Long".to_string()),
                 },
             ],
-            realign_diff(&current, &proposed, d(2026, 12, 30), &|v| (v as i64).to_string())
+            realign_diff(&current, &proposed, d(2026, 12, 30), &|v| (v as i64)
+                .to_string())
         );
     }
 
