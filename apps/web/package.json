@@ -4,10 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "wasm:build": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/src/wasm --dev",
-    "dev": "npm run wasm:build && vite",
+    "wasm:dev": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/src/wasm --dev",
+    "wasm:build": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/src/wasm --release",
+    "dev": "npm run wasm:dev && vite",
     "build": "npm run wasm:build && vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "npm run wasm:dev && svelte-check --tsconfig ./tsconfig.json",
     "preview": "vite preview"
   },
   "devDependencies": {
