@@ -98,8 +98,9 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `PlanLevelsCore.kt` | `plan_levels_core.rs` | `planLevels` (stored levels, else derived from the basis) |
 | `PlanLevels.kt` | `plan_levels.rs` | the four-argument `planLevels(AnalysedPlan, …)` overload |
 | `PlanRevision.kt` | `plan_revision.rs` | `RebasedWeeks`, `LAST_WEEK`, `rebase` (+ the facade delegations) |
+| `AnalysisInput.kt` | `analysis_input.rs` | everything one analysis reads: `judgesWeek`, `firstChangeableDay` |
 
-**Tests:** 239 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 241 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -110,9 +111,7 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 - `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
   query methods are ported (`plan_availability.rs`). `CalendarSpan` is now ported too, so `around` is unblocked.
 - `RunSpikeGuard.withPostRace` — used only by `Realigner`/`VolumeRules`/`PlanVerifier`, all pending.
-- `AnalysisInput.kt` — the last domain prerequisite before the rules cluster; `PlanRevision.kt` and its
-  helpers (`planLevels`, `rebaseLevels`, `withChangedLongestRuns`, `revisionWorkouts`,
-  `firstChangeableDay`) are now ported.
+  `AnalysisInput` is now ported too, so the rules cluster's prerequisites are complete.
 - `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`).
   `RaceReadinessTest.kt` is now mirrored in `race_readiness.rs` (23 of its 24 tests; the first,
   `shared date presentation matches desktop for each month and extended years`, is a java.time-vs-Kotlin
