@@ -240,7 +240,11 @@ class TimeOffHolderTest {
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
             val graph = SessionGraph(session, WriteRecoveries())
 
-            TimeOffHolder(session, backgroundScope, graph.availability).load().join()
+            TimeOffHolder(
+                DesktopTimeOffSession(session, graph.availability),
+                backgroundScope,
+                services.logger,
+            ).load().join()
 
             val failures = logged.filter { it.startsWith("Load failed") }
             assertTrue(failures.isNotEmpty() && failures.all { Regex("Load failed: \\w+").matches(it) }, "$logged")

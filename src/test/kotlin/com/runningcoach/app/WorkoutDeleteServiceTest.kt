@@ -133,7 +133,9 @@ class WorkoutDeleteServiceTest {
             server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") { respondJson("""{"training_plan_id":$ownerApplied}""") }
             server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
                 if ("folders" in failing) return@on respondJson("{}", HttpStatusCode.BadRequest)
-                respondJson("""[{"id":$FOLDER_ID,"name":"Winter base","start_date_local":"${start}T00:00:00"}]""")
+                respondJson(
+                    """[{"id":$FOLDER_ID,"athlete_id":"$OWNER","name":"Winter base","start_date_local":"${start}T00:00:00"}]""",
+                )
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") {
                 if ("workouts" in failing) return@on respondJson("{}", HttpStatusCode.BadRequest)

@@ -31,13 +31,10 @@ const val DASHBOARD_WEEKS = 12
  * How a platform's session differs, stated once rather than by platform:
  * - [athleteZoneRequired]: a write's "today" must come from the athlete's own time zone; without one it is refused (the
  *   browser), rather than taken from this device's zone (the desktop).
- * - [ownerScopedFolders]: a folder the owner's list returns without an `athlete_id` is the owner's (the desktop's
- *   legacy reading); otherwise it stays unowned and is never written as anyone's.
  * - [looseCalendarWorkoutEdits] and [looseCalendarWorkoutRecoveryRequired]: see [CalendarEditSession].
  */
 data class SessionPolicy(
     val athleteZoneRequired: Boolean = false,
-    val ownerScopedFolders: Boolean = false,
     val looseCalendarWorkoutEdits: Boolean = false,
     val looseCalendarWorkoutRecoveryRequired: Boolean = false,
 )
@@ -210,10 +207,7 @@ open class AppSession(
     ): List<CalendarEvent> = futureEvents(today, athleteId)
 
     /** The owner's workout library folders and plans; coached athletes' plans are written there too. */
-    final override suspend fun ownerFolders(): List<FolderSnapshot> =
-        reads.ownerFolders().let { folders ->
-            if (policy.ownerScopedFolders) folders.map { if (it.athleteId == null) it.copy(athleteId = ownerId) else it } else folders
-        }
+    final override suspend fun ownerFolders(): List<FolderSnapshot> = reads.ownerFolders()
 
     /** The workouts of the owner's folder [folderId], in creation order. */
     final override suspend fun folderWorkouts(folderId: Long): List<PlanWorkout> = reads.folderWorkouts(folderId)

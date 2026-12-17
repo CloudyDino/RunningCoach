@@ -27,16 +27,16 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * The app on every platform: a neutral launch screen while the stored connection is checked, then the sign-in page or,
- * once [signIn] has a session, [connected] (the platform's screens in the shared shell) opened on [initialTab]. The
+ * once [signIn] has a session, its platform services in the one shared connected shell, opened on [initialTab]. The
  * display choices, the window's size class and the "Access not revoked" warning are the same everywhere; [platform]
  * supplies only what differs.
  */
 @Composable
-fun <S : AppSession> RunningCoachApp(
+internal fun <S : AppSession> RunningCoachApp(
     platform: AppPlatform,
     signIn: SignInHolder<S>,
     initialTab: AppTab = AppTab.DASHBOARD,
-    connected: @Composable (session: S, display: DisplayHolder, tab: AppTab, onTab: (AppTab) -> Unit) -> Unit,
+    shortcuts: ShortcutRouter? = null,
 ) {
     val scope = rememberCoroutineScope()
     val display = remember { DisplayHolder(platform.display, scope, platform.log, signIn.localDataCleared) }
@@ -59,7 +59,21 @@ fun <S : AppSession> RunningCoachApp(
                                 // Outside key(session), so a key replace keeps the page; a logout leaves this branch, so
                                 // a reconnect opens on initialTab again.
                                 var tab by remember { mutableStateOf(initialTab) }
-                                key(session) { connected(session, display, tab) { tab = it } }
+                                key(session) {
+                                    val sessionScope = remember(session) { signIn.sessionScope(session) }
+                                    val services = remember(session) { platform.connected.create(session, sessionScope) }
+                                    ConnectedShell(
+                                        session,
+                                        sessionScope,
+                                        signIn,
+                                        display,
+                                        chrome,
+                                        services,
+                                        tab,
+                                        { tab = it },
+                                        shortcuts,
+                                    )
+                                }
                             }
                             state.starting -> LaunchScreen()
                             else -> SignInPage(signIn, chrome)

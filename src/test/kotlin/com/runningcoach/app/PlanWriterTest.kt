@@ -132,7 +132,7 @@ class PlanWriterTest {
                 val body = body(request)
                 val description = if (stripDescription) "null" else body["description"].toString()
                 folders +=
-                    """{"id":$FOLDER_ID,"name":${body["name"]},"start_date_local":${body["start_date_local"]},"description":$description}"""
+                    """{"id":$FOLDER_ID,"athlete_id":"$OWNER","name":${body["name"]},"start_date_local":${body["start_date_local"]},"description":$description}"""
                 respondJson("""{"id":$FOLDER_ID,"name":${body["name"]}}""")
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { respondJson(workouts.joinToString(",", "[", "]")) }

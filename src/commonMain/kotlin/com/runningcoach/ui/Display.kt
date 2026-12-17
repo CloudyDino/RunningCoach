@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+internal fun preferredUnits(preference: String?): Units = if (preference == "meters") Units.KILOMETRES else Units.MILES
+
 /** Whether form uses the device's intervals.icu preference or a local override. */
 enum class FormDisplay { FOLLOW_INTERVALS, PERCENT_OF_FITNESS, ABSOLUTE }
 

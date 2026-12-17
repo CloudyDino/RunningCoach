@@ -73,6 +73,19 @@ uses a character neither the subset fonts nor the browser's symbol fallbacks hav
 Cyrillic, Vietnamese or combining-mark character its original has; re-run the script after adding one to the ranges. The OFL
 licences stay beside the fonts in `composeResources/files/font`.
 
+## Shell and frames
+
+Desktop and web enter the same `RunningCoachApp`. JVM and Wasm bootstrap only window or viewport setup, startup
+guards, persistent-storage requests, time zones and font preloading; platform files then supply storage, credentials,
+write recovery, clock/logging and chrome services. One connected shell owns `AppSession`, `SessionGraph`, every shared
+holder, `AppEvents`, the write lock and all five screens.
+
+The frame is selected by window class, never by platform. Expanded uses the sidebar, narrower classes use an icon rail
+or compact rail, and phone uses `PhoneFrame` with the bottom bar and athlete sheet. A desktop window at a phone size
+therefore gets the phone frame too; normal desktop windows retain the minimum 640×600 render. Keyboard shortcuts are
+the one shell capability omitted by the web bootstrap: the web receives no `ShortcutRouter` or `LocalShortcuts`, so it
+shows neither the header shortcut button nor the Suggestions key hints.
+
 ## Dates
 
 One format wherever a full date is shown: `Mon 14 Dec 2026` (`formatDisplayDate`, `Dates.weekdayDayMonthYear`), in date
@@ -362,8 +375,8 @@ without the on-screen keyboard (`ScreenInsets.keyboardResize`, where Android's `
 shortens the page while typing), so a keyboard never swaps an upright phone's bottom bar for the rail, and its field's
 focus with it.
 
-Phone layouts are shared code, chosen by the window's class and never by platform: the desktop app's shell and the
-browser's both use the one `PhoneFrame` (bottom bar or rail, top bar, athlete sheet), the Calendar's agenda pieces
+Phone layouts are shared code, chosen by the window's class and never by platform: both desktop and web use the one
+`PhoneFrame` (bottom bar or rail, top bar, athlete sheet), the Calendar's agenda pieces
 (`CalendarPhone.kt`), `AdaptiveSheet` and the sign-in page (`SignInFrame`), so a desktop window at a phone's size gets
 them too. Only platform services stay per platform: the browser's safe area and keyboard (`LocalScreenInsets`, zero on
 the desktop), storage, sign-in, and the tooltip primitive (Material's on the web, `TooltipArea` on the desktop). Touch

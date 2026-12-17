@@ -18,13 +18,13 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.ui.SuggestionsRecovery
 import com.runningcoach.ui.SuggestionsSession
-import com.runningcoach.ui.WebThreshold
+import com.runningcoach.ui.ThresholdWriteRecovery
 
 internal class BrowserSuggestionsSession(
     private val session: BrowserSession,
     private val analysis: AnalysisService,
     private val accepting: AcceptService,
-    private val thresholdWriter: WebThreshold,
+    private val thresholdWriter: ThresholdWriteRecovery,
     private val detailsWriter: PlanDetailsWriter,
     private val revisions: RevisionService? = null,
     private val recovery: SuggestionsRecovery,

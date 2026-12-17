@@ -1063,10 +1063,10 @@ class CalendarMoveUiTest {
     private fun webTimeOff(
         session: com.runningcoach.app.AthleteSession,
         scope: CoroutineScope,
-    ): WebTimeOff {
+    ): TimeOffComponents {
         val timeOff = testDesktopTimeOffSession(session)
         val none =
-            object : WebThreshold {
+            object : ThresholdWriteRecovery {
                 override val state = MutableStateFlow(PendingWritesState())
 
                 override suspend fun refresh() = Unit
@@ -1080,6 +1080,6 @@ class CalendarMoveUiTest {
                     action: com.runningcoach.domain.SuggestionAction.WriteThreshold,
                 ) = error("Not used")
             }
-        return WebTimeOff(TimeOffHolder(timeOff, scope), none, none)
+        return TimeOffComponents(TimeOffHolder(timeOff, scope), none, none)
     }
 }

@@ -56,6 +56,22 @@ test("reviewed replacement keeps earlier workouts and deletes events from the ne
     expect(fake.workouts.filter(w => w.folder_id === newFolder.id).some(w => w.description.includes("km"))).toBe(true);
 });
 
+test("an applied plan is selected on Calendar without a manual refresh", async ({ page }) => {
+    const fake = await syntheticUpstream(page);
+    await openGenerator(page);
+    await page.getByRole("button", { name: "Create and apply" }).click({ force: true });
+    await expect(page.getByText(/Old plan.*is applied/)).toBeVisible();
+    await page.getByRole("button", { name: "Apply to Synthetic's calendar" }).click({ force: true });
+    await expect(page.getByText("Applied to Synthetic Runner's calendar.")).toBeVisible({ timeout: 60_000 });
+
+    await page.waitForTimeout(5_000);
+    const newFolder = fake.folders.find(folder => folder.id === fake.applied);
+    expect(newFolder).toBeDefined();
+    await page.getByRole("tab", { name: "Calendar", exact: true }).click({ force: true });
+    await expect(page.getByRole("button", { name: `Plan ${newFolder.name} · Daniels`, exact: true }))
+        .toBeVisible({ timeout: 10_000 });
+});
+
 test("a replacement review is refused when the applied plan changes", async ({ page }) => {
     const fake = await syntheticUpstream(page);
     await openGenerator(page);
@@ -228,6 +244,9 @@ test("Away revisions are available and the Plan header opens Realign", async ({ 
     expect(revision.id).not.toBe(originalPlan);
     expect(revision.description).toContain(`"revisedFrom":${originalPlan}`);
 
+    await page.getByRole("tab", { name: "Calendar", exact: true }).click({ force: true });
+    await expect(page.getByRole("button", { name: `Plan ${revision.name} · Daniels`, exact: true }))
+        .toBeVisible({ timeout: 10_000 });
     await page.getByRole("tab", { name: "Plan", exact: true }).click({ force: true });
     await expect(page.getByRole("button", { name: "Realign", exact: true })).toBeEnabled({ timeout: 30_000 });
     await page.getByRole("button", { name: "Realign", exact: true }).click({ force: true });

@@ -57,7 +57,7 @@ class CalendarDrawerKeyTest {
         server.onJson(
             HttpMethod.Get,
             "/athlete/$OWNER/folders",
-            body = """[{"id":8,"name":"Monday plan","start_date_local":"2027-03-01T00:00:00"}]""",
+            body = """[{"id":8,"athlete_id":"$OWNER","name":"Monday plan","start_date_local":"2027-03-01T00:00:00"}]""",
         )
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = """[{"id":81,"folder_id":8,"day":3,"name":"Easy"}]""")
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")

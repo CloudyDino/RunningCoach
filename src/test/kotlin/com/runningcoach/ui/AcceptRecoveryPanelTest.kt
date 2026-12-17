@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
-class WebAcceptRecoveryPanelTest {
+class AcceptRecoveryPanelTest {
     @Test
     fun `pending accept names athlete and workout before release`() =
         runComposeUiTest {
@@ -18,8 +18,8 @@ class WebAcceptRecoveryPanelTest {
             var checks = 0
             setContent {
                 RunningCoachTheme(ThemeMode.DARK) {
-                    WebAcceptRecoveryPanel(
-                        WebAcceptRecoveryState(pending = listOf(PendingWebAccept("id", "athlete", "Easy run"))),
+                    AcceptRecoveryPanel(
+                        AcceptPendingRecoveryState(pending = listOf(PendingAccept("id", "athlete", "Easy run"))),
                         false,
                         { "Runner" },
                         { checks++ },

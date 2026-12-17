@@ -68,20 +68,21 @@ internal class GeneratorTestbed(
         onWritten: () -> Unit = {},
         onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
         onPlanGenerated: () -> Unit = {},
-    ): Pair<AthleteSession, GeneratorHolder> {
+    ): Pair<AthleteSession, SharedGeneratorHolder> {
         val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, dispatcher)
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
         val holder =
-            GeneratorHolder(
-                session,
+            SharedGeneratorHolder(
+                AppGeneratorSession(session, { loadErrorText(it, session) }, services.logger),
                 PlanWriter(session, VerificationRunner(session)),
-                testPlanDetailsWriter(session),
                 holderScope,
                 compute ?: dispatcher,
                 onWritten,
                 onApplied,
-                onPlanGenerated,
+                planDetailsWriter = testPlanDetailsWriter(session),
+                log = services.logger,
+                onPlanGenerated = onPlanGenerated,
             )
         // Starts the athlete-change and write-lock collectors before the test acts.
         scope.testScheduler.runCurrent()
@@ -204,7 +205,7 @@ internal class GeneratorTestbed(
 
     /** Names the plan and sets a 12-week 10K race on [raceDate], at a ceiling every such plan fits under. */
     fun fillRace(
-        holder: GeneratorHolder,
+        holder: SharedGeneratorHolder,
         distanceM: Double = TEN_K_M,
     ) {
         holder.setName("Spring race")
@@ -251,7 +252,7 @@ internal class GeneratorTestbed(
  * Runs a load whose calendar read [held] holds, making [edit] while that read is in flight, after the load has read the
  * preferences and activities and before it writes the form; returns the state once the load has finished.
  */
-internal suspend fun GeneratorHolder.loadAround(
+internal suspend fun SharedGeneratorHolder.loadAround(
     held: GeneratorTestbed.HeldRead,
     edit: () -> Unit,
 ): GeneratorState {
@@ -264,13 +265,13 @@ internal suspend fun GeneratorHolder.loadAround(
 }
 
 /** The state once the load the last step started has finished: it starts on the test scheduler, then waits for the server. */
-internal suspend fun GeneratorHolder.reloaded(): GeneratorState {
+internal suspend fun SharedGeneratorHolder.reloaded(): GeneratorState {
     state.first { it.loading }
     return state.first { !it.loading }
 }
 
 /**
- * Waits out the plan builder's [GeneratorHolder.AUTO_PREVIEW_DELAY_MS] on the test's virtual clock, and a moment past it,
+ * Waits out the plan builder's [SharedGeneratorHolder.AUTO_PREVIEW_DELAY_MS] on the test's virtual clock, and a moment past it,
  * so the preview the last input change scheduled has been built, as it is after that pause in the app.
  */
-internal suspend fun waitForPreview() = delay(GeneratorHolder.AUTO_PREVIEW_DELAY_MS + 1)
+internal suspend fun waitForPreview() = delay(SharedGeneratorHolder.AUTO_PREVIEW_DELAY_MS + 1)

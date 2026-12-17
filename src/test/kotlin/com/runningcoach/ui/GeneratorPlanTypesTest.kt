@@ -287,7 +287,7 @@ class GeneratorPlanTypesTest {
                 preview.spec.availability.days
                     .mapKeys { it.key.toJavaLocalDate() },
             )
-            assertEquals(GeneratorHolder.CALENDAR_UNREAD_NOTE, holder.state.value.calendarNote)
+            assertEquals(SharedGeneratorHolder.CALENDAR_UNREAD_NOTE, holder.state.value.calendarNote)
             session.close()
         }
 
@@ -673,7 +673,7 @@ class GeneratorPlanTypesTest {
 
             holder.handOff(PlanType.BASE).join()
             // Past the wait a typed ceiling is saved after.
-            delay(GeneratorHolder.CEILING_SAVE_DELAY_MS * 2)
+            delay(SharedGeneratorHolder.CEILING_SAVE_DELAY_MS * 2)
 
             assertEquals(V_RACE_M, holder.state.value.ceiling.number)
             assertEquals(

@@ -3,14 +3,18 @@ package com.runningcoach.ui
 import androidx.compose.runtime.mutableStateOf
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisService
+import com.runningcoach.app.AppEvent
+import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
+import com.runningcoach.app.SessionGraph
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.app.WriteRecoveries
 import com.runningcoach.app.testPlanDetailsWriter
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
@@ -110,7 +114,7 @@ private val RUN_PATTERN_FIELDS = setOf(PlanRequestValidator.FIELD_RUNS_PER_WEEK,
 /** Each picker, stepper and toggle of the plan form, set as of today, with the fields it leaves. */
 enum class PickerSetter(
     val fields: Set<String>,
-    val set: (GeneratorHolder, LocalDate) -> Unit,
+    val set: (SharedGeneratorHolder, LocalDate) -> Unit,
 ) {
     RACE_DATE(setOf(PlanRequestValidator.FIELD_RACE_DATE), {
         h,
@@ -145,8 +149,9 @@ class GeneratorHolderTest {
     /** The testbed's holder, generating on [compute] when given. */
     private fun TestScope.holder(
         compute: CoroutineDispatcher? = null,
+        onWritten: () -> Unit = {},
         onPlanGenerated: () -> Unit = {},
-    ): Pair<AthleteSession, GeneratorHolder> = bed.holder(this, compute, onPlanGenerated = onPlanGenerated)
+    ): Pair<AthleteSession, SharedGeneratorHolder> = bed.holder(this, compute, onWritten = onWritten, onPlanGenerated = onPlanGenerated)
 
     /**
      * The owner's lookback: the 4 completed weeks before today's hold 20, 20, 15 and 23 km (10 + 8 km + a 5 km race),
@@ -188,7 +193,7 @@ class GeneratorHolderTest {
     }
 
     /** Fills a valid 12-week 10K request on top of the loaded anchors and ceiling. */
-    private fun GeneratorHolder.fillValidForm() {
+    private fun SharedGeneratorHolder.fillValidForm() {
         val start = PlanRequestValidator.defaultStartDate(today)
         setName("Spring 10K")
         setRaceDate(start.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY.toJavaDayOfWeek())).toKotlinLocalDate())
@@ -449,8 +454,8 @@ class GeneratorHolderTest {
      * Once any pending ceiling save has run, no override is stored and a reload shows the ceiling field blank again:
      * the default a blank field stands for is neither saved nor drafted (AC 68).
      */
-    private suspend fun TestScope.assertDefaultNotSaved(holder: GeneratorHolder) {
-        testScheduler.advanceTimeBy(GeneratorHolder.CEILING_SAVE_DELAY_MS + 1)
+    private suspend fun TestScope.assertDefaultNotSaved(holder: SharedGeneratorHolder) {
+        testScheduler.advanceTimeBy(SharedGeneratorHolder.CEILING_SAVE_DELAY_MS + 1)
         testScheduler.runCurrent()
         assertNull(
             bed.store
@@ -586,8 +591,60 @@ class GeneratorHolderTest {
         bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
     }
 
+    @Test
+    fun `a failed desktop plan write reloads the calendar while its launch still holds the shell lock`() =
+        runTest {
+            ownerActivities()
+            // The first workout POST fails after a folder was created; SharedGeneratorHolder then re-reads folder names.
+            bed.server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")
+            ownerWrites()
+            lateinit var generator: SharedGeneratorHolder
+            var eventWasLocked = false
+            val events = AppEvents()
+            val (session, holder) =
+                holder(
+                    onWritten = {
+                        eventWasLocked = generator.writeLaunches.value > 0
+                        events.emit(AppEvent.PlanWritten)
+                    },
+                )
+            generator = holder
+            val graph = SessionGraph(session, WriteRecoveries())
+            val calendar =
+                CalendarHolder(
+                    AppCalendarSession(session),
+                    backgroundScope,
+                    GraphCalendarServices(graph),
+                    DesktopTimeOffSession(session, graph.availability),
+                    AlwaysReadyCalendarEditGate(),
+                    NoCalendarRecovery(),
+                    onDeleted = { events.emit(AppEvent.CalendarEdited) },
+                    onSpansChanged = { events.emit(AppEvent.SpansChanged) },
+                    onMoved = { events.emit(AppEvent.CalendarEdited) },
+                )
+            calendar.withLock(LockState(listOf(LockSource(holder.writeLaunches, { it > 0 }))))
+            events.followShared({ _, _ -> }, {}, {}, reloadCalendar = { calendar.reloadAfterChange() }) {}
+            calendar.refresh().join()
+            val readsBeforeWrite =
+                bed.server.requests.count { it.method == HttpMethod.Get.value && it.path == "/athlete/$OWNER/training-plan" }
+
+            holder.previewValidPlan()
+            holder.createOnly().join()
+            advanceUntilIdle()
+
+            assertTrue(assertIs<CreateResult.Failure>(holder.state.value.result).failedCall.contains("/workouts"))
+            assertTrue(eventWasLocked, "PlanWritten is emitted before writeLaunches unlocks")
+            assertTrue(
+                bed.server.requests.count {
+                    it.method == HttpMethod.Get.value && it.path == "/athlete/$OWNER/training-plan"
+                } > readsBeforeWrite,
+                "the event reloaded the calendar while the producer's lock was busy",
+            )
+            session.close()
+        }
+
     /** Loads the owner, fills a valid form and previews it. */
-    private suspend fun GeneratorHolder.previewValidPlan() {
+    private suspend fun SharedGeneratorHolder.previewValidPlan() {
         load().join()
         fillValidForm()
         setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
@@ -903,7 +960,7 @@ class GeneratorHolderTest {
 
             holder.setGoalTime("52 min")
             waitForPreview()
-            assertNotNull(holder.state.value.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME])
+            assertNotNull(holder.state.value.fieldErrors[SharedGeneratorHolder.FIELD_GOAL_TIME])
             assertNull(holder.state.value.preview)
 
             holder.setGoalTime("1:02:30")
@@ -933,12 +990,12 @@ class GeneratorHolderTest {
 
             holder.setGoalTime("24:00:01")
             waitForPreview()
-            assertEquals("Enter a goal time of at most 24:00:00.", holder.state.value.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME])
+            assertEquals("Enter a goal time of at most 24:00:00.", holder.state.value.fieldErrors[SharedGeneratorHolder.FIELD_GOAL_TIME])
             assertNull(holder.state.value.preview)
 
             holder.setGoalTime("24:00:00")
             waitForPreview()
-            assertNull(holder.state.value.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME])
+            assertNull(holder.state.value.fieldErrors[SharedGeneratorHolder.FIELD_GOAL_TIME])
             assertEquals(
                 24 * 3600,
                 holder.state.value.preview
@@ -970,9 +1027,12 @@ class GeneratorHolderTest {
                 respondJson("[]")
             }
             var markStale: () -> Unit = {}
-            // Wired as the app wires them, on the same session.
-            val (session, holder) = bed.holder(this, onWritten = { markStale() })
-            val dashboard = DashboardHolder(session, backgroundScope)
+            val events = AppEvents()
+            // Wired as the shared shell wires them, on the same session.
+            val (session, holder) = bed.holder(this, onWritten = { events.emit(AppEvent.PlanWritten) })
+            lateinit var dashboard: DashboardHolder
+            dashboard = DashboardHolder(session, backgroundScope)
+            events.followShared({ _, _ -> }, { markStale() }, {}) { dashboard.refresh() }
             val verify = VerificationRunner(session)
             val suggestions =
                 SuggestionsHolder(
@@ -1031,7 +1091,7 @@ class GeneratorHolderTest {
      * The applied plan [APPLIED_ID] and another folder [OTHER_ID] in the library, a Create and apply over the former that
      * applies [FOLDER_ID] once confirmed, and Suggestions told of it; returns the session, the builder and Suggestions.
      */
-    private suspend fun TestScope.applyingOverPick(): Triple<AthleteSession, GeneratorHolder, SuggestionsHolder> {
+    private suspend fun TestScope.applyingOverPick(): Triple<AthleteSession, SharedGeneratorHolder, SuggestionsHolder> {
         var applied: Long? = APPLIED_ID
         ownerActivities { applied }
         ownerWrites(listOf("""{"id":$APPLIED_ID,"name":"Winter base"}""", """{"id":$OTHER_ID,"name":"Old plan"}""")) {
@@ -1250,8 +1310,18 @@ class GeneratorHolderTest {
             }
             var staled = 0
             val applied = mutableListOf<Pair<String, Long?>>()
-            val (session, holder) = bed.holder(this, onWritten = { staled++ }, onApplied = { a, f -> applied += a to f })
-            val dashboard = DashboardHolder(session, backgroundScope)
+            val events = AppEvents()
+            val (session, holder) =
+                bed.holder(
+                    this,
+                    onWritten = {
+                        events.emit(AppEvent.PlanWritten)
+                    },
+                    onApplied = { athlete, folder -> events.emit(AppEvent.PlanApplied(athlete, folder)) },
+                )
+            lateinit var dashboard: DashboardHolder
+            dashboard = DashboardHolder(session, backgroundScope)
+            events.followShared({ a, f -> applied += a to f }, { staled++ }, {}) { dashboard.refresh() }
             holder.previewValidPlan()
             dashboard.refresh().join()
 
@@ -1394,7 +1464,7 @@ class GeneratorHolderTest {
             holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
 
             // The scheduled preview starts, its generation held at the gate; the name edit comes while it computes.
-            testScheduler.advanceTimeBy(GeneratorHolder.AUTO_PREVIEW_DELAY_MS)
+            testScheduler.advanceTimeBy(SharedGeneratorHolder.AUTO_PREVIEW_DELAY_MS)
             testScheduler.runCurrent()
             holder.setName("Autumn 10K")
             gate.release()
@@ -1931,7 +2001,7 @@ class GeneratorHolderTest {
     }
 
     /** Loads the owner, fills a valid 3-run form with the ceiling [ceilingMiles] (blank for the default) and previews. */
-    private suspend fun GeneratorHolder.previewThreeRuns(ceilingMiles: String): GeneratorState {
+    private suspend fun SharedGeneratorHolder.previewThreeRuns(ceilingMiles: String): GeneratorState {
         load().join()
         fillValidForm()
         setRunsPerWeek(3)
@@ -2036,7 +2106,7 @@ class GeneratorHolderTest {
             waitForPreview()
 
             val state = holder.state.value
-            assertEquals(PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE, state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME])
+            assertEquals(PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE, state.fieldErrors[SharedGeneratorHolder.FIELD_CURRENT_VOLUME])
             assertEquals(PlanRequestValidator.NO_CEILING_MESSAGE, state.fieldErrors[PlanRequestValidator.FIELD_VOLUME_CEILING])
             assertNull(state.preview)
             assertNull(state.validation)
@@ -2396,7 +2466,7 @@ class GeneratorHolderTest {
             testScheduler.runCurrent()
             session.select(COACHED)
             testScheduler.runCurrent()
-            testScheduler.advanceTimeBy(GeneratorHolder.CEILING_SAVE_DELAY_MS + 1)
+            testScheduler.advanceTimeBy(SharedGeneratorHolder.CEILING_SAVE_DELAY_MS + 1)
             testScheduler.runCurrent()
             save.join()
 
@@ -2572,7 +2642,7 @@ class GeneratorHolderTest {
             val state = holder.previewThreeRuns("")
 
             assertNull(state.error)
-            assertEquals(GeneratorHolder.CALENDAR_UNREAD_NOTE, state.calendarNote)
+            assertEquals(SharedGeneratorHolder.CALENDAR_UNREAD_NOTE, state.calendarNote)
             assertEquals("20", state.currentVolumeHint(METERS_PER_MILE))
             assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
             session.close()
@@ -2611,7 +2681,7 @@ class GeneratorHolderTest {
             assertEquals("20", holder.state.value.currentVolumeHint(METERS_PER_MILE))
             assertEquals("", holder.state.value.currentVolumeText(METERS_PER_MILE))
             val state = holder.previewThreeRuns("")
-            assertNull(state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME])
+            assertNull(state.fieldErrors[SharedGeneratorHolder.FIELD_CURRENT_VOLUME])
             val spec = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}").spec
             assertEquals(20 * METERS_PER_MILE, spec.currentVolume, 1e-6)
             assertFalse(spec.basis.currentVolumeEdited)
@@ -2891,7 +2961,7 @@ class GeneratorHolderTest {
             )
             testScheduler.advanceTimeBy(EDIT_GAP_MS)
             holder.setRaceDistance(TEN_K_M)
-            testScheduler.advanceTimeBy(GeneratorHolder.AUTO_PREVIEW_DELAY_MS - 1)
+            testScheduler.advanceTimeBy(SharedGeneratorHolder.AUTO_PREVIEW_DELAY_MS - 1)
             testScheduler.runCurrent()
 
             // The first edit's preview would have been due by now; each edit cancelled the one before.
@@ -2900,7 +2970,7 @@ class GeneratorHolderTest {
             testScheduler.runCurrent()
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}")
             assertEquals(PlanGenerator.safeRampPeak(plan.spec), plan.spec.volumeCeiling)
-            testScheduler.advanceTimeBy(10 * GeneratorHolder.AUTO_PREVIEW_DELAY_MS)
+            testScheduler.advanceTimeBy(10 * SharedGeneratorHolder.AUTO_PREVIEW_DELAY_MS)
             testScheduler.runCurrent()
             assertEquals(1, previews.size)
             session.close()
@@ -2920,7 +2990,7 @@ class GeneratorHolderTest {
             assertEquals(
                 mapOf(
                     PlanRequestValidator.FIELD_RACE_DATE to PlanRequestValidator.RACE_DATE_MISSING,
-                    GeneratorHolder.FIELD_NAME to "Enter a plan name.",
+                    SharedGeneratorHolder.FIELD_NAME to "Enter a plan name.",
                 ),
                 holder.state.value.fieldErrors,
             )
@@ -2942,14 +3012,14 @@ class GeneratorHolderTest {
             waitForPreview()
 
             val fresh = holder.state.value
-            assertEquals(setOf(PlanRequestValidator.FIELD_RACE_DATE, GeneratorHolder.FIELD_NAME), fresh.fieldErrors.keys)
+            assertEquals(setOf(PlanRequestValidator.FIELD_RACE_DATE, SharedGeneratorHolder.FIELD_NAME), fresh.fieldErrors.keys)
             assertEquals(emptyMap(), fresh.shownErrors)
             // Nothing can be written yet, but the buttons take a press, so Create is never a silent dead end.
             assertFalse(fresh.canWrite)
             assertTrue(fresh.createPressable)
 
-            holder.leave(GeneratorHolder.FIELD_NAME)
-            assertEquals(mapOf(GeneratorHolder.FIELD_NAME to "Enter a plan name."), holder.state.value.shownErrors)
+            holder.leave(SharedGeneratorHolder.FIELD_NAME)
+            assertEquals(mapOf(SharedGeneratorHolder.FIELD_NAME to "Enter a plan name."), holder.state.value.shownErrors)
 
             holder.createAndApply().join()
             val submitted = holder.state.value
@@ -3035,18 +3105,18 @@ class GeneratorHolderTest {
             holder.load().join()
             waitForPreview()
             assertEquals("", holder.state.value.name)
-            assertNotNull(holder.state.value.fieldErrors[GeneratorHolder.FIELD_NAME], "a Race plan with no race date has no name")
+            assertNotNull(holder.state.value.fieldErrors[SharedGeneratorHolder.FIELD_NAME], "a Race plan with no race date has no name")
 
             holder.setPlanType(PlanType.BASE)
             assertTrue(
                 holder.state.value.name
                     .isNotBlank(),
             )
-            assertNull(holder.state.value.shownErrors[GeneratorHolder.FIELD_NAME], "no error between the switch and the next preview")
+            assertNull(holder.state.value.shownErrors[SharedGeneratorHolder.FIELD_NAME], "no error between the switch and the next preview")
 
             holder.setName("")
-            holder.leave(GeneratorHolder.FIELD_NAME)
-            assertNotNull(holder.state.value.shownErrors[GeneratorHolder.FIELD_NAME])
+            holder.leave(SharedGeneratorHolder.FIELD_NAME)
+            assertNotNull(holder.state.value.shownErrors[SharedGeneratorHolder.FIELD_NAME])
             session.close()
         }
 
@@ -3235,7 +3305,7 @@ class GeneratorHolderTest {
 
             val state = holder.state.value
             assertNotNull(state.preview, "${state.fieldErrors}")
-            assertEquals(mapOf(GeneratorHolder.FIELD_NAME to "Enter a plan name."), state.fieldErrors)
+            assertEquals(mapOf(SharedGeneratorHolder.FIELD_NAME to "Enter a plan name."), state.fieldErrors)
             assertFalse(state.canWrite)
             holder.createOnly().join()
             holder.createAndApply().join()

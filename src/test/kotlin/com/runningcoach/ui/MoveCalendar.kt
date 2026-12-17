@@ -194,8 +194,8 @@ internal class MoveCalendar(
         server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
             if (failFolderReadsAfterWrites && server.writes().isNotEmpty()) return@on respondJson("{}", HttpStatusCode.BadRequest)
             respondJson(
-                """[{"id":$PLAN,"name":"Spring plan","start_date_local":"${START}T00:00:00"},""" +
-                    """{"id":$OTHER,"name":"Other plan","start_date_local":"${START}T00:00:00"}]""",
+                """[{"id":$PLAN,"name":"Spring plan","start_date_local":"${START}T00:00:00","athlete_id":"$OWNER"},""" +
+                    """{"id":$OTHER,"name":"Other plan","start_date_local":"${START}T00:00:00","athlete_id":"$OWNER"}]""",
             )
         }
         server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { request ->

@@ -35,7 +35,7 @@ class PendingWritesPanelUiTest {
             val pending = PendingWrite("t1", "i1", "Run threshold pace")
             val calls = mutableListOf<String>()
             val threshold =
-                object : WebThreshold {
+                object : ThresholdWriteRecovery {
                     override val state = MutableStateFlow(PendingWritesState(listOf(pending)))
 
                     override suspend fun refresh() = Unit

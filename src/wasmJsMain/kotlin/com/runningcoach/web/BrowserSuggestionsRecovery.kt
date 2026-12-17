@@ -1,10 +1,10 @@
 package com.runningcoach.web
 
+import com.runningcoach.ui.AcceptPendingRecovery
 import com.runningcoach.ui.PendingWrites
 import com.runningcoach.ui.PlanRecovery
 import com.runningcoach.ui.SuggestionsRecovery
-import com.runningcoach.ui.WebAcceptRecovery
-import com.runningcoach.ui.WebThreshold
+import com.runningcoach.ui.ThresholdWriteRecovery
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * write; each entry is checked or released by hand (SPEC 256-261, 279-280).
  */
 internal class BrowserSuggestionsRecovery(
-    private val accept: WebAcceptRecovery,
-    private val threshold: WebThreshold,
+    private val accept: AcceptPendingRecovery,
+    private val threshold: ThresholdWriteRecovery,
     private val details: PendingWrites,
     private val plans: PlanRecovery,
     private val selected: () -> String,

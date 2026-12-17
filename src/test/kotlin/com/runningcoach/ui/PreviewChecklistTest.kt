@@ -70,18 +70,21 @@ class PreviewChecklistTest {
         val complete = form.copy(raceDate = LocalDate(2027, 3, 21))
         val done = previewChecklist(complete, names)
         val errors =
-            linkedMapOf(GeneratorHolder.FIELD_NAME to "Enter a plan name.", PlanRequestValidator.FIELD_RUNS_PER_WEEK to "Too many runs.")
+            linkedMapOf(
+                SharedGeneratorHolder.FIELD_NAME to "Enter a plan name.",
+                PlanRequestValidator.FIELD_RUNS_PER_WEEK to "Too many runs.",
+            )
         assertEquals("Too many runs.", createBlockedReason(complete.copy(fieldErrors = errors), done))
         val weeks =
             linkedMapOf(
-                GeneratorHolder.FIELD_NAME to "Enter a plan name.",
+                SharedGeneratorHolder.FIELD_NAME to "Enter a plan name.",
                 PlanRequestValidator.FIELD_WEEKS to "Plans run 4 to 30 weeks.",
             )
         assertEquals("Plans run 4 to 30 weeks.", createBlockedReason(complete.copy(fieldErrors = weeks), done))
         // The name alone never stands for the reason before a preview: the preview builds without one.
         assertEquals(
             "The preview is building.",
-            createBlockedReason(complete.copy(fieldErrors = errors.filterKeys { it == GeneratorHolder.FIELD_NAME }), done),
+            createBlockedReason(complete.copy(fieldErrors = errors.filterKeys { it == SharedGeneratorHolder.FIELD_NAME }), done),
         )
         assertEquals("Race too close.", createBlockedReason(complete.copy(validation = PlanValidation.Blocked("Race too close.")), done))
     }

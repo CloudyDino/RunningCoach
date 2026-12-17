@@ -407,7 +407,7 @@ class GeneratorPrefillTest {
     /** The user's edit of [field], and the value it leaves on the form as it is before any load. */
     private fun edit(
         field: Prefill,
-        holder: GeneratorHolder,
+        holder: SharedGeneratorHolder,
     ): Any? =
         when (field) {
             Prefill.RUN_PATTERN -> holder.toggleUnavailableDay(MONDAY).let { listOf(5, setOf(MONDAY), emptyMap<DayOfWeek, Int?>(), SUNDAY) }

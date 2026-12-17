@@ -69,7 +69,7 @@ class GoalPrefillTest {
     }
 
     private suspend fun TestScope.select(
-        holder: GeneratorHolder,
+        holder: SharedGeneratorHolder,
         athleteId: String,
         session: AthleteSession,
     ): GeneratorState {
@@ -292,7 +292,7 @@ class GoalPrefillTest {
      * calendar race would fill.
      */
     private suspend fun edit(
-        holder: GeneratorHolder,
+        holder: SharedGeneratorHolder,
         field: Prefill,
     ) {
         when (field) {

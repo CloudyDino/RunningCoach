@@ -17,7 +17,6 @@ import kotlin.time.Instant
 internal val BrowserSessionPolicy =
     SessionPolicy(
         athleteZoneRequired = true,
-        ownerScopedFolders = false,
         looseCalendarWorkoutEdits = true,
         looseCalendarWorkoutRecoveryRequired = true,
     )

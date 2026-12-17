@@ -5,9 +5,9 @@ import com.runningcoach.app.PendingEditResult
 import com.runningcoach.app.PendingEdits
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.PreferenceResources
-import com.runningcoach.ui.PendingWebAccept
-import com.runningcoach.ui.WebAcceptRecovery
-import com.runningcoach.ui.WebAcceptRecoveryState
+import com.runningcoach.ui.AcceptPendingRecovery
+import com.runningcoach.ui.AcceptPendingRecoveryState
+import com.runningcoach.ui.PendingAccept
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,16 +19,16 @@ internal class BrowserAcceptRecoveryController(
     private val ownerId: String,
     private val store: BrowserPreferencesStore,
     private val accept: AcceptService,
-) : WebAcceptRecovery {
+) : AcceptPendingRecovery {
     private val mutex = Mutex()
-    private val mutable = MutableStateFlow(WebAcceptRecoveryState())
+    private val mutable = MutableStateFlow(AcceptPendingRecoveryState())
     override val state = mutable.asStateFlow()
 
     override suspend fun refresh() =
         mutex.withLock {
             runOperation {
                 if (store.load(ownerId, setOf(PreferenceResources.DISPLAY)) == null) {
-                    mutable.value = WebAcceptRecoveryState(busy = true)
+                    mutable.value = AcceptPendingRecoveryState(busy = true)
                     return@runOperation
                 }
                 val results = accept.reconcile() + accept.reconcileAcceptBatches()
@@ -58,7 +58,7 @@ internal class BrowserAcceptRecoveryController(
                 ?: (batches as? PendingEdits.Failure)?.message
         val pending =
             (accepts as? PendingEdits.Listed)?.pending.orEmpty().map {
-                PendingWebAccept(it.id, it.athleteId, it.workoutPut?.before?.name ?: "Workout ${it.workoutId}")
+                PendingAccept(it.id, it.athleteId, it.workoutPut?.before?.name ?: "Workout ${it.workoutId}")
             } +
                 (batches as? PendingEdits.Listed)?.pending.orEmpty().map {
                     val label =
@@ -67,7 +67,7 @@ internal class BrowserAcceptRecoveryController(
                             it.eventIds.size == 1 -> "Calendar workout ${it.eventIds.single()}"
                             else -> "Calendar workouts (${it.eventIds.size})"
                         }
-                    PendingWebAccept(it.id, it.athleteId, label)
+                    PendingAccept(it.id, it.athleteId, label)
                 }
         mutable.update { it.copy(pending = pending, message = error ?: message) }
     }

@@ -23,14 +23,16 @@ data class PlatformChrome(
     val note: String? = null,
     val downloadUrl: String? = null,
     val privacyUrl: String? = null,
+    val showUpdatedAt: Boolean = false,
 )
 
 /**
  * A platform's services the shared app reads: its [chrome], the [display] choices' store and its [log]. Sign-in, the
  * session and its write safety come with the session the platform's sign-in opens.
  */
-class AppPlatform(
+internal class AppPlatform(
     val chrome: PlatformChrome,
     val display: DisplayStore,
     val log: (String) -> Unit,
+    internal val connected: ConnectedSessionFactory,
 )

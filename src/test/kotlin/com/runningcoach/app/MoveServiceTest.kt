@@ -125,6 +125,7 @@ class MoveServiceTest {
     private inner class Intervals {
         var appliedId: Long? = FOLDER_ID
         var ownerApplied: Long? = null
+        var folderAthleteId: String? = OWNER
         var timezone: String? = "UTC"
         var link = Link.KEPT
 
@@ -182,7 +183,8 @@ class MoveServiceTest {
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") { respondJson("""{"training_plan_id":$ownerApplied}""") }
             server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
-                respondJson("""[{"id":$FOLDER_ID,"name":"Winter block","start_date_local":"${start}T00:00:00"}]""")
+                val athleteId = folderAthleteId?.let { ""","athlete_id":"$it"""" } ?: ""
+                respondJson("""[{"id":$FOLDER_ID$athleteId,"name":"Winter block","start_date_local":"${start}T00:00:00"}]""")
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") {
                 if (failReadBack && server.writes().isNotEmpty()) return@on respondJson("{}", HttpStatusCode.BadRequest)
@@ -679,6 +681,24 @@ class MoveServiceTest {
             assertEquals(MovePreviewResult.Disabled(reason), service.preview(FOLDER_ID, 3002, dec(10)))
             assertEquals(MoveEntryStatus.Disabled(reason), service.entryStatus(FOLDER_ID, 3002))
             assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `an unowned folder is refused at Save without reading details or sending a write`() =
+        runTest {
+            val intervals = Intervals()
+            val service = service()
+            val preview = service.ready(3002, dec(10))
+            intervals.folderAthleteId = null
+            val requests = server.requests.size
+
+            assertEquals(MoveSaveResult.NotWritable(MoveService.NOT_FOUND), service.save(preview, true, "reason"))
+
+            assertEquals(emptyList(), writes())
+            assertEquals(
+                listOf("/athlete/$COACHED/training-plan", "/athlete/$OWNER/folders"),
+                server.requests.drop(requests).map { it.path },
+            )
         }
 
     @Test

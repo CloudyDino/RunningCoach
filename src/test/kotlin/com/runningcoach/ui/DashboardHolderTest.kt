@@ -1,5 +1,7 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.AppEvent
+import com.runningcoach.app.AppEvents
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PlanDetailsBlock
@@ -343,7 +345,7 @@ class DashboardHolderTest {
         }
 
     @Test
-    fun `a finished write reads the fitness again`() =
+    fun `an AppEvent reads the fitness again instead of a finished-write tick`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
@@ -352,9 +354,12 @@ class DashboardHolderTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = """[{"id":"$today","ctl":41.0,"atl":47.0}]""")
             val session = session()
             val holder = DashboardHolder(session, backgroundScope)
+            val events = AppEvents()
+            events.followShared({ _, _ -> }, {}, {}) { holder.refresh() }
             holder.state.first { it.fitness?.current?.fitness == 40.0 && !it.loading }
 
             session.writes.runOrBusy(OWNER, "busy") { "wrote" }
+            events.emit(AppEvent.PlanWritten)
 
             val reloaded = holder.state.first { it.fitness?.current?.fitness == 41.0 }
             assertEquals(-6.0, reloaded.fitness?.current?.form)
@@ -959,7 +964,11 @@ class DashboardHolderTest {
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
-        server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = """[{"id":7,"name":"Synthetic plan","type":"PLAN"}]""")
+        server.onJson(
+            HttpMethod.Get,
+            "/athlete/$OWNER/folders",
+            body = """[{"id":7,"athlete_id":"$OWNER","name":"Synthetic plan","type":"PLAN"}]""",
+        )
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 0, 8000)},${workoutJson(72, 2, 10000)}]")
     }
 
