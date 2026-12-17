@@ -212,7 +212,6 @@ fn rep_amount(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::constants::METERS_PER_MILE;
     use crate::workout_model::{PaceBand, StepNode};
 
     fn pace() -> PaceBand {

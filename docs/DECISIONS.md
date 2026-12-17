@@ -179,3 +179,41 @@ First slices of the `PlanGenerator.kt` dependency chain, ported reading-side fir
 - **The `companion object`'s private `weekIndexes`/`inLeadIn` become module-private free functions** (they use
   no instance state). `peakWeeksBeforeRace` (a Kotlin computed `val`) becomes a method.
 - **`graded_return::window` takes `DateStretch` by value** (it is `Copy`), so `return_windows` passes `*s`.
+
+## 2026-12-16 — Plan generator (batch 5): the generator cluster
+
+`PlanGenerator.kt` (2,126 lines), `PlanSpec.kt`, `HeldDays.kt`, `DownWeeks.kt`, `NewTerritory.kt`,
+`DanielsPlanBuilder.kt` and `SinglesPlanBuilder.kt` are ported as `plan_generator.rs`, `plan_spec.rs`,
+`held_days.rs`, `down_weeks.rs`, `new_territory.rs`, `daniels_plan_builder.rs` and `singles_plan_builder.rs`.
+The fingerprint test (8 plans — both methods × all four goal types — hashed exactly as the Kotlin test hashes
+them) passes against the JVM oracle's values, so the port is behaviour-verified end to end. Deviations:
+
+- **Kotlin's `MethodPlanBuilder` interface becomes a Rust trait** (`MethodPlanBuilder`) with `DanielsPlanBuilder`
+  and `SinglesPlanBuilder` as unit structs. `PlanContext` holds it as `Box<dyn MethodPlanBuilder>`; Kotlin holds
+  it as a reference. Method dispatch happens once per context, never in a hot loop.
+- **Kotlin's mutable `PlanContext` state becomes interior mutability** (`RefCell`/`Cell`): the pass scratch maps
+  (`progressRuns`/`progressPlanned`/`progressHistory` — Kotlin locals of `progressionWeeks`), `builtVolumes`
+  (shared with `HeldDays` via `Rc`), `builtLongestRuns`, `spikeHeldWeeks`, `bandVolumes`, `guardLowered`/
+  `guarding`. The build closures capture `&self` instead of mutating `this`; single-threaded `Rc`/`RefCell` (not
+  `Arc`/`Mutex`) because the domain crate is single-threaded by design.
+- **A weekday is `DayNum = u32`** (`Weekday::num_days_from_monday()`, Mon=0..Sun=6, equal to Kotlin's
+  `DayOfWeek.ordinal`). chrono's `Weekday` is not `Ord`, so the generator's sets, sorts and comparisons run on
+  the number; the one place a real `Weekday` is needed (`TaperShape::for_race_on`) gets `date.weekday()`.
+- **Kotlin's `PlanContext.layout()` and its two `taper` overloads are renamed** `layout()` and `tapered_week`
+  (the 3-argument one): Rust has no overloads, and `taper` (the taper shape getter) keeps its name.
+- **Kotlin's `taper`/`taperBasis` are `by lazy`; here they recompute per call.** Correct (the recursion
+  terminates because the `taper_load = 0.0` copy short-circuits `taper_basis`) but slower for a load-following
+  taper; accepted because the taper is read a handful of times per plan, not per workout.
+- **Kotlin's `Week` identity (`week === week.unscaled`) becomes `before_away.is_none()`.** `unscaled()` is a
+  one-level deref; the identity checks in `scaled`/`tapered_week` compare the box presence. In `build_weeks`
+  Kotlin shares one `Week` between `build` and `ramp`; Rust clones it (a `Week` is never mutated after
+  construction, so the clone is value-identical).
+- **Kotlin's first-max/min tie-breaks are kept.** `maxByOrNull` keeps the *last* maximum in Kotlin but the
+  *first* in Rust's `max_by`, so first-max sites (`pick_spaced`, `week_under`, the RaceWeek sharpener day, the
+  quality rep selection, the post-race strides day — Kotlin's `lastOrNull` there) use `min_by_key(Reverse(..))`,
+  a strict `>` scan, or `.last()`. Each site is commented.
+- **Kotlin's `PlanGenerator.generate` throws on a spec whose start, race date and length disagree; here
+  `generate`/`generate_if_fits` return `Result<_, GenerateError>`** (a newtype over the message). The
+  validator is the real gate; the error mirrors the `require` text.
+- **`LeafStep::new`** mirrors Kotlin's positional constructor (label, duration, distance, unit, pace band,
+  intensity; `unread_pace_units`/`stated_pace` None) so the builder files read like the Kotlin.

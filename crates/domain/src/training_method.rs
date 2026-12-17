@@ -95,7 +95,7 @@ const RACE_PACE_SPREAD: f64 = 0.01;
 
 /// One training method's caps and bands: the single definition the generator, rules engine and verifier read, so a
 /// cap is never restated elsewhere.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TrainingMethod {
     Daniels(DanielsMethod),
     Singles(SinglesMethod),
@@ -300,7 +300,7 @@ impl TrainingMethod {
 }
 
 /// Daniels' Running Formula, distance-based: per-session T/I/R caps and one quality day a week.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DanielsMethod {
     pub long_run_max_share: f64,
     pub long_run_exception_allowance: i32,
@@ -395,7 +395,7 @@ impl DanielsMethod {
 
 /// Copeland's Norwegian Singles, time-based: sub-threshold reps instead of T/I/R, so no per-zone caps. Sub-T bands
 /// span a VDOT race pace to 2% slower (SPEC "Singles pace source"); easy and rest are Daniels'.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SinglesMethod {
     pub long_run_max_share: f64,
     pub long_run_exception_allowance: i32,
