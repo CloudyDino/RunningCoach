@@ -1,0 +1,619 @@
+# Decisions — Tauri + Svelte migration (issue #22)
+
+Every decision made during this migration, with the date and the reason. The Kotlin app in `../app` is the
+behavioural oracle; nothing here drifts from it without being written down.
+
+---
+
+## 2026-12-16 — Workspace and language
+
+- **Domain core is Rust.** Issue #22 recommends Option C (full Rust/TypeScript rewrite, pure-Rust domain
+  compiled natively for Tauri and to Wasm for the web). Chosen over a TypeScript-only domain because: typed
+  invariants (the Kotlin domain leans on sealed interfaces and exhaustive `when`s that TS lacks), one
+  implementation across desktop and web instead of two, native speed for the generator's search loops, and
+  deterministic float behaviour that can be differentially tested against the JVM. The cost — a second
+  language and a FFI boundary — is accepted; the TypeScript side stays thin (presentation + commands).
+- **Workspace lives at `tauri-app/`**, a sibling of `app/`, named per the repo owner's instruction. All
+  migration changes happen here; `app/` is untouched.
+- **`git init` inside `tauri-app/`** (local only, no remote) so the new workspace has its own history. Stated
+  as an assumption; the owner can re-point the remote later.
+- **Port order:** constants → VDOT → volume maths → decimal formatting → time/volume/date formatting →
+  training methods & taper → plan model types → anchors / spike guard / availability → (later) generator,
+  validator, rules, verifier. Logic first, UI later, per the owner's instruction.
+
+## 2026-12-16 — Domain modelling
+
+- **`TrainingMethod` is a closed enum, not a trait.** Kotlin's `TrainingMethod` interface has exactly two
+  implementations (`DanielsMethod`, `SinglesMethod`); the other hits are function parameters. A Rust enum
+  (`TrainingMethod::Daniels(..) | Singles(..)`) keeps a method a value, avoids `Box<dyn>`/generics, and makes
+  exhaustive matching compile-checked like Kotlin's `when`. The overridable constructor fields stay as public
+  struct fields with `Default`.
+- **Kotlin `internal var` globals (`ProgressionRule.riseCapping`, `RunSpikeGuard.generating`) become
+  `static AtomicBool`** with the same get/set semantics. They are test-only toggles in Kotlin; the atomic keeps
+  them safe across threads without changing behaviour.
+- **Kotlin types map as:** `Long`→`i64`, `Int`→`i32`, `Double`→`f64`, `String?`→`Option<String>`,
+  `List<T>`→`Vec<T>`, `Set<T>`→`HashSet<T>`/slice, `Map<K,V>`→`HashMap<K,V>`, sealed interface→enum,
+  data class→struct, `object`→module free functions.
+- **Dates:** kotlinx-datetime `LocalDate`→chrono `NaiveDate`, `LocalDateTime`→`NaiveDateTime`,
+  `DayOfWeek.ordinal`→`Weekday::num_days_from_monday()`. Both are proleptic Gregorian, so day counts, weekday
+  ordinals and arithmetic agree. Kotlin's truncating `Long / Int` is kept where it matters
+  (`plan_weeks_between`), and floor division where Kotlin floors (`week_index_from`).
+- **Date-range deviation (chrono vs kotlinx):** kotlinx-datetime's `LocalDate` spans years ±999999999; chrono's
+  `NaiveDate` only spans ±262143. Realistic running dates (1900–2100) are unaffected, but an extreme year that
+  java.time accepts reads as `None` here — visible in `display_date_parse.rs` (`1 Jan +999999999`). This is a
+  known, accepted limit of the date library, not a logic difference.
+- **`PlanAvailability` is ported core-only.** The struct and its four query methods (`at`, `awayStretches`,
+  `limitedStretches`, `limitedSpans`) are self-contained and land in `plan_availability.rs`. Its `around`
+  companion is deferred because it needs `CalendarSpan`, `Availabilities.resolveRange` and `GradedReturn.window`,
+  none of which are ported yet. `limitedSpans`' Kotlin `groupBy` + `sortedBy { first }` is reproduced with a
+  `HashMap` group then a sort by first day; that sort is a total order because two stretches can never share a
+  first day, so the result is deterministic despite the hash iteration.
+
+## 2026-12-16 — Float and rounding semantics
+
+- **Kotlin `roundToInt`/`roundToLong` (ties toward positive infinity) → `num::kotlin_round`.** This is *not*
+  Rust's `f64::round` (ties away from zero) and *not* `floor(x + 0.5)`: the addition misrounds the double one
+  ulp below a tie (`0.49999999999999994 + 0.5 == 1.0`, while Java's `Math.round` — which Kotlin/JVM delegates
+  to — correctly gives 0). The floor-then-remainder form matches the documented Kotlin contract on every
+  platform. Verified against the JVM.
+- **Decimal formatting rounds the shortest decimal representation, not the binary value.** The common
+  `roundedDecimal` algorithm is ported verbatim (notation-agnostic: it parses mantissa and exponent), using
+  `ryu` for the shortest round-trip representation. `formatDecimal(1.005) == "1.01"` and
+  `formatOneDecimal(9.95) == "10.0"` — both confirmed against a Java 21 oracle. Java's `String.format("%.1f")`
+  empirically rounds the shortest representation too (not the exact binary value), so one algorithm covers both
+  the JVM and Wasm actuals.
+- **Non-finite handling:** `formatDecimal`/`roundIntegralDecimal`/`ceilingOneDecimal` return `Err` where Kotlin
+  throws `IllegalArgumentException` (`require(isFinite)`); `formatOneDecimal`/`formatThreeDecimal` render
+  `NaN`/`±Infinity` as strings, as Kotlin does. `distanceFigure` errors for non-finite metres in the KM branch
+  (as both platforms do) and renders `±Infinity` in the MI branch.
+- **Differential oracle:** `crates/domain/tests/oracle/Oracle.java` replicates the JVM actuals from `Format.kt`
+  exactly and emits a 10,072-double corpus (curated edges + 5,000 from `Random(4893)` + 5,000 from
+  `Random(9348)`). `decimal_oracle.rs` asserts the Rust port matches bit-for-bit. Kotlin's `Random` is not
+  reproducible in Rust (different PRNG), so `java.util.Random` with the same seeds is used instead; the corpus
+  is committed as a fixture.
+
+## 2026-12-16 — Kotlin idioms with no direct Rust equivalent
+
+- **`require`/`requireNotNull` throws → `Result`** with per-module error types (`DecimalError`, `VdotError`,
+  `DateStretchError`). Error messages mirror the Kotlin text where practical.
+- **`maxWithOrNull(compareBy(...))` keeps the *first* maximum;** Rust's `max_by` keeps the *last*. `anchor::default_anchor`
+  folds with a strict comparison to match Kotlin.
+- **Anchor name-hint regexes use look-ahead** (`\b\d+\s?x(?=\d|\b)`), which the `regex` crate does not support.
+  Switched to `fancy-regex` so the patterns stay **verbatim** from `Anchor.kt` (auditability over a tiny
+  matching cost; the patterns are simple and fixed).
+- **`List(n) { x }` with a possibly-negative `n`** → `vec![x; n.max(0)]` or a guarded loop, matching Kotlin's
+  empty-list behaviour.
+
+## 2026-12-16 — Dependencies
+
+- **Domain crate:** `chrono` (dates), `ryu` (shortest decimal), `fancy-regex` (name hints). Otherwise
+  stdlib-only — no heavy scientific stack — matching the Kotlin repo's "keep builders/verifiers stdlib-only"
+  rule so the core works regardless of the environment.
+- **No ML/statistics models.** Issue #22 and the Kotlin `AGENTS.md` both record that the ML analysis fails
+  validation and must not inform training decisions; nothing here ports it.
+
+## 2026-12-16 — Desktop shell
+
+- **Tauri 2 + Svelte 5 + Vite 6 + TypeScript**, hand-written scaffolding (no interactive `npm create`).
+- **`bundle.active = false` for now** (no icon assets yet). Enable bundling and add icons when the real app is
+  packaged; `tauri dev`/`tauri build` work without them.
+- **Command surface is a narrow, honest slice** of the domain — `vdot_from_race`, `pace_zones`,
+  `format_decimal`, `distance_figure`, `race_distance_band`, `plan_weeks`, `format_pace`, `format_duration`.
+  More commands land as the generator, rules engine and verifier are ported. The UI is deliberately minimal;
+  the priority is feature and behavior parity of the domain.
+
+## 2026-12-16 — Review hardening: CSP, validation and Web/Wasm proof
+
+- **Production and development CSPs are explicit.** Tauri production allows its own assets and IPC only.
+  Development additionally permits the local Vite HMR WebSocket and inline development styles/scripts.
+  `freezePrototype` is enabled to reduce renderer tampering risk.
+- **Frontend values are validated at both boundaries.** Svelte rejects missing, non-finite and non-positive
+  race values; Tauri commands repeat the validation and return stable `INVALID_INPUT` errors. Invalid values
+  never reach domain operations that could create non-finite IPC values.
+- **Pace presentation stays in Rust.** The native and Wasm DTOs include the domain's `format_pace` output, so
+  JavaScript cannot accidentally render rollover values such as `5:60`.
+- **The first web vertical slice exists.** `crates/wasm-core` exports the same domain evaluation used by the
+  native app, and `apps/web` runs it through `wasm-bindgen` in a Svelte/Vite page. CI exercises the Wasm runtime
+  with `wasm-pack test --node` and builds both frontend targets.
+
+## 2026-12-16 — Graded return and goal move (incremental port)
+
+- **Kotlin enum variants are converted from SCREAMING_CASE to Rust UpperCamelCase** (`NORMAL`→`Normal`,
+  `EASY_ONLY`→`EasyOnly`), matching the existing `Availability`/`PlanType`/`StepIntensity` ports and Rust's
+  naming lint. `ReturnKind` follows: `None`, `EasyOnly`, `Halves`, `Thirds`.
+- **`GradedReturn`'s two overloaded `cap` functions** become `cap` (window + date, returns `Option<i32>`) and
+  `cap_from_share` (the pure share maths, returns `i32`); Rust has no overloading. The `ReturnShares` object's
+  two constants are inlined as `HALF_SHARE`/`THREE_QUARTER_SHARE`.
+- **`cap` returns whole `rounding_unit`s** (0.1 mi, or a minute), not metres/seconds — the Kotlin tests multiply
+  by `ProgressionRule.roundingUnit` to read them back. Tests here assert the raw unit count.
+- **`GoalBeforeLayoff`'s defaulted `layoffLast`** becomes `GoalBeforeLayoff::new(start, goal_sec,
+  Option<last>)`, passing `None` for the Kotlin default.
+- **`GoalMove` lands with `GoalBeforeLayoff` + `GoalUpdate`** (one Kotlin test file covers all three) and is a
+  clean fit: it needs only the already-ported `format_duration`, `DAYS_PER_WEEK`, `DateStretch` and
+  `GradedReturn.LAYOFF_MIN_DAYS`.
+
+## 2026-12-16 — Plan-generator reading helpers (generator port, batches 1–2)
+
+First slices of the `PlanGenerator.kt` dependency chain, ported reading-side first so the generator itself
+(the largest remaining piece) lands on a stable base. No behaviour changes to existing modules.
+
+- **`WeekLevels`, `DownWeekMath`, `NewTerritoryMath`, `LaterRaceDate`, `LaterRaceNote`** are direct ports. The
+  `DownWeeks` and `NewTerritory` *objects* that wrap the math are **not** ported yet — they need `PlanSpec`, so
+  they land with the generator. `DownWeekSize`/`NewTerritoryCap` return the raw shares/caps the Kotlin tests
+  read back.
+- **Kotlin `object` builders become unit structs / free functions.** `WorkoutEncoder`, `WorkoutEncodability` and
+  `TitleDeriver` are Kotlin `object`s; in Rust they are free functions in their own modules (no instance state).
+- **Defaulted parameters become explicit or `Option`.** Kotlin's `encode(steps, paceUnit = MI)` and
+  `encodeLeaf(step, amount = amount(step), paceUnit = MI)` defaults are explicit: `encode(steps, pace_unit)`,
+  `encode_leaf(step, pace_unit)` (computes the amount) and `encode_leaf_with_amount(step, amount, pace_unit)`
+  (an edit keeps a step's original amount text). `TitleDeriver.derive(doc, current_name, style, unit)` likewise.
+- **Throwing becomes `Result`.** Kotlin's `WorkoutEncoder` throws `IllegalArgumentException` (no pace target on
+  a step that needs one; no duration or distance) and its decimal helpers can throw `NumberFormatException`. The
+  Rust encoder returns `Result<_, EncodeError>` (a newtype over the message, mirroring the exception text) and
+  `TitleDeriver::derive` returns `Result<_, DecimalError>`. The generator will `.expect()` these — generated and
+  parsed workouts always carry finite amounts and paces, so the error paths are unreachable in practice, matching
+  Kotlin where they are also unreachable.
+- **Reference-identity exclusion becomes index exclusion.** `TitleDeriver`'s `easyDistance(doc, exclude)` drops
+  the threshold-touch step by Kotlin reference identity (`it !== exclude`); Rust passes that step's position in
+  the top-level leaf list (`Option<usize>`) instead, which excludes exactly the same step.
+- **`kotlin.math.round` reuses `num::kotlin_round`** (nearest, ties toward +∞) in `rep_amount`; the values there
+  (rep distances / 100) never land on a tie, so the tie policy is moot.
+- **Case-insensitive label matching** uses `to_lowercase().contains(...)` for the stride/hill zone sniff, which
+  is equivalent to Kotlin's `contains(ignoreCase = true)` for the ASCII labels involved.
+
+## 2026-12-16 — PlanIntent (generator port, batch 3)
+
+`PlanIntent.kt` is a Kotlin `data class` with 18 defaulted fields and a `companion object`. Ported as:
+
+- **A `pub struct` with `Default` and a `const NONE`.** All fields are `pub`, so the generator's
+  `intent.copy(...)` becomes struct-update syntax (`PlanIntent { field: x, ..intent.clone() }`) over `Clone`;
+  there is no separate `copy` method. `PlanIntent::NONE` is a `const` (every field is const-constructible) and
+  `Default` delegates to it.
+- **`Set<Int>`/`Map<..>` become `BTreeSet`/`BTreeMap`**, not hash sets/maps: they are `Ord`-keyed, give
+  deterministic iteration (the exempt/held week-index sets are compared and unioned), and their `new()` is
+  `const`, which `NONE` needs. Set/membership semantics are unchanged.
+- **`limitedWeekdays: Map<DayOfWeek, Int?>` is keyed by `u32`** (the ISO weekday number, Mon=0..Sun=6, from
+  `Weekday::num_days_from_monday`). chrono's `Weekday` implements `PartialOrd` but not `Ord`, so it cannot key a
+  `BTreeMap`; the number key preserves the membership behaviour exactly. `caps_run`/`capped_on` look the day up
+  by `date.weekday().num_days_from_monday()`.
+- **The `companion object`'s private `weekIndexes`/`inLeadIn` become module-private free functions** (they use
+  no instance state). `peakWeeksBeforeRace` (a Kotlin computed `val`) becomes a method.
+- **`graded_return::window` takes `DateStretch` by value** (it is `Copy`), so `return_windows` passes `*s`.
+
+## 2026-12-16 — Plan generator (batch 5): the generator cluster
+
+`PlanGenerator.kt` (2,126 lines), `PlanSpec.kt`, `HeldDays.kt`, `DownWeeks.kt`, `NewTerritory.kt`,
+`DanielsPlanBuilder.kt` and `SinglesPlanBuilder.kt` are ported as `plan_generator.rs`, `plan_spec.rs`,
+`held_days.rs`, `down_weeks.rs`, `new_territory.rs`, `daniels_plan_builder.rs` and `singles_plan_builder.rs`.
+The fingerprint test (8 plans — both methods × all four goal types — hashed exactly as the Kotlin test hashes
+them) passes against the JVM oracle's values, so the port is behaviour-verified end to end. Deviations:
+
+- **Kotlin's `MethodPlanBuilder` interface becomes a Rust trait** (`MethodPlanBuilder`) with `DanielsPlanBuilder`
+  and `SinglesPlanBuilder` as unit structs. `PlanContext` holds it as `Box<dyn MethodPlanBuilder>`; Kotlin holds
+  it as a reference. Method dispatch happens once per context, never in a hot loop.
+- **Kotlin's mutable `PlanContext` state becomes interior mutability** (`RefCell`/`Cell`): the pass scratch maps
+  (`progressRuns`/`progressPlanned`/`progressHistory` — Kotlin locals of `progressionWeeks`), `builtVolumes`
+  (shared with `HeldDays` via `Rc`), `builtLongestRuns`, `spikeHeldWeeks`, `bandVolumes`, `guardLowered`/
+  `guarding`. The build closures capture `&self` instead of mutating `this`; single-threaded `Rc`/`RefCell` (not
+  `Arc`/`Mutex`) because the domain crate is single-threaded by design.
+- **A weekday is `DayNum = u32`** (`Weekday::num_days_from_monday()`, Mon=0..Sun=6, equal to Kotlin's
+  `DayOfWeek.ordinal`). chrono's `Weekday` is not `Ord`, so the generator's sets, sorts and comparisons run on
+  the number; the one place a real `Weekday` is needed (`TaperShape::for_race_on`) gets `date.weekday()`.
+- **Kotlin's `PlanContext.layout()` and its two `taper` overloads are renamed** `layout()` and `tapered_week`
+  (the 3-argument one): Rust has no overloads, and `taper` (the taper shape getter) keeps its name.
+- **Kotlin's `taper`/`taperBasis` are `by lazy`; here they recompute per call.** Correct (the recursion
+  terminates because the `taper_load = 0.0` copy short-circuits `taper_basis`) but slower for a load-following
+  taper; accepted because the taper is read a handful of times per plan, not per workout.
+- **Kotlin's `Week` identity (`week === week.unscaled`) becomes `before_away.is_none()`.** `unscaled()` is a
+  one-level deref; the identity checks in `scaled`/`tapered_week` compare the box presence. In `build_weeks`
+  Kotlin shares one `Week` between `build` and `ramp`; Rust clones it (a `Week` is never mutated after
+  construction, so the clone is value-identical).
+- **Kotlin's first-max/min tie-breaks are kept.** `maxByOrNull` keeps the *last* maximum in Kotlin but the
+  *first* in Rust's `max_by`, so first-max sites (`pick_spaced`, `week_under`, the RaceWeek sharpener day, the
+  quality rep selection, the post-race strides day — Kotlin's `lastOrNull` there) use `min_by_key(Reverse(..))`,
+  a strict `>` scan, or `.last()`. Each site is commented.
+- **Kotlin's `PlanGenerator.generate` throws on a spec whose start, race date and length disagree; here
+  `generate`/`generate_if_fits` return `Result<_, GenerateError>`** (a newtype over the message). The
+  validator is the real gate; the error mirrors the `require` text.
+- **`LeafStep::new`** mirrors Kotlin's positional constructor (label, duration, distance, unit, pace band,
+  intensity; `unread_pace_units`/`stated_pace` None) so the builder files read like the Kotlin.
+
+## 2026-12-17 — Request validation (batch 6): PlanRequest, RacePlanFit, SafeBuildWarning, PlanRequestValidator, PlanReadiness
+
+- **Kotlin `suspend` functions with `yield()` become plain synchronous functions** (`plan_readiness.rs`). The
+  yields exist so a cancellable coroutine leaves a single-threaded UI room to draw and can be cancelled
+  between candidate plans; the Tauri command layer runs the assessment on a worker thread instead, so no
+  cooperative scheduling is needed in the domain. Cancellation, if the UI ever wants it, belongs at the
+  command boundary.
+- **Kotlin `internal` visibility becomes `pub`.** `PLAN_RUNS_PER_WEEK`, `spikeBlockedMessage`,
+  `ceilingMessage` and `minimumCeiling` were `internal` in Kotlin (module-wide); the Rust domain crate is a
+  library whose whole surface is `pub`, and narrowing to `pub(crate)` would block the wasm/tauri layers that
+  legitimately reuse them.
+- **Kotlin range `val`s become functions returning `RangeInclusive`** (`plan_runs_per_week()`,
+  `runs_per_week()`, `plan_weeks_range()`, `base_weeks()`): Rust has no `const` range, and the validator's
+  membership checks and `.first`/`.last` message interpolations read the same. Kotlin's `PLAN_WEEKS` val is
+  `plan_weeks_range()` here because `plan_weeks(start, raceDate)` is already the delegating function's name.
+- **Kotlin sealed interfaces become enums** (`PlanValidation::{Ok, Invalid, Blocked}`,
+  `PlanReadinessState::{Pending, Assessed}`), with named fields on the variants as in Kotlin.
+- **Kotlin's `object`s become free functions** (`RacePlanFit.needs/peak/longest/fit/meets/buildsFurther`,
+  `PlanReadiness.assess`, `PlanRequestValidator.validate/...`), consistent with batches 1–5.
+- **Kotlin's `ceilingFor: (PlanSpec) -> Double` parameter becomes `&dyn Fn(&PlanSpec) -> f64`** in `with_hold`;
+  `resolve` builds it as a `Box<dyn Fn>` because the three branches capture different things.
+- **The generator's consistency error is unreachable inside the validator, so `fitted`/`with_hold` use
+  `expect`**: Kotlin throws `IllegalArgumentException` from `checkedLayout` on a spec whose start, race date
+  and length disagree; a spec from `check` always has `weeks = goal.weeks(start)`, which for a Race goal is
+  `plan_weeks(start, race)` by definition, so the two can never disagree there. A panic stands in for the
+  throw on that impossible path (the same trade-off DECISIONS batch 5 made for `generate` returning `Result`
+  everywhere else — the validator is the real gate).
+- **`kotlin_double_to_string` (decimal_format.rs)** reproduces the JVM's `Double.toString` for Kotlin string
+  interpolation (`"not ${race.distanceM} m"`): shortest digits, plain notation for 10⁻³ ≤ |v| < 10⁷,
+  scientific (`1.0E7`, `1.0E-4`) outside, `NaN`/`±Infinity`, signed `-0.0`. Verified against a 3,000-value
+  random differential corpus (Java `Double.toString` vs this function): **zero mismatches on every finite
+  normal value**, including the 10⁷/10⁻³ notation switches. **Recorded deviation:** for *denormals* ryu's
+  digit choice can differ from the JVM's while identifying the same double (`5.0E-324` here vs `4.9E-324`
+  on the JVM; 7 of 500 random denormals). Denormal race distances are unreachable from the form; a test
+  pins the behaviour.
+- **Kotlin data-class defaults become `new()` + public fields** (`PlanRequest::new` takes the ten required
+  fields, `SafeBuildWarning::new` the six; defaulted fields are set through struct update in callers and
+  tests, mirroring Kotlin's named arguments).
+- **`RacePlanFitTest.kt` is not mirrored**: it is a JVM-only test (`src/test`, not `commonTest`) built on the
+  `PlanGrid`/`PlanFixtures` test infrastructure, which is not ported. Its `commonTest` siblings are. Noted in
+  MIGRATION.md pending.
+- **First-maximum folds are written explicitly** (`first_max` in race_plan_fit.rs, the `built_peak` loop in
+  `safe_build_warning`): Kotlin's `maxOfOrNull` keeps the *first* maximum, Rust's `Iterator::max` keeps the
+  *last*, so the scans use strict `>` (same rule as batch 5's tie-break decision).
+
+## 2026-12-17 — Race readiness (batch 7): RaceReadiness.kt
+
+- **Kotlin's `object RaceReadiness` becomes the module's free functions** (`note`, `base_note`, `suggest`,
+  `failures`, `completion_weeks`, `minimum_weeks`), consistent with earlier batches. Kotlin's default argument
+  `method = MethodId.DANIELS` on `suggest` has no Rust equivalent: callers pass the method explicitly.
+- **`ReadinessNote.lines`' two overloads become `lines` and `lines_with_plan`** (Rust has no overloads), the
+  four-argument one taking `plan: Option<&PlanReadinessState>`.
+- **The figure/threshold/race-name closures become `&dyn Fn(ReadinessSignal, f64) -> String` /
+  `&dyn Fn(f64) -> String` parameters**, mirroring Kotlin's function-typed arguments.
+- **`Map<ReadinessSignal, Double>` becomes `BTreeMap`**: Kotlin's `.entries.sortedBy { it.key }` sorts by enum
+  declaration order, which a derived `Ord` on `ReadinessSignal` gives for free; the map union
+  (`entry(band).thresholds + methodThresholds(...)`) is `extend`, which overwrites duplicates as `Map.plus`
+  does.
+- **`joinWeek`'s `runningReduce { … }.takeWhile { … }.size` becomes an explicit loop** carrying the running
+  maxima and counting the leading within-reach weeks; Kotlin's `runningReduce` starts from the first element,
+  which the `Option` seed reproduces.
+- **`DanielsBands.MAX_RUN_SEC / SECONDS_PER_MINUTE` (Kotlin Int division, 150) is rendered through
+  `cap_minutes()`** as `(MAX_RUN_SEC / SECONDS_PER_MINUTE as f64) as i32`: the Rust constant is `f64`, and the
+  message names the integer 150, not `150.0`.
+- **`RaceReadinessTest.kt` (JVM, 24 tests, plain values) is now mirrored** in `race_readiness.rs` (23 of 24;
+  the first, `shared date presentation matches desktop for each month and extended years`, is a
+  java.time-vs-Kotlin formatter cross-check with no Rust counterpart, covered instead by
+  `readiness_date_matches_desktop_english_presentation`). All 23 passed on the first run, confirming the
+  `note` arithmetic (join points, completion/performance weeks, earliest later race dates preserving the
+  weekday, and every message string) against the desktop oracle.
+
+## 2026-12-17 — Calendar foundations (batch 8): SpanKind, CalendarEvent, CalendarSpan, FolderCalendar, Availabilities, EventStatus, CalendarEventRanges, CalendarPlanNotes
+
+- **Kotlin's `object`s become unit-struct namespaces** (`EventSpans`, `InjuryCalendarReport`) or free
+  functions (`Availabilities::resolve`/`resolve_range`, `CalendarEventRanges::last_covered_day`/`overlapping`,
+  `CalendarPlanNotes::*`, `event_statuses`, `folder_calendar`); sealed interfaces become enums
+  (`FolderCalendar::{Aligned,Misaligned}`, `EventState::{Completed,Missed,Planned}`).
+- **Data-class defaults become `new()` + pub fields + struct update** (`CalendarEvent`, `CalendarSpan`):
+  Kotlin's named arguments (`lastDate = date`, `availability = UNAVAILABLE`) have no Rust equivalent, so the
+  required fields go in `new()` and the rest are set by struct update, as the tests do.
+- **`EventSpans::covering` and `CalendarEventRanges::overlapping` return `Vec<&T>`, not owned `Vec<T>`**:
+  Kotlin's filtered lists hold the same objects, and borrowing avoids cloning; a noted deviation from the
+  owned `List<T>` the Kotlin signatures show.
+- **`CalendarEvent`'s companion constants (`WORKOUT`, `RACE_A/B/C`) become associated constants**, so they
+  read `CalendarEvent::WORKOUT` as `CalendarEvent.WORKOUT` does.
+- **`CalendarSpan`'s computed properties become methods** (`effective_availability()`, `stops_training()`,
+  `restricts()`, `label_name()`, `dims_planned_work()`, `note_name()`, `active_injury_report()`,
+  `injury_report_event()`, `injury_resolved_on()`).
+- **The misaligned-folder message's `${start.dayOfWeek}` needs the uppercase full weekday name**
+  ("TUESDAY"), which kotlinx-datetime's `DayOfWeek.toString` gives and chrono's `Weekday` Display ("Tue")
+  does not; a small `weekday_name` helper maps it.
+- **`InjuryCalendarReport::resolved_on`'s `runCatching { LocalDate.parse }.getOrNull` becomes
+  `NaiveDate::parse_from_str(...).ok()`**, and `last_covered_day` returns
+  `Result<_, CalendarEventRangesError>` because its test asserts the `IllegalArgumentException` on an
+  unparseable end ("2024-02-30"); chrono rejects that date too.
+- **`CalendarWorkouts.kt` and `CalendarWorkoutEdits.kt` are NOT in this batch** — they depend on the rules
+  cluster (`AnalysedPlan`, `AnalysisInput`, `WorkoutClassifier`, `Revisable`), all pending; the eight
+  foundational modules above are their prerequisites and are ported and tested here.
+- **Mirrored tests:** `CalendarSpanTest`, `EventStatusTest`, `FolderCalendarTest` (2),
+  `CalendarEventRangesTest` (2), `CalendarPlanNotesTest` (2) — all pass. `Availabilities` and
+  `InjuryCalendarReport` have no `commonTest`, so they carry small hand-written tests instead.
+
+## 2026-12-17 — Rules-cluster leaf types (batch 9): Revisable, RuleIds, ThresholdBasis, RevisionOp, MoveLabels, ReturnShares, DateFormat, ManualRaceResult, GoalBeforeLayoff, RealignInput, AcceptedDeviation
+
+- **The self-contained leaf types the rules cluster needs, ported ahead of it.** Each is a small enum,
+  data class or constant object with no dependency beyond already-ported modules, so they land first and
+  unblock the cluster.
+- **`WorkoutKind` is NOT a new module** — it is already ported inside `hard_days.rs` (whose header maps
+  both `WorkoutKind.kt` and `HardDays.kt`); `WorkoutKindClassifier` waits on the analytics cluster.
+- **Kotlin `object`s with only constants become unit-struct namespaces** (`RuleIds`, `MoveLabels`,
+  `ReturnShares`); `Revisable`'s constructor `val reason` becomes `reason()`, and `entries` becomes an
+  `ALL` const slice.
+- **Sealed interfaces become enums** (`RevisionOp::{Remove,Replace}`), each variant carrying the shared
+  `workout_id` field, with a `workout_id()` accessor for the interface's property.
+- **`RealignInput.runDays: Set<DayOfWeek>` becomes `BTreeSet<DayNum>`, not `BTreeSet<Weekday>`:**
+  chrono's `Weekday` does not implement `Ord`, so the set holds the weekday number (`DayNum`,
+  `Mon = 0 .. Sun = 6`, = Kotlin's `DayOfWeek.ordinal`), the same representation `plan_generator.rs`
+  already uses for its run-day sets.
+- **`GoalBeforeLayoff`'s defaulted `layoffLast` becomes `new()` + pub fields + struct update**, as the
+  other data classes do.
+- **`AcceptedDeviation.involved`/`covered` become methods** returning `BTreeMap`/`BTreeSet`;
+  `AcceptedDeviations.live` filters by "every involved workout still on its stored date".
+- **`DateFormat`'s two functions are thin delegations** to the already-ported
+  `format_english_short_date` / `format_english_weekday_date`.
+- **Mirrored tests:** `GoalBeforeLayoffTest`, `RealignInputTest`, `AcceptedDeviationsTest` — all pass.
+  `Revisable`, `RuleIds` and `DateFormat` carry small hand-written tests; the pure data/constant modules
+  (`ThresholdBasis`, `RevisionOp`, `MoveLabels`, `ReturnShares`, `ManualRaceResult`) have no `commonTest`
+  and no logic to pin.
+
+## 2026-12-17 — WorkoutZones (batch 10)
+
+- **`WorkoutZones.kt` ported** (analytics prerequisite): `labelledPaces`'s
+  `groupingBy { it }.eachCount().maxBy { it.value }` is a hand-written count fold with a strict `>` so
+  the first-seen pace wins a tie, as Kotlin's `maxBy` does; `labelled_paces` returns a `HashMap` because
+  `Zone` has no `Ord` and nothing reads the map in order. Kotlin's second `leafZone(leaf, bands)`
+  overload becomes `leaf_zone_with_bands`; `minBy`'s first-minimum tie-break matches Rust's `min_by`.
+  `WorkoutZonesTest.kt` (3 tests) mirrored, all passing.
+
+## 2026-12-17 — Plan analysis (batch 11): WorkoutKindClassifier, ClassifiedWorkout, AnalysedPlan, WorkoutClassifier
+
+- **The plan-analysis layer, ported ahead of the rules cluster** (which reads `AnalysedPlan` and
+  `AnalysisInput` everywhere): the kind classifier, the classified-workout and analysed-plan data
+  classes, and the classifier object that builds them.
+- **Kotlin's `zoneOf: (LeafStep) -> Zone` parameter becomes `&dyn Fn(&LeafStep) -> Zone`**; the three
+  public entries (`classify`, `classify_with_bands`, `classify_calendar`) pass their own closures, as
+  Kotlin's `::leafZone` / lambda arguments do. The two `classify` overloads become `classify` and
+  `classify_with_bands`.
+- **Kotlin's default arguments stay defaults in the doc comment, explicit at the call site** (Rust has no
+  default args): `classify` takes all nine parameters; the Kotlin call `classify(folder, workouts,
+  method, raceDate)` becomes the nine-argument form.
+- **`AnalysedPlan`'s body vals `weekCount`/`leadInWeeks` become methods**, and its private `byWeek` map
+  is not stored: `week(i)` filters on demand. Kotlin's data-class equality covers constructor
+  properties only, which a derived `PartialEq` on the struct reproduces exactly.
+- **`classifyWorkout`'s week index keeps Kotlin's truncating division** (`day / 7 − (day % 7 < 0)`):
+  Rust's integer division truncates toward zero and keeps the remainder's sign, so day −1 reads week −1
+  as the mirrored test asserts.
+- **`strictlyLargestEasy`'s `maxOfOrNull` is a hand-written fold with a strict `>`** (Kotlin replaces
+  only on a strictly larger value, so a first NaN would stay the max), and its `singleOrNull` returns
+  None on a tie, as Kotlin's does.
+- **`bandPaces`'s `distinctBy { it.first }.toMap()` is `entry().or_insert()`** — first band per zone;
+  the result is a `HashMap` because `Zone` has no `Ord` and nothing reads the map in order.
+- **The early return for a folder with no start date keeps Kotlin's quirk** of leaving `distanceUnit`
+  at its miles default (the `.copy(distanceUnit = …)` never runs on that path).
+- **Mirrored tests:** `WorkoutKindClassifierTest` (2) and `WorkoutClassifierCommonTest` (2) — all pass.
+
+## 2026-12-17 — Volume and analytics (batch 12): InjuryReport, Wellness, VolumeHistory, Analytics, RecentRunPattern completed
+
+- **The volume/analytics layer, ported ahead of the rules cluster** (which reads `AnalysisInput`, whose
+  fields come from these): the injury report, the wellness records, the volume history, the analytics
+  facade, and the completed run-pattern inference.
+- **Kotlin's `object`s become module free functions** (`VolumeHistory`, `Analytics`); `internal`
+  top-level functions (`mergeInjuryReports`, `calendarInjuryReports`) become `pub`, as the repo's
+  standing convention does.
+- **`ProgressionBasis`'s defaulted fields use `..Default::default()`** in `VolumeHistory.basis`, as
+  Kotlin's named arguments do; the four it sets are the only ones it writes.
+- **`maxOfOrNull`/`maxOrNull` are hand-written folds with a strict `>`** (Kotlin keeps the first
+  maximum), in `longestRun` (both copies) and `effectiveCeiling`; `peakWeek`'s `maxOfOrNull` is
+  `max_by` on `partial_cmp` because `f64` is not `Ord` and ties carry equal values.
+- **`recentRunPattern`'s median rounding goes through `num::kotlin_round`** (Kotlin's `roundToInt`
+  rounds ties toward positive infinity), per the workspace rule; the run-day share comparison promotes
+  the Kotlin `Int >= Double` to `f64 >= f64`.
+- **`recentRunPattern`'s `groupBy` first-seen orders become `BTreeMap`s** (calendar order): the week
+  order and the weekday-group order only feed order-insensitive reads (a sorted median, per-week maxima,
+  counts), except the long-run-day group tie-break, where Kotlin's own order depends on activity order
+  and the BTreeMap makes it deterministic; recorded as a deviation.
+- **`AnalysisInput` and `PlanRevision` are NOT in this batch** — they are the last domain prerequisites
+  before the rules cluster and land next; `CalendarWorkouts`/`CalendarWorkoutEdits` still wait on
+  `AnalysisInput`.
+- **Mirrored tests:** `VolumeHistoryTest` (2), `AnalyticsCommonTest` (1), `WellnessTest` (1),
+  `RecentRunPatternTest` (1) — all pass. `InjuryReport` has no `commonTest` and carries two
+  hand-written tests (merge order, tagged-span reports).
+
+## 2026-12-17 — The revision layer (batch 13): FolderWorkout, ChangeableDay, RebaseLevels, ChangedLongestRuns, RevisionNames, PlanLevelsCore, PlanLevels, PlanRevision
+
+- **The revision/analysis-input layer, the last domain prerequisites before the rules cluster:** the
+  folder-workout shape, the first changeable day, the level rebasing, the changed-longest-runs fold,
+  the revised folder's name, the two `planLevels` overloads, and the `PlanRevision` object with
+  `RebasedWeeks` and `rebase`.
+- **Kotlin's `PlanRevision` object becomes a module whose functions delegate** to the top-level
+  functions they wrap (`firstChangeableDay`, `workouts`, `withChangedLongestRuns`, `rebaseLevels`), as
+  the Kotlin facade delegates to the same-named top-level functions; `planLevels`' two overloads are
+  `plan_levels` (the four-argument one) and `plan_levels_core` (the seven-argument one).
+- **`rebaseLevels` takes `&WeekLevels`** — Kotlin passes its data class by reference, so the Rust
+  signature borrows rather than takes ownership; the same reasoning keeps `rebase`'s `levels` closure
+  reading `levels.weeks` after passing it on.
+- **`rebase`'s `shiftDays` is `i64`** (Kotlin's `DateTimeUnit.DAY` count), and `lead_in_weeks`'s
+  second argument is `Some(requested_start)` — Kotlin's non-null `LocalDate` coerces to its `LocalDate?`
+  parameter.
+- **`RebasedWeeks`'s `Set<Int>`/`Map<Int, Double>` become `BTreeSet`/`BTreeMap`**: week indexes are
+  read back in order and the rebased maps compare equal in tests, where Kotlin's `setOf`/`mapOf`
+  insertion order would be unspecified; the derived `PartialEq` on the struct covers the constructor
+  properties only, as Kotlin's data-class equality does.
+- **`RevisionNames.name`'s `generateSequence(FIRST_SUFFIX) { it + 1 }` becomes `(2..)`**: the iterator
+  is lazy, so a huge `taken` set cannot exhaust it; `.first { it !in taken }` is `.find` with the
+  unreachable case as an `expect`.
+- **`changedLongestRuns`'s `mapKeys { week(it.key) }.filterKeys { it >= 0 }` becomes a
+  `filter_map` over entries** computing the shifted index once; `maxOf` is a hand-written strict-`>`
+  fold (Kotlin keeps the first maximum); `rebased.keys + longest.keys` is a `BTreeSet` union.
+- **Mirrored tests:** `RevisionWorkoutsTest` (1), `ChangeableDayTest` (1), `RebaseLevelsTest` (2),
+  `ChangedLongestRunsTest` (1), `RevisionNamesTest` (1), `PlanLevelsCoreTest` (3, split across
+  `plan_levels_core.rs` and `plan_levels.rs`), `PlanRevisionCommonTest` (1) — all pass.
+- **`AnalysisInput` is the one remaining prerequisite**; it depends only on now-ported modules
+  (`AnalysedPlan`, `CalendarSpan`, `InjuryReport`, `ProgressionBasis`, `AnchorCandidate`, `PlanIntent`,
+  `Revisable`, `RealignInput`, `AcceptedDeviation`, `WellnessRecord`, `GoalBeforeLayoff`,
+  `CompletedWorkout`, `RunActivity`, `PlanRevision.firstChangeableDay`).
+
+## 2026-12-17 — AnalysisInput (batch 14): the last domain prerequisite
+
+- **`AnalysisInput` ported**, completing the rules cluster's prerequisites: the data class with its
+  `judgesWeek` and `firstChangeableDay` members.
+- **Every Kotlin defaulted field stays a pub field**; the struct has no constructor beyond literal
+  initialization, as the Kotlin data class's named arguments have no Rust equivalent.
+- **`rejectedFingerprints: Set<String>` becomes `BTreeSet<String>`** — the fingerprints are compared
+  for membership only, and the ordered set gives deterministic equality in tests.
+- **`judgedWeeks: Set<Int>?` becomes `Option<BTreeSet<i32>>`**; `judgesWeek`'s
+  `?: true` is `is_none_or`.
+- **The rules cluster is the next and largest remaining chunk** (~8.5K Kotlin lines: the `rules/`
+  package, `RulesEngine`, `PlanVerifier`, `Realigner`, `MoveCheck`, `DeleteCheck`).
+
+## 2026-12-17 — Rules-cluster foundations (batch 15): SuggestionDiff, Rule, WeekEdit, RealignDiff
+
+- **The first sub-batch of the rules cluster: its leaf types**, ported ahead of the `rules/` package
+  and the engines that read them.
+- **`diffLines` is a faithful LCS port**: the `common[i][j]` table is `vec![vec![0; b.len()+1];
+  a.len()+1]`, filled in reverse; the walk and the span pairing follow the Kotlin exactly. The
+  encoder-noise strip uses `fancy-regex` (already a dependency) with the two patterns verbatim
+  (`\s*intensity=active\b`, the escaped incomplete-step marker). Prefix/suffix lengths are computed
+  in **char space** (Kotlin's `commonPrefixWith`/`commonSuffixWith` index by char), and spans are
+  `RangeInclusive<usize>` to match Kotlin's inclusive `IntRange`.
+- **`Rule` becomes a Rust enum** with the nine Kotlin fields as methods (`id`, `category`, `change`,
+  `check_name`, `methods`, `plan_types`, `advisory_notice`, `label`, `violation`) and the two intent-
+  dependent ones as `check_name_for`/`violation_for`; `entries` is `Rule::ALL`, `of`/`names_peak_check`/
+  `problem_of` are associated fns. The `§6 rule N` ids are hardcoded to match `RuleIds::rule(N)` (noted
+  in a comment); the `×` (U+00D7) and the middle-dot-free rule strings are verbatim.
+- **`RealignDiff`'s `generateSequence(first) { it.plus(1, WEEK) }.takeWhile { it <= last }` is a
+  `while monday <= last` loop**; `maxOfOrNull { it.date }` is a hand-written strict-`>` fold (Kotlin
+  keeps the first); the volume formatter is `&dyn Fn(f64) -> String`, and the `·` separator (U+00B7) is
+  verbatim.
+- **`WeekEdit`'s defaulted `shownCut` becomes `new()` + pub fields**, as the other data classes do.
+- **Mirrored tests:** `SuggestionDiffPortableTest` (2), `RuleTest` (2), `RealignDiffTest` (2) — all
+  pass. `WeekEdit` has no `commonTest` and no logic to pin.
+
+## 2026-12-17 — Suggestion/proposal/deviation types (batch 16)
+
+- **The rules cluster's mid-layer: the types the engines and the cards read**, ported in dependency
+  order (`RealignProposal` → `SuggestionAction` → `Suggestion` → `RuleTable`, then the deviation trio).
+- **`RealignProposal.new()` computes `basis`** from the rebuilt plan's spec (`(realigned as?
+  RealignedPlan.Rebuilt)?.plan?.spec?.basis ?: ProgressionBasis()`), the Kotlin defaulted parameter,
+  since a struct update cannot recompute a field. `plan()`/`shifted()`/`acceptable()` are methods, not
+  fields, as in Kotlin's computed properties.
+- **`carryDeviations` keeps Kotlin's `claimed.getOrPut` memoisation** as a closure that stores the
+  computed `Option<usize>` (including `None`) in `claimed`, so each workout id computes its session
+  index at most once; `taken` is a `BTreeSet<usize>`. The safe-map read `indexes[d.workoutId]` is
+  `indexes.get(&d.workout_id).copied().flatten()`, not indexing — a missing key would panic.
+- **`acknowledgesDeviation`'s two `when`s** are an `if/else if/else` chain inside `any`; the label
+  comparisons use `rule.check_name() == Some(d.label.as_str())` so a `None` check name never equals a
+  label (Kotlin's `String == null?` is false, not a crash).
+- **`PlanDeviations`' two `live` overloads** are `live` (plan) and `live_in_dates` (map); `carry`'s
+  defaulted `keepsPlanCheck = { true }` is an explicit closure plus `carry_default` for the default.
+- **`storedReason`'s `take(200)` is `chars().take(200)`** — Kotlin's `String.take` counts UTF-16 code
+  units, Rust counts code points; for BMP text (the only realistic deviation reasons) they agree.
+- **The two em-dashes (U+2014) in the note strings are verbatim** (hexdump-verified).
+- **`#[allow(clippy::large_enum_variant)]` on `RealignedPlan` and `SuggestionAction`** — boxing the
+  large variants would complicate every match for no behavioural gain; recorded in PORTING_NOTES.
+- **Mirrored tests:** `DeviationCarryTest` (3 of 4 — the plan-facade case lives in `plan_deviations.rs`),
+  `DeviationAcknowledgementTest` (3), and `PlanDeviationTest`'s three pure-function cases. The five
+  `PlanDeviationTest` cases that build plans through `RuleFixtures` move with the rules-engine batch.
+
+## 2026-12-17 — WorkoutTextEditor (batch 17)
+
+- **`Located` owns its `StepNode`** instead of holding a reference: Kotlin's `RepeatBlock.steps` is a
+  `List<LeafStep>` passed where a `List<StepNode>` is expected (Kotlin lists are covariant), and Rust
+  wraps each leaf at the two sites that need it.
+- **`edit` keeps the Kotlin default** as `edit` (pace unit MI) plus `edit_in_unit` for the explicit
+  argument, as the other defaulted parameters do.
+- **`repeatReps`' `toInt()` is `parse().ok()`**: Kotlin throws `NumberFormatException` on an absurd
+  count and the exception escapes `edit`; Rust returns `None`, which `locate` reads as "no repeat
+  header" and the edit refuses. Both fail; Rust fails as a refused edit rather than a crash.
+- **Encoder `Result`s are `.ok()`-ed**: `encodedInPlace`/`rewriteLeaf`/`encodeNewLeaf` guard every call
+  with `isFullyEncodable`/`writesPace` first, so a `Result` failure means a Kotlin exception that could
+  not occur; Rust turns it into the same `null` the guard would have returned.
+- **`kotlin_round` is cast `as i32`** where Kotlin's `roundToInt()` is an `Int`.
+- **`match.value.indexOf(digits)` is relative to the match**, not the line — a first-attempt bug the
+  `changingRepeatCountPreservesTheRestOfTheHeader` mirror caught.
+- **Mirrored tests:** `WorkoutTextEditorTest` (12 of 14; the two `DtoMapping`/`IcuText` read-back cases
+  move with the `data/` layer) and `WorkoutWritingCommonTest`'s two editor cases. 14 new tests, all pass.
+
+## 2026-12-17 — RuleDraft (batch 18)
+
+- **`writtenForms`' identity (`===`) lookup becomes an index lookup**: Kotlin's closure finds a leaf
+  among the doc's steps by reference; every caller of `shortened` passes the doc's own steps, so the
+  port looks the written form up by the step's index. The one behavioural corner — a repeated
+  reference (the same leaf object twice) — gives every occurrence the same computed cut either way,
+  which `SharedWrittenCutTest`'s second case pins.
+- **`easyLeaves` returns indices** (`easy_leaf_indices`) for the same reason; `easy_volume` sums the
+  volumes of the leaves at those indices, exactly as Kotlin sums the leaves themselves.
+- **`ceilingOneDecimal`/`roundIntegralDecimal`'s `Result` is `.expect`-ed**: Kotlin's `expect`
+  functions cannot fail on a finite input and throw on a non-finite one; the Rust port panics on the
+  same input (the only failure is `require_finite`), so the failure modes match.
+- **`easyLeaf`'s defaulted pace** is `easy_leaf` (reads `plan.paces[Zone.E]`) plus `easy_leaf_at_pace`
+  for the explicit argument, as the other defaulted parameters do.
+- **`indices.reversed().maxBy` is a strict-`>` fold over reversed indices** — the last of equals in
+  forward order, as Kotlin keeps the first maximum in its iteration order.
+- **`classify` is called with the Kotlin defaults spelled out** (`None`, `false`, `MI`, `false`), the
+  one overload the fixture uses.
+- **Mirrored tests:** `SharedWrittenCutTest` (4), all pass on the first arithmetic run.
+
+## 2026-12-17 — WeekSpread (batch 19)
+
+- **`SpreadLimits.mustCut` is `&'a dyn Fn(&ClassifiedWorkout) -> f64`** with `new(must_cut,
+  chain_need)` for the Kotlin two-argument form; the closure field has no `Debug` derive, so
+  `SpreadLimits` derives `Clone` only.
+- **`WeekSpread`'s local closures become a private `Spread` struct** whose methods re-evaluate at each
+  call site, exactly as the Kotlin closures do; the `chainBlocked` flag is a field. Kotlin's
+  `it === lane.run` identity comparisons become workout-id comparisons — a plan's ids are unique, so
+  the two agree.
+- **The per-lane memo is dropped**: `at(k)` is pure (`shortened` + `workoutVolume`), so recomputing
+  changes nothing observable and removes interior mutability.
+- **`first` is a `BTreeSet<FirstCut>`** with `PerRun` declared before `Share`: the Kotlin `LinkedHashSet`
+  insertion order is always per-run-then-share (the must-cut loop precedes the share-first loop), which
+  declaration order reproduces. `overShare`'s id set is likewise ordered (Kotlin's insertion order is
+  the lanes' order; ids ascend in practice).
+- **Sort keys use `total_cmp`**: Kotlin's `compareBy`/`thenByDescending` compare doubles Java-style
+  (NaN greatest), which `f64::total_cmp` reproduces.
+- **The share-cut loop calls Kotlin's `down` twice** (once in `takeIf`, once for the value); the port
+  calls it once — `down` is deterministic given the lane state, and the `chainBlocked` side effect is
+  idempotent.
+- **`RuleDraft.edits` is `Vec<WeekCut>`**, not `Vec<WeekEdit>` — the Kotlin type is `List<WeekCut>`
+  (WeekSpread.kt); batch 18's placeholder was corrected here.
+- **No test mirror**: `WeekSpread` has no test of its own; `WeekTrimTest`/`PlanRulesTest` cover it and
+  move with the rules-engine batch.
+
+## 2026-12-17 — LayoffRule (batch 20)
+
+- **`GoalBeforeLayoff`/`GoalUpdate` were defined twice** — once in `goal_move.rs` (with `Copy` and a
+  three-argument `new`) and once in `goal_before_layoff.rs` (the canonical GoalBeforeLayoff.kt port
+  with tests). The Away rule's port surfaced the clash when the two types met at `for_stretch`. Fixed
+  by deleting the `goal_move.rs` copies and importing the canonical ones; `stored` is now read through
+  references (it is no longer `Copy`). Recorded in PORTING_NOTES.
+- **`prescribedRest`'s `binarySearch`** is `binary_search`, whose `Err(insertion)` is Kotlin's
+  `-(insertion point) - 1` unwrapped; `getOrNull(insertion - 1)` is `checked_sub(1)`, so a stretch at
+  the window start keeps its "no workout before it" reading.
+- **`generateSequence(...).takeWhile(...).filter(...)`** loops are `while day <= yesterday` loops.
+- **`goalDraft`'s destructured `(line, update)`** is a `let Some(update) = update else` — Kotlin's
+  `update == null` early return.
+- **Mirrored tests:** `LayoffRuleCommonTest` (1), passes first run. `LayoffRuleTest.kt` (JVM, 701
+  lines) moves with the rules-engine batch.
+
+## 2026-12-17 — QualityRules (batch 21)
+
+- **`zone_name` helper**: rule text interpolates zones (`"zone $zone work is …"`), and Kotlin's enum
+  `toString` spells them `SUB_T`/`STRIDE`/`HILL`/`REST`; the Rust enum variants are `SubT`/`Stride`/…,
+  so a private match reproduces the Kotlin spelling.
+- **`zones_over_cap` sorts the over-cap zones by declaration order.** Kotlin's `sessionZoneCaps` is a
+  `mapOf(T, I, R)`, whose `filter{}.keys.toList()` keeps that source order — the order the rule's
+  problem and cap lists quote in. A Rust `HashMap` does not, so the collected zones are sorted by enum
+  declaration order, which reproduces `T, I, R` for the caps the two methods define (Singles' map is
+  empty). Without the sort the joined strings would be nondeterministic.
+- **`fewerReps`'s local recursive `visit` became a module-private `RepSearch` struct** with `fit`,
+  `with_reps` and `visit` methods: a Rust closure cannot call itself, and the search state (best
+  candidate, best volume) has to outlive one call. `steps` is cloned in so the DFS can compare a
+  candidate against the original.
+- **The combination count keeps Kotlin's per-step `minOf(…, MAX+1)` cap** rather than a single
+  `.product().min(…)`: the product of many blocks' rep counts could overflow `i64` before a final
+  clamp, and Kotlin never lets it get there.
+- **`weekStart.toString()` reads `"null"`** for a folder without a start date — Kotlin's `null`
+  `toString` — and the port reproduces that literally.
+- **`drop(allowed)` became `skip(allowed.max(0) as usize)`**: Kotlin's `drop` with a negative count
+  drops nothing.
+- **`replaceFirstChar(Char::uppercase)` became `uppercase_first`**, using `char::to_uppercase` so a
+  multi-char uppercase (ß → SS, as Kotlin's `Char.uppercase` does) is preserved.
+- **`t?.let { … }` became `t.map(|_| …)`**: the `repaced` closure captures `t` from the environment
+  (it is `Copy`), so the `map` parameter itself is unused.
+- **`formatDecimal` is `.expect`-ed** behind its finite inputs, per the repo's standing convention;
+  `abs` and `roundToInt` map to `f64::abs` and `.round() as i32` (both round ties away from zero, as
+  Kotlin does).
+- **`WRITABLE_ANCHOR_SOURCES`** is a `const` array checked with `contains`, mirroring the Kotlin set.
+- **Mirrored test:** `QualityRulesCommonTest` (1), passes first run. The rules-3/4/6 coverage in
+  `PlanRulesTest.kt` (JVM) moves with the rules-engine batch.
