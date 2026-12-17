@@ -61,8 +61,17 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `PlanReadiness.kt` | `plan_readiness.rs` | how a generated plan fits its race; **plain fns, not `suspend`** (see DECISIONS) |
 | `RecentRunPattern.kt` | `recent_run_pattern.rs` | **partial** — `RunPattern` + `PLAN_RUNS_PER_WEEK`; `recentRunPattern` waits on `CalendarSpan`/`VolumeHistory` |
 | `RaceReadiness.kt` | `race_readiness.rs` | readiness tiers: `ReadinessSignals`, `note`, `baseNote`, `suggest`, `failures`, `completionWeeks`, `minimumWeeks`, the note's `lines` |
+| `SpanKind.kt` | `span_kind.rs` | multi-day calendar category; `illness` is SICK/INJURED |
+| `CalendarEvent.kt` | `calendar_event.rs` | a calendar event covering `date`..`last_date`; WORKOUT/RACE_A/B/C categories |
+| `CalendarSpan.kt` | `calendar_span.rs` | a span's covered days + `EventSpans` (`covering`/`spans`) + `InjuryCalendarReport` |
+| `FolderCalendar.kt` | `folder_calendar.rs` | `FolderCalendar` + `CalendarMapper.folderCalendar` (`FolderSnapshot` is in `folder_snapshot.rs`) |
+| `Availabilities.kt` | `availabilities.rs` | `resolve`/`resolveRange` from plain spans |
+| `EventStatus.kt` | `event_status.rs` | `EventState`, `EventStatus`, `eventStatuses` |
+| `CalendarEventRanges.kt` | `calendar_event_ranges.rs` | `lastCoveredDay` (exclusive end) + `overlapping` |
+| `CalendarPlanNotes.kt` | `calendar_plan_notes.rs` | race-day + recovery hand-off notices |
+| `CalendarConstants.kt` | `constants.rs` | its only constant `DAYS_PER_WEEK` already lives in `constants.rs` |
 
-**Tests:** 195 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 209 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -70,11 +79,10 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 ### Domain — calculation
 - `RulesEngine.kt`, `PlanVerifier.kt`, `Realigner.kt` — rules, verification, realignment.
 - `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
-- `Availabilities.kt` (`resolve`/`resolveRange`) — needs `CalendarSpan`.
 - `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
-  query methods are ported (`plan_availability.rs`).
+  query methods are ported (`plan_availability.rs`). `CalendarSpan` is now ported too, so `around` is unblocked.
 - `RunSpikeGuard.withPostRace` — used only by `Realigner`/`VolumeRules`/`PlanVerifier`, all pending.
-- `RecentRunPattern.recentRunPattern` — needs `CalendarSpan` and `VolumeHistory`; the module carries
+- `RecentRunPattern.recentRunPattern` — needs `VolumeHistory` (`CalendarSpan` is now ported); the module carries
   `RunPattern` and `PLAN_RUNS_PER_WEEK` meanwhile (`recent_run_pattern.rs`).
 - `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`).
   `RaceReadinessTest.kt` is now mirrored in `race_readiness.rs` (23 of its 24 tests; the first,
@@ -83,8 +91,10 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
   `readiness_date_matches_desktop_english_presentation`). `RacePlanFitTest.kt` still waits on the rules cluster.
 
 ### Domain — calendar
-- `CalendarEvent.kt`, `CalendarSpan.kt`, `FolderCalendar.kt`, `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt`,
-  `CalendarEventRanges.kt`, `CalendarPlanNotes.kt`, `CalendarConstants.kt` — the calendar domain.
+- `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt` — both depend on the rules cluster (`AnalysedPlan`,
+  `AnalysisInput`, `WorkoutClassifier`, `Revisable`), so they wait on it. The rest of the calendar domain
+  (`CalendarEvent`, `CalendarSpan`, `FolderCalendar`, `Availabilities`, `EventStatus`, `CalendarEventRanges`,
+  `CalendarPlanNotes`, `CalendarConstants`) is ported.
 
 ### Data / I/O
 - intervals.icu API client (`data/` layer: `Dtos.kt`, `PreferenceRecords.kt`, download/export).
