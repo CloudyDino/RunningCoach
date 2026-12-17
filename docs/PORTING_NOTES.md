@@ -42,7 +42,12 @@ oracle via the `DumpPlans.java` harness, unless noted otherwise.
 5. **`plan_readiness` lost Kotlin's `suspend`/`yield`** (DECISIONS batch 6). If the readiness search ever
    becomes heavy enough to matter, the cancellation belongs at the Tauri command boundary (spawn a blocking
    task), not back in the domain.
-6. **`RealignedPlan` and `SuggestionAction` carry a size difference between variants** (clippy's
+6. **`GoalBeforeLayoff`/`GoalUpdate` were defined in two modules** (`goal_move.rs` and
+   `goal_before_layoff.rs`) with different derives and constructor shapes — a latent duplication from
+   the GoalMove port that only surfaced when a third module (LayoffRule) met both at `for_stretch`.
+   Fixed in batch 20 by keeping the canonical `goal_before_layoff.rs` definitions. Lesson: when a
+   Kotlin file is split across two Rust modules, check that shared types live in exactly one.
+7. **`RealignedPlan` and `SuggestionAction` carry a size difference between variants** (clippy's
    `large_enum_variant`, allowed with a comment). Kotlin holds each variant as an object; boxing the
    large ones in Rust would simplify every match for a memory saving that only matters if these enums
    are stored in bulk. Revisit if the rules engine ever collects thousands of them.

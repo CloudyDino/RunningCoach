@@ -1,12 +1,13 @@
-//! How time away moves a race goal — GoalMove.kt, with `GoalBeforeLayoff` and `GoalUpdate` (GoalBeforeLayoff.kt).
+//! How time away moves a race goal — GoalMove.kt. `GoalBeforeLayoff` and `GoalUpdate` (GoalBeforeLayoff.kt)
+//! live in [`goal_before_layoff`]; this module had been carrying duplicate copies of both, which the Away
+//! rule's port (batch 20) surfaced when the two types met at `for_stretch`.
 //!
 //! Daniels' Running Formula ch. 9: 1% per full week missed, from the goal before the time away; past four weeks,
 //! choose a new race instead (SPEC D6). Tested alongside `graded_return` in the Kotlin `GradedReturnTest`.
 
-use chrono::NaiveDate;
-
 use crate::constants::DAYS_PER_WEEK;
 use crate::date_stretch::DateStretch;
+use crate::goal_before_layoff::{GoalBeforeLayoff, GoalUpdate};
 use crate::graded_return::LAYOFF_MIN_DAYS;
 use crate::time_format::format_duration;
 
@@ -15,39 +16,6 @@ use crate::time_format::format_duration;
 pub struct GoalLine {
     pub text: String,
     pub moved_sec: Option<i32>,
-}
-
-/// The plan's goal, `goal_sec`, from before the layoff of `layoff_start` through `layoff_last` moved it. Rule 0 moves
-/// the goal from this one for any layoff overlapping those days, so neither accepting its card again nor a layoff
-/// whose first or last day shifts ever moves the goal twice for the same days.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GoalBeforeLayoff {
-    pub layoff_start: NaiveDate,
-    pub goal_sec: i32,
-    pub layoff_last: NaiveDate,
-}
-
-impl GoalBeforeLayoff {
-    /// Kotlin's constructor default `layoffLast = layoffStart`; pass `None` for it.
-    pub fn new(layoff_start: NaiveDate, goal_sec: i32, layoff_last: Option<NaiveDate>) -> GoalBeforeLayoff {
-        GoalBeforeLayoff {
-            layoff_start,
-            goal_sec,
-            layoff_last: layoff_last.unwrap_or(layoff_start),
-        }
-    }
-
-    /// Whether the layoff this goal was moved for shares a day with `first` through `last`.
-    pub fn overlaps(&self, first: NaiveDate, last: NaiveDate) -> bool {
-        self.layoff_start <= last && self.layoff_last >= first
-    }
-}
-
-/// What accepting a rule 0 goal card stores in the plan's record: the goal `goal_sec`, moved from `from`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GoalUpdate {
-    pub goal_sec: i32,
-    pub from: GoalBeforeLayoff,
 }
 
 /// A stretch longer than this calls for a new race rather than a moved goal.
@@ -121,12 +89,13 @@ pub fn for_stretches(
     let last = stretches.iter().map(|s| s.last).max().expect("non-empty stretches");
     // A goal moved at once for these days and more, as a realigned plan moves it for its layoff and the stretches it
     // adds, already allows for them: moving it again for these alone would undo the others' share (SPEC AC 148).
-    if let Some(s) = stored {
+    if let Some(s) = stored.as_ref() {
         if s.layoff_start <= first && s.layoff_last >= last && (s.layoff_start < first || s.layoff_last > last) {
             return (line(goal_sec, goal_sec, &[]), None);
         }
     }
     let before = stored
+        .as_ref()
         .filter(|s| stretches.iter().any(|st| s.overlaps(st.first, st.last)))
         .map(|s| s.goal_sec)
         .unwrap_or(goal_sec);
@@ -216,7 +185,7 @@ mod tests {
 
     #[test]
     fn goal_before_layoff_defaults_and_overlaps() {
-        let gbl = GoalBeforeLayoff::new(d(2026, 11, 1), 3000, None);
+        let gbl = GoalBeforeLayoff::new(d(2026, 11, 1), 3000);
         assert_eq!(gbl.layoff_last, d(2026, 11, 1));
         assert!(gbl.overlaps(d(2026, 11, 1), d(2026, 11, 2)));
         assert!(!gbl.overlaps(d(2026, 11, 2), d(2026, 11, 3)));
@@ -236,7 +205,10 @@ mod tests {
     #[test]
     fn for_stretch_stays_when_stored_covers_these_days_and_more() {
         // Stored names these days AND more: the goal was already moved for them, so it stays.
-        let stored = GoalBeforeLayoff::new(d(2026, 10, 30), 3000, Some(d(2026, 11, 15)));
+        let stored = GoalBeforeLayoff {
+            layoff_last: d(2026, 11, 15),
+            ..GoalBeforeLayoff::new(d(2026, 10, 30), 3000)
+        };
         let stretch = DateStretch::new(d(2026, 11, 1), d(2026, 11, 14));
         let (line, update) = for_stretch(3000, Some(stored), stretch);
         assert_eq!(line.moved_sec, None);

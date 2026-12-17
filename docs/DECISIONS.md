@@ -569,3 +569,19 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   (WeekSpread.kt); batch 18's placeholder was corrected here.
 - **No test mirror**: `WeekSpread` has no test of its own; `WeekTrimTest`/`PlanRulesTest` cover it and
   move with the rules-engine batch.
+
+## 2026-12-17 — LayoffRule (batch 20)
+
+- **`GoalBeforeLayoff`/`GoalUpdate` were defined twice** — once in `goal_move.rs` (with `Copy` and a
+  three-argument `new`) and once in `goal_before_layoff.rs` (the canonical GoalBeforeLayoff.kt port
+  with tests). The Away rule's port surfaced the clash when the two types met at `for_stretch`. Fixed
+  by deleting the `goal_move.rs` copies and importing the canonical ones; `stored` is now read through
+  references (it is no longer `Copy`). Recorded in PORTING_NOTES.
+- **`prescribedRest`'s `binarySearch`** is `binary_search`, whose `Err(insertion)` is Kotlin's
+  `-(insertion point) - 1` unwrapped; `getOrNull(insertion - 1)` is `checked_sub(1)`, so a stretch at
+  the window start keeps its "no workout before it" reading.
+- **`generateSequence(...).takeWhile(...).filter(...)`** loops are `while day <= yesterday` loops.
+- **`goalDraft`'s destructured `(line, update)`** is a `let Some(update) = update else` — Kotlin's
+  `update == null` early return.
+- **Mirrored tests:** `LayoffRuleCommonTest` (1), passes first run. `LayoffRuleTest.kt` (JVM, 701
+  lines) moves with the rules-engine batch.

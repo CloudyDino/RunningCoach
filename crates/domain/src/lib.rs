@@ -45,6 +45,7 @@ pub mod hard_days;
 pub mod held_days;
 pub mod injury_report;
 pub mod later_race_date;
+pub mod layoff_rule;
 pub mod later_race_note;
 pub mod manual_race_result;
 pub mod move_labels;
