@@ -1,0 +1,53 @@
+# Porting notes — bugs found and improvement opportunities
+
+A running mark-down, per the owner's instruction: every porting bug found (and how it was caught), every
+place the Kotlin-parity port is more complicated than a Rust-native solution would be, and the standing
+instruction for the not-yet-ported network layers.
+
+## Bugs found while porting (all fixed)
+
+Caught by the fingerprint test (`plan_generator.rs` tests) diffing generated plan text against the JVM
+oracle via the `DumpPlans.java` harness, unless noted otherwise.
+
+1. **`HeldDays::weekday_hold` used the raw cap** (batch 5). The limited-weekday cap is in **seconds**; it
+   must go through `cap_units` like a dated LIMITED day's `cap_sec`, otherwise weeks with limited weekdays
+   were held at the wrong volume.
+2. **`PlanContext::shape()` omitted `roles.held.skip`** (batch 5). Kotlin subtracts `roles.held.skip` from
+   the scheduled run days; the Rust filter was missing it, so held days scheduled runs they should not.
+3. **Post-race strides day used `find` where Kotlin uses `lastOrNull`** (batch 5). `find` takes the *first*
+   match, Kotlin's `lastOrNull` the *last*; fixed with `.filter(..).last()`. (Same first/last tie-break rule
+   as DECISIONS batch 5.)
+4. **`kotlin_double_to_string` double-applied the sign** (batch 6, caught by its own unit test before any
+   Kotlin consumer existed). ryu's `format_finite` writes the `-` into its string; the parser then also
+   prepended the sign, producing `--.1E8` for `-1e7`. The 3,000-value random differential corpus missed it
+   because `Random.nextDouble()` is non-negative — the hand-written edge cases caught it.
+
+## Improvement opportunities (Kotlin-parity complexity that Rust can drop later)
+
+1. **The fingerprint test's `kotlin_hash`** exists only to compare against the JVM oracle's text dump
+   (31·h + UTF-16 unit, wrapping i32). A Rust-native port needs no Kotlin hash: golden fixture files of the
+   plan text (or any stable content hash) would do. Keep `kotlin_hash` until the Kotlin app is retired
+   (owner: "I will remove the kotlin app once we reach full parity"), then replace the test with golden
+   fixtures and delete the hash.
+2. **`PlanContext`'s `Rc<RefCell<>>` scratch state** mirrors Kotlin's mutable fields. A functional
+   restructuring (threading the scratch maps through the build as parameters) would remove the interior
+   mutability entirely; the current form was chosen to keep the port readable side-by-side with the Kotlin.
+   Revisit only if the generator is ever refactored for other reasons.
+3. **`Box<dyn MethodPlanBuilder>`** dynamic dispatch mirrors Kotlin's interface. An enum dispatch would be
+   marginally faster and allocation-free, but the trait keeps future method builders (and the port itself)
+   symmetrical with the Kotlin. Not worth changing.
+4. **`kotlin_double_to_string`'s denormal deviation** (DECISIONS batch 6): exact JVM parity for denormals
+   would require porting the JDK's `FloatingDecimal` digit selection. Denormal race distances are
+   unreachable from the form, so this is recorded, not fixed.
+5. **`plan_readiness` lost Kotlin's `suspend`/`yield`** (DECISIONS batch 6). If the readiness search ever
+   becomes heavy enough to matter, the cancellation belongs at the Tauri command boundary (spawn a blocking
+   task), not back in the domain.
+
+## Standing instruction — network and OAuth layers
+
+Per the owner (batch 6 turn): the intervals.icu client and OAuth will be written with **Rust best
+practices rather than a perfect Kotlin migration** — e.g. `reqwest`/`ureq` + `serde` DTOs, `thiserror`-style
+errors, async/await or `spawn_blocking` instead of Kotlin's manual threading and coroutines. The concrete
+choices will be recorded in DECISIONS.md when that batch is ported; the Kotlin `data/` and `oauth/` layers
+remain the behavioural oracle for *what* the client does (endpoints, retry semantics, field names), not for
+*how* the Rust is shaped.

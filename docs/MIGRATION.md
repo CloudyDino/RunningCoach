@@ -3,6 +3,7 @@
 The Kotlin app in `../app` is the behavioural oracle. This file tracks the port's progress against it.
 "Ported" means the calculation logic is in Rust with tests mirroring the Kotlin `commonTest` cases; it does
 **not** mean the feature is user-facing yet (the UI is deliberately minimal — see `DECISIONS.md`).
+Bugs found while porting and improvement opportunities are marked down in `PORTING_NOTES.md`.
 
 ## Ported (domain calculation core)
 
@@ -10,7 +11,7 @@ The Kotlin app in `../app` is the behavioural oracle. This file tracks the port'
 |---|---|---|
 | `Vdot.kt` | `vdot.rs` | VDOT, VO₂, pace zones, bisection solver |
 | `VolumeMath.kt` | `volume_math.rs` | unit slack, floor/whole/ceil units |
-| `DecimalFormat.kt` + `Format.kt` (JVM) + `WasmDecimalFormat.kt` | `decimal_format.rs` | shortest-decimal rounding; **Java differential oracle, 10,072 doubles, bit-exact** |
+| `DecimalFormat.kt` + `Format.kt` (JVM) + `WasmDecimalFormat.kt` | `decimal_format.rs` | shortest-decimal rounding; **Java differential oracle, 10,072 doubles, bit-exact**; also `kotlin_double_to_string` (JVM `Double.toString` parity, denormal deviation — see DECISIONS) |
 | `TimeFormat.kt` | `time_format.rs` | duration, pace, goal-time parsing |
 | `VolumeFormat.kt` | `volume_format.rs` | volume presentation |
 | `DistanceBand.kt` | `distance_band.rs` | standard race distance bands |
@@ -53,20 +54,29 @@ The Kotlin app in `../app` is the behavioural oracle. This file tracks the port'
 | `WorkoutEncoder.kt` | `workout_encoder.rs` | steps → intervals.icu workout text (**`Result`-returning**, see DECISIONS) |
 | `TitleDeriver.kt` | `title_deriver.rs` | workout title from parsed steps (**`Result`-returning**, see DECISIONS) |
 | `PlanIntent.kt` | `plan_intent.rs` | what a plan meant its weeks to be: return windows, run caps, exempt/held week indexes |
+| `PlanRequest.kt` | `plan_request.rs` | what the user asked for; ten required fields, seven defaulted |
+| `RacePlanFit.kt` | `race_plan_fit.rs` | race needs vs a generated plan: `RaceNeeds`, `PlanFit`, `fit`/`meets`/`buildsFurther` |
+| `SafeBuildWarning.kt` | `safe_build_warning.rs` | the non-blocking ceiling-above-safe-ramp notice and its message |
+| `PlanRequestValidator.kt` | `plan_request_validator.rs` | `validate`/`check`/`resolve`/`fitted`/`withHold`/`minimumCeiling` + every field error message |
+| `PlanReadiness.kt` | `plan_readiness.rs` | how a generated plan fits its race; **plain fns, not `suspend`** (see DECISIONS) |
+| `RecentRunPattern.kt` | `recent_run_pattern.rs` | **partial** — `RunPattern` + `PLAN_RUNS_PER_WEEK`; `recentRunPattern` waits on `CalendarSpan`/`VolumeHistory` |
 
-**Tests:** 165 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
+**Tests:** 170 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
 test (10,072 doubles). All pass.
 
 ## Pending
 
 ### Domain — calculation
-- `PlanRequest.kt`, `PlanRequestValidator.kt` — request modelling and validation (`PlanSpec.kt` is ported).
 - `RulesEngine.kt`, `PlanVerifier.kt`, `Realigner.kt`, `RaceReadiness.kt` — rules, verification, realignment.
 - `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
 - `Availabilities.kt` (`resolve`/`resolveRange`) — needs `CalendarSpan`.
 - `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
   query methods are ported (`plan_availability.rs`).
 - `RunSpikeGuard.withPostRace` — used only by `Realigner`/`VolumeRules`/`PlanVerifier`, all pending.
+- `RecentRunPattern.recentRunPattern` — needs `CalendarSpan` and `VolumeHistory`; the module carries
+  `RunPattern` and `PLAN_RUNS_PER_WEEK` meanwhile (`recent_run_pattern.rs`).
+- `RacePlanFitTest.kt` — a JVM-only test built on the `PlanGrid`/`PlanFixtures` test infrastructure (not yet
+  ported); the `commonTest` cases for this cluster are mirrored.
 
 ### Domain — calendar
 - `CalendarEvent.kt`, `CalendarSpan.kt`, `FolderCalendar.kt`, `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt`,

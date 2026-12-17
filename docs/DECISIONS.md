@@ -217,3 +217,48 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   validator is the real gate; the error mirrors the `require` text.
 - **`LeafStep::new`** mirrors Kotlin's positional constructor (label, duration, distance, unit, pace band,
   intensity; `unread_pace_units`/`stated_pace` None) so the builder files read like the Kotlin.
+
+## 2026-12-17 — Request validation (batch 6): PlanRequest, RacePlanFit, SafeBuildWarning, PlanRequestValidator, PlanReadiness
+
+- **Kotlin `suspend` functions with `yield()` become plain synchronous functions** (`plan_readiness.rs`). The
+  yields exist so a cancellable coroutine leaves a single-threaded UI room to draw and can be cancelled
+  between candidate plans; the Tauri command layer runs the assessment on a worker thread instead, so no
+  cooperative scheduling is needed in the domain. Cancellation, if the UI ever wants it, belongs at the
+  command boundary.
+- **Kotlin `internal` visibility becomes `pub`.** `PLAN_RUNS_PER_WEEK`, `spikeBlockedMessage`,
+  `ceilingMessage` and `minimumCeiling` were `internal` in Kotlin (module-wide); the Rust domain crate is a
+  library whose whole surface is `pub`, and narrowing to `pub(crate)` would block the wasm/tauri layers that
+  legitimately reuse them.
+- **Kotlin range `val`s become functions returning `RangeInclusive`** (`plan_runs_per_week()`,
+  `runs_per_week()`, `plan_weeks_range()`, `base_weeks()`): Rust has no `const` range, and the validator's
+  membership checks and `.first`/`.last` message interpolations read the same. Kotlin's `PLAN_WEEKS` val is
+  `plan_weeks_range()` here because `plan_weeks(start, raceDate)` is already the delegating function's name.
+- **Kotlin sealed interfaces become enums** (`PlanValidation::{Ok, Invalid, Blocked}`,
+  `PlanReadinessState::{Pending, Assessed}`), with named fields on the variants as in Kotlin.
+- **Kotlin's `object`s become free functions** (`RacePlanFit.needs/peak/longest/fit/meets/buildsFurther`,
+  `PlanReadiness.assess`, `PlanRequestValidator.validate/...`), consistent with batches 1–5.
+- **Kotlin's `ceilingFor: (PlanSpec) -> Double` parameter becomes `&dyn Fn(&PlanSpec) -> f64`** in `with_hold`;
+  `resolve` builds it as a `Box<dyn Fn>` because the three branches capture different things.
+- **The generator's consistency error is unreachable inside the validator, so `fitted`/`with_hold` use
+  `expect`**: Kotlin throws `IllegalArgumentException` from `checkedLayout` on a spec whose start, race date
+  and length disagree; a spec from `check` always has `weeks = goal.weeks(start)`, which for a Race goal is
+  `plan_weeks(start, race)` by definition, so the two can never disagree there. A panic stands in for the
+  throw on that impossible path (the same trade-off DECISIONS batch 5 made for `generate` returning `Result`
+  everywhere else — the validator is the real gate).
+- **`kotlin_double_to_string` (decimal_format.rs)** reproduces the JVM's `Double.toString` for Kotlin string
+  interpolation (`"not ${race.distanceM} m"`): shortest digits, plain notation for 10⁻³ ≤ |v| < 10⁷,
+  scientific (`1.0E7`, `1.0E-4`) outside, `NaN`/`±Infinity`, signed `-0.0`. Verified against a 3,000-value
+  random differential corpus (Java `Double.toString` vs this function): **zero mismatches on every finite
+  normal value**, including the 10⁷/10⁻³ notation switches. **Recorded deviation:** for *denormals* ryu's
+  digit choice can differ from the JVM's while identifying the same double (`5.0E-324` here vs `4.9E-324`
+  on the JVM; 7 of 500 random denormals). Denormal race distances are unreachable from the form; a test
+  pins the behaviour.
+- **Kotlin data-class defaults become `new()` + public fields** (`PlanRequest::new` takes the ten required
+  fields, `SafeBuildWarning::new` the six; defaulted fields are set through struct update in callers and
+  tests, mirroring Kotlin's named arguments).
+- **`RacePlanFitTest.kt` is not mirrored**: it is a JVM-only test (`src/test`, not `commonTest`) built on the
+  `PlanGrid`/`PlanFixtures` test infrastructure, which is not ported. Its `commonTest` siblings are. Noted in
+  MIGRATION.md pending.
+- **First-maximum folds are written explicitly** (`first_max` in race_plan_fit.rs, the `built_peak` loop in
+  `safe_build_warning`): Kotlin's `maxOfOrNull` keeps the *first* maximum, Rust's `Iterator::max` keeps the
+  *last*, so the scans use strict `>` (same rule as batch 5's tie-break decision).
