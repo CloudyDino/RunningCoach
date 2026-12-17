@@ -1119,15 +1119,151 @@ pub fn base_note(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::constants::{HALF_MARATHON_M, METERS_PER_MILE};
+    use crate::constants::{
+        FIFTEEN_K_M, FIVE_K_M, HALF_MARATHON_M, MARATHON_M, METERS_PER_MILE, TEN_K_M,
+    };
+    use crate::decimal_format::{format_decimal, format_one_decimal};
     use crate::english_date_format::format_english_date;
     use crate::training_method::MethodId;
+
+    const HOUR_SEC: f64 = 3600.0;
+    const TICK_MILES: f64 = 1e-6;
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).expect("a real date")
     }
 
-    /// Mirrors `RaceReadinessCommonTest.kt` (desktop JVM copy).
+    fn miles(value: f64) -> f64 {
+        value * METERS_PER_MILE
+    }
+
+    // From Monday 8 Mar, Sunday 23 May is in full week 11.
+    fn start() -> NaiveDate {
+        d(2027, 3, 8)
+    }
+
+    fn eleven_weeks() -> NaiveDate {
+        d(2027, 5, 23)
+    }
+
+    fn user_signals() -> ReadinessSignals {
+        ReadinessSignals::new(
+            Some(6.3 * METERS_PER_MILE),
+            Some(7.1 * METERS_PER_MILE),
+            Some(3),
+            None,
+            26,
+        )
+    }
+
+    fn ready() -> ReadinessSignals {
+        ReadinessSignals::new(
+            Some(40.0 * METERS_PER_MILE),
+            Some(13.0 * METERS_PER_MILE),
+            Some(5),
+            None,
+            26,
+        )
+    }
+
+    fn sig(weekly_miles: f64, longest_miles: f64, runs: Option<i32>) -> ReadinessSignals {
+        sig_full(weekly_miles, longest_miles, runs, None, HISTORY_WEEKS)
+    }
+
+    fn sig_hours(
+        weekly_miles: f64,
+        longest_miles: f64,
+        runs: Option<i32>,
+        hours: f64,
+    ) -> ReadinessSignals {
+        sig_full(weekly_miles, longest_miles, runs, Some(hours), HISTORY_WEEKS)
+    }
+
+    fn sig_hours_weeks(
+        weekly_miles: f64,
+        longest_miles: f64,
+        runs: Option<i32>,
+        hours: f64,
+        weeks_with_runs: i32,
+    ) -> ReadinessSignals {
+        sig_full(weekly_miles, longest_miles, runs, Some(hours), weeks_with_runs)
+    }
+
+    fn sig_full(
+        weekly_miles: f64,
+        longest_miles: f64,
+        runs: Option<i32>,
+        hours: Option<f64>,
+        weeks_with_runs: i32,
+    ) -> ReadinessSignals {
+        ReadinessSignals::new(
+            Some(weekly_miles * METERS_PER_MILE),
+            Some(longest_miles * METERS_PER_MILE),
+            runs,
+            hours.map(|h| h * HOUR_SEC),
+            weeks_with_runs,
+        )
+    }
+
+    // Figures the athlete has to one decimal, thresholds whole, as the plan builder shows them in miles and hours.
+    fn value(signal: ReadinessSignal, v: f64) -> String {
+        match signal {
+            ReadinessSignal::WeeklyDistance | ReadinessSignal::LongestRun => {
+                format!("{} mi", format_one_decimal(v / METERS_PER_MILE))
+            }
+            _ => format_decimal(v).expect("finite"),
+        }
+    }
+
+    fn threshold(signal: ReadinessSignal, v: f64) -> String {
+        match signal {
+            ReadinessSignal::WeeklyDistance | ReadinessSignal::LongestRun => {
+                format!("{} mi", java_round(v / METERS_PER_MILE))
+            }
+            ReadinessSignal::WeeklyTime => format!("{} h", java_round(v / HOUR_SEC)),
+            _ => format_decimal(v).expect("finite"),
+        }
+    }
+
+    /// Kotlin's `Math.round(Double)`: ties toward positive infinity.
+    fn java_round(v: f64) -> i64 {
+        (v + 0.5).floor() as i64
+    }
+
+    fn race_name(distance_m: f64) -> String {
+        if distance_m == METERS_PER_MILE {
+            "mile".to_string()
+        } else if distance_m == FIVE_K_M {
+            "5K".to_string()
+        } else if distance_m == FIFTEEN_K_M {
+            "15K".to_string()
+        } else if distance_m == TEN_K_M {
+            "10K".to_string()
+        } else if distance_m == HALF_MARATHON_M {
+            "half marathon".to_string()
+        } else if distance_m == MARATHON_M {
+            "marathon".to_string()
+        } else {
+            panic!("unknown distance {distance_m}")
+        }
+    }
+
+    /// Mirrors the test's private `note` helper: `RaceReadiness.note(distanceM, signals, DANIELS, START, raceDate, goalSet)`.
+    fn note_from(
+        distance_m: f64,
+        signals: &ReadinessSignals,
+        race_date: NaiveDate,
+        goal_set: bool,
+    ) -> ReadinessNote {
+        note(distance_m, signals, MethodId::Daniels, start(), race_date, goal_set)
+    }
+
+    fn lines_of(n: &ReadinessNote) -> Vec<ReadinessLine> {
+        n.lines(&value, &threshold, &race_name)
+    }
+
+    // --- Mirrors of RaceReadinessCommonTest.kt (desktop JVM copy) ---
+
     #[test]
     fn short_plan_suggests_a_later_race_and_preserves_its_weekday() {
         let signals = ReadinessSignals::new(
@@ -1148,7 +1284,10 @@ mod tests {
         assert_eq!(note.full_weeks, 10);
         assert_eq!(note.completion.weeks_needed, 18);
         assert_eq!(
-            note.completion.instead.expect("short of 18 weeks").earliest_race_date,
+            note.completion
+                .instead
+                .expect("short of 18 weeks")
+                .earliest_race_date,
             d(2027, 7, 18)
         );
         assert!(note.performance.is_none());
@@ -1160,5 +1299,849 @@ mod tests {
         assert_eq!(format_english_date(d(0, 1, 1)), "1 Jan 0001");
         assert_eq!(format_english_date(d(-1, 1, 1)), "1 Jan 0002");
         assert_eq!(format_english_date(d(10000, 1, 1)), "1 Jan +10000");
+    }
+
+    // --- Mirrors of RaceReadinessTest.kt (JVM-only) ---
+    //
+    // Test 1 (`shared date presentation matches desktop for each month and extended years`) is a
+    // java.time-vs-Kotlin formatter cross-check and is NOT mirrored here; the Rust formatter is
+    // covered by `readiness_date_matches_desktop_english_presentation` and the english_date_format
+    // module's own tests. See docs/MIGRATION.md.
+
+    #[test]
+    fn the_suggestion_is_the_longest_distance_whose_performance_tier_the_athlete_meets_else_whose_finishing_plan_fits_12_weeks(
+    ) {
+        let fixtures = [
+            // Pfitzinger's tier met: 25 mi and long runs of 8, 9 and 11 mi, the marathon with 4 runs a week.
+            (sig(40.0, 13.0, Some(5)), MARATHON_M),
+            (sig(44.0, 20.0, Some(5)), MARATHON_M),
+            (sig(40.0, 13.0, Some(3)), HALF_MARATHON_M),
+            (sig(29.0, 9.0, Some(5)), HALF_MARATHON_M),
+            // The half's finishing plan would take 10 weeks, but the 10K's tier is met and the half's is not.
+            (sig(26.0, 8.0, Some(4)), TEN_K_M),
+            // The marathon's finishing plan fits 12 weeks from week 9, but its tier wants an 11 mi long run.
+            (sig(45.0, 10.0, Some(5)), HALF_MARATHON_M),
+            // Under every tier: joining the half's plan at week 7 leaves 12 weeks, a hair under its volume 13.
+            (sig(23.0, 7.0, Some(4)), HALF_MARATHON_M),
+            (sig(23.0 - TICK_MILES, 7.0, Some(4)), TEN_K_M),
+            (sig(16.0, 4.0, Some(4)), TEN_K_M),
+            (sig(15.0, 6.0, Some(4)), FIVE_K_M),
+            (sig(6.3, 7.1, Some(3)), FIVE_K_M),
+        ];
+        for (s, expected) in fixtures {
+            assert_eq!(expected, suggest(&s, MethodId::Daniels), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn singles_suggestion_also_needs_copelands_4_h_a_week_for_a_tier_and_7_h_with_26_weeks_of_history_for_the_marathon(
+    ) {
+        // Under 4 h every tier misses: the half's finishing plan, joined at its last week, fits.
+        assert_eq!(
+            HALF_MARATHON_M,
+            suggest(&sig_hours(40.0, 13.0, Some(5), 3.5), MethodId::Singles)
+        );
+        assert_eq!(
+            MARATHON_M,
+            suggest(&sig_hours(40.0, 13.0, Some(5), 3.5), MethodId::Daniels),
+            "Daniels reads no hours"
+        );
+        assert_eq!(
+            MARATHON_M,
+            suggest(&sig_hours(45.0, 14.0, Some(6), 7.5), MethodId::Singles)
+        );
+        assert_eq!(
+            HALF_MARATHON_M,
+            suggest(&sig_hours_weeks(45.0, 14.0, Some(6), 7.5, 20), MethodId::Singles)
+        );
+        assert_eq!(
+            HALF_MARATHON_M,
+            suggest(&sig_hours(45.0, 14.0, Some(6), 6.5), MethodId::Singles)
+        );
+        assert_eq!(
+            TEN_K_M,
+            suggest(&sig_hours(26.0, 8.0, Some(4), 4.0), MethodId::Singles)
+        );
+    }
+
+    #[test]
+    fn singles_completion_fallback_reads_no_hours_so_under_4_h_a_week_it_can_still_suggest_the_marathon(
+    ) {
+        // 45 mi with a 10 mi long run on 3.5 h a week meets no Singles tier, but already joins the marathon's finishing
+        // plan within its 12 weeks; Daniels meets the half's tier first.
+        let signals = sig_hours(45.0, 10.0, Some(5), 3.5);
+
+        assert!(failures(HALF_MARATHON_M, &signals, MethodId::Daniels).is_empty());
+        assert!(failures(TEN_K_M, &signals, MethodId::Singles)
+            .iter()
+            .any(|f| f.signal == ReadinessSignal::WeeklyTime));
+        assert_eq!(MARATHON_M, suggest(&signals, MethodId::Singles));
+        assert_eq!(HALF_MARATHON_M, suggest(&signals, MethodId::Daniels));
+    }
+
+    #[test]
+    fn no_recent_running_suggests_a_5k() {
+        assert_eq!(
+            FIVE_K_M,
+            suggest(
+                &ReadinessSignals::new(None, None, None, None, 0),
+                MethodId::Daniels
+            )
+        );
+    }
+
+    #[test]
+    fn each_threshold_passes_at_its_value_and_fails_just_under_it_a_missing_value_failing() {
+        let ready = sig_hours(25.0, 11.0, Some(4), 7.0);
+        let tick = 1e-6;
+        let daniels = |dd: f64, s: &ReadinessSignals| {
+            failures(dd, s, MethodId::Daniels)
+                .iter()
+                .map(|f| f.signal)
+                .collect::<Vec<_>>()
+        };
+        let singles = |dd: f64, s: &ReadinessSignals| {
+            failures(dd, s, MethodId::Singles)
+                .iter()
+                .map(|f| f.signal)
+                .collect::<Vec<_>>()
+        };
+
+        for distance in [
+            METERS_PER_MILE,
+            FIVE_K_M,
+            TEN_K_M,
+            FIFTEEN_K_M,
+            HALF_MARATHON_M,
+            MARATHON_M,
+        ] {
+            assert!(daniels(distance, &ready).is_empty(), "{distance}");
+            assert!(singles(distance, &ready).is_empty(), "{distance}");
+        }
+        assert!(
+            daniels(FIVE_K_M, &ReadinessSignals::new(None, None, None, None, 0)).is_empty(),
+            "AC 154 5K: none"
+        );
+        assert_eq!(
+            vec![ReadinessSignal::WeeklyDistance],
+            daniels(
+                TEN_K_M,
+                &ReadinessSignals {
+                    weekly_distance_m: Some(miles(25.0) - tick),
+                    ..ready.clone()
+                }
+            )
+        );
+        assert_eq!(
+            vec![ReadinessSignal::LongestRun],
+            daniels(
+                TEN_K_M,
+                &ReadinessSignals {
+                    longest_run_m: Some(miles(8.0) - tick),
+                    ..ready.clone()
+                }
+            )
+        );
+        assert!(daniels(
+            TEN_K_M,
+            &ReadinessSignals {
+                longest_run_m: Some(miles(8.0)),
+                ..ready.clone()
+            }
+        )
+        .is_empty());
+        assert_eq!(
+            vec![ReadinessSignal::LongestRun],
+            daniels(
+                FIFTEEN_K_M,
+                &ReadinessSignals {
+                    longest_run_m: Some(miles(9.0) - tick),
+                    ..ready.clone()
+                }
+            )
+        );
+        assert_eq!(
+            vec![ReadinessSignal::LongestRun],
+            daniels(
+                HALF_MARATHON_M,
+                &ReadinessSignals {
+                    longest_run_m: Some(miles(9.0) - tick),
+                    ..ready.clone()
+                }
+            )
+        );
+        assert!(daniels(
+            HALF_MARATHON_M,
+            &ReadinessSignals {
+                longest_run_m: Some(miles(9.0)),
+                runs_per_week: Some(3),
+                ..ready.clone()
+            }
+        )
+        .is_empty());
+        assert_eq!(
+            vec![ReadinessSignal::LongestRun],
+            daniels(
+                MARATHON_M,
+                &ReadinessSignals {
+                    longest_run_m: Some(miles(11.0) - tick),
+                    ..ready.clone()
+                }
+            )
+        );
+        assert_eq!(
+            vec![ReadinessSignal::RunsPerWeek],
+            daniels(
+                MARATHON_M,
+                &ReadinessSignals {
+                    runs_per_week: Some(3),
+                    ..ready.clone()
+                }
+            )
+        );
+        assert_eq!(
+            vec![ReadinessSignal::RunsPerWeek],
+            daniels(
+                MARATHON_M,
+                &ReadinessSignals {
+                    runs_per_week: None,
+                    ..ready.clone()
+                }
+            )
+        );
+        assert_eq!(
+            vec![ReadinessSignal::WeeklyTime],
+            singles(
+                METERS_PER_MILE,
+                &ReadinessSignals {
+                    weekly_time_sec: Some(14_400.0 - tick),
+                    ..ready.clone()
+                }
+            )
+        );
+        assert!(singles(
+            HALF_MARATHON_M,
+            &ReadinessSignals {
+                weekly_time_sec: Some(14_400.0),
+                ..ready.clone()
+            }
+        )
+        .is_empty());
+        assert_eq!(
+            vec![ReadinessSignal::WeeklyTime],
+            singles(
+                MARATHON_M,
+                &ReadinessSignals {
+                    weekly_time_sec: Some(25_200.0 - tick),
+                    ..ready.clone()
+                }
+            )
+        );
+        assert_eq!(
+            vec![ReadinessSignal::HistoryWeeks],
+            singles(
+                MARATHON_M,
+                &ReadinessSignals {
+                    weeks_with_runs: 25,
+                    ..ready.clone()
+                }
+            )
+        );
+        assert_eq!(
+            vec![ReadinessSignal::WeeklyTime],
+            singles(
+                TEN_K_M,
+                &ReadinessSignals {
+                    weekly_time_sec: None,
+                    ..ready.clone()
+                }
+            )
+        );
+        assert_eq!(
+            vec![
+                ReadinessFailure::new(ReadinessSignal::WeeklyDistance, None, miles(25.0)),
+                ReadinessFailure::new(ReadinessSignal::LongestRun, None, miles(11.0)),
+            ],
+            failures(
+                MARATHON_M,
+                &ReadinessSignals {
+                    weekly_distance_m: None,
+                    longest_run_m: None,
+                    ..ready.clone()
+                },
+                MethodId::Daniels
+            )
+        );
+    }
+
+    #[test]
+    fn the_minimum_weeks_are_12_for_the_marathon_8_for_the_10k_to_the_half_and_6_for_shorter_races() {
+        assert_eq!(
+            vec![6, 6, 8, 8, 8, 12],
+            [
+                METERS_PER_MILE,
+                FIVE_K_M,
+                TEN_K_M,
+                FIFTEEN_K_M,
+                HALF_MARATHON_M,
+                MARATHON_M
+            ]
+            .map(minimum_weeks)
+        );
+    }
+
+    #[test]
+    fn the_join_point_is_the_last_week_whose_volume_and_long_run_and_every_earlier_weeks_the_athlete_runs(
+    ) {
+        // Each distance's (weekly, longest) in miles to the weeks its finishing plan takes, at and just under each boundary.
+        let fixtures: [(f64, Vec<(ReadinessSignals, i32)>); 4] = [
+            (
+                FIVE_K_M,
+                vec![
+                    (sig(0.0, 0.0, None), 9),
+                    (sig(12.0, 4.0, Some(4)), 9),
+                    (sig(18.0 - TICK_MILES, 6.0, Some(4)), 9),
+                    (sig(18.0, 6.0, Some(4)), 8),
+                    (sig(26.0, 6.0, Some(4)), 1),
+                ],
+            ),
+            (
+                TEN_K_M,
+                vec![
+                    (sig(16.0, 4.0, Some(4)), 9),
+                    (sig(24.0, 7.0 - TICK_MILES, Some(4)), 9),
+                    (sig(24.0, 7.0, Some(4)), 8),
+                    (sig(29.0, 8.0, Some(4)), 1),
+                ],
+            ),
+            (
+                HALF_MARATHON_M,
+                vec![
+                    (sig(7.0 - TICK_MILES, 3.0, Some(4)), 18),
+                    (sig(7.0, 3.0, Some(4)), 18),
+                    (sig(9.0, 3.0, Some(4)), 17),
+                    (sig(28.0, 8.0, Some(4)), 8),
+                    // Week 13's 31 mi follows week 12's 32: joining past week 11 needs the 32.
+                    (sig(31.0, 10.0, Some(4)), 8),
+                    (sig(32.0, 10.0, Some(4)), 1),
+                ],
+            ),
+            (
+                MARATHON_M,
+                vec![
+                    (sig(15.0, 3.0, Some(4)), 18),
+                    (sig(23.0, 6.0, Some(4)), 17),
+                    (sig(45.0, 18.0 - TICK_MILES, Some(4)), 7),
+                    (sig(45.0, 18.0, Some(4)), 5),
+                    (sig(50.0, 23.0, Some(4)), 1),
+                ],
+            ),
+        ];
+        for (distance, cases) in fixtures {
+            for (s, weeks) in cases {
+                assert_eq!(weeks, completion_weeks(distance, &s), "{distance} {s:?}");
+            }
+        }
+        // The mile reads the 5K's plan and the 15K the half's.
+        assert_eq!(8, completion_weeks(METERS_PER_MILE, &sig(18.0, 6.0, Some(4))));
+        assert_eq!(8, completion_weeks(FIFTEEN_K_M, &sig(28.0, 8.0, Some(4))));
+    }
+
+    #[test]
+    fn the_users_6_3_mi_weeks_and_7_1_mi_long_run_are_in_a_good_spot_for_a_10k_in_11_weeks_told_with_a_goal_what_racing_it_takes(
+    ) {
+        // Without a typed goal the line under the tier waits for one (user feedback 2026-12-05).
+        assert_eq!(
+            1,
+            lines_of(&note_from(TEN_K_M, &user_signals(), eleven_weeks(), false)).len()
+        );
+        let note = note_from(TEN_K_M, &user_signals(), eleven_weeks(), true);
+
+        assert_eq!(11, note.full_weeks);
+        assert_eq!(
+            vec![
+                ReadinessLine::new(
+                    "You're in a good spot to finish a 10K: from 6.3 mi a week and a longest recent run of 7.1 mi, a \
+                     beginner's plan takes 9 weeks and you have 11."
+                        .to_string(),
+                    true,
+                ),
+                ReadinessLine::new(
+                    "To race a 10K for time, build your base first: raise your weekly mileage to 25 mi and your long run \
+                     to 8 mi before focusing on improving this distance."
+                        .to_string(),
+                    false,
+                ),
+            ],
+            lines_of(&note)
+        );
+    }
+
+    #[test]
+    fn a_both_checks_pass() {
+        let note = note_from(HALF_MARATHON_M, &ready(), eleven_weeks(), true);
+
+        assert_eq!(
+            vec![
+                ReadinessLine::new(
+                    // Past the finishing plan's peak, its weeks are behind the athlete (QA-10).
+                    "You're in a good spot to finish a half marathon: from 40.0 mi a week and a longest recent run of \
+                     13.0 mi, you already have the base a beginner's plan builds."
+                        .to_string(),
+                    true,
+                ),
+                ReadinessLine::new(
+                    "You're ready to train to improve your half marathon time.".to_string(),
+                    true
+                ),
+            ],
+            lines_of(&note)
+        );
+    }
+
+    #[test]
+    fn b_completion_passes_but_the_base_is_short_of_the_performance_tier() {
+        let note = note_from(HALF_MARATHON_M, &sig(20.0, 9.0, Some(4)), d(2027, 6, 20), true);
+
+        assert_eq!(15, note.full_weeks);
+        assert_eq!(13, note.completion.weeks_needed);
+        assert!(note.completion.instead.is_none());
+        assert_eq!(
+            vec![ReadinessSignal::WeeklyDistance],
+            note.performance
+                .as_ref()
+                .unwrap()
+                .failures
+                .iter()
+                .map(|f| f.signal)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            "To race a half marathon for time, build your base first: raise your weekly mileage to 25 mi before focusing \
+             on improving this distance.",
+            lines_of(&note).last().unwrap().text
+        );
+    }
+
+    #[test]
+    fn c_completion_falls_short_offering_a_shorter_race_or_the_earliest_date_and_with_no_goal_shows_no_performance_line(
+    ) {
+        let note = note_from(HALF_MARATHON_M, &user_signals(), eleven_weeks(), false);
+
+        assert_eq!(
+            CompletionCheck::new(
+                18,
+                Some(RaceAlternative::new(Some(TEN_K_M), d(2027, 7, 11)))
+            ),
+            note.completion
+        );
+        assert!(note.performance.is_none());
+        assert_eq!(
+            vec![ReadinessLine::new(
+                "Not yet in a good spot to finish a half marathon: from 6.3 mi a week and a longest recent run of 7.1 mi, \
+                 a beginner's plan takes 18 weeks and you have 11. Focus on finishing: consider a 10K, or a race on or \
+                 after 11 Jul 2027."
+                    .to_string(),
+                false,
+            )],
+            lines_of(&note)
+        );
+        // The earliest date is the first race on the same weekday whose plan has the 18 weeks; no shorter race fits 5 weeks.
+        assert_eq!(
+            18,
+            note_from(HALF_MARATHON_M, &user_signals(), d(2027, 7, 11), false).full_weeks
+        );
+        assert!(note_from(HALF_MARATHON_M, &user_signals(), d(2027, 7, 11), false)
+            .completion
+            .instead
+            .is_none());
+        assert_eq!(
+            RaceAlternative::new(None, d(2027, 7, 11)),
+            note_from(HALF_MARATHON_M, &user_signals(), d(2027, 4, 11), false)
+                .completion
+                .instead
+                .unwrap()
+        );
+        // A 5K needing 4 weeks in a 3-week plan: the earliest date still gives the shortest plan, 6 weeks.
+        let close = note_from(FIVE_K_M, &sig(21.0, 6.0, Some(4)), d(2027, 3, 28), false);
+        assert_eq!(
+            CompletionCheck::new(4, Some(RaceAlternative::new(None, d(2027, 4, 18)))),
+            close.completion
+        );
+    }
+
+    #[test]
+    fn d_the_base_is_there_but_the_weeks_are_short_of_a_performance_plan_offering_a_shorter_race_or_a_later_date() {
+        // From Monday 8 Mar, Sunday 25 Apr is in full week 7: a 10K needs 8, a 5K 6.
+        let note = note_from(TEN_K_M, &ready(), d(2027, 4, 25), true);
+
+        assert!(note.completion.instead.is_none());
+        assert_eq!(
+            PerformanceCheck::new(
+                vec![],
+                8,
+                Some(RaceAlternative::new(Some(FIVE_K_M), d(2027, 5, 2)))
+            ),
+            note.performance.clone().unwrap()
+        );
+        assert_eq!(
+            ReadinessLine::new(
+                "You have the base to race a 10K for time, but 7 weeks is short of the 8 a performance plan needs: \
+                 consider a 5K, or a race on or after 2 May 2027."
+                    .to_string(),
+                false,
+            ),
+            lines_of(&note).last().unwrap().clone()
+        );
+    }
+
+    #[test]
+    fn short_of_completion_a_goal_shows_the_base_to_build_later_and_without_one_the_performance_line_under_the_tier_never_shows(
+    ) {
+        let no_goal = note_from(HALF_MARATHON_M, &user_signals(), eleven_weeks(), false);
+        let goal = note_from(HALF_MARATHON_M, &user_signals(), eleven_weeks(), true);
+        assert_eq!(1, lines_of(&no_goal).len());
+        assert_eq!(
+            vec![false, false],
+            lines_of(&goal)
+                .iter()
+                .map(|l| l.good)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            "Focus on finishing this one first; to race a half marathon for time later, build to 25 mi/week and a long \
+             run of 9 mi.",
+            lines_of(&goal).last().unwrap().text
+        );
+        assert_eq!(
+            1,
+            lines_of(&note_from(TEN_K_M, &user_signals(), eleven_weeks(), false)).len(),
+            "completion passes, still no goal"
+        );
+        assert_eq!(
+            2,
+            lines_of(&note_from(TEN_K_M, &user_signals(), eleven_weeks(), true)).len(),
+            "completion passes: the base first"
+        );
+        // Every threshold missed is named, the habits too.
+        assert_eq!(
+            "Focus on finishing this one first; to race a marathon for time later, build to 25 mi/week, a long run of \
+             11 mi and 4 runs/week.",
+            lines_of(&note_from(
+                MARATHON_M,
+                &sig(15.0, 6.0, Some(3)),
+                d(2027, 5, 30),
+                true
+            ))
+            .last()
+            .unwrap()
+            .text
+        );
+    }
+
+    #[test]
+    fn the_performance_line_never_says_ready_while_completion_falls_short_and_says_nothing_when_the_base_is_already_there(
+    ) {
+        // Marathon, 40 mi weeks and a 13 mi long run, 12 weeks out: Pfitzinger's tier passes, but the finishing plan's
+        // week 9 is 45 mi, so it takes 13 weeks.
+        for goal_set in [true, false] {
+            let marathon = note_from(MARATHON_M, &ready(), d(2027, 5, 30), goal_set);
+
+            assert_eq!(12, marathon.full_weeks);
+            assert_eq!(13, marathon.completion.weeks_needed);
+            assert!(marathon.performance.is_none(), "goal set: {goal_set}");
+            assert_eq!(
+                vec![false],
+                lines_of(&marathon)
+                    .iter()
+                    .map(|l| l.good)
+                    .collect::<Vec<_>>()
+            );
+            assert!(lines_of(&marathon)
+                .iter()
+                .all(|l| !l.text.contains("ready to train")));
+        }
+        // Half, 25 mi weeks and a 9 mi long run: the finishing plan takes 11 weeks; with 8 to 10 only the completion line
+        // shows, and with 11 both lines are green.
+        let half_base = sig(25.0, 9.0, Some(4));
+        for race in [d(2027, 5, 2), d(2027, 5, 9), d(2027, 5, 16)] {
+            let half = note_from(HALF_MARATHON_M, &half_base, race, true);
+
+            assert_eq!(11, half.completion.weeks_needed);
+            assert_eq!(
+                vec![false],
+                lines_of(&half)
+                    .iter()
+                    .map(|l| l.good)
+                    .collect::<Vec<_>>(),
+                "{race}"
+            );
+            assert!(
+                lines_of(&half)
+                    .iter()
+                    .all(|l| !l.text.contains("ready to train")),
+                "{race}"
+            );
+        }
+        assert_eq!(
+            ReadinessLine::new(
+                "You're ready to train to improve your half marathon time.".to_string(),
+                true
+            ),
+            lines_of(&note_from(HALF_MARATHON_M, &half_base, eleven_weeks(), true))
+                .last()
+                .unwrap()
+                .clone()
+        );
+    }
+
+    #[test]
+    fn a_shorter_race_is_offered_only_when_the_plan_has_the_shortest_plans_6_weeks() {
+        // A 10K from 26 mi weeks and a 6 mi long run takes 9 weeks, a 5K 1.
+        let base = sig(26.0, 6.0, Some(4));
+
+        assert_eq!(
+            RaceAlternative::new(None, d(2027, 5, 9)),
+            note_from(TEN_K_M, &base, d(2027, 3, 28), false)
+                .completion
+                .instead
+                .unwrap(),
+            "3 weeks: no plan fits"
+        );
+        assert!(
+            note_from(TEN_K_M, &base, d(2027, 4, 11), false)
+                .completion
+                .instead
+                .and_then(|i| i.suggested_m)
+                .is_none(),
+            "5 weeks"
+        );
+        assert_eq!(
+            FIVE_K_M,
+            note_from(TEN_K_M, &base, d(2027, 4, 18), false)
+                .completion
+                .instead
+                .unwrap()
+                .suggested_m
+                .unwrap(),
+            "6 weeks"
+        );
+    }
+
+    #[test]
+    fn one_week_to_the_race_reads_as_one_week() {
+        let note = note_from(TEN_K_M, &ready(), d(2027, 3, 14), true);
+
+        assert_eq!(
+            vec![
+                ReadinessLine::new(
+                    "You're in a good spot to finish a 10K: from 40.0 mi a week and a longest recent run of 13.0 mi, you \
+                     already have the base a beginner's plan builds."
+                        .to_string(),
+                    true,
+                ),
+                ReadinessLine::new(
+                    "You have the base to race a 10K for time, but 1 week is short of the 8 a performance plan needs: \
+                     consider a race on or after 2 May 2027."
+                        .to_string(),
+                    false,
+                ),
+            ],
+            lines_of(&note)
+        );
+    }
+
+    #[test]
+    fn before_a_race_date_is_set_the_base_advice_names_the_thresholds_missed_and_none_shows_with_the_base_there() {
+        let novice = sig(15.0, 6.0, Some(4));
+        let base = base_note(MARATHON_M, &novice, MethodId::Daniels).expect("a marathon has a tier to miss");
+
+        assert_eq!(failures(MARATHON_M, &novice, MethodId::Daniels), base.failures);
+        assert_eq!(
+            ReadinessLine::new(
+                "To race a marathon for time, build your base first: raise your weekly mileage to 25 mi and your long run \
+                 to 11 mi before focusing on improving this distance."
+                    .to_string(),
+                false,
+            ),
+            base.line(&threshold, &race_name)
+        );
+        assert!(
+            base_note(FIVE_K_M, &novice, MethodId::Daniels).is_none(),
+            "a 5K has no tier"
+        );
+        assert!(base_note(MARATHON_M, &ready(), MethodId::Daniels).is_none());
+        assert_eq!(
+            vec![ReadinessSignal::WeeklyTime],
+            base_note(FIVE_K_M, &novice, MethodId::Singles)
+                .unwrap()
+                .failures
+                .iter()
+                .map(|f| f.signal)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_first_race_at_a_distance_with_a_goal_set_shows_both_checks_completion_first() {
+        // A novice's first marathon, with no running yet and a goal typed.
+        let note = note_from(
+            MARATHON_M,
+            &ReadinessSignals::new(None, None, None, None, 0),
+            d(2027, 7, 11),
+            true,
+        );
+
+        assert_eq!(
+            vec![
+                ReadinessLine::new(
+                    "You're in a good spot to finish a marathon: with no recent running, a beginner's plan takes 18 weeks \
+                     and you have 18."
+                        .to_string(),
+                    true,
+                ),
+                ReadinessLine::new(
+                    "To race a marathon for time, build your base first: raise your weekly mileage to 25 mi, your long run \
+                     to 11 mi and run 4 times a week before focusing on improving this distance."
+                        .to_string(),
+                    false,
+                ),
+            ],
+            lines_of(&note)
+        );
+    }
+
+    #[test]
+    fn qa_11_with_no_recent_running_a_5k_which_has_no_tier_never_reads_as_ready_to_improve_beside_the_beginners_plan() {
+        // An empty account, a goal typed: the completion line from scratch, and no performance line at all.
+        let none = note_from(
+            FIVE_K_M,
+            &ReadinessSignals::new(None, None, None, None, 0),
+            d(2027, 6, 6),
+            true,
+        );
+
+        assert_eq!(
+            vec![ReadinessLine::new(
+                "You're in a good spot to finish a 5K: with no recent running, a beginner's plan takes 9 weeks and you \
+                 have 13."
+                    .to_string(),
+                true,
+            )],
+            lines_of(&none)
+        );
+        // Running the 5K finishing plan's first week (12 mi, a 4 mi long run), the athlete has a base to improve from.
+        let running = note_from(FIVE_K_M, &sig(12.0, 4.0, Some(4)), d(2027, 6, 6), true);
+        assert_eq!(
+            "You're ready to train to improve your 5K time.",
+            lines_of(&running).last().unwrap().text
+        );
+    }
+
+    #[test]
+    fn qa_10_an_athlete_past_the_finishing_plans_peak_already_has_the_base_never_a_beginners_plan_of_1_week() {
+        // 43.3 mi a week and a 14 mi long run, past the half's Just Finish peak of 32 mi and 10 mi.
+        let note = note_from(HALF_MARATHON_M, &sig(43.3, 14.0, Some(6)), eleven_weeks(), false);
+
+        assert!(note.completion.has_base);
+        let completion = lines_of(&note).first().unwrap().text.clone();
+        assert!(
+            completion.contains("you already have the base a beginner's plan builds"),
+            "{completion}"
+        );
+        assert!(!completion.contains("takes 1 week"), "{completion}");
+        // A week short of the peak, the plan's last week is still ahead.
+        let short = note_from(HALF_MARATHON_M, &sig(31.0, 14.0, Some(6)), eleven_weeks(), false);
+        assert!(!short.completion.has_base);
+        assert!(
+            lines_of(&short).first().unwrap().text.contains("a beginner's plan takes"),
+            "{}",
+            lines_of(&short).first().unwrap().text
+        );
+    }
+
+    #[test]
+    fn singles_reads_the_same_finishing_plans_and_its_performance_tier_needs_copelands_4_h_a_week() {
+        let under_hours = sig_hours(40.0, 13.0, Some(5), 3.5);
+        let singles = note(
+            TEN_K_M,
+            &under_hours,
+            MethodId::Singles,
+            start(),
+            eleven_weeks(),
+            true,
+        );
+
+        assert_eq!(
+            note_from(TEN_K_M, &under_hours, eleven_weeks(), false).completion,
+            singles.completion
+        );
+        assert_eq!(
+            "To race a 10K for time, build your base first: raise your weekly running to 4 h before focusing on improving \
+             this distance.",
+            singles
+                .lines(&value, &threshold, &race_name)
+                .last()
+                .unwrap()
+                .text
+        );
+        let enough = note(
+            TEN_K_M,
+            &ReadinessSignals {
+                weekly_time_sec: Some(4.0 * HOUR_SEC),
+                ..under_hours
+            },
+            MethodId::Singles,
+            start(),
+            eleven_weeks(),
+            true,
+        );
+        assert_eq!(
+            "You're ready to train to improve your 10K time.",
+            enough
+                .lines(&value, &threshold, &race_name)
+                .last()
+                .unwrap()
+                .text
+        );
+    }
+
+    #[test]
+    fn a_novices_marathon_is_a_good_spot_to_finish_from_18_weeks_out() {
+        let novice = sig(15.0, 6.0, Some(4));
+
+        assert!(
+            note_from(MARATHON_M, &novice, d(2027, 7, 4), true)
+                .completion
+                .instead
+                .is_some(),
+            "17 weeks"
+        );
+        assert!(
+            note_from(MARATHON_M, &novice, d(2027, 7, 11), true)
+                .completion
+                .instead
+                .is_none(),
+            "18 weeks"
+        );
+    }
+
+    #[test]
+    fn a_lead_in_leaves_the_weeks_to_the_race_at_full_weeks_and_moves_the_earliest_date_with_them() {
+        // From Wednesday 10 Mar the lead-in is no full week, so Sunday 23 May is 10 full weeks out and 18 end on 18 Jul.
+        let lead_in = note(
+            HALF_MARATHON_M,
+            &user_signals(),
+            MethodId::Daniels,
+            start() + chrono::Duration::days(2),
+            eleven_weeks(),
+            false,
+        );
+
+        assert_eq!(10, lead_in.full_weeks);
+        assert_eq!(
+            d(2027, 7, 18),
+            lead_in.completion.instead.unwrap().earliest_race_date
+        );
     }
 }
