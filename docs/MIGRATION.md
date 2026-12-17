@@ -90,8 +90,16 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `Wellness.kt` | `wellness.rs` | `WellnessRecord`, `WellnessSeries`, `wellnessSeries` |
 | `VolumeHistory.kt` | `volume_history.rs` | `basis`, `currentVolume`, `leftOut`, `peakWeek`, `longestRun`, `restricted` |
 | `Analytics.kt` | `analytics.rs` | the dashboard facade: `weeklyVolumes`, `effectiveCeiling`, `volumeBasis`, `longestRun`, `weeksWithRuns`, `recentRunPattern` |
+| `FolderWorkout.kt` | `folder_workout.rs` | `FolderWorkout`, `folderWorkouts`, `revisionWorkouts` |
+| `ChangeableDay.kt` | `changeable_day.rs` | `firstChangeableDay` |
+| `RebaseLevels.kt` | `rebase_levels.rs` | `rebaseLevels` |
+| `ChangedLongestRuns.kt` | `changed_longest_runs.rs` | `RevisionRun`, `withChangedLongestRuns` |
+| `RevisionNames.kt` | `revision_names.rs` | `RevisionNames.name` (short-date folder name, suffixes while taken) |
+| `PlanLevelsCore.kt` | `plan_levels_core.rs` | `planLevels` (stored levels, else derived from the basis) |
+| `PlanLevels.kt` | `plan_levels.rs` | the four-argument `planLevels(AnalysedPlan, …)` overload |
+| `PlanRevision.kt` | `plan_revision.rs` | `RebasedWeeks`, `LAST_WEEK`, `rebase` (+ the facade delegations) |
 
-**Tests:** 229 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 239 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -102,10 +110,9 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 - `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
   query methods are ported (`plan_availability.rs`). `CalendarSpan` is now ported too, so `around` is unblocked.
 - `RunSpikeGuard.withPostRace` — used only by `Realigner`/`VolumeRules`/`PlanVerifier`, all pending.
-- `AnalysisInput.kt`, `PlanRevision.kt` (+ `planLevels`, `rebaseLevels`, `withChangedLongestRuns`,
-  `revisionWorkouts`, `firstChangeableDay`) — the analysis input and revision layer; `VolumeHistory`,
-  `Analytics`, `InjuryReport`, `Wellness` and `RecentRunPattern` are now ported, so these are the last
-  domain prerequisites before the rules cluster.
+- `AnalysisInput.kt` — the last domain prerequisite before the rules cluster; `PlanRevision.kt` and its
+  helpers (`planLevels`, `rebaseLevels`, `withChangedLongestRuns`, `revisionWorkouts`,
+  `firstChangeableDay`) are now ported.
 - `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`).
   `RaceReadinessTest.kt` is now mirrored in `race_readiness.rs` (23 of its 24 tests; the first,
   `shared date presentation matches desktop for each month and extended years`, is a java.time-vs-Kotlin
