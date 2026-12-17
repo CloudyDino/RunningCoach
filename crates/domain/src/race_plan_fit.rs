@@ -71,7 +71,8 @@ impl PlanFit {
     /// ([`PlanFit::cap_limited`]), that cap.
     pub fn long_run_target(&self) -> f64 {
         if self.cap_limited() {
-            self.needed_long_run.min(self.run_cap.expect("cap_limited implies a run cap"))
+            self.needed_long_run
+                .min(self.run_cap.expect("cap_limited implies a run cap"))
         } else {
             self.needed_long_run
         }
@@ -87,7 +88,8 @@ impl PlanFit {
     pub fn cap_waived(&self) -> bool {
         self.run_cap.is_some()
             && self.pace_max_run.is_some()
-            && self.run_cap.expect("checked just above") > self.pace_max_run.expect("checked just above") + self.tolerance
+            && self.run_cap.expect("checked just above")
+                > self.pace_max_run.expect("checked just above") + self.tolerance
     }
 
     /// The fewest runs a week that would hold the current volume within Daniels' 150 minutes each;
@@ -195,9 +197,7 @@ pub fn fit(plan: &GeneratedPlan) -> Option<PlanFit> {
         needed_long_run: in_unit(needs.long_run_m),
         tolerance: progression_rule::rounding_unit(unit, plan.spec.distance_unit) / 2.0,
         pace_max_run: if method.id() == MethodId::Daniels {
-            Some(daniels_bands::pace_max_run(
-                plan.bands.e.slow_sec_per_mi,
-            ))
+            Some(daniels_bands::pace_max_run(plan.bands.e.slow_sec_per_mi))
         } else {
             None
         },

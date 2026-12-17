@@ -1,7 +1,9 @@
 //! The plan builder's non-blocking new-territory notice and cap, ported from `NewTerritory.kt`.
 
 use crate::decimal_format::format_decimal;
-use crate::new_territory_math::{new_territory_cap, short_new_territory_hold_week, NEW_TERRITORY_CAP_FACTOR};
+use crate::new_territory_math::{
+    new_territory_cap, short_new_territory_hold_week, NEW_TERRITORY_CAP_FACTOR,
+};
 use crate::plan_generator::GeneratedPlan;
 use crate::plan_spec::PlanSpec;
 use crate::progression_rule;
@@ -63,9 +65,13 @@ pub fn cap(peak_week: f64, current_volume: f64) -> f64 {
 pub fn warning(plan: &GeneratedPlan) -> Option<NewTerritoryWarning> {
     let spec = &plan.spec;
     let peak_week = peak_week(spec)?;
-    let reached_peak = plan.weeks.iter().map(|w| w.volume).fold(None, |acc: Option<f64>, v| {
-        Some(acc.map_or(v, |a: f64| a.max(v)))
-    })?;
+    let reached_peak = plan
+        .weeks
+        .iter()
+        .map(|w| w.volume)
+        .fold(None, |acc: Option<f64>, v| {
+            Some(acc.map_or(v, |a: f64| a.max(v)))
+        })?;
     if reached_peak
         <= cap(peak_week, spec.current_volume)
             + progression_rule::rounding_tolerance(spec.method.volume_unit())
@@ -88,7 +94,12 @@ pub fn short_hold_week(plan: &GeneratedPlan) -> Option<i32> {
     let spec = &plan.spec;
     let peak_week = peak_week(spec)?;
     let tolerance = progression_rule::rounding_tolerance(spec.method.volume_unit());
-    let levels: Vec<f64> = plan.intent.levels.as_ref().map(|l| l.weeks.clone()).unwrap_or_default();
+    let levels: Vec<f64> = plan
+        .intent
+        .levels
+        .as_ref()
+        .map(|l| l.weeks.clone())
+        .unwrap_or_default();
     short_new_territory_hold_week(
         &levels,
         spec.build_weeks(),

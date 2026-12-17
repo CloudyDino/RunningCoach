@@ -11,8 +11,12 @@ use crate::plan_workout::PlanWorkout;
 #[derive(Debug, Clone, PartialEq)]
 pub enum FolderCalendar {
     /// Each workout with its date, in folder order.
-    Aligned { dated: Vec<(PlanWorkout, NaiveDate)> },
-    Misaligned { error: String },
+    Aligned {
+        dated: Vec<(PlanWorkout, NaiveDate)>,
+    },
+    Misaligned {
+        error: String,
+    },
 }
 
 /// The weekday's name as kotlinx-datetime's `DayOfWeek` spells it in the misaligned message.
@@ -125,7 +129,8 @@ mod tests {
         );
         assert_eq!(
             FolderCalendar::Misaligned {
-                error: "Folder 'Spring' (9) starts on TUESDAY, 2027-03-02, not a Monday".to_string(),
+                error: "Folder 'Spring' (9) starts on TUESDAY, 2027-03-02, not a Monday"
+                    .to_string(),
             },
             folder_calendar(&folder(Some(d(2027, 3, 2))), &workouts())
         );

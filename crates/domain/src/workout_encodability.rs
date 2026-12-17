@@ -68,8 +68,17 @@ mod tests {
     #[test]
     fn requires_amounts_and_paces_except_for_timed_strides_or_hills() {
         let stride = leaf("STRIDES", Some(20), None, None, None);
-        let easy = leaf("easy", Some(300), None, None, Some(PaceBand::new(600.0, 620.0)));
-        assert!(is_fully_encodable(Some(&doc(vec![stride.clone(), easy.clone()]))));
+        let easy = leaf(
+            "easy",
+            Some(300),
+            None,
+            None,
+            Some(PaceBand::new(600.0, 620.0)),
+        );
+        assert!(is_fully_encodable(Some(&doc(vec![
+            stride.clone(),
+            easy.clone()
+        ]))));
 
         let mut hill = stride.clone();
         hill.label = Some("Hill Sprint".to_string());

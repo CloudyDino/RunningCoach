@@ -23,7 +23,7 @@ pub fn later_race_date(
     let mut monday = crate::calendar_math::monday_on_or_before(last_day);
     while weeks != 0 {
         let step = weeks.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
-        monday = monday + Duration::weeks(step as i64);
+        monday += Duration::weeks(step as i64);
         weeks -= step as i64;
     }
     Some(monday + Duration::days(race_date.weekday().num_days_from_monday() as i64))
@@ -63,6 +63,9 @@ mod tests {
             window(d(2027, 3, 1), d(2027, 3, 3)),
             window(d(2027, 4, 12), d(2027, 4, 14)),
         ];
-        assert_eq!(later_race_date(d(2027, 4, 11), d(2027, 3, 22), &windows), None);
+        assert_eq!(
+            later_race_date(d(2027, 4, 11), d(2027, 3, 22), &windows),
+            None
+        );
     }
 }

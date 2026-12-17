@@ -103,7 +103,10 @@ mod tests {
     fn dates_lists_every_day() {
         let s = DateStretch::new(d(2026, 11, 23), d(2026, 11, 25));
         let dates = s.dates().unwrap();
-        assert_eq!(dates, vec![d(2026, 11, 23), d(2026, 11, 24), d(2026, 11, 25)]);
+        assert_eq!(
+            dates,
+            vec![d(2026, 11, 23), d(2026, 11, 24), d(2026, 11, 25)]
+        );
         // first == last + 1 gives the empty list, not an error.
         let empty = DateStretch::new(d(2026, 11, 24), d(2026, 11, 23));
         assert!(empty.dates().unwrap().is_empty());

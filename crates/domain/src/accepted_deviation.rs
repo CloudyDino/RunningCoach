@@ -50,7 +50,11 @@ impl AcceptedDeviations {
     ) -> Vec<AcceptedDeviation> {
         deviations
             .iter()
-            .filter(|d| d.involved().iter().all(|(id, date)| dates.get(id) == Some(date)))
+            .filter(|d| {
+                d.involved()
+                    .iter()
+                    .all(|(id, date)| dates.get(id) == Some(date))
+            })
             .cloned()
             .collect()
     }
@@ -66,7 +70,8 @@ mod tests {
 
     /// Mirrors `AcceptedDeviationsTest.kt`.
     #[test]
-    fn a_deviation_lapses_when_any_involved_workout_moves_or_disappears_and_revives_when_restored() {
+    fn a_deviation_lapses_when_any_involved_workout_moves_or_disappears_and_revives_when_restored()
+    {
         let first = d(2027, 3, 1);
         let other = d(2027, 3, 4);
         let accepted = AcceptedDeviation {
@@ -80,18 +85,18 @@ mod tests {
         let matching = BTreeMap::from([(1, first), (2, other)]);
         assert_eq!(
             vec![accepted.clone()],
-            AcceptedDeviations::live(&[accepted.clone()], &matching)
+            AcceptedDeviations::live(std::slice::from_ref(&accepted), &matching)
         );
         // The target's slot disappears.
         let without_two = BTreeMap::from([(1, first)]);
-        assert!(AcceptedDeviations::live(&[accepted.clone()], &without_two).is_empty());
+        assert!(AcceptedDeviations::live(std::slice::from_ref(&accepted), &without_two).is_empty());
         // The target's slot moves to a different date.
         let two_moved = BTreeMap::from([(1, first), (2, first)]);
-        assert!(AcceptedDeviations::live(&[accepted.clone()], &two_moved).is_empty());
+        assert!(AcceptedDeviations::live(std::slice::from_ref(&accepted), &two_moved).is_empty());
         // Restored.
         assert_eq!(
             vec![accepted.clone()],
-            AcceptedDeviations::live(&[accepted.clone()], &matching)
+            AcceptedDeviations::live(std::slice::from_ref(&accepted), &matching)
         );
     }
 }

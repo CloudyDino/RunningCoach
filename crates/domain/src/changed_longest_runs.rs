@@ -35,7 +35,10 @@ pub fn with_changed_longest_runs(
     for &i in &changed_set {
         // Kotlin's maxOf keeps the first maximum: a strict `>` keeps the first.
         let mut best: Option<f64> = None;
-        for r in runs.iter().filter(|r| calendar_math::week_index_from(start, r.date) == i) {
+        for r in runs
+            .iter()
+            .filter(|r| calendar_math::week_index_from(start, r.date) == i)
+        {
             let better = match best {
                 None => true,
                 Some(m) => r.volume > m,

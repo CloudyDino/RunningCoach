@@ -127,7 +127,7 @@ fn decimal_to_encode(err: DecimalError) -> EncodeError {
 mod tests {
     use super::*;
     use crate::constants::METERS_PER_MILE;
-    use crate::workout_model::{PaceBand, StepIntensity, StepNode, step_labels};
+    use crate::workout_model::{step_labels, PaceBand, StepIntensity, StepNode};
 
     fn pace() -> PaceBand {
         PaceBand::new(540.0, 570.0)

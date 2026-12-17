@@ -52,9 +52,7 @@ impl AnalysedPlan {
     pub fn lead_in_weeks(&self) -> i32 {
         self.folder
             .start_date
-            .map(|start| {
-                calendar_math::lead_in_weeks(start, self.requested_start_date)
-            })
+            .map(|start| calendar_math::lead_in_weeks(start, self.requested_start_date))
             .unwrap_or(0)
     }
 

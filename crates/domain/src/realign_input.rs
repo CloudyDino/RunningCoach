@@ -45,10 +45,7 @@ mod tests {
         assert!(realignable(PlanType::Race, Revisable::Yes));
         assert!(realignable(PlanType::Base, Revisable::Yes));
         assert!(!realignable(PlanType::PostRace, Revisable::Yes));
-        for reason in Revisable::ALL
-            .iter()
-            .filter(|&&r| r != Revisable::Yes)
-        {
+        for reason in Revisable::ALL.iter().filter(|&&r| r != Revisable::Yes) {
             assert!(!realignable(PlanType::Race, *reason));
         }
     }

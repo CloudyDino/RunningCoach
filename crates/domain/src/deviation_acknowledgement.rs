@@ -22,12 +22,11 @@ pub fn acknowledges_deviation(
                 rule.check_name() == Some(d.label.as_str())
             }
             Rule::R4 => {
-                rule.check_name() == Some(d.label.as_str())
-                    || d.label == MoveLabels::RACE_TAPER
+                rule.check_name() == Some(d.label.as_str()) || d.label == MoveLabels::RACE_TAPER
             }
-            Rule::R5 => intent.is_some_and(|i| {
-                rule.check_name_for(i).is_some_and(|name| name == d.label)
-            }),
+            Rule::R5 => {
+                intent.is_some_and(|i| rule.check_name_for(i).is_some_and(|name| name == d.label))
+            }
             Rule::Away => d.label == MoveLabels::UNAVAILABLE_DAY,
             Rule::Limited => d.label == MoveLabels::LIMITED_DAY,
             _ => false,

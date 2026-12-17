@@ -94,16 +94,46 @@ mod tests {
     fn in_race_window_matches_kotlin() {
         let daniels = method_for(MethodId::Daniels);
         let race = NaiveDate::from_ymd_opt(2027, 2, 20).unwrap(); // a Saturday
-        // 5 days before the race: inside the 6-day long-run window.
+                                                                  // 5 days before the race: inside the 6-day long-run window.
         let five_before = race - Duration::days(5);
-        assert!(in_race_window(&daniels, WorkoutKind::Long, five_before, race, None));
+        assert!(in_race_window(
+            &daniels,
+            WorkoutKind::Long,
+            five_before,
+            race,
+            None
+        ));
         // 6 days before: outside (0 until 6 excludes 6).
         let six_before = race - Duration::days(6);
-        assert!(!in_race_window(&daniels, WorkoutKind::Long, six_before, race, None));
+        assert!(!in_race_window(
+            &daniels,
+            WorkoutKind::Long,
+            six_before,
+            race,
+            None
+        ));
         // On race day: days_between = 0, inside.
-        assert!(in_race_window(&daniels, WorkoutKind::Long, race, race, None));
+        assert!(in_race_window(
+            &daniels,
+            WorkoutKind::Long,
+            race,
+            race,
+            None
+        ));
         // Easy runs and the race itself have no window.
-        assert!(!in_race_window(&daniels, WorkoutKind::Easy, five_before, race, None));
-        assert!(!in_race_window(&daniels, WorkoutKind::Race, five_before, race, None));
+        assert!(!in_race_window(
+            &daniels,
+            WorkoutKind::Easy,
+            five_before,
+            race,
+            None
+        ));
+        assert!(!in_race_window(
+            &daniels,
+            WorkoutKind::Race,
+            five_before,
+            race,
+            None
+        ));
     }
 }

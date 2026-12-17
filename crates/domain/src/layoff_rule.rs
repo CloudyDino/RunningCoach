@@ -6,19 +6,19 @@ use chrono::{Duration, NaiveDate};
 
 use crate::analysis_input::AnalysisInput;
 use crate::analytics;
+use crate::calendar_math::monday_on_or_before;
 use crate::date_format::format_short_date;
 use crate::date_stretch::{stretches_of, DateStretch};
 use crate::goal_move;
 use crate::graded_return::{self, ReturnWindow};
 use crate::progression_rule;
 use crate::revisable::Revisable;
-use crate::rule_ids::RuleIds;
 use crate::rule_draft::{easy_leaf_at_pace, own_easy_pace, whole_percent, RuleDraft};
+use crate::rule_ids::RuleIds;
 use crate::suggestion_action::SuggestionAction;
 use crate::time_format::{count_of, format_duration};
 use crate::training_method::TrainingMethod;
 use crate::volume_format::format_volume;
-use crate::calendar_math::monday_on_or_before;
 use crate::workout_model::StepNode;
 
 // Complete weeks before the layoff whose mean sets the return volume.
@@ -181,8 +181,13 @@ impl LayoffRule {
             .collect();
         let intent = &input.plan_intent;
         let planned = |day: NaiveDate| {
-            intent.away_stretches.iter().any(|s| day >= s.first && day <= s.last)
-                && intent.realigned_layoff.is_none_or(|s| !(day >= s.first && day <= s.last))
+            intent
+                .away_stretches
+                .iter()
+                .any(|s| day >= s.first && day <= s.last)
+                && intent
+                    .realigned_layoff
+                    .is_none_or(|s| !(day >= s.first && day <= s.last))
         };
         let rest = Self::prescribed_rest(input, &run_days);
         let mut missed = Vec::new();
@@ -196,7 +201,9 @@ impl LayoffRule {
             day += Duration::days(1);
         }
         let mut stretches = stretches_of(&missed);
-        stretches.retain(|s| s.first != input.activities_from || ill_days.contains(&input.activities_from));
+        stretches.retain(|s| {
+            s.first != input.activities_from || ill_days.contains(&input.activities_from)
+        });
         stretches.reverse();
         stretches
     }

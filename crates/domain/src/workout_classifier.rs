@@ -211,7 +211,10 @@ fn classify_with(
         if race_week == Some(week_index) {
             continue;
         }
-        if idxs.len() < FALLBACK_LONG_MIN_RUNS || idxs.iter().any(|&i| classified[i].kind == WorkoutKind::Long)
+        if idxs.len() < FALLBACK_LONG_MIN_RUNS
+            || idxs
+                .iter()
+                .any(|&i| classified[i].kind == WorkoutKind::Long)
         {
             continue;
         }
@@ -292,10 +295,7 @@ fn classify_workout(
                 ..measure.clone()
             },
         ),
-        volume: leaves
-            .iter()
-            .map(|leaf| leaf_volume(leaf, measure))
-            .sum(),
+        volume: leaves.iter().map(|leaf| leaf_volume(leaf, measure)).sum(),
         has_hill_sprints: zones.contains(&Zone::Hill),
         has_strides: zones.contains(&Zone::Stride),
         fully_encodable: workout_encodability::is_fully_encodable(workout.doc.as_ref()),
@@ -313,14 +313,15 @@ fn zone_volumes(zoned: &[(LeafStep, Zone)], measure: &Measure) -> HashMap<Zone, 
 /// `leaf`'s volume as `measure` measures it, converting an unpaced non-rest step at the plan's easy
 /// pace rather than counting 0.
 fn leaf_volume(leaf: &LeafStep, measure: &Measure) -> f64 {
-    let paced = if leaf.pace.is_none() && measure.easy.is_some() && leaf.intensity != StepIntensity::Rest {
-        LeafStep {
-            pace: measure.easy,
-            ..leaf.clone()
-        }
-    } else {
-        leaf.clone()
-    };
+    let paced =
+        if leaf.pace.is_none() && measure.easy.is_some() && leaf.intensity != StepIntensity::Rest {
+            LeafStep {
+                pace: measure.easy,
+                ..leaf.clone()
+            }
+        } else {
+            leaf.clone()
+        };
     paced.volume(measure.unit, measure.walks_counted)
 }
 
@@ -580,10 +581,7 @@ mod tests {
 
         assert_eq!(
             vec![d(2027, 2, 28), race, d(2027, 3, 9)],
-            plan.workouts
-                .iter()
-                .map(|cw| cw.date)
-                .collect::<Vec<_>>()
+            plan.workouts.iter().map(|cw| cw.date).collect::<Vec<_>>()
         );
         assert_eq!(
             vec![-1, 1, 1],
@@ -656,11 +654,7 @@ mod tests {
             false,
         );
         assert_eq!(
-            vec![
-                WorkoutKind::Easy,
-                WorkoutKind::Easy,
-                WorkoutKind::Long
-            ],
+            vec![WorkoutKind::Easy, WorkoutKind::Easy, WorkoutKind::Long],
             external
                 .workouts
                 .iter()

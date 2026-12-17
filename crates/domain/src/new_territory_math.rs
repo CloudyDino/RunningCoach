@@ -50,8 +50,17 @@ mod tests {
     #[test]
     fn only_an_early_rise_above_prior_peak_is_flagged() {
         let levels = [15.0, 20.0, 20.0, 25.0, 25.0, 25.0, 25.0];
-        assert_eq!(short_new_territory_hold_week(&levels, 7, 40.0, 15.0, 0.0), Some(4));
-        assert_eq!(short_new_territory_hold_week(&levels, 7, 20.0, 15.0, 0.0), None);
-        assert_eq!(short_new_territory_hold_week(&levels, 3, 40.0, 15.0, 0.0), None);
+        assert_eq!(
+            short_new_territory_hold_week(&levels, 7, 40.0, 15.0, 0.0),
+            Some(4)
+        );
+        assert_eq!(
+            short_new_territory_hold_week(&levels, 7, 20.0, 15.0, 0.0),
+            None
+        );
+        assert_eq!(
+            short_new_territory_hold_week(&levels, 3, 40.0, 15.0, 0.0),
+            None
+        );
     }
 }

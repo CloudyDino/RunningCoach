@@ -14,12 +14,7 @@ impl RevisionNames {
 
     /// `"<current> (<verb> Thu 31 Dec)"` for `today`, in the app's short date form, never ISO
     /// (QA-13), with `" 2"`, `" 3"` and so on appended while the name is `taken`.
-    pub fn name(
-        current: &str,
-        verb: &str,
-        today: NaiveDate,
-        taken: &BTreeSet<String>,
-    ) -> String {
+    pub fn name(current: &str, verb: &str, today: NaiveDate, taken: &BTreeSet<String>) -> String {
         let base = format!("{current} ({verb} {})", format_english_short_date(today));
         // (sequenceOf(base) + generateSequence(FIRST_SUFFIX) { it + 1 }.map { "$base $it" })
         //     .first { it !in taken }
@@ -44,7 +39,10 @@ mod tests {
             RevisionNames::name("Spring", "revised", date, &BTreeSet::new())
         );
         let taken = BTreeSet::from([base.clone(), format!("{base} 2")]);
-        assert_eq!(format!("{base} 3"), RevisionNames::name("Spring", "revised", date, &taken));
+        assert_eq!(
+            format!("{base} 3"),
+            RevisionNames::name("Spring", "revised", date, &taken)
+        );
         assert_eq!(
             "Spring (realigned Sat 29 Feb)",
             RevisionNames::name(

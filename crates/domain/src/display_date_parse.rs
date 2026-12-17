@@ -61,7 +61,7 @@ fn parse_iso_date(text: &str) -> Option<NaiveDate> {
         return None;
     }
     let day = cursor.digits(2, 2)?.parse::<u32>().ok()?;
-    if !cursor.at_end() || year < -MAX_YEAR || year > MAX_YEAR {
+    if !cursor.at_end() || !(-MAX_YEAR..=MAX_YEAR).contains(&year) {
         return None;
     }
     date_or_null(year as i32, month, day)
@@ -84,7 +84,7 @@ fn parse_day_month_year(text: &str) -> Option<NaiveDate> {
     }
     // `yyyy` is the year of the era, which has no negative or zero value.
     let year = cursor.padded_year(FIELD_MAX_DIGITS)?;
-    if !cursor.at_end() || day < 1 || day > MAX_DAY || year < 1 || year > MAX_YEAR {
+    if !cursor.at_end() || !(1..=MAX_DAY).contains(&day) || !(1..=MAX_YEAR).contains(&year) {
         return None;
     }
     let last_day = month_length(year as i32, month);
@@ -159,7 +159,10 @@ impl Cursor {
     /// Between `min` and `max` ASCII digits, as many as there are; None when fewer than `min`.
     fn digits(&mut self, min: usize, max: usize) -> Option<String> {
         let start = self.at;
-        while self.at < self.chars.len() && self.at - start < max && self.chars[self.at].is_ascii_digit() {
+        while self.at < self.chars.len()
+            && self.at - start < max
+            && self.chars[self.at].is_ascii_digit()
+        {
             self.at += 1;
         }
         if self.at - start >= min {

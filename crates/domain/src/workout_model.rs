@@ -212,10 +212,7 @@ pub fn metric_distance_text(metres: f64) -> Result<String, DecimalError> {
     if whole < METERS_PER_KM as i64 {
         Ok(format!("{whole} m"))
     } else {
-        Ok(format!(
-            "{} km",
-            format_decimal(metres / METERS_PER_KM)?
-        ))
+        Ok(format!("{} km", format_decimal(metres / METERS_PER_KM)?))
     }
 }
 
@@ -256,7 +253,11 @@ impl RepeatBlock {
         self.steps
             .iter()
             .find(|s| s.intensity == StepIntensity::Interval)
-            .or_else(|| self.steps.iter().find(|s| s.intensity != StepIntensity::Rest))
+            .or_else(|| {
+                self.steps
+                    .iter()
+                    .find(|s| s.intensity != StepIntensity::Rest)
+            })
             .or_else(|| self.steps.first())
     }
 }
@@ -321,10 +322,7 @@ mod tests {
         let s = step(Some("easy"), Some(600), Some(1609.344));
         // Distance with no unit and a duration: time step (intervals.icu reads a paced time step back with a
         // derived distance and no unit, so that step stays a time step).
-        assert_eq!(
-            s.stated_amount(),
-            Some(StepAmount::Time { seconds: 600 })
-        );
+        assert_eq!(s.stated_amount(), Some(StepAmount::Time { seconds: 600 }));
         let s2 = LeafStep {
             distance_unit: Some(DistanceUnit::MI),
             ..s.clone()
@@ -378,7 +376,9 @@ mod tests {
             ..step(None, None, None)
         };
         // 600 s at 9:00/mi -> 600/540 mi = 1788.16 m.
-        assert!((s.volume(VolumeUnit::DistanceM, false) - 600.0 / 540.0 * METERS_PER_MILE).abs() < 1e-9);
+        assert!(
+            (s.volume(VolumeUnit::DistanceM, false) - 600.0 / 540.0 * METERS_PER_MILE).abs() < 1e-9
+        );
         let t = LeafStep {
             distance_m: Some(METERS_PER_MILE),
             pace: Some(PaceBand::new(540.0, 540.0)),

@@ -159,14 +159,11 @@ impl<'a> HeldDays<'a> {
     /// (SPEC AC 58). The map's cap is a training-time cap in seconds, converted to whole units as a dated
     /// LIMITED day's `cap_sec` is.
     fn weekday_hold(&self, day: DayNum) -> Option<Hold> {
-        self.spec
-            .limited_weekdays
-            .get(&(day as u32))
-            .map(|cap| Hold {
-                cap_units: cap.map(|c| self.cap_units(c)),
-                extra: false,
-                dated: false,
-            })
+        self.spec.limited_weekdays.get(&{ day }).map(|cap| Hold {
+            cap_units: cap.map(|c| self.cap_units(c)),
+            extra: false,
+            dated: false,
+        })
     }
 
     /// Week `index`'s `days`, dated by `date_in`, around time away and limited days ([`Held`]).

@@ -55,9 +55,8 @@ static ACTIVE_INTENSITY: LazyLock<fancy_regex::Regex> =
     LazyLock::new(|| fancy_regex::Regex::new(r"\s*intensity=active\b").unwrap());
 
 /// The incomplete-step marker, escaped, as a regex.
-static INCOMPLETE_STEP_MARK: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
-    fancy_regex::Regex::new(r"\s*\(step without amount or pace\)").unwrap()
-});
+static INCOMPLETE_STEP_MARK: LazyLock<fancy_regex::Regex> =
+    LazyLock::new(|| fancy_regex::Regex::new(r"\s*\(step without amount or pace\)").unwrap());
 
 /// The character ranges a changed line's two panes highlight, as `(old, new)`.
 type SpanPair = (Vec<RangeInclusive<usize>>, Vec<RangeInclusive<usize>>);
@@ -175,17 +174,11 @@ fn with_spans(diff: Vec<DiffLine>) -> Vec<DiffLine> {
 
 /// The range of `old` and of `new` between their common prefix and suffix; empty for a side with
 /// nothing there.
-fn changed_spans(
-    old: &str,
-    new: &str,
-) -> SpanPair {
+fn changed_spans(old: &str, new: &str) -> SpanPair {
     let old_chars: Vec<char> = old.chars().collect();
     let new_chars: Vec<char> = new.chars().collect();
     let prefix = common_prefix_len(&old_chars, &new_chars);
-    let suffix = common_suffix_len(
-        &old_chars[prefix..],
-        &new_chars[prefix..],
-    );
+    let suffix = common_suffix_len(&old_chars[prefix..], &new_chars[prefix..]);
     let old_end = old_chars.len() - suffix;
     let new_end = new_chars.len() - suffix;
     (non_empty(prefix, old_end), non_empty(prefix, new_end))

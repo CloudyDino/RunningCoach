@@ -265,30 +265,29 @@ fn amount_of(line: &str) -> Option<Amount> {
     let without_bullet = trimmed.strip_prefix('-').unwrap_or(trimmed);
     // Kotlin splits the trimmed string on `\s+`; `split_whitespace` ignores surrounding whitespace
     // itself, so the extra `trim` the Kotlin performs changes no token.
-    without_bullet.split_whitespace()
-        .find_map(|token| {
-            distance_amount()
-                .captures(token)
-                .ok()?
-                .and_then(|caps| {
+    without_bullet.split_whitespace().find_map(|token| {
+        distance_amount()
+            .captures(token)
+            .ok()?
+            .and_then(|caps| {
+                Some(Amount {
+                    token: token.to_string(),
+                    unit: Some(unit_named(caps.get(1)?.as_str())),
+                    pace_unit,
+                })
+            })
+            .or_else(|| {
+                if time_amount().is_match(token).unwrap_or(false) {
                     Some(Amount {
                         token: token.to_string(),
-                        unit: Some(unit_named(caps.get(1)?.as_str())),
+                        unit: None,
                         pace_unit,
                     })
-                })
-                .or_else(|| {
-                    if time_amount().is_match(token).unwrap_or(false) {
-                        Some(Amount {
-                            token: token.to_string(),
-                            unit: None,
-                            pace_unit,
-                        })
-                    } else {
-                        None
-                    }
-                })
-        })
+                } else {
+                    None
+                }
+            })
+    })
 }
 
 /// A step with no original line, its pace per `pace_unit`; refused when it carries a distance without saying its
@@ -316,7 +315,9 @@ fn encode_new(
 ) -> Option<Vec<String>> {
     let unit = neighbour.and_then(|n| n.pace_unit).unwrap_or(pace_unit);
     match node {
-        StepNode::Leaf(leaf) => encode_new_leaf(&in_unit_of(leaf, neighbour), unit).map(|s| vec![s]),
+        StepNode::Leaf(leaf) => {
+            encode_new_leaf(&in_unit_of(leaf, neighbour), unit).map(|s| vec![s])
+        }
         StepNode::Repeat(block) => {
             let mut lines = vec![format!("{}x", block.reps)];
             for step in &block.steps {
@@ -391,7 +392,10 @@ fn rewrite_leaf(
     };
     let encoded = encode_leaf_with_amount(&step, &amount_text, line_pace_unit).ok()?;
     // A single pace the edit leaves as it was keeps its own text, rather than the band it reads back as.
-    let single = single_pace().find(line).ok()?.map(|m| m.as_str().to_string());
+    let single = single_pace()
+        .find(line)
+        .ok()?
+        .map(|m| m.as_str().to_string());
     let pace = step.pace;
     if let (Some(single), Some(pace)) = (single, pace) {
         if Some(pace) == before.pace {
@@ -410,7 +414,10 @@ struct Edits {
 
 impl Edits {
     fn current(&self, i: usize) -> Vec<String> {
-        self.replaced.get(&i).cloned().unwrap_or_else(|| vec![self.lines[i].clone()])
+        self.replaced
+            .get(&i)
+            .cloned()
+            .unwrap_or_else(|| vec![self.lines[i].clone()])
     }
 
     fn render(&self) -> String {
@@ -423,12 +430,7 @@ impl Edits {
     }
 
     /// Edits `before` into `after`, pairing unchanged nodes by longest common subsequence.
-    fn apply(
-        &mut self,
-        before: &[Located],
-        after: &[StepNode],
-        separator: &[String],
-    ) -> bool {
+    fn apply(&mut self, before: &[Located], after: &[StepNode], separator: &[String]) -> bool {
         let before_nodes: Vec<StepNode> = before.iter().map(|l| l.node.clone()).collect();
         let mut pairs = common_pairs(&before_nodes, after);
         // The trailing hunk, as the Kotlin `+ (before.size to after.size)` sentinel.
@@ -467,13 +469,10 @@ impl Edits {
         if inserted.is_empty() {
             return true;
         }
-        let anchor_after = olds.last().copied().or_else(|| {
-            if from > 0 {
-                before.get(from - 1)
-            } else {
-                None
-            }
-        });
+        let anchor_after =
+            olds.last()
+                .copied()
+                .or_else(|| if from > 0 { before.get(from - 1) } else { None });
         let neighbour_line = anchor_after
             .and_then(|anchor| anchor.lines.last())
             .or_else(|| before.get(to).and_then(|node| node.lines.first()));
@@ -537,7 +536,11 @@ impl Edits {
                     let digits = caps.get(1).expect("the count is a group").as_str();
                     let whole = caps.get(0).expect("the whole match");
                     // Kotlin's `match.value.indexOf(digits)`: the offset within the match, not the line.
-                    let start = whole.start() + whole.as_str().find(digits).expect("the digits are in the match");
+                    let start = whole.start()
+                        + whole
+                            .as_str()
+                            .find(digits)
+                            .expect("the digits are in the match");
                     let line = &self.lines[header];
                     self.replaced.insert(
                         header,
@@ -551,8 +554,11 @@ impl Edits {
                 }
                 // Kotlin passes `new.steps` (a `List<LeafStep>`) where a `List<StepNode>` is expected;
                 // Kotlin lists are covariant, Rust wraps each leaf.
-                let steps: Vec<StepNode> =
-                    new_block.steps.iter().map(|s| StepNode::Leaf(s.clone())).collect();
+                let steps: Vec<StepNode> = new_block
+                    .steps
+                    .iter()
+                    .map(|s| StepNode::Leaf(s.clone()))
+                    .collect();
                 self.apply(&old.children, &steps, &[])
             }
             _ => {
@@ -662,12 +668,7 @@ mod tests {
         )
     }
 
-    fn miles(
-        label: Option<&str>,
-        mi: f64,
-        pace: PaceBand,
-        intensity: StepIntensity,
-    ) -> LeafStep {
+    fn miles(label: Option<&str>, mi: f64, pace: PaceBand, intensity: StepIntensity) -> LeafStep {
         LeafStep {
             distance_m: Some(mi * METERS_PER_MILE),
             ..read_back(label, (mi * pace.mid_sec_per_mi()) as i32, pace, intensity)
@@ -742,7 +743,8 @@ mod tests {
     /// Mirrors `WorkoutTextEditorTest.kt`'s `removing hill sprints keeps every other line
     /// byte-identical and distance steps as distance`.
     #[test]
-    fn removing_hill_sprints_keeps_every_other_line_byte_identical_and_distance_steps_as_distance() {
+    fn removing_hill_sprints_keeps_every_other_line_byte_identical_and_distance_steps_as_distance()
+    {
         let doc = hill_doc();
         let leaves: Vec<StepNode> = doc
             .iter()
@@ -782,14 +784,10 @@ mod tests {
     /// Mirrors `WorkoutTextEditorTest.kt`'s `a distance-only replacement of a timed step is written as
     /// time at its pace, or refused without a pace`.
     #[test]
-    fn a_distance_only_replacement_of_a_timed_step_is_written_as_time_at_its_pace_or_refused_without_a_pace() {
+    fn a_distance_only_replacement_of_a_timed_step_is_written_as_time_at_its_pace_or_refused_without_a_pace(
+    ) {
         let description = "- easy 40m 9:20/mi-9:40/mi Pace intensity=active";
-        let read = read_back(
-            Some(step_labels::EASY),
-            2400,
-            easy(),
-            StepIntensity::Active,
-        );
+        let read = read_back(Some(step_labels::EASY), 2400, easy(), StepIntensity::Active);
         let three_miles = LeafStep::new(
             Some(step_labels::EASY),
             None,
@@ -800,9 +798,12 @@ mod tests {
         );
         let seconds = (3.0 * easy().mid_sec_per_mi()) as i32;
 
-        let edited =
-            edit(description, &[StepNode::Leaf(read.clone())], &[StepNode::Leaf(three_miles.clone())])
-                .expect("the edit applies");
+        let edited = edit(
+            description,
+            &[StepNode::Leaf(read.clone())],
+            &[StepNode::Leaf(three_miles.clone())],
+        )
+        .expect("the edit applies");
         let timed = LeafStep {
             duration_sec: Some(seconds),
             distance_m: None,
@@ -855,15 +856,11 @@ mod tests {
     /// Mirrors `WorkoutTextEditorTest.kt`'s `a step inserted beside a timed step is written as time,
     /// as the injury cut splits a timed long run`.
     #[test]
-    fn a_step_inserted_beside_a_timed_step_is_written_as_time_as_the_injury_cut_splits_a_timed_long_run() {
+    fn a_step_inserted_beside_a_timed_step_is_written_as_time_as_the_injury_cut_splits_a_timed_long_run(
+    ) {
         let description = "- long 90m 9:00/mi-9:30/mi Pace intensity=active";
         // intervals.icu reads it back with a distance too, whose unit the app infers.
-        let mut read = read_back(
-            Some(step_labels::LONG),
-            5400,
-            long(),
-            StepIntensity::Active,
-        );
+        let mut read = read_back(Some(step_labels::LONG), 5400, long(), StepIntensity::Active);
         read.distance_unit = Some(DistanceUnit::MI);
         let half = read.distance_m.expect("the read-back carries a distance") / 2.0;
         let rest = LeafStep {
@@ -893,28 +890,25 @@ mod tests {
     fn t11_an_unpaced_step_that_is_not_a_stride_is_never_written_inserted_or_in_a_repeats_place_and_the_edit_is_refused(
     ) {
         let description = "- long 90m 9:00/mi-9:30/mi Pace intensity=active";
-        let mut read = read_back(
-            Some(step_labels::LONG),
-            5400,
-            long(),
+        let mut read = read_back(Some(step_labels::LONG), 5400, long(), StepIntensity::Active);
+        read.distance_unit = Some(DistanceUnit::MI);
+        let unpaced = LeafStep::new(
+            Some(step_labels::EASY),
+            Some(600),
+            None,
+            None,
+            None,
             StepIntensity::Active,
         );
-        read.distance_unit = Some(DistanceUnit::MI);
-        let unpaced =
-            LeafStep::new(
-                Some(step_labels::EASY),
-                Some(600),
-                None,
-                None,
-                None,
-                StepIntensity::Active,
-            );
         // Inserted after the run, and in the place of a repeat block: both refused, neither thrown by
         // the encoder.
         assert!(edit(
             description,
             &[StepNode::Leaf(read.clone())],
-            &[StepNode::Leaf(read.clone()), StepNode::Leaf(unpaced.clone())]
+            &[
+                StepNode::Leaf(read.clone()),
+                StepNode::Leaf(unpaced.clone())
+            ]
         )
         .is_none());
         let doc = hill_doc();
@@ -929,7 +923,8 @@ mod tests {
     /// Mirrors `WorkoutTextEditorTest.kt`'s `a re-paced step keeps its original amount text and a repeat
     /// count change keeps its step lines`.
     #[test]
-    fn a_re_paced_step_keeps_its_original_amount_text_and_a_repeat_count_change_keeps_its_step_lines() {
+    fn a_re_paced_step_keeps_its_original_amount_text_and_a_repeat_count_change_keeps_its_step_lines(
+    ) {
         let doc = hill_doc();
         let StepNode::Repeat(block) = &doc[1] else {
             panic!("the sprints are a repeat block")
@@ -950,12 +945,10 @@ mod tests {
         ];
         let edited = edit(&hill_description(), &doc, &after).expect("the edit applies");
         assert_eq!(
-            hill_description()
-                .replace("6x", "4x")
-                .replace(
-                    "- 1mi 9:20-9:40/mi Easy",
-                    "- 1mi 9:00/mi-9:30/mi Pace intensity=active"
-                ),
+            hill_description().replace("6x", "4x").replace(
+                "- 1mi 9:20-9:40/mi Easy",
+                "- 1mi 9:00/mi-9:30/mi Pace intensity=active"
+            ),
             edited
         );
     }
@@ -1008,17 +1001,18 @@ mod tests {
     /// distances, which no running distance counts (QA-24), with paces per `unit`. Mirrors
     /// `WorkoutTextEditorTest.kt`'s `walksIn` helper.
     fn walks_in(unit: DistanceUnit) -> (String, Vec<StepNode>) {
-        let in_unit = |label: Option<&str>, amount: f64, pace: PaceBand, intensity: StepIntensity| {
-            let metres = amount * unit.metres();
-            LeafStep::new(
-                label,
-                Some((metres / METERS_PER_MILE * pace.mid_sec_per_mi()) as i32),
-                Some(metres),
-                None,
-                Some(pace),
-                intensity,
-            )
-        };
+        let in_unit =
+            |label: Option<&str>, amount: f64, pace: PaceBand, intensity: StepIntensity| {
+                let metres = amount * unit.metres();
+                LeafStep::new(
+                    label,
+                    Some((metres / METERS_PER_MILE * pace.mid_sec_per_mi()) as i32),
+                    Some(metres),
+                    None,
+                    Some(pace),
+                    intensity,
+                )
+            };
         let (easy_amount, walk_back, walk_amount) = if unit == DistanceUnit::MI {
             (3.0, 0.1, 0.25)
         } else {
@@ -1118,10 +1112,14 @@ mod tests {
                 .map(|node| match node {
                     StepNode::Repeat(block) => StepNode::Repeat(RepeatBlock {
                         reps: block.reps,
-                        steps: block.steps.iter().map(|it| match repaced(&StepNode::Leaf(it.clone())) {
-                            StepNode::Leaf(leaf) => leaf,
-                            _ => unreachable!(),
-                        }).collect(),
+                        steps: block
+                            .steps
+                            .iter()
+                            .map(|it| match repaced(&StepNode::Leaf(it.clone())) {
+                                StepNode::Leaf(leaf) => leaf,
+                                _ => unreachable!(),
+                            })
+                            .collect(),
                     }),
                     other => repaced(other),
                 })
@@ -1148,7 +1146,9 @@ mod tests {
             for i in walk_lines {
                 let amount = lines[i]
                     .split(' ')
-                    .find(|it| it.ends_with(unit.label()) && it.starts_with(|c: char| c.is_ascii_digit()))
+                    .find(|it| {
+                        it.ends_with(unit.label()) && it.starts_with(|c: char| c.is_ascii_digit())
+                    })
                     .expect("the walk line writes an amount");
                 let target = slower.wire_text(unit);
                 assert_eq!(
@@ -1184,7 +1184,8 @@ mod tests {
                 .filter(|line| line.contains("walk"))
                 .all(|line| line
                     .split(' ')
-                    .any(|it| it.ends_with(unit.label()) && it.starts_with(|c: char| c.is_ascii_digit()))));
+                    .any(|it| it.ends_with(unit.label())
+                        && it.starts_with(|c: char| c.is_ascii_digit()))));
         }
     }
 
@@ -1212,8 +1213,7 @@ mod tests {
             Some(pace),
             StepIntensity::Active,
         );
-        let description =
-            "- Bring water\n- long 10mi 9:00/mi-9:30/mi Pace intensity=active";
+        let description = "- Bring water\n- long 10mi 9:00/mi-9:30/mi Pace intensity=active";
         let trimmed = LeafStep {
             duration_sec: Some(4440),
             distance_m: Some(8.0 * METERS_PER_MILE),
@@ -1221,8 +1221,12 @@ mod tests {
         };
         assert_eq!(
             "- Bring water\n- long 8mi 9:00/mi-9:30/mi Pace intensity=active",
-            edit(description, &[StepNode::Leaf(long.clone())], &[StepNode::Leaf(trimmed)])
-                .expect("the edit applies")
+            edit(
+                description,
+                &[StepNode::Leaf(long.clone())],
+                &[StepNode::Leaf(trimmed)]
+            )
+            .expect("the edit applies")
         );
         assert!(edit(
             description,
@@ -1248,8 +1252,7 @@ mod tests {
             Some(pace),
             StepIntensity::Active,
         );
-        let description =
-            "Repeat 12x  \n- long 10mi 9:00/mi-9:30/mi Pace intensity=active";
+        let description = "Repeat 12x  \n- long 10mi 9:00/mi-9:30/mi Pace intensity=active";
         let block = RepeatBlock {
             reps: 12,
             steps: vec![long.clone()],

@@ -46,8 +46,15 @@ mod tests {
     fn race_day_notes_use_the_first_unavailable_covering_span() {
         let first = d(2026, 12, 30);
         let last = d(2027, 1, 2);
-        let normal =
-            CalendarSpan::new(1, SpanKind::Sick, first, last, "Cold", None, Availability::Normal);
+        let normal = CalendarSpan::new(
+            1,
+            SpanKind::Sick,
+            first,
+            last,
+            "Cold",
+            None,
+            Availability::Normal,
+        );
         let away = CalendarSpan::new(
             2,
             SpanKind::Away,
@@ -70,8 +77,8 @@ mod tests {
             "Race day is inside Flu (30 Dec – 2 Jan); the race stays on race day.",
             race_day_note(&[normal.clone(), away.clone(), sick.clone()], last).unwrap()
         );
-        assert!(race_day_note(&[normal.clone()], first).is_none());
-        assert!(race_day_note(&[sick.clone()], d(2027, 1, 3)).is_none());
+        assert!(race_day_note(std::slice::from_ref(&normal), first).is_none());
+        assert!(race_day_note(std::slice::from_ref(&sick), d(2027, 1, 3)).is_none());
         assert_eq!(
             "Race day is inside your away period (30 Dec – 2 Jan); the race stays on race day.",
             race_day_inside(&away)

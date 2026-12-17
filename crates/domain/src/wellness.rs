@@ -78,14 +78,8 @@ mod tests {
         let series = wellness_series(&records);
         assert_eq!(
             vec!["hrv", "restingHR", "sleepScore", "sleepSecs"],
-            series
-                .iter()
-                .map(|s| s.field.as_str())
-                .collect::<Vec<_>>()
+            series.iter().map(|s| s.field.as_str()).collect::<Vec<_>>()
         );
-        assert_eq!(
-            vec![(monday, 50.0), (tuesday, 52.0)],
-            series[0].points
-        );
+        assert_eq!(vec![(monday, 50.0), (tuesday, 52.0)], series[0].points);
     }
 }

@@ -82,7 +82,8 @@ const EASY_RUN_MIN_SEC: i32 = 600;
 const EASY_LOOKALIKE_SEC_PER_MI: f64 = 30.0;
 
 /// The warning beside an anchor that `looks_easy` (QA-1).
-pub const LOOKS_EASY_WARNING: &str = "This run looks like an easy run; paces from it may be too slow.";
+pub const LOOKS_EASY_WARNING: &str =
+    "This run looks like an easy run; paces from it may be too slow.";
 
 // Name hints that suggest a race or workout, case-insensitive whole words: app default (no book source).
 static RACE_NAME: LazyLock<fancy_regex::Regex> =
@@ -102,8 +103,9 @@ static WORKOUT_NAME_HINTS: LazyLock<Vec<fancy_regex::Regex>> = LazyLock::new(|| 
 });
 
 // Name words that mark a run as easy: app default (no book source).
-static EASY_NAME: LazyLock<fancy_regex::Regex> =
-    LazyLock::new(|| fancy_regex::Regex::new(r"(?i)\b(easy|recovery|long\s+run|shake-?out|walk)\b").unwrap());
+static EASY_NAME: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
+    fancy_regex::Regex::new(r"(?i)\b(easy|recovery|long\s+run|shake-?out|walk)\b").unwrap()
+});
 
 /// The static name-hint patterns are fixed and simple; a match-time error is not possible.
 fn is_match(re: &fancy_regex::Regex, text: &str) -> bool {
@@ -122,9 +124,7 @@ pub fn candidates(
     let from_activities: Vec<AnchorCandidate> = activities
         .iter()
         .filter(|it| {
-            it.r#type
-                .as_deref()
-                .is_some_and(|t| RUN_TYPES.contains(&t))
+            it.r#type.as_deref().is_some_and(|t| RUN_TYPES.contains(&t))
                 && is_effort(it, hard_effort_ids)
         })
         .filter_map(strip_recoveries)
@@ -142,7 +142,7 @@ pub fn candidates(
     let mut all = from_activities;
     all.extend(from_manual);
     all.retain(|it| it.date >= oldest && it.date <= today);
-    all.sort_by(|a, b| b.date.cmp(&a.date));
+    all.sort_by_key(|candidate| std::cmp::Reverse(candidate.date));
     all
 }
 
@@ -250,7 +250,11 @@ pub fn strip_recoveries(activity: &RunActivity) -> Option<AnchorCandidate> {
         Vec::new()
     };
     let effort_distance_m = distance_m - recoveries.iter().map(|it| it.distance_m).sum::<f64>();
-    let effort_sec = elapsed_sec as f64 - recoveries.iter().map(|it| it.elapsed_time_sec as f64).sum::<f64>();
+    let effort_sec = elapsed_sec as f64
+        - recoveries
+            .iter()
+            .map(|it| it.elapsed_time_sec as f64)
+            .sum::<f64>();
     if effort_distance_m <= 0.0 || effort_sec <= 0.0 {
         return None;
     }
@@ -281,9 +285,7 @@ pub fn typical_easy_pace(
     let mut paces: Vec<f64> = runs
         .iter()
         .filter(|it| {
-            it.r#type
-                .as_deref()
-                .is_some_and(|t| RUN_TYPES.contains(&t))
+            it.r#type.as_deref().is_some_and(|t| RUN_TYPES.contains(&t))
                 && it.start_date_local.date() >= from
                 && it.start_date_local.date() < today
         })
@@ -351,9 +353,9 @@ pub fn looks_easy(
             && r.distance_m == Some(candidate.distance_m))
         .then_some(r)
     });
-    let effort_pace = whole.and_then(|r| r.pace_sec_per_mi()).unwrap_or_else(|| {
-        candidate.time_sec / (candidate.distance_m / METERS_PER_MILE)
-    });
+    let effort_pace = whole
+        .and_then(|r| r.pace_sec_per_mi())
+        .unwrap_or_else(|| candidate.time_sec / (candidate.distance_m / METERS_PER_MILE));
     effort_pace >= easy_pace - EASY_LOOKALIKE_SEC_PER_MI
 }
 
@@ -397,6 +399,7 @@ mod tests {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn activity(
         id: &str,
         date: NaiveDate,
@@ -429,9 +432,42 @@ mod tests {
     fn candidates_window_and_order() {
         let today = d(2026, 11, 20);
         let activities = vec![
-            activity("a1", d(2026, 11, 19), Some("Run"), Some(5000.0), Some(1500), Some(1500), true, None, None, vec![]),
-            activity("a2", d(2026, 5, 1), Some("Run"), Some(5000.0), Some(1500), Some(1500), true, None, None, vec![]), // outside 26w
-            activity("a3", d(2026, 11, 10), Some("Ride"), Some(20000.0), Some(3000), Some(3000), true, None, None, vec![]), // not running
+            activity(
+                "a1",
+                d(2026, 11, 19),
+                Some("Run"),
+                Some(5000.0),
+                Some(1500),
+                Some(1500),
+                true,
+                None,
+                None,
+                vec![],
+            ),
+            activity(
+                "a2",
+                d(2026, 5, 1),
+                Some("Run"),
+                Some(5000.0),
+                Some(1500),
+                Some(1500),
+                true,
+                None,
+                None,
+                vec![],
+            ), // outside 26w
+            activity(
+                "a3",
+                d(2026, 11, 10),
+                Some("Ride"),
+                Some(20000.0),
+                Some(3000),
+                Some(3000),
+                true,
+                None,
+                None,
+                vec![],
+            ), // not running
         ];
         let manual = vec![ManualRaceResult {
             date: d(2026, 10, 1),
@@ -449,10 +485,29 @@ mod tests {
     #[test]
     fn strip_recoveries_removes_standing_time() {
         let intervals = vec![
-            ActivityInterval { r#type: "WORK".to_string(), elapsed_time_sec: 1200, distance_m: 4000.0 },
-            ActivityInterval { r#type: "RECOVERY".to_string(), elapsed_time_sec: 300, distance_m: 1000.0 },
+            ActivityInterval {
+                r#type: "WORK".to_string(),
+                elapsed_time_sec: 1200,
+                distance_m: 4000.0,
+            },
+            ActivityInterval {
+                r#type: "RECOVERY".to_string(),
+                elapsed_time_sec: 300,
+                distance_m: 1000.0,
+            },
         ];
-        let run = activity("a1", d(2026, 11, 19), Some("Run"), Some(5000.0), Some(1200), Some(1500), true, None, None, intervals);
+        let run = activity(
+            "a1",
+            d(2026, 11, 19),
+            Some("Run"),
+            Some(5000.0),
+            Some(1200),
+            Some(1500),
+            true,
+            None,
+            None,
+            intervals,
+        );
         let c = strip_recoveries(&run).unwrap();
         assert_eq!(c.distance_m, 4000.0);
         assert_eq!(c.time_sec, 1200.0);
@@ -468,38 +523,131 @@ mod tests {
             false,
             None,
             None,
-            vec![ActivityInterval { r#type: "RECOVERY".to_string(), elapsed_time_sec: 300, distance_m: 1000.0 }],
+            vec![ActivityInterval {
+                r#type: "RECOVERY".to_string(),
+                elapsed_time_sec: 300,
+                distance_m: 1000.0,
+            }],
         );
         let c2 = strip_recoveries(&all_recovery).unwrap();
         assert_eq!(c2.distance_m, 5000.0);
         assert_eq!(c2.time_sec, 1500.0);
         assert_eq!(c2.source, AnchorSource::HardEffort);
         // Missing distance or elapsed: None.
-        let no_elapsed = activity("a3", d(2026, 11, 19), Some("Run"), Some(5000.0), Some(1200), None, false, None, None, vec![]);
+        let no_elapsed = activity(
+            "a3",
+            d(2026, 11, 19),
+            Some("Run"),
+            Some(5000.0),
+            Some(1200),
+            None,
+            false,
+            None,
+            None,
+            vec![],
+        );
         assert!(strip_recoveries(&no_elapsed).is_none());
     }
 
     #[test]
     fn likely_effort_name_hints() {
         let ids = HashSet::new();
-        let race = activity("a1", d(2026, 11, 19), Some("Run"), Some(5000.0), Some(1500), Some(1500), true, None, None, vec![]);
+        let race = activity(
+            "a1",
+            d(2026, 11, 19),
+            Some("Run"),
+            Some(5000.0),
+            Some(1500),
+            Some(1500),
+            true,
+            None,
+            None,
+            vec![],
+        );
         assert!(likely_effort(&race, &ids, None, None));
-        let tempo = activity("a2", d(2026, 11, 19), Some("Run"), Some(8000.0), Some(2400), Some(2400), false, Some("Tempo run"), None, vec![]);
+        let tempo = activity(
+            "a2",
+            d(2026, 11, 19),
+            Some("Run"),
+            Some(8000.0),
+            Some(2400),
+            Some(2400),
+            false,
+            Some("Tempo run"),
+            None,
+            vec![],
+        );
         assert!(likely_effort(&tempo, &ids, None, None));
-        let easy = activity("a3", d(2026, 11, 19), Some("Run"), Some(5000.0), Some(1800), Some(1800), false, Some("Easy run"), None, vec![]);
+        let easy = activity(
+            "a3",
+            d(2026, 11, 19),
+            Some("Run"),
+            Some(5000.0),
+            Some(1800),
+            Some(1800),
+            false,
+            Some("Easy run"),
+            None,
+            vec![],
+        );
         assert!(!likely_effort(&easy, &ids, None, None));
         // An easy name does not override a numeric cue: a fast pace with an easy name is still an effort.
-        let fast_easy = activity("a4", d(2026, 11, 19), Some("Run"), Some(5000.0), Some(1200), Some(1200), false, Some("Easy 5K"), None, vec![]);
-        let anchor = AnchorCandidate { source: AnchorSource::Race, date: d(2026, 10, 1), distance_m: 10000.0, time_sec: 3000.0, activity_id: None };
+        let fast_easy = activity(
+            "a4",
+            d(2026, 11, 19),
+            Some("Run"),
+            Some(5000.0),
+            Some(1200),
+            Some(1200),
+            false,
+            Some("Easy 5K"),
+            None,
+            vec![],
+        );
+        let anchor = AnchorCandidate {
+            source: AnchorSource::Race,
+            date: d(2026, 10, 1),
+            distance_m: 10000.0,
+            time_sec: 3000.0,
+            activity_id: None,
+        };
         // M band slow edge at the anchor's VDOT: the 4:00/km-ish pace of a 20:00 5K is at or faster than it.
         assert!(likely_effort(&fast_easy, &ids, Some(&anchor), None));
         // Heart rate cue.
-        let hr_run = activity("a5", d(2026, 11, 19), Some("Run"), Some(5000.0), Some(1800), Some(1800), false, None, Some(175.0), vec![]);
+        let hr_run = activity(
+            "a5",
+            d(2026, 11, 19),
+            Some("Run"),
+            Some(5000.0),
+            Some(1800),
+            Some(1800),
+            false,
+            None,
+            Some(175.0),
+            vec![],
+        );
         assert!(likely_effort(&hr_run, &ids, None, Some(170.0)));
         assert!(!likely_effort(&hr_run, &ids, None, None));
         // Workout hints: "6x800", "hill sprints", "Hills".
-        for name in ["6x800 intervals", "hill sprints", "Hills", "parkrun", "5k time trial"] {
-            let run = activity("a6", d(2026, 11, 19), Some("Run"), Some(5000.0), Some(1500), Some(1500), false, Some(name), None, vec![]);
+        for name in [
+            "6x800 intervals",
+            "hill sprints",
+            "Hills",
+            "parkrun",
+            "5k time trial",
+        ] {
+            let run = activity(
+                "a6",
+                d(2026, 11, 19),
+                Some("Run"),
+                Some(5000.0),
+                Some(1500),
+                Some(1500),
+                false,
+                Some(name),
+                None,
+                vec![],
+            );
             assert!(likely_effort(&run, &ids, None, None), "name={name}");
         }
     }
@@ -507,17 +655,41 @@ mod tests {
     #[test]
     fn default_anchor_prefers_recent_and_faster() {
         let today = d(2026, 11, 20);
-        let recent_slow = AnchorCandidate { source: AnchorSource::Race, date: d(2026, 11, 10), distance_m: 5000.0, time_sec: 1500.0, activity_id: Some("a1".into()) };
+        let recent_slow = AnchorCandidate {
+            source: AnchorSource::Race,
+            date: d(2026, 11, 10),
+            distance_m: 5000.0,
+            time_sec: 1500.0,
+            activity_id: Some("a1".into()),
+        };
         // Both inside the 12-week recent window (from Aug 29): the faster one wins on VDOT.
-        let older_fast = AnchorCandidate { source: AnchorSource::Race, date: d(2026, 9, 20), distance_m: 5000.0, time_sec: 1200.0, activity_id: Some("a2".into()) };
+        let older_fast = AnchorCandidate {
+            source: AnchorSource::Race,
+            date: d(2026, 9, 20),
+            distance_m: 5000.0,
+            time_sec: 1200.0,
+            activity_id: Some("a2".into()),
+        };
         let best = default_anchor(&[recent_slow.clone(), older_fast.clone()], today).unwrap();
         assert_eq!(best.activity_id.as_deref(), Some("a2"));
         // A faster race outside the recent window loses to a slower recent one (the recent window is searched first).
-        let june_fast = AnchorCandidate { source: AnchorSource::Race, date: d(2026, 6, 1), distance_m: 5000.0, time_sec: 1200.0, activity_id: Some("a3".into()) };
+        let june_fast = AnchorCandidate {
+            source: AnchorSource::Race,
+            date: d(2026, 6, 1),
+            distance_m: 5000.0,
+            time_sec: 1200.0,
+            activity_id: Some("a3".into()),
+        };
         let best2 = default_anchor(&[recent_slow.clone(), june_fast.clone()], today).unwrap();
         assert_eq!(best2.activity_id.as_deref(), Some("a1"));
         // Outside the window: None.
-        let stale = AnchorCandidate { source: AnchorSource::Race, date: d(2025, 1, 1), distance_m: 5000.0, time_sec: 1500.0, activity_id: None };
+        let stale = AnchorCandidate {
+            source: AnchorSource::Race,
+            date: d(2025, 1, 1),
+            distance_m: 5000.0,
+            time_sec: 1500.0,
+            activity_id: None,
+        };
         assert!(default_anchor(&[stale], today).is_none());
     }
 
@@ -527,7 +699,13 @@ mod tests {
         assert_eq!(standard_distance(5100.0), Some(5000.0)); // within 5%
         assert_eq!(standard_distance(5400.0), None); // over 5%
         assert_eq!(standard_distance(1609.344), Some(1609.344));
-        let c = AnchorCandidate { source: AnchorSource::Race, date: d(2026, 11, 1), distance_m: 5100.0, time_sec: 1530.0, activity_id: None };
+        let c = AnchorCandidate {
+            source: AnchorSource::Race,
+            date: d(2026, 11, 1),
+            distance_m: 5100.0,
+            time_sec: 1530.0,
+            activity_id: None,
+        };
         let n = normalise(&c);
         assert_eq!(n.distance_m, 5000.0);
         assert!((n.time_sec - 1530.0 * 5000.0 / 5100.0).abs() < 1e-9);
@@ -539,7 +717,13 @@ mod tests {
 
     #[test]
     fn looks_easy_matches_kotlin() {
-        let candidate = AnchorCandidate { source: AnchorSource::HardEffort, date: d(2026, 11, 10), distance_m: 5000.0, time_sec: 1800.0, activity_id: Some("a1".into()) };
+        let candidate = AnchorCandidate {
+            source: AnchorSource::HardEffort,
+            date: d(2026, 11, 10),
+            distance_m: 5000.0,
+            time_sec: 1800.0,
+            activity_id: Some("a1".into()),
+        };
         // The candidate's effort pace is 1800/(5000/1609.344) = 579.4 s/mi.
         // No easy pace: never easy.
         assert!(!looks_easy(&candidate, None, None));
@@ -566,7 +750,20 @@ mod tests {
         let today = d(2026, 11, 20);
         let ids = HashSet::new();
         let runs: Vec<RunActivity> = (0..3)
-            .map(|i| activity(&format!("e{i}"), d(2026, 11, 10 + i as u32), Some("Run"), Some(5000.0), Some(1800), Some(1800), false, None, None, vec![]))
+            .map(|i| {
+                activity(
+                    &format!("e{i}"),
+                    d(2026, 11, 10 + i as u32),
+                    Some("Run"),
+                    Some(5000.0),
+                    Some(1800),
+                    Some(1800),
+                    false,
+                    None,
+                    None,
+                    vec![],
+                )
+            })
             .collect();
         // 1800 s over 5000 m = 579.4 s/mi each; median of 3.
         let pace = typical_easy_pace(&runs, &ids, today, None).unwrap();
@@ -580,7 +777,20 @@ mod tests {
         let today = d(2026, 11, 20);
         let ids = HashSet::new();
         let runs: Vec<RunActivity> = (0..3)
-            .map(|i| activity(&format!("e{i}"), d(2026, 11, 10 + i as u32), Some("Run"), Some(5000.0), Some(1800), Some(1800), false, None, None, vec![]))
+            .map(|i| {
+                activity(
+                    &format!("e{i}"),
+                    d(2026, 11, 10 + i as u32),
+                    Some("Run"),
+                    Some(5000.0),
+                    Some(1800),
+                    Some(1800),
+                    false,
+                    None,
+                    None,
+                    vec![],
+                )
+            })
             .collect();
         let estimate = easy_run_estimate(&runs, &ids, today, None).unwrap();
         assert_eq!(estimate.source, AnchorSource::EasyRuns);

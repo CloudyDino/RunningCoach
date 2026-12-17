@@ -114,11 +114,7 @@ pub fn left_out_of_current_volume(
 }
 
 /// The athlete's biggest week in `unit`: see [`volume_history::peak_week`].
-pub fn peak_week12(
-    activities: &[RunActivity],
-    today: NaiveDate,
-    unit: VolumeUnit,
-) -> Option<f64> {
+pub fn peak_week12(activities: &[RunActivity], today: NaiveDate, unit: VolumeUnit) -> Option<f64> {
     volume_history::peak_week(activities, today, unit)
 }
 
@@ -129,12 +125,7 @@ pub fn recent_longest_run(
     today: NaiveDate,
     unit: VolumeUnit,
 ) -> Option<f64> {
-    volume_history::longest_run(
-        activities,
-        today,
-        CURRENT_VOLUME_WEEKS as i32,
-        unit,
-    )
+    volume_history::longest_run(activities, today, CURRENT_VOLUME_WEEKS as i32, unit)
 }
 
 /// The longest single counted run in `unit` (distance or moving time) of the `weeks` completed weeks
@@ -235,10 +226,7 @@ mod tests {
         let weekly = weekly_volumes(&runs, d(2028, 2, 28), today);
         assert_eq!(
             vec![5000.0, 9000.0],
-            weekly
-                .iter()
-                .map(|w| w.distance_m)
-                .collect::<Vec<_>>()
+            weekly.iter().map(|w| w.distance_m).collect::<Vec<_>>()
         );
         assert_eq!(
             5000.0,

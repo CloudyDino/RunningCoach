@@ -29,8 +29,8 @@ impl LaterRaceNote {
         peak_weeks_before_race: i32,
         windows: &[ReturnWindow],
     ) -> Option<LaterRaceNote> {
-        let peak_monday =
-            crate::calendar_math::monday_on_or_before(race_date) - Duration::weeks(peak_weeks_before_race as i64);
+        let peak_monday = crate::calendar_math::monday_on_or_before(race_date)
+            - Duration::weeks(peak_weeks_before_race as i64);
         LaterRaceNote::for_peak(race_date, peak_monday, windows)
     }
 

@@ -21,7 +21,11 @@ pub struct TaperShape {
 }
 
 impl TaperShape {
-    pub fn new(week_shares: Vec<f64>, race_week_share: f64, race_week: RaceWeekShape) -> TaperShape {
+    pub fn new(
+        week_shares: Vec<f64>,
+        race_week_share: f64,
+        race_week: RaceWeekShape,
+    ) -> TaperShape {
         TaperShape {
             week_shares,
             race_week_share,
@@ -123,7 +127,10 @@ mod tests {
         assert_eq!(kept.weeks(), 0);
         // A shape with shares never changes.
         let with_shares = TaperShape::new(vec![0.7], 0.5, RaceWeekShape::EASY);
-        assert_eq!(with_shares.for_race_on(Weekday::Wed, 6).week_shares, vec![0.7]);
+        assert_eq!(
+            with_shares.for_race_on(Weekday::Wed, 6).week_shares,
+            vec![0.7]
+        );
     }
 
     #[test]

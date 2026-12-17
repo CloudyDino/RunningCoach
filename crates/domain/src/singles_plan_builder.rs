@@ -8,9 +8,7 @@ use crate::plan_generator::{MethodPlanBuilder, PlanContext, Week};
 use crate::plan_type::PlanType;
 use crate::taper_shape::Sharpener;
 use crate::training_method::MethodBands;
-use crate::workout_model::{
-    LeafStep, PaceBand, RepeatBlock, StepIntensity, StepNode, step_labels,
-};
+use crate::workout_model::{step_labels, LeafStep, PaceBand, RepeatBlock, StepIntensity, StepNode};
 
 /// First line of every easy and long run: Copeland's easy days are capped by heart rate, not pace.
 pub const EASY_NOTE: &str = "Easy: keep heart rate at or below 70% HRmax";
@@ -80,9 +78,9 @@ impl MethodPlanBuilder for SinglesPlanBuilder {
         let mut sessions = Vec::new();
         for j in 0..count {
             let index = ((rotation_start + j) as usize) % ROTATION.len();
-            match sub_t(&ROTATION[index], rep_budget_sec, &plan.bands) {
-                Some(steps) => sessions.push(steps),
-                None => return None,
+            {
+                let steps = sub_t(&ROTATION[index], rep_budget_sec, &plan.bands)?;
+                sessions.push(steps)
             }
         }
         Some(sessions)
@@ -205,8 +203,7 @@ fn sub_t(option: &RepOption, rep_budget_sec: i32, bands: &MethodBands) -> Option
     if reps == 0 {
         return None;
     }
-    let band = (option.band)(bands)
-        .expect("Singles bands lack the rep's band");
+    let band = (option.band)(bands).expect("Singles bands lack the rep's band");
     let rep = LeafStep::new(
         Some(step_labels::SUB_T),
         Some(option.rep_sec),

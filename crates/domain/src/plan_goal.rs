@@ -2,9 +2,7 @@
 
 use chrono::{Duration, NaiveDate};
 
-use crate::calendar_math::{
-    lead_in_weeks, monday_on_or_before, plan_weeks, MAINTENANCE_WEEKS,
-};
+use crate::calendar_math::{lead_in_weeks, monday_on_or_before, plan_weeks, MAINTENANCE_WEEKS};
 use crate::plan_type::PlanType;
 use crate::post_race;
 
@@ -63,7 +61,8 @@ impl PlanGoal {
             PlanGoal::Race { date, .. } => *date,
             PlanGoal::PostRace { race } => race.last_recovery_day(),
             PlanGoal::Base { .. } | PlanGoal::Maintenance => {
-                monday_on_or_before(start) + Duration::weeks(self.weeks(start) as i64) - Duration::days(1)
+                monday_on_or_before(start) + Duration::weeks(self.weeks(start) as i64)
+                    - Duration::days(1)
             }
         }
     }
@@ -103,12 +102,10 @@ impl PlanGoalInput {
     /// The goal this input validates to; None while its race date or race day is still to be chosen.
     pub fn goal(&self) -> Option<PlanGoal> {
         match self {
-            PlanGoalInput::Race { date, distance_m } => {
-                date.map(|date| PlanGoal::Race {
-                    date,
-                    distance_m: *distance_m,
-                })
-            }
+            PlanGoalInput::Race { date, distance_m } => date.map(|date| PlanGoal::Race {
+                date,
+                distance_m: *distance_m,
+            }),
             PlanGoalInput::Base { weeks } => Some(PlanGoal::Base { weeks: *weeks }),
             PlanGoalInput::Maintenance => Some(PlanGoal::Maintenance),
             PlanGoalInput::PostRace { race, .. } => race.map(|race| PlanGoal::PostRace { race }),

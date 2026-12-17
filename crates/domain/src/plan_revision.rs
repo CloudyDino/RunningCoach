@@ -81,7 +81,13 @@ pub fn rebase_levels(
     revised_weeks: i32,
     lead_in: bool,
 ) -> WeekLevels {
-    rebase_levels::rebase_levels(replaced, replaced_week1, revised_week1, revised_weeks, lead_in)
+    rebase_levels::rebase_levels(
+        replaced,
+        replaced_week1,
+        revised_week1,
+        revised_weeks,
+        lead_in,
+    )
 }
 
 /// The weeks of `plan`, judged by `intent` and, without stored levels, by `basis`, moved `shift_days`

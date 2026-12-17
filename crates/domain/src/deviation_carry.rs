@@ -33,8 +33,10 @@ pub fn carry_deviations(
     revised: &[FolderWorkout],
     keeps_plan_check: &dyn Fn(&str) -> bool,
 ) -> DeviationCarry {
-    let dates: BTreeMap<i64, NaiveDate> =
-        sessions.iter().map(|(id, (_, date))| (*id, *date)).collect();
+    let dates: BTreeMap<i64, NaiveDate> = sessions
+        .iter()
+        .map(|(id, (_, date))| (*id, *date))
+        .collect();
     let live = AcceptedDeviations::live(deviations, &dates);
     let mut claimed: BTreeMap<i64, Option<usize>> = BTreeMap::new();
     let mut taken: BTreeSet<usize> = BTreeSet::new();
@@ -72,10 +74,8 @@ pub fn carry_deviations(
             continue;
         }
         let keys: Vec<i64> = d.involved().keys().copied().collect();
-        let indexes: BTreeMap<i64, Option<usize>> = keys
-            .iter()
-            .map(|id| (*id, held(*id)))
-            .collect();
+        let indexes: BTreeMap<i64, Option<usize>> =
+            keys.iter().map(|id| (*id, held(*id))).collect();
         // Kotlin's safe `indexes[d.workoutId]` returns null for a missing key, so read it the same
         // way rather than indexing.
         let index = indexes.get(&d.workout_id).copied().flatten();
@@ -144,7 +144,13 @@ mod tests {
             BTreeMap::from([(1, (session(), date(2026, 12, 1)))]);
         let other_day = date(2026, 12, 2);
         let result = carry_deviations(
-            &[deviation(), AcceptedDeviation { date: other_day, ..deviation() }],
+            &[
+                deviation(),
+                AcceptedDeviation {
+                    date: other_day,
+                    ..deviation()
+                },
+            ],
             &sessions,
             &[replacement()],
             &|_| true,
@@ -181,9 +187,13 @@ mod tests {
                 .expect("rule 5 names its check"),
             ..deviation()
         };
-        let dropped =
-            carry_deviations(std::slice::from_ref(&peak), &sessions, &[replacement()], &|_| false)
-                .dropped;
+        let dropped = carry_deviations(
+            std::slice::from_ref(&peak),
+            &sessions,
+            &[replacement()],
+            &|_| false,
+        )
+        .dropped;
         assert_eq!(dropped, vec![peak]);
         assert_eq!(
             carry_deviations(&[deviation()], &sessions, &[replacement()], &|_| false).carried,
@@ -200,22 +210,18 @@ mod tests {
     fn identical_replacement_sessions_cannot_be_claimed_by_two_different_workouts() {
         let sessions: BTreeMap<i64, (PlanWorkout, NaiveDate)> = BTreeMap::from([
             (1, (session(), date(2026, 12, 1))),
-            (
-                2,
-                (
-                    PlanWorkout {
-                        id: 2,
-                        ..session()
-                    },
-                    date(2026, 12, 1),
-                ),
-            ),
+            (2, (PlanWorkout { id: 2, ..session() }, date(2026, 12, 1))),
         ]);
         let another = AcceptedDeviation {
             workout_id: 2,
             ..deviation()
         };
-        let result = carry_deviations(&[deviation(), another.clone()], &sessions, &[replacement()], &|_| true);
+        let result = carry_deviations(
+            &[deviation(), another.clone()],
+            &sessions,
+            &[replacement()],
+            &|_| true,
+        );
         assert_eq!(
             result.carried,
             vec![IndexedValue {
@@ -253,7 +259,12 @@ mod tests {
             },
             replacement(),
         ];
-        let result = carry_deviations(std::slice::from_ref(&targeted), &sessions, &revised, &|_| true);
+        let result = carry_deviations(
+            std::slice::from_ref(&targeted),
+            &sessions,
+            &revised,
+            &|_| true,
+        );
         assert_eq!(
             result.carried,
             vec![IndexedValue {

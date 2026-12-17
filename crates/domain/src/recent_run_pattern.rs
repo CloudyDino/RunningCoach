@@ -84,13 +84,10 @@ pub fn recent_run_pattern(
     }
     let mut counts: Vec<usize> = weeks.iter().map(|week| week.len()).collect();
     counts.sort();
-    let median =
-        (counts[(counts.len() - 1) / 2] + counts[counts.len() / 2]) as f64 / 2.0;
+    let median = (counts[(counts.len() - 1) / 2] + counts[counts.len() / 2]) as f64 / 2.0;
     // Kotlin's roundToInt rounds ties toward positive infinity.
-    let runs_per_week = (num::kotlin_round(median) as i32).clamp(
-        *plan_runs_per_week().start(),
-        *plan_runs_per_week().end(),
-    );
+    let runs_per_week = (num::kotlin_round(median) as i32)
+        .clamp(*plan_runs_per_week().start(), *plan_runs_per_week().end());
     // Each week's longest run: the largest volume, the latest of equal ones.
     let long_runs: Vec<NaiveDate> = weeks
         .iter()
@@ -119,7 +116,9 @@ pub fn recent_run_pattern(
         .max_by(|a, b| {
             let a_latest = a.1.iter().max().expect("a group holds at least one date");
             let b_latest = b.1.iter().max().expect("a group holds at least one date");
-            a.1.len().cmp(&b.1.len()).then_with(|| a_latest.cmp(b_latest))
+            a.1.len()
+                .cmp(&b.1.len())
+                .then_with(|| a_latest.cmp(b_latest))
         })
         .map(|(day, _)| day)
         .expect("there is at least one long run");
@@ -138,9 +137,7 @@ pub fn recent_run_pattern(
     usual.insert(long_run_day);
     // The most-run other weekdays, calendar order on equal counts, as Kotlin's stable
     // sortedByDescending over DayOfWeek.entries is.
-    let mut top_up: Vec<DayNum> = (0..7)
-        .filter(|day| !usual.contains(day))
-        .collect();
+    let mut top_up: Vec<DayNum> = (0..7).filter(|day| !usual.contains(day)).collect();
     top_up.sort_by(|a, b| {
         weeks_run_on
             .get(b)

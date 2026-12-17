@@ -45,11 +45,7 @@ pub fn merge_injury_reports(
 ) -> Vec<InjuryReport> {
     let mut out: Vec<InjuryReport> = local
         .iter()
-        .filter(|report| {
-            !calendar
-                .iter()
-                .any(|it| it.start_date == report.start_date)
-        })
+        .filter(|report| !calendar.iter().any(|it| it.start_date == report.start_date))
         .cloned()
         .collect();
     out.extend(calendar.iter().cloned());

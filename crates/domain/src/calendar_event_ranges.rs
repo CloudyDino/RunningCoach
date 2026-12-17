@@ -36,7 +36,11 @@ pub fn last_covered_day(
 
 /// Events whose covered range overlaps `from` through `to`, inclusive. Borrows from `events`, as
 /// Kotlin's filtered list holds the same objects.
-pub fn overlapping(events: &[CalendarEvent], from: NaiveDate, to: NaiveDate) -> Vec<&CalendarEvent> {
+pub fn overlapping(
+    events: &[CalendarEvent],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Vec<&CalendarEvent> {
     events
         .iter()
         .filter(|e| e.date <= to && e.last_date >= from)
@@ -56,8 +60,14 @@ mod tests {
     fn exclusive_midnight_ends_before_their_date_while_timed_ends_cover_their_date() {
         let start = d(2024, 2, 28);
         assert_eq!(last_covered_day(start, None).unwrap(), start);
-        assert_eq!(last_covered_day(start, Some("2024-02-28T00:00:00")).unwrap(), start);
-        assert_eq!(last_covered_day(start, Some("2024-02-29T00:00:00")).unwrap(), start);
+        assert_eq!(
+            last_covered_day(start, Some("2024-02-28T00:00:00")).unwrap(),
+            start
+        );
+        assert_eq!(
+            last_covered_day(start, Some("2024-02-29T00:00:00")).unwrap(),
+            start
+        );
         assert_eq!(
             last_covered_day(start, Some("2024-02-29T00:01:00")).unwrap(),
             d(2024, 2, 29)

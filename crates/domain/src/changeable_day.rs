@@ -10,9 +10,7 @@ use crate::run_activity::RunActivity;
 /// changed.
 pub fn first_changeable_day(today: NaiveDate, activities: &[RunActivity]) -> NaiveDate {
     if activities.iter().any(|a| {
-        a.r#type
-            .as_deref()
-            .is_some_and(|t| RUN_TYPES.contains(&t))
+        a.r#type.as_deref().is_some_and(|t| RUN_TYPES.contains(&t))
             && a.start_date_local.date() == today
     }) {
         today + Duration::days(1)
@@ -53,6 +51,9 @@ mod tests {
             today,
             first_changeable_day(today, &[run("Run", d(2028, 2, 28))])
         );
-        assert_eq!(d(2028, 3, 1), first_changeable_day(today, &[run("Run", today)]));
+        assert_eq!(
+            d(2028, 3, 1),
+            first_changeable_day(today, &[run("Run", today)])
+        );
     }
 }

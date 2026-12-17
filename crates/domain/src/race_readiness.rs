@@ -465,8 +465,7 @@ impl ReadinessNote {
 }
 
 /// The completion line while the preview a plan-fit judgement needs is being built.
-pub const CHECKING_LINE: &str =
-    "Checking whether this plan builds to the race's needs.";
+pub const CHECKING_LINE: &str = "Checking whether this plan builds to the race's needs.";
 
 // App default (Humphrey, Hansons Half-Marathon Method ch. 4, Table 4.4's 8 mi long runs, the
 // research's floor): a half or 15K plan whose long run reaches 80% of the 10 mi need, 8 mi, is short
@@ -495,7 +494,11 @@ impl BaseReadinessNote {
         threshold: &dyn Fn(ReadinessSignal, f64) -> String,
         race_name: &dyn Fn(f64) -> String,
     ) -> ReadinessLine {
-        base_first_line(race_name(self.distance_m).as_str(), &self.failures, threshold)
+        base_first_line(
+            race_name(self.distance_m).as_str(),
+            &self.failures,
+            threshold,
+        )
     }
 }
 
@@ -611,15 +614,16 @@ fn waived_cap_line(
     }
     let cap = fit.pace_max_run.expect("cap waived implies a pace max run");
     let runs = fit.runs_within_cap();
-    let fix = if runs.is_none() || runs.expect("checked just above") > *plan_request_validator::runs_per_week().end() {
-        "More runs a week would bring them within it.".to_string()
-    } else if runs.expect("checked just above") > fit.free_days {
-        "Freeing more days to run would bring them within it.".to_string()
-    } else {
-        format!(
-            "With {} runs a week, every run could stay within it.",
-            runs.expect("checked just above")
-        )
+    let fix = match runs {
+        Some(runs)
+            if runs <= *plan_request_validator::runs_per_week().end() && runs <= fit.free_days =>
+        {
+            format!("With {runs} runs a week, every run could stay within it.")
+        }
+        Some(runs) if runs > fit.free_days => {
+            "Freeing more days to run would bring them within it.".to_string()
+        }
+        _ => "More runs a week would bring them within it.".to_string(),
     };
     Some(ReadinessLine::new(
         format!(
@@ -650,10 +654,7 @@ fn consider(later_race_date: Option<NaiveDate>, distance_m: f64) -> Option<Strin
 }
 
 /// `instead` as the races to consider: "a 10K, or a race on or after 3 Jun 2027".
-fn consider_instead(
-    instead: &RaceAlternative,
-    race_name: &dyn Fn(f64) -> String,
-) -> String {
+fn consider_instead(instead: &RaceAlternative, race_name: &dyn Fn(f64) -> String) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(m) = instead.suggested_m {
         parts.push(format!("a {}", race_name(m)));
@@ -884,7 +885,8 @@ pub fn completion_weeks(distance_m: f64, signals: &ReadinessSignals) -> i32 {
     if joined == 0 {
         plan.from_scratch_weeks
     } else {
-        plan.from_scratch_weeks.min(plan.weeks.len() as i32 - joined + 1)
+        plan.from_scratch_weeks
+            .min(plan.weeks.len() as i32 - joined + 1)
     }
 }
 
@@ -1086,11 +1088,7 @@ pub fn note(
         } else {
             None
         };
-        Some(PerformanceCheck::new(
-            failures_list.clone(),
-            minimum,
-            short,
-        ))
+        Some(PerformanceCheck::new(failures_list.clone(), minimum, short))
     } else {
         None
     };
@@ -1112,8 +1110,7 @@ pub fn base_note(
     method: MethodId,
 ) -> Option<BaseReadinessNote> {
     let failures_list = failures(distance_m, signals, method);
-    (!failures_list.is_empty())
-        .then(|| BaseReadinessNote::new(distance_m, failures_list))
+    (!failures_list.is_empty()).then(|| BaseReadinessNote::new(distance_m, failures_list))
 }
 
 #[cfg(test)]
@@ -1176,7 +1173,13 @@ mod tests {
         runs: Option<i32>,
         hours: f64,
     ) -> ReadinessSignals {
-        sig_full(weekly_miles, longest_miles, runs, Some(hours), HISTORY_WEEKS)
+        sig_full(
+            weekly_miles,
+            longest_miles,
+            runs,
+            Some(hours),
+            HISTORY_WEEKS,
+        )
     }
 
     fn sig_hours_weeks(
@@ -1186,7 +1189,13 @@ mod tests {
         hours: f64,
         weeks_with_runs: i32,
     ) -> ReadinessSignals {
-        sig_full(weekly_miles, longest_miles, runs, Some(hours), weeks_with_runs)
+        sig_full(
+            weekly_miles,
+            longest_miles,
+            runs,
+            Some(hours),
+            weeks_with_runs,
+        )
     }
 
     fn sig_full(
@@ -1255,7 +1264,14 @@ mod tests {
         race_date: NaiveDate,
         goal_set: bool,
     ) -> ReadinessNote {
-        note(distance_m, signals, MethodId::Daniels, start(), race_date, goal_set)
+        note(
+            distance_m,
+            signals,
+            MethodId::Daniels,
+            start(),
+            race_date,
+            goal_set,
+        )
     }
 
     fn lines_of(n: &ReadinessNote) -> Vec<ReadinessLine> {
@@ -1352,7 +1368,10 @@ mod tests {
         );
         assert_eq!(
             HALF_MARATHON_M,
-            suggest(&sig_hours_weeks(45.0, 14.0, Some(6), 7.5, 20), MethodId::Singles)
+            suggest(
+                &sig_hours_weeks(45.0, 14.0, Some(6), 7.5, 20),
+                MethodId::Singles
+            )
         );
         assert_eq!(
             HALF_MARATHON_M,
@@ -1575,7 +1594,8 @@ mod tests {
     }
 
     #[test]
-    fn the_minimum_weeks_are_12_for_the_marathon_8_for_the_10k_to_the_half_and_6_for_shorter_races() {
+    fn the_minimum_weeks_are_12_for_the_marathon_8_for_the_10k_to_the_half_and_6_for_shorter_races()
+    {
         assert_eq!(
             vec![6, 6, 8, 8, 8, 12],
             [
@@ -1643,7 +1663,10 @@ mod tests {
             }
         }
         // The mile reads the 5K's plan and the 15K the half's.
-        assert_eq!(8, completion_weeks(METERS_PER_MILE, &sig(18.0, 6.0, Some(4))));
+        assert_eq!(
+            8,
+            completion_weeks(METERS_PER_MILE, &sig(18.0, 6.0, Some(4)))
+        );
         assert_eq!(8, completion_weeks(FIFTEEN_K_M, &sig(28.0, 8.0, Some(4))));
     }
 
@@ -1701,7 +1724,12 @@ mod tests {
 
     #[test]
     fn b_completion_passes_but_the_base_is_short_of_the_performance_tier() {
-        let note = note_from(HALF_MARATHON_M, &sig(20.0, 9.0, Some(4)), d(2027, 6, 20), true);
+        let note = note_from(
+            HALF_MARATHON_M,
+            &sig(20.0, 9.0, Some(4)),
+            d(2027, 6, 20),
+            true,
+        );
 
         assert_eq!(15, note.full_weeks);
         assert_eq!(13, note.completion.weeks_needed);
@@ -1751,10 +1779,12 @@ mod tests {
             18,
             note_from(HALF_MARATHON_M, &user_signals(), d(2027, 7, 11), false).full_weeks
         );
-        assert!(note_from(HALF_MARATHON_M, &user_signals(), d(2027, 7, 11), false)
-            .completion
-            .instead
-            .is_none());
+        assert!(
+            note_from(HALF_MARATHON_M, &user_signals(), d(2027, 7, 11), false)
+                .completion
+                .instead
+                .is_none()
+        );
         assert_eq!(
             RaceAlternative::new(None, d(2027, 7, 11)),
             note_from(HALF_MARATHON_M, &user_signals(), d(2027, 4, 11), false)
@@ -1771,7 +1801,8 @@ mod tests {
     }
 
     #[test]
-    fn d_the_base_is_there_but_the_weeks_are_short_of_a_performance_plan_offering_a_shorter_race_or_a_later_date() {
+    fn d_the_base_is_there_but_the_weeks_are_short_of_a_performance_plan_offering_a_shorter_race_or_a_later_date(
+    ) {
         // From Monday 8 Mar, Sunday 25 Apr is in full week 7: a 10K needs 8, a 5K 6.
         let note = note_from(TEN_K_M, &ready(), d(2027, 4, 25), true);
 
@@ -1803,10 +1834,7 @@ mod tests {
         assert_eq!(1, lines_of(&no_goal).len());
         assert_eq!(
             vec![false, false],
-            lines_of(&goal)
-                .iter()
-                .map(|l| l.good)
-                .collect::<Vec<_>>()
+            lines_of(&goal).iter().map(|l| l.good).collect::<Vec<_>>()
         );
         assert_eq!(
             "Focus on finishing this one first; to race a half marathon for time later, build to 25 mi/week and a long \
@@ -1870,10 +1898,7 @@ mod tests {
             assert_eq!(11, half.completion.weeks_needed);
             assert_eq!(
                 vec![false],
-                lines_of(&half)
-                    .iter()
-                    .map(|l| l.good)
-                    .collect::<Vec<_>>(),
+                lines_of(&half).iter().map(|l| l.good).collect::<Vec<_>>(),
                 "{race}"
             );
             assert!(
@@ -1888,10 +1913,15 @@ mod tests {
                 "You're ready to train to improve your half marathon time.".to_string(),
                 true
             ),
-            lines_of(&note_from(HALF_MARATHON_M, &half_base, eleven_weeks(), true))
-                .last()
-                .unwrap()
-                .clone()
+            lines_of(&note_from(
+                HALF_MARATHON_M,
+                &half_base,
+                eleven_weeks(),
+                true
+            ))
+            .last()
+            .unwrap()
+            .clone()
         );
     }
 
@@ -1952,11 +1982,16 @@ mod tests {
     }
 
     #[test]
-    fn before_a_race_date_is_set_the_base_advice_names_the_thresholds_missed_and_none_shows_with_the_base_there() {
+    fn before_a_race_date_is_set_the_base_advice_names_the_thresholds_missed_and_none_shows_with_the_base_there(
+    ) {
         let novice = sig(15.0, 6.0, Some(4));
-        let base = base_note(MARATHON_M, &novice, MethodId::Daniels).expect("a marathon has a tier to miss");
+        let base = base_note(MARATHON_M, &novice, MethodId::Daniels)
+            .expect("a marathon has a tier to miss");
 
-        assert_eq!(failures(MARATHON_M, &novice, MethodId::Daniels), base.failures);
+        assert_eq!(
+            failures(MARATHON_M, &novice, MethodId::Daniels),
+            base.failures
+        );
         assert_eq!(
             ReadinessLine::new(
                 "To race a marathon for time, build your base first: raise your weekly mileage to 25 mi and your long run \
@@ -2012,7 +2047,8 @@ mod tests {
     }
 
     #[test]
-    fn qa_11_with_no_recent_running_a_5k_which_has_no_tier_never_reads_as_ready_to_improve_beside_the_beginners_plan() {
+    fn qa_11_with_no_recent_running_a_5k_which_has_no_tier_never_reads_as_ready_to_improve_beside_the_beginners_plan(
+    ) {
         // An empty account, a goal typed: the completion line from scratch, and no performance line at all.
         let none = note_from(
             FIVE_K_M,
@@ -2039,9 +2075,15 @@ mod tests {
     }
 
     #[test]
-    fn qa_10_an_athlete_past_the_finishing_plans_peak_already_has_the_base_never_a_beginners_plan_of_1_week() {
+    fn qa_10_an_athlete_past_the_finishing_plans_peak_already_has_the_base_never_a_beginners_plan_of_1_week(
+    ) {
         // 43.3 mi a week and a 14 mi long run, past the half's Just Finish peak of 32 mi and 10 mi.
-        let note = note_from(HALF_MARATHON_M, &sig(43.3, 14.0, Some(6)), eleven_weeks(), false);
+        let note = note_from(
+            HALF_MARATHON_M,
+            &sig(43.3, 14.0, Some(6)),
+            eleven_weeks(),
+            false,
+        );
 
         assert!(note.completion.has_base);
         let completion = lines_of(&note).first().unwrap().text.clone();
@@ -2051,17 +2093,27 @@ mod tests {
         );
         assert!(!completion.contains("takes 1 week"), "{completion}");
         // A week short of the peak, the plan's last week is still ahead.
-        let short = note_from(HALF_MARATHON_M, &sig(31.0, 14.0, Some(6)), eleven_weeks(), false);
+        let short = note_from(
+            HALF_MARATHON_M,
+            &sig(31.0, 14.0, Some(6)),
+            eleven_weeks(),
+            false,
+        );
         assert!(!short.completion.has_base);
         assert!(
-            lines_of(&short).first().unwrap().text.contains("a beginner's plan takes"),
+            lines_of(&short)
+                .first()
+                .unwrap()
+                .text
+                .contains("a beginner's plan takes"),
             "{}",
             lines_of(&short).first().unwrap().text
         );
     }
 
     #[test]
-    fn singles_reads_the_same_finishing_plans_and_its_performance_tier_needs_copelands_4_h_a_week() {
+    fn singles_reads_the_same_finishing_plans_and_its_performance_tier_needs_copelands_4_h_a_week()
+    {
         let under_hours = sig_hours(40.0, 13.0, Some(5), 3.5);
         let singles = note(
             TEN_K_M,
@@ -2127,7 +2179,8 @@ mod tests {
     }
 
     #[test]
-    fn a_lead_in_leaves_the_weeks_to_the_race_at_full_weeks_and_moves_the_earliest_date_with_them() {
+    fn a_lead_in_leaves_the_weeks_to_the_race_at_full_weeks_and_moves_the_earliest_date_with_them()
+    {
         // From Wednesday 10 Mar the lead-in is no full week, so Sunday 23 May is 10 full weeks out and 18 end on 18 Jul.
         let lead_in = note(
             HALF_MARATHON_M,

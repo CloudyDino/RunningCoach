@@ -35,7 +35,11 @@ pub fn counts_for_volume(activity: &RunActivity) -> bool {
 }
 
 /// Volume of each week from `from`'s Monday through `to`'s Monday, oldest first; a week without runs is zero.
-pub fn weekly_volumes(activities: &[RunActivity], from: NaiveDate, to: NaiveDate) -> Vec<WeekVolume> {
+pub fn weekly_volumes(
+    activities: &[RunActivity],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Vec<WeekVolume> {
     use std::collections::BTreeMap;
     let mut by_week: BTreeMap<NaiveDate, Vec<&RunActivity>> = BTreeMap::new();
     for activity in activities.iter().filter(|a| counts_for_volume(a)) {
@@ -69,7 +73,12 @@ mod tests {
     use super::*;
     use chrono::NaiveDate;
 
-    fn activity(date: NaiveDate, r#type: Option<&str>, distance_m: Option<f64>, moving: Option<i32>) -> RunActivity {
+    fn activity(
+        date: NaiveDate,
+        r#type: Option<&str>,
+        distance_m: Option<f64>,
+        moving: Option<i32>,
+    ) -> RunActivity {
         RunActivity {
             id: format!("{date:?}-{distance_m:?}"),
             start_date_local: date.and_hms_opt(7, 0, 0).unwrap(),
@@ -89,13 +98,48 @@ mod tests {
     #[test]
     fn counts_for_volume_matches_kotlin() {
         let d = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
-        assert!(counts_for_volume(&activity(d, Some("Run"), Some(5000.0), Some(1500))));
-        assert!(counts_for_volume(&activity(d, Some("TrailRun"), Some(5000.0), Some(1500))));
-        assert!(counts_for_volume(&activity(d, Some("VirtualRun"), Some(5000.0), Some(1500))));
-        assert!(!counts_for_volume(&activity(d, Some("Ride"), Some(5000.0), Some(1500))));
-        assert!(!counts_for_volume(&activity(d, None, Some(5000.0), Some(1500))));
-        assert!(!counts_for_volume(&activity(d, Some("Run"), Some(0.0), Some(1500))));
-        assert!(!counts_for_volume(&activity(d, Some("Run"), None, Some(1500))));
+        assert!(counts_for_volume(&activity(
+            d,
+            Some("Run"),
+            Some(5000.0),
+            Some(1500)
+        )));
+        assert!(counts_for_volume(&activity(
+            d,
+            Some("TrailRun"),
+            Some(5000.0),
+            Some(1500)
+        )));
+        assert!(counts_for_volume(&activity(
+            d,
+            Some("VirtualRun"),
+            Some(5000.0),
+            Some(1500)
+        )));
+        assert!(!counts_for_volume(&activity(
+            d,
+            Some("Ride"),
+            Some(5000.0),
+            Some(1500)
+        )));
+        assert!(!counts_for_volume(&activity(
+            d,
+            None,
+            Some(5000.0),
+            Some(1500)
+        )));
+        assert!(!counts_for_volume(&activity(
+            d,
+            Some("Run"),
+            Some(0.0),
+            Some(1500)
+        )));
+        assert!(!counts_for_volume(&activity(
+            d,
+            Some("Run"),
+            None,
+            Some(1500)
+        )));
     }
 
     #[test]

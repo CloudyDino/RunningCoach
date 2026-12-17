@@ -8,8 +8,8 @@
 //! ```
 
 use runningcoach_domain::decimal_format::{
-    ceiling_one_decimal, distance_figure, format_decimal, format_one_decimal, round_integral_decimal,
-    DecimalRounding,
+    ceiling_one_decimal, distance_figure, format_decimal, format_one_decimal,
+    round_integral_decimal, DecimalRounding,
 };
 use runningcoach_domain::workout_model::DistanceUnit;
 
@@ -20,14 +20,28 @@ fn decimal_format_matches_java_oracle() {
     let mut checked = 0;
     for (index, line) in CORPUS.lines().enumerate() {
         let cols: Vec<&str> = line.split('\t').collect();
-        assert_eq!(cols.len(), 9, "line {} has {} columns", index + 1, cols.len());
+        assert_eq!(
+            cols.len(),
+            9,
+            "line {} has {} columns",
+            index + 1,
+            cols.len()
+        );
         let value = f64::from_bits(u64::from_str_radix(cols[0], 16).expect("hex bits"));
         let context = format!("line {} (value {})", index + 1, cols[0]);
 
         assert_eq!(format_decimal(value).expect("finite"), cols[1], "{context}");
         assert_eq!(format_one_decimal(value), cols[2], "{context}");
-        assert_eq!(distance_figure(value, DistanceUnit::KM).expect("finite"), cols[3], "{context}");
-        assert_eq!(distance_figure(value, DistanceUnit::MI).expect("finite"), cols[4], "{context}");
+        assert_eq!(
+            distance_figure(value, DistanceUnit::KM).expect("finite"),
+            cols[3],
+            "{context}"
+        );
+        assert_eq!(
+            distance_figure(value, DistanceUnit::MI).expect("finite"),
+            cols[4],
+            "{context}"
+        );
         for (col, mode) in [
             (cols[5], DecimalRounding::HalfUp),
             (cols[6], DecimalRounding::Floor),
@@ -35,12 +49,18 @@ fn decimal_format_matches_java_oracle() {
         ] {
             let bits = u64::from_str_radix(col, 16).expect("hex bits");
             assert_eq!(
-                round_integral_decimal(value, mode).expect("finite").to_bits(),
+                round_integral_decimal(value, mode)
+                    .expect("finite")
+                    .to_bits(),
                 bits,
                 "{context} mode {mode:?}"
             );
         }
-        assert_eq!(ceiling_one_decimal(value).expect("finite"), cols[8], "{context}");
+        assert_eq!(
+            ceiling_one_decimal(value).expect("finite"),
+            cols[8],
+            "{context}"
+        );
         checked += 1;
     }
     assert!(checked > 10_000, "corpus too small: {checked}");

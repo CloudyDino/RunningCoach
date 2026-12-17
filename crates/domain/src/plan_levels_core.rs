@@ -21,8 +21,10 @@ pub fn plan_levels_core(
         return Some(levels.clone());
     }
     let current = basis?.current_volume?;
-    let step =
-        progression_rule::per_session_step(method.volume_unit(), easy_pace.map(|p| p.fast_sec_per_mi));
+    let step = progression_rule::per_session_step(
+        method.volume_unit(),
+        easy_pace.map(|p| p.fast_sec_per_mi),
+    );
     let full_weeks = (week_count - lead_in_weeks).max(1);
     Some(WeekLevels::new(
         current,
@@ -75,16 +77,8 @@ mod tests {
         };
         let method = TrainingMethod::Daniels(DanielsMethod::default());
         let step = progression_rule::per_session_step(method.volume_unit(), None);
-        let result = plan_levels_core(
-            &PlanIntent::NONE,
-            Some(&basis),
-            3,
-            &method,
-            None,
-            5,
-            1,
-        )
-        .expect("a basis with current volume derives levels");
+        let result = plan_levels_core(&PlanIntent::NONE, Some(&basis), 3, &method, None, 5, 1)
+            .expect("a basis with current volume derives levels");
         assert_eq!(
             crate::week_levels::WeekLevels::new(
                 20_000.0,

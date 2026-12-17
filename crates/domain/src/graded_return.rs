@@ -142,12 +142,20 @@ pub fn cap_from_share(
     volume_unit: VolumeUnit,
     distance_unit: DistanceUnit,
 ) -> i32 {
-    progression_rule::whole_units(v_pre * share / runs_per_week as f64, volume_unit, distance_unit)
+    progression_rule::whole_units(
+        v_pre * share / runs_per_week as f64,
+        volume_unit,
+        distance_unit,
+    )
 }
 
 /// V_pre for a stretch beginning in week `stretch_week` (SPEC AC 35): the volume, in `volumes` by week index, of
 /// the last week before it that is not one of the `held_weeks`; None with none, for the caller's fallback.
-pub fn v_pre(volumes: &BTreeMap<i32, f64>, stretch_week: i32, held_weeks: &BTreeSet<i32>) -> Option<f64> {
+pub fn v_pre(
+    volumes: &BTreeMap<i32, f64>,
+    stretch_week: i32,
+    held_weeks: &BTreeSet<i32>,
+) -> Option<f64> {
     volumes
         .iter()
         .filter(|(k, _)| **k < stretch_week && !held_weeks.contains(k))
@@ -240,13 +248,34 @@ mod tests {
         // 7-day stretch; week = 20 mi. Last day share 0.75: 20*0.75/4 = 3.75 mi -> 3.7 mi = 37 units of 0.1 mi.
         let w = window(stretch(d(2027, 3, 1), d(2027, 3, 7))).unwrap();
         let week = 20.0 * crate::constants::METERS_PER_MILE;
-        let last = cap(&w, w.last(), week, 4, VolumeUnit::DistanceM, DistanceUnit::MI);
+        let last = cap(
+            &w,
+            w.last(),
+            week,
+            4,
+            VolumeUnit::DistanceM,
+            DistanceUnit::MI,
+        );
         assert_eq!(last, Some(37));
         // First day share 0.50: 20*0.5/4 = 2.5 mi = 25 units.
-        let first = cap(&w, w.first(), week, 4, VolumeUnit::DistanceM, DistanceUnit::MI);
+        let first = cap(
+            &w,
+            w.first(),
+            week,
+            4,
+            VolumeUnit::DistanceM,
+            DistanceUnit::MI,
+        );
         assert_eq!(first, Some(25));
         // Time: 200 min * 0.75 / 4 = 37.5 min -> 37 whole minutes (units of 60 s).
-        let t = cap(&w, w.last(), 200.0 * 60.0, 4, VolumeUnit::TimeSec, DistanceUnit::MI);
+        let t = cap(
+            &w,
+            w.last(),
+            200.0 * 60.0,
+            4,
+            VolumeUnit::TimeSec,
+            DistanceUnit::MI,
+        );
         assert_eq!(t, Some(37));
         // A day with no share (outside the window) caps to None.
         assert_eq!(
@@ -284,7 +313,7 @@ mod tests {
         assert!(!strides_allowed(&w, d(2026, 12, 1))); // day 1, 33%
         assert!(!strides_allowed(&w, d(2026, 12, 11))); // day 11, 50%
         assert!(strides_allowed(&w, d(2026, 12, 21))); // day 21, 75%
-        // An easy-only window never allows strides.
+                                                       // An easy-only window never allows strides.
         let easy = window(stretch(d(2026, 11, 1), d(2026, 11, 3))).unwrap();
         assert!(!strides_allowed(&easy, d(2026, 11, 4)));
     }

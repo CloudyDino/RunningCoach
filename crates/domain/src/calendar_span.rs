@@ -153,10 +153,7 @@ const KIND_ORDER: [SpanKind; 4] = [
 ];
 
 fn kind_order_index(kind: SpanKind) -> i32 {
-    KIND_ORDER
-        .iter()
-        .position(|&k| k == kind)
-        .unwrap_or(0) as i32
+    KIND_ORDER.iter().position(|&k| k == kind).unwrap_or(0) as i32
 }
 
 impl EventSpans {
@@ -292,10 +289,7 @@ mod tests {
         assert!(InjuryCalendarReport::is_active(Some(&active)));
         assert!(InjuryCalendarReport::is_report(Some(&active)));
         let resolved = InjuryCalendarReport::resolved_id(Some(&active), d(2027, 3, 1)).unwrap();
-        assert_eq!(
-            resolved,
-            "runningcoach:injury:v1:resolved:2027-03-01:42"
-        );
+        assert_eq!(resolved, "runningcoach:injury:v1:resolved:2027-03-01:42");
         assert!(InjuryCalendarReport::is_report(Some(&resolved)));
         assert!(!InjuryCalendarReport::is_active(Some(&resolved)));
         assert_eq!(
@@ -304,7 +298,9 @@ mod tests {
         );
         // A non-active id resolves to nothing, and a bad date parses to nothing.
         assert!(InjuryCalendarReport::resolved_id(Some("other"), d(2027, 3, 1)).is_none());
-        assert!(InjuryCalendarReport::resolved_on(Some("runningcoach:injury:v1:resolved:bad:x"))
-            .is_none());
+        assert!(
+            InjuryCalendarReport::resolved_on(Some("runningcoach:injury:v1:resolved:bad:x"))
+                .is_none()
+        );
     }
 }
