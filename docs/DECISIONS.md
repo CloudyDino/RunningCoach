@@ -443,3 +443,16 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   (`AnalysedPlan`, `CalendarSpan`, `InjuryReport`, `ProgressionBasis`, `AnchorCandidate`, `PlanIntent`,
   `Revisable`, `RealignInput`, `AcceptedDeviation`, `WellnessRecord`, `GoalBeforeLayoff`,
   `CompletedWorkout`, `RunActivity`, `PlanRevision.firstChangeableDay`).
+
+## 2026-12-17 — AnalysisInput (batch 14): the last domain prerequisite
+
+- **`AnalysisInput` ported**, completing the rules cluster's prerequisites: the data class with its
+  `judgesWeek` and `firstChangeableDay` members.
+- **Every Kotlin defaulted field stays a pub field**; the struct has no constructor beyond literal
+  initialization, as the Kotlin data class's named arguments have no Rust equivalent.
+- **`rejectedFingerprints: Set<String>` becomes `BTreeSet<String>`** — the fingerprints are compared
+  for membership only, and the ordered set gives deterministic equality in tests.
+- **`judgedWeeks: Set<Int>?` becomes `Option<BTreeSet<i32>>`**; `judgesWeek`'s
+  `?: true` is `is_none_or`.
+- **The rules cluster is the next and largest remaining chunk** (~8.5K Kotlin lines: the `rules/`
+  package, `RulesEngine`, `PlanVerifier`, `Realigner`, `MoveCheck`, `DeleteCheck`).

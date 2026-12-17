@@ -6,6 +6,7 @@
 
 pub mod accepted_deviation;
 pub mod analysed_plan;
+pub mod analysis_input;
 pub mod analytics;
 pub mod anchor;
 pub mod availabilities;
