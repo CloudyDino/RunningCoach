@@ -164,8 +164,12 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 - The Tauri command surface grows as each domain piece lands.
 
 ### Parity harness (issue #22)
+- `crates/domain/tests/plan_parity.rs` consumes all 2,700 JVM-generated `PlanGrid` cases.
+- `crates/domain/tests/rule_parity.rs` consumes focused JVM fixtures for `WeekSpread`,
+  `LayoffRule`, and `QualityRules`. Regeneration and the comparison contract are in
+  [`PARITY.md`](PARITY.md).
 - `crates/wasm-core` and `apps/web` prove one Rust domain call through `wasm-bindgen` and a Svelte/Vite build.
-- Golden fixtures (`tests/golden`), proptest suites, Playwright end-to-end tests.
+- Proptest suites and Playwright end-to-end tests remain pending.
 
 ## How to extend
 

@@ -1,0 +1,302 @@
+package com.runningcoach.domain
+
+import com.runningcoach.testing.PlanGrid
+import com.runningcoach.domain.rules.LayoffRule
+import com.runningcoach.domain.rules.QualityRules
+import com.runningcoach.domain.rules.SpreadLimits
+import com.runningcoach.domain.rules.WeekSpreads
+import com.runningcoach.domain.rules.workoutVolume
+import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.toKotlinLocalDateTime
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.Base64
+import org.junit.jupiter.api.Test
+
+/**
+ * Writes the JVM-side source-of-truth corpus consumed by Rust integration tests.
+ *
+ * This file is injected into the oracle repository's desktopTest source set at runtime, so the
+ * oracle repository itself remains unchanged.
+ */
+class ParityFixtureExporter {
+    @Test
+    fun exportParityFixtures() {
+        val output = Path.of(checkNotNull(System.getenv("RC_PARITY_OUTPUT_DIR")))
+        Files.createDirectories(output)
+        exportPlans(output.resolve("plan-corpus.tsv"))
+        exportRules(output.resolve("rule-corpus.tsv"))
+    }
+
+    private fun exportPlans(path: Path) {
+        val lines = ArrayList<String>(PlanGrid.cases.size + 1)
+        lines +=
+            "# key\tmethod\tdistanceBits\truns\tweeks\tmilesBits\tceiling\tvdotBits\tunit\t" +
+            "downWeeks\tpastPeak\tstatus\tdefaultBits\tworkouts\tweeksSummary\tintentHash\tlongestWeek1Bits"
+        for (case in PlanGrid.cases) {
+            val outcome = PlanGrid.outcome(case)
+            val prefix =
+                listOf(
+                    case.key,
+                    case.method.id,
+                    bits(case.distanceM),
+                    case.runs,
+                    case.weeks,
+                    bits(case.miles),
+                    case.ceiling.name,
+                    bits(case.vdot),
+                    case.unit,
+                    case.downWeeks,
+                    case.pastPeak,
+                ).joinToString("\t")
+            when (outcome) {
+                is PlanGrid.Outcome.NotOk ->
+                    lines += "$prefix\tINVALID\t-\t-\t-\t${sha(outcome.validation)}\t-"
+                is PlanGrid.Outcome.Plan -> {
+                    val plan = outcome.plan
+                    lines +=
+                        listOf(
+                            prefix,
+                            "PLAN",
+                            outcome.default?.let(::bits) ?: "-",
+                            workouts(plan),
+                            weeks(plan),
+                            intent(plan),
+                            plan.longestWeek1Run?.let(::bits) ?: "-",
+                        ).joinToString("\t")
+                }
+            }
+        }
+        Files.write(path, lines.joinToString("\n").plus("\n").toByteArray(StandardCharsets.UTF_8))
+    }
+
+    private fun workouts(plan: GeneratedPlan): String =
+        plan.workouts.joinToString(";") { workout ->
+            listOf(
+                workout.day,
+                workout.date,
+                workout.weekIndex,
+                workout.kind.name,
+                bits(workout.volume),
+                sha(workout.name),
+                sha(workout.description),
+                sha(canonical(workout.steps)),
+            ).joinToString(",")
+        }
+
+    private fun weeks(plan: GeneratedPlan): String =
+        plan.weeks.joinToString(";") { week ->
+            listOf(
+                week.index,
+                week.fullWeek ?: "-",
+                week.phase?.name ?: "-",
+                week.downWeek,
+                bits(week.volume),
+            ).joinToString(",")
+        }
+
+    private fun intent(plan: GeneratedPlan): String {
+        val i = plan.intent
+        val race = i.raceWeek
+        val raceSharpener =
+            race
+                ?.sharpener
+                ?.let {
+                    listOf(
+                        it.reps,
+                        it.repSec,
+                        it.walkSec,
+                        bits(it.repPaceDistanceM),
+                        it.goalPaceReps,
+                        it.daysBefore.first,
+                        it.daysBefore.last,
+                    ).joinToString(",")
+                }.orElse("-")
+        val text =
+            listOf(
+                i.planType.name,
+                i.taperWeeks ?: "-",
+                race?.sessions?.toString() ?: "-",
+                race?.easyCuts?.joinToString(",") { bits(it) } ?: "-",
+                race?.longRunDaysBefore?.toString() ?: "-",
+                raceSharpener,
+                i.downWeekIndexes.sorted().joinToString(","),
+                i.replacedLongestRuns.toSortedMap().entries.joinToString(",") { "${it.key}:${bits(it.value)}" },
+                i.replacedVolumes.toSortedMap().entries.joinToString(",") { "${it.key}:${bits(it.value)}" },
+                i.runCaps?.toSortedMap()?.entries?.joinToString(",") { "${it.key}:${bits(it.value)}" } ?: "-",
+                i.levels?.let { levels ->
+                    listOf(
+                        bits(levels.beforeWeek1),
+                        levels.weeks.joinToString(",") { bits(it) },
+                        levels.leadIn?.let(::bits) ?: "-",
+                        levels.beforeLeadIn?.let(::bits) ?: "-",
+                    ).joinToString(":")
+                } ?: "-",
+                i.builtOn?.toString() ?: "-",
+                i.recoveryFrom?.toString() ?: "-",
+                i.recoveryDistanceM?.let(::bits) ?: "-",
+                i.danielsMaxRun?.let(::bits) ?: "-",
+                i.guardHeldWeeks.sorted().joinToString(","),
+            ).joinToString("|")
+        return sha(text)
+    }
+
+    private fun exportRules(path: Path) {
+        val lines =
+            mutableListOf(
+                "# scenario\tmodule\tresult",
+                weekSpreadScenario(),
+                qualityRuleScenario(),
+                layoffScenario(),
+            )
+        Files.write(path, lines.joinToString("\n").plus("\n").toByteArray(StandardCharsets.UTF_8))
+    }
+
+    private fun weekSpreadScenario(): String {
+        val plan =
+            RuleFixtures.plan(
+                listOf(
+                    RuleFixtures.workout(1, 1, listOf(RuleFixtures.easyMi(2.25))),
+                    RuleFixtures.workout(
+                        2,
+                        3,
+                        listOf(
+                            RuleFixtures.easyMi(0.5, StepLabels.WARM_UP).copy(intensity = StepIntensity.WARMUP),
+                            RuleFixtures.tRep(1.25),
+                            RuleFixtures.easyMi(0.5, StepLabels.COOL_DOWN).copy(intensity = StepIntensity.COOLDOWN),
+                        ),
+                    ),
+                    RuleFixtures.workout(3, 6, listOf(RuleFixtures.longMi(4.0))),
+                ),
+            )
+        val input = RuleFixtures.input(plan)
+        val spread =
+            WeekSpreads.spread(
+                input,
+                plan,
+                0,
+                RuleFixtures.mi(7.0),
+                SpreadLimits(mustCut = { 0.0 }, chainNeed = 0.0),
+            )
+        val edits =
+            spread.cuts.joinToString(";") {
+                "${it.run.workout.id}:${bits(it.cut)}:${bits(workoutVolume(plan, it.run, it.steps))}:${sha(canonical(it.steps))}"
+            }
+        return listOf(
+            "user-example",
+            "WeekSpread",
+            listOf(
+                bits(spread.left),
+                spread.unreadable,
+                bits(spread.easyFloor),
+                spread.first.sorted().joinToString(",") { it.name },
+                spread.chainHeld,
+                spread.anyRun,
+                spread.editable,
+                spread.shareCap?.let(::bits) ?: "-",
+                spread.shareAlongside,
+                spread.overShare.sorted().joinToString(","),
+                edits,
+            ).joinToString("|"),
+        ).joinToString("\t")
+    }
+
+    private fun qualityRuleScenario(): String {
+        val plan =
+            RuleFixtures.plan(
+                listOf(
+                    RuleFixtures.workout(1, 0, listOf(RuleFixtures.easyMi(5.0))),
+                    RuleFixtures.workout(2, 1, RuleFixtures.session(4, RuleFixtures.tRep())),
+                    RuleFixtures.workout(3, 3, listOf(RuleFixtures.easyMi(5.0))),
+                    RuleFixtures.workout(4, 6, listOf(RuleFixtures.longMi(8.0))),
+                ),
+            )
+        val drafts = QualityRules.rule3(RuleFixtures.input(plan))
+        val result =
+            drafts.joinToString(";") {
+                listOf(
+                    it.ruleId,
+                    it.target?.workout?.id ?: it.subject?.workout?.id ?: "-",
+                    sha(it.reason),
+                    it.afterSteps?.let { steps -> sha(canonical(steps)) } ?: "-",
+                    it.comparedValues.joinToString(",") { v -> sha(v) },
+                ).joinToString(":")
+            }
+        return "four-t-reps\tQualityRules\t$result"
+    }
+
+    private fun layoffScenario(): String {
+        val plan =
+            RuleFixtures.plan(
+                (10..40).map { day ->
+                    RuleFixtures.workout(day.toLong(), day, listOf(RuleFixtures.easyMi(4.0)))
+                },
+            )
+        val today = java.time.LocalDate.of(2027, 3, 17)
+        val activities = (2..3).map { RunActivityFixture.on(it, RuleFixtures.START) }
+        val input =
+            RuleFixtures.input(plan, today).copy(
+                activities = activities,
+                activitiesFrom = RuleFixtures.START.toKotlinLocalDate(),
+                runsPerWeek = 4,
+            )
+        val layoff = checkNotNull(LayoffRule.layoff(input))
+        val drafts = LayoffRule.rule0(input)
+        val targets =
+            drafts.mapNotNull { draft ->
+                draft.target?.workout?.id?.let { id ->
+                    "$id:${draft.afterSteps?.singleOrNull()?.let { leaf -> bits((leaf as LeafStep).volume(VolumeUnit.DISTANCE_M, false)) } ?: "-"}"
+                }
+            }
+        return "ten-day-gap\tLayoffRule\t${layoff.first}|${layoff.last}|${targets.joinToString(";")}|${drafts.joinToString(";") { sha(it.reason) }}"
+    }
+
+    private fun canonical(nodes: List<StepNode>): String =
+        nodes.joinToString(";") { node ->
+            when (node) {
+                is LeafStep ->
+                    listOf(
+                        "L",
+                        node.label?.let(::b64) ?: "-",
+                        node.durationSec ?: "-",
+                        node.distanceM?.let(::bits) ?: "-",
+                        node.distanceUnit?.name ?: "-",
+                        node.pace?.let { "${bits(it.fastSecPerMi)},${bits(it.slowSecPerMi)}" } ?: "-",
+                        node.intensity.name,
+                        node.unreadPaceUnits?.let(::b64) ?: "-",
+                        node.statedPace?.let(::bits) ?: "-",
+                    ).joinToString(",")
+                is RepeatBlock ->
+                    listOf("R", node.reps, canonical(node.steps).let(::b64)).joinToString(",")
+            }
+        }
+
+    private fun bits(value: Double): String = java.lang.Double.doubleToRawLongBits(value).toString(16).padStart(16, '0')
+
+    private fun b64(value: String): String =
+        Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(StandardCharsets.UTF_8))
+
+    private fun sha(value: String): String =
+        MessageDigest
+            .getInstance("SHA-256")
+            .digest(value.toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    private fun String?.orElse(other: String): String = this ?: other
+
+    object RunActivityFixture {
+        fun on(day: Int, start: java.time.LocalDate): RunActivity =
+            RunActivity(
+                id = "run-$day",
+                startDateLocal = start.plusDays(day.toLong()).atTime(7, 0).toKotlinLocalDateTime(),
+                type = "Run",
+                distanceM = 5000.0,
+                movingTimeSec = 1800,
+                elapsedTimeSec = 1800,
+                race = false,
+                pairedEventId = null,
+            )
+    }
+}
