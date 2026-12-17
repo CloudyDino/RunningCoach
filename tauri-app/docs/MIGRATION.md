@@ -1,6 +1,7 @@
 # Migration inventory — what is ported and what is pending
 
-The Kotlin app in `../app` is the behavioural oracle. This file tracks the port's progress against it.
+The Kotlin app at the repository root (`..`) is the behavioural oracle. This file tracks the port's
+progress against it.
 "Ported" means the calculation logic is in Rust with tests mirroring the Kotlin `commonTest` cases; it does
 **not** mean the feature is user-facing yet (the UI is deliberately minimal — see `DECISIONS.md`).
 Bugs found while porting and improvement opportunities are marked down in `PORTING_NOTES.md`.

@@ -2,7 +2,13 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-oracle="${RC_ORACLE_REPO:-$root/../app}"
+if [[ -n "${RC_ORACLE_REPO:-}" ]]; then
+  oracle="$RC_ORACLE_REPO"
+elif [[ -x "$root/../gradlew" ]]; then
+  oracle="$root/.."
+else
+  oracle="$root/../app"
+fi
 source="$root/scripts/parity"
 output="$root/crates/domain/tests/fixtures/parity"
 
@@ -12,7 +18,17 @@ if [[ ! -x "$oracle/gradlew" ]]; then
 fi
 
 mkdir -p "$output"
-git -C "$oracle" rev-parse HEAD > "$output/.source-revision"
+oracle_revision="$(
+  git -C "$oracle" log -1 --format=%H -- \
+    src \
+    docs \
+    build.gradle.kts \
+    gradle/libs.versions.toml
+)"
+if [[ -z "$oracle_revision" ]]; then
+  oracle_revision="$(git -C "$oracle" rev-parse HEAD)"
+fi
+printf '%s\n' "$oracle_revision" > "$output/.source-revision"
 RC_PARITY_EXPORTER_SOURCE="$source" RC_PARITY_OUTPUT_DIR="$output" \
   "$oracle/gradlew" -p "$oracle" \
   -I "$source/add-parity-exporter.gradle" \
@@ -20,5 +36,5 @@ RC_PARITY_EXPORTER_SOURCE="$source" RC_PARITY_OUTPUT_DIR="$output" \
   --console=plain
 
 cat >> "$output/.source-revision" <<EOF
-command=RC_ORACLE_REPO=$oracle scripts/parity/regenerate-plan-fixtures.sh
+command=scripts/parity/regenerate-plan-fixtures.sh
 EOF

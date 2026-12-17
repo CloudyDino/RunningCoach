@@ -38,7 +38,7 @@ generator.
 
 ## 4. Kotlin app — keep as oracle, or retire after parity?
 
-The strangler pattern keeps `../app` as the behavioural oracle until the Rust domain reaches parity. Should
+The strangler pattern keeps the root Kotlin app as the behavioural oracle until the Rust domain reaches parity. Should
 it stay in the repo indefinitely (for differential testing), or be deleted once parity is reached? (I'd keep
 it until the golden-fixture harness is green, then archive it.)
 
