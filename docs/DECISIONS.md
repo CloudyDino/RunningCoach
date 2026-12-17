@@ -282,6 +282,9 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **`DanielsBands.MAX_RUN_SEC / SECONDS_PER_MINUTE` (Kotlin Int division, 150) is rendered through
   `cap_minutes()`** as `(MAX_RUN_SEC / SECONDS_PER_MINUTE as f64) as i32`: the Rust constant is `f64`, and the
   message names the integer 150, not `150.0`.
-- **`RaceReadinessTest.kt` (JVM, 24 tests, plain values) is not mirrored yet** — noted in MIGRATION.md as the
-  next mirror candidate; the `commonTest` cases are mirrored and pin the `note` arithmetic (full weeks, weeks
-  needed, the earliest later race date preserving the weekday).
+- **`RaceReadinessTest.kt` (JVM, 24 tests, plain values) is now mirrored** in `race_readiness.rs` (23 of 24;
+  the first, `shared date presentation matches desktop for each month and extended years`, is a
+  java.time-vs-Kotlin formatter cross-check with no Rust counterpart, covered instead by
+  `readiness_date_matches_desktop_english_presentation`). All 23 passed on the first run, confirming the
+  `note` arithmetic (join points, completion/performance weeks, earliest later race dates preserving the
+  weekday, and every message string) against the desktop oracle.

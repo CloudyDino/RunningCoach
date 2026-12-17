@@ -62,8 +62,8 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `RecentRunPattern.kt` | `recent_run_pattern.rs` | **partial** — `RunPattern` + `PLAN_RUNS_PER_WEEK`; `recentRunPattern` waits on `CalendarSpan`/`VolumeHistory` |
 | `RaceReadiness.kt` | `race_readiness.rs` | readiness tiers: `ReadinessSignals`, `note`, `baseNote`, `suggest`, `failures`, `completionWeeks`, `minimumWeeks`, the note's `lines` |
 
-**Tests:** 172 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
-test (10,072 doubles). All pass.
+**Tests:** 195 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
 
@@ -76,9 +76,11 @@ test (10,072 doubles). All pass.
 - `RunSpikeGuard.withPostRace` — used only by `Realigner`/`VolumeRules`/`PlanVerifier`, all pending.
 - `RecentRunPattern.recentRunPattern` — needs `CalendarSpan` and `VolumeHistory`; the module carries
   `RunPattern` and `PLAN_RUNS_PER_WEEK` meanwhile (`recent_run_pattern.rs`).
-- `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`); the
-  `commonTest` cases for this cluster are mirrored. `RaceReadinessTest.kt` is plain values (no fixtures) and
-  is the next mirror candidate once the rules cluster lands.
+- `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`).
+  `RaceReadinessTest.kt` is now mirrored in `race_readiness.rs` (23 of its 24 tests; the first,
+  `shared date presentation matches desktop for each month and extended years`, is a java.time-vs-Kotlin
+  formatter cross-check with no Rust counterpart and is covered instead by
+  `readiness_date_matches_desktop_english_presentation`). `RacePlanFitTest.kt` still waits on the rules cluster.
 
 ### Domain — calendar
 - `CalendarEvent.kt`, `CalendarSpan.kt`, `FolderCalendar.kt`, `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt`,
