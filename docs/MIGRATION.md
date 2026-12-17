@@ -59,7 +59,7 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `SafeBuildWarning.kt` | `safe_build_warning.rs` | the non-blocking ceiling-above-safe-ramp notice and its message |
 | `PlanRequestValidator.kt` | `plan_request_validator.rs` | `validate`/`check`/`resolve`/`fitted`/`withHold`/`minimumCeiling` + every field error message |
 | `PlanReadiness.kt` | `plan_readiness.rs` | how a generated plan fits its race; **plain fns, not `suspend`** (see DECISIONS) |
-| `RecentRunPattern.kt` | `recent_run_pattern.rs` | **partial** — `RunPattern` + `PLAN_RUNS_PER_WEEK`; `recentRunPattern` waits on `CalendarSpan`/`VolumeHistory` |
+| `RecentRunPattern.kt` | `recent_run_pattern.rs` | `RunPattern`, `PLAN_RUNS_PER_WEEK` and `recentRunPattern` (the median run days, run-day share and long-run day inference) |
 | `RaceReadiness.kt` | `race_readiness.rs` | readiness tiers: `ReadinessSignals`, `note`, `baseNote`, `suggest`, `failures`, `completionWeeks`, `minimumWeeks`, the note's `lines` |
 | `SpanKind.kt` | `span_kind.rs` | multi-day calendar category; `illness` is SICK/INJURED |
 | `CalendarEvent.kt` | `calendar_event.rs` | a calendar event covering `date`..`last_date`; WORKOUT/RACE_A/B/C categories |
@@ -86,8 +86,12 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `ClassifiedWorkout.kt` | `classified_workout.rs` | a dated workout with its kind and per-zone volume |
 | `AnalysedPlan.kt` | `analysed_plan.rs` | a folder's classified workouts: `weekCount`, `leadInWeeks`, `week`, `weekVolume` |
 | `WorkoutClassifier.kt` | `workout_classifier.rs` | `classify` (both overloads), `classifyCalendar`, `zoneIn`, the long-run-share violation trio, and the zone delegations |
+| `InjuryReport.kt` | `injury_report.rs` | `InjuryReport` + `INJURY_NIGGLE_THRESHOLD`, `mergeInjuryReports`, `calendarInjuryReports`, `CompletedWorkout` |
+| `Wellness.kt` | `wellness.rs` | `WellnessRecord`, `WellnessSeries`, `wellnessSeries` |
+| `VolumeHistory.kt` | `volume_history.rs` | `basis`, `currentVolume`, `leftOut`, `peakWeek`, `longestRun`, `restricted` |
+| `Analytics.kt` | `analytics.rs` | the dashboard facade: `weeklyVolumes`, `effectiveCeiling`, `volumeBasis`, `longestRun`, `weeksWithRuns`, `recentRunPattern` |
 
-**Tests:** 222 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 229 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -98,8 +102,10 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 - `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
   query methods are ported (`plan_availability.rs`). `CalendarSpan` is now ported too, so `around` is unblocked.
 - `RunSpikeGuard.withPostRace` — used only by `Realigner`/`VolumeRules`/`PlanVerifier`, all pending.
-- `RecentRunPattern.recentRunPattern` — needs `VolumeHistory` (`CalendarSpan` is now ported); the module carries
-  `RunPattern` and `PLAN_RUNS_PER_WEEK` meanwhile (`recent_run_pattern.rs`).
+- `AnalysisInput.kt`, `PlanRevision.kt` (+ `planLevels`, `rebaseLevels`, `withChangedLongestRuns`,
+  `revisionWorkouts`, `firstChangeableDay`) — the analysis input and revision layer; `VolumeHistory`,
+  `Analytics`, `InjuryReport`, `Wellness` and `RecentRunPattern` are now ported, so these are the last
+  domain prerequisites before the rules cluster.
 - `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`).
   `RaceReadinessTest.kt` is now mirrored in `race_readiness.rs` (23 of its 24 tests; the first,
   `shared date presentation matches desktop for each month and extended years`, is a java.time-vs-Kotlin

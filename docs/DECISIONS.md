@@ -382,3 +382,30 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **The early return for a folder with no start date keeps Kotlin's quirk** of leaving `distanceUnit`
   at its miles default (the `.copy(distanceUnit = …)` never runs on that path).
 - **Mirrored tests:** `WorkoutKindClassifierTest` (2) and `WorkoutClassifierCommonTest` (2) — all pass.
+
+## 2026-12-17 — Volume and analytics (batch 12): InjuryReport, Wellness, VolumeHistory, Analytics, RecentRunPattern completed
+
+- **The volume/analytics layer, ported ahead of the rules cluster** (which reads `AnalysisInput`, whose
+  fields come from these): the injury report, the wellness records, the volume history, the analytics
+  facade, and the completed run-pattern inference.
+- **Kotlin's `object`s become module free functions** (`VolumeHistory`, `Analytics`); `internal`
+  top-level functions (`mergeInjuryReports`, `calendarInjuryReports`) become `pub`, as the repo's
+  standing convention does.
+- **`ProgressionBasis`'s defaulted fields use `..Default::default()`** in `VolumeHistory.basis`, as
+  Kotlin's named arguments do; the four it sets are the only ones it writes.
+- **`maxOfOrNull`/`maxOrNull` are hand-written folds with a strict `>`** (Kotlin keeps the first
+  maximum), in `longestRun` (both copies) and `effectiveCeiling`; `peakWeek`'s `maxOfOrNull` is
+  `max_by` on `partial_cmp` because `f64` is not `Ord` and ties carry equal values.
+- **`recentRunPattern`'s median rounding goes through `num::kotlin_round`** (Kotlin's `roundToInt`
+  rounds ties toward positive infinity), per the workspace rule; the run-day share comparison promotes
+  the Kotlin `Int >= Double` to `f64 >= f64`.
+- **`recentRunPattern`'s `groupBy` first-seen orders become `BTreeMap`s** (calendar order): the week
+  order and the weekday-group order only feed order-insensitive reads (a sorted median, per-week maxima,
+  counts), except the long-run-day group tie-break, where Kotlin's own order depends on activity order
+  and the BTreeMap makes it deterministic; recorded as a deviation.
+- **`AnalysisInput` and `PlanRevision` are NOT in this batch** — they are the last domain prerequisites
+  before the rules cluster and land next; `CalendarWorkouts`/`CalendarWorkoutEdits` still wait on
+  `AnalysisInput`.
+- **Mirrored tests:** `VolumeHistoryTest` (2), `AnalyticsCommonTest` (1), `WellnessTest` (1),
+  `RecentRunPatternTest` (1) — all pass. `InjuryReport` has no `commonTest` and carries two
+  hand-written tests (merge order, tagged-span reports).
