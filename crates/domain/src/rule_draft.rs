@@ -22,7 +22,7 @@ use crate::workout_model::{
     step_labels, DistanceUnit, LeafStep, PaceBand, StepAmount, StepIntensity, StepNode, VolumeUnit,
     WorkoutDoc, Zone,
 };
-use crate::week_edit::WeekEdit;
+use crate::week_spread::WeekCut;
 use crate::workout_text_editor;
 
 /// One rule's proposal before the engine turns it into a suggestion. `target` and `after_steps`
@@ -62,7 +62,7 @@ pub struct RuleDraft {
     pub subject: Option<ClassifiedWorkout>,
     pub problem: Option<String>,
     pub title: Option<String>,
-    pub edits: Vec<WeekEdit>,
+    pub edits: Vec<WeekCut>,
     pub finding: Option<String>,
     pub uncovered: BTreeSet<i64>,
 }

@@ -544,3 +544,28 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **`classify` is called with the Kotlin defaults spelled out** (`None`, `false`, `MI`, `false`), the
   one overload the fixture uses.
 - **Mirrored tests:** `SharedWrittenCutTest` (4), all pass on the first arithmetic run.
+
+## 2026-12-17 — WeekSpread (batch 19)
+
+- **`SpreadLimits.mustCut` is `&'a dyn Fn(&ClassifiedWorkout) -> f64`** with `new(must_cut,
+  chain_need)` for the Kotlin two-argument form; the closure field has no `Debug` derive, so
+  `SpreadLimits` derives `Clone` only.
+- **`WeekSpread`'s local closures become a private `Spread` struct** whose methods re-evaluate at each
+  call site, exactly as the Kotlin closures do; the `chainBlocked` flag is a field. Kotlin's
+  `it === lane.run` identity comparisons become workout-id comparisons — a plan's ids are unique, so
+  the two agree.
+- **The per-lane memo is dropped**: `at(k)` is pure (`shortened` + `workoutVolume`), so recomputing
+  changes nothing observable and removes interior mutability.
+- **`first` is a `BTreeSet<FirstCut>`** with `PerRun` declared before `Share`: the Kotlin `LinkedHashSet`
+  insertion order is always per-run-then-share (the must-cut loop precedes the share-first loop), which
+  declaration order reproduces. `overShare`'s id set is likewise ordered (Kotlin's insertion order is
+  the lanes' order; ids ascend in practice).
+- **Sort keys use `total_cmp`**: Kotlin's `compareBy`/`thenByDescending` compare doubles Java-style
+  (NaN greatest), which `f64::total_cmp` reproduces.
+- **The share-cut loop calls Kotlin's `down` twice** (once in `takeIf`, once for the value); the port
+  calls it once — `down` is deterministic given the lane state, and the `chainBlocked` side effect is
+  idempotent.
+- **`RuleDraft.edits` is `Vec<WeekCut>`**, not `Vec<WeekEdit>` — the Kotlin type is `List<WeekCut>`
+  (WeekSpread.kt); batch 18's placeholder was corrected here.
+- **No test mirror**: `WeekSpread` has no test of its own; `WeekTrimTest`/`PlanRulesTest` cover it and
+  move with the rules-engine batch.

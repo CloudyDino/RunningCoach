@@ -112,6 +112,7 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `PlanDeviations.kt` | `plan_deviations.rs` | the deviation facade: `storedReason`, notes, `live`, `involving`, `acknowledges`, `carry` |
 | `WorkoutTextEditor.kt` | `workout_text_editor.rs` | `edit` (+`edit_in_unit`), `normalised`, `as_written` — line-preserving workout-text rewrites |
 | `rules/RuleDraft.kt` | `rule_draft.rs` | `RuleDraft` (+`about`), `wholePercent`, `percentageAboveLimit`, `easyLeaf` (+`easy_leaf_at_pace`), `ownEasyPace`, `easyOfEqualDuration`, `shortened`, `extended`, `WrittenAmount`, `easyVolume`, `workoutVolume`, `runningVolume` |
+| `rules/WeekSpread.kt` | `week_spread.rs` | `WeekCut`, `FirstCut`, `SpreadLimits`, `WeekSpread`, `shownVolume`, `WeekSpreads.easyFloor`, `WeekSpreads.spread` |
 
 **Tests:** 274 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
@@ -137,6 +138,8 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
   that read a description back through `DtoMapping`/`IcuText` (the intervals.icu doc reader, `data/` layer)
   move with that layer: `a single pace written alone keeps its text …` and the final read-back comparison of
   `a walk written as a distance is rewritten …` (its edit assertions are mirrored).
+- `WeekSpread.kt` has no test of its own; its coverage is `WeekTrimTest.kt` and `PlanRulesTest.kt`
+  (JVM-only), which move with the rules-engine batch that ports `RuleFixtures`.
 
 ### Domain — calendar
 - `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt` — both depend on `AnalysisInput` (the rules cluster),

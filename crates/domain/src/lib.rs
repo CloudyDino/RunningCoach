@@ -104,6 +104,7 @@ pub mod volume_math;
 pub mod wellness;
 pub mod week_edit;
 pub mod week_levels;
+pub mod week_spread;
 pub mod week_volume;
 pub mod workout_classifier;
 pub mod workout_encodability;
