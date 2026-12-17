@@ -355,3 +355,30 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   `Zone` has no `Ord` and nothing reads the map in order. Kotlin's second `leafZone(leaf, bands)`
   overload becomes `leaf_zone_with_bands`; `minBy`'s first-minimum tie-break matches Rust's `min_by`.
   `WorkoutZonesTest.kt` (3 tests) mirrored, all passing.
+
+## 2026-12-17 — Plan analysis (batch 11): WorkoutKindClassifier, ClassifiedWorkout, AnalysedPlan, WorkoutClassifier
+
+- **The plan-analysis layer, ported ahead of the rules cluster** (which reads `AnalysedPlan` and
+  `AnalysisInput` everywhere): the kind classifier, the classified-workout and analysed-plan data
+  classes, and the classifier object that builds them.
+- **Kotlin's `zoneOf: (LeafStep) -> Zone` parameter becomes `&dyn Fn(&LeafStep) -> Zone`**; the three
+  public entries (`classify`, `classify_with_bands`, `classify_calendar`) pass their own closures, as
+  Kotlin's `::leafZone` / lambda arguments do. The two `classify` overloads become `classify` and
+  `classify_with_bands`.
+- **Kotlin's default arguments stay defaults in the doc comment, explicit at the call site** (Rust has no
+  default args): `classify` takes all nine parameters; the Kotlin call `classify(folder, workouts,
+  method, raceDate)` becomes the nine-argument form.
+- **`AnalysedPlan`'s body vals `weekCount`/`leadInWeeks` become methods**, and its private `byWeek` map
+  is not stored: `week(i)` filters on demand. Kotlin's data-class equality covers constructor
+  properties only, which a derived `PartialEq` on the struct reproduces exactly.
+- **`classifyWorkout`'s week index keeps Kotlin's truncating division** (`day / 7 − (day % 7 < 0)`):
+  Rust's integer division truncates toward zero and keeps the remainder's sign, so day −1 reads week −1
+  as the mirrored test asserts.
+- **`strictlyLargestEasy`'s `maxOfOrNull` is a hand-written fold with a strict `>`** (Kotlin replaces
+  only on a strictly larger value, so a first NaN would stay the max), and its `singleOrNull` returns
+  None on a tie, as Kotlin's does.
+- **`bandPaces`'s `distinctBy { it.first }.toMap()` is `entry().or_insert()`** — first band per zone;
+  the result is a `HashMap` because `Zone` has no `Ord` and nothing reads the map in order.
+- **The early return for a folder with no start date keeps Kotlin's quirk** of leaving `distanceUnit`
+  at its miles default (the `.copy(distanceUnit = …)` never runs on that path).
+- **Mirrored tests:** `WorkoutKindClassifierTest` (2) and `WorkoutClassifierCommonTest` (2) — all pass.

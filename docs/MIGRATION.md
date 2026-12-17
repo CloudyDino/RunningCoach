@@ -82,8 +82,12 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `RealignInput.kt` | `realign_input.rs` | what an applied plan was built from, + `realignable` |
 | `AcceptedDeviation.kt` | `accepted_deviation.rs` | an accepted move violation, + `AcceptedDeviations.live` |
 | `WorkoutZones.kt` | `workout_zones.rs` | step zoning by label/intensity/pace: `leafZone` (both overloads), `statedZone`, `mainZoneOf`, `labelledPaces`, `isLabelled`, `isFullyLabelled`, `isRaceLeaf` |
+| `WorkoutKindClassifier.kt` | `workout_kind_classifier.rs` | workout kind in priority order: RACE / titled LONG / QUALITY / `long` / EASY |
+| `ClassifiedWorkout.kt` | `classified_workout.rs` | a dated workout with its kind and per-zone volume |
+| `AnalysedPlan.kt` | `analysed_plan.rs` | a folder's classified workouts: `weekCount`, `leadInWeeks`, `week`, `weekVolume` |
+| `WorkoutClassifier.kt` | `workout_classifier.rs` | `classify` (both overloads), `classifyCalendar`, `zoneIn`, the long-run-share violation trio, and the zone delegations |
 
-**Tests:** 218 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 222 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -103,8 +107,8 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
   `readiness_date_matches_desktop_english_presentation`). `RacePlanFitTest.kt` still waits on the rules cluster.
 
 ### Domain — calendar
-- `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt` — both depend on the rules cluster (`AnalysedPlan`,
-  `AnalysisInput`, `WorkoutClassifier`), so they wait on it (`Revisable` is now ported). The rest of the
+- `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt` — both depend on `AnalysisInput` (the rules cluster),
+  so they wait on it; `AnalysedPlan`, `WorkoutClassifier` and `Revisable` are now ported. The rest of the
   calendar domain (`CalendarEvent`, `CalendarSpan`, `FolderCalendar`, `Availabilities`, `EventStatus`,
   `CalendarEventRanges`, `CalendarPlanNotes`, `CalendarConstants`) is ported.
 

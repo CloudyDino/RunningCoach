@@ -5,6 +5,7 @@
 //! behavioural oracle; this crate must not drift from it. No I/O, no UI, stdlib + chrono + ryu + regex only.
 
 pub mod accepted_deviation;
+pub mod analysed_plan;
 pub mod anchor;
 pub mod availabilities;
 pub mod availability;
@@ -14,6 +15,7 @@ pub mod calendar_event_ranges;
 pub mod calendar_math;
 pub mod calendar_plan_notes;
 pub mod calendar_span;
+pub mod classified_workout;
 pub mod constants;
 pub mod daniels_bands;
 pub mod daniels_plan_builder;
@@ -78,7 +80,9 @@ pub mod volume_format;
 pub mod volume_math;
 pub mod week_levels;
 pub mod week_volume;
+pub mod workout_classifier;
 pub mod workout_encodability;
 pub mod workout_encoder;
+pub mod workout_kind_classifier;
 pub mod workout_model;
 pub mod workout_zones;
