@@ -81,3 +81,4 @@ pub mod week_volume;
 pub mod workout_encodability;
 pub mod workout_encoder;
 pub mod workout_model;
+pub mod workout_zones;

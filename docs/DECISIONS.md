@@ -346,3 +346,12 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   `Revisable`, `RuleIds` and `DateFormat` carry small hand-written tests; the pure data/constant modules
   (`ThresholdBasis`, `RevisionOp`, `MoveLabels`, `ReturnShares`, `ManualRaceResult`) have no `commonTest`
   and no logic to pin.
+
+## 2026-12-17 — WorkoutZones (batch 10)
+
+- **`WorkoutZones.kt` ported** (analytics prerequisite): `labelledPaces`'s
+  `groupingBy { it }.eachCount().maxBy { it.value }` is a hand-written count fold with a strict `>` so
+  the first-seen pace wins a tie, as Kotlin's `maxBy` does; `labelled_paces` returns a `HashMap` because
+  `Zone` has no `Ord` and nothing reads the map in order. Kotlin's second `leafZone(leaf, bands)`
+  overload becomes `leaf_zone_with_bands`; `minBy`'s first-minimum tie-break matches Rust's `min_by`.
+  `WorkoutZonesTest.kt` (3 tests) mirrored, all passing.

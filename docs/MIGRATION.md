@@ -81,8 +81,9 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `GoalBeforeLayoff.kt` | `goal_before_layoff.rs` | the goal a layoff moved, + `GoalUpdate` |
 | `RealignInput.kt` | `realign_input.rs` | what an applied plan was built from, + `realignable` |
 | `AcceptedDeviation.kt` | `accepted_deviation.rs` | an accepted move violation, + `AcceptedDeviations.live` |
+| `WorkoutZones.kt` | `workout_zones.rs` | step zoning by label/intensity/pace: `leafZone` (both overloads), `statedZone`, `mainZoneOf`, `labelledPaces`, `isLabelled`, `isFullyLabelled`, `isRaceLeaf` |
 
-**Tests:** 215 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 218 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
