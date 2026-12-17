@@ -42,6 +42,10 @@ oracle via the `DumpPlans.java` harness, unless noted otherwise.
 5. **`plan_readiness` lost Kotlin's `suspend`/`yield`** (DECISIONS batch 6). If the readiness search ever
    becomes heavy enough to matter, the cancellation belongs at the Tauri command boundary (spawn a blocking
    task), not back in the domain.
+6. **`RealignedPlan` and `SuggestionAction` carry a size difference between variants** (clippy's
+   `large_enum_variant`, allowed with a comment). Kotlin holds each variant as an object; boxing the
+   large ones in Rust would simplify every match for a memory saving that only matters if these enums
+   are stored in bulk. Revisit if the rules engine ever collects thousands of them.
 
 ## Standing instruction — network and OAuth layers
 

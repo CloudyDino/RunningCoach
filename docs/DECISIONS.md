@@ -479,3 +479,29 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **`WeekEdit`'s defaulted `shownCut` becomes `new()` + pub fields**, as the other data classes do.
 - **Mirrored tests:** `SuggestionDiffPortableTest` (2), `RuleTest` (2), `RealignDiffTest` (2) — all
   pass. `WeekEdit` has no `commonTest` and no logic to pin.
+
+## 2026-12-17 — Suggestion/proposal/deviation types (batch 16)
+
+- **The rules cluster's mid-layer: the types the engines and the cards read**, ported in dependency
+  order (`RealignProposal` → `SuggestionAction` → `Suggestion` → `RuleTable`, then the deviation trio).
+- **`RealignProposal.new()` computes `basis`** from the rebuilt plan's spec (`(realigned as?
+  RealignedPlan.Rebuilt)?.plan?.spec?.basis ?: ProgressionBasis()`), the Kotlin defaulted parameter,
+  since a struct update cannot recompute a field. `plan()`/`shifted()`/`acceptable()` are methods, not
+  fields, as in Kotlin's computed properties.
+- **`carryDeviations` keeps Kotlin's `claimed.getOrPut` memoisation** as a closure that stores the
+  computed `Option<usize>` (including `None`) in `claimed`, so each workout id computes its session
+  index at most once; `taken` is a `BTreeSet<usize>`. The safe-map read `indexes[d.workoutId]` is
+  `indexes.get(&d.workout_id).copied().flatten()`, not indexing — a missing key would panic.
+- **`acknowledgesDeviation`'s two `when`s** are an `if/else if/else` chain inside `any`; the label
+  comparisons use `rule.check_name() == Some(d.label.as_str())` so a `None` check name never equals a
+  label (Kotlin's `String == null?` is false, not a crash).
+- **`PlanDeviations`' two `live` overloads** are `live` (plan) and `live_in_dates` (map); `carry`'s
+  defaulted `keepsPlanCheck = { true }` is an explicit closure plus `carry_default` for the default.
+- **`storedReason`'s `take(200)` is `chars().take(200)`** — Kotlin's `String.take` counts UTF-16 code
+  units, Rust counts code points; for BMP text (the only realistic deviation reasons) they agree.
+- **The two em-dashes (U+2014) in the note strings are verbatim** (hexdump-verified).
+- **`#[allow(clippy::large_enum_variant)]` on `RealignedPlan` and `SuggestionAction`** — boxing the
+  large variants would complicate every match for no behavioural gain; recorded in PORTING_NOTES.
+- **Mirrored tests:** `DeviationCarryTest` (3 of 4 — the plan-facade case lives in `plan_deviations.rs`),
+  `DeviationAcknowledgementTest` (3), and `PlanDeviationTest`'s three pure-function cases. The five
+  `PlanDeviationTest` cases that build plans through `RuleFixtures` move with the rules-engine batch.
