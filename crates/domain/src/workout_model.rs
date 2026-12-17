@@ -112,6 +112,28 @@ pub struct LeafStep {
 }
 
 impl LeafStep {
+    /// A step as the Kotlin positional constructor writes it: label, time, distance, distance unit, pace band and
+    /// intensity; `unread_pace_units` and `stated_pace` are None, as a generated or freshly parsed step has them.
+    pub fn new(
+        label: Option<&str>,
+        duration_sec: Option<i32>,
+        distance_m: Option<f64>,
+        distance_unit: Option<DistanceUnit>,
+        pace: Option<PaceBand>,
+        intensity: StepIntensity,
+    ) -> LeafStep {
+        LeafStep {
+            label: label.map(|l| l.to_string()),
+            duration_sec,
+            distance_m,
+            distance_unit,
+            pace,
+            intensity,
+            unread_pace_units: None,
+            stated_pace: None,
+        }
+    }
+
     /// What this step is written in: its distance when it is a distance step (it names a unit, or has no time),
     /// else its time; None with neither.
     pub fn stated_amount(&self) -> Option<StepAmount> {

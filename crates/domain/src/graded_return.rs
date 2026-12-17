@@ -8,7 +8,7 @@
 //! the `ReturnShares` object's two constants are inlined as `HALF_SHARE`/`THREE_QUARTER_SHARE`.
 
 use chrono::{Duration, NaiveDate};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::date_stretch::{days_between, DateStretch};
 use crate::progression_rule;
@@ -147,7 +147,7 @@ pub fn cap_from_share(
 
 /// V_pre for a stretch beginning in week `stretch_week` (SPEC AC 35): the volume, in `volumes` by week index, of
 /// the last week before it that is not one of the `held_weeks`; None with none, for the caller's fallback.
-pub fn v_pre(volumes: &HashMap<i32, f64>, stretch_week: i32, held_weeks: &HashSet<i32>) -> Option<f64> {
+pub fn v_pre(volumes: &BTreeMap<i32, f64>, stretch_week: i32, held_weeks: &BTreeSet<i32>) -> Option<f64> {
     volumes
         .iter()
         .filter(|(k, _)| **k < stretch_week && !held_weeks.contains(k))
@@ -264,18 +264,18 @@ mod tests {
 
     #[test]
     fn v_pre_picks_last_unheld_week_before_stretch() {
-        let mut volumes = HashMap::new();
+        let mut volumes = BTreeMap::new();
         volumes.insert(1, 10.0);
         volumes.insert(2, 20.0);
         volumes.insert(3, 30.0);
         volumes.insert(4, 40.0);
-        let held = HashSet::from([3]);
+        let held = BTreeSet::from([3]);
         // Last week < 4 that is not held: week 2 (week 3 is held).
         assert_eq!(v_pre(&volumes, 4, &held), Some(20.0));
         // No held weeks: week 3.
-        assert_eq!(v_pre(&volumes, 4, &HashSet::new()), Some(30.0));
+        assert_eq!(v_pre(&volumes, 4, &BTreeSet::new()), Some(30.0));
         // Nothing before: None.
-        assert_eq!(v_pre(&volumes, 1, &HashSet::new()), None);
+        assert_eq!(v_pre(&volumes, 1, &BTreeSet::new()), None);
     }
 
     #[test]

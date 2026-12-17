@@ -1,6 +1,6 @@
 //! The rolling single-run limit shared by generation, analysis, verification, and move checks — RunSpikeGuard.kt.
 //!
-//! `RunSpikeGuard.withPostRace` (which needs `PlanIntent`) is deferred to the generator port; see docs/MIGRATION.md.
+//! `RunSpikeGuard.withPostRace` is used only by the rules engine and verifier (not yet ported); see docs/MIGRATION.md.
 
 use chrono::{Duration, NaiveDate};
 use std::sync::atomic::{AtomicBool, Ordering};
