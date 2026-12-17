@@ -61,7 +61,7 @@ the live API.
 | New SICK/INJURED reports with `runningcoach:injury:v1:*` identifiers | Shared through intervals.icu calendar events |
 | Away periods, rejected suggestion fingerprints, moved/deleted workout bookkeeping, dropped-link mappings, accepted deviations, legacy injury reports, hard-effort ticks and manual race results | Device-local preferences |
 | A plan's intent, method, race/volume settings, generated fitness anchor and explicit ceiling in the validated `runningcoach:v1` block | Shared through the plan folder |
-| A folder with no `athlete_id` | Unowned on every platform; never eligible for a write |
+| A folder with no `athlete_id` | Unowned on every platform; its stored record and shared details are not read, and it is never eligible for a write |
 | Browser write intents, reservations and uncertain-request journal records | Device-local IndexedDB; never proof that a sent request cannot still arrive |
 | Display choices and remembered credentials | Device-local; credentials stay in the desktop keychain or browser storage |
 
