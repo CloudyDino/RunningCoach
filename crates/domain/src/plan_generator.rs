@@ -813,7 +813,7 @@ impl PlanContext {
                 .borrow_mut()
                 .insert(previous.index + 1, peak_band_volume);
             let bound =
-                (share * previous.unscaled().volume).min(previous.unscaled().volume - self.unit);
+                (share * peak.unscaled().volume).min(previous.unscaled().volume - self.unit);
             let week = self.next(previous.index + 1, self.spec.volume_ceiling, bound, false);
             self.progress_history
                 .borrow_mut()
@@ -1748,7 +1748,8 @@ impl<'a> RaceWeek<'a> {
                     self.plan.schedule.quality_days.len() as i32,
                     self.peak.volume(),
                     Some(self.run_cap),
-                )?
+                )
+                .unwrap_or_default()
                 .into_iter()
                 .take(session_days.len())
                 .collect()
@@ -3669,7 +3670,7 @@ fn combinations<T: Clone>(items: &[T], k: usize) -> Vec<Vec<T>> {
 mod tests {
     use super::*;
     use crate::availability::DayAvailability;
-    use crate::constants::{HALF_MARATHON_M, METERS_PER_MILE};
+    use crate::constants::{HALF_MARATHON_M, MARATHON_M, METERS_PER_MILE};
     use crate::plan_spec::PlanSpec;
     use crate::progression_rule::ProgressionBasis;
     use crate::training_method::{DanielsMethod, SinglesMethod, TrainingMethod};
@@ -3728,6 +3729,83 @@ mod tests {
         let sched = schedule(&spec);
         assert_eq!(sched.run_days, vec![MON, SUN]);
         assert_eq!(sched.quality_days, vec![MON]);
+    }
+
+    #[test]
+    fn every_marathon_taper_share_is_measured_from_the_peak() {
+        let start = date(2027, 3, 8);
+        let current = 6.0 * METERS_PER_MILE;
+        let mut spec = PlanSpec::new(
+            "Marathon taper".to_string(),
+            TrainingMethod::Daniels(DanielsMethod::default()),
+            start,
+            PlanGoal::Race {
+                date: date(2027, 5, 1),
+                distance_m: MARATHON_M,
+            },
+            8,
+            3,
+            BTreeSet::new(),
+            SUN,
+            LARGEST_CEILING,
+            33.8,
+            current,
+            ProgressionBasis {
+                current_volume: Some(current),
+                recent_longest_run: Some(0.3 * current),
+                ..ProgressionBasis::default()
+            },
+        );
+        spec.build_hold_weeks = progression_rule::SHORT_BUILD_HOLD_WEEKS;
+        spec.distance_unit = DistanceUnit::KM;
+
+        let plan = generate(&spec).expect("a fitting marathon plan");
+        let peak = plan.weeks[spec.peak_week_index() as usize].volume;
+        let second_taper = plan.weeks[(spec.peak_week_index() + 2) as usize].volume;
+        assert!(
+            second_taper > 0.75 * peak,
+            "the 76% taper week was compounded from the previous taper: {second_taper} of {peak}"
+        );
+    }
+
+    #[test]
+    fn singles_5k_race_week_keeps_all_easy_days_when_sessions_do_not_fit() {
+        let start = date(2027, 3, 8);
+        let method = TrainingMethod::Singles(SinglesMethod::default());
+        let mile = progression_rule::per_session_step(
+            method.volume_unit(),
+            method.bands(33.8).unwrap().e.fast_sec_per_mi.into(),
+        );
+        let current = 6.0 * mile;
+        let spec = PlanSpec::new(
+            "Singles 5K race week".to_string(),
+            method,
+            start,
+            PlanGoal::Race {
+                date: date(2027, 5, 1),
+                distance_m: METERS_PER_MILE,
+            },
+            8,
+            4,
+            BTreeSet::new(),
+            SUN,
+            LARGEST_CEILING,
+            33.8,
+            current,
+            ProgressionBasis {
+                current_volume: Some(current),
+                recent_longest_run: Some(0.3 * current),
+                ..ProgressionBasis::default()
+            },
+        );
+
+        let plan = generate(&spec).expect("a fitting Singles 5K plan");
+        let race_week_runs = plan
+            .workouts
+            .iter()
+            .filter(|w| w.week_index == 7 && w.kind != WorkoutKind::Race)
+            .count();
+        assert_eq!(race_week_runs, 3);
     }
 
     #[test]

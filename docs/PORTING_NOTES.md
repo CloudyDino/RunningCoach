@@ -21,6 +21,14 @@ oracle via the `DumpPlans.java` harness, unless noted otherwise.
    Kotlin consumer existed). ryu's `format_finite` writes the `-` into its string; the parser then also
    prepended the sign, producing `--.1E8` for `-1e7`. The 3,000-value random differential corpus missed it
    because `Random.nextDouble()` is non-negative — the hand-written edge cases caught it.
+5. **Marathon taper shares compounded the previous taper week** (caught by the complete Kotlin
+   `PlanGrid` corpus). `runningFold(peak) { previous, share -> share * peak.unscaled.volume }` in Kotlin
+   keeps each share relative to peak; Rust used `share * previous.unscaled.volume`, turning the 88%/76%
+   Daniels marathon shares into 88%/66.88%. The second and later taper bounds now read the peak.
+6. **A Singles race week treated “no fitting session” as “abandon normal-week shaping”** (caught by the
+   same corpus). Kotlin's `sessionsWithin(...).orEmpty()` turns unavailable race-week sessions into
+   easy days; Rust's `?` returned `None` into the fallback shared-week allocator, dropping a pre-race
+   easy run or retaining the wrong session/easy kind. The Rust path now also uses an empty session list.
 
 ## Improvement opportunities (Kotlin-parity complexity that Rust can drop later)
 
