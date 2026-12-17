@@ -60,14 +60,15 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `PlanRequestValidator.kt` | `plan_request_validator.rs` | `validate`/`check`/`resolve`/`fitted`/`withHold`/`minimumCeiling` + every field error message |
 | `PlanReadiness.kt` | `plan_readiness.rs` | how a generated plan fits its race; **plain fns, not `suspend`** (see DECISIONS) |
 | `RecentRunPattern.kt` | `recent_run_pattern.rs` | **partial** — `RunPattern` + `PLAN_RUNS_PER_WEEK`; `recentRunPattern` waits on `CalendarSpan`/`VolumeHistory` |
+| `RaceReadiness.kt` | `race_readiness.rs` | readiness tiers: `ReadinessSignals`, `note`, `baseNote`, `suggest`, `failures`, `completionWeeks`, `minimumWeeks`, the note's `lines` |
 
-**Tests:** 170 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
+**Tests:** 172 unit tests mirroring the Kotlin `commonTest` cases, plus 1 Java differential-oracle integration
 test (10,072 doubles). All pass.
 
 ## Pending
 
 ### Domain — calculation
-- `RulesEngine.kt`, `PlanVerifier.kt`, `Realigner.kt`, `RaceReadiness.kt` — rules, verification, realignment.
+- `RulesEngine.kt`, `PlanVerifier.kt`, `Realigner.kt` — rules, verification, realignment.
 - `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
 - `Availabilities.kt` (`resolve`/`resolveRange`) — needs `CalendarSpan`.
 - `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
@@ -75,8 +76,9 @@ test (10,072 doubles). All pass.
 - `RunSpikeGuard.withPostRace` — used only by `Realigner`/`VolumeRules`/`PlanVerifier`, all pending.
 - `RecentRunPattern.recentRunPattern` — needs `CalendarSpan` and `VolumeHistory`; the module carries
   `RunPattern` and `PLAN_RUNS_PER_WEEK` meanwhile (`recent_run_pattern.rs`).
-- `RacePlanFitTest.kt` — a JVM-only test built on the `PlanGrid`/`PlanFixtures` test infrastructure (not yet
-  ported); the `commonTest` cases for this cluster are mirrored.
+- `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`); the
+  `commonTest` cases for this cluster are mirrored. `RaceReadinessTest.kt` is plain values (no fixtures) and
+  is the next mirror candidate once the rules cluster lands.
 
 ### Domain — calendar
 - `CalendarEvent.kt`, `CalendarSpan.kt`, `FolderCalendar.kt`, `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt`,

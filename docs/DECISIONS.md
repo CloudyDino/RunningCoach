@@ -262,3 +262,26 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **First-maximum folds are written explicitly** (`first_max` in race_plan_fit.rs, the `built_peak` loop in
   `safe_build_warning`): Kotlin's `maxOfOrNull` keeps the *first* maximum, Rust's `Iterator::max` keeps the
   *last*, so the scans use strict `>` (same rule as batch 5's tie-break decision).
+
+## 2026-12-17 — Race readiness (batch 7): RaceReadiness.kt
+
+- **Kotlin's `object RaceReadiness` becomes the module's free functions** (`note`, `base_note`, `suggest`,
+  `failures`, `completion_weeks`, `minimum_weeks`), consistent with earlier batches. Kotlin's default argument
+  `method = MethodId.DANIELS` on `suggest` has no Rust equivalent: callers pass the method explicitly.
+- **`ReadinessNote.lines`' two overloads become `lines` and `lines_with_plan`** (Rust has no overloads), the
+  four-argument one taking `plan: Option<&PlanReadinessState>`.
+- **The figure/threshold/race-name closures become `&dyn Fn(ReadinessSignal, f64) -> String` /
+  `&dyn Fn(f64) -> String` parameters**, mirroring Kotlin's function-typed arguments.
+- **`Map<ReadinessSignal, Double>` becomes `BTreeMap`**: Kotlin's `.entries.sortedBy { it.key }` sorts by enum
+  declaration order, which a derived `Ord` on `ReadinessSignal` gives for free; the map union
+  (`entry(band).thresholds + methodThresholds(...)`) is `extend`, which overwrites duplicates as `Map.plus`
+  does.
+- **`joinWeek`'s `runningReduce { … }.takeWhile { … }.size` becomes an explicit loop** carrying the running
+  maxima and counting the leading within-reach weeks; Kotlin's `runningReduce` starts from the first element,
+  which the `Option` seed reproduces.
+- **`DanielsBands.MAX_RUN_SEC / SECONDS_PER_MINUTE` (Kotlin Int division, 150) is rendered through
+  `cap_minutes()`** as `(MAX_RUN_SEC / SECONDS_PER_MINUTE as f64) as i32`: the Rust constant is `f64`, and the
+  message names the integer 150, not `150.0`.
+- **`RaceReadinessTest.kt` (JVM, 24 tests, plain values) is not mirrored yet** — noted in MIGRATION.md as the
+  next mirror candidate; the `commonTest` cases are mirrored and pin the `note` arithmetic (full weeks, weeks
+  needed, the earliest later race date preserving the weekday).
