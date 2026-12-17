@@ -103,8 +103,15 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `Rule.kt` | `rule.rs` | `ProposedChange`, `Rule` (every rule, its id/category/change/check/methods/planTypes/label/violation) |
 | `WeekEdit.kt` | `week_edit.rs` | one workout changed by a week card |
 | `RealignDiff.kt` | `realign_diff.rs` | `DiffWorkout`, `realignDiff` (week-by-week comparison) |
+| `RealignProposal.kt` | `realign_proposal.rs` | `RealignedPlan`, `RealignProposal` (`plan`, `shifted`, `acceptable`) |
+| `SuggestionAction.kt` | `suggestion_action.rs` | what accepting a suggestion does |
+| `Suggestion.kt` | `suggestion.rs` | one coaching suggestion + `diff()` |
+| `RuleTable.kt` | `rule_table.rs` | `RuleCheck`, `PlanFinding`, `FindingDetail` |
+| `DeviationCarry.kt` | `deviation_carry.rs` | `IndexedValue`, `DeviationCarry`, `carryDeviations` |
+| `DeviationAcknowledgement.kt` | `deviation_acknowledgement.rs` | `acknowledgesDeviation` |
+| `PlanDeviations.kt` | `plan_deviations.rs` | the deviation facade: `storedReason`, notes, `live`, `involving`, `acknowledges`, `carry` |
 
-**Tests:** 247 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 256 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -121,6 +128,9 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
   `shared date presentation matches desktop for each month and extended years`, is a java.time-vs-Kotlin
   formatter cross-check with no Rust counterpart and is covered instead by
   `readiness_date_matches_desktop_english_presentation`). `RacePlanFitTest.kt` still waits on the rules cluster.
+- `PlanDeviationTest.kt` — JVM-only. Its pure-function cases (`involving`, `storedReason`, `droppedNote`)
+  are mirrored in `plan_deviations.rs`; the five cases that build plans via `RuleFixtures`/`WorkoutClassifier`
+  move with the rules-engine batch that ports `RuleFixtures` (`RulesEngineTest.kt`'s fixture object).
 
 ### Domain — calendar
 - `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt` — both depend on `AnalysisInput` (the rules cluster),
