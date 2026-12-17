@@ -1,0 +1,2 @@
+bf1374e2eb84c0136e7e5f37eefe89c4f31f6aa9
+command=RC_ORACLE_REPO=/Users/amarfati/Desktop/running/tauri-app/../app scripts/parity/regenerate-plan-fixtures.sh

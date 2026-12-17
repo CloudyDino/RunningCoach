@@ -1,0 +1,21 @@
+{
+  "name": "runningcoach-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "wasm:dev": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/src/wasm --dev",
+    "wasm:build": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/src/wasm --release",
+    "dev": "npm run wasm:dev && vite",
+    "build": "npm run wasm:build && vite build",
+    "check": "npm run wasm:dev && svelte-check --tsconfig ./tsconfig.json",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.0.3",
+    "svelte": "^5.19.0",
+    "svelte-check": "^4.1.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}

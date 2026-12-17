@@ -1,0 +1,9 @@
+allprojects {
+    plugins.withId("org.jetbrains.kotlin.multiplatform") {
+        afterEvaluate {
+            kotlin.sourceSets.getByName("desktopTest").kotlin.srcDir(
+                System.getenv("RC_PARITY_EXPORTER_SOURCE")
+            )
+        }
+    }
+}

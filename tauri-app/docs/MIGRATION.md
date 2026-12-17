@@ -1,0 +1,180 @@
+# Migration inventory — what is ported and what is pending
+
+The Kotlin app in `../app` is the behavioural oracle. This file tracks the port's progress against it.
+"Ported" means the calculation logic is in Rust with tests mirroring the Kotlin `commonTest` cases; it does
+**not** mean the feature is user-facing yet (the UI is deliberately minimal — see `DECISIONS.md`).
+Bugs found while porting and improvement opportunities are marked down in `PORTING_NOTES.md`.
+
+## Ported (domain calculation core)
+
+| Kotlin file | Rust module | Notes |
+|---|---|---|
+| `Vdot.kt` | `vdot.rs` | VDOT, VO₂, pace zones, bisection solver |
+| `VolumeMath.kt` | `volume_math.rs` | unit slack, floor/whole/ceil units |
+| `DecimalFormat.kt` + `Format.kt` (JVM) + `WasmDecimalFormat.kt` | `decimal_format.rs` | shortest-decimal rounding; **Java differential oracle, 10,072 doubles, bit-exact**; also `kotlin_double_to_string` (JVM `Double.toString` parity, denormal deviation — see DECISIONS) |
+| `TimeFormat.kt` | `time_format.rs` | duration, pace, goal-time parsing |
+| `VolumeFormat.kt` | `volume_format.rs` | volume presentation |
+| `DistanceBand.kt` | `distance_band.rs` | standard race distance bands |
+| `CalendarMath.kt` | `calendar_math.rs` | Monday maths, week indexing, plan weeks |
+| `DateStretch.kt` | `date_stretch.rs` | consecutive-day stretches |
+| `EnglishDateFormat.kt` | `english_date_format.rs` | `d MMM yyyy` presentation |
+| `WorkoutModel.kt` + `WorkoutVolume.kt` | `workout_model.rs` | steps, repeats, zones, volume |
+| `RunActivity.kt` | `run_activity.rs` | completed activity, pace |
+| `WeekVolume.kt` | `week_volume.rs` | weekly volume grouping |
+| `TaperShape.kt` | `taper_shape.rs` | taper weeks, race-week shapes, sharpener |
+| `TrainingMethod.kt` | `training_method.rs` | Daniels + Singles methods, bands, caps |
+| `DanielsBands.kt` | `daniels_bands.rs` | Daniels weekly-mileage bands, long-run cap |
+| `ProgressionRule.kt` | `progression_rule.rs` | build levels, rise caps, baseline run |
+| `PlanType.kt` | `plan_type.rs` | RACE/BASE/MAINTENANCE/POST_RACE answers |
+| `PlanGoal.kt` | `plan_goal.rs` | goal types, weeks, last day |
+| `PostRace.kt` | `post_race.rs` | recovery days, shares, max runs |
+| `GoalPrediction.kt` | `goal_prediction.rs` | predicted goal time, away adjustment |
+| `RunSpikeGuard.kt` | `run_spike_guard.rs` | rolling single-run limit (**`withPostRace` pending** — used only by the rules engine and verifier) |
+| `Anchor.kt` + `ManualRaceResult.kt` | `anchor.rs` | fitness anchor selection, normalisation, easy-run estimate |
+| `DayAvailability.kt` | `availability.rs` | availability enum + day cap |
+| `AvailabilityRules.kt` | `availability_rules.rs` | parse/effective/day rules |
+| `HardDays.kt` + `WorkoutKind.kt` | `hard_days.rs` | race windows, hard-day classification |
+| `PlanAvailability.kt` | `plan_availability.rs` | resolved availability (**core only** — `around` pending, needs `CalendarSpan`/`Availabilities`) |
+| `GradedReturn.kt` + `ReturnWindow` + `ReturnShares` | `graded_return.rs` | graded return after time away (kinds, window, shares, caps, strides) |
+| `GoalMove.kt` + `GoalBeforeLayoff.kt` + `GoalUpdate` | `goal_move.rs` | how time away moves a race goal |
+| `DisplayDateParse.kt` | `display_date_parse.rs` | java.time-compatible `d MMM yyyy` / ISO date parser (**year-range deviation**, see DECISIONS) |
+| `WeekLevels.kt` | `week_levels.rs` | plan week levels (build/peak/taper ladder) |
+| `DownWeekMath.kt` | `down_week_math.rs` | down-week share + candidate selection |
+| `NewTerritoryMath.kt` | `new_territory_math.rs` | new-territory cap + hold week |
+| `DownWeeks.kt` | `down_weeks.rs` | eligible down weeks, size from the week before |
+| `NewTerritory.kt` | `new_territory.rs` | peak week of a new-territory plan's past year |
+| `HeldDays.kt` | `held_days.rs` | how time away and limited days hold a week's runs |
+| `PlanSpec.kt` | `plan_spec.rs` | the validated plan request: taper, weeks, folder dates |
+| `DanielsPlanBuilder.kt` | `daniels_plan_builder.rs` | Daniels sessions, strides, hill sprints, peak shape |
+| `SinglesPlanBuilder.kt` | `singles_plan_builder.rs` | Copeland sub-T rotation, race week, sharpener |
+| `PlanGenerator.kt` | `plan_generator.rs` | **the generator**: `PlanContext`, `Layout`, `RaceWeek`, `Shape`, `Week`, `Draft`, `Roles`, `Schedule`, `GeneratedPlan`, `pickSpaced`, `volumeOf` — fingerprint-verified against the JVM (8 plans, both methods, all goal types) |
+| `LaterRaceDate.kt` | `later_race_date.rs` | later-race date shift |
+| `LaterRaceNote.kt` | `later_race_note.rs` | later-race note message |
+| `WorkoutEncodability.kt` | `workout_encodability.rs` | whether a workout can be written back out (amount + pace, stride/hill exempt) |
+| `WorkoutEncoder.kt` | `workout_encoder.rs` | steps → intervals.icu workout text (**`Result`-returning**, see DECISIONS) |
+| `TitleDeriver.kt` | `title_deriver.rs` | workout title from parsed steps (**`Result`-returning**, see DECISIONS) |
+| `PlanIntent.kt` | `plan_intent.rs` | what a plan meant its weeks to be: return windows, run caps, exempt/held week indexes |
+| `PlanRequest.kt` | `plan_request.rs` | what the user asked for; ten required fields, seven defaulted |
+| `RacePlanFit.kt` | `race_plan_fit.rs` | race needs vs a generated plan: `RaceNeeds`, `PlanFit`, `fit`/`meets`/`buildsFurther` |
+| `SafeBuildWarning.kt` | `safe_build_warning.rs` | the non-blocking ceiling-above-safe-ramp notice and its message |
+| `PlanRequestValidator.kt` | `plan_request_validator.rs` | `validate`/`check`/`resolve`/`fitted`/`withHold`/`minimumCeiling` + every field error message |
+| `PlanReadiness.kt` | `plan_readiness.rs` | how a generated plan fits its race; **plain fns, not `suspend`** (see DECISIONS) |
+| `RecentRunPattern.kt` | `recent_run_pattern.rs` | `RunPattern`, `PLAN_RUNS_PER_WEEK` and `recentRunPattern` (the median run days, run-day share and long-run day inference) |
+| `RaceReadiness.kt` | `race_readiness.rs` | readiness tiers: `ReadinessSignals`, `note`, `baseNote`, `suggest`, `failures`, `completionWeeks`, `minimumWeeks`, the note's `lines` |
+| `SpanKind.kt` | `span_kind.rs` | multi-day calendar category; `illness` is SICK/INJURED |
+| `CalendarEvent.kt` | `calendar_event.rs` | a calendar event covering `date`..`last_date`; WORKOUT/RACE_A/B/C categories |
+| `CalendarSpan.kt` | `calendar_span.rs` | a span's covered days + `EventSpans` (`covering`/`spans`) + `InjuryCalendarReport` |
+| `FolderCalendar.kt` | `folder_calendar.rs` | `FolderCalendar` + `CalendarMapper.folderCalendar` (`FolderSnapshot` is in `folder_snapshot.rs`) |
+| `Availabilities.kt` | `availabilities.rs` | `resolve`/`resolveRange` from plain spans |
+| `EventStatus.kt` | `event_status.rs` | `EventState`, `EventStatus`, `eventStatuses` |
+| `CalendarEventRanges.kt` | `calendar_event_ranges.rs` | `lastCoveredDay` (exclusive end) + `overlapping` |
+| `CalendarPlanNotes.kt` | `calendar_plan_notes.rs` | race-day + recovery hand-off notices |
+| `CalendarConstants.kt` | `constants.rs` | its only constant `DAYS_PER_WEEK` already lives in `constants.rs` |
+| `Revisable.kt` | `revisable.rs` | whether an Away card's revision can be written, and why not |
+| `RuleIds.kt` | `rule_ids.rs` | the rule ids a suggestion carries |
+| `ThresholdBasis.kt` | `threshold_basis.rs` | what the threshold card rests on (display only) |
+| `RevisionOp.kt` | `revision_op.rs` | what a revised plan does to its workout: `Remove`/`Replace` |
+| `MoveLabels.kt` | `move_labels.rs` | move-violation labels accepted deviations answer for |
+| `ReturnShares.kt` | `return_shares.rs` | shared shares of a week's volume |
+| `DateFormat.kt` | `date_format.rs` | `formatShortDate`/`formatDisplayDate` over the English formatters |
+| `ManualRaceResult.kt` | `manual_race_result.rs` | a race result the user entered by hand |
+| `GoalBeforeLayoff.kt` | `goal_before_layoff.rs` | the goal a layoff moved, + `GoalUpdate` |
+| `RealignInput.kt` | `realign_input.rs` | what an applied plan was built from, + `realignable` |
+| `AcceptedDeviation.kt` | `accepted_deviation.rs` | an accepted move violation, + `AcceptedDeviations.live` |
+| `WorkoutZones.kt` | `workout_zones.rs` | step zoning by label/intensity/pace: `leafZone` (both overloads), `statedZone`, `mainZoneOf`, `labelledPaces`, `isLabelled`, `isFullyLabelled`, `isRaceLeaf` |
+| `WorkoutKindClassifier.kt` | `workout_kind_classifier.rs` | workout kind in priority order: RACE / titled LONG / QUALITY / `long` / EASY |
+| `ClassifiedWorkout.kt` | `classified_workout.rs` | a dated workout with its kind and per-zone volume |
+| `AnalysedPlan.kt` | `analysed_plan.rs` | a folder's classified workouts: `weekCount`, `leadInWeeks`, `week`, `weekVolume` |
+| `WorkoutClassifier.kt` | `workout_classifier.rs` | `classify` (both overloads), `classifyCalendar`, `zoneIn`, the long-run-share violation trio, and the zone delegations |
+| `InjuryReport.kt` | `injury_report.rs` | `InjuryReport` + `INJURY_NIGGLE_THRESHOLD`, `mergeInjuryReports`, `calendarInjuryReports`, `CompletedWorkout` |
+| `Wellness.kt` | `wellness.rs` | `WellnessRecord`, `WellnessSeries`, `wellnessSeries` |
+| `VolumeHistory.kt` | `volume_history.rs` | `basis`, `currentVolume`, `leftOut`, `peakWeek`, `longestRun`, `restricted` |
+| `Analytics.kt` | `analytics.rs` | the dashboard facade: `weeklyVolumes`, `effectiveCeiling`, `volumeBasis`, `longestRun`, `weeksWithRuns`, `recentRunPattern` |
+| `FolderWorkout.kt` | `folder_workout.rs` | `FolderWorkout`, `folderWorkouts`, `revisionWorkouts` |
+| `ChangeableDay.kt` | `changeable_day.rs` | `firstChangeableDay` |
+| `RebaseLevels.kt` | `rebase_levels.rs` | `rebaseLevels` |
+| `ChangedLongestRuns.kt` | `changed_longest_runs.rs` | `RevisionRun`, `withChangedLongestRuns` |
+| `RevisionNames.kt` | `revision_names.rs` | `RevisionNames.name` (short-date folder name, suffixes while taken) |
+| `PlanLevelsCore.kt` | `plan_levels_core.rs` | `planLevels` (stored levels, else derived from the basis) |
+| `PlanLevels.kt` | `plan_levels.rs` | the four-argument `planLevels(AnalysedPlan, …)` overload |
+| `PlanRevision.kt` | `plan_revision.rs` | `RebasedWeeks`, `LAST_WEEK`, `rebase` (+ the facade delegations) |
+| `AnalysisInput.kt` | `analysis_input.rs` | everything one analysis reads: `judgesWeek`, `firstChangeableDay` |
+| `SuggestionDiff.kt` | `suggestion_diff.rs` | `PlanDiffLine`, `WorkoutSnapshot`, `Change`, `DiffLine`, `diffLines` (LCS + noise strip) |
+| `Rule.kt` | `rule.rs` | `ProposedChange`, `Rule` (every rule, its id/category/change/check/methods/planTypes/label/violation) |
+| `WeekEdit.kt` | `week_edit.rs` | one workout changed by a week card |
+| `RealignDiff.kt` | `realign_diff.rs` | `DiffWorkout`, `realignDiff` (week-by-week comparison) |
+| `RealignProposal.kt` | `realign_proposal.rs` | `RealignedPlan`, `RealignProposal` (`plan`, `shifted`, `acceptable`) |
+| `SuggestionAction.kt` | `suggestion_action.rs` | what accepting a suggestion does |
+| `Suggestion.kt` | `suggestion.rs` | one coaching suggestion + `diff()` |
+| `RuleTable.kt` | `rule_table.rs` | `RuleCheck`, `PlanFinding`, `FindingDetail` |
+| `DeviationCarry.kt` | `deviation_carry.rs` | `IndexedValue`, `DeviationCarry`, `carryDeviations` |
+| `DeviationAcknowledgement.kt` | `deviation_acknowledgement.rs` | `acknowledgesDeviation` |
+| `PlanDeviations.kt` | `plan_deviations.rs` | the deviation facade: `storedReason`, notes, `live`, `involving`, `acknowledges`, `carry` |
+| `WorkoutTextEditor.kt` | `workout_text_editor.rs` | `edit` (+`edit_in_unit`), `normalised`, `as_written` — line-preserving workout-text rewrites |
+| `rules/RuleDraft.kt` | `rule_draft.rs` | `RuleDraft` (+`about`), `wholePercent`, `percentageAboveLimit`, `easyLeaf` (+`easy_leaf_at_pace`), `ownEasyPace`, `easyOfEqualDuration`, `shortened`, `extended`, `WrittenAmount`, `easyVolume`, `workoutVolume`, `runningVolume` |
+| `rules/WeekSpread.kt` | `week_spread.rs` | `WeekCut`, `FirstCut`, `SpreadLimits`, `WeekSpread`, `shownVolume`, `WeekSpreads.easyFloor`, `WeekSpreads.spread` |
+| `rules/LayoffRule.kt` | `layoff_rule.rs` | `LayoffRule.rule0`, `.layoff`, `.missedStretches`, `.preBreakMean`, `NEW_RACE_ADVICE`, `CITATION` |
+| `rules/QualityRules.kt` | `quality_rules.rs` | `QualityRules.rule3`, `.rule4`, `.rule6`, `.threshold`, `.withinCaps` (+ the private cap/rep-search helpers) |
+
+**Tests:** 276 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+1 Java differential-oracle integration test (10,072 doubles). All pass.
+
+## Pending
+
+### Domain — calculation
+- `RulesEngine.kt`, `PlanVerifier.kt`, `Realigner.kt` — rules, verification, realignment.
+- `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
+- `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
+  query methods are ported (`plan_availability.rs`). `CalendarSpan` is now ported too, so `around` is unblocked.
+- `RunSpikeGuard.withPostRace` — used only by `Realigner`/`VolumeRules`/`PlanVerifier`, all pending.
+  `AnalysisInput` is now ported too, so the rules cluster's prerequisites are complete.
+- `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`).
+  `RaceReadinessTest.kt` is now mirrored in `race_readiness.rs` (23 of its 24 tests; the first,
+  `shared date presentation matches desktop for each month and extended years`, is a java.time-vs-Kotlin
+  formatter cross-check with no Rust counterpart and is covered instead by
+  `readiness_date_matches_desktop_english_presentation`). `RacePlanFitTest.kt` still waits on the rules cluster.
+- `PlanDeviationTest.kt` — JVM-only. Its pure-function cases (`involving`, `storedReason`, `droppedNote`)
+  are mirrored in `plan_deviations.rs`; the five cases that build plans via `RuleFixtures`/`WorkoutClassifier`
+  move with the rules-engine batch that ports `RuleFixtures` (`RulesEngineTest.kt`'s fixture object).
+- `WorkoutTextEditorTest.kt` — JVM-only. 12 of its 14 cases are mirrored in `workout_text_editor.rs`; the two
+  that read a description back through `DtoMapping`/`IcuText` (the intervals.icu doc reader, `data/` layer)
+  move with that layer: `a single pace written alone keeps its text …` and the final read-back comparison of
+  `a walk written as a distance is rewritten …` (its edit assertions are mirrored).
+- `WeekSpread.kt` has no test of its own; its coverage is `WeekTrimTest.kt` and `PlanRulesTest.kt`
+  (JVM-only), which move with the rules-engine batch that ports `RuleFixtures`.
+- `LayoffRuleTest.kt` — JVM-only (701 lines), builds plans through `RuleFixtures`/`WorkoutClassifier`;
+  it moves with the rules-engine batch. Its `commonTest` counterpart is mirrored in `layoff_rule.rs`.
+- `QualityRules.kt` has no JVM test file of its own; its rules-3/4/6 coverage inside `PlanRulesTest.kt`
+  (JVM-only) moves with the rules-engine batch. Its `commonTest` counterpart is mirrored in
+  `quality_rules.rs`.
+
+### Domain — calendar
+- `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt` — both depend on `AnalysisInput` (the rules cluster),
+  so they wait on it; `AnalysedPlan`, `WorkoutClassifier` and `Revisable` are now ported. The rest of the
+  calendar domain (`CalendarEvent`, `CalendarSpan`, `FolderCalendar`, `Availabilities`, `EventStatus`,
+  `CalendarEventRanges`, `CalendarPlanNotes`, `CalendarConstants`) is ported.
+
+### Data / I/O
+- intervals.icu API client (`data/` layer: `Dtos.kt`, `PreferenceRecords.kt`, download/export).
+- OAuth (`oauth/`).
+
+### App / UI
+- The 138 `ui/` files — screens, navigation, presentation. **Deliberately last**; the owner asked for logic
+  first.
+- The Tauri command surface grows as each domain piece lands.
+
+### Parity harness (issue #22)
+- `crates/domain/tests/plan_parity.rs` consumes all 2,700 JVM-generated `PlanGrid` cases.
+- `crates/domain/tests/rule_parity.rs` consumes focused JVM fixtures for `WeekSpread`,
+  `LayoffRule`, and `QualityRules`. Regeneration and the comparison contract are in
+  [`PARITY.md`](PARITY.md).
+- `crates/wasm-core` and `apps/web` prove one Rust domain call through `wasm-bindgen` and a Svelte/Vite build.
+- Proptest suites and Playwright end-to-end tests remain pending.
+
+## How to extend
+
+1. Port the Kotlin file to a Rust module; map names one-to-one.
+2. Mirror its `commonTest` cases as `#[cfg(test)]` tests; add a differential oracle where floats are involved.
+3. Record any deviation in `DECISIONS.md`.
+4. Add the Tauri command(s) that expose it, and note them here.
+5. Add or extend the shared Wasm export when the web app needs the operation.
