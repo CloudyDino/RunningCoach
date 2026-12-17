@@ -111,8 +111,9 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `DeviationAcknowledgement.kt` | `deviation_acknowledgement.rs` | `acknowledgesDeviation` |
 | `PlanDeviations.kt` | `plan_deviations.rs` | the deviation facade: `storedReason`, notes, `live`, `involving`, `acknowledges`, `carry` |
 | `WorkoutTextEditor.kt` | `workout_text_editor.rs` | `edit` (+`edit_in_unit`), `normalised`, `as_written` — line-preserving workout-text rewrites |
+| `rules/RuleDraft.kt` | `rule_draft.rs` | `RuleDraft` (+`about`), `wholePercent`, `percentageAboveLimit`, `easyLeaf` (+`easy_leaf_at_pace`), `ownEasyPace`, `easyOfEqualDuration`, `shortened`, `extended`, `WrittenAmount`, `easyVolume`, `workoutVolume`, `runningVolume` |
 
-**Tests:** 270 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 274 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
