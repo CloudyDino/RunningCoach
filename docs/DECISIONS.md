@@ -409,3 +409,37 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **Mirrored tests:** `VolumeHistoryTest` (2), `AnalyticsCommonTest` (1), `WellnessTest` (1),
   `RecentRunPatternTest` (1) — all pass. `InjuryReport` has no `commonTest` and carries two
   hand-written tests (merge order, tagged-span reports).
+
+## 2026-12-17 — The revision layer (batch 13): FolderWorkout, ChangeableDay, RebaseLevels, ChangedLongestRuns, RevisionNames, PlanLevelsCore, PlanLevels, PlanRevision
+
+- **The revision/analysis-input layer, the last domain prerequisites before the rules cluster:** the
+  folder-workout shape, the first changeable day, the level rebasing, the changed-longest-runs fold,
+  the revised folder's name, the two `planLevels` overloads, and the `PlanRevision` object with
+  `RebasedWeeks` and `rebase`.
+- **Kotlin's `PlanRevision` object becomes a module whose functions delegate** to the top-level
+  functions they wrap (`firstChangeableDay`, `workouts`, `withChangedLongestRuns`, `rebaseLevels`), as
+  the Kotlin facade delegates to the same-named top-level functions; `planLevels`' two overloads are
+  `plan_levels` (the four-argument one) and `plan_levels_core` (the seven-argument one).
+- **`rebaseLevels` takes `&WeekLevels`** — Kotlin passes its data class by reference, so the Rust
+  signature borrows rather than takes ownership; the same reasoning keeps `rebase`'s `levels` closure
+  reading `levels.weeks` after passing it on.
+- **`rebase`'s `shiftDays` is `i64`** (Kotlin's `DateTimeUnit.DAY` count), and `lead_in_weeks`'s
+  second argument is `Some(requested_start)` — Kotlin's non-null `LocalDate` coerces to its `LocalDate?`
+  parameter.
+- **`RebasedWeeks`'s `Set<Int>`/`Map<Int, Double>` become `BTreeSet`/`BTreeMap`**: week indexes are
+  read back in order and the rebased maps compare equal in tests, where Kotlin's `setOf`/`mapOf`
+  insertion order would be unspecified; the derived `PartialEq` on the struct covers the constructor
+  properties only, as Kotlin's data-class equality does.
+- **`RevisionNames.name`'s `generateSequence(FIRST_SUFFIX) { it + 1 }` becomes `(2..)`**: the iterator
+  is lazy, so a huge `taken` set cannot exhaust it; `.first { it !in taken }` is `.find` with the
+  unreachable case as an `expect`.
+- **`changedLongestRuns`'s `mapKeys { week(it.key) }.filterKeys { it >= 0 }` becomes a
+  `filter_map` over entries** computing the shifted index once; `maxOf` is a hand-written strict-`>`
+  fold (Kotlin keeps the first maximum); `rebased.keys + longest.keys` is a `BTreeSet` union.
+- **Mirrored tests:** `RevisionWorkoutsTest` (1), `ChangeableDayTest` (1), `RebaseLevelsTest` (2),
+  `ChangedLongestRunsTest` (1), `RevisionNamesTest` (1), `PlanLevelsCoreTest` (3, split across
+  `plan_levels_core.rs` and `plan_levels.rs`), `PlanRevisionCommonTest` (1) — all pass.
+- **`AnalysisInput` is the one remaining prerequisite**; it depends only on now-ported modules
+  (`AnalysedPlan`, `CalendarSpan`, `InjuryReport`, `ProgressionBasis`, `AnchorCandidate`, `PlanIntent`,
+  `Revisable`, `RealignInput`, `AcceptedDeviation`, `WellnessRecord`, `GoalBeforeLayoff`,
+  `CompletedWorkout`, `RunActivity`, `PlanRevision.firstChangeableDay`).
