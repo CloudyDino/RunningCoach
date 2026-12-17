@@ -6,6 +6,7 @@
 
 pub mod accepted_deviation;
 pub mod analysed_plan;
+pub mod analytics;
 pub mod anchor;
 pub mod availabilities;
 pub mod availability;
@@ -36,6 +37,7 @@ pub mod goal_prediction;
 pub mod graded_return;
 pub mod hard_days;
 pub mod held_days;
+pub mod injury_report;
 pub mod later_race_date;
 pub mod later_race_note;
 pub mod manual_race_result;
@@ -77,7 +79,9 @@ pub mod title_deriver;
 pub mod training_method;
 pub mod vdot;
 pub mod volume_format;
+pub mod volume_history;
 pub mod volume_math;
+pub mod wellness;
 pub mod week_levels;
 pub mod week_volume;
 pub mod workout_classifier;
