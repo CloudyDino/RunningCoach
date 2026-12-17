@@ -1,9 +1,15 @@
-name: CI
+name: Tauri migration
 
 on:
   pull_request:
+    paths:
+      - "tauri-app/**"
+      - ".github/workflows/tauri-migration.yml"
   push:
-    branches: [main]
+    branches: [main, tauri-migration]
+    paths:
+      - "tauri-app/**"
+      - ".github/workflows/tauri-migration.yml"
   workflow_dispatch:
 
 permissions:
@@ -12,6 +18,9 @@ permissions:
 jobs:
   rust:
     runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: tauri-app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,10 +37,10 @@ jobs:
           cargo test --workspace
           wasm-pack test --node crates/wasm-core
       - name: Install desktop frontend dependencies
-        working-directory: apps/desktop
+        working-directory: tauri-app/apps/desktop
         run: npm ci
       - name: Build and bundle Tauri
-        working-directory: apps/desktop
+        working-directory: tauri-app/apps/desktop
         run: npx tauri build --debug
 
   frontend:
@@ -47,14 +56,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: apps/${{ matrix.app }}/package-lock.json
+          cache-dependency-path: tauri-app/apps/${{ matrix.app }}/package-lock.json
       - name: Install Rust Wasm tooling
         if: matrix.app == 'web'
         run: |
           rustup target add wasm32-unknown-unknown
           cargo install wasm-pack --locked
       - name: Check and build
-        working-directory: apps/${{ matrix.app }}
+        working-directory: tauri-app/apps/${{ matrix.app }}
         run: |
           npm ci
           npm run check

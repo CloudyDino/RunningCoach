@@ -2,7 +2,8 @@
 
 This workspace rewrites RunningCoach as Tauri 2 + Svelte 5 + TypeScript, with a pure-Rust domain core.
 The core compiles natively for the desktop app and to Wasm for the web.
-The Kotlin app in `../app` is the **behavioural oracle**: the port must match what it does, not improve on it.
+The Kotlin app at the repository root (`..`) is the **behavioural oracle**: the port must match what it does,
+not improve on it.
 
 Read [`README.md`](README.md) first, then [`docs/MIGRATION.md`](docs/MIGRATION.md) (what is ported, what is
 pending), [`docs/DECISIONS.md`](docs/DECISIONS.md) and [`docs/QUESTIONS.md`](docs/QUESTIONS.md).
@@ -22,16 +23,16 @@ whenever you need to:
 Pass `language: "rust"`. rust-analyzer needs about 30 seconds to index after a session starts. If a query
 returns nothing right away, wait and retry once before falling back to grep.
 
-The Kotlin oracle is in another repository (`../app`). Read its files directly; the Kotlin language server is
+The Kotlin oracle is the parent repository (`..`). Read its files directly; the Kotlin language server is
 not set up for this workspace.
 
 ## Porting rules
 
 - **Module mapping:** one Rust module per Kotlin file, with names mapped one-to-one (`Vdot.kt` → `vdot.rs`,
   `Vdot.vdot` → `vdot::vdot`). Record any deviation in `docs/DECISIONS.md` with the date.
-- **Read the Kotlin first:** before porting a file, read the Kotlin source in `../app/src/commonMain/kotlin/` and
-  its tests in `../app/src/commonTest` / `../app/src/test`. Domain rules and their sources are in
-  `../app/docs/DOMAIN.md`.
+- **Read the Kotlin first:** before porting a file, read the Kotlin source in `../src/commonMain/kotlin/` and
+  its tests in `../src/commonTest` / `../src/test`. Domain rules and their sources are in
+  `../docs/DOMAIN.md`.
 - **Mirror the tests:** mirror the Kotlin test cases as `#[cfg(test)]` tests with the same inputs and expected
   values. Never loosen an expectation to make a test pass; a mismatch is a porting bug.
 - **Exact numbers:** port float semantics exactly:
@@ -63,12 +64,12 @@ cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warni
                                                # for Rust changes
 ```
 
-These match `.github/workflows/ci.yml`. Don't commit while any of them fails.
+These match the root `.github/workflows/tauri-migration.yml`. Don't commit while any of them fails.
 
 ## Working rules
 
 - Keep commits small, one porting batch each, and describe what was ported. Do not push unless asked.
-- Never modify `../app`; it is the oracle and a separate repository.
+- Never modify the oracle files at the repository root as part of a migration-only change.
 - Never commit secrets, athlete data, or personal names or emails. intervals.icu credentials stay out of the
   repository.
 - Build output (`target/`, `node_modules/`, `dist/`, generated Wasm) is git-ignored; never commit it.

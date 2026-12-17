@@ -1,6 +1,6 @@
 # Decisions — Tauri + Svelte migration (issue #22)
 
-Every decision made during this migration, with the date and the reason. The Kotlin app in `../app` is the
+Every decision made during this migration, with the date and the reason. The Kotlin app at the repository root is the
 behavioural oracle; nothing here drifts from it without being written down.
 
 ---
@@ -13,10 +13,10 @@ behavioural oracle; nothing here drifts from it without being written down.
   implementation across desktop and web instead of two, native speed for the generator's search loops, and
   deterministic float behaviour that can be differentially tested against the JVM. The cost — a second
   language and a FFI boundary — is accepted; the TypeScript side stays thin (presentation + commands).
-- **Workspace lives at `tauri-app/`**, a sibling of `app/`, named per the repo owner's instruction. All
-  migration changes happen here; `app/` is untouched.
-- **`git init` inside `tauri-app/`** (local only, no remote) so the new workspace has its own history. Stated
-  as an assumption; the owner can re-point the remote later.
+- **Workspace lives at `tauri-app/`**, named per the repo owner's instruction. It began as a local sibling
+  repository and was integrated into the main repository with its migration history preserved.
+- **The main repository is now the shared workspace.** Tauri commits and the Kotlin oracle live on the same
+  GitHub branch; the root workflow runs the migration checks from `tauri-app/`.
 - **Port order:** constants → VDOT → volume maths → decimal formatting → time/volume/date formatting →
   training methods & taper → plan model types → anchors / spike guard / availability → (later) generator,
   validator, rules, verifier. Logic first, UI later, per the owner's instruction.
