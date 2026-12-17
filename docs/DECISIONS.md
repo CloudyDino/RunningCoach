@@ -319,3 +319,30 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **Mirrored tests:** `CalendarSpanTest`, `EventStatusTest`, `FolderCalendarTest` (2),
   `CalendarEventRangesTest` (2), `CalendarPlanNotesTest` (2) — all pass. `Availabilities` and
   `InjuryCalendarReport` have no `commonTest`, so they carry small hand-written tests instead.
+
+## 2026-12-17 — Rules-cluster leaf types (batch 9): Revisable, RuleIds, ThresholdBasis, RevisionOp, MoveLabels, ReturnShares, DateFormat, ManualRaceResult, GoalBeforeLayoff, RealignInput, AcceptedDeviation
+
+- **The self-contained leaf types the rules cluster needs, ported ahead of it.** Each is a small enum,
+  data class or constant object with no dependency beyond already-ported modules, so they land first and
+  unblock the cluster.
+- **`WorkoutKind` is NOT a new module** — it is already ported inside `hard_days.rs` (whose header maps
+  both `WorkoutKind.kt` and `HardDays.kt`); `WorkoutKindClassifier` waits on the analytics cluster.
+- **Kotlin `object`s with only constants become unit-struct namespaces** (`RuleIds`, `MoveLabels`,
+  `ReturnShares`); `Revisable`'s constructor `val reason` becomes `reason()`, and `entries` becomes an
+  `ALL` const slice.
+- **Sealed interfaces become enums** (`RevisionOp::{Remove,Replace}`), each variant carrying the shared
+  `workout_id` field, with a `workout_id()` accessor for the interface's property.
+- **`RealignInput.runDays: Set<DayOfWeek>` becomes `BTreeSet<DayNum>`, not `BTreeSet<Weekday>`:**
+  chrono's `Weekday` does not implement `Ord`, so the set holds the weekday number (`DayNum`,
+  `Mon = 0 .. Sun = 6`, = Kotlin's `DayOfWeek.ordinal`), the same representation `plan_generator.rs`
+  already uses for its run-day sets.
+- **`GoalBeforeLayoff`'s defaulted `layoffLast` becomes `new()` + pub fields + struct update**, as the
+  other data classes do.
+- **`AcceptedDeviation.involved`/`covered` become methods** returning `BTreeMap`/`BTreeSet`;
+  `AcceptedDeviations.live` filters by "every involved workout still on its stored date".
+- **`DateFormat`'s two functions are thin delegations** to the already-ported
+  `format_english_short_date` / `format_english_weekday_date`.
+- **Mirrored tests:** `GoalBeforeLayoffTest`, `RealignInputTest`, `AcceptedDeviationsTest` — all pass.
+  `Revisable`, `RuleIds` and `DateFormat` carry small hand-written tests; the pure data/constant modules
+  (`ThresholdBasis`, `RevisionOp`, `MoveLabels`, `ReturnShares`, `ManualRaceResult`) have no `commonTest`
+  and no logic to pin.

@@ -70,8 +70,19 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `CalendarEventRanges.kt` | `calendar_event_ranges.rs` | `lastCoveredDay` (exclusive end) + `overlapping` |
 | `CalendarPlanNotes.kt` | `calendar_plan_notes.rs` | race-day + recovery hand-off notices |
 | `CalendarConstants.kt` | `constants.rs` | its only constant `DAYS_PER_WEEK` already lives in `constants.rs` |
+| `Revisable.kt` | `revisable.rs` | whether an Away card's revision can be written, and why not |
+| `RuleIds.kt` | `rule_ids.rs` | the rule ids a suggestion carries |
+| `ThresholdBasis.kt` | `threshold_basis.rs` | what the threshold card rests on (display only) |
+| `RevisionOp.kt` | `revision_op.rs` | what a revised plan does to its workout: `Remove`/`Replace` |
+| `MoveLabels.kt` | `move_labels.rs` | move-violation labels accepted deviations answer for |
+| `ReturnShares.kt` | `return_shares.rs` | shared shares of a week's volume |
+| `DateFormat.kt` | `date_format.rs` | `formatShortDate`/`formatDisplayDate` over the English formatters |
+| `ManualRaceResult.kt` | `manual_race_result.rs` | a race result the user entered by hand |
+| `GoalBeforeLayoff.kt` | `goal_before_layoff.rs` | the goal a layoff moved, + `GoalUpdate` |
+| `RealignInput.kt` | `realign_input.rs` | what an applied plan was built from, + `realignable` |
+| `AcceptedDeviation.kt` | `accepted_deviation.rs` | an accepted move violation, + `AcceptedDeviations.live` |
 
-**Tests:** 209 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 215 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -92,9 +103,9 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 
 ### Domain — calendar
 - `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt` — both depend on the rules cluster (`AnalysedPlan`,
-  `AnalysisInput`, `WorkoutClassifier`, `Revisable`), so they wait on it. The rest of the calendar domain
-  (`CalendarEvent`, `CalendarSpan`, `FolderCalendar`, `Availabilities`, `EventStatus`, `CalendarEventRanges`,
-  `CalendarPlanNotes`, `CalendarConstants`) is ported.
+  `AnalysisInput`, `WorkoutClassifier`), so they wait on it (`Revisable` is now ported). The rest of the
+  calendar domain (`CalendarEvent`, `CalendarSpan`, `FolderCalendar`, `Availabilities`, `EventStatus`,
+  `CalendarEventRanges`, `CalendarPlanNotes`, `CalendarConstants`) is ported.
 
 ### Data / I/O
 - intervals.icu API client (`data/` layer: `Dtos.kt`, `PreferenceRecords.kt`, download/export).
