@@ -456,3 +456,26 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   `?: true` is `is_none_or`.
 - **The rules cluster is the next and largest remaining chunk** (~8.5K Kotlin lines: the `rules/`
   package, `RulesEngine`, `PlanVerifier`, `Realigner`, `MoveCheck`, `DeleteCheck`).
+
+## 2026-12-17 — Rules-cluster foundations (batch 15): SuggestionDiff, Rule, WeekEdit, RealignDiff
+
+- **The first sub-batch of the rules cluster: its leaf types**, ported ahead of the `rules/` package
+  and the engines that read them.
+- **`diffLines` is a faithful LCS port**: the `common[i][j]` table is `vec![vec![0; b.len()+1];
+  a.len()+1]`, filled in reverse; the walk and the span pairing follow the Kotlin exactly. The
+  encoder-noise strip uses `fancy-regex` (already a dependency) with the two patterns verbatim
+  (`\s*intensity=active\b`, the escaped incomplete-step marker). Prefix/suffix lengths are computed
+  in **char space** (Kotlin's `commonPrefixWith`/`commonSuffixWith` index by char), and spans are
+  `RangeInclusive<usize>` to match Kotlin's inclusive `IntRange`.
+- **`Rule` becomes a Rust enum** with the nine Kotlin fields as methods (`id`, `category`, `change`,
+  `check_name`, `methods`, `plan_types`, `advisory_notice`, `label`, `violation`) and the two intent-
+  dependent ones as `check_name_for`/`violation_for`; `entries` is `Rule::ALL`, `of`/`names_peak_check`/
+  `problem_of` are associated fns. The `§6 rule N` ids are hardcoded to match `RuleIds::rule(N)` (noted
+  in a comment); the `×` (U+00D7) and the middle-dot-free rule strings are verbatim.
+- **`RealignDiff`'s `generateSequence(first) { it.plus(1, WEEK) }.takeWhile { it <= last }` is a
+  `while monday <= last` loop**; `maxOfOrNull { it.date }` is a hand-written strict-`>` fold (Kotlin
+  keeps the first); the volume formatter is `&dyn Fn(f64) -> String`, and the `·` separator (U+00B7) is
+  verbatim.
+- **`WeekEdit`'s defaulted `shownCut` becomes `new()` + pub fields**, as the other data classes do.
+- **Mirrored tests:** `SuggestionDiffPortableTest` (2), `RuleTest` (2), `RealignDiffTest` (2) — all
+  pass. `WeekEdit` has no `commonTest` and no logic to pin.
