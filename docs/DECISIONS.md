@@ -524,3 +524,23 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   `changingRepeatCountPreservesTheRestOfTheHeader` mirror caught.
 - **Mirrored tests:** `WorkoutTextEditorTest` (12 of 14; the two `DtoMapping`/`IcuText` read-back cases
   move with the `data/` layer) and `WorkoutWritingCommonTest`'s two editor cases. 14 new tests, all pass.
+
+## 2026-12-17 — RuleDraft (batch 18)
+
+- **`writtenForms`' identity (`===`) lookup becomes an index lookup**: Kotlin's closure finds a leaf
+  among the doc's steps by reference; every caller of `shortened` passes the doc's own steps, so the
+  port looks the written form up by the step's index. The one behavioural corner — a repeated
+  reference (the same leaf object twice) — gives every occurrence the same computed cut either way,
+  which `SharedWrittenCutTest`'s second case pins.
+- **`easyLeaves` returns indices** (`easy_leaf_indices`) for the same reason; `easy_volume` sums the
+  volumes of the leaves at those indices, exactly as Kotlin sums the leaves themselves.
+- **`ceilingOneDecimal`/`roundIntegralDecimal`'s `Result` is `.expect`-ed**: Kotlin's `expect`
+  functions cannot fail on a finite input and throw on a non-finite one; the Rust port panics on the
+  same input (the only failure is `require_finite`), so the failure modes match.
+- **`easyLeaf`'s defaulted pace** is `easy_leaf` (reads `plan.paces[Zone.E]`) plus `easy_leaf_at_pace`
+  for the explicit argument, as the other defaulted parameters do.
+- **`indices.reversed().maxBy` is a strict-`>` fold over reversed indices** — the last of equals in
+  forward order, as Kotlin keeps the first maximum in its iteration order.
+- **`classify` is called with the Kotlin defaults spelled out** (`None`, `false`, `MI`, `false`), the
+  one overload the fixture uses.
+- **Mirrored tests:** `SharedWrittenCutTest` (4), all pass on the first arithmetic run.
