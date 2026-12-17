@@ -505,3 +505,22 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **Mirrored tests:** `DeviationCarryTest` (3 of 4 — the plan-facade case lives in `plan_deviations.rs`),
   `DeviationAcknowledgementTest` (3), and `PlanDeviationTest`'s three pure-function cases. The five
   `PlanDeviationTest` cases that build plans through `RuleFixtures` move with the rules-engine batch.
+
+## 2026-12-17 — WorkoutTextEditor (batch 17)
+
+- **`Located` owns its `StepNode`** instead of holding a reference: Kotlin's `RepeatBlock.steps` is a
+  `List<LeafStep>` passed where a `List<StepNode>` is expected (Kotlin lists are covariant), and Rust
+  wraps each leaf at the two sites that need it.
+- **`edit` keeps the Kotlin default** as `edit` (pace unit MI) plus `edit_in_unit` for the explicit
+  argument, as the other defaulted parameters do.
+- **`repeatReps`' `toInt()` is `parse().ok()`**: Kotlin throws `NumberFormatException` on an absurd
+  count and the exception escapes `edit`; Rust returns `None`, which `locate` reads as "no repeat
+  header" and the edit refuses. Both fail; Rust fails as a refused edit rather than a crash.
+- **Encoder `Result`s are `.ok()`-ed**: `encodedInPlace`/`rewriteLeaf`/`encodeNewLeaf` guard every call
+  with `isFullyEncodable`/`writesPace` first, so a `Result` failure means a Kotlin exception that could
+  not occur; Rust turns it into the same `null` the guard would have returned.
+- **`kotlin_round` is cast `as i32`** where Kotlin's `roundToInt()` is an `Int`.
+- **`match.value.indexOf(digits)` is relative to the match**, not the line — a first-attempt bug the
+  `changingRepeatCountPreservesTheRestOfTheHeader` mirror caught.
+- **Mirrored tests:** `WorkoutTextEditorTest` (12 of 14; the two `DtoMapping`/`IcuText` read-back cases
+  move with the `data/` layer) and `WorkoutWritingCommonTest`'s two editor cases. 14 new tests, all pass.

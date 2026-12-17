@@ -109,4 +109,5 @@ pub mod workout_encodability;
 pub mod workout_encoder;
 pub mod workout_kind_classifier;
 pub mod workout_model;
+pub mod workout_text_editor;
 pub mod workout_zones;
