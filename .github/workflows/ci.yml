@@ -18,12 +18,21 @@ jobs:
           persist-credentials: false
       - name: Install Wasm target and tooling
         run: |
+          rustup component add rustfmt clippy
           rustup target add wasm32-unknown-unknown
           cargo install wasm-pack --locked
-      - name: Test native and Wasm targets
+      - name: Format, lint, and test native and Wasm targets
         run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
           wasm-pack test --node crates/wasm-core
+      - name: Install desktop frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Build and bundle Tauri
+        working-directory: apps/desktop
+        run: npx tauri build --debug
 
   frontend:
     runs-on: ubuntu-latest
@@ -34,7 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e # v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -48,5 +57,5 @@ jobs:
         working-directory: apps/${{ matrix.app }}
         run: |
           npm ci
-          npm run build
           npm run check
+          npm run build

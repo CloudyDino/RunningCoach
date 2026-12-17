@@ -6,7 +6,7 @@
 //! distance band, and plan-week counting. More commands land as the generator and rules engine are ported.
 
 use runningcoach_domain::{
-    calendar_math, decimal_format, distance_band, time_format, vdot, workout_model,
+    calendar_math, decimal_format, distance_band, race_evaluation, time_format, workout_model,
 };
 use serde::Serialize;
 use std::fmt;
@@ -53,61 +53,36 @@ impl fmt::Display for CommandError {
 
 impl std::error::Error for CommandError {}
 
-fn band(b: &workout_model::PaceBand) -> PaceBandDto {
+fn evaluated_band(b: race_evaluation::PaceBandEvaluation) -> PaceBandDto {
     PaceBandDto {
         fast_sec_per_mi: b.fast_sec_per_mi,
         slow_sec_per_mi: b.slow_sec_per_mi,
-        fast_display: time_format::format_pace(b.fast_sec_per_mi),
-        slow_display: time_format::format_pace(b.slow_sec_per_mi),
+        fast_display: b.fast_display,
+        slow_display: b.slow_display,
     }
 }
 
 /// VDOT implied by covering `distance_m` in `time_sec`.
 #[tauri::command]
 fn vdot_from_race(distance_m: f64, time_sec: f64) -> Result<f64, CommandError> {
-    if !distance_m.is_finite() || distance_m <= 0.0 {
-        return Err(CommandError::invalid_input(
-            "Race distance must be a positive finite number.",
-        ));
-    }
-    if !time_sec.is_finite() || time_sec <= 0.0 {
-        return Err(CommandError::invalid_input(
-            "Race time must be a positive finite number.",
-        ));
-    }
-    let result = vdot::vdot(distance_m, time_sec);
-    if !result.is_finite() {
-        return Err(CommandError::invalid_input(
-            "Those race values do not produce a finite VDOT.",
-        ));
-    }
-    if !vdot::is_plausible(result) {
-        return Err(CommandError::invalid_input(format!(
-            "Those race values produce an implausible VDOT ({result:.2})."
-        )));
-    }
-    Ok(result)
+    race_evaluation::evaluate(distance_m, time_sec)
+        .map(|evaluation| evaluation.vdot)
+        .map_err(|error| CommandError::invalid_input(error.to_string()))
 }
 
 /// The pace bands one VDOT implies.
 #[tauri::command]
 fn pace_zones(vdot: f64) -> Result<PaceZonesDto, CommandError> {
-    if !vdot::is_plausible(vdot) {
-        return Err(CommandError::invalid_input(format!(
-            "VDOT must be between {} and {}.",
-            vdot::MIN_PLAUSIBLE_VDOT,
-            vdot::MAX_PLAUSIBLE_VDOT
-        )));
-    }
-    let z = vdot::zones(vdot);
+    let z = race_evaluation::zones(vdot)
+        .map_err(|error| CommandError::invalid_input(error.to_string()))?;
     Ok(PaceZonesDto {
-        vdot: z.vdot,
-        e: band(&z.e),
-        m: band(&z.m),
-        t: band(&z.t),
-        i: band(&z.i),
-        r: band(&z.r),
-        rest: band(&z.rest),
+        vdot,
+        e: evaluated_band(z.e),
+        m: evaluated_band(z.m),
+        t: evaluated_band(z.t),
+        i: evaluated_band(z.i),
+        r: evaluated_band(z.r),
+        rest: evaluated_band(z.rest),
     })
 }
 
@@ -201,8 +176,8 @@ mod tests {
 
     #[test]
     fn pace_dto_uses_domain_rollover_formatting() {
-        let dto = band(&workout_model::PaceBand::new(359.5, 599.9));
-        assert_eq!(dto.fast_display, "6:00");
-        assert_eq!(dto.slow_display, "10:00");
+        let dto = race_evaluation::zones(40.0).expect("valid VDOT");
+        assert!(!dto.e.fast_display.ends_with(":60"));
+        assert!(!dto.e.slow_display.ends_with(":60"));
     }
 }

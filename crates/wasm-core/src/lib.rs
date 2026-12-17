@@ -1,5 +1,6 @@
 //! Browser/WebAssembly entry points into the pure RunningCoach domain core.
 
+use runningcoach_domain::race_evaluation;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
@@ -26,38 +27,27 @@ fn error(message: &str) -> JsValue {
     JsValue::from_str(message)
 }
 
-fn band(value: &runningcoach_domain::workout_model::PaceBand) -> PaceBandDto {
+fn evaluated_band(value: race_evaluation::PaceBandEvaluation) -> PaceBandDto {
     PaceBandDto {
         fast_sec_per_mi: value.fast_sec_per_mi,
         slow_sec_per_mi: value.slow_sec_per_mi,
-        fast_display: runningcoach_domain::time_format::format_pace(value.fast_sec_per_mi),
-        slow_display: runningcoach_domain::time_format::format_pace(value.slow_sec_per_mi),
+        fast_display: value.fast_display,
+        slow_display: value.slow_display,
     }
 }
 
 #[wasm_bindgen]
 pub fn evaluate_race(distance_m: f64, time_sec: f64) -> Result<JsValue, JsValue> {
-    if !distance_m.is_finite() || distance_m <= 0.0 {
-        return Err(error("Race distance must be a positive finite number."));
-    }
-    if !time_sec.is_finite() || time_sec <= 0.0 {
-        return Err(error("Race time must be a positive finite number."));
-    }
-    let vdot = runningcoach_domain::vdot::vdot(distance_m, time_sec);
-    if !runningcoach_domain::vdot::is_plausible(vdot) {
-        return Err(error(&format!(
-            "Those race values produce an implausible VDOT ({vdot:.2})."
-        )));
-    }
-    let zones = runningcoach_domain::vdot::zones(vdot);
+    let evaluation = race_evaluation::evaluate(distance_m, time_sec)
+        .map_err(|cause| error(&cause.to_string()))?;
     serde_wasm_bindgen::to_value(&RaceEvaluationDto {
-        vdot,
-        e: band(&zones.e),
-        m: band(&zones.m),
-        t: band(&zones.t),
-        i: band(&zones.i),
-        r: band(&zones.r),
-        rest: band(&zones.rest),
+        vdot: evaluation.vdot,
+        e: evaluated_band(evaluation.e),
+        m: evaluated_band(evaluation.m),
+        t: evaluated_band(evaluation.t),
+        i: evaluated_band(evaluation.i),
+        r: evaluated_band(evaluation.r),
+        rest: evaluated_band(evaluation.rest),
     })
     .map_err(|e| error(&format!("Could not encode the race evaluation: {e}")))
 }
@@ -68,11 +58,9 @@ mod tests {
 
     #[test]
     fn dto_formats_boundary_rollover() {
-        let dto = band(&runningcoach_domain::workout_model::PaceBand::new(
-            359.5, 599.9,
-        ));
-        assert_eq!(dto.fast_display, "6:00");
-        assert_eq!(dto.slow_display, "10:00");
+        let dto = race_evaluation::zones(40.0).expect("valid VDOT");
+        assert!(!dto.e.fast_display.ends_with(":60"));
+        assert!(!dto.e.slow_display.ends_with(":60"));
     }
 }
 

@@ -55,8 +55,12 @@ cargo check -p runningcoach-domain
 cargo test -p runningcoach-domain              # while iterating; add a test-name filter for one test
 cargo test --workspace                         # before committing
 wasm-pack test --node crates/wasm-core         # when the Wasm bridge or exported types change
-(cd apps/web && npm ci && npm run build)       # when web code or the Wasm package changes
-(cd apps/desktop && npm run check)             # when desktop Svelte/TS code changes
+(cd apps/web && npm ci && npm run check && npm run build)
+                                               # when web code or the Wasm package changes
+(cd apps/desktop && npm ci && npm run check && npm run build && npx tauri build --debug)
+                                               # when desktop/Tauri code changes
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings
+                                               # for Rust changes
 ```
 
 These match `.github/workflows/ci.yml`. Don't commit while any of them fails.
