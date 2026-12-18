@@ -1,6 +1,6 @@
 # Decisions — Tauri + Svelte migration (issue #22)
 
-Every decision made during this migration, with the date and the reason. The Kotlin app at the repository root is the
+Every decision made during this migration, with the date and the reason. The Kotlin app in `../app` is the
 behavioural oracle; nothing here drifts from it without being written down.
 
 ---
@@ -13,10 +13,10 @@ behavioural oracle; nothing here drifts from it without being written down.
   implementation across desktop and web instead of two, native speed for the generator's search loops, and
   deterministic float behaviour that can be differentially tested against the JVM. The cost — a second
   language and a FFI boundary — is accepted; the TypeScript side stays thin (presentation + commands).
-- **Workspace lives at `tauri-app/`**, named per the repo owner's instruction. It began as a local sibling
-  repository and was integrated into the main repository with its migration history preserved.
-- **The main repository is now the shared workspace.** Tauri commits and the Kotlin oracle live on the same
-  GitHub branch; the root workflow runs the migration checks from `tauri-app/`.
+- **Workspace lives at `tauri-app/`**, a sibling of `app/`, named per the repo owner's instruction. All
+  migration changes happen here; `app/` is untouched.
+- **`git init` inside `tauri-app/`** (local only, no remote) so the new workspace has its own history. Stated
+  as an assumption; the owner can re-point the remote later.
 - **Port order:** constants → VDOT → volume maths → decimal formatting → time/volume/date formatting →
   training methods & taper → plan model types → anchors / spike guard / availability → (later) generator,
   validator, rules, verifier. Logic first, UI later, per the owner's instruction.
@@ -617,3 +617,59 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **`WRITABLE_ANCHOR_SOURCES`** is a `const` array checked with `contains`, mirroring the Kotlin set.
 - **Mirrored test:** `QualityRulesCommonTest` (1), passes first run. The rules-3/4/6 coverage in
   `PlanRulesTest.kt` (JVM) moves with the rules-engine batch.
+
+## 2026-12-17 — InjuryRules (batch 22)
+
+- **`maxByOrNull` folds**: Kotlin's `maxByOrNull`/`maxWithOrNull` keep the *first* maximum, so both
+  the confirm-window fold and rule 7's trigger fold use a strict `>` replacement over
+  `min_by_key`-style logic; the first draft of the fold dropped the only element when `best` was
+  `None` (caught by the mirrored test on its first run) — the fold now seeds with `None => Some(r)`.
+- **`month.name.lowercase()`**: chrono's `NaiveDate::month()` is a `u32`, so `cut_label` names the
+  month from a local `MONTH_NAMES` table and indexes `DAY_ORDINALS` with `day() - 1` (Kotlin's
+  `dayOfMonth - 1`).
+- **`long_cut_advisory` returns `RuleDraft`, not `Option`**: Kotlin's `?:` elvis on the unread-doc
+  path returns `listOfNotNull(advisory-or-null)`; the port keeps the function total and lets the
+  caller decide with `is_first_long`.
+- **`with_cut_marker`'s `indexOfLast` + `getOrNull` + `as?`** is one `rposition` with a `matches!`
+  guard; the `let ... else` covers both the no-easy-step and the (unreachable) non-leaf cases.
+- **`withoutHills`'s `takeUnless(::isHill)`** is a `filter_map` arm per node kind; an all-hill
+  block's `kept.all { zone == REST }` on an empty `kept` is `true` in Rust exactly as in Kotlin, so
+  the block drops.
+- **`map(...).flatten()` became `flat_map`** (clippy) — the per-workout closure returns a `Vec`.
+- **Mirrored test:** `InjuryRulesCommonTest` (1), passes after the fold fix above. `InjuryRulesTest.kt`
+  (JVM, 445 lines) moves with the rules-engine batch.
+
+## 2026-12-17 — LimitedRule (batch 23)
+
+- **`it !== workout` identity** is a workout-id comparison (ids are unique within a plan), per the
+  repo's standing convention.
+- **`maxOfOrNull { it.volume }`** is a strict-`>` fold: Kotlin keeps the first maximum.
+- **`listOfNotNull(a, b, c).min()`** is a `fold(f64::INFINITY, f64::min)`; the list is never empty
+  because `workout.volume` is always `Some`, so Kotlin's empty-list exception has no counterpart.
+- **`cap?.toString()`** in `comparedValues` is the JVM `Double.toString`, reproduced with the repo's
+  `kotlin_double_to_string`.
+- **`capVolume(...) * roundingUnit(...)`** keeps Kotlin's `Int * Double` promotion via `as f64 *`.
+- **Mirrored test:** `LimitedRuleCommonTest` (1), minus the `RulesEngine.analyse` assertions, which
+  move with the rules-engine batch; passes first run.
+
+## 2026-12-17 — CalendarRules (batch 24)
+
+- **No test mirror**: `CalendarRules.kt` has no `commonTest` or JVM test file in the oracle; its
+  coverage arrives with the rules-engine batch if `PlanRulesTest.kt` reaches it.
+- **`Hard` identity (`target === h`)**: the pair is held as `[&Hard; 2]` (h first, before second, as
+  Kotlin's `listOf(h, before)`), and `target === h` is index 0; the kept member is always `h`, so the
+  loop moves `h` into `kept` rather than indexing the array.
+- **`repaced` map keyed by `LeafStep`**: Kotlin's `associate` keys by data-class equality; the port
+  keeps `Vec<(LeafStep, LeafStep)>` pairs and looks each step up by `PartialEq` — the schedule's steps
+  are few, and `LeafStep` is not `Hash`.
+- **`minBy { fastest(leaf) - band.fastSecPerMi }`** (first minimum) is a strict-`<` fold, as is the
+  sub-T `minByOrNull` over the three bands.
+- **`"${l.pace}>${b.fastSecPerMi}"`** quotes a Kotlin data-class `toString`; the port has a private
+  `pace_band_to_string` reproducing `PaceBand(fastSecPerMi=…, slowSecPerMi=…)` with
+  `kotlin_double_to_string` for both edges.
+- **`spans.first { … }`** in `unavailableDays` is `find(...).expect(...)`: the resolved-UNAVAILABLE
+  check above guarantees a covering span, exactly as Kotlin's `first` relies on.
+- **`plan.method.bands(vdot)`** is a `Result` in Rust and a plain return in Kotlin; the port
+  `.expect`s it, as `plan_generator.rs` already does for the same call.
+- **`sortedWith(compareBy(date, id))`** is `sort_by_key` on the same tuple; Rust's sort is stable like
+  Kotlin's, and race `Hard`s carry `i64::MIN` ids exactly as Kotlin's `Long.MIN_VALUE`.

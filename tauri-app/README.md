@@ -4,7 +4,7 @@ This is the new workspace for the [issue #22](https://github.com/CloudyDino/Runn
 the RunningCoach app rewritten as **Tauri 2 + Svelte + TypeScript** with a **pure-Rust domain core**, compiled
 natively for the desktop app and to Wasm for the web.
 
-The Kotlin app at the repository root stays as the **behavioural oracle**. This workspace must not drift from it.
+The Kotlin app in `../app` stays as the **behavioural oracle**. This workspace must not drift from it.
 
 ```
 tauri-app/
@@ -39,10 +39,8 @@ tauri-app/
   and behavior parity of the domain.
 - **Web bridge** — the same domain exports a Wasm package through `wasm-bindgen`, exercised by
   `wasm-pack test --node` and a Svelte/Vite browser build.
-- **Ported domain** — the plan generator, request validation, readiness, calendar foundations and the first
-  rules cluster are present with a complete 2,700-case Kotlin parity corpus. See
-  [`docs/MIGRATION.md`](docs/MIGRATION.md) and [`docs/PARITY.md`](docs/PARITY.md).
-- **Not yet ported** — the remaining rules/verifier, write-safety layers, intervals.icu client, OAuth and UI.
+- **Not yet ported** — the plan generator and its builders, the rules engine, the verifier, the calendar and
+  write-safety layers, the intervals.icu client, OAuth, and the UI. See [`docs/MIGRATION.md`](docs/MIGRATION.md).
 
 ## Build & test
 
