@@ -85,6 +85,11 @@ pub mod race_readiness;
 pub mod realign_diff;
 pub mod realign_input;
 pub mod realign_proposal;
+// `realigner` is written but not yet registered: it is one third of the mutually-dependent
+// rules-engine cycle (RulesEngine ↔ RealignRule ↔ Realigner) and only compiles once the cycle's
+// `rules_engine::plan_checks`/`plan_checks_generated` and `realign_rule::drafts` land with it.
+// See docs/MIGRATION.md "Domain — calculation".
+// pub mod realigner;
 pub mod rebase_levels;
 pub mod recent_run_pattern;
 pub mod return_shares;
