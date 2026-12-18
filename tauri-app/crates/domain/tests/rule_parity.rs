@@ -18,10 +18,11 @@ use runningcoach_domain::progression_rule::ProgressionBasis;
 use runningcoach_domain::quality_rules::QualityRules;
 use runningcoach_domain::realign_input::RealignInput;
 use runningcoach_domain::revisable::Revisable;
-use runningcoach_domain::rule_draft::workout_volume;
+use runningcoach_domain::rule_draft::{workout_volume, RuleDraft};
 use runningcoach_domain::run_activity::RunActivity;
 use runningcoach_domain::span_kind::SpanKind;
 use runningcoach_domain::training_method::{DanielsMethod, TrainingMethod};
+use runningcoach_domain::volume_rules::VolumeRules;
 use runningcoach_domain::week_spread::{SpreadLimits, WeekSpreads};
 use runningcoach_domain::workout_classifier;
 use runningcoach_domain::workout_model::{
@@ -46,6 +47,7 @@ fn kotlin_rule_scenarios_match_week_spread_layoff_and_quality_rules() {
     quality(rows[&("four-t-reps", "QualityRules")]);
     layoff(rows[&("ten-day-gap", "LayoffRule")]);
     away(rows[&("away-stretch", "AwayRule")]);
+    volume(rows[&("volume-ceiling", "VolumeRules")]);
 }
 
 fn week_spread(expected: &str) {
@@ -330,6 +332,126 @@ fn away(expected: &str) {
         .join(";");
     let actual = format!("{drafts_str}||{changes_str}");
     assert_eq!(actual, expected);
+}
+
+/// The §6 volume rules over a steady two-week plan with a weekly ceiling and a long run over the method's
+/// share. Mirrors the exporter's `volumeScenario`; holds the Rust port to the same rule 1 weekly cuts,
+/// per-run/spike advisories and rule 2 long-run cuts.
+fn volume(expected: &str) {
+    let (method, bands) = daniels();
+    let workouts: Vec<PlanWorkout> = (0..2i32)
+        .flat_map(|w| {
+            let easy_mi = if w == 0 { 4.0 } else { 5.0 };
+            let long_mi = if w == 0 { 8.0 } else { 10.0 };
+            let id = 100 + 7 * w;
+            vec![
+                workout(
+                    id as i64,
+                    7 * w,
+                    vec![StepNode::Leaf(easy(&bands, easy_mi, step_labels::EASY))],
+                ),
+                workout(
+                    (id + 2) as i64,
+                    7 * w + 2,
+                    vec![StepNode::Leaf(easy(&bands, easy_mi, step_labels::EASY))],
+                ),
+                workout(
+                    (id + 4) as i64,
+                    7 * w + 4,
+                    vec![StepNode::Leaf(easy(&bands, easy_mi, step_labels::EASY))],
+                ),
+                workout(
+                    (id + 6) as i64,
+                    7 * w + 6,
+                    vec![StepNode::Leaf(easy(&bands, long_mi, step_labels::LONG))],
+                ),
+            ]
+        })
+        .collect();
+    let plan = classify(workouts, &method, &bands);
+    let mut input = input(plan, date(2027, 3, 1));
+    input.runs_per_week = 4;
+    input.volume_ceiling = Some(22.0);
+    let rule1 = VolumeRules::rule1(&input);
+    let rule2 = VolumeRules::rule2(&input);
+    let r1 = rule1.iter().map(volume_draft).collect::<Vec<_>>().join(";");
+    let r2 = rule2.iter().map(volume_draft).collect::<Vec<_>>().join(";");
+    let actual = format!("{r1}||{r2}");
+    assert_eq!(actual, expected);
+}
+
+/// One draft's parity-relevant fields, mirroring the exporter's `volumeDraft`.
+fn volume_draft(d: &RuleDraft) -> String {
+    let mut uncovered: Vec<i64> = d.uncovered.iter().copied().collect();
+    uncovered.sort();
+    format!(
+        "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+        d.rule_id,
+        d.group_key.as_deref().unwrap_or("-"),
+        sha256(d.reason.as_bytes()),
+        sha256(d.citation.as_bytes()),
+        opt_sha(d.current_value.as_deref()),
+        opt_sha(d.proposed_value.as_deref()),
+        opt_sha(d.finding.as_deref()),
+        d.problem.as_deref().unwrap_or("-"),
+        opt_sha(d.title.as_deref()),
+        d.action
+            .as_ref()
+            .map(|a| format!("{a:?}"))
+            .unwrap_or_else(|| "-".into()),
+        d.change
+            .as_ref()
+            .map(|c| format!("{c:?}"))
+            .unwrap_or_else(|| "-".into()),
+        d.date
+            .map(|dt| dt.to_string())
+            .unwrap_or_else(|| "-".into()),
+        d.target
+            .as_ref()
+            .map(|t| t.workout.id.to_string())
+            .unwrap_or_else(|| "-".into()),
+        d.subject
+            .as_ref()
+            .map(|s| s.workout.id.to_string())
+            .unwrap_or_else(|| "-".into()),
+        d.after_steps
+            .as_ref()
+            .map(|s| sha256(canonical_steps(s).as_bytes()))
+            .unwrap_or_else(|| "-".into()),
+        d.compared_values
+            .iter()
+            .map(|v| sha256(v.as_bytes()))
+            .collect::<Vec<_>>()
+            .join(","),
+        uncovered
+            .iter()
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>()
+            .join(","),
+        d.notes
+            .iter()
+            .map(|n| sha256(n.as_bytes()))
+            .collect::<Vec<_>>()
+            .join(","),
+        d.edits
+            .iter()
+            .map(|e| {
+                format!(
+                    "{}:{}:{}",
+                    e.run.workout.id,
+                    bits(e.cut),
+                    sha256(canonical_steps(&e.steps).as_bytes()),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+    )
+}
+
+fn opt_sha(value: Option<&str>) -> String {
+    value
+        .map(|v| sha256(v.as_bytes()))
+        .unwrap_or_else(|| "-".into())
 }
 
 fn daniels() -> (

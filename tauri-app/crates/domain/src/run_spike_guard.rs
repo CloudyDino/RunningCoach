@@ -1,6 +1,4 @@
 //! The rolling single-run limit shared by generation, analysis, verification, and move checks — RunSpikeGuard.kt.
-//!
-//! `RunSpikeGuard.withPostRace` is used only by the rules engine and verifier (not yet ported); see docs/MIGRATION.md.
 
 use chrono::{Duration, NaiveDate};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -95,6 +93,25 @@ pub fn history(activities: &[RunActivity], today: NaiveDate, unit: VolumeUnit) -
                 .map(|v| RunVolume { date, volume: v })
         })
         .collect()
+}
+
+/// A Post-race plan's completed race is comparable in distance plans; Singles needs its moving duration.
+pub fn with_post_race(
+    runs: &[RunVolume],
+    intent: &crate::plan_intent::PlanIntent,
+    unit: VolumeUnit,
+) -> Vec<RunVolume> {
+    if unit == VolumeUnit::DistanceM {
+        if let (Some(from), Some(distance)) = (intent.recovery_from, intent.recovery_distance_m) {
+            let mut runs = runs.to_vec();
+            runs.push(RunVolume {
+                date: from,
+                volume: distance,
+            });
+            return runs;
+        }
+    }
+    runs.to_vec()
 }
 
 #[cfg(test)]

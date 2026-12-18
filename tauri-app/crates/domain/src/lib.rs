@@ -110,6 +110,7 @@ pub mod vdot;
 pub mod volume_format;
 pub mod volume_history;
 pub mod volume_math;
+pub mod volume_rules;
 pub mod week_edit;
 pub mod week_levels;
 pub mod week_spread;

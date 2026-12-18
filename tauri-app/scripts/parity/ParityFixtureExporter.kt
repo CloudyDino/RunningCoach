@@ -5,6 +5,7 @@ import com.runningcoach.domain.rules.AwayRule
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.QualityRules
 import com.runningcoach.domain.rules.SpreadLimits
+import com.runningcoach.domain.rules.VolumeRules
 import com.runningcoach.domain.rules.WeekSpreads
 import com.runningcoach.domain.rules.workoutVolume
 import kotlinx.datetime.toKotlinLocalDate
@@ -152,6 +153,7 @@ class ParityFixtureExporter {
                 qualityRuleScenario(),
                 layoffScenario(),
                 awayScenario(),
+                volumeScenario(),
             )
         Files.write(path, lines.joinToString("\n").plus("\n").toByteArray(StandardCharsets.UTF_8))
     }
@@ -200,6 +202,60 @@ class ParityFixtureExporter {
             }
         return "away-stretch\tAwayRule\t${draftsStr}||${changesStr}"
     }
+
+    /**
+     * The §6 volume rules over a steady two-week plan with a weekly ceiling (AC 46, 76–80) and a long run over
+     * the method's share (AC 48, 49): rule 1's weekly cuts and per-run advisories plus its spike-guard
+     * advisories, and rule 2's long-run cuts. Serialises each draft's identity fields, reason, finding,
+     * problem, title, action, date, compared values, uncovered runs and edits so the Rust port is held to the
+     * same cards.
+     */
+    private fun volumeScenario(): String {
+        val workouts =
+            (0..1).flatMap { w ->
+                val easy = if (w == 0) 4.0 else 5.0
+                val long = if (w == 0) 8.0 else 10.0
+                listOf(
+                    RuleFixtures.workout((100 + 7 * w).toLong(), 7 * w, listOf(RuleFixtures.easyMi(easy))),
+                    RuleFixtures.workout((100 + 7 * w + 2).toLong(), 7 * w + 2, listOf(RuleFixtures.easyMi(easy))),
+                    RuleFixtures.workout((100 + 7 * w + 4).toLong(), 7 * w + 4, listOf(RuleFixtures.easyMi(easy))),
+                    RuleFixtures.workout((100 + 7 * w + 6).toLong(), 7 * w + 6, listOf(RuleFixtures.longMi(long))),
+                )
+            }
+        val plan = RuleFixtures.plan(workouts)
+        val input =
+            RuleFixtures.input(plan, java.time.LocalDate.of(2027, 3, 1))
+                .copy(runsPerWeek = 4, volumeCeiling = 22.0)
+        val rule1 = VolumeRules.rule1(input)
+        val rule2 = VolumeRules.rule2(input)
+        val r1 = rule1.joinToString(";") { volumeDraft(it) }
+        val r2 = rule2.joinToString(";") { volumeDraft(it) }
+        return "volume-ceiling\tVolumeRules\t$r1||$r2"
+    }
+
+    /** One draft's parity-relevant fields: identity, text, action, date, compared values, uncovered and edits. */
+    private fun volumeDraft(d: com.runningcoach.domain.rules.RuleDraft): String =
+        listOf(
+            d.ruleId,
+            d.groupKey ?: "-",
+            sha(d.reason),
+            sha(d.citation),
+            d.currentValue?.let(::sha) ?: "-",
+            d.proposedValue?.let(::sha) ?: "-",
+            d.finding?.let(::sha) ?: "-",
+            d.problem ?: "-",
+            d.title?.let(::sha) ?: "-",
+            d.action?.toString() ?: "-",
+            d.change?.toString() ?: "-",
+            d.date?.toString() ?: "-",
+            d.target?.workout?.id?.toString() ?: "-",
+            d.subject?.workout?.id?.toString() ?: "-",
+            d.afterSteps?.let { sha(canonical(it)) } ?: "-",
+            d.comparedValues.joinToString(",") { sha(it) },
+            d.uncovered.sorted().joinToString(","),
+            d.notes.joinToString(",") { sha(it) },
+            d.edits.joinToString(",") { "${it.run.workout.id}:${bits(it.cut)}:${sha(canonical(it.steps))}" },
+        ).joinToString(":")
 
     private fun weekSpreadScenario(): String {
         val plan =
