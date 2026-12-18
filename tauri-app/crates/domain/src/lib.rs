@@ -36,6 +36,7 @@ pub mod down_week_math;
 pub mod down_weeks;
 pub mod english_date_format;
 pub mod event_status;
+pub mod fingerprint;
 pub mod folder_calendar;
 pub mod folder_snapshot;
 pub mod folder_workout;
