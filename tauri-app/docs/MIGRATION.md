@@ -29,12 +29,12 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `PlanGoal.kt` | `plan_goal.rs` | goal types, weeks, last day |
 | `PostRace.kt` | `post_race.rs` | recovery days, shares, max runs |
 | `GoalPrediction.kt` | `goal_prediction.rs` | predicted goal time, away adjustment |
-| `RunSpikeGuard.kt` | `run_spike_guard.rs` | rolling single-run limit (**`withPostRace` pending** — used only by the rules engine and verifier) |
+| `RunSpikeGuard.kt` | `run_spike_guard.rs` | rolling single-run limit + `withPostRace` (used by the rules engine and verifier) |
 | `Anchor.kt` + `ManualRaceResult.kt` | `anchor.rs` | fitness anchor selection, normalisation, easy-run estimate |
 | `DayAvailability.kt` | `availability.rs` | availability enum + day cap |
 | `AvailabilityRules.kt` | `availability_rules.rs` | parse/effective/day rules |
 | `HardDays.kt` + `WorkoutKind.kt` | `hard_days.rs` | race windows, hard-day classification |
-| `PlanAvailability.kt` | `plan_availability.rs` | resolved availability (**core only** — `around` pending, needs `CalendarSpan`/`Availabilities`) |
+| `PlanAvailability.kt` | `plan_availability.rs` | resolved availability + `around` (resolves from `CalendarSpan`s) |
 | `GradedReturn.kt` + `ReturnWindow` + `ReturnShares` | `graded_return.rs` | graded return after time away (kinds, window, shares, caps, strides) |
 | `GoalMove.kt` + `GoalBeforeLayoff.kt` + `GoalUpdate` | `goal_move.rs` | how time away moves a race goal |
 | `DisplayDateParse.kt` | `display_date_parse.rs` | java.time-compatible `d MMM yyyy` / ISO date parser (**year-range deviation**, see DECISIONS) |
@@ -120,19 +120,19 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `rules/CalendarRules.kt` | `calendar_rules.rs` | `CalendarRules.hardDays`, `.unavailableDays`, `.paces`, `PACE_TOLERANCE_SEC_PER_MI` (+ the private Hard/eased-session/move-advisory/band helpers) |
 | `rules/AwayRule.kt` | `away_rule.rs` | `AwayRule.drafts`, `.changes` (+ the private resolve/card/revision/returned/rewritten/move/fits/vPre helpers) |
 | `rules/VolumeRules.kt` | `volume_rules.rs` | `VolumeRules.rule1`, `.calendarRule1`, `.spikeRules`, `.weekLimits`, `.perRunCuts`, `.rule2`, `.calendarRule2`, `.rule5`, `.spikeShortened` (+ the private rises/riseCapOf/weekCuts/spreadLimits/weekDraft/perRunChain/chainNeed/spike*/longRun* helpers) |
+| `VerificationReport.kt` | `verification_report.rs` | `CheckStatus`, `CheckResult` (+`with_status`/`with_detail`), `VerificationReport`, `CheckNames` |
+| `PlanVerifier.kt` | `plan_verifier.rs` | `PlanVerifier.preWrite` (generated + analysed), `.verify`, `.verifyMove` (+ the private `AppliedPlanRef`/`VerificationScope`/`VerificationInput`/`MoveVerificationInput`/`MoveExpectedSlot`/`MoveExpectedEvent` types and every private check) |
 
-**Tests:** 282 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 284 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
 
 ### Domain — calculation
-- `RulesEngine.kt`, `PlanVerifier.kt`, `Realigner.kt` — rules, verification, realignment.
+- `RulesEngine.kt`, `Realigner.kt` — rules and realignment. (`PlanVerifier.kt` is ported — `plan_verifier.rs`.)
 - `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
-- `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
-  query methods are ported (`plan_availability.rs`). `CalendarSpan` is now ported too, so `around` is unblocked.
-- `RunSpikeGuard.withPostRace` is now ported (`run_spike_guard.rs`), used by `VolumeRules`. `PlanVerifier`
-  still waits on it. `AnalysisInput` is ported too, so the rules cluster's prerequisites are complete.
+- `RunSpikeGuard.withPostRace` is ported (`run_spike_guard.rs`), used by `VolumeRules` and `PlanVerifier`.
+  `AnalysisInput` is ported too, so the rules cluster's prerequisites are complete.
 - `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`).
   `RaceReadinessTest.kt` is now mirrored in `race_readiness.rs` (23 of its 24 tests; the first,
   `shared date presentation matches desktop for each month and extended years`, is a java.time-vs-Kotlin
@@ -181,6 +181,8 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
   long-run cuts, each draft's identity fields, reason, action, date, compared values,
   uncovered runs and edits). Regeneration and the comparison contract are in
   [`PARITY.md`](PARITY.md).
+- `PlanVerifier` is ported (`plan_verifier.rs`) but has no parity scenario yet — it is covered by unit
+  smoke tests in `plan_verifier.rs`; a JVM-fixture comparison for it is a follow-up.
 - `crates/wasm-core` and `apps/web` prove one Rust domain call through `wasm-bindgen` and a Svelte/Vite build.
 - Proptest suites and Playwright end-to-end tests remain pending.
 

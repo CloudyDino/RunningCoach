@@ -20,7 +20,7 @@ pub enum FolderCalendar {
 }
 
 /// The weekday's name as kotlinx-datetime's `DayOfWeek` spells it in the misaligned message.
-fn weekday_name(weekday: Weekday) -> &'static str {
+pub fn weekday_name(weekday: Weekday) -> &'static str {
     match weekday {
         Weekday::Mon => "MONDAY",
         Weekday::Tue => "TUESDAY",

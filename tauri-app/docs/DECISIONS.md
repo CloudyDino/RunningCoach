@@ -718,3 +718,38 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   over the method's share) serialises rule 1's weekly cuts, per-run/spike advisories and rule 2's
   long-run cuts — each draft's identity fields, reason, finding, problem, title, action, date,
   compared values, uncovered runs, notes and edits — and passes against the JVM oracle.
+
+## 2026-12-18 — PlanVerifier + PlanAvailability.around (batch 27)
+
+- **`PlanAvailability.around`** is ported into `plan_availability.rs` now that `CalendarSpan`,
+  `Availabilities.resolveRange` and `GradedReturn.window` exist. The `(before + planDays)` filter keeps
+  only the UNAVAILABLE keys; `stretches_of` sorts and dedups, so the union order with the recorded away
+  days does not matter.
+- **`PlanVerifier`'s two public `preWrite` overloads** become `pre_write_generated` and
+  `pre_write_analysed`, both delegating to a private `pre_write` (Rust has no overloads). Kotlin's
+  `preWrite(plan, today)` passes `spec.startDate` as the `requestedStartDate`; the Rust `PlanSpec`
+  field is a non-null `NaiveDate`, so it is boxed with `Some`.
+- **The `bands != null` classify branch** maps to `classify_with_bands(…, Some(bands), …)`; the
+  no-bands branch maps to `classify(…, labelled_paces(&workouts), …)` — Kotlin's no-bands overload
+  zones by label (`leafZone`) over `labelledPaces`, which is exactly Rust's `classify` with the
+  labelled paces passed in. `classify_with_bands(None)` would *not* match (it zones E without bands),
+  so the two branches are kept distinct rather than collapsed onto the `Option`.
+- **`Rule.R2.checkName`** (a Kotlin property) is `Rule::R2.check_name()`; the `acknowledged` filter
+  compares `Some(d.label.as_str()) == label` so a null label matches nothing, as Kotlin's `==` does.
+- **`weekday_name`** in `folder_calendar.rs` is now `pub` and reused for the misaligned-start message,
+  which needs kotlinx-datetime's `DayOfWeek` spelling ("MONDAY"), not chrono's ("Mon").
+- **Kotlin `List.toString()`** (`$violations`, `$flagged`) is a private `kotlin_list_to_string`
+  (`[a, b, c]`, `[]` when empty); the `joinToString()` cases use Rust's `.join(", ")`.
+- **`PlanType`'s enum name** in the no-long-run message is a private `plan_type_name` ("POST_RACE").
+- **The calendar check's `(expected.keys + actual.keys).sortedBy { it.first }`** is a
+  `BTreeSet<(NaiveDate, String)>`: Kotlin's set-union iteration order is not specified, and a stable
+  date-only sort would depend on it; sorting by (date, name) is the deterministic reading. Noted here
+  as the one place the port could diverge from the JVM if a same-date/different-name pair ever occurs.
+- **`duplicateEvent`'s group order** (first-appearance of workout ids, then encounter order of event
+  ids within each) is kept with a `Vec` of groups and a seen-pair set for the `distinct()`, since
+  Kotlin's `groupBy` is a `LinkedHashMap`.
+- **`CheckResult`** gains `with_status`/`with_detail`/`with_status_and_detail` for Kotlin's
+  `copy(status = …, detail = …)`.
+- **Parity coverage**: none yet — `PlanVerifier` is covered by two unit smoke tests in
+  `plan_verifier.rs` (an empty Monday folder reads back as a passing create with the checks in report
+  order; a doc-less workout fails the duration check). A JVM-fixture comparison is a follow-up.
