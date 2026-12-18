@@ -673,3 +673,23 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   `.expect`s it, as `plan_generator.rs` already does for the same call.
 - **`sortedWith(compareBy(date, id))`** is `sort_by_key` on the same tuple; Rust's sort is stable like
   Kotlin's, and race `Hard`s carry `i64::MIN` ids exactly as Kotlin's `Long.MIN_VALUE`.
+
+## 2026-12-17 — AwayRule (batch 25)
+
+- **Kotlin's generic private `cards` is split**: the port has `resolve` (shared stretch resolution,
+  returning the stretches with their `Away`) plus the two public entry points mapping a card or a
+  revision over it; behaviour is identical.
+- **`changes` is a `BTreeMap<i64, AwayChange>`** where Kotlin uses a `LinkedHashMap` keyed by workout
+  id: insertion order never mattered because `revision` ends with an explicit
+  `sortedWith(compareBy(date, id))`, which the port reproduces with `sort_by` on the same tuple
+  (Rust's sort is stable, as Kotlin's).
+- **The graded-return cap stays whole-unit**: Kotlin's `GradedReturn.cap` returns `Int?` and is
+  multiplied by `ProgressionRule.roundingUnit`; the port keeps the same shape (whole units via
+  `wholeUnits`, then `* rounding_unit` as `f64`), so `returned`'s `minOf`/`min` and the EASY
+  early-return epsilon compare the same numbers.
+- **`ownEasyPace` moved to `rule_draft.rs`** with the rest of the rule-draft helpers, shared with
+  `LayoffRule`/`LimitedRule` as in Kotlin (`RuleDraft.kt` owns it there too).
+- **Parity coverage**: the away scenario serialises every draft (`ruleId:sha(reason):encodable`)
+  and every change (`id:sha(name):sha(description):sha(written)`) so the port is held to the same
+  workouts, edits and encodability as the JVM oracle — see PORTING_NOTES items 7–8 for the two
+  harness bugs this scenario exposed.

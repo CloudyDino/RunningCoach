@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanGrid
+import com.runningcoach.domain.rules.AwayRule
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.QualityRules
 import com.runningcoach.domain.rules.SpreadLimits
@@ -150,8 +151,54 @@ class ParityFixtureExporter {
                 weekSpreadScenario(),
                 qualityRuleScenario(),
                 layoffScenario(),
+                awayScenario(),
             )
         Files.write(path, lines.joinToString("\n").plus("\n").toByteArray(StandardCharsets.UTF_8))
+    }
+
+    /**
+     * The Away card over a steady 4-week plan with one UNAVAILABLE away stretch (AC 61–68): four workouts
+     * removed inside the stretch and the return window's runs rewritten to one easy step each, capped by the
+     * graded return of the last clean week. Serialises each draft and every change so the Rust port is held
+     * to the same workouts, edits and encodability.
+     */
+    private fun awayScenario(): String {
+        val workouts =
+            (0..3).flatMap { w ->
+                val easy = if (w == 0) 4.0 else 5.0
+                val long = if (w == 0) 8.0 else 10.0
+                listOf(
+                    RuleFixtures.workout((100 + 7 * w).toLong(), 7 * w, listOf(RuleFixtures.easyMi(easy))),
+                    RuleFixtures.workout((100 + 7 * w + 2).toLong(), 7 * w + 2, listOf(RuleFixtures.easyMi(easy))),
+                    RuleFixtures.workout((100 + 7 * w + 4).toLong(), 7 * w + 4, listOf(RuleFixtures.easyMi(easy))),
+                    RuleFixtures.workout((100 + 7 * w + 6).toLong(), 7 * w + 6, listOf(RuleFixtures.longMi(long))),
+                )
+            }
+        val plan = RuleFixtures.plan(workouts)
+        val span =
+            CalendarSpan(
+                -1,
+                SpanKind.AWAY,
+                java.time.LocalDate.of(2027, 3, 14).toKotlinLocalDate(),
+                java.time.LocalDate.of(2027, 3, 20).toKotlinLocalDate(),
+                "",
+                null,
+                Availability.UNAVAILABLE,
+            )
+        val input =
+            RuleFixtures.input(plan, java.time.LocalDate.of(2027, 3, 9))
+                .copy(runsPerWeek = 4, calendarSpans = listOf(span))
+        val drafts = AwayRule.drafts(input)
+        val changes = AwayRule.changes(input)
+        val draftsStr = drafts.joinToString(";") { "${it.ruleId}:${sha(it.reason)}:${it.encodable}" }
+        val changesStr =
+            changes.joinToString(";") { c ->
+                val name = c.replacement?.let { sha(it.name) } ?: "-"
+                val desc = c.replacement?.let { sha(it.description.orEmpty()) } ?: "-"
+                val written = c.written?.let { sha(it) } ?: "-"
+                "${c.workout.workout.id}:$name:$desc:$written"
+            }
+        return "away-stretch\tAwayRule\t${draftsStr}||${changesStr}"
     }
 
     private fun weekSpreadScenario(): String {
