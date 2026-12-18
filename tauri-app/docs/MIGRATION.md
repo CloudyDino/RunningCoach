@@ -106,6 +106,7 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `RealignProposal.kt` | `realign_proposal.rs` | `RealignedPlan`, `RealignProposal` (`plan`, `shifted`, `acceptable`) |
 | `SuggestionAction.kt` | `suggestion_action.rs` | what accepting a suggestion does |
 | `Suggestion.kt` | `suggestion.rs` | one coaching suggestion + `diff()` |
+| `Fingerprint.kt` | `fingerprint.rs` | `fingerprint` (rule, target, SHA-256 of text + compared values) + `sha256Hex` |
 | `RuleTable.kt` | `rule_table.rs` | `RuleCheck`, `PlanFinding`, `FindingDetail` |
 | `DeviationCarry.kt` | `deviation_carry.rs` | `IndexedValue`, `DeviationCarry`, `carryDeviations` |
 | `DeviationAcknowledgement.kt` | `deviation_acknowledgement.rs` | `acknowledgesDeviation` |
@@ -123,7 +124,7 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `VerificationReport.kt` | `verification_report.rs` | `CheckStatus`, `CheckResult` (+`with_status`/`with_detail`), `VerificationReport`, `CheckNames` |
 | `PlanVerifier.kt` | `plan_verifier.rs` | `PlanVerifier.preWrite` (generated + analysed), `.verify`, `.verifyMove` (+ the private `AppliedPlanRef`/`VerificationScope`/`VerificationInput`/`MoveVerificationInput`/`MoveExpectedSlot`/`MoveExpectedEvent` types and every private check) |
 
-**Tests:** 284 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 286 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending

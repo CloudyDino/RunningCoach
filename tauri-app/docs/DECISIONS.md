@@ -753,3 +753,20 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **Parity coverage**: none yet — `PlanVerifier` is covered by two unit smoke tests in
   `plan_verifier.rs` (an empty Monday folder reads back as a passing create with the checks in report
   order; a doc-less workout fails the duration check). A JVM-fixture comparison is a follow-up.
+
+## 2026-12-18 — Fingerprint (batch 28)
+
+- **`Fingerprint.kt`** is ported as `fingerprint.rs`: `fingerprint` (rule, target, SHA-256 of the text
+  plus the pipe-joined compared values) and `sha256Hex`. It is a prerequisite the rules-engine cycle
+  (`RealignRule`, `RulesEngine`) and the move preview (`MoveService`) both call, ported ahead of them.
+- **SHA-256 is hand-rolled**, mirroring the implementation the parity harness already uses
+  (`rule_parity.rs`), rather than adding a `sha2` dependency — the domain crate stays lean
+  (chrono/ryu/fancy-regex), matching the repo's existing choice. The same code is now unit-tested
+  against the published FIPS 180-4 vectors for `""` and `"abc"`, and the parity scenarios already
+  validate it against the JVM.
+- **`desktopCompatibleUtf8` needs no port**: it only rewrites unpaired UTF-16 surrogates to `'?'`, and
+  a Rust `String` is always valid UTF-8 and cannot hold a surrogate, so `text.as_bytes()` is the exact
+  encoding for every string this crate can represent.
+- **A shared-helper note**: the parity harness keeps its own `sha256` copy; `fingerprint.rs` is now the
+  crate's canonical one. Refactoring the test onto it is a safe follow-up but was left untouched here
+  to avoid disturbing a validated harness.
