@@ -124,8 +124,9 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `RulesEngine.kt` (partial) | `rules_engine.rs` | workout-editing helpers (`snapshot`, `editedWorkout`, `editedPlanWorkout`, `writtenWorkout`, `stepsText`) + injury-reports cluster (`activeInjury`, `injuryReports`, `calendarReports`) + `calendarDrafts` + `planWeekLimits`; the analysis/suggestion/planChecks layer and the Realigner/RealignRule cycle are pending |
 | `VerificationReport.kt` | `verification_report.rs` | `CheckStatus`, `CheckResult` (+`with_status`/`with_detail`), `VerificationReport`, `CheckNames` |
 | `PlanVerifier.kt` | `plan_verifier.rs` | `PlanVerifier.preWrite` (generated + analysed), `.verify`, `.verifyMove` (+ the private `AppliedPlanRef`/`VerificationScope`/`VerificationInput`/`MoveVerificationInput`/`MoveExpectedSlot`/`MoveExpectedEvent` types and every private check) |
+| `CalendarWorkouts.kt` | `calendar_workouts.rs` | `CalendarSchedule` (+`fixed`/`analysis_input`), `CalendarWorkouts.schedule`/`.span`/`.isLoose`/`.isReadable` (+ the private `isRun`/`RACE_CATEGORIES`/`FOLDER_NAME`) |
 
-**Tests:** 288 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 290 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -164,9 +165,11 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
   with that batch too.
 
 ### Domain — calendar
-- `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt` — both depend on `AnalysisInput` (the rules cluster),
-  so they wait on it; `AnalysedPlan`, `WorkoutClassifier` and `Revisable` are now ported. The rest of the
-  calendar domain (`CalendarEvent`, `CalendarSpan`, `FolderCalendar`, `Availabilities`, `EventStatus`,
+- `CalendarWorkouts.kt` is ported (`calendar_workouts.rs`). `CalendarWorkoutEdits.kt` still waits: it
+  needs `MoveCheck.kt`'s `MoveChange`/`MoveViolation` types and its check constants (`RACE_FIXED`,
+  `RAN_TODAY`, `NO_TIME_ZONE`, `UNAVAILABLE_DAY`, `LIMITED_DAY`, `PAST`), which in turn wait on
+  `RulesEngine.planFindingTargets` (the rules-engine cycle). The rest of the calendar domain
+  (`CalendarEvent`, `CalendarSpan`, `FolderCalendar`, `Availabilities`, `EventStatus`,
   `CalendarEventRanges`, `CalendarPlanNotes`, `CalendarConstants`) is ported.
 
 ### Data / I/O

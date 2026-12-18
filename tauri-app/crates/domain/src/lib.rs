@@ -19,6 +19,7 @@ pub mod calendar_math;
 pub mod calendar_plan_notes;
 pub mod calendar_rules;
 pub mod calendar_span;
+pub mod calendar_workouts;
 pub mod changeable_day;
 pub mod changed_longest_runs;
 pub mod classified_workout;

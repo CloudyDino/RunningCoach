@@ -792,3 +792,32 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **Tests**: two unit tests cover the cluster (an open calendar report is the active injury and a
   resolved one is not; a stops-training SICK span covering today is active without a report marker).
   The cluster's primitives (`CalendarSpan` injury methods, `mergeInjuryReports`) are already tested.
+
+## 2026-12-18 — CalendarWorkouts (batch 30)
+
+- **`CalendarWorkouts.kt` is ported** (`calendar_workouts.rs`) ahead of the mutually-dependent
+  rules-engine cycle. It depends only on the ported `AnalysisInput`/`AnalysedPlan`/`WorkoutClassifier`/
+  `Revisable`/calendar-event stack, so it lands as a safe, self-contained building block.
+  `CalendarWorkoutEdits.kt` still waits: it needs `MoveCheck.kt`'s `MoveChange`/`MoveViolation` types
+  and check constants, which wait on `RulesEngine.planFindingTargets` (the cycle).
+- **`CalendarSchedule`** is a struct with the six Kotlin fields plus `fixed()` (the computed
+  `plan.workouts - loose`) and `analysis_input()` (Kotlin's `history.copy(...)` → `history.clone()`
+  with the named fields overwritten). `judgedWeeks = wholeWeeks` is always a non-null set, so the Rust
+  `Option<BTreeSet<i32>>` field is set to `Some(whole_weeks)`.
+- **Kotlin `..` is inclusive, `until` is exclusive.** `runsPerWeek` ranges `(0 until weekCount)`
+  (exclusive → `0..week_count()`); `whole` ranges `(0..weekIndexFrom(start, last))` (inclusive →
+  `0..=last_week`). The `whole` filter also requires the week's Monday to be ≥ the span's first day and
+  its Sunday ≤ the span's last, and the week not to be unread.
+- **`runsPerWeek`** is `(0..week_count()).map(week(i).len()).max().unwrap_or(1).max(1)` — Kotlin's
+  `maxOfOrNull { … }?.coerceAtLeast(1) ?: 1`; `Vec::len()` is `usize`, cast to `i32`.
+- **`schedule`'s race map** is built by inserting into a `BTreeMap` in event order, so a duplicate
+  date keeps the last name, matching Kotlin's `associate`. `race_days` for `classify_calendar` is the
+  map's keys as a `BTreeSet`.
+- **`span`** keeps Kotlin's `takeIf { it >= today } ?: first` as an `if`; `periods` is
+  `days_between_long / DAYS_PER_WEEK + 1` and the stretch ends `periods * DAYS_PER_WEEK - 1` days after
+  the start. `DateStretch::new`/`days` were already ported.
+- **Visibility**: `FOLDER_ID`, `is_loose`, `is_readable`, `schedule`, `span` are `pub`; `FOLDER_NAME`,
+  `RACE_CATEGORIES`, `is_run` stay module-private, as in Kotlin.
+- **Tests**: two unit tests pin `span` from a Thursday (opens mid-week, starts at the Thursday) and
+  from a Monday (starts at the Monday). The full `schedule` path is exercised once the rules-engine
+  cycle lands the JVM fixture parity for it.
