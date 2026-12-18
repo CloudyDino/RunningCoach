@@ -121,16 +121,20 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `rules/CalendarRules.kt` | `calendar_rules.rs` | `CalendarRules.hardDays`, `.unavailableDays`, `.paces`, `PACE_TOLERANCE_SEC_PER_MI` (+ the private Hard/eased-session/move-advisory/band helpers) |
 | `rules/AwayRule.kt` | `away_rule.rs` | `AwayRule.drafts`, `.changes` (+ the private resolve/card/revision/returned/rewritten/move/fits/vPre helpers) |
 | `rules/VolumeRules.kt` | `volume_rules.rs` | `VolumeRules.rule1`, `.calendarRule1`, `.spikeRules`, `.weekLimits`, `.perRunCuts`, `.rule2`, `.calendarRule2`, `.rule5`, `.spikeShortened` (+ the private rises/riseCapOf/weekCuts/spreadLimits/weekDraft/perRunChain/chainNeed/spike*/longRun* helpers) |
+| `RulesEngine.kt` (partial) | `rules_engine.rs` | workout-editing helpers (`snapshot`, `editedWorkout`, `editedPlanWorkout`, `writtenWorkout`, `stepsText`) + injury-reports cluster (`activeInjury`, `injuryReports`, `calendarReports`) + `calendarDrafts` + `planWeekLimits`; the analysis/suggestion/planChecks layer and the Realigner/RealignRule cycle are pending |
 | `VerificationReport.kt` | `verification_report.rs` | `CheckStatus`, `CheckResult` (+`with_status`/`with_detail`), `VerificationReport`, `CheckNames` |
 | `PlanVerifier.kt` | `plan_verifier.rs` | `PlanVerifier.preWrite` (generated + analysed), `.verify`, `.verifyMove` (+ the private `AppliedPlanRef`/`VerificationScope`/`VerificationInput`/`MoveVerificationInput`/`MoveExpectedSlot`/`MoveExpectedEvent` types and every private check) |
 
-**Tests:** 286 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 288 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
 
 ### Domain — calculation
-- `RulesEngine.kt`, `Realigner.kt` — rules and realignment. (`PlanVerifier.kt` is ported — `plan_verifier.rs`.)
+- `RulesEngine.kt` (analysis/suggestion/planChecks layer), `Realigner.kt`, `rules/RealignRule.kt` — the
+  mutually-dependent rules engine and realignment cycle. (`PlanVerifier.kt` is ported —
+  `plan_verifier.rs`; RulesEngine's workout-editing helpers, injury-reports cluster, `calendarDrafts`
+  and `planWeekLimits` are ported — `rules_engine.rs`.)
 - `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
 - `RunSpikeGuard.withPostRace` is ported (`run_spike_guard.rs`), used by `VolumeRules` and `PlanVerifier`.
   `AnalysisInput` is ported too, so the rules cluster's prerequisites are complete.
