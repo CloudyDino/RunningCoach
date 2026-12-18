@@ -119,6 +119,7 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `rules/LimitedRule.kt` | `limited_rule.rs` | `LimitedRule.drafts` (+ the private eased/shortened-to-cap/draft helpers) |
 | `rules/CalendarRules.kt` | `calendar_rules.rs` | `CalendarRules.hardDays`, `.unavailableDays`, `.paces`, `PACE_TOLERANCE_SEC_PER_MI` (+ the private Hard/eased-session/move-advisory/band helpers) |
 | `rules/AwayRule.kt` | `away_rule.rs` | `AwayRule.drafts`, `.changes` (+ the private resolve/card/revision/returned/rewritten/move/fits/vPre helpers) |
+| `rules/VolumeRules.kt` | `volume_rules.rs` | `VolumeRules.rule1`, `.calendarRule1`, `.spikeRules`, `.weekLimits`, `.perRunCuts`, `.rule2`, `.calendarRule2`, `.rule5`, `.spikeShortened` (+ the private rises/riseCapOf/weekCuts/spreadLimits/weekDraft/perRunChain/chainNeed/spike*/longRun* helpers) |
 
 **Tests:** 282 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
@@ -130,8 +131,8 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 - `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
 - `PlanAvailability.around` — the companion that resolves availability from `CalendarSpan`s; the struct and its
   query methods are ported (`plan_availability.rs`). `CalendarSpan` is now ported too, so `around` is unblocked.
-- `RunSpikeGuard.withPostRace` — used only by `Realigner`/`VolumeRules`/`PlanVerifier`, all pending.
-  `AnalysisInput` is now ported too, so the rules cluster's prerequisites are complete.
+- `RunSpikeGuard.withPostRace` is now ported (`run_spike_guard.rs`), used by `VolumeRules`. `PlanVerifier`
+  still waits on it. `AnalysisInput` is ported too, so the rules cluster's prerequisites are complete.
 - `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`).
   `RaceReadinessTest.kt` is now mirrored in `race_readiness.rs` (23 of its 24 tests; the first,
   `shared date presentation matches desktop for each month and extended years`, is a java.time-vs-Kotlin
@@ -175,8 +176,10 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 ### Parity harness (issue #22)
 - `crates/domain/tests/plan_parity.rs` consumes all 2,700 JVM-generated `PlanGrid` cases.
 - `crates/domain/tests/rule_parity.rs` consumes focused JVM fixtures for `WeekSpread`,
-  `LayoffRule`, `QualityRules`, and `AwayRule` (drafts + every change's edit hashes and
-  encodability). Regeneration and the comparison contract are in
+  `LayoffRule`, `QualityRules`, `AwayRule` (drafts + every change's edit hashes and
+  encodability), and `VolumeRules` (rule 1 weekly cuts, per-run/spike advisories and rule 2
+  long-run cuts, each draft's identity fields, reason, action, date, compared values,
+  uncovered runs and edits). Regeneration and the comparison contract are in
   [`PARITY.md`](PARITY.md).
 - `crates/wasm-core` and `apps/web` prove one Rust domain call through `wasm-bindgen` and a Svelte/Vite build.
 - Proptest suites and Playwright end-to-end tests remain pending.

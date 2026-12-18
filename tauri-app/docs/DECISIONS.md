@@ -693,3 +693,28 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   and every change (`id:sha(name):sha(description):sha(written)`) so the port is held to the same
   workouts, edits and encodability as the JVM oracle — see PORTING_NOTES items 7–8 for the two
   harness bugs this scenario exposed.
+
+## 2026-12-17 — VolumeRules (batch 26)
+
+- **Kotlin's two overloaded `rule1`/`spikeRules` entry points** become `rule1`/`calendar_rule1`
+  (both delegating to a private `rule1_with(input, per_run)`) and `spike_rules`/`spike_rules_with`;
+  Rust has no overloads, so the private arity differences get distinct names.
+- **`WeekTrims`' closures are `Box<dyn Fn>`** (`must_cut`, `chain_need`) because they capture the
+  per-run-limit map and the chain/input/plan/step by reference; `SpreadLimits::must_cut` is
+  `&dyn Fn`, taken from the box with `.as_ref()`.
+- **`spike_week_edits` keeps Kotlin's insertion order** for the edited-run set: the accepted targets
+  first (in violation order), then the week's own order for the rest. Kotlin's `associate`/`associateBy`
+  are `LinkedHashMap`s, so a `BTreeMap` keyed by workout id would reorder the edits; the port keeps a
+  `week_order: Vec<i64>` and builds the union in that order.
+- **`volumes.indices.maxBy { volumes[it] }`** (rule 5's `highest`) is a strict-`>` fold, taking the
+  *first* maximum as Kotlin's `maxBy` does (Rust's `Iterator::max_by` takes the last).
+- **`SpikeViolation`/`PerRunChain`/`Rise`/`RiseCap`/`Bound`/`LongRunLimit`/`SpikeWeekEdits`/
+  `SpikeWeekDrafts`** are module-private structs mirroring Kotlin's private classes;
+  `SHORTENED_KINDS` is a `const [WorkoutKind; 2]` and the kind check is `.contains(&run.kind)`.
+- **`RunSpikeGuard.withPostRace`** is ported into `run_spike_guard.rs` (it was the last unported
+  member); `spike_history` uses it and keeps `distinctBy { date to volume }` with a `Vec` of seen
+  pairs, since `f64` is not `Ord` for a `BTreeSet` key.
+- **Parity coverage**: a new `volume-ceiling` scenario (steady two-week plan, weekly ceiling, long run
+  over the method's share) serialises rule 1's weekly cuts, per-run/spike advisories and rule 2's
+  long-run cuts — each draft's identity fields, reason, finding, problem, title, action, date,
+  compared values, uncovered runs, notes and edits — and passes against the JVM oracle.
