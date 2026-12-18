@@ -29,6 +29,17 @@ oracle via the `DumpPlans.java` harness, unless noted otherwise.
    same corpus). Kotlin's `sessionsWithin(...).orEmpty()` turns unavailable race-week sessions into
    easy days; Rust's `?` returned `None` into the fallback shared-week allocator, dropping a pre-race
    easy run or retaining the wrong session/easy kind. The Rust path now also uses an empty session list.
+7. **The rule-parity harness built workouts without descriptions** (batch 25, caught by the new away
+   scenario). Kotlin's `RuleFixtures.workout` sets `description` to the encoded steps whenever the doc
+   is fully encodable; the Rust `workout()` helper hardcoded `None`, so any oracle output reading a
+   workout's text (an Away card's `encodable`/`written`, a suggestion preview) diverged on the Rust
+   side. The helper now mirrors the Kotlin fixture.
+8. **The away scenario's week range was one week short** (batch 25). The Kotlin exporter builds a
+   steady plan over `(0..3)` — four weeks — while the Rust scenario was first written as `(0..3i32)`
+   — three — so the return window's last three workouts did not exist in the Rust plan and the
+   change-set comparison failed with "5 changes vs 8". The `AwayRule` port itself was faithful
+   throughout (verified by instrumenting `revision`/`returned` against the oracle's values); the
+   range now matches and the scenario passes.
 
 ## Improvement opportunities (Kotlin-parity complexity that Rust can drop later)
 

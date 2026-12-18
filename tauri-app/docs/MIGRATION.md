@@ -118,6 +118,7 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `rules/InjuryRules.kt` | `injury_rules.rs` | `InjuryRules.rule8`, `.confirm`, `.rule7` (+ the private cut-marker, hill-drop and citation helpers) |
 | `rules/LimitedRule.kt` | `limited_rule.rs` | `LimitedRule.drafts` (+ the private eased/shortened-to-cap/draft helpers) |
 | `rules/CalendarRules.kt` | `calendar_rules.rs` | `CalendarRules.hardDays`, `.unavailableDays`, `.paces`, `PACE_TOLERANCE_SEC_PER_MI` (+ the private Hard/eased-session/move-advisory/band helpers) |
+| `rules/AwayRule.kt` | `away_rule.rs` | `AwayRule.drafts`, `.changes` (+ the private resolve/card/revision/returned/rewritten/move/fits/vPre helpers) |
 
 **Tests:** 282 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
@@ -174,7 +175,8 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 ### Parity harness (issue #22)
 - `crates/domain/tests/plan_parity.rs` consumes all 2,700 JVM-generated `PlanGrid` cases.
 - `crates/domain/tests/rule_parity.rs` consumes focused JVM fixtures for `WeekSpread`,
-  `LayoffRule`, and `QualityRules`. Regeneration and the comparison contract are in
+  `LayoffRule`, `QualityRules`, and `AwayRule` (drafts + every change's edit hashes and
+  encodability). Regeneration and the comparison contract are in
   [`PARITY.md`](PARITY.md).
 - `crates/wasm-core` and `apps/web` prove one Rust domain call through `wasm-bindgen` and a Svelte/Vite build.
 - Proptest suites and Playwright end-to-end tests remain pending.

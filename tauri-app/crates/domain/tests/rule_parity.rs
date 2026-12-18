@@ -6,6 +6,9 @@ use chrono::NaiveDate;
 use runningcoach_domain::accepted_deviation::AcceptedDeviation;
 use runningcoach_domain::analysed_plan::AnalysedPlan;
 use runningcoach_domain::analysis_input::AnalysisInput;
+use runningcoach_domain::availability::Availability;
+use runningcoach_domain::away_rule::AwayRule;
+use runningcoach_domain::calendar_span::CalendarSpan;
 use runningcoach_domain::constants::METERS_PER_MILE;
 use runningcoach_domain::folder_snapshot::FolderSnapshot;
 use runningcoach_domain::layoff_rule::LayoffRule;
@@ -17,6 +20,7 @@ use runningcoach_domain::realign_input::RealignInput;
 use runningcoach_domain::revisable::Revisable;
 use runningcoach_domain::rule_draft::workout_volume;
 use runningcoach_domain::run_activity::RunActivity;
+use runningcoach_domain::span_kind::SpanKind;
 use runningcoach_domain::training_method::{DanielsMethod, TrainingMethod};
 use runningcoach_domain::week_spread::{SpreadLimits, WeekSpreads};
 use runningcoach_domain::workout_classifier;
@@ -41,6 +45,7 @@ fn kotlin_rule_scenarios_match_week_spread_layoff_and_quality_rules() {
     week_spread(rows[&("user-example", "WeekSpread")]);
     quality(rows[&("four-t-reps", "QualityRules")]);
     layoff(rows[&("ten-day-gap", "LayoffRule")]);
+    away(rows[&("away-stretch", "AwayRule")]);
 }
 
 fn week_spread(expected: &str) {
@@ -240,6 +245,93 @@ fn layoff(expected: &str) {
     assert_eq!(actual, expected);
 }
 
+/// The Away card over a steady 4-week plan with one UNAVAILABLE away stretch: four workouts removed
+/// inside the stretch and the return window's runs rewritten to one easy step each. Mirrors the
+/// exporter's `awayScenario`; holds the Rust port to the same drafts, changes and encodability.
+fn away(expected: &str) {
+    let (method, bands) = daniels();
+    let workouts: Vec<PlanWorkout> = (0..4i32)
+        .flat_map(|w| {
+            let easy_mi = if w == 0 { 4.0 } else { 5.0 };
+            let long_mi = if w == 0 { 8.0 } else { 10.0 };
+            let id = 100 + 7 * w;
+            vec![
+                workout(
+                    id as i64,
+                    7 * w,
+                    vec![StepNode::Leaf(easy(&bands, easy_mi, step_labels::EASY))],
+                ),
+                workout(
+                    (id + 2) as i64,
+                    7 * w + 2,
+                    vec![StepNode::Leaf(easy(&bands, easy_mi, step_labels::EASY))],
+                ),
+                workout(
+                    (id + 4) as i64,
+                    7 * w + 4,
+                    vec![StepNode::Leaf(easy(&bands, easy_mi, step_labels::EASY))],
+                ),
+                workout(
+                    (id + 6) as i64,
+                    7 * w + 6,
+                    vec![StepNode::Leaf(easy(&bands, long_mi, step_labels::LONG))],
+                ),
+            ]
+        })
+        .collect();
+    let plan = classify(workouts, &method, &bands);
+    let span = CalendarSpan::new(
+        -1,
+        SpanKind::Away,
+        date(2027, 3, 14),
+        date(2027, 3, 20),
+        "",
+        None,
+        Availability::Unavailable,
+    );
+    let mut input = input(plan, date(2027, 3, 9));
+    input.runs_per_week = 4;
+    input.calendar_spans = vec![span];
+    let drafts = AwayRule::drafts(&input);
+    let changes = AwayRule::changes(&input);
+    let drafts_str = drafts
+        .iter()
+        .map(|d| {
+            format!(
+                "{}:{}:{}",
+                d.rule_id,
+                sha256(d.reason.as_bytes()),
+                d.encodable
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(";");
+    let changes_str = changes
+        .iter()
+        .map(|c| {
+            format!(
+                "{}:{}:{}:{}",
+                c.workout.workout.id,
+                c.replacement
+                    .as_ref()
+                    .map(|r| sha256(r.name.as_bytes()))
+                    .unwrap_or_else(|| "-".into()),
+                c.replacement
+                    .as_ref()
+                    .map(|r| sha256(r.description.as_deref().unwrap_or("").as_bytes()))
+                    .unwrap_or_else(|| "-".into()),
+                c.written
+                    .as_ref()
+                    .map(|w| sha256(w.as_bytes()))
+                    .unwrap_or_else(|| "-".into()),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(";");
+    let actual = format!("{drafts_str}||{changes_str}");
+    assert_eq!(actual, expected);
+}
+
 fn daniels() -> (
     TrainingMethod,
     runningcoach_domain::training_method::MethodBands,
@@ -279,14 +371,28 @@ fn folder() -> FolderSnapshot {
     }
 }
 
+/// `RuleFixtures.workout`: a workout as the app writes it — its description is its encoded steps when
+/// they encode, else null. Without this the harness diverges from the oracle on anything that reads a
+/// workout's text (an Away card's `encodable`/`written`, a suggestion preview).
 fn workout(id: i64, day: i32, steps: Vec<StepNode>) -> PlanWorkout {
+    let doc = WorkoutDoc {
+        steps: steps.clone(),
+    };
+    let description = if workout_classifier::is_fully_encodable(Some(&doc)) {
+        Some(
+            runningcoach_domain::workout_encoder::encode(&steps, DistanceUnit::MI)
+                .expect("a fully encodable doc encodes"),
+        )
+    } else {
+        None
+    };
     PlanWorkout {
         id,
         folder_id: 900,
         day,
         name: format!("Run {id}"),
-        description: None,
-        doc: Some(WorkoutDoc { steps }),
+        description,
+        doc: Some(doc),
     }
 }
 
