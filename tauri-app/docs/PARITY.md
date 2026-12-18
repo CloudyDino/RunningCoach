@@ -1,6 +1,6 @@
 # Kotlin/Rust domain parity
 
-The parent Kotlin repository is the behavioural oracle. The parity corpus is generated
+The sibling Kotlin repository at `../app` is the behavioural oracle. The parity corpus is generated
 from that repository's real `PlanGrid`, `PlanRequestValidator`, `PlanGenerator`, `WeekSpreads`,
 `LayoffRule`, and `QualityRules` code; no Rust output is used to produce it.
 
@@ -13,14 +13,13 @@ scripts/parity/regenerate-plan-fixtures.sh
 ```
 
 The script injects `scripts/parity/ParityFixtureExporter.kt` into the oracle's JVM test source set
-for that invocation, runs only `ParityFixtureExporter.exportParityFixtures`, and leaves the parent
-Kotlin app unchanged. `RC_ORACLE_REPO` may select another local oracle checkout; otherwise the repository root
-is used. It records the exact Git
+for that invocation, runs only `ParityFixtureExporter.exportParityFixtures`, and leaves `../app`
+unchanged. `RC_ORACLE_REPO` may select another local oracle checkout. It records the exact Git
 revision in `crates/domain/tests/fixtures/parity/.source-revision`.
 
 Current fixtures:
 
-- oracle revision: `c94c236cd7b6a1cb4ae0e8bac75ffb62c83523d1`
+- oracle revision: `bf1374e2eb84c0136e7e5f37eefe89c4f31f6aa9`
 - `plan-corpus.tsv`: all 2,700 `PlanGrid.cases` (both methods, five race distances, 3–7 runs,
   8/12/19 weeks, six volume bases, three ceiling states, rotating VDOT, unit, down-week, and
   past-peak axes)
@@ -49,6 +48,6 @@ cargo test -p runningcoach-domain --test plan_parity
 cargo test -p runningcoach-domain --test rule_parity
 ```
 
-At oracle revision `c94c236c...`, all 2,700 complete generator cases and all three focused rule
+At oracle revision `bf1374e2...`, all 2,700 complete generator cases and all three focused rule
 scenarios pass. The test intentionally fails any non-exact difference rather than weakening the
 oracle or adding a tolerance.

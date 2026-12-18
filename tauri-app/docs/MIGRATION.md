@@ -1,7 +1,6 @@
 # Migration inventory — what is ported and what is pending
 
-The Kotlin app at the repository root (`..`) is the behavioural oracle. This file tracks the port's
-progress against it.
+The Kotlin app in `../app` is the behavioural oracle. This file tracks the port's progress against it.
 "Ported" means the calculation logic is in Rust with tests mirroring the Kotlin `commonTest` cases; it does
 **not** mean the feature is user-facing yet (the UI is deliberately minimal — see `DECISIONS.md`).
 Bugs found while porting and improvement opportunities are marked down in `PORTING_NOTES.md`.
@@ -116,8 +115,11 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `rules/WeekSpread.kt` | `week_spread.rs` | `WeekCut`, `FirstCut`, `SpreadLimits`, `WeekSpread`, `shownVolume`, `WeekSpreads.easyFloor`, `WeekSpreads.spread` |
 | `rules/LayoffRule.kt` | `layoff_rule.rs` | `LayoffRule.rule0`, `.layoff`, `.missedStretches`, `.preBreakMean`, `NEW_RACE_ADVICE`, `CITATION` |
 | `rules/QualityRules.kt` | `quality_rules.rs` | `QualityRules.rule3`, `.rule4`, `.rule6`, `.threshold`, `.withinCaps` (+ the private cap/rep-search helpers) |
+| `rules/InjuryRules.kt` | `injury_rules.rs` | `InjuryRules.rule8`, `.confirm`, `.rule7` (+ the private cut-marker, hill-drop and citation helpers) |
+| `rules/LimitedRule.kt` | `limited_rule.rs` | `LimitedRule.drafts` (+ the private eased/shortened-to-cap/draft helpers) |
+| `rules/CalendarRules.kt` | `calendar_rules.rs` | `CalendarRules.hardDays`, `.unavailableDays`, `.paces`, `PACE_TOLERANCE_SEC_PER_MI` (+ the private Hard/eased-session/move-advisory/band helpers) |
 
-**Tests:** 276 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 282 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -148,6 +150,11 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 - `QualityRules.kt` has no JVM test file of its own; its rules-3/4/6 coverage inside `PlanRulesTest.kt`
   (JVM-only) moves with the rules-engine batch. Its `commonTest` counterpart is mirrored in
   `quality_rules.rs`.
+- `InjuryRulesTest.kt` — JVM-only (445 lines), builds plans through `RuleFixtures`/`WorkoutClassifier`;
+  it moves with the rules-engine batch. Its `commonTest` counterpart is mirrored in `injury_rules.rs`.
+- `LimitedRuleCommonTest.kt` is mirrored in `limited_rule.rs` up to its `RulesEngine.analyse`
+  assertions, which move with the rules-engine batch. `LimitedRuleTest.kt` (JVM, 150 lines) moves
+  with that batch too.
 
 ### Domain — calendar
 - `CalendarWorkouts.kt`, `CalendarWorkoutEdits.kt` — both depend on `AnalysisInput` (the rules cluster),
