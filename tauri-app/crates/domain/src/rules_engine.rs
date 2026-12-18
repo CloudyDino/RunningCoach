@@ -1,14 +1,28 @@
 //! The workout-editing helpers of RulesEngine.kt — the workout text a suggestion or an Away card shows
-//! and the text Accept writes.
+//! and the text Accept writes — plus the injury-reports cluster and the calendar-drafts builder.
 //!
-//! The rest of RulesEngine.kt (`analyse`, `suggestion`, `droppedDeviations`, `shownPanes`,
-//! `withoutWeekCovered`, `displayOrder`) is pending; see `docs/MIGRATION.md`. AwayRule needs [`snapshot`]
-//! and [`edited_plan_workout`], so this helper cluster is ported first and the engine proper follows.
+//! The analysis and suggestion layer (`analyse`, `analyseCalendar`, `suggestion`, `weekSuggestion`,
+//! `planChecks`, `planFindingTargets`, `droppedDeviations`, `shownPanes`, `withoutWeekCovered`,
+//! `displayOrder`) and the Realigner/RealignRule cycle are pending; see `docs/MIGRATION.md`. AwayRule
+//! needs [`snapshot`] and [`edited_plan_workout`], so this helper cluster is ported first and the
+//! engine proper follows.
 
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
+
+use crate::analysis_input::AnalysisInput;
+use crate::calendar_rules::CalendarRules;
 use crate::classified_workout::ClassifiedWorkout;
+use crate::injury_report::{merge_injury_reports, InjuryReport};
+use crate::injury_rules::InjuryRules;
+use crate::layoff_rule::LayoffRule;
+use crate::limited_rule::LimitedRule;
 use crate::plan_workout::PlanWorkout;
+use crate::rule_draft::RuleDraft;
 use crate::suggestion_diff::{WorkoutSnapshot, INCOMPLETE_STEP};
 use crate::training_method::TrainingMethod;
+use crate::volume_rules::VolumeRules;
 use crate::workout_classifier;
 use crate::workout_encoder::{self, EncodeError};
 use crate::workout_model::{DistanceUnit, LeafStep, StepNode, WorkoutDoc};
@@ -179,5 +193,212 @@ fn leaf_text(
             leaf.label.as_deref().unwrap_or(""),
             INCOMPLETE_STEP
         )
+    }
+}
+
+/// By Monday, the volume the plan of `input` is held to each week ending today or later by its own rule 1
+/// ([`VolumeRules::week_limits`]): loose calendar workouts beside the applied plan are held to these
+/// (DOMAIN "Calendar workouts").
+pub fn plan_week_limits(input: &AnalysisInput) -> BTreeMap<NaiveDate, f64> {
+    VolumeRules::week_limits(input)
+}
+
+/// The calendar workout checks' drafts: rule 8 alone while an injury report is open, as for a plan
+/// (AC 31); else rule 0, time away, limited days, rule 1's weekly volume and per-run length, rule 2's
+/// long-run share, hard days and paces.
+pub fn calendar_drafts(input: &AnalysisInput) -> Vec<RuleDraft> {
+    if let Some(report) = active_injury(input) {
+        return InjuryRules::rule8(input, &report);
+    }
+    // Kotlin flattens a list of rule-draft functions over the input; each has the same signature, so they
+    // coerce to one fn-pointer type.
+    let rules: [fn(&AnalysisInput) -> Vec<RuleDraft>; 9] = [
+        LayoffRule::rule0,
+        CalendarRules::unavailable_days,
+        LimitedRule::drafts,
+        VolumeRules::calendar_rule1,
+        VolumeRules::per_run_cuts,
+        VolumeRules::spike_rules,
+        VolumeRules::calendar_rule2,
+        CalendarRules::hard_days,
+        CalendarRules::paces,
+    ];
+    let mut drafts = Vec::new();
+    for rule in rules {
+        drafts.extend(rule(input));
+    }
+    drafts
+}
+
+/// An unresolved RunningCoach report, or a legacy UNAVAILABLE SICK or INJURED span, covering today is
+/// active (AC 32, AC 17); a resolved report is excluded even when its inclusive last day is today.
+/// Holidays and away periods never count (AC 38).
+pub fn active_injury(input: &AnalysisInput) -> Option<InjuryReport> {
+    // Kotlin's `maxByOrNull { it.startDate }` keeps the FIRST maximum, so a strict-`>` fold (Rust's
+    // `max_by` would keep the last).
+    injury_reports(input)
+        .into_iter()
+        .filter(|report| report.active())
+        .reduce(|acc, report| {
+            if report.start_date > acc.start_date {
+                report
+            } else {
+                acc
+            }
+        })
+}
+
+/// `input`'s injury reports: its own, with the tagged calendar reports merged over those sharing a start
+/// date.
+fn injury_reports(input: &AnalysisInput) -> Vec<InjuryReport> {
+    let calendar = calendar_reports(input);
+    merge_injury_reports(&input.injury_reports, &calendar)
+}
+
+/// The calendar spans that are injury reports: a tagged report event starting on or before today, or a
+/// span that stops training and covers today.
+fn calendar_reports(input: &AnalysisInput) -> Vec<InjuryReport> {
+    input
+        .calendar_spans
+        .iter()
+        .filter_map(|span| {
+            if span.injury_report_event() && span.first <= input.today {
+                Some(InjuryReport {
+                    start_date: span.first,
+                    note: span.name.clone(),
+                    resolved_on: span.injury_resolved_on(),
+                    from_calendar: true,
+                    calendar_event_id: Some(span.event_id),
+                })
+            } else if span.stops_training() && span.covers(input.today) {
+                Some(InjuryReport {
+                    start_date: span.first,
+                    note: span.name.clone(),
+                    resolved_on: None,
+                    from_calendar: true,
+                    calendar_event_id: Some(span.event_id),
+                })
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::availability::Availability;
+    use crate::calendar_span::{CalendarSpan, InjuryCalendarReport};
+    use crate::plan_intent::PlanIntent;
+    use crate::revisable::Revisable;
+    use crate::span_kind::SpanKind;
+    use std::collections::BTreeSet;
+
+    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, day).expect("a real date")
+    }
+
+    fn input(today: NaiveDate, calendar_spans: Vec<CalendarSpan>) -> AnalysisInput {
+        AnalysisInput {
+            today,
+            plan: None,
+            method_known: true,
+            runs_per_week: 3,
+            volume_ceiling: None,
+            activities: vec![],
+            activities_from: today,
+            wellness: vec![],
+            injury_reports: vec![],
+            anchor_vdot: None,
+            threshold_pace_setting: None,
+            race_date: None,
+            completed_workouts: vec![],
+            rejected_fingerprints: BTreeSet::new(),
+            fully_labelled: true,
+            calendar_spans,
+            athlete_basis: Default::default(),
+            plan_basis: None,
+            goal_time_sec: None,
+            goal_before_layoff: None,
+            anchor: None,
+            anchor_projected: false,
+            anchor_name: None,
+            realign_anchor: None,
+            realign_anchor_projected: false,
+            threshold_settings_id: None,
+            threshold_anchor_folder_id: None,
+            plan_intent: PlanIntent::NONE,
+            revisable: Revisable::Yes,
+            realign_input: None,
+            accepted_deviations: vec![],
+            down_weeks_exempt: true,
+            fixed_workout_ids: BTreeSet::new(),
+            judged_weeks: None,
+            plan_week_limits: BTreeMap::new(),
+            chains_per_run: false,
+            race_days: BTreeMap::new(),
+        }
+    }
+
+    /// An open calendar injury report is the active injury; one resolved on another date is not.
+    #[test]
+    fn active_injury_reads_open_and_resolved_calendar_reports() {
+        let today = d(2027, 3, 10);
+        let open = CalendarSpan {
+            external_id: Some(InjuryCalendarReport::active_id("evt1")),
+            ..CalendarSpan::new(
+                1,
+                SpanKind::Sick,
+                d(2027, 3, 8),
+                d(2027, 3, 9),
+                "Sick",
+                None,
+                Availability::Unavailable,
+            )
+        };
+        let report = active_injury(&input(today, vec![open])).expect("the open report is active");
+        assert_eq!(report.start_date, d(2027, 3, 8));
+        assert!(report.from_calendar);
+        assert_eq!(report.calendar_event_id, Some(1));
+        assert!(report.active());
+
+        let resolved_id = InjuryCalendarReport::resolved_id(
+            Some(InjuryCalendarReport::active_id("evt1").as_str()),
+            d(2027, 3, 9),
+        )
+        .expect("a resolved id");
+        let resolved = CalendarSpan {
+            external_id: Some(resolved_id),
+            ..CalendarSpan::new(
+                1,
+                SpanKind::Sick,
+                d(2027, 3, 8),
+                d(2027, 3, 9),
+                "Sick",
+                None,
+                Availability::Unavailable,
+            )
+        };
+        assert!(active_injury(&input(today, vec![resolved])).is_none());
+    }
+
+    /// A SICK span that stops training and covers today is an active injury without a report marker.
+    #[test]
+    fn a_stops_training_span_covering_today_is_an_active_injury() {
+        let today = d(2027, 3, 10);
+        let span = CalendarSpan::new(
+            2,
+            SpanKind::Sick,
+            d(2027, 3, 9),
+            d(2027, 3, 11),
+            "Sick",
+            None,
+            Availability::Unavailable,
+        );
+        let report = active_injury(&input(today, vec![span])).expect("the sick span is active");
+        assert_eq!(report.start_date, d(2027, 3, 9));
+        assert!(report.from_calendar);
+        assert!(report.resolved_on.is_none());
     }
 }

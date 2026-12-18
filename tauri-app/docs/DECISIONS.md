@@ -770,3 +770,25 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **A shared-helper note**: the parity harness keeps its own `sha256` copy; `fingerprint.rs` is now the
   crate's canonical one. Refactoring the test onto it is a safe follow-up but was left untouched here
   to avoid disturbing a validated harness.
+
+## 2026-12-18 — RulesEngine cycle-free cluster (batch 29)
+
+- **The injury-reports cluster** (`activeInjury`, `injuryReports`, `calendarReports`), `calendarDrafts`
+  and `planWeekLimits` are ported into `rules_engine.rs` ahead of the mutually-dependent
+  analysis/suggestion/planChecks layer and the Realigner/RealignRule cycle. They depend only on the
+  ported rule modules and `CalendarSpan`/`InjuryReport`, so they land as a safe, self-contained
+  building block.
+- **`activeInjury`'s `maxByOrNull { it.startDate }`** keeps the FIRST maximum (Kotlin), so it is a
+  strict-`>` fold, not Rust's `max_by` (which keeps the last).
+- **`calendarDrafts`' function list** is a `[fn(&AnalysisInput) -> Vec<RuleDraft>; 9]` array — Kotlin
+  flattens a `listOf` of rule-draft function references over the input; every one has the same
+  signature, so they coerce to one fn-pointer type.
+- **Calendar injury reports** are built with a struct literal (`from_calendar: true`,
+  `calendar_event_id`), as Kotlin's named-argument constructor does; `InjuryReport::new` defaults those
+  two for local reports. `mergeInjuryReports` was already ported (`injury_report.rs`).
+- **Visibility**: `activeInjury`/`calendarDrafts`/`planWeekLimits` are `pub` (Kotlin `activeInjury` and
+  `planWeekLimits` are public; `calendarDrafts` is private but is the calendar entry point and would be
+  dead code otherwise); `injuryReports`/`calendarReports` stay module-private, as in Kotlin.
+- **Tests**: two unit tests cover the cluster (an open calendar report is the active injury and a
+  resolved one is not; a stops-training SICK span covering today is active without a report marker).
+  The cluster's primitives (`CalendarSpan` injury methods, `mergeInjuryReports`) are already tested.
