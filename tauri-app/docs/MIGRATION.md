@@ -133,9 +133,22 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 
 ### Domain — calculation
 - `RulesEngine.kt` (analysis/suggestion/planChecks layer), `Realigner.kt`, `rules/RealignRule.kt` — the
-  mutually-dependent rules engine and realignment cycle. (`PlanVerifier.kt` is ported —
-  `plan_verifier.rs`; RulesEngine's workout-editing helpers, injury-reports cluster, `calendarDrafts`
-  and `planWeekLimits` are ported — `rules_engine.rs`.)
+  mutually-dependent rules engine and realignment cycle (~1,470 lines of Kotlin). **Port the three
+  together**: they call each other (`drafts` → `RealignRule.drafts` → `Realigner.propose` →
+  `RulesEngine.planChecks` → `analyse` → `drafts`) and only compile as one unit, so there is no
+  compiling sub-increment. **Every dependency is already ported** — `Suggestion`, `SuggestionAction`,
+  `WeekEdit`, `RuleCheck`/`Rule`/`PlanFinding`/`FindingDetail`, `PlanDiffLine`/`WorkoutSnapshot`/
+  `INCOMPLETE_STEP`, `GeneratedPlan`, `PlanDeviations`, `PlanRevision`, `RealignProposal`/
+  `RealignedPlan`/`RealignOption`/`RealignInput`, `RealignDiff`/`DiffWorkout`/`realign_diff`,
+  `fingerprint`, `formatShortDate`/`formatVolume`/`shownVolume`/`runningVolume`/`plannedVPre`,
+  `Analytics`, `NewTerritory`, `ProgressionRule`, `PlanIntent`, `LayoffRule`, `AwayRule`/`LimitedRule`/
+  `VolumeRules`/`InjuryRules`/`QualityRules`/`CalendarRules`, `WorkoutClassifier`/`WorkoutEncoder`/
+  `WorkoutTextEditor`/`TitleDeriver`, `PlanNotes.raceDayNote`, `GoalMove.NEW_RACE_AFTER_DAYS`. Land as
+  `realigner.rs` + `realign_rule.rs` + the `rules_engine.rs` remainder, then extend the parity harness
+  (`rule_parity.rs` / the fixture exporter) for JVM parity. This is the largest single batch and should
+  be a fresh, focused effort. (`PlanVerifier.kt` is ported — `plan_verifier.rs`; RulesEngine's
+  workout-editing helpers, injury-reports cluster, `calendarDrafts` and `planWeekLimits` are ported —
+  `rules_engine.rs`.)
 - `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
 - `RunSpikeGuard.withPostRace` is ported (`run_spike_guard.rs`), used by `VolumeRules` and `PlanVerifier`.
   `AnalysisInput` is ported too, so the rules cluster's prerequisites are complete.
