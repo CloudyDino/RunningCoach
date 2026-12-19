@@ -967,3 +967,35 @@ Three of the six "small untracked files" `MIGRATION.md` listed, ported smallest-
     the Kotlin named arguments.
 - **No Wasm/web/desktop change**: pure domain batch. `realigner.rs`'s only change is calling the new
   method; its behaviour is unchanged, so the Wasm and web gates are unaffected.
+
+## 2026-12-19 — WellnessReadiness (batch 34)
+
+`WellnessReadiness.kt` → `wellness_readiness.rs`. Pure domain; all 7 `WellnessReadinessTest` cases
+mirrored with their exact expected values.
+
+- **The `object` and its enum become a module + enums.** `WellnessMetric`, `RangePosition` and
+  `ReadinessVerdict` are Rust enums (variants `Hrv`/`RestingHr`/`Sleep`, `Below`/`Within`/`Above`,
+  `Ready`/`Easier`/`Unknown`). Kotlin's per-enum-constant fields (`key`, `lowerIsBetter`, `minSpread`)
+  become `const fn` accessors `key()`/`lower_is_better()`/`min_spread()`. Kotlin's `WellnessMetric.entries`
+  (declaration order, which `assess` maps readings in) becomes the `ALL: [WellnessMetric; 3]` const.
+- **`data class` computed properties become methods.** `MetricReading.position` and `.worse` are
+  `position()`/`worse()` methods; `position()` returns `Option<RangePosition>` (null unless both
+  `recent` and `range` are known), and `worse()` compares it to the metric's worse side, so a null
+  position yields `false`, as Kotlin's `null == ABOVE`/`null == BELOW` does.
+- **`average()`** is a private helper (`sum / count`, in order), matching Kotlin's `Iterable<Double>.average()`
+  for the non-empty lists both call sites guarantee.
+- **`normalRange`'s sample sd** is `sqrt(Σ(x−mean)² / (n−1))` with `spread = sd.max(min_spread)`;
+  `maxOf(sd, minSpread)` → `sd.max(min_spread)` (same NaN-is-ignored semantics).
+- **Windows**: `recentFrom = today − (RECENT_DAYS − 1)`, `baselineFrom = recentFrom − BASELINE_DAYS`;
+  recent is `recentFrom..today` inclusive (`d >= recent_from && d <= today`), baseline is
+  `[baselineFrom, recentFrom)` (`d >= baseline_from && d < recent_from`). Values after `today` are
+  excluded by the recent filter's `<= today`, mirroring Kotlin's `d in recentFrom..today`.
+- **`assess`** holds `series` as a slice and borrows each field's `points` (no clone); a missing field
+  reads as an empty slice via `map_or(&[], …)`, as Kotlin's `?.points.orEmpty()` does.
+- **Test mirroring**: Kotlin's `steady`/`series`/`days` helpers become private Rust fns. The exact-equality
+  `NormalRange` assertions (48±2, 60±3, 27000±1200) are bit-exact because those baselines are constant
+  (sd 0, spread = the `minSpread` floor) and the means are integers; the two spread assertions use a
+  1e-9 tolerance, as Kotlin's `assertEquals(…, 1e-9)` does. `baseline.takeLast(13/14)` becomes
+  `baseline[15..]`/`baseline[14..]` (28 − 13 = 15, 28 − 14 = 14).
+- **No Wasm/web/desktop change**: pure domain batch; its consumers (`ui/DashboardFigures`,
+  `ui/DashboardReadiness`) are not yet ported.

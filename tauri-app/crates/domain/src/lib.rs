@@ -128,6 +128,7 @@ pub mod week_levels;
 pub mod week_spread;
 pub mod week_volume;
 pub mod wellness;
+pub mod wellness_readiness;
 pub mod workout_classifier;
 pub mod workout_encodability;
 pub mod workout_encoder;

@@ -188,14 +188,17 @@ ported; they are the prerequisites for the UI/app layer (`GeneratorDefaults`, `D
   Tests: `TrainingLoadTest` (3), `FitnessProjectionTest` (8). Consumers: `ui/GeneratorDefaults`,
   `ui/SharedGeneratorHolder`, `app/ActivityMapping`, `data/Dtos`, `domain/RunActivity`.
 - `ProjectedHistory.kt` (229) — test `ProjectedHistoryCommonTest` (15). Consumer: `ui/GeneratorDefaults`.
-- `WellnessReadiness.kt` (140) — test `WellnessReadinessTest` (7). Consumers: `ui/DashboardFigures`,
-  `ui/DashboardReadiness`.
+
 **Ported (batch 33, smallest first):** `GeneratedFolderWorkouts.kt` (7) → `GeneratedPlan::folder_workouts`
 in `plan_generator.rs`, replacing the inline copy in `realigner.rs`'s `dropped_notes` (the deviation is
 now *fixed*, not just recorded); `UpcomingRace.kt` (36) → `upcoming_race.rs` (`find`/`distance_m`, both
 `UpcomingRaceTest` cases mirrored); `PlanNotes.kt` (39) → `plan_notes.rs` (`race_day_inside`/
 `race_day_note`/`hand_off` delegate to `calendar_plan_notes`; `long_run_start` is the new logic, its
 `SharedPlanNotesTest` case mirrored through a generated plan).
+
+**Ported (batch 34):** `WellnessReadiness.kt` (140) → `wellness_readiness.rs` (`WellnessMetric`/
+`NormalRange`/`RangePosition`/`MetricReading`/`ReadinessVerdict`/`Readiness`, `assess`/`reading` + the
+private `normal_range`; all 7 `WellnessReadinessTest` cases mirrored).
 
 ### Data / I/O
 - intervals.icu API client (`data/` layer: `Dtos.kt`, `PreferenceRecords.kt`, download/export).
