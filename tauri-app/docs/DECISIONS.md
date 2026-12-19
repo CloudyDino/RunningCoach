@@ -922,3 +922,48 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   `(PlanFinding, FindingDetail) -> Set<Long>` parameter. `MoveCheck.ruleTable` and `DeleteCheck.check`
   each supply their own.
 - **No Wasm/web/desktop change**: this batch is pure domain, so the Wasm and web gates are unchanged.
+
+## 2026-12-19 — The small untracked domain files, part 1 (batch 33): GeneratedFolderWorkouts, UpcomingRace, PlanNotes
+
+Three of the six "small untracked files" `MIGRATION.md` listed, ported smallest-first. `WellnessReadiness`,
+`ProjectedHistory` and `TrainingLoad` remain pending.
+
+- **`GeneratedFolderWorkouts.kt` → `GeneratedPlan::folder_workouts`** (in `plan_generator.rs`). Kotlin's
+  extension `fun GeneratedPlan.folderWorkouts()` becomes an inherent method (Rust has no extension
+  functions; the repo maps them to inherent methods or free functions). This *fixes* the batch-31
+  deviation: `realigner.rs`'s `dropped_notes` had inlined the `FolderWorkout` construction for the
+  `Rebuilt` branch; it now calls `plan.folder_workouts()`, so the one-to-one module mapping holds.
+- **`UpcomingRace.kt` → `upcoming_race.rs`** (`find`, `distance_m`). The `object` becomes free functions.
+  - `find` returns `Option<&CalendarEvent>` (a borrow into the input slice), mirroring Kotlin's
+    `CalendarEvent?`. Kotlin's `sortedBy { it.date }` is a stable sort → Rust `sort_by_key` (also stable),
+    so among equal dates the first-encountered event wins, as in Kotlin.
+  - `planWeeks(defaultStart, it.date) in PLAN_WEEKS` (`PLAN_WEEKS = 6..30`) →
+    `calendar_math::plan_weeks_allowed(calendar_math::plan_weeks(default_start, e.date))`; the constant is
+    imported, not restated.
+  - `it.type == null || it.type in RUN_TYPES` → `e.r#type.is_none() || e.r#type.as_deref().is_some_and(|t|
+    RUN_TYPES.contains(&t))`.
+  - `distanceM`: `distanceM?.takeIf { it > 0.0 } ?: distanceTargetM?.takeIf { it > 0.0 } ?: return null`
+    → `distance_m.filter(|&d| d > 0.0).or_else(|| distance_target_m.filter(|&d| d > 0.0))?`;
+    `AnchorSelector.standardDistance` → `anchor::standard_distance`.
+  - **Test mirroring**: Kotlin shares the event objects between the input list and the expectation
+    (`assertEquals(raceA, find(listOf(..., raceA, ...)))`); Rust moves them into the slice, so each input
+    list is built from `.clone()`s and the expectation borrows the untouched local (`Some(&race_a)`).
+    Single-element slices use `std::slice::from_ref` (clippy's `cloned_ref_to_slice_refs`). The events are
+    distinguished by `id`, so the value comparison is exact, not loosened.
+- **`PlanNotes.kt` → `plan_notes.rs`** (`race_day_inside`, `race_day_note`, `long_run_start`, `hand_off`).
+  - The `object` facade becomes free functions; `race_day_inside`/`race_day_note`/`hand_off` delegate to
+    `calendar_plan_notes` (already ported), so only `long_run_start` is new logic.
+  - `long_run_start(plan, format)`: Kotlin's `format: (Double) -> String` parameter →
+    `format: &dyn Fn(f64) -> String`. `plan.weeks.firstOrNull { it.fullWeek == 1 }?.index` →
+    `plan.weeks.iter().find(|w| w.full_week == Some(1))?.index`. `maxOfOrNull { it.volume }` over the
+    week-1 non-race workouts → a `reduce(|a, b| if b > a { b } else { a })` (strict `>`, so the first
+    maximum wins, matching Kotlin's `max < element` fold); empty → `None` via `?`, as Kotlin's
+    `?: return null`.
+  - **Test mirroring** (`SharedPlanNotesTest`): Kotlin's `plan.copy(intent = ...)` /
+    `plan.copy(spec = ...)` become `plan.clone()` plus a field mutation (`GeneratedPlan: Clone`, fields
+    `pub`). The test's 2-arg `formatVolume(spec.method, volume)` (defaulting the unit to MI) becomes
+    `format_volume(&spec.method, volume, DistanceUnit::MI)`. The synthetic spec is built with
+    `PlanSpec::new(...)` + a `ProgressionBasis { ..ProgressionBasis::default() }` struct update, mirroring
+    the Kotlin named arguments.
+- **No Wasm/web/desktop change**: pure domain batch. `realigner.rs`'s only change is calling the new
+  method; its behaviour is unchanged, so the Wasm and web gates are unaffected.

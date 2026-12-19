@@ -249,16 +249,7 @@ impl Realigner {
         realigned: Option<&RealignedPlan>,
     ) -> Vec<String> {
         let revised: Vec<FolderWorkout> = match realigned {
-            Some(RealignedPlan::Rebuilt { plan }) => plan
-                .workouts
-                .iter()
-                .map(|w| FolderWorkout {
-                    day: w.day,
-                    date: w.date,
-                    name: w.name.clone(),
-                    description: w.description.clone(),
-                })
-                .collect(),
+            Some(RealignedPlan::Rebuilt { plan }) => plan.folder_workouts(),
             Some(RealignedPlan::Shifted { plan }) => folder_workouts(plan),
             None => return Vec::new(),
         };

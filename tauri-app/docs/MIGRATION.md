@@ -190,14 +190,12 @@ ported; they are the prerequisites for the UI/app layer (`GeneratorDefaults`, `D
 - `ProjectedHistory.kt` (229) — test `ProjectedHistoryCommonTest` (15). Consumer: `ui/GeneratorDefaults`.
 - `WellnessReadiness.kt` (140) — test `WellnessReadinessTest` (7). Consumers: `ui/DashboardFigures`,
   `ui/DashboardReadiness`.
-- `UpcomingRace.kt` (36) — test `UpcomingRaceTest` (2). Consumer: `ui/GeneratorDefaults`.
-- `PlanNotes.kt` (39) — a thin facade: `raceDayInside`/`raceDayNote`/`handOff` delegate to
-  `CalendarPlanNotes` (ported); only **`longRunStart`** is new logic. Test `SharedPlanNotesTest` (1)
-  exercises it through a generated plan. Consumers: `ui/GeneratorDefaults`, `ui/PlanNoticeRows`,
-  `domain/Realigner`.
-- `GeneratedFolderWorkouts.kt` (7) — `GeneratedPlan.folderWorkouts()`; **inlined** into `realigner.rs`'s
-  `dropped_notes` (the `Rebuilt` branch) rather than given its own module — a one-to-one-mapping deviation
-  to fix or record when the batch that owns it lands. Consumers: `app/FolderToWrite`, `domain/Realigner`.
+**Ported (batch 33, smallest first):** `GeneratedFolderWorkouts.kt` (7) → `GeneratedPlan::folder_workouts`
+in `plan_generator.rs`, replacing the inline copy in `realigner.rs`'s `dropped_notes` (the deviation is
+now *fixed*, not just recorded); `UpcomingRace.kt` (36) → `upcoming_race.rs` (`find`/`distance_m`, both
+`UpcomingRaceTest` cases mirrored); `PlanNotes.kt` (39) → `plan_notes.rs` (`race_day_inside`/
+`race_day_note`/`hand_off` delegate to `calendar_plan_notes`; `long_run_start` is the new logic, its
+`SharedPlanNotesTest` case mirrored through a generated plan).
 
 ### Data / I/O
 - intervals.icu API client (`data/` layer: `Dtos.kt`, `PreferenceRecords.kt`, download/export).

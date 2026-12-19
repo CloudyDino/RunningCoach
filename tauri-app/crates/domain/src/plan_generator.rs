@@ -24,6 +24,7 @@ use crate::date_stretch;
 use crate::down_week_math::DownWeekSize;
 use crate::down_weeks;
 use crate::folder_snapshot::FolderSnapshot;
+use crate::folder_workout::FolderWorkout;
 use crate::graded_return::ReturnWindow;
 use crate::hard_days::{self, WorkoutKind};
 use crate::held_days::{self, Held, HeldDays};
@@ -112,6 +113,19 @@ impl GeneratedPlan {
             starting_ctl: None,
             starting_atl: None,
         }
+    }
+
+    /// This generated plan's workouts as its folder holds them, in its order (`GeneratedFolderWorkouts.kt`).
+    pub fn folder_workouts(&self) -> Vec<FolderWorkout> {
+        self.workouts
+            .iter()
+            .map(|w| FolderWorkout {
+                day: w.day,
+                date: w.date,
+                name: w.name.clone(),
+                description: w.description.clone(),
+            })
+            .collect()
     }
 
     /// The workouts as `preview_folder` holds them once written: ids from 1 in day order.
