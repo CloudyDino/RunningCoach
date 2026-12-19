@@ -853,3 +853,72 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **No new unit tests in this batch**: the cycle's behaviour is held by the existing 290-test suite
   (all pass) plus the two Wasm tests; the JVM parity scenario for the engine/realignment cycle is
   the follow-up recorded in MIGRATION.md.
+
+## 2026-12-18 — The write-safety cluster (batch 32): MoveViolationLine, MoveCheck, DeleteCheck, CalendarWorkoutEdits
+
+- **The four write-safety files land as one batch.** `MoveViolationLine.kt` (`move_violation_line.rs`),
+  `MoveCheck.kt` (`move_check.rs`), `DeleteCheck.kt` (`delete_check.rs`) and `CalendarWorkoutEdits.kt`
+  (`calendar_workout_edits.rs`) compile as one unit: `MoveCheck.violationLine` calls
+  `moveViolationLine`; `DeleteCheck` calls `MoveCheck.reclassify`/`newFindings`/`volumeInWeekOf` and its
+  constants; `CalendarWorkoutEdits` reuses `MoveCheck.NO_TIME_ZONE`, the `MoveChange` type and the
+  hard-block constants. `MoveCheck.newFindings` is the first consumer of `RulesEngine.planFindingTargets`
+  (batch 31).
+- **`CalendarWorkoutEdits.kt`'s object is named `LooseEdits`, not `CalendarWorkoutEdits`.** The file keeps
+  its name (`calendar_workout_edits.rs`); the object's name is kept (`LooseEdits` → this module's free
+  functions, per the repo's `object` → free-functions convention). Its private `BACK_TO_BACK` and
+  `RACE_CATEGORIES` stay module-private; `LABEL`/`NOT_LOOSE`/`SAME_DAY`/`OCCUPIED`/`PLAN_SWAP`/
+  `NO_TIME_ZONE_DELETE` are `pub`.
+- **Kotlin `internal` members are `pub`** (the crate is a library), per the standing convention:
+  `MoveCheck.NOT_IN_PLAN`, `violationLine`, `reclassify`, `newFindings`, `RuleTableInput`,
+  `volumeInWeekOf` (a Kotlin `AnalysedPlan` extension → the free fn `volume_in_week_of`).
+- **The batch-31 `FindingDetail` ordering deviation is accepted for move-violation text.** Kotlin's
+  `linkedMapOf`/`linkedSetOf` preserve insertion order; the port holds `problems: BTreeSet<String>` and
+  `workouts: BTreeMap<i64, NaiveDate>` sorted. `newFindings` reads `detail.workouts` (as `targets`) and
+  `detail.problems` (as `problem`); no test pins insertion order, and the sorted order is acceptable for
+  the move-violation text, so the ruling is: keep the sorted `BTreeSet`/`BTreeMap`.
+- **Reference identity (`===`/`!==`) becomes a workout-id comparison.** Kotlin's `it === source`
+  (`MoveCheck.laidOut`), `it !== target` (`DeleteCheck`) and `it === partner` compare object identity;
+  workout ids are unique in a plan, so the id comparison excludes/selects exactly the same workout (the
+  repo's standing convention, DECISIONS batch 23). `MoveCheck.check`'s `sessions` are nevertheless
+  **borrowed references** (`Vec<&ClassifiedWorkout>`) into `moved.workouts`, so
+  `hard_days_spacing::hard_days_next_to`'s `ptr::eq` reference-identity test still sees the same object
+  (a clone would be equivalent — self-pairs are excluded by the date check — but references are more
+  faithful).
+- **`plan_finding_targets` sorting**: Kotlin sorts `after.keys` with
+  `compareBy<PlanFinding> { it.rule.ordinal }.thenBy(nullsFirst()) { it.weekMonday }`. Rust's `PlanFinding`
+  derives `Ord` as `(rule declaration order, Option<NaiveDate> with None < Some)`, which is exactly that
+  ordering, so `newFindings` does a plain `sort_by(|a, b| a.0.cmp(&b.0))` on the derived `Ord`.
+- **`MoveViolation`'s Kotlin named default arguments** (`weekMonday = null`, `workoutIds = emptySet()`,
+  `targets = emptyMap()`, `problem = label`) become a `MoveViolation::new(label, reason)` constructor;
+  callers set the rest with struct update, as the Kotlin named arguments do.
+- **`checkNotNull` → `.expect`** with Kotlin's message (repo convention): `newFindings`'
+  `checkNotNull(finding.rule.checkName(input.intent))` / `checkNotNull(finding.rule.violation(input.intent))`
+  and `CalendarWorkoutEdits.finding`'s `checkNotNull(Rule.R1.violation)` / `checkNotNull(Rule.R2.violation)`.
+- **`substringBefore(": ")` → `split_once(": ")` + `unwrap_or` the original** in `move_violation_line.rs`
+  (Kotlin keeps the whole string when the separator is absent; `split` + `first` would not).
+- **First-char-lowercase** is a per-module private `first_char_lowercase` helper (the pattern from
+  `realign_rule.rs`), using `char::to_lowercase` so a multi-char lowercase (ß → ss, as Kotlin's
+  `Char.lowercase` does) is preserved. It appears in both `move_check.rs` and `move_violation_line.rs`.
+- **`planRange`'s `minOf`/`maxOf`** over dates: dates are unique in a plan, so the first-minimum /
+  last-maximum tie-break is moot; the port uses `.min()`/`.max()` with `.expect("a plan has workouts")`.
+- **`blocked(block)`** returns the null-result shape `MoveCheckResult { resulting_plan: None, changes: [],
+  hard_blocks: [block], violations: [], week_volumes: [] }`, used by every hard block.
+- **Kotlin's 4-argument `WorkoutClassifier.classify(folder, workouts, method, null)`** in
+  `MoveCheckCommonTest` spells out its defaults in Rust:
+  `classify(&folder, &workouts, &method, None, &labelled_paces(&workouts), None, false, DistanceUnit::MI,
+  false)`.
+- **`CalendarWorkoutEditsTest.kt`'s `syntheticSuggestion`/`PlanFixtures` test infrastructure is
+  hand-built** in the Rust test module (the Kotlin `testing/` helpers are not ported): a `synthetic`
+  helper mirroring `syntheticSuggestion`'s defaults and a `today`/`friday`/`loose`/`run`/`run_linked`
+  set mirroring the fixtures. All 8 JVM-only cases are mirrored with their exact expected strings; none
+  needed unported infrastructure beyond these helpers. The test's `problem` string
+  `"Weekly volume above the safe build rate"` is deliberately *different* from `RUN_ABOVE_RISE`
+  (`"Run above the safe build rate"`), so it routes through the plain-R1 branch and the two trims group
+  by week — mirrored exactly, not loosened.
+- **`newFindings`' `groupBy`** is a LinkedHashMap (groups in first-encounter order, suggestions in
+  encounter order within each); the port holds `Vec<(Finding, Vec<&Suggestion>)>` and pushes, matching
+  that order. `Finding` derives `Ord` (harmless; grouping uses `PartialEq`).
+- **`concerns` is a `&dyn Fn(&PlanFinding, &FindingDetail) -> BTreeSet<i64>`** closure, as Kotlin's
+  `(PlanFinding, FindingDetail) -> Set<Long>` parameter. `MoveCheck.ruleTable` and `DeleteCheck.check`
+  each supply their own.
+- **No Wasm/web/desktop change**: this batch is pure domain, so the Wasm and web gates are unchanged.

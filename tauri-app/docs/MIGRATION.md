@@ -127,8 +127,13 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `VerificationReport.kt` | `verification_report.rs` | `CheckStatus`, `CheckResult` (+`with_status`/`with_detail`), `VerificationReport`, `CheckNames` |
 | `PlanVerifier.kt` | `plan_verifier.rs` | `PlanVerifier.preWrite` (generated + analysed), `.verify`, `.verifyMove` (+ the private `AppliedPlanRef`/`VerificationScope`/`VerificationInput`/`MoveVerificationInput`/`MoveExpectedSlot`/`MoveExpectedEvent` types and every private check) |
 | `CalendarWorkouts.kt` | `calendar_workouts.rs` | `CalendarSchedule` (+`fixed`/`analysis_input`), `CalendarWorkouts.schedule`/`.span`/`.isLoose`/`.isReadable` (+ the private `isRun`/`RACE_CATEGORIES`/`FOLDER_NAME`) |
+| `MoveViolationLine.kt` | `move_violation_line.rs` | the first distinct finding clauses under a move violation's tag (`moveViolationLine`) |
+| `MoveCheck.kt` | `move_check.rs` | the write-safety check for moving or swapping a plan workout: `MoveCheckInput`/`MoveChange`/`MoveViolation`/`MoveWeekVolume`/`MoveCheckResult`/`RuleTableInput`, `check`/`planRange`/`volumeInWeekOf`/`violationLine`/`reclassify`/`newFindings` (+ the private `blocked`/`hardBlocks`/`laidOut`/`holding`/`availability`/`capVolume`/`downWeek`/`taper`/`spacing`/`ruleTable`) |
+| `DeleteCheck.kt` | `delete_check.rs` | the write-safety check for deleting a plan workout: `DeleteCheckInput`/`DeleteCheckResult`, `check` |
+| `CalendarWorkoutEdits.kt` | `calendar_workout_edits.rs` | the **`LooseEdits`** object (the file keeps its name): the hard blocks and findings of moving or deleting a calendar workout that is not part of a plan — `LooseEditInput`/`LooseEditCheck`, `isRace`/`check`/`swapOnto`/`swapOntoRace`/`newFindings` (+ the private `landing`/`isPlanned`/`noTimeZone`/`finding`) |
 
-**Tests:** 290 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` — plus
+**Tests:** 301 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` and
+`CalendarWorkoutEditsTest` (all 8 of its cases mirrored) — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
 ## Pending
@@ -138,7 +143,6 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
   `realigner.rs`, `realign_rule.rs`), but its **JVM parity is not**: `rule_parity.rs` covers the
   per-rule drafts, not the engine's `analyse`/`planChecks` output or a realignment proposal.
   Extending the parity harness and the fixture exporter for the cycle is a follow-up.
-- `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
 - `RunSpikeGuard.withPostRace` is ported (`run_spike_guard.rs`), used by `VolumeRules` and `PlanVerifier`.
   `AnalysisInput` is ported too, so the rules cluster's prerequisites are complete.
 - `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`).
@@ -168,21 +172,46 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
   moves with that batch too.
 
 ### Domain — calendar
-- `CalendarWorkouts.kt` is ported (`calendar_workouts.rs`). `CalendarWorkoutEdits.kt` still waits: it
-  needs `MoveCheck.kt`'s `MoveChange`/`MoveViolation` types and its check constants (`RACE_FIXED`,
-  `RAN_TODAY`, `NO_TIME_ZONE`, `UNAVAILABLE_DAY`, `LIMITED_DAY`, `PAST`); its
-  `RulesEngine.planFindingTargets` prerequisite has landed with the rules-engine cycle. The rest of the
-  calendar domain
+- The calendar domain is fully ported: `CalendarWorkouts.kt` (`calendar_workouts.rs`),
+  `CalendarWorkoutEdits.kt` (`calendar_workout_edits.rs`, the `LooseEdits` object), and the rest
   (`CalendarEvent`, `CalendarSpan`, `FolderCalendar`, `Availabilities`, `EventStatus`,
-  `CalendarEventRanges`, `CalendarPlanNotes`, `CalendarConstants`) is ported.
+  `CalendarEventRanges`, `CalendarPlanNotes`, `CalendarConstants`). `CalendarWorkoutEditsTest.kt`
+  (JVM-only, 8 cases) is mirrored in `calendar_workout_edits.rs`; its `syntheticSuggestion`/`PlanFixtures`
+  test infrastructure is hand-built there (the Kotlin `testing/` helpers are not ported).
+
+### Domain — small untracked files
+The oracle has these domain files that earlier inventories did not track. All their dependencies are
+ported; they are the prerequisites for the UI/app layer (`GeneratorDefaults`, `DashboardReadiness`,
+`ActivityMapping`, `FolderToWrite`). Port the smallest first.
+- `TrainingLoad.kt` (255) — `TrainingLoad` (estimate/calibrate) **and** `FitnessProjection`
+  (startingValues/project/update/decay) + `FitnessStartValues`: one Rust module, both objects.
+  Tests: `TrainingLoadTest` (3), `FitnessProjectionTest` (8). Consumers: `ui/GeneratorDefaults`,
+  `ui/SharedGeneratorHolder`, `app/ActivityMapping`, `data/Dtos`, `domain/RunActivity`.
+- `ProjectedHistory.kt` (229) — test `ProjectedHistoryCommonTest` (15). Consumer: `ui/GeneratorDefaults`.
+- `WellnessReadiness.kt` (140) — test `WellnessReadinessTest` (7). Consumers: `ui/DashboardFigures`,
+  `ui/DashboardReadiness`.
+- `UpcomingRace.kt` (36) — test `UpcomingRaceTest` (2). Consumer: `ui/GeneratorDefaults`.
+- `PlanNotes.kt` (39) — a thin facade: `raceDayInside`/`raceDayNote`/`handOff` delegate to
+  `CalendarPlanNotes` (ported); only **`longRunStart`** is new logic. Test `SharedPlanNotesTest` (1)
+  exercises it through a generated plan. Consumers: `ui/GeneratorDefaults`, `ui/PlanNoticeRows`,
+  `domain/Realigner`.
+- `GeneratedFolderWorkouts.kt` (7) — `GeneratedPlan.folderWorkouts()`; **inlined** into `realigner.rs`'s
+  `dropped_notes` (the `Rebuilt` branch) rather than given its own module — a one-to-one-mapping deviation
+  to fix or record when the batch that owns it lands. Consumers: `app/FolderToWrite`, `domain/Realigner`.
 
 ### Data / I/O
 - intervals.icu API client (`data/` layer: `Dtos.kt`, `PreferenceRecords.kt`, download/export).
 - OAuth (`oauth/`).
 
 ### App / UI
-- The 138 `ui/` files — screens, navigation, presentation. **Deliberately last**; the owner asked for logic
+- The **`app/` service layer** (72 files, ~13,400 lines — `MoveService`, `AcceptService`,
+  `AnalysisService`, `PlanWriter`, `RevisionService`, etc.) — not yet tracked here; it moves after the
+  data layer.
+- The 141 `ui/` files — screens, navigation, presentation. **Deliberately last**; the owner asked for logic
   first.
+- The QA scenario tests (`src/test/.../qa/`, 12 files) and the `testing/upstream` fake infrastructure
+  (6 commonTest files, 1,869 lines) move with the batches that own their subjects (the data layer and the
+  app services respectively).
 - The Tauri command surface grows as each domain piece lands.
 
 ### Parity harness (issue #22)
