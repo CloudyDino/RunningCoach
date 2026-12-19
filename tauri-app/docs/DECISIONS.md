@@ -1035,3 +1035,34 @@ cases mirrored with their exact expected values.
   call (clippy's slice-clone rule), matching the repo's single-element-slice convention.
 - **No Wasm/web/desktop change**: pure domain batch; its consumer (`ui/GeneratorDefaults`) is not
   yet ported.
+
+## 2026-12-19 — TrainingLoad + FitnessProjection (batch 36)
+
+`TrainingLoad.kt` → `training_load.rs`. Pure domain; all 3 `TrainingLoadTest` and 8
+`FitnessProjectionTest` cases mirrored with their exact expected values. This empties the
+"Domain — small untracked files" list.
+
+- **Both Kotlin objects become one module's free functions.** `TrainingLoad.estimate/calibrate` →
+  `estimate`/`calibrate`; `FitnessProjection.startingValues/project` → `starting_values`/`project`.
+  `TrainingLoadCalibration.MIN_CALIBRATION_RUNS` becomes an associated const; `CTL_DAYS`/`ATL_DAYS`
+  and the private `PACE_LOAD_SCALE` stay module constants. `FitnessProjectionDay.form` and
+  `FitnessStartValues`/`FitnessStartSource` become a method and a struct + enum.
+- **Kotlin default arguments become required parameters**: `estimate`'s `scale = 1.0` and
+  `startingValues`' `wellnessAvailable = true` / `projectedLoads = null` are passed explicitly
+  (`1.0`, `true`, `None`).
+- **`mapNotNull { … return@mapNotNull null }`** in `calibrate` becomes a `for` loop with `let-else`
+  guards; **`maxByOrNull { it.first }`** in `starting_values` becomes a `reduce` with strict `>` (keeps
+  the *first* max on ties, per the repo convention); **`.lastOrNull()`** becomes `.next_back()`.
+- **`values(record)`** is a private helper reading `values["ctl"]`/`values["atl"]` with the same
+  finite-and-≥0 guards; Kotlin's inner `fun values` inside `startingValues` becomes a module-level fn.
+- **`kotlin.math.exp` → `f64::exp`**, `pow(2)` → `powi(2)` (exact squaring), `sorted()` on doubles →
+  `sort_by(total_cmp)` (values are finite here, so NaN order is moot).
+- **`project(...).last()`** in `starting_values` becomes `.pop().expect(...)`; the window always holds
+  at least the anchor day because the projection-day record branch returns first and the fallback
+  anchor is strictly before the projection date.
+- **Test mirroring**: Kotlin's `run`/`record` helpers become private Rust fns; Kotlin's
+  `mapOf(… to …)` becomes `HashMap::from([...])`; delta asserts keep Kotlin's tolerances (0.001 for
+  load, 0.0001 for projection math) via `assert!((a - b).abs() < tol)`; the decay test computes
+  `42.0 * (-2.0/42.0).exp()` inline exactly as the Kotlin test does.
+- **No Wasm/web/desktop change**: pure domain batch; its consumers (`ui/GeneratorDefaults`,
+  `app/ActivityMapping`, `data/Dtos`) are not yet ported.

@@ -187,6 +187,7 @@ ported; they are the prerequisites for the UI/app layer (`GeneratorDefaults`, `D
   (startingValues/project/update/decay) + `FitnessStartValues`: one Rust module, both objects.
   Tests: `TrainingLoadTest` (3), `FitnessProjectionTest` (8). Consumers: `ui/GeneratorDefaults`,
   `ui/SharedGeneratorHolder`, `app/ActivityMapping`, `data/Dtos`, `domain/RunActivity`.
+  **Ported (batch 36):** → `training_load.rs` — see below.
 - `ProjectedHistory.kt` (229) — test `ProjectedHistoryCommonTest` (15). Consumer: `ui/GeneratorDefaults`.
   **Ported (batch 35):** → `projected_history.rs` — see below.
 
@@ -204,6 +205,12 @@ private `normal_range`; all 7 `WellnessReadinessTest` cases mirrored).
 **Ported (batch 35):** `ProjectedHistory.kt` (229) → `projected_history.rs` (`ProjectedHistory`/
 `has_future_coverage`, `is_future_start`/`history_as_of`/`build`/`projected_anchor` + the private
 `fallback_doc`/`as_seconds`/`restricted_week`; all 15 `ProjectedHistoryCommonTest` cases mirrored).
+
+**Ported (batch 36):** `TrainingLoad.kt` (255) → `training_load.rs` (`TrainingLoadCalibration` +
+`MIN_CALIBRATION_RUNS`, `WorkoutLoadEstimate`, `FitnessProjectionDay` + `form()`, `estimate`/`calibrate`,
+`CTL_DAYS`/`ATL_DAYS` + `starting_values`/`project`, `FitnessStartValues`, `FitnessStartSource` + the
+private `raw_load`/`leaf_load`/`pace_load`/`median`/`values`/`update`/`decay`; all 3 `TrainingLoadTest`
+and 8 `FitnessProjectionTest` cases mirrored). With this, the "small untracked files" list is empty.
 
 ### Data / I/O
 - intervals.icu API client (`data/` layer: `Dtos.kt`, `PreferenceRecords.kt`, download/export).

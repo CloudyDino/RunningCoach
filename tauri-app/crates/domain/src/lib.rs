@@ -116,6 +116,7 @@ pub mod taper_shape;
 pub mod threshold_basis;
 pub mod time_format;
 pub mod title_deriver;
+pub mod training_load;
 pub mod training_method;
 pub mod upcoming_race;
 pub mod vdot;
