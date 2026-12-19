@@ -93,17 +93,18 @@ impl CalendarRules {
         let mut kept: Option<Hard> = None;
         let mut drafts: Vec<RuleDraft> = Vec::new();
         for h in workouts {
-            let before = kept.take();
-            if before
+            if kept
                 .as_ref()
-                .is_none_or(|b| days_between_long(b.date, h.date) != 1)
+                .is_none_or(|before| days_between_long(before.date, h.date) != 1)
             {
                 kept = Some(h);
                 continue;
             }
-            let before = before.expect("the branch above keeps None's `before`");
+            let before = kept
+                .as_ref()
+                .expect("the branch above keeps a prior hard day");
             // Kotlin's `pair = listOf(h, before)`: h is first, before is second.
-            let pair: [&Hard; 2] = [&h, &before];
+            let pair: [&Hard; 2] = [&h, before];
             let target = pair
                 .iter()
                 .position(|it| {
@@ -126,9 +127,9 @@ impl CalendarRules {
             };
             // `target === h` is index 0; `other` is the other member of the pair.
             let (target_hard, other) = if target == 0 {
-                (&h, &before)
+                (&h, before)
             } else {
-                (&before, &h)
+                (before, &h)
             };
             match target_hard
                 .workout
@@ -504,4 +505,128 @@ fn pace_band_to_string(band: &PaceBand) -> String {
         kotlin_double_to_string(band.fast_sec_per_mi),
         kotlin_double_to_string(band.slow_sec_per_mi),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+    use chrono::NaiveDate;
+
+    use super::*;
+    use crate::folder_snapshot::FolderSnapshot;
+    use crate::plan_intent::PlanIntent;
+    use crate::plan_workout::PlanWorkout;
+    use crate::revisable::Revisable;
+    use crate::training_method::{DanielsMethod, TrainingMethod};
+    use crate::workout_model::WorkoutDoc;
+
+    #[test]
+    fn every_quality_target_is_checked_against_the_prior_hard_day() {
+        let start = date(2027, 3, 1);
+        let plan = AnalysedPlan {
+            folder: FolderSnapshot {
+                id: 10,
+                name: "Plan".to_string(),
+                start_date: Some(start),
+                description: None,
+                athlete_id: None,
+                starting_ctl: None,
+                starting_atl: None,
+            },
+            method: TrainingMethod::Daniels(DanielsMethod::default()),
+            paces: HashMap::new(),
+            workouts: vec![
+                quality(1, 0, start),
+                quality(2, 1, start.succ_opt().expect("next date")),
+                quality(3, 1, start.succ_opt().expect("next date")),
+            ],
+            bands: None,
+            requested_start_date: None,
+            external: false,
+            distance_unit: DistanceUnit::MI,
+            walks_counted: false,
+            labels_first: true,
+        };
+        let input = AnalysisInput {
+            today: start,
+            plan: Some(plan),
+            method_known: true,
+            runs_per_week: 3,
+            volume_ceiling: None,
+            activities: vec![],
+            activities_from: start,
+            wellness: vec![],
+            injury_reports: vec![],
+            anchor_vdot: None,
+            threshold_pace_setting: None,
+            race_date: None,
+            completed_workouts: vec![],
+            rejected_fingerprints: BTreeSet::new(),
+            fully_labelled: true,
+            calendar_spans: vec![],
+            athlete_basis: Default::default(),
+            plan_basis: None,
+            goal_time_sec: None,
+            goal_before_layoff: None,
+            anchor: None,
+            anchor_projected: false,
+            anchor_name: None,
+            realign_anchor: None,
+            realign_anchor_projected: false,
+            threshold_settings_id: None,
+            threshold_anchor_folder_id: None,
+            plan_intent: PlanIntent::NONE,
+            revisable: Revisable::Yes,
+            realign_input: None,
+            accepted_deviations: vec![],
+            down_weeks_exempt: true,
+            fixed_workout_ids: BTreeSet::new(),
+            judged_weeks: None,
+            plan_week_limits: BTreeMap::new(),
+            chains_per_run: false,
+            race_days: BTreeMap::new(),
+        };
+
+        let drafts = CalendarRules::hard_days(&input);
+        assert_eq!(drafts.len(), 2);
+        assert!(drafts
+            .iter()
+            .all(|draft| draft.rule_id == RuleIds::HARD_DAYS));
+    }
+
+    fn quality(id: i64, day: i32, date: NaiveDate) -> ClassifiedWorkout {
+        ClassifiedWorkout {
+            workout: PlanWorkout {
+                id,
+                folder_id: 10,
+                day,
+                name: format!("Quality {id}"),
+                description: None,
+                doc: Some(WorkoutDoc {
+                    steps: vec![StepNode::Leaf(LeafStep::new(
+                        Some("E"),
+                        Some(600),
+                        None,
+                        None,
+                        None,
+                        StepIntensity::Active,
+                    ))],
+                }),
+            },
+            date,
+            week_index: 0,
+            kind: WorkoutKind::Quality,
+            zone_distance_m: HashMap::new(),
+            zone_time_sec: HashMap::from([(Zone::E, 600.0)]),
+            volume: 600.0,
+            has_hill_sprints: false,
+            has_strides: false,
+            fully_encodable: true,
+        }
+    }
+
+    fn date(year: i32, month: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(year, month, day).expect("valid test date")
+    }
 }
