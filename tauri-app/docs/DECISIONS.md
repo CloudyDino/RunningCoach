@@ -821,3 +821,35 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **Tests**: two unit tests pin `span` from a Thursday (opens mid-week, starts at the Thursday) and
   from a Monday (starts at the Monday). The full `schedule` path is exercised once the rules-engine
   cycle lands the JVM fixture parity for it.
+
+## 2026-12-18 — The rules-engine cycle (batch 31): RulesEngine analysis layer, Realigner, RealignRule
+
+- **The mutually-dependent cycle lands as one batch.** The `rules_engine.rs`
+  analysis/suggestion/planChecks layer, `realigner.rs` and `realign_rule.rs` call each other
+  (`drafts` → `RealignRule.drafts` → `Realigner.propose` → `RulesEngine.planChecks` → `analyse` →
+  `drafts`) and only compile as one unit, so there is no compiling sub-increment. `lib.rs` registers
+  all three; the cycle-free clusters of batch 29 (`rules_engine.rs` helpers, injury reports,
+  `calendarDrafts`, `planWeekLimits`) stay as they were.
+- **`FindingDetail` ordering deviation.** Kotlin's `linkedMapOf`/`linkedSetOf` preserve insertion
+  order; the port holds `problems: BTreeSet<String>` and `workouts: BTreeMap<i64, NaiveDate>` in
+  sorted order instead. Accepted — no Rust consumer reads the order yet; the MoveCheck batch revisits
+  it when it consumes `planFindingTargets`.
+- **Kotlin collection semantics, kept exactly**: stable `sortedWith`/`sortBy` == `sort_by`;
+  `maxByOrNull` keeps the *first* maximum (strict-`>` fold); `associate` keeps the *last* (BTreeMap
+  insert); `groupBy` preserves encounter order within groups (`BTreeMap<String, Vec<_>>` push);
+  `null in set` is false.
+- **Kotlin idioms**: `about?.date ?: draft.date` is `about.map(|a| a.date).or(draft.date)`
+  (`ClassifiedWorkout.date` is non-null); `checkNotNull` becomes `.expect` with Kotlin's message;
+  Kotlin default arguments are spelled out at the call site (`classify` with
+  `paces = labelled_paces(written)`, `external = false`, `walks_counted = false`; `planInput` with
+  `down_weeks_exempt = true`, `fully_labelled = true`, `revisable = NotBuiltHere`, plan intent
+  overridden).
+- **Unicode verbatim**: U+2212 MINUS SIGN in `signed()`, U+00B7 MIDDLE DOT in the row label.
+- **`Rule.of`'s ordinal** for `displayOrder` is the position in `Rule::ALL` (declaration order ==
+  Kotlin's enum ordinal).
+- **`#[allow(clippy::too_many_arguments)]`** on the long private helpers (`plan_checks`,
+  `plan_findings`, `plan_finding_targets`, `plan_input`, `rebuild`, `shifted_intent`), matching the
+  codebase's defensive pattern for Kotlin's long parameter lists.
+- **No new unit tests in this batch**: the cycle's behaviour is held by the existing 290-test suite
+  (all pass) plus the two Wasm tests; the JVM parity scenario for the engine/realignment cycle is
+  the follow-up recorded in MIGRATION.md.

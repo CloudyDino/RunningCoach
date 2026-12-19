@@ -18,10 +18,16 @@ pub struct RuleCheck {
 
 /// One finding of a plan-shape `rule` (`RulesEngine.planFindings`): the Monday of the week it is in,
 /// None for a finding on the plan as a whole (rule 5's peak and taper).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlanFinding {
     pub rule: Rule,
     pub week_monday: Option<NaiveDate>,
+}
+
+impl PlanFinding {
+    pub fn new(rule: Rule, week_monday: Option<NaiveDate>) -> Self {
+        Self { rule, week_monday }
+    }
 }
 
 /// What a [`PlanFinding`]'s suggestions say beyond its rule and week: the `workouts` they are about,

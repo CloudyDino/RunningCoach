@@ -64,41 +64,34 @@ impl RealignRule {
         // A rejected too-hard card stays away, but leaves a layoff its own card (COR-4).
         let plan = input.plan.as_ref();
         // Why the plan is too hard, when it is and its card was not rejected (QA-12).
-        let why = plan
-            .and_then(|p| too_hard(input, p))
-            .filter(|_| {
-                !input.rejected_fingerprints.contains(&fingerprint(
-                    RuleIds::REALIGN,
-                    None,
-                    "",
-                    &too_hard_values(plan.expect("a plan to check")),
-                ))
-            });
+        let why = plan.and_then(|p| too_hard(input, p)).filter(|_| {
+            !input.rejected_fingerprints.contains(&fingerprint(
+                RuleIds::REALIGN,
+                None,
+                "",
+                &Self::too_hard_values(plan.expect("a plan to check")),
+            ))
+        });
         let too_hard_plan = plan.filter(|_| why.is_some());
         let layoff = LayoffRule::layoff(input).filter(|l| !input.plan_intent.realigned_around(*l));
         if too_hard_plan.is_none() && layoff.is_none() {
             return Vec::new();
         }
-        let proposal = Realigner::propose(
-            input,
-            None,
-            None,
-            too_hard_plan.is_some(),
-            why.as_deref(),
-        );
+        let proposal =
+            Realigner::propose(input, None, None, too_hard_plan.is_some(), why.as_deref());
         let from = if input.first_changeable_day() == input.today {
             "today"
         } else {
             "tomorrow"
         };
-        let (reason, compared): (String, Vec<String>) = if too_hard_plan.is_some() {
+        let (reason, compared): (String, Vec<String>) = if let Some(too_hard_plan) = too_hard_plan {
             (
                 format!(
                     "This plan is above your recent running: {} Rebuild from {}.",
                     first_char_lowercase(why.as_deref().expect("a too-hard plan has a why")),
                     from
                 ),
-                too_hard_values(too_hard_plan.expect("a too-hard plan")),
+                Self::too_hard_values(too_hard_plan),
             )
         } else {
             let missed = layoff.expect("a layoff realignment has a layoff");
@@ -164,7 +157,8 @@ fn too_hard(input: &AnalysisInput, plan: &AnalysedPlan) -> Option<String> {
     // Full plan weeks before today's week: a lead-in is part pre-plan, and pre-plan weeks were not
     // run to this plan.
     let completed: Vec<i32> = (plan.lead_in_weeks()..completed_week(plan, input.today)).collect();
-    let upcoming: Vec<f64> = (week_index_from(start, input.first_changeable_day())..plan.week_count())
+    let upcoming: Vec<f64> = (week_index_from(start, input.first_changeable_day())
+        ..plan.week_count())
         .map(|i| {
             plan.week(i)
                 .iter()
@@ -220,15 +214,13 @@ fn too_hard(input: &AnalysisInput, plan: &AnalysedPlan) -> Option<String> {
     // keeping up (R1).
     let kept_up = weeks.iter().map(|w| w.1).sum::<f64>() + VOLUME_EPSILON
         >= KEPT_UP_SHARE * weeks.iter().map(|w| w.0).sum::<f64>();
-    let above_progression = current.is_some()
-        && !kept_up
-        && {
-            let current_v = current.expect("a current volume was checked");
-            safe_levels(current_v, input.runs_per_week, step)
-                .iter()
-                .zip(upcoming.iter())
-                .any(|(safe, volume)| volume > safe + rise + tolerance)
-        };
+    let above_progression = current.is_some() && !kept_up && {
+        let current_v = current.expect("a current volume was checked");
+        safe_levels(current_v, input.runs_per_week, step)
+            .iter()
+            .zip(upcoming.iter())
+            .any(|(safe, volume)| *volume > *safe + rise + tolerance)
+    };
     // The plan's default target was held to the peak it was built under, which today's 52 weeks may
     // have dropped since (COR-1); a record from before that peak was stored is not held to one at
     // all.
@@ -241,9 +233,9 @@ fn too_hard(input: &AnalysisInput, plan: &AnalysedPlan) -> Option<String> {
     let above_peak = peak.is_some()
         && upcoming
             .iter()
-            .fold(f64::NEG_INFINITY, f64::max)
+            .fold(f64::NEG_INFINITY, |acc, &x| acc.max(x))
             > new_territory::cap(peak.expect("a peak was checked"), current.unwrap_or(0.0))
-            + tolerance;
+                + tolerance;
     let latest: Vec<i32> = eligible
         .iter()
         .rev()
@@ -272,7 +264,10 @@ fn too_hard(input: &AnalysisInput, plan: &AnalysedPlan) -> Option<String> {
     } else if above_progression {
         Some("The plan rises faster than your recent running.".to_string())
     } else if above_peak {
-        Some("The plan's peak is more than 1.5 times your biggest week of the past year.".to_string())
+        Some(
+            "The plan's peak is more than 1.5 times your biggest week of the past year."
+                .to_string(),
+        )
     } else {
         None
     }

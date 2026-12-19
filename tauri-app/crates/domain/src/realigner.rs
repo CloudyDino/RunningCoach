@@ -23,17 +23,18 @@ use crate::calendar_plan_notes::race_day_note;
 use crate::classified_workout::ClassifiedWorkout;
 use crate::constants::DAYS_PER_WEEK;
 use crate::date_stretch::{days_between_long, DateStretch};
+use crate::fingerprint::fingerprint;
 use crate::folder_snapshot::FolderSnapshot;
 use crate::folder_workout::{folder_workouts, FolderWorkout};
-use crate::fingerprint::fingerprint;
+use crate::goal_before_layoff::GoalUpdate;
+use crate::goal_move::{for_stretches, NEW_RACE_AFTER_DAYS};
 use crate::graded_return;
-use crate::goal_move::{for_stretches, GoalUpdate, NEW_RACE_AFTER_DAYS};
 use crate::hard_days::WorkoutKind;
 use crate::layoff_rule::LayoffRule;
 use crate::limited_rule::LimitedRule;
 use crate::plan_availability;
 use crate::plan_deviations::PlanDeviations;
-use crate::plan_generator::{self, GeneratedPlan, PREVIEW_FOLDER_ID};
+use crate::plan_generator::{self, PREVIEW_FOLDER_ID};
 use crate::plan_goal::PlanGoalInput;
 use crate::plan_intent::PlanIntent;
 use crate::plan_request::PlanRequest;
@@ -45,14 +46,14 @@ use crate::plan_workout::PlanWorkout;
 use crate::progression_rule::ProgressionBasis;
 use crate::realign_diff::{realign_diff, DiffWorkout};
 use crate::realign_input::{realignable, RealignInput, RealignOption};
-use crate::realign_proposal::{RealignedPlan, RealignProposal};
+use crate::realign_proposal::{RealignProposal, RealignedPlan};
 use crate::rule_ids::RuleIds;
 use crate::rule_table::RuleCheck;
 use crate::rules_engine;
 use crate::run_spike_guard;
 use crate::volume_format::format_volume;
 use crate::volume_math::VOLUME_EPSILON;
-use crate::volume_rules::VolumeRules;
+use crate::volume_rules;
 use crate::workout_model::StepNode;
 
 /// The card's note when the race is too close to realign to (SPEC AC 140).
@@ -123,7 +124,10 @@ impl Realigner {
             .realign_input
             .as_ref()
             .expect("Only a plan that can be realigned is");
-        let plan = input.plan.as_ref().expect("A realigned plan has one to realign");
+        let plan = input
+            .plan
+            .as_ref()
+            .expect("A realigned plan has one to realign");
         let plan_type = input.plan_intent.plan_type;
         let layoff = LayoffRule::layoff(input);
         let race = if plan_type.has_race() {
@@ -160,11 +164,16 @@ impl Realigner {
             .filter(|o| options.contains(o))
             .or_else(|| options.first().copied());
         let built = if taken == Some(RealignOption::ShiftLater) {
-            shift_later(input, realign, plan, layoff.expect("a shift-later realignment has a layoff"))
+            Self::shift_later(
+                input,
+                realign,
+                plan,
+                layoff.expect("a shift-later realignment has a layoff"),
+            )
         } else {
-            rebuild(input, realign, plan, race, layoff, too_hard)
+            Self::rebuild(input, realign, plan, race, layoff, too_hard)
         };
-        let goal_result = race.and_then(|r| goal(input, &built.away, layoff, r));
+        let goal_result = race.and_then(|r| Self::goal(input, &built.away, layoff, r));
         let goal_line = goal_result.as_ref().map(|(line, _)| line.clone());
         let goal_update = goal_result.and_then(|(_, u)| u);
         let proposed: Option<Vec<DiffWorkout>> = match &built.realigned {
@@ -178,7 +187,7 @@ impl Realigner {
                     })
                     .collect(),
             ),
-            Some(RealignedPlan::Shifted { plan }) => Some(upcoming(plan)),
+            Some(RealignedPlan::Shifted { plan }) => Some(Self::upcoming(plan)),
             None => None,
         };
         let mut notes: Vec<String> = Vec::new();
@@ -197,10 +206,10 @@ impl Realigner {
         if let Some(line) = goal_line {
             notes.push(line);
         }
-        notes.extend(dropped_notes(input, plan, built.realigned.as_ref()));
+        notes.extend(Self::dropped_notes(input, plan, built.realigned.as_ref()));
         let diff = proposed
             .map(|proposed_workouts| {
-                let current: Vec<DiffWorkout> = upcoming(plan)
+                let current: Vec<DiffWorkout> = Self::upcoming(plan)
                     .into_iter()
                     .filter(|w| w.date >= input.first_changeable_day())
                     .collect();
@@ -265,7 +274,7 @@ impl Realigner {
     /// The fingerprint of the automatic card for `layoff` (SPEC AC 147): rejecting the card on
     /// request stores it too.
     pub fn fingerprint(layoff: DateStretch) -> String {
-        fingerprint(RuleIds::REALIGN, None, "", &compared_values(layoff))
+        fingerprint(RuleIds::REALIGN, None, "", &Self::compared_values(layoff))
     }
 
     /// What the card for `layoff` compares: its first and last day, so a rejected card returns only
@@ -361,7 +370,7 @@ impl Realigner {
                 }
             }
             PlanType::Base => PlanGoalInput::Base {
-                weeks: base_weeks(plan, first),
+                weeks: Self::base_weeks(plan, first),
             },
             PlanType::Maintenance => PlanGoalInput::Maintenance,
             PlanType::PostRace => unreachable!("A Post-race plan is not realigned"),
@@ -376,17 +385,24 @@ impl Realigner {
             &input.calendar_spans,
             input.activities_from,
             first,
-            goal
-                .goal()
+            goal.goal()
                 .expect("a rebuild goal resolves")
                 .last_day(first),
             &away_dates,
         );
         let mut held_intent = input.plan_intent.clone();
-        let mut combined = held_intent.away_stretches.clone();
-        combined.extend(around.away_stretches());
-        combined.sort();
-        combined.dedup();
+        // Kotlin's `(awayStretches + around).distinct()` keeps first-occurrence order; DateStretch
+        // is not Ord, so dedup by equality without sorting.
+        let mut combined: Vec<DateStretch> = Vec::new();
+        for stretch in held_intent
+            .away_stretches
+            .iter()
+            .chain(around.away_stretches().iter())
+        {
+            if !combined.contains(stretch) {
+                combined.push(*stretch);
+            }
+        }
         held_intent.away_stretches = combined;
         let held = held_intent.held_week_indexes(
             plan.folder.start_date.expect("a plan folder start date"),
@@ -394,17 +410,21 @@ impl Realigner {
         );
         let mut v_pre: HashMap<NaiveDate, f64> = HashMap::new();
         for stretch in &around.earlier_stretches {
-            let known = if layoff.is_some_and(|l| stretch.first <= l.last && stretch.last >= l.first)
-            {
-                LayoffRule::pre_break_mean(input, &plan.method, layoff.expect("overlaps a layoff").first)
-            } else {
-                away_rule::planned_v_pre(plan, &input.plan_intent, &held, *stretch)
-            };
+            let known =
+                if layoff.is_some_and(|l| stretch.first <= l.last && stretch.last >= l.first) {
+                    LayoffRule::pre_break_mean(
+                        input,
+                        &plan.method,
+                        layoff.expect("overlaps a layoff").first,
+                    )
+                } else {
+                    away_rule::planned_v_pre(plan, &input.plan_intent, &held, *stretch)
+                };
             if let Some(v) = known {
                 v_pre.insert(stretch.first, v);
             }
         }
-        let basis = basis(input, plan, &plan.method, layoff);
+        let basis = Self::basis(input, plan, &plan.method, layoff);
         let mut request = PlanRequest::new(
             plan.folder.name.clone(),
             plan.method.clone(),
@@ -415,7 +435,11 @@ impl Realigner {
             goal,
             Some(first),
             input.runs_per_week,
-            (0..7u32).collect::<BTreeSet<u32>>() - &realign.run_days,
+            (0..7u32)
+                .collect::<BTreeSet<u32>>()
+                .difference(&realign.run_days)
+                .copied()
+                .collect(),
             realign.long_run_day,
             realign.peak_ceiling,
             today,
@@ -449,16 +473,24 @@ impl Realigner {
                 || (lower_race && matches!(request.goal, PlanGoalInput::Race { .. }))
         });
         let recorded_target = realign.peak_ceiling;
-        let target = recorded_target.iter().chain(safe.iter()).copied().min();
+        let target = recorded_target
+            .iter()
+            .chain(safe.iter())
+            .copied()
+            // Kotlin's minOrNull keeps the first minimum (strict `<`).
+            .reduce(|acc, x| if x < acc { x } else { acc });
         // A plan too hard for the athlete is never rebuilt to peak above its own highest week left
         // (QA-12), when a plan held to it still validates.
-        let peak_left = remaining_peak(plan, first).filter(|_| lower_race);
+        let peak_left = Self::remaining_peak(plan, first).filter(|_| lower_race);
         let held_target = peak_left.map(|peak| target.map_or(peak, |t| t.min(peak)));
-        let held_validation = held_target.and_then(|t| {
-            let mut req = request.clone();
-            req.volume_ceiling = Some(t);
-            plan_request_validator::validate(&req)
-        });
+        let held_validation = held_target
+            .map(|t| {
+                let mut req = request.clone();
+                req.volume_ceiling = Some(t);
+                plan_request_validator::validate(&req)
+            })
+            // Kotlin's `takeIf { it is PlanValidation.Ok }`.
+            .filter(|v| matches!(v, PlanValidation::Ok { .. }));
         let held_ok = held_validation
             .as_ref()
             .is_some_and(|v| matches!(v, PlanValidation::Ok { .. }));
@@ -473,38 +505,33 @@ impl Realigner {
         };
         // The plan's own highest week binds when it is below the target the record and today's
         // running allow.
-        let held_binds = held_target.is_some_and(|t| {
-            held_ok && target.is_none_or(|target| t < target - VOLUME_EPSILON)
-        });
+        let held_binds = held_target
+            .is_some_and(|t| held_ok && target.is_none_or(|target| t < target - VOLUME_EPSILON));
         let why = if held_binds {
             "the plan's own highest week left"
         } else {
             "the safe default from your current running"
         };
         // A no-op change, the same figure either side once shown, is no note (QA-12).
-        let target_note = if recorded_target.is_some()
-            && used.is_some()
-            && shown_volume(plan, recorded_target.expect("recorded target"))
-                != shown_volume(plan, used.expect("a used target"))
-        {
-            Some(format!(
-                "Target {} → {}: {}",
-                shown_volume(plan, recorded_target.expect("recorded target")),
-                shown_volume(plan, used.expect("a used target")),
-                why
-            ))
-        } else {
-            None
+        let target_note = match (recorded_target, used) {
+            (Some(recorded_target), Some(used)) => {
+                let recorded_shown = Self::shown_volume(plan, recorded_target);
+                let used_shown = Self::shown_volume(plan, used);
+                (recorded_shown != used_shown)
+                    .then(|| format!("Target {} → {}: {}", recorded_shown, used_shown, why))
+            }
+            _ => None,
         };
         match validation {
             PlanValidation::Ok { spec } => {
-                let mut generated_plan = plan_generator::generate(&spec)
-                    .expect("a validated plan generates");
-                generated_plan.intent.realigned_layoff = realigned(layoff, today);
-                let mut checks = rules_engine::plan_checks_generated(&generated_plan, today);
+                let mut generated_plan =
+                    plan_generator::generate(&spec).expect("a validated plan generates");
+                generated_plan.intent.realigned_layoff = Self::realigned(layoff, today);
+                let mut checks =
+                    Self::failing(&rules_engine::plan_checks_generated(&generated_plan, today));
                 checks.extend(
                     PlanVerifier::pre_write_generated(&generated_plan, today)
-                        .failing
+                        .failing()
                         .iter()
                         .map(|r| r.name.clone()),
                 );
@@ -528,8 +555,7 @@ impl Realigner {
                     &input.calendar_spans,
                     input.activities_from,
                     first,
-                    goal
-                        .goal()
+                    goal.goal()
                         .expect("a rebuild goal resolves")
                         .last_day(first),
                     &away_dates,
@@ -642,17 +668,9 @@ impl Realigner {
             last,
             &[],
         );
-        let basis = basis(input, plan, &plan.method, Some(layoff));
-        let intent = shifted_intent(
-            input,
-            plan,
-            layoff,
-            &resolved,
-            &basis,
-            start,
-            first,
-            last,
-            shift,
+        let basis = Self::basis(input, plan, &plan.method, Some(layoff));
+        let intent = Self::shifted_intent(
+            input, plan, layoff, &resolved, &basis, start, first, last, shift,
         );
         let mut encodable = true;
         // Rule 0 finds the same layoff in the moved workouts, unless told they already return from it.
@@ -660,7 +678,7 @@ impl Realigner {
         moved_input.plan = Some(moved.clone());
         moved_input.plan_intent.realigned_layoff = None;
         let returned_drafts = LayoffRule::rule0(&moved_input);
-        let (returned_workouts, returned_written) = edited(&moved, &returned_drafts);
+        let (returned_workouts, returned_written) = Self::edited(&moved, &returned_drafts);
         encodable = encodable && returned_written;
         let returned = read(returned_workouts);
         // The Limited and Away cards judge every stretch resolved today, the recorded ones too.
@@ -670,7 +688,7 @@ impl Realigner {
         unheld.plan_intent.away_stretches = Vec::new();
         unheld.plan_intent.limited_stretches = Vec::new();
         let limited_drafts = LimitedRule::drafts(&unheld);
-        let (limited_workouts, limited_written) = edited(&returned, &limited_drafts);
+        let (limited_workouts, limited_written) = Self::edited(&returned, &limited_drafts);
         encodable = encodable && limited_written;
         let limited = read(limited_workouts);
         let mut changes_input = unheld.clone();
@@ -705,36 +723,32 @@ impl Realigner {
         let run_history =
             run_spike_guard::with_post_race(&basis.recent_runs, &intent, plan.method.volume_unit());
         let spikes: BTreeMap<i64, (ClassifiedWorkout, Vec<StepNode>)> =
-            VolumeRules::spike_shortened(&shifted, &run_history, first)
+            volume_rules::spike_shortened(&shifted, &run_history, first)
                 .into_iter()
                 .map(|(run, steps)| (run.workout.id, (run, steps)))
                 .collect();
         let guarded_workouts: Vec<PlanWorkout> = shifted
             .workouts
             .iter()
-            .filter_map(|workout| {
+            .map(|workout| {
                 let (run, steps) = match spikes.get(&workout.workout.id) {
                     Some(pair) => pair,
-                    None => return Some(workout.workout.clone()),
+                    None => return workout.workout.clone(),
                 };
-                let (edited_workout, written) = rules_engine::edited_plan_workout(
-                    run,
-                    steps,
-                    &plan.method,
-                    plan.distance_unit,
-                );
+                let (edited_workout, written) =
+                    rules_engine::edited_plan_workout(run, steps, &plan.method, plan.distance_unit);
                 match rules_engine::written_workout(&edited_workout, written.as_deref()) {
-                    Some(w) => Some(w),
+                    Some(w) => w,
                     None => {
                         encodable = false;
-                        Some(edited_workout)
+                        edited_workout
                     }
                 }
             })
             .collect();
         let guarded = read(guarded_workouts);
         let ceiling = realign.peak_ceiling.or(input.volume_ceiling);
-        let mut checks = rules_engine::plan_checks(
+        let mut checks = Self::failing(&rules_engine::plan_checks(
             &guarded,
             today,
             input.runs_per_week,
@@ -742,10 +756,10 @@ impl Realigner {
             None,
             &basis,
             &intent,
-        );
+        ));
         checks.extend(
             PlanVerifier::pre_write_analysed(&guarded, None, &intent, today, &basis.recent_runs)
-                .failing
+                .failing()
                 .iter()
                 .map(|r| r.name.clone()),
         );
@@ -791,9 +805,14 @@ impl Realigner {
         intent.guard_held_weeks = weeks.guard_held_weeks;
         let mut away = vec![layoff];
         away.extend(resolved.away_stretches());
-        away.sort();
-        away.dedup();
-        intent.away_stretches = away;
+        // Kotlin's `(listOf(layoff) + resolved).distinct()` keeps first-occurrence order.
+        let mut distinct: Vec<DateStretch> = Vec::new();
+        for stretch in &away {
+            if !distinct.contains(stretch) {
+                distinct.push(*stretch);
+            }
+        }
+        intent.away_stretches = distinct;
         intent.limited_stretches = resolved.limited_stretches();
         intent.capped_stretches = resolved
             .limited_spans()
@@ -803,21 +822,21 @@ impl Realigner {
             .collect();
         intent.run_caps = None;
         intent.levels = weeks.levels;
-        intent.realigned_layoff = realigned(Some(layoff), input.today);
+        intent.realigned_layoff = Self::realigned(Some(layoff), input.today);
         intent
     }
 
     /// `plan`'s workouts with each of `drafts`' edits made as Accept writes it
     /// (`RulesEngine.editedPlanWorkout`), and whether every edit can be written.
-    fn edited(plan: &AnalysedPlan, drafts: &[crate::rule_draft::RuleDraft]) -> (Vec<PlanWorkout>, bool) {
+    fn edited(
+        plan: &AnalysedPlan,
+        drafts: &[crate::rule_draft::RuleDraft],
+    ) -> (Vec<PlanWorkout>, bool) {
         let mut edits: BTreeMap<i64, (ClassifiedWorkout, Vec<StepNode>)> = BTreeMap::new();
         for draft in drafts {
             if let Some(target) = &draft.target {
                 if let Some(after) = &draft.after_steps {
-                    edits.insert(
-                        target.workout.id,
-                        (target.clone(), after.clone()),
-                    );
+                    edits.insert(target.workout.id, (target.clone(), after.clone()));
                 }
             }
         }
