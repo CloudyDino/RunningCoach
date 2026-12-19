@@ -188,6 +188,7 @@ ported; they are the prerequisites for the UI/app layer (`GeneratorDefaults`, `D
   Tests: `TrainingLoadTest` (3), `FitnessProjectionTest` (8). Consumers: `ui/GeneratorDefaults`,
   `ui/SharedGeneratorHolder`, `app/ActivityMapping`, `data/Dtos`, `domain/RunActivity`.
 - `ProjectedHistory.kt` (229) — test `ProjectedHistoryCommonTest` (15). Consumer: `ui/GeneratorDefaults`.
+  **Ported (batch 35):** → `projected_history.rs` — see below.
 
 **Ported (batch 33, smallest first):** `GeneratedFolderWorkouts.kt` (7) → `GeneratedPlan::folder_workouts`
 in `plan_generator.rs`, replacing the inline copy in `realigner.rs`'s `dropped_notes` (the deviation is
@@ -199,6 +200,10 @@ now *fixed*, not just recorded); `UpcomingRace.kt` (36) → `upcoming_race.rs` (
 **Ported (batch 34):** `WellnessReadiness.kt` (140) → `wellness_readiness.rs` (`WellnessMetric`/
 `NormalRange`/`RangePosition`/`MetricReading`/`ReadinessVerdict`/`Readiness`, `assess`/`reading` + the
 private `normal_range`; all 7 `WellnessReadinessTest` cases mirrored).
+
+**Ported (batch 35):** `ProjectedHistory.kt` (229) → `projected_history.rs` (`ProjectedHistory`/
+`has_future_coverage`, `is_future_start`/`history_as_of`/`build`/`projected_anchor` + the private
+`fallback_doc`/`as_seconds`/`restricted_week`; all 15 `ProjectedHistoryCommonTest` cases mirrored).
 
 ### Data / I/O
 - intervals.icu API client (`data/` layer: `Dtos.kt`, `PreferenceRecords.kt`, download/export).

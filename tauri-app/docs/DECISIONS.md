@@ -999,3 +999,39 @@ mirrored with their exact expected values.
   `baseline[15..]`/`baseline[14..]` (28 − 13 = 15, 28 − 14 = 14).
 - **No Wasm/web/desktop change**: pure domain batch; its consumers (`ui/DashboardFigures`,
   `ui/DashboardReadiness`) are not yet ported.
+
+## 2026-12-19 — ProjectedHistory (batch 35)
+
+`ProjectedHistory.kt` → `projected_history.rs`. Pure domain; all 15 `ProjectedHistoryCommonTest`
+cases mirrored with their exact expected values.
+
+- **`data class` + `object` → struct + free functions.** `ProjectedHistory` is a struct with a
+  `has_future_coverage()` method; `ProjectedHistoryBuilder`'s members become `is_future_start`,
+  `history_as_of`, `build` and `projected_anchor` free functions. The private `PROJECTED_FOLDER_ID = -2`
+  stays a module-private const.
+- **`spans` is a required parameter.** Kotlin defaults `spans: List<CalendarSpan> = emptyList()`; Rust
+  has no default arguments, so callers pass `&[]` explicitly (test 11's two calls pass `&[]`).
+- **`raceDays` is passed explicitly.** `classifyCalendar`'s Kotlin signature has a `raceDays` default
+  (`emptySet()`); the Rust `classify_calendar` takes it as a 6th argument, so `build` passes
+  `&BTreeSet::new()` — matching the Kotlin default.
+- **`distinct().size` → `collect::<BTreeSet<NaiveDate>>().len() as i32`** for `qualityWeeks`, the
+  repo's established idiom; the `as i32` cast is the Kotlin `Int` narrowing.
+- **`minOfOrNull { it.date }?.let(::mondayOnOrBefore)`** becomes
+  `planned.iter().map(|e| e.date).min().map(calendar_math::monday_on_or_before)` — the same pattern
+  as `calendar_workouts.rs:166`.
+- **The doc fallback chain** `it.doc?.takeIf(isReadable) ?: fallbackDoc(it) ?: it.doc` becomes
+  `e.doc.clone().filter(|d| CalendarWorkouts::is_readable(Some(d))).or_else(|| fallback_doc(e)).or_else(|| e.doc.clone())`.
+- **`Double.asSeconds()`** (`takeIf { finite && > 0 && <= Int.MAX_VALUE }?.roundToInt()`) is
+  `as_seconds`: `kotlin_round(x) as i32` behind the same guard, keeping ties-toward-positive-infinity.
+- **`restricted_week`** maps `it.first < monday.plus(1, DateTimeUnit.WEEK) && it.last >= monday`
+  directly (`Duration::weeks(1)`); `s.restricts` is the method call `s.restricts()`.
+- **Test mirroring**: Kotlin's `calendarRun`/`restrictedSpan` helpers become private Rust fns; its
+  default `doc` argument becomes `doc: Option<WorkoutDoc>` with the single-easy-step default built in
+  the helper when `None`. The class-level `today`/`start`/`method` fields become per-test locals
+  (Rust has no per-class shared fixture without shared state). Kotlin's `!!` becomes
+  `.expect("a projection")`, `?.` chains become `.map`/`is_none()`, and delta asserts
+  (`0.001`/`0.02`) become `assert!((a - b).abs() < tol)` with the Kotlin messages kept.
+- **`&[completed.clone()]` → `std::slice::from_ref(&completed)`** where the local is reused after the
+  call (clippy's slice-clone rule), matching the repo's single-element-slice convention.
+- **No Wasm/web/desktop change**: pure domain batch; its consumer (`ui/GeneratorDefaults`) is not
+  yet ported.

@@ -83,6 +83,7 @@ pub mod planned_week;
 pub mod planned_workout;
 pub mod post_race;
 pub mod progression_rule;
+pub mod projected_history;
 pub mod quality_rules;
 pub mod race_evaluation;
 pub mod race_plan_fit;
