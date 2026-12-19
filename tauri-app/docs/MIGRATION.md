@@ -121,7 +121,9 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `rules/CalendarRules.kt` | `calendar_rules.rs` | `CalendarRules.hardDays`, `.unavailableDays`, `.paces`, `PACE_TOLERANCE_SEC_PER_MI` (+ the private Hard/eased-session/move-advisory/band helpers) |
 | `rules/AwayRule.kt` | `away_rule.rs` | `AwayRule.drafts`, `.changes` (+ the private resolve/card/revision/returned/rewritten/move/fits/vPre helpers) |
 | `rules/VolumeRules.kt` | `volume_rules.rs` | `VolumeRules.rule1`, `.calendarRule1`, `.spikeRules`, `.weekLimits`, `.perRunCuts`, `.rule2`, `.calendarRule2`, `.rule5`, `.spikeShortened` (+ the private rises/riseCapOf/weekCuts/spreadLimits/weekDraft/perRunChain/chainNeed/spike*/longRun* helpers) |
-| `RulesEngine.kt` (partial) | `rules_engine.rs` | workout-editing helpers (`snapshot`, `editedWorkout`, `editedPlanWorkout`, `writtenWorkout`, `stepsText`) + injury-reports cluster (`activeInjury`, `injuryReports`, `calendarReports`) + `calendarDrafts` + `planWeekLimits`; the analysis/suggestion/planChecks layer and the Realigner/RealignRule cycle are pending |
+| `RulesEngine.kt` | `rules_engine.rs` | the rules engine: workout-editing helpers (`snapshot`, `editedWorkout`, `editedPlanWorkout`, `writtenWorkout`, `stepsText`) + injury-reports cluster (`activeInjury`, `injuryReports`, `calendarReports`) + `calendarDrafts` + `planWeekLimits` + the analysis/suggestion/planChecks layer (`analyse`, `analyseCalendar`, `planChecks`, `planChecksGenerated`, `planFindings`, `planFindingTargets`, `displayOrder`) |
+| `Realigner.kt` | `realigner.rs` | the realigner: `realignable`, `propose` (rebuild from the first day, or shift later by whole weeks), `fingerprint`, `comparedValues` (+ the private `rebuild`/`shift_later`/`goal` helpers) |
+| `rules/RealignRule.kt` | `realign_rule.rs` | the automatic Realign card: `drafts` (the too-hard and rule-0 layoff cards) |
 | `VerificationReport.kt` | `verification_report.rs` | `CheckStatus`, `CheckResult` (+`with_status`/`with_detail`), `VerificationReport`, `CheckNames` |
 | `PlanVerifier.kt` | `plan_verifier.rs` | `PlanVerifier.preWrite` (generated + analysed), `.verify`, `.verifyMove` (+ the private `AppliedPlanRef`/`VerificationScope`/`VerificationInput`/`MoveVerificationInput`/`MoveExpectedSlot`/`MoveExpectedEvent` types and every private check) |
 | `CalendarWorkouts.kt` | `calendar_workouts.rs` | `CalendarSchedule` (+`fixed`/`analysis_input`), `CalendarWorkouts.schedule`/`.span`/`.isLoose`/`.isReadable` (+ the private `isRun`/`RACE_CATEGORIES`/`FOLDER_NAME`) |
@@ -132,23 +134,10 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 ## Pending
 
 ### Domain — calculation
-- `RulesEngine.kt` (analysis/suggestion/planChecks layer), `Realigner.kt`, `rules/RealignRule.kt` — the
-  mutually-dependent rules engine and realignment cycle (~1,470 lines of Kotlin). **Port the three
-  together**: they call each other (`drafts` → `RealignRule.drafts` → `Realigner.propose` →
-  `RulesEngine.planChecks` → `analyse` → `drafts`) and only compile as one unit, so there is no
-  compiling sub-increment. **Every dependency is already ported** — `Suggestion`, `SuggestionAction`,
-  `WeekEdit`, `RuleCheck`/`Rule`/`PlanFinding`/`FindingDetail`, `PlanDiffLine`/`WorkoutSnapshot`/
-  `INCOMPLETE_STEP`, `GeneratedPlan`, `PlanDeviations`, `PlanRevision`, `RealignProposal`/
-  `RealignedPlan`/`RealignOption`/`RealignInput`, `RealignDiff`/`DiffWorkout`/`realign_diff`,
-  `fingerprint`, `formatShortDate`/`formatVolume`/`shownVolume`/`runningVolume`/`plannedVPre`,
-  `Analytics`, `NewTerritory`, `ProgressionRule`, `PlanIntent`, `LayoffRule`, `AwayRule`/`LimitedRule`/
-  `VolumeRules`/`InjuryRules`/`QualityRules`/`CalendarRules`, `WorkoutClassifier`/`WorkoutEncoder`/
-  `WorkoutTextEditor`/`TitleDeriver`, `PlanNotes.raceDayNote`, `GoalMove.NEW_RACE_AFTER_DAYS`. Land as
-  `realigner.rs` + `realign_rule.rs` + the `rules_engine.rs` remainder, then extend the parity harness
-  (`rule_parity.rs` / the fixture exporter) for JVM parity. This is the largest single batch and should
-  be a fresh, focused effort. (`PlanVerifier.kt` is ported — `plan_verifier.rs`; RulesEngine's
-  workout-editing helpers, injury-reports cluster, `calendarDrafts` and `planWeekLimits` are ported —
-  `rules_engine.rs`.)
+- The rules-engine cycle is ported (`rules_engine.rs` analysis/suggestion/planChecks layer,
+  `realigner.rs`, `realign_rule.rs`), but its **JVM parity is not**: `rule_parity.rs` covers the
+  per-rule drafts, not the engine's `analyse`/`planChecks` output or a realignment proposal.
+  Extending the parity harness and the fixture exporter for the cycle is a follow-up.
 - `MoveCheck.kt`, `DeleteCheck.kt` — write-safety checks.
 - `RunSpikeGuard.withPostRace` is ported (`run_spike_guard.rs`), used by `VolumeRules` and `PlanVerifier`.
   `AnalysisInput` is ported too, so the rules cluster's prerequisites are complete.
@@ -156,32 +145,34 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
   `RaceReadinessTest.kt` is now mirrored in `race_readiness.rs` (23 of its 24 tests; the first,
   `shared date presentation matches desktop for each month and extended years`, is a java.time-vs-Kotlin
   formatter cross-check with no Rust counterpart and is covered instead by
-  `readiness_date_matches_desktop_english_presentation`). `RacePlanFitTest.kt` still waits on the rules cluster.
+  `readiness_date_matches_desktop_english_presentation`). `RacePlanFitTest.kt` still waits on the JVM
+  `PlanGrid`/`PlanFixtures` fixture infrastructure — the rules cluster itself has landed.
 - `PlanDeviationTest.kt` — JVM-only. Its pure-function cases (`involving`, `storedReason`, `droppedNote`)
   are mirrored in `plan_deviations.rs`; the five cases that build plans via `RuleFixtures`/`WorkoutClassifier`
-  move with the rules-engine batch that ports `RuleFixtures` (`RulesEngineTest.kt`'s fixture object).
+  move with the follow-up batch that ports `RuleFixtures` (`RulesEngineTest.kt`'s fixture object).
 - `WorkoutTextEditorTest.kt` — JVM-only. 12 of its 14 cases are mirrored in `workout_text_editor.rs`; the two
   that read a description back through `DtoMapping`/`IcuText` (the intervals.icu doc reader, `data/` layer)
   move with that layer: `a single pace written alone keeps its text …` and the final read-back comparison of
   `a walk written as a distance is rewritten …` (its edit assertions are mirrored).
 - `WeekSpread.kt` has no test of its own; its coverage is `WeekTrimTest.kt` and `PlanRulesTest.kt`
-  (JVM-only), which move with the rules-engine batch that ports `RuleFixtures`.
+  (JVM-only), which move with the follow-up batch that ports `RuleFixtures`.
 - `LayoffRuleTest.kt` — JVM-only (701 lines), builds plans through `RuleFixtures`/`WorkoutClassifier`;
-  it moves with the rules-engine batch. Its `commonTest` counterpart is mirrored in `layoff_rule.rs`.
+  it moves with the follow-up `RuleFixtures` batch. Its `commonTest` counterpart is mirrored in `layoff_rule.rs`.
 - `QualityRules.kt` has no JVM test file of its own; its rules-3/4/6 coverage inside `PlanRulesTest.kt`
-  (JVM-only) moves with the rules-engine batch. Its `commonTest` counterpart is mirrored in
+  (JVM-only) moves with the follow-up `RuleFixtures` batch. Its `commonTest` counterpart is mirrored in
   `quality_rules.rs`.
 - `InjuryRulesTest.kt` — JVM-only (445 lines), builds plans through `RuleFixtures`/`WorkoutClassifier`;
-  it moves with the rules-engine batch. Its `commonTest` counterpart is mirrored in `injury_rules.rs`.
+  it moves with the follow-up `RuleFixtures` batch. Its `commonTest` counterpart is mirrored in `injury_rules.rs`.
 - `LimitedRuleCommonTest.kt` is mirrored in `limited_rule.rs` up to its `RulesEngine.analyse`
-  assertions, which move with the rules-engine batch. `LimitedRuleTest.kt` (JVM, 150 lines) moves
-  with that batch too.
+  assertions, which move with the follow-up `RuleFixtures` batch. `LimitedRuleTest.kt` (JVM, 150 lines)
+  moves with that batch too.
 
 ### Domain — calendar
 - `CalendarWorkouts.kt` is ported (`calendar_workouts.rs`). `CalendarWorkoutEdits.kt` still waits: it
   needs `MoveCheck.kt`'s `MoveChange`/`MoveViolation` types and its check constants (`RACE_FIXED`,
-  `RAN_TODAY`, `NO_TIME_ZONE`, `UNAVAILABLE_DAY`, `LIMITED_DAY`, `PAST`), which in turn wait on
-  `RulesEngine.planFindingTargets` (the rules-engine cycle). The rest of the calendar domain
+  `RAN_TODAY`, `NO_TIME_ZONE`, `UNAVAILABLE_DAY`, `LIMITED_DAY`, `PAST`); its
+  `RulesEngine.planFindingTargets` prerequisite has landed with the rules-engine cycle. The rest of the
+  calendar domain
   (`CalendarEvent`, `CalendarSpan`, `FolderCalendar`, `Availabilities`, `EventStatus`,
   `CalendarEventRanges`, `CalendarPlanNotes`, `CalendarConstants`) is ported.
 
