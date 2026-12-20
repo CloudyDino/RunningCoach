@@ -72,6 +72,19 @@ pub(crate) fn anchor_source_name(source: AnchorSource) -> &'static str {
     }
 }
 
+/// `AnchorSource.entries.firstOrNull { it.name == name }`: the stored anchor source, or None when
+/// the record names one this build does not have. A stored anchor is read leniently, like a plan's
+/// method: an unknown source keeps the plan on its device-local selection path.
+pub(crate) fn anchor_source_from_name(name: &str) -> Option<AnchorSource> {
+    match name {
+        "RACE" => Some(AnchorSource::Race),
+        "HARD_EFFORT" => Some(AnchorSource::HardEffort),
+        "MANUAL" => Some(AnchorSource::Manual),
+        "EASY_RUNS" => Some(AnchorSource::EasyRuns),
+        _ => None,
+    }
+}
+
 /// `DistanceUnit` as [`PlanRecord.distance_unit`](runningcoach_data::preference_records::PlanRecord)
 /// stores it — the enum constant's name (`MI`/`KM`), not the `mi`/`km` its [`DistanceUnit::label`]
 /// writes into workout text.
@@ -79,6 +92,17 @@ pub(crate) fn distance_unit_name(unit: DistanceUnit) -> &'static str {
     match unit {
         DistanceUnit::MI => "MI",
         DistanceUnit::KM => "KM",
+    }
+}
+
+/// `DistanceUnit.entries.firstOrNull { it.name == name }`: the stored unit, or None when the record
+/// names one this build does not have. A plan's unit is read leniently (QA-6): an unknown or absent
+/// unit falls back to miles.
+pub(crate) fn distance_unit_from_name(name: &str) -> Option<DistanceUnit> {
+    match name {
+        "MI" => Some(DistanceUnit::MI),
+        "KM" => Some(DistanceUnit::KM),
+        _ => None,
     }
 }
 

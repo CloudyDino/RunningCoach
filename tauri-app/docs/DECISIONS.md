@@ -1255,3 +1255,53 @@ order they were made:
   `assert!((actual - expected).abs() <= delta)` keeping Kotlin's tolerance; `.single()` becomes a
   slice match; `List<Int?>.toString()` (`[8, -1, null]`) becomes a private formatter. The crate adds
   `serde_json` as a dev-dependency only.
+
+## 2026-12-20 — The pure app helpers (batch 39): the rest of the app crate's tier-1 surface
+
+The 9 pure app helper files and the 2 shape types the tier-1 surface still needed, plus the
+test-only `syntheticSuggestion` helper. `AthleteClock` is deferred: its IANA timezone dependency
+is unavailable offline. Decisions, in the order they were made:
+
+- **Kotlin `internal` top-level declarations become `pub`.** The Kotlin app is one module, so
+  `internal` is crate-wide; in this layout the Tauri command surface and the web export consume the
+  app crate from other crates, so `pub(crate)` would be dead code until the tier-2 services land.
+  The faithful mapping of "the app layer's API" is `pub`.
+- **`WrittenObject` is extracted from `WriteCoordinator.kt`** (stateful, tier 2) into its own
+  `written_object.rs` — a deviation from one-file-one-module, recorded because the shape type is
+  pure and the stateful coordinator is not.
+- **Kotlin extension properties become free functions.** `IntervalsApiException.answeredSuccess`
+  and `.mayHaveLanded` are `val IntervalsApiException.x` extensions; the orphan rule forbids an
+  inherent impl across crates, so they are free functions in the app crate.
+- **Computed properties become methods or functions.** `PlanRecord.external`/`goalRaceDate`/
+  `recordedDeletions` are methods (`external()`, `goal_race_date()`, `recorded_deletions()`);
+  nullable-receiver extensions (`PlanRecord?.planUnit`, `?.trainingMethod`, `?.walksCountedIn`)
+  become functions taking `Option<&PlanRecord>`; `realignInput` splits into `realign_input(record)`
+  (the property) and `realign_input_for(generated, applied, athlete_id, owner_id)` (the function),
+  both `Result`-returning because the weekday `valueOf` throws.
+- **`DeletionState`/`PlanOrigin` are string-constant modules** (`plan_origin::EXTERNAL`,
+  `deletion_state::EVENT_REMOVED`), mirroring Kotlin's constant objects.
+- **`syntheticSuggestion` is test-only**, `#[cfg(test)] mod synthetic_suggestion`, as its Kotlin
+  counterpart lives in the test source set (`testing/SyntheticSuggestion.kt`).
+- **`WriteReservations` needs a JSON round-trip**, so `serde_json` is promoted from dev-dependency
+  to regular dependency. Kotlin `require` throws map to `assert!` panics; the read-path library
+  throws (`Json.decodeFromString`, `toLong`, `LocalDate.parse` inside `parse`) map to `None`
+  (total, `conflicts=false`) — a documented deviation, since Kotlin lets those escape.
+- **Kotlin default arguments become explicit parameters**: `history_basis` takes `injury_reports`,
+  `classify_plan` takes `method`, `plan_ceiling` takes `as_built`.
+- **Throwing paths return `Result<_, MappingError>`**: `anchor_candidates`, `current_anchor`,
+  `shared_injury_reports`, `history_basis`, `realign_input`, `classify_plan` (Kotlin's
+  `LocalDate.parse`/`DayOfWeek.valueOf` throws).
+- **`names.rs` grows two reverse conversions** (`anchor_source_from_name`,
+  `distance_unit_from_name`) for `to_candidate_or_null` and `plan_unit`.
+- **The domain carries two field-identical `ManualRaceResult` structs** (`anchor::` and
+  `manual_race_result::` — `Anchor.kt` and `ManualRaceResult.kt` were ported into the one
+  `anchor.rs`); the app bridge copies field-for-field in `anchor_candidates`. Recorded as a
+  pre-existing duplication, not a batch-39 change.
+- **`EncodedStepsTest`'s parameterized case is deferred** (it needs tier-2
+  `AcceptService.restorable` + `PlanFixtures` + `IcuText.readBack`); the 5 plain JVM cases and both
+  `commonTest` cases are mirrored. Kotlin's two `close()` overloads split into `close_block` and
+  `close` (Rust has no overloads); the `same(x.steps, y.steps)` recursion over `List<LeafStep>`
+  becomes `same_leaves` (Kotlin lists are covariant, Rust's are not).
+- **Test mirroring:** 22 new — the 16 `commonTest` cases and the 6 JVM cases portable now, with
+  identical inputs and expected values. All pass; the crate holds 59 tests and is
+  `wasm32-unknown-unknown`-clean.

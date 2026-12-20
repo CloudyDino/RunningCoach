@@ -256,6 +256,23 @@ split into distinct names and default arguments become explicit parameters (see 
 `WorkoutTextEditorTest` read-back cases that waited on this layer. All pass; the crate is
 `wasm32-unknown-unknown`-clean.
 
+**Ported (batch 39):** the rest of the app crate's tier-1 surface — the 9 pure app helper files
+and the 2 shape types: `WrittenObject` (extracted from the stateful `WriteCoordinator.kt` into its
+own `written_object.rs`), `AcceptResult.kt` → `accept_result.rs`,
+`WriteFailureClassification.kt` → `write_failure_classification.rs`, `WriteFailures.kt` →
+`write_failures.rs`, `MovedEvents.kt` → `moved_events.rs`, `ReplaceToken.kt` → `replace_token.rs`,
+`SuggestionText.kt` → `suggestion_text.rs`, `WriteReservations.kt` → `write_reservations.rs`,
+`HistoryAnalysis.kt` → `history_analysis.rs`, `PlanRecordAnalysis.kt` →
+`plan_record_analysis.rs`, `EncodedSteps.kt` → `encoded_steps.rs`, and the test-only
+`syntheticSuggestion` helper as `#[cfg(test)] mod synthetic_suggestion`. Kotlin extension
+properties and nullable-receiver extensions become free functions; computed properties become
+methods; the `DeletionState`/`PlanOrigin` string constants become constant modules; Kotlin default
+arguments become explicit parameters; `AthleteClock` is deferred (its IANA timezone dependency is
+unavailable offline). **Tests:** 22 new — the 16 `commonTest` cases plus the 6 JVM cases portable
+now (`EncodedStepsTest`'s parameterized `every workout of a generated plan...` case waits on
+tier-2 `AcceptService.restorable` + `PlanFixtures` + `IcuText.readBack`); the crate now holds 59.
+All pass; the crate is `wasm32-unknown-unknown`-clean.
+
 - The **`app/` service layer** (the remaining ~63 files, ~12,700 lines — `MoveService`,
   `AcceptService`, `AnalysisService`, `PlanWriter`, `RevisionService`, etc.) — not yet tracked here;
   it moves after these mappings, which every tier-2 service imports.

@@ -11,8 +11,8 @@ chrono = { workspace = true }
 # `WorkoutMapping`'s pace-unit pattern has no look-ahead, so the plain `regex` crate carries it
 # verbatim (the domain's name-hint regexes need `fancy-regex`; see DECISIONS batch 38).
 regex = { workspace = true }
-
-[dev-dependencies]
-# The mirrored `DtoMappingTest` decodes the same JSON the Kotlin test feeds
-# `IntervalsJson.decodeFromString`; the DTOs' serde attributes stand in for the kotlinx config.
+# `WriteReservations` encodes and decodes its reservation parts as a JSON list of strings, exactly
+# as the Kotlin `object` does with `Json.encodeToString`/`decodeFromString`; the mirrored
+# `DtoMappingTest` decodes the same JSON the Kotlin test feeds `IntervalsJson.decodeFromString`,
+# and the DTOs' serde attributes stand in for the kotlinx config.
 serde_json = "1"

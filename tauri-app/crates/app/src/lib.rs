@@ -21,6 +21,22 @@
 
 pub mod dto_mapping;
 
+// Batch 39: the pure app helpers. Kotlin declares these `internal` (visible across its one app
+// module); in this multi-crate layout the Tauri command surface and the web export consume the app
+// crate from other crates, so they are `pub` here — the faithful mapping of "the app layer's API"
+// — and `pub(crate)` would be dead code until the tier-2 services land. See DECISIONS batch 39.
+pub mod accept_result;
+pub mod encoded_steps;
+pub mod history_analysis;
+pub mod moved_events;
+pub mod plan_record_analysis;
+pub mod replace_token;
+pub mod suggestion_text;
+pub mod write_failure_classification;
+pub mod write_failures;
+pub mod write_reservations;
+pub mod written_object;
+
 mod activity_mapping;
 mod athlete_mapping;
 mod away_period_mapping;
@@ -33,6 +49,10 @@ mod workout_mapping;
 
 #[cfg(test)]
 mod testing;
+
+// Test-only, as in the Kotlin: the `syntheticSuggestion` helper lives in the test source set.
+#[cfg(test)]
+mod synthetic_suggestion;
 
 /// Where a mapping's Kotlin `throw` or `require` would have thrown.
 ///
