@@ -1066,3 +1066,130 @@ cases mirrored with their exact expected values.
   `42.0 * (-2.0/42.0).exp()` inline exactly as the Kotlin test does.
 - **No Wasm/web/desktop change**: pure domain batch; its consumers (`ui/GeneratorDefaults`,
   `app/ActivityMapping`, `data/Dtos`) are not yet ported.
+
+## 2026-12-19 — The Data / I/O layer (batch 37): a new `crates/data` crate
+
+This is the first batch to leave the pure domain. It ports the whole `data/` and `oauth/` Kotlin
+support layer into `crates/data` (`runningcoach-data`): DTOs, credential/auth types, OAuth
+PKCE/protocol helpers, wire/JSON support, platform crypto/encoding seams, the records layer
+(`PreferenceRecords`, `RetiredBasisFields`), the scoped preference access seam, and
+`IntervalsClient` with its full mirrored test suite. `crates/domain` remains pure (no I/O, no
+serde). Decisions, in the order they were made:
+
+- **New crate, not a domain extension.** The initial support types are independent of
+  `runningcoach-domain`; the app layer will compose the data and domain crates after the mappings
+  exist. The data crate adds `serde`/`serde_json` and a platform CSPRNG. It is a workspace member
+  alongside `domain`, `wasm-core`, and the desktop shell.
+- **The HTTP engine is a trait, not a concrete client.** Kotlin's `IntervalsClient` takes a Ktor
+  `HttpClientEngine` the caller supplies (tests use a `MockEngine`). Rust has no Ktor, so the data
+  crate defines a `Transport` trait (`send(request) -> Future<Result<Response, TransportFailure>>`) that the
+  client is injectable over; the desktop (Tauri/reqwest) and web (wasm `fetch`) implementations live
+  in their app layers, not here. `Transport::send` returns a future rather than blocking, because
+  browser `fetch` cannot be driven synchronously. The method returns a **boxed future**
+  (`Pin<Box<dyn Future<…>>>`): an RPITIT method is not dyn-compatible (rustc E0038, verified by a
+  probe), so `dyn Transport` requires the boxed shape; the client is still fully async.
+- **Kotlin `expect`/`actual` platform seams become traits with per-target impls.** `TransportPlatform`
+  (`oauthEncode`, `outgoingUserAgent`, `replayUncertainWrites`, `transportFailure`) and
+  `PreferencePlatform` (`nameBasedUuid`, `newAwayPeriodId`) and OAuth's `secureRandomBytes` are
+  `expect` in Kotlin and `actual` per target. The two per-target transport constants use a `Platform`
+  trait for the eventual app implementations; the data crate itself ships no target implementation.
+  Several seams collapse to pure functions because their actuals are byte-identical across targets
+  (pinned by the common tests): `oauthEncode` (form-encoding — the
+  `authorizeUrlIsFormEncodedIdenticallyOnEveryTarget` test proves desktop's `URLEncoder` and the
+  web's `encodeURIComponent`+patch produce the same string) and `isValidStoredDate` (ISO-date parse).
+  `nameBasedUuid` is MD5-based UUID v3 on both targets, so it is a pure function too. The random
+  sources use `getrandom` directly, with its browser JS backend enabled only for
+  `wasm32-unknown-unknown`. These are deviations from a literal expect/actual-to-trait mapping.
+- **Crypto and encoding are hand-rolled, matching the domain's lean-crypto rule.** SHA-256 (PKCE),
+  MD5 (`nameBasedUuid`) and base64 (PKCE challenge, Basic-auth header) are small, standard, and
+  tested against their published vectors rather than pulled as crates, keeping the data crate's
+  dependency surface to `serde` + `serde_json` + `getrandom` (the one genuine CSPRNG source). The
+  domain crate's hand-rolled SHA-256 is left untouched.
+- **serde mirrors kotlinx.serialization's two JSON configs.** `IntervalsJson`
+  (`ignoreUnknownKeys`, `encodeDefaults`, `explicitNulls = false`) and `PreferencesJson`
+  (`ignoreUnknownKeys`, `prettyPrint`) map to serde attributes: unknown keys are ignored by serde's
+  default; `encodeDefaults`/`explicitNulls = false` mean a `None` field is omitted on write
+  (`skip_serializing_if`), and `EncodeDefault(NEVER)` fields are omitted when equal to their default
+  while `EncodeDefault(ALWAYS)` (`origin`) is always written. Kotlin's `@SerialName` becomes
+  `#[serde(rename)]`; a defaulted `val x: T? = null` becomes `Option<T>` with `#[serde(default)]`; a
+  non-null defaulted `val` becomes a required field whose default callers set explicitly.
+- **`StoredPlanRecordSerializer` is a manual `Deserialize`.** Kotlin's `JsonTransformingSerializer`
+  drops malformed `basis`/`movedEvents`/`movedWorkouts`/`acceptedDeviations`/`deletedWorkouts` entries
+  before decoding so one bad entry never blocks the file. Rust implements `Deserialize for PlanRecord`
+  by transforming the raw `serde_json::Value` (the same field filters, ported field-for-field) and
+  then decoding via a private derived mirror struct, so a stored `AppPreferences` reads back with the
+  malformed entries already gone.
+- **Security.** No intervals.icu credential, key or token is ever committed or printed; the repo's
+  own AGENTS.md forbids secrets in docs/code. `Secret`, `ApiCredentials`, `OAuthAuthorization` and
+  `OAuthTokenResponse` hide their secret in `Debug`/`toString` exactly as Kotlin's `toString`
+  overrides do, so a derived-`Debug` struct holding one never logs it. `TransportRequest`,
+  `TransportBody`, and `TransportResponse` implement redacting `Debug` because they can contain
+  authorization headers, OAuth form fields, or token responses. Outbound non-finite floats are
+  rejected rather than serialized as `null`. Tests use synthetic fakes only.
+- **Test-mirroring scope.** Mirrored: `OAuthPkceTest` (commonTest), the pure `OAuthTest`
+  cases (state/code validation, PKCE challenge, authorize URL), DTO primitives, transport encoding,
+  the credential/crypto/platform helper cases, all 40 `IntervalsClientTest` and 14
+  `IntervalsClientWriteTest` cases over a hand-built `FakeServer` (the Kotlin `FakeIntervalsServer`
+  oracle, including its route-queue semantics), the 17 `PreferenceRecords`/`StoredPlanRecordSerializer`
+  record cases, the `RetiredBasisFields` cases, and 5 `preferences_access` seam tests pinning the
+  trait shape the deferred app-layer fakes use. **Deferred to later batches and recorded in
+  MIGRATION.md**: `DtoMappingTest` (it exercises
+  `app/DtoMapping`, whose delegates —
+  `ActivityMapping`, `CalendarMapping`, `AthleteMapping`, `WorkoutMapping`, `PlanIntentMapping`,
+  `AwayPeriodMapping` — are app-layer and not yet ported), `FakeUpstreamClientTest` (needs the
+  1,869-line `SyntheticIntervals` stateful fake), and the `OAuthTest` loopback cases (desktop
+  `OAuthLoopback` is `src/main` infra, not a data-layer file). None is loosened; each moves with the
+  batch that owns its subject.
+
+### The four remaining files (second half of batch 37)
+
+- **`IntervalsClient.kt` → `intervals_client.rs`.** Kotlin `suspend fun`s become `async fn`s; the
+  engine, the retry `delay`, the logger and the two per-target platform constants are injected
+  (Kotlin reads the `expect val`s directly), so the constructor gains a `platform` parameter.
+  Deviations, each forced by a probe or a language gap:
+  - **The duplicate check is a trait object.** Kotlin's `findExisting` is a suspend closure passed
+    to `withRetry`; a Rust async closure cannot return a future that outlives the captured client
+    (three probes fail), so it is a `DuplicateCheck<R>` trait with three impls
+    (`FolderCheck`/`WorkoutCheck`/`AvailabilityCheck`). `with_retry` takes `Option<&dyn …>`.
+  - **`segment` panics.** Kotlin's `require(id.isNotBlank() && …)` throws
+    `IllegalArgumentException`; the mirror uses `assert!` (the `preferences_access` precedent) and
+    the mirrored test wraps the call in `catch_unwind`, asserting the payload names the id and that
+    no request was sent.
+  - **Write bodies are encoded eagerly** (`serde_json::to_string`); a non-finite threshold pace
+    would panic where Kotlin throws a `SerializationException`. No test exercises that.
+  - **Dates are ISO `&str`s**, not a date type: the data crate adds no date dependency, and Kotlin
+    only calls `toString()` on the wire. `create_availability_event` slices the first 10 characters
+    without Kotlin's `LocalDate.parse` validation (untested edge).
+  - **Kotlin's default arguments are explicit parameters** (`page_limit`, `categories`, `existing`;
+    the `ApiCredentials::new` precedent), and `ACTIVITY_PAGE_LIMIT` is `pub` so callers can pass it.
+  - **The status is an `Rc<Cell<ConnectionStatus>>`** with a `status()` reader (Kotlin's
+    `StateFlow`); the `statusClient` test's `lateinit`-capturing delay closure becomes a shared cell
+    passed to a private `with_status` constructor.
+  - **The fake server's path matcher is a hand-written tokenizer** covering the literal/`[^/]+`/`.+`
+    subset the tests use; the data crate adds no regex dependency.
+  - **`jsonLocation`'s message parsing has no counterpart:** `decode.rs`'s path tracker already owns
+    path extraction (its tests pin `$[0].id`, `$.id`, `IllegalArgumentException`,
+    `JsonDecodingException`), so the client consumes `ParseFailure` and the `JSON input:` marker and
+    `at path:` regex are not mirrored.
+  - Everything else mirrors the oracle exactly: retry statuses and linear backoff
+    (`[2000,4000,6000,8000]`, and `[2000,…,10000]` for a create's re-list loop), activity paging
+    with first-seen dedup and the min-`start_date_local` cursor, 40-id detail chunks, the
+    coached-athlete 403 message, the OAuth form encoding and `/v1`-stripped token URL, the
+    `icu_api_key` strip, the uncertain-write rules (a browser never replays; a whole-document PUT
+    never replays), and the 11 log lines of the key-secrecy test. The write test's exact bodies are
+    byte-identical: the Kotlin DTO field order matches `dtos.rs`, so `serde_json` reproduces
+    `IntervalsJson.encodeToString` string-for-string, including `"max_training_time":null`.
+- **`PreferenceRecords.kt` → `preference_records.rs`.** `Map`→`BTreeMap`, `Set`→`BTreeSet`,
+  nullable→`Option`; every record carries `#[serde(rename_all = "camelCase")]` (the wire-name bug
+  fixed: 18 structs were missing it, the count is now 20). `AppPreferences`' `Default` is derived —
+  every Kotlin data-class default is exactly the field type's own default (clippy's
+  `derivable_impls` says the manual copy was redundant); `DisplayPrefs` and `PlanRecord` keep manual
+  `Default`s because their Kotlin defaults are not the field types' (`"SYSTEM"`,
+  `"FOLLOW_INTERVALS"`, `GENERATED`, the race-plan type); `AthleteSettings` derives `Default`.
+- **`PreferencesAccess.kt` → `preferences_access.rs`.** Kotlin `suspend fun`s that may throw map to
+  `Result<_, PreferencesAccessException>`; `require(id.isNotBlank())` maps to an `assert!` panic;
+  `PreferenceResources` is a unit struct with associated items (call sites use `::`). Five seam
+  tests pin the shape: resource names, two blank-id `#[should_panic]` cases, the exception fields,
+  and the fallback+override semantics.
+- **`RetiredBasisFields.kt` → `retired_basis_fields.rs`.** The canonicalization of retired basis
+  fields, mirrored case-for-case.

@@ -132,7 +132,7 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `DeleteCheck.kt` | `delete_check.rs` | the write-safety check for deleting a plan workout: `DeleteCheckInput`/`DeleteCheckResult`, `check` |
 | `CalendarWorkoutEdits.kt` | `calendar_workout_edits.rs` | the **`LooseEdits`** object (the file keeps its name): the hard blocks and findings of moving or deleting a calendar workout that is not part of a plan — `LooseEditInput`/`LooseEditCheck`, `isRace`/`check`/`swapOnto`/`swapOntoRace`/`newFindings` (+ the private `landing`/`isPlanned`/`noTimeZone`/`finding`) |
 
-**Tests:** 301 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` and
+**Tests:** 338 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` and
 `CalendarWorkoutEditsTest` (all 8 of its cases mirrored) — plus
 1 Java differential-oracle integration test (10,072 doubles). All pass.
 
@@ -213,8 +213,30 @@ private `raw_load`/`leaf_load`/`pace_load`/`median`/`values`/`update`/`decay`; a
 and 8 `FitnessProjectionTest` cases mirrored). With this, the "small untracked files" list is empty.
 
 ### Data / I/O
-- intervals.icu API client (`data/` layer: `Dtos.kt`, `PreferenceRecords.kt`, download/export).
-- OAuth (`oauth/`).
+**Ported (batch 37):** the new `crates/data` support layer (`runningcoach-data`, 19 modules + `lib`,
+114 tests). The 13 `data/` Kotlin files map one-to-one: `Dtos.kt` → `dtos.rs` (every wire DTO,
+`WellnessDto::from_json`), `AppInfo.kt` → `app_info.rs`, `IntervalsApiException.kt` →
+`intervals_api_exception.rs`, `Credentials.kt` → `credentials.rs`, `CredentialChoice.kt` →
+`credential_choice.rs`, `IntervalsAuth.kt` → `intervals_auth.rs` (`ApiCredentials`,
+`OAuthTokenResponse`, `ConnectionStatus`), `OAuthAuthorization.kt` → `oauth_authorization.rs`,
+`TransportPlatform.kt` → `transport_platform.rs` (`Transport`, `TransportFailure`, `Platform`,
+`oauthEncode`/`encodeURLPathPart`), `PreferencePlatform.kt` → `preference_platform.rs`,
+`PreferenceRecords.kt` → `preference_records.rs` (records + the manual `StoredPlanRecordSerializer`
+`Deserialize`, 17 mirrored cases), `PreferencesAccess.kt` → `preferences_access.rs` (trait +
+resources + exception, 5 seam tests), `RetiredBasisFields.kt` → `retired_basis_fields.rs`, and
+`IntervalsClient.kt` → `intervals_client.rs` (retry/backoff, activity paging and dedup, the
+duplicate-check creates, uncertain-write rules, OAuth exchange/revoke, the coached-athlete 403
+message, key redaction; all 40 `IntervalsClientTest` and 14 `IntervalsClientWriteTest` cases
+mirrored over a hand-built `FakeServer` — the Kotlin `FakeIntervalsServer` oracle). The `oauth/`
+Kotlin files (`OAuthPkce`, `OAuthProtocol`, `OAuthErrors`, and the per-target `SecureRandom`
+actuals) map
+to `oauth_pkce.rs`/`oauth_protocol.rs`/`oauth_errors.rs` + `getrandom`. Four Rust-only support
+modules have no single Kotlin counterpart: `encoding.rs` (base64/hex), `json_config.rs` (the two
+kotlinx.serialization JSON configs as serde attributes), `decode.rs` (path-tracking JSON decode
+standing in for `JsonDecodingException`'s reported path), and the crate's `lib.rs`.
+
+OAuth loopback/platform adapters remain with the desktop/web app layers, as do `DtoMapping` and the
+app service layer.
 
 ### App / UI
 - The **`app/` service layer** (72 files, ~13,400 lines — `MoveService`, `AcceptService`,
@@ -239,6 +261,9 @@ and 8 `FitnessProjectionTest` cases mirrored). With this, the "small untracked f
   smoke tests in `plan_verifier.rs`; a JVM-fixture comparison for it is a follow-up.
 - `crates/wasm-core` and `apps/web` prove one Rust domain call through `wasm-bindgen` and a Svelte/Vite build.
 - Proptest suites and Playwright end-to-end tests remain pending.
+- JVM differential fixtures are still needed for the full `RulesEngine` analysis cycle,
+  `Realigner`, `PlanVerifier`, `MoveCheck`, and `DeleteCheck` before their write paths drive
+  production UI.
 
 ## How to extend
 

@@ -1,0 +1,25 @@
+[package]
+name = "runningcoach-data"
+description = "In-progress I/O layer for the RunningCoach migration (issue #22): intervals.icu support types, wire DTOs, OAuth helpers, and platform seams."
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+# No `runningcoach-domain` dependency: the Kotlin oracle's `data/` and `oauth/` files import
+# nothing from `com.runningcoach.domain` (verified by reading their import lists), so the Rust
+# mirror needs none either. The app layer composes the two crates.
+serde = { workspace = true }
+# `preserve_order` keeps `serde_json::Value` maps in insertion order, as kotlinx's `JsonObject`
+# (a LinkedHashMap) does; the default BTreeMap would reorder folder documents on read-modify-write.
+serde_json = { version = "1", features = ["preserve_order"] }
+# The one genuine CSPRNG source: Kotlin's `secureRandomBytes` / `newAwayPeriodId` actuals read the
+# platform generator (SecureRandom on desktop, crypto.getRandomValues on web); getrandom is the same
+# seam on every Rust target. SHA-256, MD5 and base64 are hand-rolled (see DECISIONS batch 37).
+
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+getrandom = "0.3"
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.3", features = ["wasm_js"] }
+
+[dev-dependencies]

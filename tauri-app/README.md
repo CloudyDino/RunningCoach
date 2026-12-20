@@ -39,8 +39,10 @@ tauri-app/
   and behavior parity of the domain.
 - **Web bridge** — the same domain exports a Wasm package through `wasm-bindgen`, exercised by
   `wasm-pack test --node` and a Svelte/Vite browser build.
-- **Not yet ported** — the plan generator and its builders, the rules engine, the verifier, the calendar and
-  write-safety layers, the intervals.icu client, OAuth, and the UI. See [`docs/MIGRATION.md`](docs/MIGRATION.md).
+- **Ported domain** — the generator, rules engine, verifier, calendar, and write-safety core.
+- **Ported data layer** — the intervals.icu client, preference records, and OAuth protocol helpers
+  (`crates/data`); the OAuth loopback/platform adapters remain with the app layers.
+- **Not yet ported** — the app service layer and UI. See [`docs/MIGRATION.md`](docs/MIGRATION.md).
 
 ## Build & test
 

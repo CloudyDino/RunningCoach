@@ -1,0 +1,28 @@
+//! I/O layer for the RunningCoach migration (issue #22).
+//!
+//! Every module mirrors one Kotlin file under `app/src/commonMain/kotlin/com/runningcoach/`
+//! (`oauth/` and `data/`), with `#[cfg(test)]` tests mirroring the Kotlin tests. The Kotlin app
+//! stays the behavioural oracle. Unlike `crates/domain`, this crate owns the wire format (serde
+//! DTOs and stored records), the transport seam and OAuth; the domain stays pure. See
+//! `docs/DECISIONS.md` (batch 37) for the crate layout, the platform-seam mapping and the
+//! hand-rolled crypto/encoding choices.
+
+pub mod app_info;
+pub mod credential_choice;
+pub mod credentials;
+pub mod decode;
+pub mod dtos;
+pub mod encoding;
+pub mod intervals_api_exception;
+pub mod intervals_auth;
+pub mod intervals_client;
+pub mod json_config;
+pub mod oauth_authorization;
+pub mod oauth_errors;
+pub mod oauth_pkce;
+pub mod oauth_protocol;
+pub mod preference_platform;
+pub mod preference_records;
+pub mod preferences_access;
+pub mod retired_basis_fields;
+pub mod transport_platform;
