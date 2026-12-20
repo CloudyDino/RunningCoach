@@ -35,7 +35,12 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
+          cargo check -p runningcoach-data --target wasm32-unknown-unknown
           wasm-pack test --node crates/wasm-core
+      - name: Verify Kotlin parity fixtures are current
+        run: |
+          scripts/parity/regenerate-plan-fixtures.sh
+          git -C .. diff --exit-code -- tauri-app/crates/domain/tests/fixtures/parity
       - name: Install desktop frontend dependencies
         working-directory: tauri-app/apps/desktop
         run: npm ci

@@ -14,7 +14,7 @@ if [[ ! -x "$oracle/gradlew" ]]; then
 fi
 
 mkdir -p "$output"
-git -C "$oracle" rev-parse HEAD > "$output/.source-revision"
+git -C "$oracle" rev-parse HEAD:src > "$output/.source-revision"
 RC_PARITY_EXPORTER_SOURCE="$source" RC_PARITY_OUTPUT_DIR="$output" \
   "$oracle/gradlew" -p "$oracle" \
   -I "$source/add-parity-exporter.gradle" \
@@ -22,5 +22,5 @@ RC_PARITY_EXPORTER_SOURCE="$source" RC_PARITY_OUTPUT_DIR="$output" \
   --console=plain
 
 cat >> "$output/.source-revision" <<EOF
-command=RC_ORACLE_REPO=$oracle scripts/parity/regenerate-plan-fixtures.sh
+command=RC_ORACLE_REPO=.. scripts/parity/regenerate-plan-fixtures.sh
 EOF

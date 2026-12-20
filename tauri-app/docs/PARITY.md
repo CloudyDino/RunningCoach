@@ -15,15 +15,17 @@ scripts/parity/regenerate-plan-fixtures.sh
 The script injects `scripts/parity/ParityFixtureExporter.kt` into the oracle's JVM test source set
 for that invocation, runs only `ParityFixtureExporter.exportParityFixtures`, and leaves `../app`
 unchanged. `RC_ORACLE_REPO` may select another local oracle checkout. It records the exact Git
-revision in `crates/domain/tests/fixtures/parity/.source-revision`.
+source-tree revision (`HEAD:src`) in `crates/domain/tests/fixtures/parity/.source-revision`, so
+migration-only commits do not invalidate otherwise unchanged Kotlin fixtures.
 
 Current fixtures:
 
-- oracle revision: `bf1374e2eb84c0136e7e5f37eefe89c4f31f6aa9`
+- oracle `src/` tree revision: `e86bb002d90aed53f72c130d7a8ac986c491bde5`
 - `plan-corpus.tsv`: all 2,700 `PlanGrid.cases` (both methods, five race distances, 3–7 runs,
   8/12/19 weeks, six volume bases, three ceiling states, rotating VDOT, unit, down-week, and
   past-peak axes)
-- `rule-corpus.tsv`: differential scenarios for `WeekSpread`, `LayoffRule`, and `QualityRules`
+- `rule-corpus.tsv`: differential scenarios for `WeekSpread`, `LayoffRule`, `QualityRules`,
+  `AwayRule`, and `VolumeRules`
 
 ## Comparison contract
 
@@ -48,6 +50,6 @@ cargo test -p runningcoach-domain --test plan_parity
 cargo test -p runningcoach-domain --test rule_parity
 ```
 
-At oracle revision `bf1374e2...`, all 2,700 complete generator cases and all three focused rule
-scenarios pass. The test intentionally fails any non-exact difference rather than weakening the
+At oracle source-tree revision `e86bb002...`, all 2,700 complete generator cases and all five focused
+rule scenarios pass. The test intentionally fails any non-exact difference rather than weakening the
 oracle or adding a tolerance.
