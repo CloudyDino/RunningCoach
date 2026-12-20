@@ -5,7 +5,9 @@ The Kotlin app in `../app` is the behavioural oracle. This file tracks the port'
 **not** mean the feature is user-facing yet (the UI is deliberately minimal — see `DECISIONS.md`).
 Bugs found while porting and improvement opportunities are marked down in `PORTING_NOTES.md`.
 
-## Ported (domain calculation core)
+## Ported
+
+### Domain — calculation core (`crates/domain`)
 
 | Kotlin file | Rust module | Notes |
 |---|---|---|
@@ -132,172 +134,158 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `DeleteCheck.kt` | `delete_check.rs` | the write-safety check for deleting a plan workout: `DeleteCheckInput`/`DeleteCheckResult`, `check` |
 | `CalendarWorkoutEdits.kt` | `calendar_workout_edits.rs` | the **`LooseEdits`** object (the file keeps its name): the hard blocks and findings of moving or deleting a calendar workout that is not part of a plan — `LooseEditInput`/`LooseEditCheck`, `isRace`/`check`/`swapOnto`/`swapOntoRace`/`newFindings` (+ the private `landing`/`isPlanned`/`noTimeZone`/`finding`) |
 
-**Tests:** 338 unit tests — the Kotlin `commonTest` cases plus the JVM-only `RaceReadinessTest` and
-`CalendarWorkoutEditsTest` (all 8 of its cases mirrored) — plus
-1 Java differential-oracle integration test (10,072 doubles). All pass.
+### Domain — small untracked files (batches 33–36)
 
-## Pending
-
-### Domain — calculation
-- The rules-engine cycle is ported (`rules_engine.rs` analysis/suggestion/planChecks layer,
-  `realigner.rs`, `realign_rule.rs`), but its **JVM parity is not**: `rule_parity.rs` covers the
-  per-rule drafts, not the engine's `analyse`/`planChecks` output or a realignment proposal.
-  Extending the parity harness and the fixture exporter for the cycle is a follow-up.
-- `RunSpikeGuard.withPostRace` is ported (`run_spike_guard.rs`), used by `VolumeRules` and `PlanVerifier`.
-  `AnalysisInput` is ported too, so the rules cluster's prerequisites are complete.
-- `RacePlanFitTest.kt`, `RaceReadinessTest.kt` — JVM-only tests (`src/test`, not `commonTest`).
-  `RaceReadinessTest.kt` is now mirrored in `race_readiness.rs` (23 of its 24 tests; the first,
-  `shared date presentation matches desktop for each month and extended years`, is a java.time-vs-Kotlin
-  formatter cross-check with no Rust counterpart and is covered instead by
-  `readiness_date_matches_desktop_english_presentation`). `RacePlanFitTest.kt` still waits on the JVM
-  `PlanGrid`/`PlanFixtures` fixture infrastructure — the rules cluster itself has landed.
-- `PlanDeviationTest.kt` — JVM-only. Its pure-function cases (`involving`, `storedReason`, `droppedNote`)
-  are mirrored in `plan_deviations.rs`; the five cases that build plans via `RuleFixtures`/`WorkoutClassifier`
-  move with the follow-up batch that ports `RuleFixtures` (`RulesEngineTest.kt`'s fixture object).
-- `WorkoutTextEditorTest.kt` — JVM-only. 12 of its 14 cases are mirrored in `workout_text_editor.rs`; the two
-  that read a description back through `DtoMapping`/`IcuText` (the intervals.icu doc reader) are mirrored
-  in `crates/app/src/testing.rs` (batch 38): `a single pace written alone keeps its text …` and the final
-  read-back comparison of `a walk written as a distance is rewritten …` (their edit assertions are already
-  mirrored in `workout_text_editor.rs`).
-- `WeekSpread.kt` has no test of its own; its coverage is `WeekTrimTest.kt` and `PlanRulesTest.kt`
-  (JVM-only), which move with the follow-up batch that ports `RuleFixtures`.
-- `LayoffRuleTest.kt` — JVM-only (701 lines), builds plans through `RuleFixtures`/`WorkoutClassifier`;
-  it moves with the follow-up `RuleFixtures` batch. Its `commonTest` counterpart is mirrored in `layoff_rule.rs`.
-- `QualityRules.kt` has no JVM test file of its own; its rules-3/4/6 coverage inside `PlanRulesTest.kt`
-  (JVM-only) moves with the follow-up `RuleFixtures` batch. Its `commonTest` counterpart is mirrored in
-  `quality_rules.rs`.
-- `InjuryRulesTest.kt` — JVM-only (445 lines), builds plans through `RuleFixtures`/`WorkoutClassifier`;
-  it moves with the follow-up `RuleFixtures` batch. Its `commonTest` counterpart is mirrored in `injury_rules.rs`.
-- `LimitedRuleCommonTest.kt` is mirrored in `limited_rule.rs` up to its `RulesEngine.analyse`
-  assertions, which move with the follow-up `RuleFixtures` batch. `LimitedRuleTest.kt` (JVM, 150 lines)
-  moves with that batch too.
-
-### Domain — calendar
-- The calendar domain is fully ported: `CalendarWorkouts.kt` (`calendar_workouts.rs`),
-  `CalendarWorkoutEdits.kt` (`calendar_workout_edits.rs`, the `LooseEdits` object), and the rest
-  (`CalendarEvent`, `CalendarSpan`, `FolderCalendar`, `Availabilities`, `EventStatus`,
-  `CalendarEventRanges`, `CalendarPlanNotes`, `CalendarConstants`). `CalendarWorkoutEditsTest.kt`
-  (JVM-only, 8 cases) is mirrored in `calendar_workout_edits.rs`; its `syntheticSuggestion`/`PlanFixtures`
-  test infrastructure is hand-built there (the Kotlin `testing/` helpers are not ported).
-
-### Domain — small untracked files
 The oracle has these domain files that earlier inventories did not track. All their dependencies are
-ported; they are the prerequisites for the UI/app layer (`GeneratorDefaults`, `DashboardReadiness`,
-`ActivityMapping`, `FolderToWrite`). Port the smallest first.
-- `TrainingLoad.kt` (255) — `TrainingLoad` (estimate/calibrate) **and** `FitnessProjection`
-  (startingValues/project/update/decay) + `FitnessStartValues`: one Rust module, both objects.
-  Tests: `TrainingLoadTest` (3), `FitnessProjectionTest` (8). Consumers: `ui/GeneratorDefaults`,
-  `ui/SharedGeneratorHolder`, `app/ActivityMapping`, `data/Dtos`, `domain/RunActivity`.
-  **Ported (batch 36):** → `training_load.rs` — see below.
-- `ProjectedHistory.kt` (229) — test `ProjectedHistoryCommonTest` (15). Consumer: `ui/GeneratorDefaults`.
-  **Ported (batch 35):** → `projected_history.rs` — see below.
+ported; they were the prerequisites for the UI/app layer. **Ported, smallest first:**
 
-**Ported (batch 33, smallest first):** `GeneratedFolderWorkouts.kt` (7) → `GeneratedPlan::folder_workouts`
-in `plan_generator.rs`, replacing the inline copy in `realigner.rs`'s `dropped_notes` (the deviation is
-now *fixed*, not just recorded); `UpcomingRace.kt` (36) → `upcoming_race.rs` (`find`/`distance_m`, both
-`UpcomingRaceTest` cases mirrored); `PlanNotes.kt` (39) → `plan_notes.rs` (`race_day_inside`/
-`race_day_note`/`hand_off` delegate to `calendar_plan_notes`; `long_run_start` is the new logic, its
-`SharedPlanNotesTest` case mirrored through a generated plan).
+- **Batch 33:** `GeneratedFolderWorkouts.kt` (7) → `GeneratedPlan::folder_workouts` in
+  `plan_generator.rs`, replacing the inline copy in `realigner.rs`'s `dropped_notes` (the deviation is
+  now *fixed*, not just recorded); `UpcomingRace.kt` (36) → `upcoming_race.rs` (`find`/`distance_m`,
+  both `UpcomingRaceTest` cases mirrored); `PlanNotes.kt` (39) → `plan_notes.rs` (`race_day_inside`/
+  `race_day_note`/`hand_off` delegate to `calendar_plan_notes`; `long_run_start` is the new logic, its
+  `SharedPlanNotesTest` case mirrored through a generated plan).
+- **Batch 34:** `WellnessReadiness.kt` (140) → `wellness_readiness.rs` (`WellnessMetric`/
+  `NormalRange`/`RangePosition`/`MetricReading`/`ReadinessVerdict`/`Readiness`, `assess`/`reading` + the
+  private `normal_range`; all 7 `WellnessReadinessTest` cases mirrored).
+- **Batch 35:** `ProjectedHistory.kt` (229) → `projected_history.rs` (`ProjectedHistory`/
+  `has_future_coverage`, `is_future_start`/`history_as_of`/`build`/`projected_anchor` + the private
+  `fallback_doc`/`as_seconds`/`restricted_week`; all 15 `ProjectedHistoryCommonTest` cases mirrored).
+- **Batch 36:** `TrainingLoad.kt` (255) → `training_load.rs` (`TrainingLoadCalibration` +
+  `MIN_CALIBRATION_RUNS`, `WorkoutLoadEstimate`, `FitnessProjectionDay` + `form()`, `estimate`/`calibrate`,
+  `CTL_DAYS`/`ATL_DAYS` + `starting_values`/`project`, `FitnessStartValues`, `FitnessStartSource` + the
+  private `raw_load`/`leaf_load`/`pace_load`/`median`/`values`/`update`/`decay`; all 3 `TrainingLoadTest`
+  and 8 `FitnessProjectionTest` cases mirrored). With this, the "small untracked files" list is empty.
 
-**Ported (batch 34):** `WellnessReadiness.kt` (140) → `wellness_readiness.rs` (`WellnessMetric`/
-`NormalRange`/`RangePosition`/`MetricReading`/`ReadinessVerdict`/`Readiness`, `assess`/`reading` + the
-private `normal_range`; all 7 `WellnessReadinessTest` cases mirrored).
+### Data / I/O — `crates/data` (batch 37)
 
-**Ported (batch 35):** `ProjectedHistory.kt` (229) → `projected_history.rs` (`ProjectedHistory`/
-`has_future_coverage`, `is_future_start`/`history_as_of`/`build`/`projected_anchor` + the private
-`fallback_doc`/`as_seconds`/`restricted_week`; all 15 `ProjectedHistoryCommonTest` cases mirrored).
+The new `crates/data` support layer (`runningcoach-data`, 19 modules + `lib`, 114 tests). The 13 `data/`
+Kotlin files map one-to-one: `Dtos.kt` → `dtos.rs` (every wire DTO, `WellnessDto::from_json`),
+`AppInfo.kt` → `app_info.rs`, `IntervalsApiException.kt` → `intervals_api_exception.rs`,
+`Credentials.kt` → `credentials.rs`, `CredentialChoice.kt` → `credential_choice.rs`,
+`IntervalsAuth.kt` → `intervals_auth.rs` (`ApiCredentials`, `OAuthTokenResponse`, `ConnectionStatus`),
+`OAuthAuthorization.kt` → `oauth_authorization.rs`, `TransportPlatform.kt` → `transport_platform.rs`
+(`Transport`, `TransportFailure`, `Platform`, `oauthEncode`/`encodeURLPathPart`),
+`PreferencePlatform.kt` → `preference_platform.rs`, `PreferenceRecords.kt` → `preference_records.rs`
+(records + the manual `StoredPlanRecordSerializer` `Deserialize`, 17 mirrored cases),
+`PreferencesAccess.kt` → `preferences_access.rs` (trait + resources + exception, 5 seam tests),
+`RetiredBasisFields.kt` → `retired_basis_fields.rs`, and `IntervalsClient.kt` → `intervals_client.rs`
+(retry/backoff, activity paging and dedup, the duplicate-check creates, uncertain-write rules, OAuth
+exchange/revoke, the coached-athlete 403 message, key redaction; all 40 `IntervalsClientTest` and
+14 `IntervalsClientWriteTest` cases mirrored over a hand-built `FakeServer` — the Kotlin
+`FakeIntervalsServer` oracle). The `oauth/` Kotlin files (`OAuthPkce`, `OAuthProtocol`, `OAuthErrors`,
+and the per-target `SecureRandom` actuals) map to `oauth_pkce.rs`/`oauth_protocol.rs`/`oauth_errors.rs`
++ `getrandom`. Four Rust-only support modules have no single Kotlin counterpart: `encoding.rs`
+(base64/hex), `json_config.rs` (the two kotlinx.serialization JSON configs as serde attributes),
+`decode.rs` (path-tracking JSON decode standing in for `JsonDecodingException`'s reported path), and
+the crate's `lib.rs`.
 
-**Ported (batch 36):** `TrainingLoad.kt` (255) → `training_load.rs` (`TrainingLoadCalibration` +
-`MIN_CALIBRATION_RUNS`, `WorkoutLoadEstimate`, `FitnessProjectionDay` + `form()`, `estimate`/`calibrate`,
-`CTL_DAYS`/`ATL_DAYS` + `starting_values`/`project`, `FitnessStartValues`, `FitnessStartSource` + the
-private `raw_load`/`leaf_load`/`pace_load`/`median`/`values`/`update`/`decay`; all 3 `TrainingLoadTest`
-and 8 `FitnessProjectionTest` cases mirrored). With this, the "small untracked files" list is empty.
+### App — `crates/app` (batches 38–39)
 
-### Data / I/O
-**Ported (batch 37):** the new `crates/data` support layer (`runningcoach-data`, 19 modules + `lib`,
-114 tests). The 13 `data/` Kotlin files map one-to-one: `Dtos.kt` → `dtos.rs` (every wire DTO,
-`WellnessDto::from_json`), `AppInfo.kt` → `app_info.rs`, `IntervalsApiException.kt` →
-`intervals_api_exception.rs`, `Credentials.kt` → `credentials.rs`, `CredentialChoice.kt` →
-`credential_choice.rs`, `IntervalsAuth.kt` → `intervals_auth.rs` (`ApiCredentials`,
-`OAuthTokenResponse`, `ConnectionStatus`), `OAuthAuthorization.kt` → `oauth_authorization.rs`,
-`TransportPlatform.kt` → `transport_platform.rs` (`Transport`, `TransportFailure`, `Platform`,
-`oauthEncode`/`encodeURLPathPart`), `PreferencePlatform.kt` → `preference_platform.rs`,
-`PreferenceRecords.kt` → `preference_records.rs` (records + the manual `StoredPlanRecordSerializer`
-`Deserialize`, 17 mirrored cases), `PreferencesAccess.kt` → `preferences_access.rs` (trait +
-resources + exception, 5 seam tests), `RetiredBasisFields.kt` → `retired_basis_fields.rs`, and
-`IntervalsClient.kt` → `intervals_client.rs` (retry/backoff, activity paging and dedup, the
-duplicate-check creates, uncertain-write rules, OAuth exchange/revoke, the coached-athlete 403
-message, key redaction; all 40 `IntervalsClientTest` and 14 `IntervalsClientWriteTest` cases
-mirrored over a hand-built `FakeServer` — the Kotlin `FakeIntervalsServer` oracle). The `oauth/`
-Kotlin files (`OAuthPkce`, `OAuthProtocol`, `OAuthErrors`, and the per-target `SecureRandom`
-actuals) map
-to `oauth_pkce.rs`/`oauth_protocol.rs`/`oauth_errors.rs` + `getrandom`. Four Rust-only support
-modules have no single Kotlin counterpart: `encoding.rs` (base64/hex), `json_config.rs` (the two
-kotlinx.serialization JSON configs as serde attributes), `decode.rs` (path-tracking JSON decode
-standing in for `JsonDecodingException`'s reported path), and the crate's `lib.rs`.
+- **Batch 38:** the new `crates/app` crate (`runningcoach-app`) — the tier-1 `app/` mappings, the 9 pure
+  Kotlin files that turn intervals.icu DTOs and stored preference records into the plain domain types.
+  `DtoMapping.kt` → `dto_mapping.rs` is the public facade; the eight delegates (`ActivityMapping`,
+  `AthleteMapping`, `AwayPeriodMapping`, `CalendarMapping`, `DeviationMapping`,
+  `GeneratedPlanRecordMapping`, `PlanIntentMapping`, `WorkoutMapping`) are private modules with
+  `pub(crate)` functions, as their Kotlin `internal` objects are. A Rust-only `names.rs` carries the
+  enum↔wire-name conversions the records need (Kotlin's enums spell themselves with `.name`/`valueOf`;
+  the ported domain enums do not). `IcuText.kt` (the synthetic intervals.icu read-back helper) is
+  `#[cfg(test)] mod testing`, with `docDto`/`doc` ported and `readBack` moving with tier 2. Kotlin
+  `object`s become free functions; throwing paths return `Result<_, MappingError>`; Kotlin overloads
+  split into distinct names and default arguments become explicit parameters (see DECISIONS batch 38).
+- **Batch 39:** the rest of the app crate's tier-1 surface — the 9 pure app helper files and the 2 shape
+  types: `WrittenObject` (extracted from the stateful `WriteCoordinator.kt` into its own
+  `written_object.rs`), `AcceptResult.kt` → `accept_result.rs`, `WriteFailureClassification.kt` →
+  `write_failure_classification.rs`, `WriteFailures.kt` → `write_failures.rs`, `MovedEvents.kt` →
+  `moved_events.rs`, `ReplaceToken.kt` → `replace_token.rs`, `SuggestionText.kt` → `suggestion_text.rs`,
+  `WriteReservations.kt` → `write_reservations.rs`, `HistoryAnalysis.kt` → `history_analysis.rs`,
+  `PlanRecordAnalysis.kt` → `plan_record_analysis.rs`, `EncodedSteps.kt` → `encoded_steps.rs`, and the
+  test-only `syntheticSuggestion` helper as `#[cfg(test)] mod synthetic_suggestion`. Kotlin extension
+  properties and nullable-receiver extensions become free functions; computed properties become methods;
+  the `DeletionState`/`PlanOrigin` string constants become constant modules; Kotlin default arguments
+  become explicit parameters; `AthleteClock` is deferred (its IANA timezone dependency is unavailable
+  offline).
 
-OAuth loopback/platform adapters remain with the desktop/web app layers, as does the app service
-layer; `DtoMapping` and its delegates are ported (batch 38, below).
+### Test totals
 
-### App / UI
+| Crate | Tests |
+|---|---|
+| `crates/domain` | 338 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
+| `crates/data` | 114 |
+| `crates/app` | 59 |
+| `apps/desktop` | 3 |
+| `crates/wasm-core` | 1 |
+| **workspace** | **518, all passing** |
 
-**Ported (batch 38):** the new `crates/app` crate (`runningcoach-app`) — the tier-1 `app/` mappings,
-the 9 pure Kotlin files that turn intervals.icu DTOs and stored preference records into the plain
-domain types. `DtoMapping.kt` → `dto_mapping.rs` is the public facade; the eight delegates
-(`ActivityMapping`, `AthleteMapping`, `AwayPeriodMapping`, `CalendarMapping`, `DeviationMapping`,
-`GeneratedPlanRecordMapping`, `PlanIntentMapping`, `WorkoutMapping`) are private modules with
-`pub(crate)` functions, as their Kotlin `internal` objects are. A Rust-only `names.rs` carries the
-enum↔wire-name conversions the records need (Kotlin's enums spell themselves with `.name`/`valueOf`;
-the ported domain enums do not). `IcuText.kt` (the synthetic intervals.icu read-back helper) is
-`#[cfg(test)] mod testing`, with `docDto`/`doc` ported and `readBack` moving with tier 2. Kotlin
-`object`s become free functions; throwing paths return `Result<_, MappingError>`; Kotlin overloads
-split into distinct names and default arguments become explicit parameters (see DECISIONS batch 38).
-**Tests:** 37 — the 15 `commonTest` mapping cases, all 20 JVM `DtoMappingTest` cases, and the two
-`WorkoutTextEditorTest` read-back cases that waited on this layer. All pass; the crate is
-`wasm32-unknown-unknown`-clean.
+The app-crate 59 are the 15 `commonTest` mapping cases, all 20 JVM `DtoMappingTest` cases, the two
+`WorkoutTextEditorTest` read-back cases that waited on the mapping layer (batch 38), and batch 39's 22 —
+the 16 `commonTest` helper cases plus the 6 JVM cases portable now. Both `crates/app` and `crates/data`
+are `wasm32-unknown-unknown`-clean.
 
-**Ported (batch 39):** the rest of the app crate's tier-1 surface — the 9 pure app helper files
-and the 2 shape types: `WrittenObject` (extracted from the stateful `WriteCoordinator.kt` into its
-own `written_object.rs`), `AcceptResult.kt` → `accept_result.rs`,
-`WriteFailureClassification.kt` → `write_failure_classification.rs`, `WriteFailures.kt` →
-`write_failures.rs`, `MovedEvents.kt` → `moved_events.rs`, `ReplaceToken.kt` → `replace_token.rs`,
-`SuggestionText.kt` → `suggestion_text.rs`, `WriteReservations.kt` → `write_reservations.rs`,
-`HistoryAnalysis.kt` → `history_analysis.rs`, `PlanRecordAnalysis.kt` →
-`plan_record_analysis.rs`, `EncodedSteps.kt` → `encoded_steps.rs`, and the test-only
-`syntheticSuggestion` helper as `#[cfg(test)] mod synthetic_suggestion`. Kotlin extension
-properties and nullable-receiver extensions become free functions; computed properties become
-methods; the `DeletionState`/`PlanOrigin` string constants become constant modules; Kotlin default
-arguments become explicit parameters; `AthleteClock` is deferred (its IANA timezone dependency is
-unavailable offline). **Tests:** 22 new — the 16 `commonTest` cases plus the 6 JVM cases portable
-now (`EncodedStepsTest`'s parameterized `every workout of a generated plan...` case waits on
-tier-2 `AcceptService.restorable` + `PlanFixtures` + `IcuText.readBack`); the crate now holds 59.
-All pass; the crate is `wasm32-unknown-unknown`-clean.
+## Remaining work
 
-- The **`app/` service layer** (the remaining ~63 files, ~12,700 lines — `MoveService`,
-  `AcceptService`, `AnalysisService`, `PlanWriter`, `RevisionService`, etc.) — not yet tracked here;
-  it moves after these mappings, which every tier-2 service imports.
-- The 141 `ui/` files — screens, navigation, presentation. **Deliberately last**; the owner asked for logic
-  first.
-- The QA scenario tests (`src/test/.../qa/`, 12 files) and the `testing/upstream` fake infrastructure
-  (6 commonTest files, 1,869 lines) move with the batches that own their subjects (the data layer and the
-  app services respectively).
-- The Tauri command surface grows as each domain piece lands.
+### 1. The `RuleFixtures` fixture batch — the last domain item
 
-### Parity harness (issue #22)
-- `crates/domain/tests/plan_parity.rs` consumes all 2,700 JVM-generated `PlanGrid` cases.
-- `crates/domain/tests/rule_parity.rs` consumes focused JVM fixtures for `WeekSpread`,
-  `LayoffRule`, `QualityRules`, `AwayRule` (drafts + every change's edit hashes and
-  encodability), and `VolumeRules` (rule 1 weekly cuts, per-run/spike advisories and rule 2
-  long-run cuts, each draft's identity fields, reason, action, date, compared values,
-  uncovered runs and edits). Regeneration and the comparison contract are in
-  [`PARITY.md`](PARITY.md).
+`RuleFixtures` is the fixture object in `RulesEngineTest.kt` (1,053 lines,
+`src/test/kotlin/com/runningcoach/domain/`); with the `PlanFixtures`/`PlanGrid` helpers in
+`src/test/kotlin/com/runningcoach/testing/` it builds plans through `WorkoutClassifier` for the JVM-only
+rule tests. Porting this fixture infrastructure unblocks:
+
+- **`PlanDeviationTest.kt`** — the five cases that build plans via `RuleFixtures`/`WorkoutClassifier`
+  (its pure-function cases `involving`, `storedReason`, `droppedNote` are already in `plan_deviations.rs`).
+- **`LayoffRuleTest.kt`** (JVM, 701 lines).
+- **`InjuryRulesTest.kt`** (JVM, 445 lines).
+- **`LimitedRuleTest.kt`** (JVM, 150 lines), plus the `RulesEngine.analyse` assertions inside
+  `LimitedRuleCommonTest.kt` (everything else is already in `limited_rule.rs`).
+- **`WeekTrimTest.kt` and `PlanRulesTest.kt`** — the only coverage of `WeekSpread` and of `QualityRules`'
+  rules-3/4/6 (their `commonTest` counterparts are already in `week_spread.rs`/`quality_rules.rs`).
+- **`RacePlanFitTest.kt`** — still waits on the JVM `PlanGrid`/`PlanFixtures` fixture infrastructure.
+- **The rules-engine cycle's JVM parity** — extend the parity harness and the fixture exporter to cover
+  the engine's `analyse`/`planChecks` output and a realignment proposal; `rule_parity.rs` currently covers
+  only the per-rule drafts.
+
+### 2. App — the tier-2 service layer (53 files, ~11,900 lines)
+
+The stateful `app/` services built on the tier-1 mappings: `MoveService`, `AcceptService`,
+`AnalysisService`, `PlanWriter`, `RevisionService`, `WriteCoordinator`, `AthleteClock`, the
+`*Session`/`*Recovery`/`*Context` families, and the rest. They are coroutines/`StateFlow`/`suspend`
+services and move after the mappings, which every tier-2 service imports (batches 38–39). This layer also
+owns:
+
+- `IcuText.readBack` (a plan's workouts as intervals.icu lists them once written; `docDto`/`doc` are
+  already in `crates/app/src/testing.rs`).
+- `EncodedStepsTest`'s parameterized `every workout of a generated plan...` case, which needs
+  `AcceptService.restorable` + `PlanFixtures` + `IcuText.readBack`.
+- The `syntheticSuggestion`/`PlanFixtures` test infrastructure (the Kotlin `testing/` helpers).
+- `AthleteClock` (deferred: its IANA timezone dependency is unavailable offline).
+
+### 3. UI — 141 files
+
+The `ui/` files — screens, navigation, presentation. **Deliberately last**; the owner asked for logic
+first.
+
+### 4. Parity-harness follow-ups
+
 - `PlanVerifier` is ported (`plan_verifier.rs`) but has no parity scenario yet — it is covered by unit
-  smoke tests in `plan_verifier.rs`; a JVM-fixture comparison for it is a follow-up.
-- `crates/wasm-core` and `apps/web` prove one Rust domain call through `wasm-bindgen` and a Svelte/Vite build.
+  smoke tests; a JVM-fixture comparison for it is a follow-up.
+- JVM differential fixtures are still needed for the full `RulesEngine` analysis cycle, `Realigner`,
+  `PlanVerifier`, `MoveCheck`, and `DeleteCheck` before their write paths drive production UI.
 - Proptest suites and Playwright end-to-end tests remain pending.
-- JVM differential fixtures are still needed for the full `RulesEngine` analysis cycle,
-  `Realigner`, `PlanVerifier`, `MoveCheck`, and `DeleteCheck` before their write paths drive
-  production UI.
+
+### 5. QA scenario tests + upstream fakes
+
+The QA scenario tests (`src/test/.../qa/`, 12 files) and the `testing/upstream` fake infrastructure
+(6 commonTest files, 1,869 lines — the stateful `SyntheticIntervals` fake) move with the batches that own
+their subjects (the data layer and the app services respectively).
+
+### 6. OAuth loopback / platform adapters
+
+The OAuth loopback and per-target platform adapters remain with the desktop/web app layers. The data crate
+ships the pure `oauth_pkce`/`oauth_protocol`/`oauth_errors` + `getrandom`, but no target implementation.
+
+### 7. Tauri command surface
+
+The Tauri command surface grows as each domain piece lands.
 
 ## How to extend
 
