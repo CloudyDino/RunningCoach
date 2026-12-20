@@ -2363,6 +2363,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "runningcoach-app"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "runningcoach-data",
+ "runningcoach-domain",
+ "serde_json",
+]
+
+[[package]]
 name = "runningcoach-data"
 version = "0.1.0"
 dependencies = [

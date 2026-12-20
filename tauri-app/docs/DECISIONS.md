@@ -1193,3 +1193,65 @@ serde). Decisions, in the order they were made:
   and the fallback+override semantics.
 - **`RetiredBasisFields.kt` → `retired_basis_fields.rs`.** The canonicalization of retired basis
   fields, mirrored case-for-case.
+
+## 2026-12-20 — The tier-1 app mappings (batch 38): a new `crates/app` crate
+
+The `app/` layer splits into two tiers: 9 pure mapping files (this batch) and ~63 stateful services
+built on coroutines/`StateFlow`/`suspend` (later batches). Every tier-2 service imports `DtoMapping`,
+so the mappings are the prerequisite. The new crate `crates/app` (`runningcoach-app`) composes
+`runningcoach-domain` and `runningcoach-data` with `chrono` and `regex`; it is pure computation and
+gets a `wasm32-unknown-unknown` check in the gate list alongside domain and data. Decisions, in the
+order they were made:
+
+- **Kotlin `object`s become free functions**, the `WorkoutEncoder`/`TitleDeriver` precedent.
+  `dto_mapping.rs` is the crate's public facade — one `pub` wrapper per `DtoMapping` member, each
+  delegating to its delegate module; the eight delegate modules are private with `pub(crate)`
+  functions, as their Kotlin `internal` objects are. The two `internal` facade members
+  (`stretchRecord`, `stretch`) stay `pub(crate)` wrappers and carry `#[allow(dead_code)]`: nothing
+  in this crate calls them yet, exactly as in Kotlin, where they wait on a tier-2 service.
+- **Throwing becomes `Result`.** Each Kotlin `throw`/`require` path (`LocalDate.parse`,
+  `PlanType.valueOf`, `DayOfWeek.valueOf`, `requireNotNull(dto.folderId)`, `DateStretch.dates`'
+  `require`) returns `Result<_, MappingError>` with five self-describing variants
+  (`InvalidDate`, `MissingFolderId`, `InvalidPlanType`, `InvalidWeekday`, `InvalidStretch`); the
+  mirrored tests assert `is_err()` with the identical inputs, never loosening an expectation. The
+  two lenient `runCatching` paths (`progressionBasis`'s recent runs, `acceptedDeviations`' entries)
+  stay infallible and drop what they cannot read, as Kotlin does.
+- **Kotlin overloads have no Rust counterpart**, so the two overloaded pairs split into distinct
+  facade names — `athlete_run_sport_settings`/`run_sport_settings` and
+  `athlete_threshold_pace_sec_per_mi`/`threshold_pace_sec_per_mi`. Kotlin default arguments do not
+  exist in Rust either, so `doc`'s `single_paces` and `plan_record`'s `revised_from` are explicit
+  parameters. The `PlanRecord.withIntent`/`withGoal` extension functions become free functions taking
+  the record first. Kotlin's `log: (String) -> Unit` parameter becomes `&dyn Fn(&str)`.
+- **The enum↔wire-name conversions live in a Rust-only `names.rs`.** Kotlin's enums spell themselves
+  with `.name` and read back with `valueOf`; the ported domain enums (`PlanType`, `MethodId`,
+  `AnchorSource`, `DistanceUnit`, `Availability`) carry no such methods and the verified domain is
+  not modified to grow them. The weekday names are not restated: `weekday_name` answers from
+  `folder_calendar::weekday_name`, the one place the seven names live. `MethodId` lookup is lenient
+  (`Option`, as `entries.firstOrNull` yields); `PlanType`/`DayOfWeek` lookups throw.
+- **Record↔intent key types bridge explicitly.** The record keys replaced volumes/longest runs by
+  week index as `i64` and limited weekdays by full weekday name; the intent keys them as `i32` and
+  `u32` (`DayNum`, Mon=0..Sun=6, the same numbers `plan_generator` uses). The conversions are
+  `as i64`/`as i32` and the `names` helpers, recorded here as a deviation because the two maps agree
+  only by construction.
+- **`ManualRaceResult` is the canonical one.** The app's `manual_race` returns
+  `manual_race_result::ManualRaceResult`, not `anchor::ManualRaceResult` — the same type the
+  verifier and the rules read.
+- **`progression_basis` leaves `peak_week` null**, as Kotlin's `ProgressionBasis(...)` does: the
+  record stores no peak week and it only caps the default target.
+- **The pace-unit pattern needs no look-ahead**, so the plain `regex` crate carries
+  `WorkoutMapping`'s `PACE_UNITS` verbatim (the domain's name-hint regexes need `fancy-regex`; this
+  is a new workspace dependency, recorded). Kotlin's `roundToInt` on a read-back duration is
+  `num::kotlin_round`.
+- **`IcuText` is test-only**, `#[cfg(test)] mod testing` in the app crate, as in the Kotlin (its
+  object lives in the test source set). `docDto`/`doc` are ported; `readBack` (a plan's workouts as
+  intervals.icu lists them once written) is portable — `GeneratedPlan::written()` exists — but no
+  batch-38 test uses it and porting it would be dead code under `-D warnings`, so it moves with
+  tier 2.
+- **Test mirroring.** All 37 cases mirror their Kotlin with the same inputs and expected values: the
+  15 `commonTest` mapping cases, all 20 JVM `DtoMappingTest` cases, and the two
+  `WorkoutTextEditorTest` read-back cases that waited on this layer. Kotlin's
+  `IntervalsJson.decodeFromString` becomes `serde_json::from_str` (the data crate's serde attributes
+  stand in for the kotlinx config); its 3/4-argument `assertEquals` becomes
+  `assert!((actual - expected).abs() <= delta)` keeping Kotlin's tolerance; `.single()` becomes a
+  slice match; `List<Int?>.toString()` (`[8, -1, null]`) becomes a private formatter. The crate adds
+  `serde_json` as a dev-dependency only.

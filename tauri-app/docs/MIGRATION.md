@@ -155,9 +155,10 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
   are mirrored in `plan_deviations.rs`; the five cases that build plans via `RuleFixtures`/`WorkoutClassifier`
   move with the follow-up batch that ports `RuleFixtures` (`RulesEngineTest.kt`'s fixture object).
 - `WorkoutTextEditorTest.kt` — JVM-only. 12 of its 14 cases are mirrored in `workout_text_editor.rs`; the two
-  that read a description back through `DtoMapping`/`IcuText` (the intervals.icu doc reader, `data/` layer)
-  move with that layer: `a single pace written alone keeps its text …` and the final read-back comparison of
-  `a walk written as a distance is rewritten …` (its edit assertions are mirrored).
+  that read a description back through `DtoMapping`/`IcuText` (the intervals.icu doc reader) are mirrored
+  in `crates/app/src/testing.rs` (batch 38): `a single pace written alone keeps its text …` and the final
+  read-back comparison of `a walk written as a distance is rewritten …` (their edit assertions are already
+  mirrored in `workout_text_editor.rs`).
 - `WeekSpread.kt` has no test of its own; its coverage is `WeekTrimTest.kt` and `PlanRulesTest.kt`
   (JVM-only), which move with the follow-up batch that ports `RuleFixtures`.
 - `LayoffRuleTest.kt` — JVM-only (701 lines), builds plans through `RuleFixtures`/`WorkoutClassifier`;
@@ -235,13 +236,29 @@ modules have no single Kotlin counterpart: `encoding.rs` (base64/hex), `json_con
 kotlinx.serialization JSON configs as serde attributes), `decode.rs` (path-tracking JSON decode
 standing in for `JsonDecodingException`'s reported path), and the crate's `lib.rs`.
 
-OAuth loopback/platform adapters remain with the desktop/web app layers, as do `DtoMapping` and the
-app service layer.
+OAuth loopback/platform adapters remain with the desktop/web app layers, as does the app service
+layer; `DtoMapping` and its delegates are ported (batch 38, below).
 
 ### App / UI
-- The **`app/` service layer** (72 files, ~13,400 lines — `MoveService`, `AcceptService`,
-  `AnalysisService`, `PlanWriter`, `RevisionService`, etc.) — not yet tracked here; it moves after the
-  data layer.
+
+**Ported (batch 38):** the new `crates/app` crate (`runningcoach-app`) — the tier-1 `app/` mappings,
+the 9 pure Kotlin files that turn intervals.icu DTOs and stored preference records into the plain
+domain types. `DtoMapping.kt` → `dto_mapping.rs` is the public facade; the eight delegates
+(`ActivityMapping`, `AthleteMapping`, `AwayPeriodMapping`, `CalendarMapping`, `DeviationMapping`,
+`GeneratedPlanRecordMapping`, `PlanIntentMapping`, `WorkoutMapping`) are private modules with
+`pub(crate)` functions, as their Kotlin `internal` objects are. A Rust-only `names.rs` carries the
+enum↔wire-name conversions the records need (Kotlin's enums spell themselves with `.name`/`valueOf`;
+the ported domain enums do not). `IcuText.kt` (the synthetic intervals.icu read-back helper) is
+`#[cfg(test)] mod testing`, with `docDto`/`doc` ported and `readBack` moving with tier 2. Kotlin
+`object`s become free functions; throwing paths return `Result<_, MappingError>`; Kotlin overloads
+split into distinct names and default arguments become explicit parameters (see DECISIONS batch 38).
+**Tests:** 37 — the 15 `commonTest` mapping cases, all 20 JVM `DtoMappingTest` cases, and the two
+`WorkoutTextEditorTest` read-back cases that waited on this layer. All pass; the crate is
+`wasm32-unknown-unknown`-clean.
+
+- The **`app/` service layer** (the remaining ~63 files, ~12,700 lines — `MoveService`,
+  `AcceptService`, `AnalysisService`, `PlanWriter`, `RevisionService`, etc.) — not yet tracked here;
+  it moves after these mappings, which every tier-2 service imports.
 - The 141 `ui/` files — screens, navigation, presentation. **Deliberately last**; the owner asked for logic
   first.
 - The QA scenario tests (`src/test/.../qa/`, 12 files) and the `testing/upstream` fake infrastructure

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/domain", "crates/data", "crates/wasm-core", "apps/desktop/src-tauri"]
+members = ["crates/domain", "crates/data", "crates/app", "crates/wasm-core", "apps/desktop/src-tauri"]
 
 [workspace.package]
 edition = "2021"
@@ -13,6 +13,9 @@ serde = { version = "1", features = ["derive"] }
 serde-wasm-bindgen = "0.6"
 wasm-bindgen = "0.2"
 wasm-bindgen-test = "0.3"
+# The app layer's `WorkoutMapping` pace-unit pattern needs no look-ahead, so the plain `regex`
+# crate carries it verbatim (the domain's name-hint regexes need `fancy-regex`; see DECISIONS).
+regex = "1"
 
 [profile.release]
 lto = true

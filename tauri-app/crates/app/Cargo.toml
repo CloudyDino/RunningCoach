@@ -1,0 +1,18 @@
+[package]
+name = "runningcoach-app"
+description = "The RunningCoach app layer: pure DTO-to-domain and record-to-domain mappings composing the domain and data crates."
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+runningcoach-domain = { path = "../domain" }
+runningcoach-data = { path = "../data" }
+chrono = { workspace = true }
+# `WorkoutMapping`'s pace-unit pattern has no look-ahead, so the plain `regex` crate carries it
+# verbatim (the domain's name-hint regexes need `fancy-regex`; see DECISIONS batch 38).
+regex = { workspace = true }
+
+[dev-dependencies]
+# The mirrored `DtoMappingTest` decodes the same JSON the Kotlin test feeds
+# `IntervalsJson.decodeFromString`; the DTOs' serde attributes stand in for the kotlinx config.
+serde_json = "1"
