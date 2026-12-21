@@ -126,8 +126,6 @@ pub fn methods() -> Vec<TrainingMethod> {
 
 /// `day` of week `week` from `monday`, the default start's Monday unless given, as the Kotlin
 /// `day`.
-// Consumed by a later batch's generator-test mirrors; kept for parity with `PlanFixtures.kt`.
-#[allow(dead_code)]
 pub fn day(week: i32, day_of_week: Weekday, monday: NaiveDate) -> NaiveDate {
     next_or_same(monday + Duration::weeks(week as i64), day_of_week)
 }
@@ -492,8 +490,6 @@ pub fn for_each_validated_start_weekday(request: &PlanRequest, block: impl Fn(&P
 
 /// Every date of `ranges` at `availability`, with `cap_sec` for a LIMITED day, as the Kotlin
 /// `away`.
-// Consumed by a later batch's generator-test mirrors; kept for parity with `PlanFixtures.kt`.
-#[allow(dead_code)]
 pub fn away(
     ranges: &[RangeInclusive<NaiveDate>],
     availability: Availability,
@@ -658,8 +654,6 @@ pub fn zone_volume(
 }
 
 /// `workout`'s leaves in execution order, as the Kotlin `leaves`.
-// Consumed by a later batch's generator-test mirrors; kept for parity with `PlanFixtures.kt`.
-#[allow(dead_code)]
 pub fn leaves(workout: &PlannedWorkout) -> Vec<LeafStep> {
     WorkoutDoc {
         steps: workout.steps.clone(),
@@ -669,8 +663,6 @@ pub fn leaves(workout: &PlannedWorkout) -> Vec<LeafStep> {
 
 /// `workout`'s volume in `unit` summed from its leaves, repeats expanded, independently of the
 /// generator's figure, as the Kotlin `stepVolume`.
-// Consumed by a later batch's generator-test mirrors; kept for parity with `PlanFixtures.kt`.
-#[allow(dead_code)]
 pub fn step_volume(workout: &PlannedWorkout, unit: VolumeUnit) -> f64 {
     leaves(workout)
         .iter()
@@ -683,8 +675,6 @@ pub fn step_volume(workout: &PlannedWorkout, unit: VolumeUnit) -> f64 {
 /// weeks before it. A down week counts as the week it replaced, as `off`, the same spec with down
 /// weeks Off, holds it (SPEC AC 95, 99); the lead-in never counts, as the Kotlin `perRunGuards`.
 // The Kotlin default `off` is `plan` itself.
-// Consumed by a later batch's generator-test mirrors; kept for parity with `PlanFixtures.kt`.
-#[allow(dead_code)]
 pub fn per_run_guards(plan: &GeneratedPlan, off: &GeneratedPlan) -> Vec<f64> {
     let spec = &plan.spec;
     let method = &spec.method;
@@ -771,8 +761,6 @@ pub fn max_run(spec: &PlanSpec, bands: &MethodBands) -> f64 {
 /// No plan-check finding on `plan` (SPEC AC 178), no FAIL in its pre-write checks (AC 179), and no
 /// run, a session's included, past the spike guard ([`assert_no_run_spikes`]), which the checks
 /// hold sessions to as advice only, as the Kotlin `assertIntentHolds`.
-// Consumed by a later batch's generator-test mirrors; kept for parity with `PlanFixtures.kt`.
-#[allow(dead_code)]
 pub fn assert_intent_holds(plan: &GeneratedPlan) {
     let findings: Vec<String> = rules_engine::plan_checks_generated(plan, today())
         .iter()
@@ -788,8 +776,6 @@ pub fn assert_intent_holds(plan: &GeneratedPlan) {
 /// Every run of `plan` but its race within 1.3 times the longest run in the 30 days before it,
 /// read from the steps: the runs its basis records and, in a distance plan, a Post-race plan's
 /// race, then the plan's own runs by date, as the Kotlin `assertNoRunSpikes`.
-// Consumed by a later batch's generator-test mirrors; kept for parity with `PlanFixtures.kt`.
-#[allow(dead_code)]
 pub fn assert_no_run_spikes(plan: &GeneratedPlan) {
     let unit = plan.spec.method.volume_unit();
     let mut history =
@@ -963,8 +949,6 @@ pub fn analyse(
 /// Week `week_index`'s volume in `unit` as planned: from its workouts' leaves, a run carrying hill
 /// sprints at the whole `ProgressionRule.roundingUnit`s it was planned at, as the reps ride inside
 /// them (SPEC AC 35, 112, 115), as the Kotlin `plannedWeekVolume`.
-// Consumed by a later batch's generator-test mirrors; kept for parity with `PlanFixtures.kt`.
-#[allow(dead_code)]
 pub fn planned_week_volume(plan: &GeneratedPlan, week_index: i32, unit: VolumeUnit) -> f64 {
     let whole = rounding_unit(unit, DistanceUnit::MI);
     plan.workouts
@@ -988,8 +972,6 @@ pub fn planned_week_volume(plan: &GeneratedPlan, week_index: i32, unit: VolumeUn
 }
 
 /// Week `week_index`'s volume in `unit` from its workouts' leaves, as the Kotlin `weekStepVolume`.
-// Consumed by a later batch's generator-test mirrors; kept for parity with `PlanFixtures.kt`.
-#[allow(dead_code)]
 pub fn week_step_volume(plan: &GeneratedPlan, week_index: i32, unit: VolumeUnit) -> f64 {
     plan.workouts
         .iter()

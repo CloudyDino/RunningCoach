@@ -1399,3 +1399,40 @@ identical inputs and expected values. The split follows the rule each test exerc
   `athlete_longest_run`, `GENEROUS_CEILING` and friends). Same owner rationale as batch 40.
 - **Test mirroring:** 42 new, all passing. The domain crate holds 464 unit tests + 3 integration and is
   `wasm32-unknown-unknown`-clean; the workspace holds 644.
+
+## 2026-12-21 — The `AwayChecks`/`PlanGrid` batch (batch 42): sub-batch C
+
+Sub-batch C of the fixture batch (see the batch-40 and batch-41 entries above): `AwayChecks.kt` (386
+lines) → `#[cfg(test)] mod away_checks` in `crates/domain/src/`, and the `RacePlanFitTest`-facing surface
+of `PlanGrid.kt` → `#[cfg(test)] mod plan_grid`, both registered in `lib.rs`; and mirrors of 15 of
+`RacePlanFitTest`'s 16 cases with identical inputs and expected values → a new `#[cfg(test)] mod tests`
+in `race_plan_fit.rs`.
+
+- **`PlanGrid` is a partial port, by scope.** It is a JVM-side corpus generator for `plan_parity.rs`
+  (fingerprints, shape hashes, pinned lines, the `main`-b131b522 differential); those stay in Kotlin.
+  Only the surface `RacePlanFitTest` consumes is ported: `MILE_M`, `Ceiling`, `Case`, `mile`, `anchor`,
+  `request`, `Outcome`, `outcome`. `Ceiling::Times13`/`Sixty` and `Outcome`'s `default`/`validation`
+  fields are kept for the faithful shape but carry `#[allow(dead_code)]` — the mirrors only construct
+  `Ceiling::Blank` and only read `Outcome::Plan`'s `plan`.
+- **Test 16 is not mirrored** (`the search for a fix yields between plans, so a single-threaded UI draws
+  and the next input change cancels it`): it launches a kotlinx-coroutine ticker and cancels an in-flight
+  `assess`, asserting cooperative `yield()`/cancellation. `plan_readiness::assess` is deliberately
+  synchronous here (Tauri runs it on a worker thread), a deviation already recorded in that module's
+  docstring. The other 15 mirror with identical inputs and expected values.
+- **The Kotlin `desktopSchedule` test adapter is the identity in Rust.** `DesktopScheduleTestAdapter.kt`
+  only maps kotlinx↔java `DayOfWeek`; `away_checks` calls `plan_generator::schedule` directly. Recorded
+  in the file docstring.
+- **`Outcome::Plan`'s `plan` is `Box<GeneratedPlan>`.** The variant would otherwise dwarf `NotOk`
+  (clippy `large_enum_variant`); boxing mirrors the JVM holding the plan by reference. The mirror's
+  `plan` helper derefs (`*plan`).
+- **Kotlin range semantics caught a real mirroring bug.** Kotlin `(0..3)` is inclusive of 3 (four away
+  weeks, matching the test's "weeks 0 to 3" comment); a literal Rust `(0..3)` is exclusive (three weeks)
+  and made `keeps_away_share` return the wrong answer. Fixed to `(0..=3)` before the mirrors were
+  committed — the test caught it, as the oracle demands.
+- **Batch 41's nine `#[allow(dead_code)]` fixture fns come off** (`plan_fixtures.rs`): `away`, `day`,
+  `leaves`, `step_volume`, `planned_week_volume`, `week_step_volume`, `per_run_guards`,
+  `assert_intent_holds` and transitively `assert_no_run_spikes` are consumed by this batch's mirrors and
+  `away_checks`. The remaining ~22 keeps theirs for the same owner rationale as batch 41 (Kotlin helpers
+  no mirror touches, ported for API completeness).
+- **Test mirroring:** 15 new, all passing. The domain crate holds 479 unit tests + 3 integration and is
+  `wasm32-unknown-unknown`-clean; the workspace holds 659.

@@ -215,7 +215,7 @@ the crate's `lib.rs`.
   1 parameterized × 4 rows) → `injury_rules.rs`, `LimitedRuleTest` (5) + the deferred
   `LimitedRuleCommonTest` `RulesEngine.analyse` assertions → `limited_rule.rs`, `WeekTrimTest` (21) →
   `week_spread.rs`, and `PlanDeviationTest`'s five plan-building cases → `plan_deviations.rs`.
-  Sub-batch C (`AwayChecks`/`PlanGrid` → `RacePlanFitTest`) remains; see Remaining work §1.
+  Sub-batch C (`AwayChecks`/`PlanGrid` → `RacePlanFitTest`) landed in batch 42; see Remaining work §1.
 
 ### Domain — the `PlanFixtures` fixture batch (batch 41)
 
@@ -226,26 +226,39 @@ the crate's `lib.rs`.
   `quality_rules.rs`'s existing test mod. Same inputs and expected values as the Kotlin; the one
   `assertTimeoutPreemptively(10 s)` case mirrors as a spawned thread with `mpsc::recv_timeout`.
 
+### Domain — the `AwayChecks`/`PlanGrid` batch (batch 42)
+
+- **Batch 42 (sub-batch C, 2026-12-21):** `AwayChecks.kt` (386 lines) → `#[cfg(test)] mod away_checks`
+  and the `RacePlanFitTest`-facing surface of `PlanGrid.kt` → `#[cfg(test)] mod plan_grid`; mirrors of
+  15 of `RacePlanFitTest`'s 16 cases → a new `#[cfg(test)] mod tests` in `race_plan_fit.rs`. `PlanGrid`
+  stays a JVM-side corpus generator for `plan_parity.rs` — only the `RacePlanFitTest` surface
+  (`MILE_M`, `Ceiling`, `Case`, `mile`, `anchor`, `request`, `Outcome`, `outcome`) is ported. The 16th
+  case (`the search for a fix yields between plans…`) is **not** mirrored: it exercises kotlinx-coroutine
+  `yield()`/cancellation, and `plan_readiness::assess` is deliberately synchronous here (Tauri runs it on
+  a worker thread) — a deviation recorded in `plan_readiness.rs` and `docs/DECISIONS.md`. The Kotlin
+  `desktopSchedule` test adapter is the identity in Rust, so `away_checks` calls `plan_generator::schedule`
+  directly.
+
 ### Test totals
 
 | Crate | Tests |
 |---|---|
-| `crates/domain` | 464 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
+| `crates/domain` | 479 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 114 |
 | `crates/app` | 59 |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 |
-| **workspace** | **644, all passing** |
+| **workspace** | **659, all passing** |
 
 The app-crate 59 are the 15 `commonTest` mapping cases, all 20 JVM `DtoMappingTest` cases, the two
 `WorkoutTextEditorTest` read-back cases that waited on the mapping layer (batch 38), and batch 39's 22 —
-the 16 `commonTest` helper cases plus the 6 JVM cases portable now. The domain 464 include batch 40's 84
-and batch 41's 42 fixture-backed mirrors. Both `crates/app` and `crates/data` are
-`wasm32-unknown-unknown`-clean.
+the 16 `commonTest` helper cases plus the 6 JVM cases portable now. The domain 479 include batch 40's 84,
+batch 41's 42 fixture-backed mirrors, and batch 42's 15 `RacePlanFitTest` mirrors. Both `crates/app` and
+`crates/data` are `wasm32-unknown-unknown`-clean.
 
 ## Remaining work
 
-### 1. The fixture batch — sub-batches A and B landed (batches 40–41); C and the parity harness remain
+### 1. The fixture batch — sub-batches A, B and C landed (batches 40–42); the parity harness remains
 
 `RuleFixtures` is the fixture object in `RulesEngineTest.kt` (1,053 lines,
 `src/test/kotlin/com/runningcoach/domain/`); with the `PlanFixtures`/`PlanGrid` helpers in
@@ -256,10 +269,11 @@ rule tests. **Batch 40 (2026-12-21) ported sub-batch A**: the `RuleFixtures` and
 `RulesEngine.analyse` assertions deferred from `LimitedRuleCommonTest`, `WeekTrimTest` (21), and
 `PlanDeviationTest`'s five plan-building cases. **Batch 41 (2026-12-21) ported sub-batch B**:
 `PlanFixtures.kt` → `#[cfg(test)] mod plan_fixtures` and all 42 `PlanRulesTest` mirrors (26 in
-`volume_rules.rs`, 16 in `quality_rules.rs`). Still waiting:
+`volume_rules.rs`, 16 in `quality_rules.rs`). **Batch 42 (2026-12-21) ported sub-batch C**:
+`AwayChecks.kt` → `#[cfg(test)] mod away_checks`, the `RacePlanFitTest`-facing surface of
+`PlanGrid.kt` → `#[cfg(test)] mod plan_grid`, and 15 of `RacePlanFitTest`'s 16 cases →
+`race_plan_fit.rs`'s test mod (the 16th is a coroutine test, not portable). Still waiting:
 
-- **Sub-batch C (batch 42)** — `AwayChecks.kt` (386) + `PlanGrid.kt` (395) → `RacePlanFitTest` (16).
-  `PlanGrid` stays a JVM-side corpus generator for `plan_parity.rs`; only its Rust mirror is in scope.
 - **The rules-engine cycle's JVM parity** — extend the parity harness and the fixture exporter to cover
   the engine's `analyse`/`planChecks` output and a realignment proposal; `rule_parity.rs` currently covers
   only the per-rule drafts.

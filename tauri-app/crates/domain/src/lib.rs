@@ -143,7 +143,11 @@ pub mod workout_zones;
 // `RulesEngineTest.kt`, `WeekCards.kt` is a test helper file, and `PlanFixtures` lives in
 // `src/test/kotlin/com/runningcoach/testing/`.
 #[cfg(test)]
+mod away_checks;
+#[cfg(test)]
 mod plan_fixtures;
+#[cfg(test)]
+mod plan_grid;
 #[cfg(test)]
 mod rule_fixtures;
 #[cfg(test)]
