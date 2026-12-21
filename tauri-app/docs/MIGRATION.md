@@ -206,43 +206,58 @@ the crate's `lib.rs`.
   become explicit parameters; `AthleteClock` is deferred (its IANA timezone dependency is unavailable
   offline).
 
+### Domain — the `RuleFixtures` fixture batch (batch 40)
+
+- **Batch 40 (sub-batch A, 2026-12-21):** the JVM-only fixture infrastructure and the five JVM-only rule
+  tests that waited on it. `RuleFixtures` (the `object` inside `RulesEngineTest.kt`) →
+  `#[cfg(test)] mod rule_fixtures` and `WeekCards.kt` → `#[cfg(test)] mod week_cards`, both in
+  `crates/domain/src/`; mirrors of `LayoffRuleTest` (34) → `layoff_rule.rs`, `InjuryRulesTest` (18 +
+  1 parameterized × 4 rows) → `injury_rules.rs`, `LimitedRuleTest` (5) + the deferred
+  `LimitedRuleCommonTest` `RulesEngine.analyse` assertions → `limited_rule.rs`, `WeekTrimTest` (21) →
+  `week_spread.rs`, and `PlanDeviationTest`'s five plan-building cases → `plan_deviations.rs`.
+  Sub-batches B (`PlanFixtures` → `PlanRulesTest`) and C (`AwayChecks`/`PlanGrid` → `RacePlanFitTest`)
+  remain; see Remaining work §1.
+
 ### Test totals
 
 | Crate | Tests |
 |---|---|
-| `crates/domain` | 338 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
+| `crates/domain` | 422 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 114 |
 | `crates/app` | 59 |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 |
-| **workspace** | **518, all passing** |
+| **workspace** | **602, all passing** |
 
 The app-crate 59 are the 15 `commonTest` mapping cases, all 20 JVM `DtoMappingTest` cases, the two
 `WorkoutTextEditorTest` read-back cases that waited on the mapping layer (batch 38), and batch 39's 22 —
-the 16 `commonTest` helper cases plus the 6 JVM cases portable now. Both `crates/app` and `crates/data`
-are `wasm32-unknown-unknown`-clean.
+the 16 `commonTest` helper cases plus the 6 JVM cases portable now. The domain 422 include batch 40's 84
+fixture-backed mirrors. Both `crates/app` and `crates/data` are `wasm32-unknown-unknown`-clean.
 
 ## Remaining work
 
-### 1. The `RuleFixtures` fixture batch — the last domain item
+### 1. The fixture batch — sub-batch A landed (batch 40); B, C and the parity harness remain
 
 `RuleFixtures` is the fixture object in `RulesEngineTest.kt` (1,053 lines,
 `src/test/kotlin/com/runningcoach/domain/`); with the `PlanFixtures`/`PlanGrid` helpers in
 `src/test/kotlin/com/runningcoach/testing/` it builds plans through `WorkoutClassifier` for the JVM-only
-rule tests. Porting this fixture infrastructure unblocks:
+rule tests. **Batch 40 (2026-12-21) ported sub-batch A**: the `RuleFixtures` and `WeekCards` fixtures
+(`crates/domain/src/rule_fixtures.rs`, `week_cards.rs`, both `#[cfg(test)]`) and mirrors of
+`LayoffRuleTest` (34), `InjuryRulesTest` (18 + 1 parameterized × 4 rows), `LimitedRuleTest` (5) plus the
+`RulesEngine.analyse` assertions deferred from `LimitedRuleCommonTest`, `WeekTrimTest` (21), and
+`PlanDeviationTest`'s five plan-building cases. Still waiting:
 
-- **`PlanDeviationTest.kt`** — the five cases that build plans via `RuleFixtures`/`WorkoutClassifier`
-  (its pure-function cases `involving`, `storedReason`, `droppedNote` are already in `plan_deviations.rs`).
-- **`LayoffRuleTest.kt`** (JVM, 701 lines).
-- **`InjuryRulesTest.kt`** (JVM, 445 lines).
-- **`LimitedRuleTest.kt`** (JVM, 150 lines), plus the `RulesEngine.analyse` assertions inside
-  `LimitedRuleCommonTest.kt` (everything else is already in `limited_rule.rs`).
-- **`WeekTrimTest.kt` and `PlanRulesTest.kt`** — the only coverage of `WeekSpread` and of `QualityRules`'
-  rules-3/4/6 (their `commonTest` counterparts are already in `week_spread.rs`/`quality_rules.rs`).
-- **`RacePlanFitTest.kt`** — still waits on the JVM `PlanGrid`/`PlanFixtures` fixture infrastructure.
+- **Sub-batch B (batch 41)** — `PlanFixtures.kt` (657 lines) → `PlanRulesTest` (42 tests; rules 1/2/5
+  land in `volume_rules.rs`, rules 3/4/6/threshold in `quality_rules.rs`).
+- **Sub-batch C (batch 42)** — `AwayChecks.kt` (386) + `PlanGrid.kt` (395) → `RacePlanFitTest` (16).
+  `PlanGrid` stays a JVM-side corpus generator for `plan_parity.rs`; only its Rust mirror is in scope.
 - **The rules-engine cycle's JVM parity** — extend the parity harness and the fixture exporter to cover
   the engine's `analyse`/`planChecks` output and a realignment proposal; `rule_parity.rs` currently covers
   only the per-rule drafts.
+- **Untracked gaps, raised with the owner 2026-12-21:** `RulesEngineTest.kt`'s own ~30 cases are mirrored
+  nowhere (`rules_engine.rs` has two unlabeled smoke tests), and `VolumeRulesCommonTest.kt`'s single case
+  ("only current and future weeks receive ceiling cuts") is unmirrored (`volume_rules.rs` has no tests).
+  Neither was listed as remaining work before batch 40.
 
 ### 2. App — the tier-2 service layer (53 files, ~11,900 lines)
 

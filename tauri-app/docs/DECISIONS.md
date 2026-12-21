@@ -1305,3 +1305,54 @@ is unavailable offline. Decisions, in the order they were made:
 - **Test mirroring:** 22 new — the 16 `commonTest` cases and the 6 JVM cases portable now, with
   identical inputs and expected values. All pass; the crate holds 59 tests and is
   `wasm32-unknown-unknown`-clean.
+
+## 2026-12-21 — The `RuleFixtures` fixture batch (batch 40): sub-batch A
+
+The last domain item in MIGRATION.md §1: the JVM-only fixture infrastructure and the seven JVM-only rule
+tests that wait on it (~142 cases), decomposed with the owner into **A** (this commit), **B** (batch 41,
+`PlanFixtures` → `PlanRulesTest`, 42) and **C** (batch 42, `AwayChecks`/`PlanGrid` → `RacePlanFitTest`,
+16). `PlanGrid` stays a JVM-side corpus generator for `plan_parity.rs`; `rule_parity.rs`/`plan_parity.rs`
+and their TSV corpora are untouched.
+
+- **Fixtures are `#[cfg(test)]` modules in `crates/domain/src/`**, not `tests/` helpers:
+  `rule_fixtures.rs` (the `RuleFixtures` object) and `week_cards.rs` (`WeekCards.kt`). Precedent: the app
+  crate's `#[cfg(test)] mod testing;` / `synthetic_suggestion` (batches 38–39); integration tests cannot
+  see `cfg(test)` items, but every mirror below is a unit test, so nothing is lost.
+- **`RuleFixtures` is an `object` inside `RulesEngineTest.kt`**, not a standalone Kotlin file — it gets
+  its own `cfg(test)` module named after the object. Deviation from "one Rust module per Kotlin file".
+- **Mirrors land in the `#[cfg(test)] mod tests` of the module under test**: `LayoffRuleTest` (34) →
+  `layoff_rule.rs`, `InjuryRulesTest` (18 + 1 parameterized × 4 rows) → `injury_rules.rs`,
+  `LimitedRuleTest` (5) + the deferred `LimitedRuleCommonTest` `RulesEngine.analyse` assertions →
+  `limited_rule.rs`, `WeekTrimTest` (21) → `week_spread.rs`, `PlanDeviationTest`'s five plan-building
+  cases → `plan_deviations.rs`. Kotlin's `single()` / `single { … }` assertions become `single`,
+  `single_by` and `single_leaf` helpers that assert exactly one match; `checkNotNull` → `.expect("…")`.
+- **Kotlin `object` vals → module functions** (`start()`, `danjels()`, `singles()`, `d_bands()`,
+  `s_bands()`); `FOLDER_ID`/`VDOT` stay consts. `NaiveDate` cannot be a `const`, so `START` is a
+  function. `bands()` returns `Result` in Rust (VDOT 40.0 is valid) → `.expect(...)`.
+- **Default arguments → explicit parameters**, defaults documented per parameter — the
+  `synthetic_suggestion` precedent. Affects `easy_mi`/`easy_min` (label), `t_rep`/`i_rep`/`r_rep`
+  (distance), `workout` (name, whose Kotlin default is the computed `"Run $id"`), `plan` (method, race
+  date), `input` (today), `limited_days` (last, miles), the fixture's `WorkoutClassifier.classify` call
+  (`paces = labelled_paces(workouts)`, `requested_start_date = None`, `external = false`,
+  `distance_unit = MI`, `walks_counted = false` — Kotlin's own defaults), and the test-local helpers
+  (`LayoffRuleTest.analyse`, `InjuryRulesTest.rule7`).
+- **`afterLeaves` name collision** — `RuleFixtures.afterLeaves(Suggestion)` vs
+  `WeekCards.afterLeaves(WeekEdit)`: `rule_fixtures::after_leaves` and
+  `week_cards::week_edit_after_leaves`.
+- **`RuleFixtures.input()`** sets every `AnalysisInput` field (Rust has no `Default`); the extra fields
+  take Kotlin's data-class defaults (`plan_intent = NONE`, `revisable = NOT_BUILT_HERE`,
+  `down_weeks_exempt = true`, …). The `athlete_basis` spike baseline is computed as Kotlin does
+  (`per_session_step(volume_unit, E.fast_sec_per_mi)`, `100 * unit`).
+- **`@ParameterizedTest` + `@CsvSource`** (InjuryRulesTest, 4 rows: INJURED/SICK × 1/15 days) mirror as
+  one `#[test]` looping the four rows with the same assertions. The `associate { … }` map equality in
+  `rule 8 names its change…` becomes a sort-by-id `Vec` comparison (map equality ignores order).
+- **`limited_rule.rs`'s existing mirror aligned to the Kotlin default**: its `revisable` field moved
+  `Revisable::Yes` → `Revisable::NotBuiltHere` when the deferred `RulesEngine.analyse` assertions landed
+  (the existing assertions do not read the field).
+- **Six fixture fns carry `#[allow(dead_code)]`** (`i_rep`, `r_rep`, `limited_days` in `rule_fixtures.rs`;
+  `week_cards`, `week_edits`, `week_edit_ids` in `week_cards.rs`): sub-batch A is committed before B/C
+  consume them, and the `clippy --all-targets -D warnings` gate cannot pass with dead code. The owner
+  chose this over deferring the commit (2026-12-21); the allows come off in batches 41/42.
+- **Test mirroring:** 84 new — the five JVM-only rule test classes above, with identical inputs and
+  expected values. All pass; the domain crate holds 422 unit tests + 3 integration and is
+  `wasm32-unknown-unknown`-clean; the workspace holds 602.

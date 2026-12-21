@@ -138,3 +138,10 @@ pub mod workout_kind_classifier;
 pub mod workout_model;
 pub mod workout_text_editor;
 pub mod workout_zones;
+
+// Test-only fixtures, as in the Kotlin: `RuleFixtures` lives in the test source set inside
+// `RulesEngineTest.kt`, and `WeekCards.kt` is a test helper file.
+#[cfg(test)]
+mod rule_fixtures;
+#[cfg(test)]
+mod week_cards;

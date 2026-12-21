@@ -151,7 +151,10 @@ mod tests {
     use crate::deviation_carry::IndexedValue;
     use crate::folder_snapshot::FolderSnapshot;
     use crate::hard_days::WorkoutKind;
+    use crate::rule_fixtures;
     use crate::training_method::{DanielsMethod, TrainingMethod};
+    use crate::workout_classifier;
+    use crate::workout_model::{step_labels, DistanceUnit, StepNode};
     use std::collections::HashMap;
 
     fn date(y: i32, m: u32, day: u32) -> NaiveDate {
@@ -302,6 +305,328 @@ mod tests {
                 }
             ]),
             vec![expected]
+        );
+    }
+
+    // --- The five `PlanDeviationTest.kt` cases that build their plan through the rules-engine
+    // fixtures (batch 40). Their pure-function assertions (`involving`, `storedReason`,
+    // `droppedNote`) are already mirrored above; each case below mirrors the rest. ---
+
+    /// The synthetic "Winter" week of `PlanDeviationTest.kt`: Mon 7 Dec 2026, an easy 4 mi on day 1,
+    /// an easy 5 mi on day 3 and a 9 mi long run on day 6, classified under Daniels.
+    fn winter_plan() -> AnalysedPlan {
+        let start = dec(7);
+        let folder = FolderSnapshot {
+            id: rule_fixtures::FOLDER_ID,
+            name: "Winter".to_string(),
+            start_date: Some(start),
+            description: None,
+            athlete_id: None,
+            starting_ctl: None,
+            starting_atl: None,
+        };
+        let workouts = vec![
+            rule_fixtures::workout(
+                1,
+                1,
+                vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                    4.0,
+                    step_labels::EASY,
+                ))],
+                "Easy 4 mi",
+            ),
+            rule_fixtures::workout(
+                2,
+                3,
+                vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                    5.0,
+                    step_labels::EASY,
+                ))],
+                "Easy 5 mi",
+            ),
+            rule_fixtures::workout(
+                3,
+                6,
+                vec![StepNode::Leaf(rule_fixtures::long_mi(9.0))],
+                "Long Run 9 mi",
+            ),
+        ];
+        workout_classifier::classify(
+            &folder,
+            &workouts,
+            &rule_fixtures::danjels(),
+            None,
+            &workout_classifier::labelled_paces(&workouts),
+            None,
+            false,
+            DistanceUnit::MI,
+            false,
+        )
+    }
+
+    /// December `day` 2026, as the test's `dec`.
+    fn dec(day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, day).expect("a real date")
+    }
+
+    /// A deviation for workout `workout_id` on `date`, labelled `label` (the test's default is
+    /// "Limited day"), reasoned "Kept short" with no targets, as the test's `deviation`.
+    fn deviation_at(workout_id: i64, date: NaiveDate, label: &str) -> AcceptedDeviation {
+        AcceptedDeviation {
+            workout_id,
+            date,
+            label: label.to_string(),
+            week_monday: None,
+            reason: "Kept short".to_string(),
+            targets: BTreeMap::new(),
+        }
+    }
+
+    /// The plan's workout `id` as a revised folder from `folder_start` holds it, with `name` if
+    /// given, as the test's `revised`.
+    fn revised(
+        plan: &AnalysedPlan,
+        id: i64,
+        folder_start: NaiveDate,
+        name: Option<&str>,
+    ) -> FolderWorkout {
+        let w = plan
+            .workouts
+            .iter()
+            .find(|cw| cw.workout.id == id)
+            .expect("the plan holds the workout");
+        FolderWorkout {
+            day: (w.date - folder_start).num_days() as i32,
+            date: w.date,
+            name: name.unwrap_or(&w.workout.name).to_string(),
+            description: w.workout.description.clone().unwrap_or_default(),
+        }
+    }
+
+    /// Mirrors `PlanDeviationTest.kt`'s `RR-2 a rule 5 deviation acknowledges only the check of the
+    /// plan's own taper, and a revision changing it drops it`.
+    #[test]
+    fn rr2_a_rule_5_deviation_acknowledges_only_the_check_of_the_plans_own_taper_and_a_revision_changing_it_drops_it(
+    ) {
+        let plan = winter_plan();
+        let two_weeks = PlanIntent {
+            taper_weeks: Some(2),
+            ..Default::default()
+        };
+        let three_weeks = PlanIntent {
+            taper_weeks: Some(3),
+            ..Default::default()
+        };
+        let peak = deviation_at(
+            3,
+            dec(13),
+            &Rule::R5
+                .check_name_for(&two_weeks)
+                .expect("rule 5 names its check"),
+        );
+
+        assert!(PlanDeviations::acknowledges(
+            std::slice::from_ref(&peak),
+            &Rule::R5,
+            None,
+            None,
+            Some(&two_weeks)
+        ));
+        assert!(!PlanDeviations::acknowledges(
+            std::slice::from_ref(&peak),
+            &Rule::R5,
+            None,
+            None,
+            Some(&three_weeks)
+        ));
+        assert!(!PlanDeviations::acknowledges(
+            std::slice::from_ref(&peak),
+            &Rule::R5,
+            None,
+            None,
+            None
+        ));
+
+        let revised_folder = vec![revised(&plan, 3, dec(7), None)];
+        assert_eq!(
+            vec![IndexedValue {
+                index: 0,
+                value: peak.clone()
+            }],
+            PlanDeviations::carry_default(std::slice::from_ref(&peak), &plan, &revised_folder)
+                .carried
+        );
+        let three_name = Rule::R5.check_name_for(&three_weeks);
+        let changed = PlanDeviations::carry(
+            std::slice::from_ref(&peak),
+            &plan,
+            &revised_folder,
+            &|label: &str| Some(label) == three_name.as_deref(),
+        );
+        assert_eq!(
+            DeviationCarry {
+                carried: vec![],
+                dropped: vec![peak],
+                held_at: BTreeMap::new()
+            },
+            changed
+        );
+    }
+
+    /// Mirrors `PlanDeviationTest.kt`'s `AC 147 to 149 an unchanged session carries its deviation to
+    /// the revised workout holding it, whatever its id or place`.
+    #[test]
+    fn ac_147_to_149_an_unchanged_session_carries_its_deviation_to_the_revised_workout_holding_it_whatever_its_id_or_place(
+    ) {
+        let plan = winter_plan();
+        let deviations = vec![
+            deviation_at(2, dec(10), "Limited day"),
+            deviation_at(2, dec(10), "Back-to-back hard days"),
+        ];
+        // A revised folder from Wed 9 Dec holding the Thursday run second, after a new workout.
+        let revised_folder = vec![
+            FolderWorkout {
+                day: 0,
+                date: dec(9),
+                name: "Easy 3 mi".to_string(),
+                description: "- 3mi easy".to_string(),
+            },
+            revised(&plan, 2, dec(9), None),
+            revised(&plan, 3, dec(9), None),
+        ];
+
+        let carry = PlanDeviations::carry_default(&deviations, &plan, &revised_folder);
+
+        assert_eq!(
+            vec![
+                IndexedValue {
+                    index: 1,
+                    value: deviations[0].clone()
+                },
+                IndexedValue {
+                    index: 1,
+                    value: deviations[1].clone()
+                }
+            ],
+            carry.carried
+        );
+        assert!(carry.dropped.is_empty());
+    }
+
+    /// Mirrors `PlanDeviationTest.kt`'s `AC 150 to 152 a renamed, rewritten, moved or left-out
+    /// session drops its deviation` — the carry assertions; its `droppedNote` assertion is already
+    /// mirrored in
+    /// [`stored_reason_is_trimmed_and_capped_and_dropped_notes_name_the_problem`].
+    #[test]
+    fn ac_150_to_152_a_renamed_rewritten_moved_or_left_out_session_drops_its_deviation() {
+        let plan = winter_plan();
+        let deviations = vec![
+            deviation_at(1, dec(8), "Limited day"),
+            deviation_at(2, dec(10), "Limited day"),
+            deviation_at(3, dec(13), "Limited day"),
+        ];
+        let mut renamed = revised(&plan, 2, dec(7), None);
+        renamed.name = "Easy 5 mi (revised)".to_string();
+        let mut rewritten = revised(&plan, 3, dec(7), None);
+        rewritten.description = "- 6mi easy".to_string();
+
+        let carry = PlanDeviations::carry_default(&deviations, &plan, &[renamed, rewritten]);
+
+        assert!(carry.carried.is_empty());
+        assert_eq!(deviations, carry.dropped);
+    }
+
+    /// Mirrors `PlanDeviationTest.kt`'s `AC 126 a deviation whose workout left its stored date has
+    /// lapsed, so it is neither carried nor dropped`.
+    #[test]
+    fn ac_126_a_deviation_whose_workout_left_its_stored_date_has_lapsed_so_it_is_neither_carried_nor_dropped(
+    ) {
+        let plan = winter_plan();
+        let lapsed = deviation_at(2, dec(11), "Limited day");
+
+        assert!(PlanDeviations::live(
+            &[lapsed.clone(), deviation_at(9, dec(10), "Limited day")],
+            &plan
+        )
+        .is_empty());
+        assert_eq!(
+            DeviationCarry {
+                carried: vec![],
+                dropped: vec![],
+                held_at: BTreeMap::new()
+            },
+            PlanDeviations::carry_default(
+                std::slice::from_ref(&lapsed),
+                &plan,
+                &[revised(&plan, 2, dec(7), None)]
+            )
+        );
+    }
+
+    /// Mirrors `PlanDeviationTest.kt`'s `move C COR-2 a deviation with targets applies while each
+    /// workout it involves is on its date, and a revision carries them all` — the live and carry
+    /// assertions; its `involving` assertions are already mirrored in
+    /// [`involving_keeps_deviations_that_involve_the_workout`].
+    #[test]
+    fn move_c_cor2_a_deviation_with_targets_applies_while_each_workout_it_involves_is_on_its_date_and_a_revision_carries_them_all(
+    ) {
+        let plan = winter_plan();
+        // Accepted for the Monday run's move, its rule targeting Sunday's long run.
+        let targeted = AcceptedDeviation {
+            workout_id: 1,
+            date: dec(8),
+            label: "Long run within its share of each week".to_string(),
+            week_monday: Some(dec(7)),
+            reason: "Short week".to_string(),
+            targets: BTreeMap::from([(3, dec(13))]),
+        };
+
+        assert_eq!(
+            vec![targeted.clone()],
+            PlanDeviations::live(std::slice::from_ref(&targeted), &plan)
+        );
+        assert!(PlanDeviations::live(
+            &[AcceptedDeviation {
+                targets: BTreeMap::from([(3, dec(12))]),
+                ..targeted.clone()
+            }],
+            &plan
+        )
+        .is_empty());
+
+        // A revised folder from Wed 9 Dec holding the Monday run and the long run unchanged, after
+        // a new workout.
+        let revised_folder = vec![
+            FolderWorkout {
+                day: 0,
+                date: dec(9),
+                name: "Easy 3 mi".to_string(),
+                description: "- 3mi easy".to_string(),
+            },
+            revised(&plan, 1, dec(7), None),
+            revised(&plan, 3, dec(7), None),
+        ];
+        let carry =
+            PlanDeviations::carry_default(std::slice::from_ref(&targeted), &plan, &revised_folder);
+        assert_eq!(
+            vec![IndexedValue {
+                index: 1,
+                value: targeted.clone()
+            }],
+            carry.carried
+        );
+        assert_eq!(BTreeMap::from([(1, 1), (3, 2)]), carry.held_at);
+        // A revision that rewrites the long run drops it.
+        let mut rewritten = revised(&plan, 3, dec(7), None);
+        rewritten.description = "- 6mi easy".to_string();
+        assert_eq!(
+            vec![targeted.clone()],
+            PlanDeviations::carry_default(
+                std::slice::from_ref(&targeted),
+                &plan,
+                &[revised(&plan, 1, dec(7), None), rewritten]
+            )
+            .dropped
         );
     }
 }

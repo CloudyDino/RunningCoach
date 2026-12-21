@@ -630,3 +630,1617 @@ impl<'a> Spread<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::analysed_plan::AnalysedPlan;
+    use crate::analysis_input::AnalysisInput;
+    use crate::decimal_format::kotlin_double_to_string;
+    use crate::fingerprint;
+    use crate::folder_snapshot::FolderSnapshot;
+    use crate::hard_days::WorkoutKind;
+    use crate::num;
+    use crate::plan_intent::PlanIntent;
+    use crate::plan_workout::PlanWorkout;
+    use crate::progression_rule::ProgressionBasis;
+    use crate::rule;
+    use crate::rule_fixtures;
+    use crate::rule_ids::RuleIds;
+    use crate::rules_engine;
+    use crate::suggestion::Suggestion;
+    use crate::suggestion_action::SuggestionAction;
+    use crate::week_cards;
+    use crate::workout_classifier;
+    use crate::workout_encoder;
+    use crate::workout_model::{
+        step_labels, DistanceUnit, LeafStep, PaceBand, RepeatBlock, StepIntensity, StepNode,
+        WorkoutDoc,
+    };
+    use chrono::Duration;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// The Kotlin `wu`: a 0.5 mi warm-up at the Daniels E band.
+    fn wu() -> LeafStep {
+        LeafStep::new(
+            Some(step_labels::WARM_UP),
+            None,
+            Some(rule_fixtures::mi(0.5)),
+            Some(DistanceUnit::MI),
+            Some(rule_fixtures::d_bands().e),
+            StepIntensity::Warmup,
+        )
+    }
+
+    /// The Kotlin `cd`: a 0.5 mi cool-down at the Daniels E band.
+    fn cd() -> LeafStep {
+        LeafStep::new(
+            Some(step_labels::COOL_DOWN),
+            None,
+            Some(rule_fixtures::mi(0.5)),
+            Some(DistanceUnit::MI),
+            Some(rule_fixtures::d_bands().e),
+            StepIntensity::Cooldown,
+        )
+    }
+
+    /// The user's example: 8.5 mi against a 7.0 mi limit, one easy run of 2.25 mi, a tempo session
+    /// and a 4 mi long run.
+    fn example() -> AnalysedPlan {
+        rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    1,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        2.25,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    3,
+                    vec![
+                        StepNode::Leaf(wu()),
+                        StepNode::Leaf(rule_fixtures::t_rep(1.25)),
+                        StepNode::Leaf(cd()),
+                    ],
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(4.0))],
+                    "Run 3",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        )
+    }
+
+    /// Rule 1's single week card among `suggestions`, as the Kotlin `weekCard`.
+    fn week_card(suggestions: &[Suggestion]) -> Suggestion {
+        let cards: Vec<Suggestion> = suggestions
+            .iter()
+            .filter(|s| s.rule_id == RuleIds::rule(1))
+            .cloned()
+            .collect();
+        assert_eq!(1, cards.len(), "exactly one rule 1 card");
+        cards.into_iter().next().expect("one card")
+    }
+
+    /// Each edited workout's volume after `card`, by id, in miles, as the Kotlin `milesAfter`.
+    fn miles_after(card: &Suggestion) -> BTreeMap<i64, f64> {
+        card.week_edits
+            .iter()
+            .map(|e| (e.workout_id, round(e.volume_after / rule_fixtures::mi(1.0))))
+            .collect()
+    }
+
+    /// The Kotlin `round`: to whole hundredths, ties toward positive infinity.
+    fn round(x: f64) -> f64 {
+        num::kotlin_round(x * 100.0) / 100.0
+    }
+
+    /// `weeks` copies of [`example`], a week apart; ids 10 × week + 1, 2, 3, as the Kotlin
+    /// `examples`.
+    fn examples(weeks: i32) -> AnalysedPlan {
+        let example = example();
+        let workouts: Vec<PlanWorkout> = (0..weeks)
+            .flat_map(|w| {
+                example.workouts.iter().map(move |cw| {
+                    let id = (10 * w) as i64 + cw.workout.id;
+                    rule_fixtures::workout(
+                        id,
+                        7 * w + cw.workout.day,
+                        cw.workout
+                            .doc
+                            .as_ref()
+                            .expect("an example workout has steps")
+                            .steps
+                            .clone(),
+                        &format!("Run {id}"),
+                    )
+                })
+            })
+            .collect();
+        rule_fixtures::plan(&workouts, rule_fixtures::danjels(), None)
+    }
+
+    /// A calendar-like week of `easy` runs on days 0, 2 and 4 and a `long` run on Sunday; ids 1–4, as
+    /// the Kotlin `shareWeek`.
+    fn share_week(long: f64, easy: &[f64]) -> AnalysedPlan {
+        let mut workouts: Vec<PlanWorkout> = easy
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let id = i as i64 + 1;
+                rule_fixtures::workout(
+                    id,
+                    2 * i as i32,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        *m,
+                        step_labels::EASY,
+                    ))],
+                    &format!("Run {id}"),
+                )
+            })
+            .collect();
+        workouts.push(rule_fixtures::workout(
+            4,
+            6,
+            vec![StepNode::Leaf(rule_fixtures::long_mi(long))],
+            "Run 4",
+        ));
+        rule_fixtures::plan(&workouts, rule_fixtures::danjels(), None)
+    }
+
+    /// The week of `plan` with `card`'s changes made is `miles` long, as the Kotlin `assertWeek`.
+    fn assert_week(plan: &AnalysedPlan, card: &Suggestion, miles: f64) {
+        let e = card
+            .week_edits
+            .first()
+            .expect("a week card edits a workout");
+        let week_index = plan
+            .workouts
+            .iter()
+            .find(|w| w.workout.id == e.workout_id)
+            .expect("the plan holds the edited workout")
+            .week_index;
+        let got = round(
+            applied(plan, std::slice::from_ref(card)).week_volume(week_index)
+                / rule_fixtures::mi(1.0),
+        );
+        assert_eq!(miles, got, "the week's length after the card");
+    }
+
+    /// Group `i` of `caps` as a double.
+    fn group_f64(caps: &fancy_regex::Captures, i: usize) -> f64 {
+        caps.get(i)
+            .expect("a captured group")
+            .as_str()
+            .parse()
+            .expect("a number")
+    }
+
+    /// The card's figures add up as shown, as the Kotlin `assertFigures`: the week scheduled, less
+    /// the cuts its rows show, is the week it says it comes to, and that, less any excess it says is
+    /// left, is never over `allowed` and, `at_limit`, under it only within rounding; each row's cut
+    /// is its before less its after.
+    fn assert_figures(card: &Suggestion, allowed: f64, unit: &str, at_limit: bool) {
+        let n = format!(r"([\d.]+) {unit}");
+        let reason = card.reason.clone();
+        let scheduled = fancy_regex::Regex::new(&format!("has {n} scheduled, {n} over"))
+            .unwrap()
+            .captures(&reason)
+            .unwrap()
+            .expect("the card states its scheduled week and its excess");
+        let week = group_f64(&scheduled, 1);
+        let off = fancy_regex::Regex::new(&format!("takes? {n} off, bringing the week to {n}"))
+            .unwrap()
+            .captures(&reason)
+            .ok()
+            .flatten();
+        let left = fancy_regex::Regex::new(&format!("leaves {n} over"))
+            .unwrap()
+            .captures(&reason)
+            .ok()
+            .flatten()
+            .map(|caps| group_f64(&caps, 1))
+            .unwrap_or(0.0);
+        assert!(
+            (week - allowed - group_f64(&scheduled, 2)).abs() < 1e-9,
+            "{reason}"
+        );
+        let cut = off.as_ref().map(|caps| group_f64(caps, 1)).unwrap_or(0.0);
+        let after = off.as_ref().map(|caps| group_f64(caps, 2)).unwrap_or(week);
+        assert!((week - cut - after).abs() < 1e-9, "{reason}");
+        // Never above the limit as shown; under it by the last tenth taken and each row's rounding at most.
+        let under = 0.1 + 0.05 * card.plan_diff.len() as f64 + 1e-9;
+        let lowest = if at_limit { allowed - under } else { 0.0 };
+        if left > 0.0 {
+            assert!((allowed - (after - left)).abs() < 1e-9, "{reason}");
+        } else {
+            assert!(
+                after >= lowest && after <= allowed + 1e-9,
+                "{reason}: {after} is not within {lowest} and {} ",
+                allowed + 1e-9
+            );
+        }
+        let row_cut = fancy_regex::Regex::new(&format!(r"\(−{n}")).unwrap();
+        let rows: f64 = card
+            .plan_diff
+            .iter()
+            .map(|row| {
+                let proposed = row.proposed.as_ref().expect("a diff line proposes");
+                group_f64(
+                    &row_cut
+                        .captures(proposed)
+                        .unwrap()
+                        .expect("a row shows its cut"),
+                    1,
+                )
+            })
+            .sum();
+        assert!((cut - rows).abs() < 1e-9, "{:?}", card.plan_diff);
+        let now_re = fancy_regex::Regex::new(&n).unwrap();
+        let pair_re = fancy_regex::Regex::new(&format!(r"{n} \(−{n}")).unwrap();
+        for row in &card.plan_diff {
+            let now = group_f64(
+                &now_re
+                    .captures(&row.now)
+                    .unwrap()
+                    .expect("a row states its now"),
+                1,
+            );
+            let proposed = row.proposed.as_ref().expect("a diff line proposes");
+            let caps = pair_re
+                .captures(proposed)
+                .unwrap()
+                .expect("a row states its change");
+            let to = group_f64(&caps, 1);
+            let by = group_f64(&caps, 2);
+            assert!((now - to - by).abs() < 1e-9, "{row:?}");
+        }
+    }
+
+    /// `plan` with `cards`' changes made: each edited workout's steps its after steps, as the Kotlin
+    /// `applied`.
+    fn applied(plan: &AnalysedPlan, cards: &[Suggestion]) -> AnalysedPlan {
+        let after: BTreeMap<i64, Vec<StepNode>> = cards
+            .iter()
+            .flat_map(|c| c.week_edits.iter())
+            .map(|e| {
+                (
+                    e.workout_id,
+                    e.after.steps.clone().expect("an edit states its steps"),
+                )
+            })
+            .collect();
+        let workouts: Vec<PlanWorkout> = plan
+            .workouts
+            .iter()
+            .map(|w| {
+                after
+                    .get(&w.workout.id)
+                    .map(|steps| {
+                        rule_fixtures::workout(
+                            w.workout.id,
+                            w.workout.day,
+                            steps.clone(),
+                            &format!("Run {}", w.workout.id),
+                        )
+                    })
+                    .unwrap_or_else(|| w.workout.clone())
+            })
+            .collect();
+        rule_fixtures::plan(&workouts, rule_fixtures::danjels(), None)
+    }
+
+    /// A kilometre workout, as the Kotlin `kmWorkout`.
+    fn km_workout(id: i64, day: i32, steps: Vec<StepNode>) -> PlanWorkout {
+        PlanWorkout {
+            id,
+            folder_id: rule_fixtures::FOLDER_ID,
+            day,
+            name: format!("Run {id}"),
+            description: Some(
+                workout_encoder::encode(&steps, DistanceUnit::KM).expect("km steps encode"),
+            ),
+            doc: Some(WorkoutDoc {
+                steps: steps.clone(),
+            }),
+        }
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `the user's example on the calendar takes the easy run to 2 mi
+    /// and the rest off the long run, to the limit`.
+    #[test]
+    fn the_users_example_on_the_calendar_takes_the_easy_run_to_2_mi_and_the_rest_off_the_long_run_to_the_limit(
+    ) {
+        let card = week_card(&rules_engine::analyse_calendar(
+            &AnalysisInput {
+                volume_ceiling: Some(rule_fixtures::mi(7.0)),
+                ..rule_fixtures::input(Some(example()), rule_fixtures::start())
+            },
+            false,
+        ));
+
+        assert_eq!(Some(SuggestionAction::TrimWeek), card.action);
+        assert!(card.writable && card.calendar_workout, "{card:?}");
+        assert_eq!(
+            Some("Week of 1 Mar: 8.5 mi scheduled, 7.0 mi allowed".to_string()),
+            card.title
+        );
+        // 2.25 to the 2.0 mi floor, then the long run by whole tenths until the week is within 7.0 mi: 6.95 mi.
+        assert_eq!(BTreeMap::from([(1, 2.0), (3, 2.7)]), miles_after(&card));
+        assert_week(&example(), &card, 6.95);
+        assert!(
+            card.reason.contains("The 2 changes below take 1.6 mi off, bringing the week to 6.9 mi. Easy runs are cut first, none below 2.0 mi, then the long run, then sessions."),
+            "{}",
+            card.reason
+        );
+        assert_eq!(
+            vec![
+                ("2.3 mi".to_string(), Some("2.0 mi (−0.3 mi)".to_string())),
+                ("4.0 mi".to_string(), Some("2.7 mi (−1.3 mi)".to_string())),
+            ],
+            card.plan_diff
+                .iter()
+                .map(|l| (l.now.clone(), l.proposed.clone()))
+                .collect::<Vec<_>>()
+        );
+        assert_figures(&card, 7.0, "mi", true);
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `the user's example in a one-week plan, where rule 2 excuses the
+    /// long run, is cut as on the calendar`.
+    #[test]
+    fn the_users_example_in_a_one_week_plan_where_rule_2_excuses_the_long_run_is_cut_as_on_the_calendar(
+    ) {
+        let suggestions = rules_engine::analyse(&AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(7.0)),
+            ..rule_fixtures::input(Some(example()), rule_fixtures::start())
+        });
+        let card = week_card(&suggestions);
+
+        // Its long run is 47% of the week, one of the plan's two exceptions: the cut need not take it
+        // to 35%, only never further over than it is (review COR-W4).
+        assert_eq!(BTreeMap::from([(1, 2.0), (3, 2.7)]), miles_after(&card));
+        assert!(
+            !card.reason.contains("First the long run"),
+            "{}",
+            card.reason
+        );
+        assert!(
+            suggestions.iter().all(|s| s.rule_id != RuleIds::rule(2)),
+            "{suggestions:?}"
+        );
+        assert_week(&example(), &card, 6.95);
+        assert_figures(&card, 7.0, "mi", true);
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `a plan week rule 2 flags has its long run cut to 35 percent of
+    /// the limit first, and is flagged by neither rule after`.
+    #[test]
+    fn a_plan_week_rule_2_flags_has_its_long_run_cut_to_35_percent_of_the_limit_first_and_is_flagged_by_neither_rule_after(
+    ) {
+        // Three such weeks: rule 2 excuses weeks 1 and 3, the earliest that are not back to back, and
+        // flags week 2.
+        let plan = examples(3);
+        // A recent 4 mi long run, so no week's long run is held for the next one's sake.
+        let athlete = AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(7.0)),
+            athlete_basis: ProgressionBasis {
+                current_volume: Some(rule_fixtures::mi(8.5)),
+                recent_longest_run: Some(rule_fixtures::mi(4.0)),
+                ..Default::default()
+            },
+            ..rule_fixtures::input(Some(plan.clone()), rule_fixtures::start())
+        };
+        let cards: Vec<Suggestion> = rules_engine::analyse(&athlete)
+            .into_iter()
+            .filter(|s| s.rule_id == RuleIds::rule(1))
+            .collect();
+
+        assert_eq!(3, cards.len());
+        let flagged = &cards[1];
+        // 35% of 7.0 mi is 2.45 mi: the long run keeps 2.4 mi, which alone brings the week to 6.9 mi.
+        assert_eq!(BTreeMap::from([(13, 2.4)]), miles_after(flagged));
+        assert!(
+            flagged.reason.contains("The change below takes 1.6 mi off, bringing the week to 6.9 mi. First the long run is cut to 35% of the week. After that, easy runs are cut, none below 2.0 mi, then the long run, then sessions."),
+            "{}",
+            flagged.reason
+        );
+        assert_eq!(BTreeMap::from([(1, 2.0), (3, 2.7)]), miles_after(&cards[0]));
+        assert_eq!(
+            BTreeMap::from([(21, 2.0), (23, 2.7)]),
+            miles_after(&cards[2])
+        );
+        // The rule 2 card on week 2's long run is the week card's change, so it is not shown twice.
+        assert!(rules_engine::analyse(&athlete)
+            .iter()
+            .all(|s| s.rule_id != RuleIds::rule(2)),);
+        let after = rules_engine::analyse(&AnalysisInput {
+            plan: Some(applied(&plan, &cards)),
+            ..athlete.clone()
+        });
+        assert!(
+            after
+                .iter()
+                .all(|s| s.rule_id != RuleIds::rule(1) && s.rule_id != RuleIds::rule(2)),
+            "{}",
+            after
+                .iter()
+                .map(|s| s.reason.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `cut runs that round under the limit leave no long-run share
+    /// broken, as the long run gives more and the rest comes back`.
+    #[test]
+    fn cut_runs_that_round_under_the_limit_leave_no_long_run_share_broken_as_the_long_run_gives_more_and_the_rest_comes_back(
+    ) {
+        // 23.0 mi against 20.0 mi, 4 runs: cutting the easy runs alone would leave the 8 mi long run
+        // 40% of the week, so the long run gives up whole tenths too and the easy runs get back what
+        // the week then no longer needs to lose, until the week is exactly 20.0 mi and the long run
+        // exactly 35% of it (review COR-W1).
+        let week = share_week(8.0, &[4.0, 5.0, 6.0]);
+        for calendar in [true, false] {
+            let athlete = AnalysisInput {
+                volume_ceiling: Some(rule_fixtures::mi(20.0)),
+                ..rule_fixtures::input(Some(week.clone()), rule_fixtures::start())
+            };
+            let card = week_card(&if calendar {
+                rules_engine::analyse_calendar(&athlete, false)
+            } else {
+                rules_engine::analyse(&athlete)
+            });
+
+            assert_eq!(
+                BTreeMap::from([(1, 3.5), (2, 4.3), (3, 5.2), (4, 7.0)]),
+                miles_after(&card),
+                "{calendar}"
+            );
+            assert!(
+                card.reason.contains("Easy runs are cut first, none below 2.0 mi, then the long run, then sessions. The long run is cut alongside them to stay within 35% of the week."),
+                "{}",
+                card.reason
+            );
+            assert_week(&week, &card, 20.0);
+            let applied_input = AnalysisInput {
+                plan: Some(applied(&week, std::slice::from_ref(&card))),
+                ..athlete.clone()
+            };
+            let again = if calendar {
+                rules_engine::analyse_calendar(&applied_input, false)
+            } else {
+                rules_engine::analyse(&applied_input)
+            };
+            assert!(
+                again
+                    .iter()
+                    .all(|s| s.rule_id != RuleIds::rule(1) && s.rule_id != RuleIds::rule(2)),
+                "{calendar} {:?}",
+                again.iter().map(|s| s.reason.clone()).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `an easy run at or below the floor is left alone, and easy runs
+    /// share the cut down to 2 mi, the week on its limit`.
+    #[test]
+    fn an_easy_run_at_or_below_the_floor_is_left_alone_and_easy_runs_share_the_cut_down_to_2_mi_the_week_on_its_limit(
+    ) {
+        let week = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        1.5,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    1,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        4.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    3,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        6.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    4,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        3.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 4",
+                ),
+                rule_fixtures::workout(
+                    5,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(4.0))],
+                    "Run 5",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let card = week_card(&rules_engine::analyse_calendar(
+            &AnalysisInput {
+                volume_ceiling: Some(rule_fixtures::mi(16.0)),
+                ..rule_fixtures::input(Some(week.clone()), rule_fixtures::start())
+            },
+            false,
+        ));
+
+        // 2.5 mi off 13.0 mi of easy running that can give it: about a fifth of each, in whole tenths.
+        assert_eq!(
+            BTreeMap::from([(2, 3.2), (3, 4.9), (4, 2.4)]),
+            miles_after(&card)
+        );
+        assert_week(&week, &card, 16.0);
+        assert_figures(&card, 16.0, "mi", true);
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `a week with no easy run cuts the long run to 2 mi, then the
+    /// sessions, which keep their work and a mile of easy running`.
+    #[test]
+    fn a_week_with_no_easy_run_cuts_the_long_run_to_2_mi_then_the_sessions_which_keep_their_work_and_a_mile_of_easy_running(
+    ) {
+        let session = |id: i64, day: i32| {
+            let mut warm = wu();
+            warm.distance_m = Some(rule_fixtures::mi(1.5));
+            let mut cool = cd();
+            cool.distance_m = Some(rule_fixtures::mi(1.5));
+            rule_fixtures::workout(
+                id,
+                day,
+                vec![
+                    StepNode::Leaf(warm),
+                    StepNode::Leaf(rule_fixtures::t_rep(2.0)),
+                    StepNode::Leaf(cool),
+                ],
+                &format!("Run {id}"),
+            )
+        };
+        let week = rule_fixtures::plan(
+            &[
+                session(1, 1),
+                session(2, 3),
+                rule_fixtures::workout(
+                    3,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(5.0))],
+                    "Run 3",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let card = week_card(&rules_engine::analyse_calendar(
+            &AnalysisInput {
+                volume_ceiling: Some(rule_fixtures::mi(10.0)),
+                ..rule_fixtures::input(Some(week.clone()), rule_fixtures::start())
+            },
+            false,
+        ));
+
+        assert_eq!(
+            BTreeMap::from([(1, 4.0), (2, 4.0), (3, 2.0)]),
+            miles_after(&card)
+        );
+        for e in card
+            .week_edits
+            .iter()
+            .filter(|e| e.kind == WorkoutKind::Quality)
+        {
+            let leaves = week_cards::week_edit_after_leaves(e);
+            assert_eq!(
+                rule_fixtures::mi(2.0),
+                leaves
+                    .iter()
+                    .find(|l| l.label.as_deref() == Some(step_labels::T))
+                    .expect("the session keeps its T step")
+                    .distance_m
+                    .expect("a distance step")
+            );
+            let easy: Vec<f64> = leaves
+                .iter()
+                .filter(|l| {
+                    l.intensity == StepIntensity::Warmup || l.intensity == StepIntensity::Cooldown
+                })
+                .map(|l| l.distance_m.expect("a distance step"))
+                .collect();
+            assert_eq!(vec![rule_fixtures::mi(1.0), rule_fixtures::mi(1.0)], easy);
+        }
+        assert_week(&week, &card, 10.0);
+        assert_figures(&card, 10.0, "mi", true);
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `when every run is at its floor the card says what is left and
+    /// why, and with nothing to cut it is advice alone`.
+    #[test]
+    fn when_every_run_is_at_its_floor_the_card_says_what_is_left_and_why_and_with_nothing_to_cut_it_is_advice_alone(
+    ) {
+        let blocked = StepNode::Repeat(RepeatBlock {
+            reps: 3,
+            steps: vec![rule_fixtures::easy_mi(1.0, step_labels::EASY)],
+        });
+        let stuck = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        2.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    2,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        2.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 2",
+                ),
+                rule_fixtures::workout(3, 6, vec![blocked], "Run 3"),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let advice = week_card(&rules_engine::analyse_calendar(
+            &AnalysisInput {
+                volume_ceiling: Some(rule_fixtures::mi(5.0)),
+                ..rule_fixtures::input(Some(stuck.clone()), rule_fixtures::start())
+            },
+            false,
+        ));
+
+        assert_eq!(None, advice.action);
+        assert!(
+            !advice.writable && advice.week_edits.is_empty(),
+            "{advice:?}"
+        );
+        assert!(
+            advice.reason.contains("None of its runs can be shortened. Its easy runs are at 2.0 mi or less, and its long runs and sessions have no more easy running to cut. To fix it, drop a run or shorten a session yourself."),
+            "{}",
+            advice.reason
+        );
+
+        // A 3 mi easy run gives its mile and stops at 2 mi; 2.0 mi of the week's 3.0 mi excess is left.
+        let partly = rule_fixtures::plan(
+            &stuck
+                .workouts
+                .iter()
+                .map(|w| {
+                    if w.workout.id == 2 {
+                        rule_fixtures::workout(
+                            2,
+                            2,
+                            vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                                3.0,
+                                step_labels::EASY,
+                            ))],
+                            "Run 2",
+                        )
+                    } else {
+                        w.workout.clone()
+                    }
+                })
+                .collect::<Vec<_>>(),
+            rule_fixtures::danjels(),
+            None,
+        );
+        let card = week_card(&rules_engine::analyse_calendar(
+            &AnalysisInput {
+                volume_ceiling: Some(rule_fixtures::mi(5.0)),
+                ..rule_fixtures::input(Some(partly), rule_fixtures::start())
+            },
+            false,
+        ));
+        assert_eq!(BTreeMap::from([(2, 2.0)]), miles_after(&card));
+        assert!(
+            card.reason
+                .contains("That still leaves 2.0 mi over. Its easy runs are at 2.0 mi or less"),
+            "{}",
+            card.reason
+        );
+        assert_figures(&card, 5.0, "mi", true);
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `a week whose runs are all past or races has nothing left to
+    /// cut, and says so`.
+    #[test]
+    fn a_week_whose_runs_are_all_past_or_races_has_nothing_left_to_cut_and_says_so() {
+        let example = example();
+        let early = rule_fixtures::plan(
+            &example
+                .workouts
+                .iter()
+                .enumerate()
+                .map(|(d, w)| {
+                    rule_fixtures::workout(
+                        w.workout.id,
+                        d as i32,
+                        w.workout
+                            .doc
+                            .as_ref()
+                            .expect("an example workout has steps")
+                            .steps
+                            .clone(),
+                        &format!("Run {}", w.workout.id),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            rule_fixtures::danjels(),
+            None,
+        );
+        let card = week_card(&rules_engine::analyse_calendar(
+            &AnalysisInput {
+                volume_ceiling: Some(rule_fixtures::mi(7.0)),
+                ..rule_fixtures::input(Some(early), rule_fixtures::start() + Duration::days(3))
+            },
+            false,
+        ));
+
+        assert!(
+            card.reason
+                .contains("None of its runs can be shortened. No run is left to cut this week."),
+            "{}",
+            card.reason
+        );
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `in a kilometre plan easy runs stop at 3 km`.
+    #[test]
+    fn in_a_kilometre_plan_easy_runs_stop_at_3_km() {
+        let km = |k: f64, label: &str| {
+            LeafStep::new(
+                Some(label),
+                None,
+                Some(k * 1000.0),
+                Some(DistanceUnit::KM),
+                Some(rule_fixtures::d_bands().e),
+                StepIntensity::Active,
+            )
+        };
+        let workouts = vec![
+            km_workout(1, 0, vec![StepNode::Leaf(km(3.5, step_labels::EASY))]),
+            km_workout(2, 2, vec![StepNode::Leaf(km(5.0, step_labels::EASY))]),
+            km_workout(3, 6, vec![StepNode::Leaf(km(10.0, step_labels::LONG))]),
+        ];
+        let folder = FolderSnapshot {
+            id: rule_fixtures::FOLDER_ID,
+            name: "Spring".to_string(),
+            start_date: Some(rule_fixtures::start()),
+            description: None,
+            athlete_id: None,
+            starting_ctl: None,
+            starting_atl: None,
+        };
+        let week = workout_classifier::classify(
+            &folder,
+            &workouts,
+            &rule_fixtures::danjels(),
+            None,
+            &workout_classifier::labelled_paces(&workouts),
+            None,
+            false,
+            DistanceUnit::KM,
+            false,
+        );
+        let card = week_card(&rules_engine::analyse_calendar(
+            &AnalysisInput {
+                volume_ceiling: Some(15000.0),
+                ..rule_fixtures::input(Some(week), rule_fixtures::start())
+            },
+            false,
+        ));
+
+        assert_eq!(
+            Some("Week of 1 Mar: 18.5 km scheduled, 15.0 km allowed".to_string()),
+            card.title
+        );
+        assert_eq!(
+            BTreeMap::from([(1, 3000.0), (2, 3000.0), (3, 9000.0)]),
+            card.week_edits
+                .iter()
+                .map(|e| (e.workout_id, num::kotlin_round(e.volume_after)))
+                .collect::<BTreeMap<_, _>>()
+        );
+        assert!(card.reason.contains("none below 3.0 km"), "{}", card.reason);
+        assert_figures(&card, 15.0, "km", true);
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `the week's longest run is never cut so short that a later
+    /// week's run, within its per-run limit now, goes past it`.
+    #[test]
+    fn the_weeks_longest_run_is_never_cut_so_short_that_a_later_weeks_run_within_its_per_run_limit_now_goes_past_it(
+    ) {
+        // A 7.5 mi recent longest run allows 8.5 mi in week 1, whose 8.5 mi long run allows week 2's
+        // 9.0 mi. Week 1's own 8.0 mi easy run is cut too, so it cannot stand in: the week's longest
+        // run must keep 8.0 mi (review COR-W3).
+        let weeks = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        8.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    2,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        2.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.5))],
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    11,
+                    7,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        2.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 11",
+                ),
+                rule_fixtures::workout(
+                    12,
+                    13,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(9.0))],
+                    "Run 12",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let athlete = AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(12.5)),
+            athlete_basis: ProgressionBasis {
+                current_volume: Some(rule_fixtures::mi(40.0)),
+                recent_longest_run: Some(rule_fixtures::mi(7.5)),
+                ..Default::default()
+            },
+            ..rule_fixtures::input(Some(weeks.clone()), rule_fixtures::start())
+        };
+
+        let card = week_card(&rules_engine::analyse(&athlete));
+
+        assert_eq!(BTreeMap::from([(1, 2.5), (3, 8.0)]), miles_after(&card));
+        let after = rules_engine::analyse(&AnalysisInput {
+            plan: Some(applied(&weeks, std::slice::from_ref(&card))),
+            ..athlete.clone()
+        });
+        assert!(
+            after.iter().all(|s| !s.reason.contains("longer than")),
+            "{}",
+            after
+                .iter()
+                .map(|s| s.reason.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `when only the length a later week steps up from holds the cut
+    /// back, the card says so`.
+    #[test]
+    fn when_only_the_length_a_later_week_steps_up_from_holds_the_cut_back_the_card_says_so() {
+        let weeks = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        3.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    2,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        2.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    11,
+                    7,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        2.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 11",
+                ),
+                rule_fixtures::workout(
+                    12,
+                    13,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(9.0))],
+                    "Run 12",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let athlete = AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(11.0)),
+            athlete_basis: ProgressionBasis {
+                current_volume: Some(rule_fixtures::mi(40.0)),
+                recent_longest_run: Some(rule_fixtures::mi(7.0)),
+                ..Default::default()
+            },
+            ..rule_fixtures::input(Some(weeks), rule_fixtures::start())
+        };
+
+        let card = week_card(&rules_engine::analyse(&athlete));
+
+        assert_eq!(BTreeMap::from([(1, 2.0)]), miles_after(&card));
+        assert!(
+            card.reason.contains("That still leaves 1.0 mi over. Its easy runs are at 2.0 mi or less, and its longest run keeps the length a later week's long run steps up from."),
+            "{}",
+            card.reason
+        );
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `a dismissed week card no longer stands in for the rule 2 card on
+    /// the long run it would cut`.
+    #[test]
+    fn a_dismissed_week_card_no_longer_stands_in_for_the_rule_2_card_on_the_long_run_it_would_cut()
+    {
+        let plan = examples(3);
+        let athlete = AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(7.0)),
+            athlete_basis: ProgressionBasis {
+                current_volume: Some(rule_fixtures::mi(8.5)),
+                recent_longest_run: Some(rule_fixtures::mi(4.0)),
+                ..Default::default()
+            },
+            ..rule_fixtures::input(Some(plan.clone()), rule_fixtures::start())
+        };
+        let week2 = rules_engine::analyse(&athlete)
+            .into_iter()
+            .filter(|s| s.rule_id == RuleIds::rule(1))
+            .nth(1)
+            .expect("a second week card");
+
+        let after = rules_engine::analyse(&AnalysisInput {
+            rejected_fingerprints: BTreeSet::from([week2.fingerprint.clone()]),
+            ..athlete.clone()
+        });
+
+        // Week 2's share is the problem rule 2 flags whatever rule 1 does: its card comes back (review COR-W5).
+        assert!(after.iter().all(|s| s.fingerprint != week2.fingerprint),);
+        assert_eq!(
+            vec![Some(13)],
+            after
+                .iter()
+                .filter(|s| s.rule_id == RuleIds::rule(2))
+                .map(|s| s.target_workout_id)
+                .collect::<Vec<_>>()
+        );
+        // And on a calendar schedule, rule 2's own card on a long run over its share.
+        let week = share_week(10.0, &[4.0, 5.0, 6.0]);
+        let calendar = AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(20.0)),
+            ..rule_fixtures::input(Some(week.clone()), rule_fixtures::start())
+        };
+        let card = week_card(&rules_engine::analyse_calendar(&calendar, false));
+        assert!(rules_engine::analyse_calendar(&calendar, false)
+            .iter()
+            .all(|s| s.rule_id != RuleIds::rule(2)),);
+        let back = rules_engine::analyse_calendar(
+            &AnalysisInput {
+                rejected_fingerprints: BTreeSet::from([card.fingerprint.clone()]),
+                ..calendar.clone()
+            },
+            false,
+        );
+        assert_eq!(
+            vec![Some(4)],
+            back.iter()
+                .filter(|s| s.rule_id == RuleIds::rule(2))
+                .map(|s| s.target_workout_id)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `a plan's checks still report the long-run share a week card
+    /// would also fix`.
+    #[test]
+    fn a_plans_checks_still_report_the_long_run_share_a_week_card_would_also_fix() {
+        let plan = examples(3);
+        let basis = ProgressionBasis {
+            current_volume: Some(rule_fixtures::mi(8.5)),
+            recent_longest_run: Some(rule_fixtures::mi(4.0)),
+            ..Default::default()
+        };
+
+        let checks = rules_engine::plan_checks(
+            &plan,
+            rule_fixtures::start(),
+            5,
+            Some(rule_fixtures::mi(7.0)),
+            None,
+            &basis,
+            &PlanIntent::NONE,
+        );
+
+        // Rule 2's check reads its own finding, not the consolidated list (review COR-W7).
+        let r2 = checks
+            .iter()
+            .find(|c| c.rule == rule::Rule::R2)
+            .expect("rule 2 is checked");
+        assert_eq!(
+            Some(13),
+            r2.finding.as_ref().and_then(|f| f.target_workout_id)
+        );
+        let r1 = checks
+            .iter()
+            .find(|c| c.rule == rule::Rule::R1)
+            .expect("rule 1 is checked");
+        assert!(r1.finding.is_some());
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `a dismissed week card comes back once any of its changes
+    /// differs, and a dismissed single trim never hides it`.
+    #[test]
+    fn a_dismissed_week_card_comes_back_once_any_of_its_changes_differs_and_a_dismissed_single_trim_never_hides_it(
+    ) {
+        let athlete = AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(20.0)),
+            ..rule_fixtures::input(
+                Some(share_week(8.0, &[4.0, 5.0, 6.0])),
+                rule_fixtures::start(),
+            )
+        };
+        let card = week_card(&rules_engine::analyse_calendar(&athlete, false));
+        assert!(rules_engine::analyse_calendar(
+            &AnalysisInput {
+                rejected_fingerprints: BTreeSet::from([card.fingerprint.clone()]),
+                ..athlete.clone()
+            },
+            false
+        )
+        .iter()
+        .all(|s| s.rule_id != RuleIds::rule(1)),);
+
+        // The same week total and limit, but two easy runs share their miles differently: the changes
+        // differ, so it is back.
+        let moved = share_week(8.0, &[4.5, 4.5, 6.0]);
+        let back = week_card(&rules_engine::analyse_calendar(
+            &AnalysisInput {
+                plan: Some(moved),
+                rejected_fingerprints: BTreeSet::from([card.fingerprint.clone()]),
+                ..athlete.clone()
+            },
+            false,
+        ));
+        assert_ne!(back.fingerprint, card.fingerprint, "{}", back.fingerprint);
+
+        // A trim dismissed before week cards, as one workout's rule 1 card, is keyed by its workout
+        // and never matches one.
+        let old_trims: Vec<String> = card
+            .week_edits
+            .iter()
+            .map(|e| {
+                fingerprint::fingerprint(
+                    &RuleIds::rule(1),
+                    Some(e.workout_id),
+                    &e.after.text,
+                    &[
+                        kotlin_double_to_string(rule_fixtures::mi(20.0)),
+                        "23.0 mi".to_string(),
+                    ],
+                )
+            })
+            .collect();
+        assert_eq!(
+            card,
+            week_card(&rules_engine::analyse_calendar(
+                &AnalysisInput {
+                    rejected_fingerprints: old_trims.into_iter().collect(),
+                    ..athlete.clone()
+                },
+                false
+            ))
+        );
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `a long run rule 2 flags that can't reach its share says so, and
+    /// keeps its rule 2 card`.
+    #[test]
+    fn a_long_run_rule_2_flags_that_cant_reach_its_share_says_so_and_keeps_its_rule_2_card() {
+        // Week 2's long run is mostly a repeat block, which never shrinks: it stops at 3.0 mi, over
+        // 35% of the week.
+        let blocked = vec![
+            StepNode::Leaf(rule_fixtures::long_mi(1.0)),
+            StepNode::Repeat(RepeatBlock {
+                reps: 3,
+                steps: vec![rule_fixtures::easy_mi(1.0, step_labels::EASY)],
+            }),
+        ];
+        let plan = rule_fixtures::plan(
+            &examples(3)
+                .workouts
+                .iter()
+                .map(|w| {
+                    if w.workout.id == 13 {
+                        rule_fixtures::workout(13, w.workout.day, blocked.clone(), "Run 13")
+                    } else {
+                        w.workout.clone()
+                    }
+                })
+                .collect::<Vec<_>>(),
+            rule_fixtures::danjels(),
+            None,
+        );
+        let athlete = AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(7.0)),
+            athlete_basis: ProgressionBasis {
+                current_volume: Some(rule_fixtures::mi(8.5)),
+                recent_longest_run: Some(rule_fixtures::mi(4.0)),
+                ..Default::default()
+            },
+            ..rule_fixtures::input(Some(plan), rule_fixtures::start())
+        };
+
+        let suggestions = rules_engine::analyse(&athlete);
+        let card = suggestions
+            .iter()
+            .filter(|s| s.rule_id == RuleIds::rule(1))
+            .nth(1)
+            .expect("a second week card");
+
+        assert_eq!(BTreeMap::from([(11, 2.0), (13, 3.0)]), miles_after(card));
+        assert!(
+            card.reason
+                .contains("First the long run is cut toward 35% of the week, but can't get there."),
+            "{}",
+            card.reason
+        );
+        // Its rule 2 card still shows: the week card does not fix the share (review RR-2).
+        assert!(
+            suggestions.iter().any(|s| s.rule_id == RuleIds::rule(2)
+                && s.current_value
+                    .as_deref()
+                    .unwrap_or("")
+                    .contains("Sun 14 Mar")),
+            "{suggestions:?}"
+        );
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `a week rule 2 excuses holds its long run to its share now, and
+    /// says so when it cuts it for that`.
+    #[test]
+    fn a_week_rule_2_excuses_holds_its_long_run_to_its_share_now_and_says_so_when_it_cuts_it_for_that(
+    ) {
+        // 8 of 20 mi is 40%, the plan's exception: cutting 5 mi of easy running alone would leave it
+        // 53% of the week.
+        let week = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        6.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    2,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        6.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 3",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+
+        let card = week_card(&rules_engine::analyse(&AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(15.0)),
+            ..rule_fixtures::input(Some(week.clone()), rule_fixtures::start())
+        }));
+
+        assert_eq!(
+            BTreeMap::from([(1, 4.5), (2, 4.5), (3, 6.0)]),
+            miles_after(&card)
+        );
+        assert_week(&week, &card, 15.0);
+        assert!(
+            card.reason.contains("The long run is cut alongside them to keep its share of the week no larger than now."),
+            "{}",
+            card.reason
+        );
+        assert_figures(&card, 15.0, "mi", true);
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `a calendar long run over both its single-run limit and its
+    /// share is cut for both first, and the card says so`.
+    #[test]
+    fn a_calendar_long_run_over_both_its_single_run_limit_and_its_share_is_cut_for_both_first_and_the_card_says_so(
+    ) {
+        let week = share_week(9.0, &[4.0, 4.0, 4.0]);
+        let athlete = AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(18.0)),
+            athlete_basis: ProgressionBasis {
+                current_volume: Some(rule_fixtures::mi(30.0)),
+                recent_longest_run: Some(rule_fixtures::mi(6.0)),
+                ..Default::default()
+            },
+            ..rule_fixtures::input(Some(week.clone()), rule_fixtures::start())
+        };
+
+        let card = week_card(&rules_engine::analyse_calendar(&athlete, false));
+
+        assert_eq!(
+            6.3,
+            *miles_after(&card)
+                .get(&4)
+                .expect("the card cuts the long run")
+        );
+        assert!(
+            card.reason.contains("First the long run is cut to 35% of the week, and runs over the single-run limit are cut to it. After that, easy runs are cut, none below 2.0 mi, then the long run, then sessions."),
+            "{}",
+            card.reason
+        );
+        assert_week(&week, &card, 18.0);
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `a plan week with a run it can't read says so when the rest can't
+    /// take the cut`.
+    #[test]
+    fn a_plan_week_with_a_run_it_cant_read_says_so_when_the_rest_cant_take_the_cut() {
+        let unread = PlanWorkout {
+            id: 9,
+            folder_id: rule_fixtures::FOLDER_ID,
+            day: 4,
+            name: "Recovery Run".to_string(),
+            description: Some("Easy 30 minutes by feel.".to_string()),
+            doc: None,
+        };
+        let stuck = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        2.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    2,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        2.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 2",
+                ),
+                unread,
+                rule_fixtures::workout(
+                    3,
+                    6,
+                    vec![StepNode::Repeat(RepeatBlock {
+                        reps: 3,
+                        steps: vec![rule_fixtures::easy_mi(1.0, step_labels::EASY)],
+                    })],
+                    "Run 3",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+
+        let card = week_card(&rules_engine::analyse(&AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(5.0)),
+            ..rule_fixtures::input(Some(stuck), rule_fixtures::start())
+        }));
+
+        assert!(
+            card.reason.contains("None of its runs can be shortened. Its easy runs are at 2.0 mi or less, and its long runs and sessions have no more easy running to cut. 1 run can't be read or edited here."),
+            "{}",
+            card.reason
+        );
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `on a calendar schedule a step's label decides its zone and its
+    /// pace only an unlabelled one's`.
+    #[test]
+    fn on_a_calendar_schedule_a_steps_label_decides_its_zone_and_its_pace_only_an_unlabelled_ones()
+    {
+        // An easy run at marathon pace, a session whose T step is at easy pace, one whose unlabelled
+        // tempo is at T pace, and a long run: 17 mi against 9 mi.
+        let mut easy_at_m = rule_fixtures::easy_mi(4.0, step_labels::EASY);
+        easy_at_m.pace = rule_fixtures::d_bands().m;
+        let t_at_easy = LeafStep::new(
+            Some(step_labels::T),
+            None,
+            Some(rule_fixtures::mi(2.0)),
+            Some(DistanceUnit::MI),
+            Some(rule_fixtures::d_bands().e),
+            StepIntensity::Interval,
+        );
+        let tempo = LeafStep::new(
+            Some("Tempo"),
+            None,
+            Some(rule_fixtures::mi(2.0)),
+            Some(DistanceUnit::MI),
+            rule_fixtures::d_bands().t,
+            StepIntensity::Active,
+        );
+        let mut warm = wu();
+        warm.distance_m = Some(rule_fixtures::mi(1.0));
+        let mut cool = cd();
+        cool.distance_m = Some(rule_fixtures::mi(1.0));
+        let workouts = vec![
+            rule_fixtures::workout(1, 0, vec![StepNode::Leaf(easy_at_m)], "Run 1"),
+            rule_fixtures::workout(
+                2,
+                2,
+                vec![
+                    StepNode::Leaf(warm.clone()),
+                    StepNode::Leaf(t_at_easy),
+                    StepNode::Leaf(cool.clone()),
+                ],
+                "Run 2",
+            ),
+            rule_fixtures::workout(
+                3,
+                4,
+                vec![
+                    StepNode::Leaf(warm),
+                    StepNode::Leaf(tempo),
+                    StepNode::Leaf(cool),
+                ],
+                "Run 3",
+            ),
+            rule_fixtures::workout(
+                4,
+                6,
+                vec![StepNode::Leaf(rule_fixtures::long_mi(5.0))],
+                "Run 4",
+            ),
+        ];
+        let folder = FolderSnapshot {
+            id: rule_fixtures::FOLDER_ID,
+            name: "Spring".to_string(),
+            start_date: Some(rule_fixtures::start()),
+            description: None,
+            athlete_id: None,
+            starting_ctl: None,
+            starting_atl: None,
+        };
+        let week = workout_classifier::classify_calendar(
+            &folder,
+            &workouts,
+            &rule_fixtures::danjels(),
+            Some(&rule_fixtures::d_bands()),
+            DistanceUnit::MI,
+            &BTreeSet::new(),
+        );
+
+        let card = week_card(&rules_engine::analyse_calendar(
+            &AnalysisInput {
+                volume_ceiling: Some(rule_fixtures::mi(9.0)),
+                ..rule_fixtures::input(Some(week.clone()), rule_fixtures::start())
+            },
+            false,
+        ));
+
+        // The easy run is easy by its label at any pace, so it is trimmed as one; both sessions keep
+        // their 2 mi of work and a mile of warm-up and cool-down, by its label in one and its pace in
+        // the other (review RR-1).
+        assert_eq!(
+            WorkoutKind::Easy,
+            week.workouts
+                .iter()
+                .find(|w| w.workout.id == 1)
+                .expect("the plan holds the easy run")
+                .kind
+        );
+        assert_eq!(
+            BTreeMap::from([(1, 2.0), (2, 3.0), (3, 3.0), (4, 2.0)]),
+            miles_after(&card)
+        );
+        for (id, label) in [(2i64, step_labels::T), (3i64, "Tempo")] {
+            let edit = card
+                .week_edits
+                .iter()
+                .find(|e| e.workout_id == id)
+                .expect("the card edits the session");
+            assert_eq!(
+                rule_fixtures::mi(2.0),
+                week_cards::week_edit_after_leaves(edit)
+                    .iter()
+                    .find(|l| l.label.as_deref() == Some(label))
+                    .expect("the edit's leaves hold the step")
+                    .distance_m
+                    .expect("a distance step")
+            );
+        }
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `a calendar long run that can't reach its share says so, keeps
+    /// its rule 2 card, and no second rule 1 card edits it`.
+    #[test]
+    fn a_calendar_long_run_that_cant_reach_its_share_says_so_keeps_its_rule_2_card_and_no_second_rule_1_card_edits_it(
+    ) {
+        // The long run is mostly a 7 mi repeat block: cut to its 7 mi single-run limit, it can't get
+        // to 35% of the week.
+        let long = vec![
+            StepNode::Leaf(rule_fixtures::long_mi(1.5)),
+            StepNode::Repeat(RepeatBlock {
+                reps: 7,
+                steps: vec![rule_fixtures::easy_mi(1.0, step_labels::EASY)],
+            }),
+        ];
+        let mut workouts: Vec<PlanWorkout> = [4.0, 4.0, 4.0]
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let id = i as i64 + 1;
+                rule_fixtures::workout(
+                    id,
+                    2 * i as i32,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        *m,
+                        step_labels::EASY,
+                    ))],
+                    &format!("Run {id}"),
+                )
+            })
+            .collect();
+        workouts.push(rule_fixtures::workout(4, 6, long, "Run 4"));
+        let week = rule_fixtures::plan(&workouts, rule_fixtures::danjels(), None);
+        let athlete = AnalysisInput {
+            volume_ceiling: Some(rule_fixtures::mi(18.0)),
+            athlete_basis: ProgressionBasis {
+                current_volume: Some(rule_fixtures::mi(30.0)),
+                recent_longest_run: Some(rule_fixtures::mi(6.0)),
+                ..Default::default()
+            },
+            ..rule_fixtures::input(Some(week), rule_fixtures::start())
+        };
+
+        let suggestions = rules_engine::analyse_calendar(&athlete, false);
+        let card = week_card(&suggestions);
+
+        assert_eq!(
+            BTreeMap::from([(1, 3.6), (2, 3.7), (3, 3.7), (4, 7.0)]),
+            miles_after(&card)
+        );
+        assert!(
+            card.reason
+                .contains("The long run can't be cut far enough to stay within 35% of the week."),
+            "{}",
+            card.reason
+        );
+        // Rule 2's card on it still shows; rule 1's own per-run cut of it does not, as the week card
+        // already makes it (RR2-2).
+        assert!(
+            suggestions.iter().any(|s| s.rule_id == RuleIds::rule(2)),
+            "{}",
+            suggestions
+                .iter()
+                .map(|s| s.reason.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        assert_eq!(
+            vec![card.clone()],
+            suggestions
+                .iter()
+                .filter(|s| s.rule_id == RuleIds::rule(1))
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+        assert_figures(&card, 18.0, "mi", true);
+    }
+
+    /// Mirrors `WeekTrimTest.kt`'s `runs written in time, whose shown cuts round down, never leave
+    /// the week shown above its limit`.
+    #[test]
+    fn runs_written_in_time_whose_shown_cuts_round_down_never_leave_the_week_shown_above_its_limit()
+    {
+        // 40 min easy runs at 9:00/mi are 4.44 mi each, shown 4.4; each cut keeps whole tenths of
+        // easy running, so a row's shown cut can be under its real one. Over a range of long runs and
+        // limits the week is never shown above its limit (review RR2-1).
+        let nine = PaceBand::new(540.0, 540.0);
+        let timed = LeafStep::new(
+            Some(step_labels::EASY),
+            Some(40 * 60),
+            None,
+            None,
+            Some(nine),
+            StepIntensity::Active,
+        );
+        for tenths in 50..=90 {
+            let mut workouts: Vec<PlanWorkout> = (0..=2i32)
+                .map(|i| {
+                    let id = i as i64 + 1;
+                    rule_fixtures::workout(
+                        id,
+                        2 * i,
+                        vec![StepNode::Leaf(timed.clone())],
+                        &format!("Run {id}"),
+                    )
+                })
+                .collect();
+            workouts.push(rule_fixtures::workout(
+                5,
+                6,
+                vec![StepNode::Leaf(rule_fixtures::long_mi(tenths as f64 / 10.0))],
+                "Run 5",
+            ));
+            let week = rule_fixtures::plan(&workouts, rule_fixtures::danjels(), None);
+            for over in [1.0, 2.0, 3.0] {
+                let allowed =
+                    num::kotlin_round(week.week_volume(0) / rule_fixtures::mi(1.0) * 10.0) / 10.0
+                        - over;
+                let card = week_card(&rules_engine::analyse_calendar(
+                    &AnalysisInput {
+                        volume_ceiling: Some(rule_fixtures::mi(allowed)),
+                        ..rule_fixtures::input(Some(week.clone()), rule_fixtures::start())
+                    },
+                    false,
+                ));
+                // A long run cut to its share may take the week further under; never over.
+                assert_figures(&card, allowed, "mi", false);
+            }
+        }
+    }
+}
