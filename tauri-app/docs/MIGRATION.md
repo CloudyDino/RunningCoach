@@ -239,26 +239,38 @@ the crate's `lib.rs`.
   `desktopSchedule` test adapter is the identity in Rust, so `away_checks` calls `plan_generator::schedule`
   directly.
 
+### Domain — the rules-engine test batch (batch 43)
+
+- **Batch 43 (sub-batch D, 2026-12-21):** mirrors of all 34 `RulesEngineTest.kt` cases → the existing
+  `#[cfg(test)] mod tests` in `rules_engine.rs`, plus `VolumeRulesCommonTest.kt`'s single case
+  ("only current and future weeks receive ceiling cuts") → appended to `volume_rules.rs`'s existing test
+  mod. Same inputs and expected values as the Kotlin; the two `@ParameterizedTest @EnumSource` cases
+  (HOLIDAY/AWAY spans, AC 17's kinds) mirror as one `#[test]` each looping their rows. The local
+  `shown()` diff regex ports through `fancy_regex` with a closure replacer mirroring Kotlin's `"$1.0$2"`.
+  Batch 40's `#[allow(dead_code)]` on `rule_fixtures::limited_days` and `week_cards::week_edit_ids` come
+  off — this batch's mirrors consume them.
+
 ### Test totals
 
 | Crate | Tests |
 |---|---|
-| `crates/domain` | 479 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
+| `crates/domain` | 514 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 114 |
 | `crates/app` | 59 |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 |
-| **workspace** | **659, all passing** |
+| **workspace** | **694, all passing** |
 
 The app-crate 59 are the 15 `commonTest` mapping cases, all 20 JVM `DtoMappingTest` cases, the two
 `WorkoutTextEditorTest` read-back cases that waited on the mapping layer (batch 38), and batch 39's 22 —
-the 16 `commonTest` helper cases plus the 6 JVM cases portable now. The domain 479 include batch 40's 84,
-batch 41's 42 fixture-backed mirrors, and batch 42's 15 `RacePlanFitTest` mirrors. Both `crates/app` and
-`crates/data` are `wasm32-unknown-unknown`-clean.
+the 16 `commonTest` helper cases plus the 6 JVM cases portable now. The domain 514 include batch 40's 84,
+batch 41's 42 fixture-backed mirrors, batch 42's 15 `RacePlanFitTest` mirrors, and batch 43's 35
+(`RulesEngineTest` 34 + `VolumeRulesCommonTest` 1). Both `crates/app` and `crates/data` are
+`wasm32-unknown-unknown`-clean.
 
 ## Remaining work
 
-### 1. The fixture batch — sub-batches A, B and C landed (batches 40–42); the parity harness remains
+### 1. The fixture batch — sub-batches A–D landed (batches 40–43); the parity harness remains
 
 `RuleFixtures` is the fixture object in `RulesEngineTest.kt` (1,053 lines,
 `src/test/kotlin/com/runningcoach/domain/`); with the `PlanFixtures`/`PlanGrid` helpers in
@@ -272,16 +284,13 @@ rule tests. **Batch 40 (2026-12-21) ported sub-batch A**: the `RuleFixtures` and
 `volume_rules.rs`, 16 in `quality_rules.rs`). **Batch 42 (2026-12-21) ported sub-batch C**:
 `AwayChecks.kt` → `#[cfg(test)] mod away_checks`, the `RacePlanFitTest`-facing surface of
 `PlanGrid.kt` → `#[cfg(test)] mod plan_grid`, and 15 of `RacePlanFitTest`'s 16 cases →
-`race_plan_fit.rs`'s test mod (the 16th is a coroutine test, not portable). Still waiting:
+`race_plan_fit.rs`'s test mod (the 16th is a coroutine test, not portable). **Batch 43 (2026-12-21)
+ported sub-batch D**: all 34 `RulesEngineTest.kt` cases → `rules_engine.rs`'s test mod and
+`VolumeRulesCommonTest.kt`'s single case → `volume_rules.rs`'s test mod. Still waiting:
 
 - **The rules-engine cycle's JVM parity** — extend the parity harness and the fixture exporter to cover
   the engine's `analyse`/`planChecks` output and a realignment proposal; `rule_parity.rs` currently covers
   only the per-rule drafts.
-- **Untracked gaps, raised with the owner 2026-12-21:** `RulesEngineTest.kt`'s own ~30 cases are mirrored
-  nowhere (`rules_engine.rs` has two unlabeled smoke tests), and `VolumeRulesCommonTest.kt`'s single case
-  ("only current and future weeks receive ceiling cuts") is unmirrored (`volume_rules.rs`'s test mod holds
-  only batch 41's `PlanRulesTest` volume mirrors, not this case).
-  Neither was listed as remaining work before batch 40.
 
 ### 2. App — the tier-2 service layer (53 files, ~11,900 lines)
 

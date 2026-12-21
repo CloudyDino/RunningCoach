@@ -34,9 +34,6 @@ pub fn week_edits(suggestions: &[Suggestion]) -> Vec<WeekEdit> {
 
 /// The ids of the workouts rule 1's week cards among `suggestions` change, as the Kotlin
 /// `weekEditIds`.
-// The Kotlin consumers (SuggestionsHolderTest, SuggestionTitleTest) are tier-2 UI tests, out of
-// scope, so no mirror uses this; the allow stays.
-#[allow(dead_code)]
 pub fn week_edit_ids(suggestions: &[Suggestion]) -> Vec<i64> {
     week_edits(suggestions)
         .iter()

@@ -2387,6 +2387,7 @@ mod tests {
     use crate::plan_spec::PlanSpec;
     use crate::plan_type::PlanType;
     use crate::plan_workout::PlanWorkout;
+    use crate::revisable::Revisable;
     use crate::rule_fixtures;
     use crate::suggestion::Suggestion;
     use crate::week_cards;
@@ -4105,5 +4106,110 @@ mod tests {
             .target_workout_id
             .is_none());
         assert_eq!(1, rule5(&[8.0, 10.0, 10.0, 8.0, 3.0], race_date).len());
+    }
+
+    /// Mirrors `VolumeRulesCommonTest.kt`'s `only current and future weeks receive ceiling cuts`.
+    ///
+    /// The Kotlin file builds its `AnalysisInput` from the data class's own defaults (an empty
+    /// `athleteBasis`, `activitiesFrom = start`), not the fixture's spike baseline, so this is the full
+    /// literal rather than a struct update over `rule_fixtures::input`.
+    #[test]
+    fn only_current_and_future_weeks_receive_ceiling_cuts() {
+        let start = rule_fixtures::start();
+        let today = NaiveDate::from_ymd_opt(2027, 3, 8).expect("a real date");
+
+        fn run(id: i64, day: i32) -> PlanWorkout {
+            PlanWorkout {
+                id,
+                folder_id: 10,
+                day,
+                name: "Easy".to_string(),
+                description: None,
+                doc: Some(WorkoutDoc {
+                    steps: vec![StepNode::Leaf(LeafStep::new(
+                        Some(step_labels::EASY),
+                        None,
+                        Some(10.0 * METERS_PER_MILE),
+                        Some(DistanceUnit::MI),
+                        None,
+                        StepIntensity::Active,
+                    ))],
+                }),
+            }
+        }
+
+        let workouts = vec![run(1, 0), run(2, 7)];
+        let folder = FolderSnapshot {
+            id: 10,
+            name: "Plan".to_string(),
+            start_date: Some(start),
+            description: None,
+            athlete_id: None,
+            starting_ctl: None,
+            starting_atl: None,
+        };
+        let plan = workout_classifier::classify(
+            &folder,
+            &workouts,
+            &rule_fixtures::danjels(),
+            None,
+            &workout_classifier::labelled_paces(&workouts),
+            None,
+            false,
+            DistanceUnit::MI,
+            false,
+        );
+        let input = AnalysisInput {
+            today,
+            plan: Some(plan),
+            method_known: true,
+            runs_per_week: 3,
+            volume_ceiling: Some(rule_fixtures::mi(8.0)),
+            activities: vec![],
+            activities_from: start,
+            wellness: vec![],
+            injury_reports: vec![],
+            anchor_vdot: None,
+            threshold_pace_setting: None,
+            race_date: None,
+            completed_workouts: vec![],
+            rejected_fingerprints: BTreeSet::new(),
+            fully_labelled: true,
+            calendar_spans: vec![],
+            athlete_basis: Default::default(),
+            plan_basis: None,
+            goal_time_sec: None,
+            goal_before_layoff: None,
+            anchor: None,
+            anchor_projected: false,
+            anchor_name: None,
+            realign_anchor: None,
+            realign_anchor_projected: false,
+            threshold_settings_id: None,
+            threshold_anchor_folder_id: None,
+            plan_intent: PlanIntent::NONE,
+            revisable: Revisable::NotBuiltHere,
+            realign_input: None,
+            accepted_deviations: vec![],
+            down_weeks_exempt: true,
+            fixed_workout_ids: BTreeSet::new(),
+            judged_weeks: None,
+            plan_week_limits: BTreeMap::new(),
+            chains_per_run: false,
+            race_days: BTreeMap::new(),
+        };
+        let drafts = VolumeRules::rule1(&input);
+        assert_eq!(
+            vec![Some(today)],
+            drafts.iter().map(|d| d.date).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            vec![2],
+            drafts
+                .iter()
+                .flat_map(|d| &d.edits)
+                .map(|c| c.run.workout.id)
+                .collect::<Vec<_>>()
+        );
     }
 }

@@ -351,9 +351,6 @@ pub fn after_leaves(s: &Suggestion) -> Vec<LeafStep> {
 /// single-workout edit, as the Kotlin `limitedDays`.
 ///
 /// The Kotlin defaults are `last = first` and `miles = 3.0`.
-// The Kotlin consumers (SuggestionsHolderTest, SuggestionTitleTest) are tier-2 UI tests, out of
-// scope, so no mirror uses this; the allow stays.
-#[allow(dead_code)]
 pub fn limited_days(first: i32, last: i32, miles: f64) -> CalendarSpan {
     let mut span = CalendarSpan::new(
         -1,

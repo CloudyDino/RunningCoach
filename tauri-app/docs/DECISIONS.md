@@ -1436,3 +1436,56 @@ in `race_plan_fit.rs`.
   no mirror touches, ported for API completeness).
 - **Test mirroring:** 15 new, all passing. The domain crate holds 479 unit tests + 3 integration and is
   `wasm32-unknown-unknown`-clean; the workspace holds 659.
+
+## 2026-12-21 — The rules-engine test batch (batch 43): sub-batch D
+
+Sub-batch D of the fixture batch (see the batch-40 entry above): mirrors of all 34 `RulesEngineTest.kt`
+cases with identical inputs and expected values → the existing `#[cfg(test)] mod tests` in
+`rules_engine.rs`, and `VolumeRulesCommonTest.kt`'s single case ("only current and future weeks receive
+ceiling cuts") → appended to `volume_rules.rs`'s existing test mod (not a new module — the plan's
+instruction). The `RuleFixtures` object inside `RulesEngineTest.kt` was already ported in batch 40.
+
+- **`@ParameterizedTest @EnumSource` cases → one `#[test]` looping their rows**: the HOLIDAY/AWAY span
+  case (§0b AC 38 / SPEC AC 61) and AC 17's kinds/availabilities each mirror as a loop, the batch-40
+  precedent for parameterized tests.
+- **The local `shown()` diff regex** (`(?<= )(\d+)(mi|km)(?= )` → `$1.0$2`) ports through `fancy_regex`
+  (a domain dep, already used for the name-hint regexes) with a closure replacer
+  `format!("{}.0{}", &caps[1], &caps[2])` mirroring Kotlin's `"$1.0$2"`; each line has at most one
+  match, so first-vs-all replacement semantics are irrelevant. Held in a `LazyLock` static, the
+  `suggestion_diff.rs`/`title_deriver.rs` precedent.
+- **`INCOMPLETE_STEP` is imported** from `suggestion_diff` (same value; never restated, per the
+  repo rule). The Kotlin test restates `CALENDAR_SOURCE` itself, so the Rust test mod does too
+  (`injury_rules::CALENDAR_SOURCE` is private; mirroring Kotlin is faithful).
+- **Kotlin test-class members → Rust helpers** in the test mod, per the plan's table: `mixed`/
+  `mixed_input`, `keys`, `span`, `without_calendar_source`, `sprint`, `read_back`, `read_back_mi`,
+  `hill_steps`, `long_steps`, `injured`, `threshold_card`, `race`, `selected_race`, `write_settings_id`,
+  `accepted`, `accepted_for`, `targets`, `week_edit_ids_with`. The `targets`/`week_edit_ids_with`
+  helpers take `input: &AnalysisInput` (the param name shadows the mod's existing `fn input(today,
+  calendar_spans)` — legal, and the plan's names are kept).
+- **`hillDescription`/`longDescription`** (trimIndent raw strings) → `const HILL_DESCRIPTION`/
+  `LONG_DESCRIPTION` copied byte-for-byte (trimIndent semantics: no trailing newline).
+- **The volume mirror uses a full `AnalysisInput` literal**, not a struct update over
+  `rule_fixtures::input`, because the Kotlin test builds its input with data-class defaults (empty
+  `athleteBasis`, `activitiesFrom = start`, `runsPerWeek = 3`) that the fixture's `input` does not
+  reproduce; recorded in the test's doc comment.
+- **Batch 41's claim that `limited_days` and `week_edit_ids` would never be consumed is wrong**: this
+  batch's mirrors consume both (AC 29/AC 64 use `limited_days`; AC 62 and `week_edit_ids_with` use
+  `week_edit_ids`), so their `#[allow(dead_code)]` and the stale comments come off.
+- **The plan's "Verified Rust APIs" table had `AnchorSource` variants in SCREAMING_CASE**
+  (`RACE`/`HARD_EFFORT`/`MANUAL`); the actual enum is `Race`/`HardEffort`/`Manual`/`EasyRuns`. Fixed in
+  the mirrors; the plan file is corrected.
+- **Kotlin range semantics again**: `(0..4)` in the AC 120/125/126, COR-2 and COR-3 tests is
+  five weeks → Rust `(0..=4)`. `first - first[1]` (List minus) → `enumerate().filter(|(i, _)| *i != 1)`;
+  `mapOf`/`associate` equality → `BTreeMap` comparison; `.roundToInt()` → `num::kotlin_round(x) as i32`;
+  `.toInt()` → `x as i32`; Kotlin `single()`/`single { }` → the `single`/`single_by` helpers;
+  `associateBy` + `getValue(1L)` → `BTreeMap<Option<i64>, Suggestion>` + `.get(&Some(1))`.
+- **AC 29's expected ids are `Vec<Option<i64>>`**: Kotlin's `listOf(6L, 7L)` compared against a
+  `List<Long?>` unifies to nullable; the Rust actual is `Vec<Option<i64>>`, so the expected is
+  `vec![Some(6), Some(7)]` — same values, not a loosened expectation.
+- **AC 29's layoff `generateSequence`** → a `while` loop from `start() - Duration::weeks(LOOKBACK_WEEKS
+  as i64)` while `< start() - Duration::days(11)` over `[Mon, Wed, Fri, Sun]`, one `RunActivity` per run
+  day (`id: format!("a{date}")` matches Kotlin's `"a$it"` — both render ISO dates).
+- **clippy `cloned_ref_to_slice_refs`**: the AC 145/146 mirror's `&[taper.clone()]` became
+  `std::slice::from_ref(&taper)` — a borrow, matching Kotlin's non-moving semantics.
+- **Test mirroring:** 35 new, all passing. The domain crate holds 514 unit tests + 3 integration and is
+  `wasm32-unknown-unknown`-clean; the workspace holds 694.

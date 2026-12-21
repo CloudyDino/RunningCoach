@@ -1305,12 +1305,26 @@ fn shown_panes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::anchor::{self, AnchorCandidate, AnchorSource};
     use crate::availability::Availability;
     use crate::calendar_span::{CalendarSpan, InjuryCalendarReport};
+    use crate::constants::{FIVE_K_M, LOOKBACK_WEEKS, METERS_PER_MILE};
+    use crate::move_check;
+    use crate::num;
     use crate::plan_intent::PlanIntent;
     use crate::revisable::Revisable;
+    use crate::rule_fixtures;
+    use crate::run_activity::RunActivity;
     use crate::span_kind::SpanKind;
-    use std::collections::BTreeSet;
+    use crate::suggestion_diff::Change;
+    use crate::threshold_basis::ThresholdBasis;
+    use crate::vdot::{pace_sec_per_mi, ZonePoint};
+    use crate::week_cards;
+    use crate::wellness::WellnessRecord;
+    use crate::workout_model::{step_labels, PaceBand, RepeatBlock, StepIntensity};
+    use chrono::{Datelike, NaiveDateTime, NaiveTime, Weekday};
+    use std::collections::{BTreeSet, HashMap, HashSet};
+    use std::sync::LazyLock;
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).expect("a real date")
@@ -1417,5 +1431,2376 @@ mod tests {
         assert_eq!(report.start_date, d(2027, 3, 9));
         assert!(report.from_calendar);
         assert!(report.resolved_on.is_none());
+    }
+
+    /// The Kotlin test's own restatement of the calendar source suffix (`injury_rules`' is private;
+    /// mirroring Kotlin is faithful).
+    const CALENDAR_SOURCE: &str = " (from your intervals.icu calendar)";
+    /// The Kotlin companion's `SETTINGS_ID`.
+    const SETTINGS_ID: i64 = 42;
+    /// The Kotlin companion's `SETTING_OFFSET_SEC`.
+    const SETTING_OFFSET_SEC: f64 = 20.0;
+    /// The Kotlin companion's `RACE_GPS_M` and `RACE_SEC`: a 5K run over 5.06 km by GPS in 28:07.
+    const RACE_GPS_M: f64 = 5060.0;
+    const RACE_SEC: f64 = 1687.0;
+
+    /// The Kotlin `hillDescription` (trimIndent: no trailing newline), byte for byte.
+    const HILL_DESCRIPTION: &str = r#"Keep it conversational.
+
+- easy 3mi 9:20/mi-9:40/mi Pace intensity=active
+
+6x
+- hill sprints 10s 6:00/mi-6:30/mi Pace intensity=interval
+- walk back 90s 12:00/mi-14:00/mi Pace intensity=rest
+
+- easy 1mi 9:20/mi-9:40/mi Pace intensity=active"#;
+
+    /// The Kotlin `longDescription` (trimIndent: no trailing newline), byte for byte.
+    const LONG_DESCRIPTION: &str = r#"- long 10mi 9:00/mi-9:30/mi Pace intensity=active
+
+4x
+- strides 20s 6:00/mi-6:30/mi Pace intensity=active
+- walk back 60s 12:00/mi-14:00/mi Pace intensity=rest"#;
+
+    /// The AC 64 `shown` distance regex: a whole distance with one decimal, as the panes show every
+    /// amount alike (COORD-3). `fancy_regex` carries the Kotlin pattern's lookaround verbatim.
+    static SHOWN_DISTANCE: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
+        fancy_regex::Regex::new(r"(?<= )(\d+)(mi|km)(?= )").expect("a valid regex")
+    });
+
+    /// Kotlin's `List<Suggestion>.single()`.
+    fn single(suggestions: &[Suggestion]) -> Suggestion {
+        assert_eq!(1, suggestions.len(), "expected exactly one suggestion");
+        suggestions[0].clone()
+    }
+
+    /// Kotlin's `List<Suggestion>.single { pred }`.
+    fn single_by(suggestions: &[Suggestion], pred: impl Fn(&Suggestion) -> bool) -> Suggestion {
+        let matches: Vec<Suggestion> = suggestions.iter().filter(|s| pred(s)).cloned().collect();
+        assert_eq!(1, matches.len(), "expected exactly one matching suggestion");
+        matches.into_iter().next().expect("one match")
+    }
+
+    /// Kotlin's `List<Suggestion>.keys()`.
+    fn keys(suggestions: &[Suggestion]) -> Vec<(String, Option<i64>)> {
+        suggestions
+            .iter()
+            .map(|s| (s.rule_id.clone(), s.target_workout_id))
+            .collect()
+    }
+
+    /// The Kotlin `span` helper: a "Calf strain" span, `canTrainSports` defaulting to null.
+    fn span(
+        kind: SpanKind,
+        first: NaiveDate,
+        last: NaiveDate,
+        availability: Availability,
+        sports: Option<Vec<String>>,
+    ) -> CalendarSpan {
+        CalendarSpan {
+            can_train_sports: sports,
+            ..CalendarSpan::new(70, kind, first, last, "Calf strain", None, availability)
+        }
+    }
+
+    /// Kotlin's `List<Suggestion>.withoutCalendarSource()`.
+    fn without_calendar_source(suggestions: &[Suggestion]) -> Vec<Suggestion> {
+        suggestions
+            .iter()
+            .map(|s| {
+                let mut copy = s.clone();
+                if let Some(stripped) = copy.reason.strip_suffix(CALENDAR_SOURCE) {
+                    copy.reason = stripped.to_string();
+                }
+                copy
+            })
+            .collect()
+    }
+
+    /// The Kotlin `mixed`: a five-workout plan (easy runs on days 0 and 4, a T session over its cap on
+    /// day 1, an I session as a second quality day on day 3, an 8 mi long run on day 6).
+    fn mixed() -> AnalysedPlan {
+        let workouts = vec![
+            rule_fixtures::workout(
+                1,
+                0,
+                vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                    5.0,
+                    step_labels::EASY,
+                ))],
+                "Run 1",
+            ),
+            rule_fixtures::workout(
+                2,
+                1,
+                rule_fixtures::session(4, rule_fixtures::t_rep(1.0)),
+                "Run 2",
+            ),
+            rule_fixtures::workout(
+                3,
+                3,
+                rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                "Run 3",
+            ),
+            rule_fixtures::workout(
+                4,
+                4,
+                vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                    5.0,
+                    step_labels::EASY,
+                ))],
+                "Run 4",
+            ),
+            rule_fixtures::workout(
+                5,
+                6,
+                vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                "Run 5",
+            ),
+        ];
+        rule_fixtures::plan(&workouts, rule_fixtures::danjels(), None)
+    }
+
+    /// The Kotlin `mixedInput`: the fixture input over [`mixed`] with a 25 mi ceiling, the fixture VDOT
+    /// and, with `with_wellness`, one wellness record.
+    fn mixed_input(with_wellness: bool) -> AnalysisInput {
+        let mut input = rule_fixtures::input(Some(mixed()), rule_fixtures::start());
+        input.volume_ceiling = Some(rule_fixtures::mi(25.0));
+        input.anchor_vdot = Some(rule_fixtures::VDOT);
+        input.wellness = if with_wellness {
+            vec![WellnessRecord {
+                date: rule_fixtures::start() - Duration::days(1),
+                values: HashMap::from([("injury".to_string(), 3.0)]),
+            }]
+        } else {
+            vec![]
+        };
+        input
+    }
+
+    /// The AC 64 `shown`: each line without the encoder's default intensity token, and a whole distance
+    /// with one decimal, as the panes show every amount alike (COORD-3).
+    fn shown(text: &str) -> Vec<String> {
+        text.lines()
+            .map(|line| {
+                let stripped = line.replace(" intensity=active", "");
+                SHOWN_DISTANCE
+                    .replace_all(&stripped, |caps: &fancy_regex::Captures| {
+                        format!("{}.0{}", &caps[1], &caps[2])
+                    })
+                    .into_owned()
+            })
+            .collect()
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `analysing identical inputs twice gives equal suggestions in
+    /// equal order (AC 28)`.
+    #[test]
+    fn analysing_identical_inputs_twice_gives_equal_suggestions_in_equal_order_ac_28() {
+        let first = analyse(&mixed_input(true));
+
+        assert!(!first.is_empty());
+        assert_eq!(first, analyse(&mixed_input(true)));
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `suggestions run confirm, rule 8, rule 0, Away, Limited, rules 1
+    /// to 7, threshold, by date then id, undated last (AC 29)`.
+    #[test]
+    fn suggestions_run_confirm_rule_8_rule_0_away_limited_rules_1_to_7_threshold_by_date_then_id_undated_last_ac_29(
+    ) {
+        assert_eq!(
+            vec![
+                (RuleIds::INJURY_CONFIRM.to_string(), None),
+                (RuleIds::rule(1), None),
+                (RuleIds::rule(3), Some(2)),
+                (RuleIds::rule(6), Some(3)),
+                (RuleIds::THRESHOLD.to_string(), None),
+            ],
+            keys(&analyse(&mixed_input(true))),
+        );
+        // Rule 1's one card for the week trims both easy runs, in date order.
+        assert_eq!(
+            vec![1, 4],
+            week_cards::week_edit_ids(&analyse(&mixed_input(true)))
+        );
+
+        // Two runs on one day, each trimmed on its own, run by id, and rule 1's undated week card after them.
+        let same_day = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    7,
+                    2,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 7",
+                ),
+                rule_fixtures::workout(
+                    6,
+                    2,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 6",
+                ),
+                rule_fixtures::workout(
+                    5,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 5",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let mut limited_input =
+            rule_fixtures::input(Some(same_day.clone()), rule_fixtures::start());
+        limited_input.calendar_spans = vec![rule_fixtures::limited_days(2, 2, 3.0)];
+        let limited = analyse(&limited_input);
+        assert_eq!(
+            vec![Some(6), Some(7)],
+            limited
+                .iter()
+                .filter(|s| s.rule_id == RuleIds::LIMITED)
+                .map(|s| s.target_workout_id)
+                .collect::<Vec<_>>()
+        );
+        let mut rule1_input = rule_fixtures::input(Some(same_day), rule_fixtures::start());
+        rule1_input.volume_ceiling = Some(rule_fixtures::mi(4.0));
+        rule1_input.calendar_spans = vec![rule_fixtures::limited_days(2, 2, 3.0)];
+        let rule1 = analyse(&rule1_input);
+        assert_eq!(
+            vec![
+                (RuleIds::LIMITED.to_string(), Some(6)),
+                (RuleIds::LIMITED.to_string(), Some(7)),
+                (RuleIds::rule(1), None),
+            ],
+            keys(&rule1)
+                .into_iter()
+                .filter(|(first, _)| first != RuleIds::AWAY)
+                .collect::<Vec<_>>(),
+        );
+
+        // An Away card and a Limited card follow rule 0's place (SPEC AC 61, 80).
+        let spans = vec![
+            span(
+                SpanKind::Away,
+                rule_fixtures::start() + Duration::days(3),
+                rule_fixtures::start() + Duration::days(3),
+                Availability::Unavailable,
+                None,
+            ),
+            span(
+                SpanKind::Away,
+                rule_fixtures::start() + Duration::days(6),
+                rule_fixtures::start() + Duration::days(6),
+                Availability::Limited,
+                None,
+            ),
+        ];
+        let mut spans_input = mixed_input(true);
+        spans_input.calendar_spans = spans.clone();
+        let mut seen = HashSet::new();
+        let distinct: Vec<String> = analyse(&spans_input)
+            .iter()
+            .map(|s| s.rule_id.clone())
+            .filter(|id| seen.insert(id.clone()))
+            .collect();
+        assert_eq!(
+            vec![
+                RuleIds::INJURY_CONFIRM.to_string(),
+                RuleIds::AWAY.to_string(),
+                RuleIds::LIMITED.to_string(),
+                RuleIds::rule(1),
+                RuleIds::rule(3),
+                RuleIds::rule(6),
+                RuleIds::THRESHOLD.to_string(),
+            ],
+            distinct,
+        );
+        // After an 11-day layoff ending yesterday, rule 0's cards come before them.
+        let run_days = [Weekday::Mon, Weekday::Wed, Weekday::Fri, Weekday::Sun];
+        let cutoff = rule_fixtures::start() - Duration::days(11);
+        let mut runs = Vec::new();
+        let mut date = rule_fixtures::start() - Duration::weeks(LOOKBACK_WEEKS as i64);
+        while date < cutoff {
+            if run_days.contains(&date.weekday()) {
+                runs.push(RunActivity {
+                    id: format!("a{date}"),
+                    start_date_local: NaiveDateTime::new(
+                        date,
+                        NaiveTime::from_hms_opt(7, 0, 0).expect("a real time"),
+                    ),
+                    r#type: Some("Run".to_string()),
+                    distance_m: Some(rule_fixtures::mi(5.0)),
+                    moving_time_sec: Some(3000),
+                    elapsed_time_sec: Some(3000),
+                    race: false,
+                    paired_event_id: None,
+                    intervals: vec![],
+                    name: None,
+                    average_heartrate: None,
+                    icu_training_load: None,
+                });
+            }
+            date += Duration::days(1);
+        }
+        let mut layoff_input = mixed_input(true);
+        layoff_input.calendar_spans = spans;
+        layoff_input.activities = runs;
+        let mut seen_layoff = HashSet::new();
+        let with_layoff: Vec<String> = analyse(&layoff_input)
+            .iter()
+            .map(|s| s.rule_id.clone())
+            .filter(|id| seen_layoff.insert(id.clone()))
+            .collect();
+        assert_eq!(
+            vec![
+                RuleIds::INJURY_CONFIRM.to_string(),
+                RuleIds::rule(0),
+                RuleIds::AWAY.to_string(),
+                RuleIds::LIMITED.to_string(),
+            ],
+            with_layoff.iter().take(4).cloned().collect::<Vec<_>>(),
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `every suggestion has a reason, a known rule id and a book
+    /// citation with a chapter (AC 30)`.
+    #[test]
+    fn every_suggestion_has_a_reason_a_known_rule_id_and_a_book_citation_with_a_chapter_ac_30() {
+        // Kotlin's `Regex.matches` is a whole-string match, so the pattern is anchored here.
+        let rule_id = fancy_regex::Regex::new(r"^(?:§6 rule [0-8]|§6 rule 8 confirm|threshold)$")
+            .expect("a valid regex");
+        let books = [
+            "Daniels' Running Formula",
+            "The Norwegian Singles Method",
+            "Run Faster",
+        ];
+        let mut all = analyse(&mixed_input(true));
+        let mut injured_input = mixed_input(true);
+        injured_input.injury_reports =
+            vec![InjuryReport::new(rule_fixtures::start(), "sore foot", None)];
+        all.extend(analyse(&injured_input));
+
+        assert!(all.len() > 6);
+        for s in &all {
+            assert!(!s.reason.trim().is_empty(), "empty reason: {s:?}");
+            assert!(
+                rule_id.is_match(&s.rule_id).expect("a valid regex"),
+                "rule id {}",
+                s.rule_id
+            );
+            assert!(
+                s.citation.contains("ch.") && books.iter().any(|b| s.citation.contains(*b)),
+                "citation {}",
+                s.citation
+            );
+        }
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `an unresolved injury report leaves only rule 8 suggestions,
+    /// even over the ceiling (AC 31)`.
+    #[test]
+    fn an_unresolved_injury_report_leaves_only_rule_8_suggestions_even_over_the_ceiling_ac_31() {
+        let mut input = mixed_input(true);
+        input.injury_reports = vec![InjuryReport::new(rule_fixtures::start(), "sore foot", None)];
+        let result = analyse(&input);
+
+        assert!(!result.is_empty());
+        assert!(
+            result.iter().all(|s| s.rule_id == RuleIds::rule(8)),
+            "{:?}",
+            keys(&result)
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `an INJURED or SICK span covering today overrides like an open
+    /// report from its first day, naming the calendar (§0b AC 32)`.
+    #[test]
+    fn an_injured_or_sick_span_covering_today_overrides_like_an_open_report_from_its_first_day_naming_the_calendar_sec_0b_ac_32(
+    ) {
+        // Begun earlier and running on, ending today, and a one-day event for today alone (no end date).
+        let ranges = [
+            (
+                rule_fixtures::start() - Duration::days(2),
+                rule_fixtures::start() + Duration::days(3),
+            ),
+            (
+                rule_fixtures::start() - Duration::days(2),
+                rule_fixtures::start(),
+            ),
+            (rule_fixtures::start(), rule_fixtures::start()),
+        ];
+        for kind in [SpanKind::Injured, SpanKind::Sick] {
+            for (first, last) in ranges {
+                let mut span_input = mixed_input(true);
+                span_input.calendar_spans =
+                    vec![span(kind, first, last, Availability::Unavailable, None)];
+                let from_span = analyse(&span_input);
+                let mut report_input = mixed_input(true);
+                report_input.injury_reports = vec![InjuryReport::new(first, "sore calf", None)];
+                let from_report = analyse(&report_input);
+
+                assert!(
+                    !from_span.is_empty()
+                        && from_span.iter().all(|s| s.rule_id == RuleIds::rule(8)),
+                    "{kind:?} {first} {last} {:?}",
+                    keys(&from_span)
+                );
+                assert!(from_span
+                    .iter()
+                    .all(|s| s.reason.ends_with(CALENDAR_SOURCE)));
+                assert_eq!(from_report, without_calendar_source(&from_span));
+            }
+        }
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `an INJURED span that started 120 days ago and covers today
+    /// gives the same override (§0b AC 149)`.
+    #[test]
+    fn an_injured_span_that_started_120_days_ago_and_covers_today_gives_the_same_override_sec_0b_ac_149(
+    ) {
+        let first = rule_fixtures::start() - Duration::days(120);
+        let mut span_input = mixed_input(true);
+        span_input.calendar_spans = vec![span(
+            SpanKind::Injured,
+            first,
+            rule_fixtures::start() + Duration::days(10),
+            Availability::Unavailable,
+            None,
+        )];
+        let from_span = analyse(&span_input);
+        let mut report_input = mixed_input(true);
+        report_input.injury_reports = vec![InjuryReport::new(first, "sore calf", None)];
+        let from_report = analyse(&report_input);
+
+        assert_eq!(vec![(RuleIds::rule(8), Some(5))], keys(&from_span));
+        assert_eq!(from_report, without_calendar_source(&from_span));
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `an in-app report starting within an INJURED span gives exactly
+    /// one rule 8 suggestion, from the report (§0b AC 35)`.
+    #[test]
+    fn an_in_app_report_starting_within_an_injured_span_gives_exactly_one_rule_8_suggestion_from_the_report_sec_0b_ac_35(
+    ) {
+        // Only the long run changes under rule 8 here, so one report gives one suggestion.
+        let easy_week = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    5,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 5",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let injured = span(
+            SpanKind::Injured,
+            rule_fixtures::start() - Duration::days(3),
+            rule_fixtures::start() + Duration::days(3),
+            Availability::Unavailable,
+            None,
+        );
+        let report = InjuryReport::new(
+            rule_fixtures::start() - Duration::days(1),
+            "sore calf",
+            None,
+        );
+
+        let mut input = rule_fixtures::input(Some(easy_week), rule_fixtures::start());
+        input.injury_reports = vec![report.clone()];
+        input.calendar_spans = vec![injured];
+        let result = analyse(&input);
+
+        let only = single(&result);
+        assert_eq!(RuleIds::rule(8), only.rule_id);
+        assert!(!only.reason.ends_with(CALENDAR_SOURCE));
+        assert!(only.reason.contains(&format_short_date(report.start_date)));
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `a resolved in-app report never stops an INJURED span that
+    /// still covers today (§0b AC 35)`.
+    #[test]
+    fn a_resolved_in_app_report_never_stops_an_injured_span_that_still_covers_today_sec_0b_ac_35() {
+        let easy_week = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    5,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 5",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let injured = span(
+            SpanKind::Injured,
+            rule_fixtures::start() - Duration::days(3),
+            rule_fixtures::start() + Duration::days(3),
+            Availability::Unavailable,
+            None,
+        );
+        let resolved = InjuryReport::new(
+            rule_fixtures::start() - Duration::days(2),
+            "sore calf",
+            Some(rule_fixtures::start() - Duration::days(1)),
+        );
+
+        let mut input = rule_fixtures::input(Some(easy_week.clone()), rule_fixtures::start());
+        input.injury_reports = vec![resolved];
+        input.calendar_spans = vec![injured.clone()];
+        let result = analyse(&input);
+        let mut span_only_input = rule_fixtures::input(Some(easy_week), rule_fixtures::start());
+        span_only_input.calendar_spans = vec![injured];
+        let span_only = analyse(&span_only_input);
+
+        assert!(
+            !result.is_empty()
+                && result
+                    .iter()
+                    .all(|s| s.rule_id == RuleIds::rule(8) && s.reason.ends_with(CALENDAR_SOURCE)),
+            "{result:?}"
+        );
+        assert_eq!(span_only, result);
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `a NORMAL or LIMITED INJURED or SICK span covering today gives
+    /// no rule 8, a LIMITED one without running does (AC 17)`.
+    #[test]
+    fn a_normal_or_limited_injured_or_sick_span_covering_today_gives_no_rule_8_a_limited_one_without_running_does_ac_17(
+    ) {
+        let plain = analyse(&mixed_input(true));
+        for kind in [SpanKind::Injured, SpanKind::Sick] {
+            for availability in [Availability::Normal, Availability::Limited] {
+                let covering = span(
+                    kind,
+                    rule_fixtures::start() - Duration::days(2),
+                    rule_fixtures::start() + Duration::days(3),
+                    availability,
+                    None,
+                );
+                let mut input = mixed_input(true);
+                input.calendar_spans = vec![covering];
+                let result = analyse(&input);
+
+                // A NORMAL span changes nothing; a LIMITED span's days are limited days, whose Limited
+                // cards are its only change (SPEC AC 80, 81, 83).
+                if availability == Availability::Limited {
+                    assert!(
+                        result.iter().any(|s| s.rule_id == RuleIds::LIMITED),
+                        "{kind:?} {:?}",
+                        keys(&result)
+                    );
+                    assert_eq!(
+                        plain,
+                        result
+                            .iter()
+                            .filter(|s| s.rule_id != RuleIds::LIMITED)
+                            .cloned()
+                            .collect::<Vec<_>>(),
+                        "{kind:?} {availability:?}"
+                    );
+                } else {
+                    assert_eq!(plain, result, "{kind:?} {availability:?}");
+                }
+            }
+            let ride_only = span(
+                kind,
+                rule_fixtures::start() - Duration::days(2),
+                rule_fixtures::start() + Duration::days(3),
+                Availability::Limited,
+                Some(vec!["Ride".to_string()]),
+            );
+            let mut input = mixed_input(true);
+            input.calendar_spans = vec![ride_only];
+            let result = analyse(&input);
+            assert!(
+                !result.is_empty() && result.iter().all(|s| s.rule_id == RuleIds::rule(8)),
+                "{kind:?} {:?}",
+                keys(&result)
+            );
+        }
+        assert!(plain.iter().any(|s| s.rule_id != RuleIds::rule(8)));
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s parameterized `an UNAVAILABLE HOLIDAY span or away period
+    /// covering today gives no rule 8 and only its Away card (§0b AC 38, SPEC AC 61)` over its two
+    /// `@EnumSource` rows.
+    #[test]
+    fn an_unavailable_holiday_span_or_away_period_covering_today_gives_no_rule_8_and_only_its_away_card_sec_0b_ac_38_spec_ac_61(
+    ) {
+        for kind in [SpanKind::Holiday, SpanKind::Away] {
+            let mut input = mixed_input(true);
+            input.calendar_spans = vec![span(
+                kind,
+                rule_fixtures::start() - Duration::days(2),
+                rule_fixtures::start() + Duration::days(3),
+                Availability::Unavailable,
+                None,
+            )];
+            let result = analyse(&input);
+
+            // Its days are away days, whose Away card is its only change (SPEC AC 61).
+            assert_eq!(
+                analyse(&mixed_input(true)),
+                result
+                    .iter()
+                    .filter(|s| s.rule_id != RuleIds::AWAY)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                1,
+                result.iter().filter(|s| s.rule_id == RuleIds::AWAY).count()
+            );
+        }
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `a suggestion on a fully encodable workout of a known method is
+    /// writable (AC 62)`.
+    #[test]
+    fn a_suggestion_on_a_fully_encodable_workout_of_a_known_method_is_writable_ac_62() {
+        let card = single(&week_cards::week_cards(&analyse(&mixed_input(true))));
+
+        assert!(card.writable);
+        let workout_one: Vec<_> = card
+            .week_edits
+            .iter()
+            .filter(|e| e.workout_id == 1)
+            .collect();
+        assert_eq!(
+            1,
+            workout_one.len(),
+            "expected exactly one week edit for workout 1"
+        );
+        assert!(workout_one[0].writable);
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `a suggestion is not writable with a pace-less step, an
+    /// amount-less step or an unknown method (AC 63)`.
+    #[test]
+    fn a_suggestion_is_not_writable_with_a_pace_less_step_an_amount_less_step_or_an_unknown_method_ac_63(
+    ) {
+        let no_pace = LeafStep::new(
+            Some("drill"),
+            Some(60),
+            None,
+            None,
+            None,
+            StepIntensity::Active,
+        );
+        let no_amount = LeafStep::new(
+            Some(step_labels::EASY),
+            None,
+            None,
+            None,
+            Some(rule_fixtures::d_bands().e),
+            StepIntensity::Active,
+        );
+        let mut w1 = rule_fixtures::workout(
+            1,
+            0,
+            vec![
+                StepNode::Leaf(rule_fixtures::easy_mi(6.0, step_labels::EASY)),
+                StepNode::Leaf(no_pace),
+            ],
+            "Run 1",
+        );
+        w1.description = Some("raw text 1".to_string());
+        let w2 = rule_fixtures::workout(
+            2,
+            1,
+            vec![
+                StepNode::Leaf(rule_fixtures::easy_mi(6.0, step_labels::EASY)),
+                StepNode::Leaf(no_amount),
+            ],
+            "Run 2",
+        );
+        let w3 = rule_fixtures::workout(
+            3,
+            2,
+            vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                6.0,
+                step_labels::EASY,
+            ))],
+            "Run 3",
+        );
+        let w4 = rule_fixtures::workout(
+            4,
+            6,
+            vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+            "Run 4",
+        );
+        let plan = rule_fixtures::plan(&[w1, w2, w3, w4], rule_fixtures::danjels(), None);
+        let mut known_input = rule_fixtures::input(Some(plan.clone()), rule_fixtures::start());
+        known_input.volume_ceiling = Some(rule_fixtures::mi(20.0));
+        let known = week_cards::week_edits(&analyse(&known_input));
+
+        // The long run is cut to its share of the week too, and is written as the easy run is.
+        let writable: BTreeMap<i64, bool> =
+            known.iter().map(|e| (e.workout_id, e.writable)).collect();
+        assert_eq!(
+            BTreeMap::from([(1, false), (2, false), (3, true), (4, true)]),
+            writable
+        );
+        assert_eq!(
+            "raw text 1",
+            known
+                .iter()
+                .find(|e| e.workout_id == 1)
+                .expect("a week edit for workout 1")
+                .before
+                .text
+        );
+
+        let mut unknown_input = rule_fixtures::input(Some(plan), rule_fixtures::start());
+        unknown_input.volume_ceiling = Some(rule_fixtures::mi(20.0));
+        unknown_input.method_known = false;
+        let unknown = analyse(&unknown_input);
+        assert!(
+            !unknown.is_empty()
+                && unknown.iter().all(|s| !s.writable)
+                && week_cards::week_edits(&unknown).iter().all(|e| !e.writable)
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `a workout with no or a blank description is advisory, its
+    /// proposal only previewed (AC 8)`.
+    #[test]
+    fn a_workout_with_no_or_a_blank_description_is_advisory_its_proposal_only_previewed_ac_8() {
+        let mut read_back = rule_fixtures::easy_mi(6.0, step_labels::EASY);
+        read_back.duration_sec = Some(6 * 600);
+        let mut w1 = rule_fixtures::workout(1, 0, vec![StepNode::Leaf(read_back)], "Run 1");
+        w1.description = None;
+        let mut w2 = rule_fixtures::workout(
+            2,
+            1,
+            vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                6.0,
+                step_labels::EASY,
+            ))],
+            "Run 2",
+        );
+        w2.description = None;
+        let mut w3 = rule_fixtures::workout(
+            3,
+            2,
+            vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                6.0,
+                step_labels::EASY,
+            ))],
+            "Run 3",
+        );
+        w3.description = Some("  ".to_string());
+        let w4 = rule_fixtures::workout(
+            4,
+            6,
+            vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+            "Run 4",
+        );
+        let plan = rule_fixtures::plan(&[w1, w2, w3, w4], rule_fixtures::danjels(), None);
+        let mut input = rule_fixtures::input(Some(plan), rule_fixtures::start());
+        input.volume_ceiling = Some(rule_fixtures::mi(20.0));
+        let known = week_cards::week_edits(&analyse(&input));
+
+        // The long run, written as the app writes it, is cut to its share of the week and can be written.
+        let writable: BTreeMap<i64, bool> =
+            known.iter().map(|e| (e.workout_id, e.writable)).collect();
+        assert_eq!(
+            BTreeMap::from([(1, false), (2, false), (3, false), (4, true)]),
+            writable
+        );
+        assert!(
+            known.iter().all(|e| !e.after.text.trim().is_empty()),
+            "{known:?}"
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `a proposal with an amount-less step is not writable, and its
+    /// marker is never in a write payload (AC 10)`.
+    #[test]
+    fn a_proposal_with_an_amount_less_step_is_not_writable_and_its_marker_is_never_in_a_write_payload_ac_10(
+    ) {
+        let no_amount = LeafStep::new(
+            Some(step_labels::EASY),
+            None,
+            None,
+            None,
+            Some(rule_fixtures::d_bands().e),
+            StepIntensity::Active,
+        );
+        let encoded = workout_encoder::encode(
+            &[StepNode::Leaf(rule_fixtures::easy_mi(
+                6.0,
+                step_labels::EASY,
+            ))],
+            DistanceUnit::MI,
+        )
+        .expect("a fully encodable doc encodes");
+        let mut w1 = rule_fixtures::workout(
+            1,
+            0,
+            vec![
+                StepNode::Leaf(rule_fixtures::easy_mi(6.0, step_labels::EASY)),
+                StepNode::Leaf(no_amount),
+            ],
+            "Run 1",
+        );
+        w1.description = Some(encoded);
+        let w2 = rule_fixtures::workout(
+            2,
+            1,
+            vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                6.0,
+                step_labels::EASY,
+            ))],
+            "Run 2",
+        );
+        let w3 = rule_fixtures::workout(
+            3,
+            2,
+            vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                6.0,
+                step_labels::EASY,
+            ))],
+            "Run 3",
+        );
+        let w4 = rule_fixtures::workout(
+            4,
+            6,
+            vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+            "Run 4",
+        );
+        let plan = rule_fixtures::plan(&[w1, w2, w3, w4], rule_fixtures::danjels(), None);
+        let mut input = rule_fixtures::input(Some(plan), rule_fixtures::start());
+        input.volume_ceiling = Some(rule_fixtures::mi(20.0));
+        let edits = week_cards::week_edits(&analyse(&input));
+        let incomplete: Vec<_> = edits.iter().filter(|e| e.workout_id == 1).collect();
+        assert_eq!(
+            1,
+            incomplete.len(),
+            "expected exactly one week edit for workout 1"
+        );
+        let incomplete = incomplete[0];
+        let payloads: Vec<String> = edits
+            .iter()
+            .filter(|e| e.writable)
+            .map(|e| e.after.text.clone())
+            .collect();
+
+        assert!(!incomplete.writable);
+        assert!(
+            incomplete.after.text.contains(INCOMPLETE_STEP),
+            "{}",
+            incomplete.after.text
+        );
+        assert!(
+            !payloads.is_empty() && payloads.iter().all(|p| !p.contains(INCOMPLETE_STEP)),
+            "{payloads:?}"
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `a targeted suggestion diffs title and text line by line, an
+    /// advisory has no diff but both values (AC 64)`.
+    #[test]
+    fn a_targeted_suggestion_diffs_title_and_text_line_by_line_an_advisory_has_no_diff_but_both_values_ac_64(
+    ) {
+        let strides = StepNode::Repeat(RepeatBlock {
+            reps: 6,
+            steps: vec![
+                LeafStep::new(
+                    Some(step_labels::STRIDES),
+                    Some(20),
+                    None,
+                    None,
+                    Some(rule_fixtures::d_bands().r.expect("the Daniels R band")),
+                    StepIntensity::Active,
+                ),
+                LeafStep::new(
+                    Some(step_labels::WALK_BACK),
+                    Some(60),
+                    None,
+                    None,
+                    Some(rule_fixtures::d_bands().rest),
+                    StepIntensity::Rest,
+                ),
+            ],
+        });
+        let plan = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![
+                        StepNode::Leaf(rule_fixtures::easy_mi(6.0, step_labels::EASY)),
+                        strides,
+                    ],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    2,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        6.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 3",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        // A limited day trims the easy run on its own, a single-workout edit.
+        let mut input = rule_fixtures::input(Some(plan), rule_fixtures::start());
+        input.calendar_spans = vec![rule_fixtures::limited_days(0, 0, 3.0)];
+        input.anchor_vdot = Some(rule_fixtures::VDOT);
+        let result = analyse(&input);
+        let s = result
+            .iter()
+            .find(|s| s.target_workout_id == Some(1))
+            .expect("a suggestion targeting workout 1");
+        let diff = s.diff();
+        let before = s.before.as_ref().expect("a before snapshot");
+        let after = s.after.as_ref().expect("an after snapshot");
+
+        // The diff shows lines without the encoder's default intensity token (SPEC AC 119), and a
+        // whole distance with one decimal, as the panes show every amount alike (COORD-3).
+        let lines: Vec<(String, Change)> =
+            diff.iter().map(|l| (l.text.clone(), l.change)).collect();
+        assert!(lines.contains(&("6x".to_string(), Change::Same)));
+        let removed = shown(
+            &workout_encoder::encode_leaf(
+                &rule_fixtures::easy_mi(6.0, step_labels::EASY),
+                DistanceUnit::MI,
+            )
+            .expect("a fully encodable leaf encodes"),
+        );
+        assert_eq!(1, removed.len());
+        assert!(lines.contains(&(removed[0].clone(), Change::Removed)));
+        let after_leaves = rule_fixtures::after_leaves(s);
+        let added = shown(
+            &workout_encoder::encode_leaf(
+                after_leaves.first().expect("a leaf step"),
+                DistanceUnit::MI,
+            )
+            .expect("a fully encodable leaf encodes"),
+        );
+        assert_eq!(1, added.len());
+        assert!(lines.contains(&(added[0].clone(), Change::Added)));
+        assert_eq!(
+            shown(&format!("{}\n{}", before.name, before.text)),
+            diff.iter()
+                .filter(|l| l.change != Change::Added)
+                .map(|l| l.text.clone())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            shown(&format!("{}\n{}", after.name, after.text)),
+            diff.iter()
+                .filter(|l| l.change != Change::Removed)
+                .map(|l| l.text.clone())
+                .collect::<Vec<_>>()
+        );
+
+        let advisory = result
+            .iter()
+            .find(|s| s.rule_id == RuleIds::THRESHOLD)
+            .expect("a threshold advisory");
+        assert!(advisory.target_workout_id.is_none());
+        assert!(advisory.diff().is_empty());
+        assert!(advisory.current_value.is_some());
+        assert!(advisory.proposed_value.is_some());
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `a rejected fingerprint hides its suggestion, and fingerprints
+    /// ignore today (AC 65)`.
+    #[test]
+    fn a_rejected_fingerprint_hides_its_suggestion_and_fingerprints_ignore_today_ac_65() {
+        let first = analyse(&mixed_input(false));
+        let mut shifted_input = mixed_input(false);
+        shifted_input.today = rule_fixtures::start() - Duration::days(2);
+        let shifted = analyse(&shifted_input);
+
+        assert_eq!(
+            first
+                .iter()
+                .map(|s| s.fingerprint.clone())
+                .collect::<Vec<_>>(),
+            shifted
+                .iter()
+                .map(|s| s.fingerprint.clone())
+                .collect::<Vec<_>>()
+        );
+        for s in &first {
+            let target = s
+                .target_workout_id
+                .map(|id| id.to_string())
+                .unwrap_or_else(|| "-".to_string());
+            assert!(s
+                .fingerprint
+                .starts_with(&format!("{}|{}|", s.rule_id, target)));
+        }
+
+        let rejected = first[1].fingerprint.clone();
+        let mut after_input = mixed_input(false);
+        after_input.rejected_fingerprints = BTreeSet::from([rejected]);
+        let after = analyse(&after_input);
+        let expected: Vec<Suggestion> = first
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != 1)
+            .map(|(_, s)| s.clone())
+            .collect();
+        assert_eq!(expected, after);
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `a rejected rule 1 suggestion comes back with a new fingerprint
+    /// when the ceiling changes (AC 66)`.
+    #[test]
+    fn a_rejected_rule_1_suggestion_comes_back_with_a_new_fingerprint_when_the_ceiling_changes_ac_66(
+    ) {
+        let rejected: BTreeSet<String> = analyse(&mixed_input(true))
+            .iter()
+            .filter(|s| s.rule_id == RuleIds::rule(1))
+            .map(|s| s.fingerprint.clone())
+            .collect();
+        let mut same_input = mixed_input(true);
+        same_input.rejected_fingerprints = rejected.clone();
+        let same = analyse(&same_input);
+        let mut lowered_input = mixed_input(true);
+        lowered_input.rejected_fingerprints = rejected.clone();
+        lowered_input.volume_ceiling = Some(rule_fixtures::mi(24.0));
+        let lowered = analyse(&lowered_input);
+
+        assert!(!rejected.is_empty());
+        assert!(same.iter().all(|s| s.rule_id != RuleIds::rule(1)));
+        let back: Vec<Suggestion> = lowered
+            .iter()
+            .filter(|s| s.rule_id == RuleIds::rule(1))
+            .cloned()
+            .collect();
+        assert!(!back.is_empty() && back.iter().all(|s| !rejected.contains(&s.fingerprint)));
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `one rule action over 3 workouts gives 3 single-target
+    /// suggestions sharing a group id (AC 67)`.
+    #[test]
+    fn one_rule_action_over_3_workouts_gives_3_single_target_suggestions_sharing_a_group_id_ac_67()
+    {
+        let plan = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    2,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    4,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(5.0))],
+                    "Run 4",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let mut input = rule_fixtures::input(Some(plan), rule_fixtures::start());
+        input.volume_ceiling = Some(rule_fixtures::mi(15.0));
+        let rule1: Vec<Suggestion> = analyse(&input)
+            .into_iter()
+            .filter(|s| s.rule_id == RuleIds::rule(1))
+            .collect();
+
+        // One week card covers all three workouts, grouped by its week; the long run is within its
+        // share and untouched.
+        let card = single(&rule1);
+        assert!(card.target_workout_id.is_none());
+        assert_eq!(
+            vec![1, 2, 3],
+            card.week_edits
+                .iter()
+                .map(|e| e.workout_id)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            Some(format!("{}|{}", RuleIds::rule(1), rule_fixtures::start())),
+            card.group_id
+        );
+        assert_eq!(Some(SuggestionAction::TrimWeek), card.action);
+    }
+
+    /// The Kotlin `sprint`: the Daniels R band.
+    fn sprint() -> PaceBand {
+        rule_fixtures::d_bands().r.expect("the Daniels R band")
+    }
+
+    /// The Kotlin `readBack`: a step DtoMapping reads back — a distance AND a duration, whichever one
+    /// the description wrote, so no unit. The Kotlin `intensity` defaults to ACTIVE.
+    fn read_back(label: &str, seconds: i32, pace: PaceBand, intensity: StepIntensity) -> LeafStep {
+        LeafStep::new(
+            Some(label),
+            Some(seconds),
+            Some(seconds as f64 / pace.mid_sec_per_mi() * METERS_PER_MILE),
+            None,
+            Some(pace),
+            intensity,
+        )
+    }
+
+    /// The Kotlin `readBackMi`: [`read_back`] at the E band's mid pace, with the distance set to
+    /// `miles`.
+    fn read_back_mi(label: &str, miles: f64) -> LeafStep {
+        let mut step = read_back(
+            label,
+            num::kotlin_round(miles * rule_fixtures::d_bands().e.mid_sec_per_mi()) as i32,
+            rule_fixtures::d_bands().e,
+            StepIntensity::Active,
+        );
+        step.distance_m = Some(rule_fixtures::mi(miles));
+        step
+    }
+
+    /// The Kotlin `hillSteps`.
+    fn hill_steps() -> Vec<StepNode> {
+        vec![
+            StepNode::Leaf(read_back_mi(step_labels::EASY, 3.0)),
+            StepNode::Repeat(RepeatBlock {
+                reps: 6,
+                steps: vec![
+                    read_back(
+                        step_labels::HILL_SPRINTS,
+                        10,
+                        sprint(),
+                        StepIntensity::Interval,
+                    ),
+                    read_back(
+                        step_labels::WALK_BACK,
+                        90,
+                        rule_fixtures::d_bands().rest,
+                        StepIntensity::Rest,
+                    ),
+                ],
+            }),
+            StepNode::Leaf(read_back_mi(step_labels::EASY, 1.0)),
+        ]
+    }
+
+    /// The Kotlin `longSteps`.
+    fn long_steps() -> Vec<StepNode> {
+        vec![
+            StepNode::Leaf(read_back_mi(step_labels::LONG, 10.0)),
+            StepNode::Repeat(RepeatBlock {
+                reps: 4,
+                steps: vec![
+                    read_back(step_labels::STRIDES, 20, sprint(), StepIntensity::Active),
+                    read_back(
+                        step_labels::WALK_BACK,
+                        60,
+                        rule_fixtures::d_bands().rest,
+                        StepIntensity::Rest,
+                    ),
+                ],
+            }),
+        ]
+    }
+
+    /// The Kotlin `injured`: the read-back hill and long runs under an open injury report.
+    fn injured(hill_description: &str) -> Vec<Suggestion> {
+        let mut w1 = rule_fixtures::workout(1, 0, hill_steps(), "Run 1");
+        w1.description = Some(hill_description.to_string());
+        let mut w2 = rule_fixtures::workout(2, 6, long_steps(), "Run 2");
+        w2.description = Some(LONG_DESCRIPTION.to_string());
+        let plan = rule_fixtures::plan(&[w1, w2], rule_fixtures::danjels(), None);
+        let mut input = rule_fixtures::input(Some(plan), rule_fixtures::start());
+        input.injury_reports = vec![InjuryReport::new(rule_fixtures::start(), "sore calf", None)];
+        analyse(&input)
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `an edit to a read-back workout rewrites only the edited lines
+    /// of its description, distance steps staying distance`.
+    #[test]
+    fn an_edit_to_a_read_back_workout_rewrites_only_the_edited_lines_of_its_description_distance_steps_staying_distance(
+    ) {
+        let suggestions = injured(HILL_DESCRIPTION);
+        let hills = single_by(&suggestions, |s| s.target_workout_id == Some(1));
+        let long = single_by(&suggestions, |s| s.target_workout_id == Some(2));
+
+        assert!(hills.writable && long.writable, "{suggestions:?}");
+        assert_eq!(
+            HILL_DESCRIPTION,
+            hills.before.as_ref().expect("a before snapshot").text
+        );
+        assert_eq!(
+            r#"Keep it conversational.
+
+- easy 3mi 9:20/mi-9:40/mi Pace intensity=active
+
+- easy 1mi 9:20/mi-9:40/mi Pace intensity=active"#,
+            hills.after.as_ref().expect("an after snapshot").text
+        );
+        assert_eq!(
+            fingerprint(
+                &hills.rule_id,
+                Some(1),
+                &hills.after.as_ref().expect("an after snapshot").text,
+                &[rule_fixtures::start().to_string(), "2.0 mi".to_string()],
+            ),
+            hills.fingerprint
+        );
+
+        // The long run loses the cut in miles, and its strides keep their lines.
+        let long_lines: Vec<&str> = long
+            .after
+            .as_ref()
+            .expect("an after snapshot")
+            .text
+            .lines()
+            .collect();
+        assert!(
+            long_lines
+                .first()
+                .expect("a line")
+                .starts_with("- long 7mi "),
+            "{long_lines:?}"
+        );
+        assert!(
+            LONG_DESCRIPTION
+                .lines()
+                .skip(1)
+                .all(|line| long_lines.contains(&line)),
+            "{long_lines:?}"
+        );
+        let added: Vec<&str> = long_lines
+            .iter()
+            .filter(|line| line.contains(workout_classifier::INJURY_CUT_LABEL))
+            .cloned()
+            .collect();
+        assert_eq!(1, added.len(), "expected exactly one cut line");
+        let miles_re = fancy_regex::Regex::new(r"\s1mi\s").expect("a valid regex");
+        assert!(
+            miles_re.is_match(added[0]).expect("a valid regex"),
+            "{}",
+            added[0]
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `an edit to a read-back workout whose description does not line
+    /// up with its steps is advisory`.
+    #[test]
+    fn an_edit_to_a_read_back_workout_whose_description_does_not_line_up_with_its_steps_is_advisory(
+    ) {
+        let hand_written = HILL_DESCRIPTION.replace("6x\n", "Six hill sprints:\n");
+
+        let hills = single_by(&injured(&hand_written), |s| s.target_workout_id == Some(1));
+
+        assert!(!hills.writable);
+        assert_eq!(
+            hand_written,
+            hills.before.as_ref().expect("a before snapshot").text
+        );
+        assert!(hills.after.is_some());
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `an edit to a workout with pace-less strides is writable
+    /// (AC 9)`.
+    #[test]
+    fn an_edit_to_a_workout_with_pace_less_strides_is_writable_ac_9() {
+        let strides = "- strides 20s intensity=active";
+        let description = LONG_DESCRIPTION
+            .lines()
+            .map(|line| {
+                if line.contains(step_labels::STRIDES) {
+                    strides
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let steps = vec![
+            StepNode::Leaf(read_back_mi(step_labels::LONG, 10.0)),
+            StepNode::Repeat(RepeatBlock {
+                reps: 4,
+                steps: vec![
+                    LeafStep::new(
+                        Some(step_labels::STRIDES),
+                        Some(20),
+                        None,
+                        None,
+                        None,
+                        StepIntensity::Active,
+                    ),
+                    read_back(
+                        step_labels::WALK_BACK,
+                        60,
+                        rule_fixtures::d_bands().rest,
+                        StepIntensity::Rest,
+                    ),
+                ],
+            }),
+        ];
+        let mut w = rule_fixtures::workout(2, 6, steps, "Run 2");
+        w.description = Some(description);
+        let plan = rule_fixtures::plan(&[w], rule_fixtures::danjels(), None);
+        let mut input = rule_fixtures::input(Some(plan), rule_fixtures::start());
+        input.injury_reports = vec![InjuryReport::new(rule_fixtures::start(), "sore calf", None)];
+        let long = single_by(&analyse(&input), |s| s.target_workout_id == Some(2));
+
+        assert!(long.writable, "{long:?}");
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `an edit keeps the workout's own name unless it changes the
+    /// derived title (AC 6)`.
+    #[test]
+    fn an_edit_keeps_the_workout_s_own_name_unless_it_changes_the_derived_title_ac_6() {
+        let name = "Track 3 x 1 km";
+        // An ACTIVE rep is not the block's work step, so re-pacing it to T leaves the derived title as it was.
+        let mut untitled_rep = rule_fixtures::i_rep(1.0);
+        untitled_rep.intensity = StepIntensity::Active;
+        let untitled = rule_fixtures::workout(1, 9, rule_fixtures::session(3, untitled_rep), name);
+        let titled = rule_fixtures::workout(
+            2,
+            10,
+            rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+            name,
+        );
+        let plan = rule_fixtures::plan(
+            &[
+                untitled,
+                titled,
+                rule_fixtures::workout(
+                    3,
+                    4,
+                    rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+                    "Run 3",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let mut input = rule_fixtures::input(Some(plan), rule_fixtures::start());
+        input.race_date = Some(rule_fixtures::start() + Duration::days(28));
+        let rule4: BTreeMap<Option<i64>, Suggestion> = analyse(&input)
+            .into_iter()
+            .filter(|s| s.rule_id == RuleIds::rule(4))
+            .map(|s| (s.target_workout_id, s))
+            .collect();
+
+        assert_eq!(
+            name,
+            rule4
+                .get(&Some(1))
+                .expect("a rule 4 card for workout 1")
+                .after
+                .as_ref()
+                .expect("an after snapshot")
+                .name
+        );
+        let renamed = rule4
+            .get(&Some(2))
+            .expect("a rule 4 card for workout 2")
+            .after
+            .as_ref()
+            .expect("an after snapshot")
+            .name
+            .clone();
+        assert!(
+            renamed != name && renamed.contains("Threshold"),
+            "{renamed}"
+        );
+    }
+
+    /// The Kotlin `thresholdCard`: the threshold card from `anchor` (the fixture VDOT without one),
+    /// 20 s/mi off the setting, with Run record `settings_id`.
+    fn threshold_card(
+        anchor: Option<&AnchorCandidate>,
+        settings_id: Option<i64>,
+        plan: Option<AnalysedPlan>,
+    ) -> Suggestion {
+        let vdot = anchor
+            .map(anchor::anchor_vdot)
+            .unwrap_or(rule_fixtures::VDOT);
+        let mut input = rule_fixtures::input(plan, rule_fixtures::start());
+        input.anchor_vdot = Some(vdot);
+        input.threshold_pace_setting =
+            Some(pace_sec_per_mi(vdot, ZonePoint::T) + SETTING_OFFSET_SEC);
+        input.anchor = anchor.cloned();
+        input.anchor_name =
+            anchor.and_then(|a| a.activity_id.as_ref().map(|_| "Parkrun".to_string()));
+        input.threshold_settings_id = settings_id;
+        single_by(&analyse(&input), |s| s.rule_id == RuleIds::THRESHOLD)
+    }
+
+    /// The Kotlin `race`: an anchor candidate `days_ago` before start, from `source`. The Kotlin
+    /// `source` defaults to RACE.
+    fn race(days_ago: i64, source: AnchorSource) -> AnchorCandidate {
+        AnchorCandidate {
+            source,
+            date: rule_fixtures::start() - Duration::days(days_ago),
+            distance_m: RACE_GPS_M,
+            time_sec: RACE_SEC,
+            activity_id: (source != AnchorSource::Manual).then(|| "a1".to_string()),
+        }
+    }
+
+    /// The Kotlin `selectedRace`: the default anchor on start when the only effort is a race
+    /// `days_ago` days before, as the analysis selects it.
+    fn selected_race(days_ago: i64) -> Option<AnchorCandidate> {
+        let date = rule_fixtures::start() - Duration::days(days_ago);
+        let activity = RunActivity {
+            id: "a1".to_string(),
+            start_date_local: NaiveDateTime::new(
+                date,
+                NaiveTime::from_hms_opt(9, 0, 0).expect("a real time"),
+            ),
+            r#type: Some("Run".to_string()),
+            distance_m: Some(RACE_GPS_M),
+            moving_time_sec: Some(RACE_SEC as i32),
+            elapsed_time_sec: Some(RACE_SEC as i32),
+            race: true,
+            paired_event_id: None,
+            intervals: vec![],
+            name: None,
+            average_heartrate: None,
+            icu_training_load: None,
+        };
+        let candidates =
+            anchor::candidates(&[activity], &HashSet::new(), &[], rule_fixtures::start());
+        anchor::default_anchor(&candidates, rule_fixtures::start())
+    }
+
+    /// The Kotlin `Suggestion.writeSettingsId`.
+    fn write_settings_id(s: &Suggestion) -> Option<i64> {
+        match &s.action {
+            Some(SuggestionAction::WriteThreshold { settings_id, .. }) => Some(*settings_id),
+            _ => None,
+        }
+    }
+
+    /// The Kotlin `accepted`: [rule]'s check accepted as a move's deviation for workout [id] on
+    /// [day], in that day's week.
+    fn accepted(id: i64, day: i32, rule: Rule, label: Option<&str>) -> AcceptedDeviation {
+        let date = rule_fixtures::start() + Duration::days(day as i64);
+        AcceptedDeviation {
+            workout_id: id,
+            date,
+            label: label
+                .map(str::to_string)
+                .unwrap_or_else(|| rule.check_name().expect("a check name").to_string()),
+            week_monday: Some(monday_on_or_before(date)),
+            reason: format!("Accepted for {id}"),
+            targets: BTreeMap::new(),
+        }
+    }
+
+    /// The Kotlin `acceptedFor`: [rule]'s check accepted for the moved session [id] on [day], its
+    /// rule targeting the workouts [targets] on their days.
+    fn accepted_for(
+        id: i64,
+        day: i32,
+        rule: Rule,
+        targets: &[(i64, i32)],
+        label: Option<&str>,
+    ) -> AcceptedDeviation {
+        AcceptedDeviation {
+            targets: targets
+                .iter()
+                .map(|(w, on)| (*w, rule_fixtures::start() + Duration::days(*on as i64)))
+                .collect(),
+            ..accepted(id, day, rule, label)
+        }
+    }
+
+    /// The Kotlin `AnalysisInput.targets`: the target workout ids of [rule]'s suggestions once
+    /// [deviations] are accepted.
+    fn targets(
+        input: &AnalysisInput,
+        rule: Rule,
+        deviations: &[AcceptedDeviation],
+    ) -> Vec<Option<i64>> {
+        let mut with = input.clone();
+        with.accepted_deviations = deviations.to_vec();
+        analyse(&with)
+            .into_iter()
+            .filter(|s| s.rule_id == rule.id())
+            .map(|s| s.target_workout_id)
+            .collect()
+    }
+
+    /// The Kotlin `AnalysisInput.weekEditIds`: the workouts rule 1's week cards change once
+    /// [deviations] are accepted.
+    fn week_edit_ids_with(input: &AnalysisInput, deviations: &[AcceptedDeviation]) -> Vec<i64> {
+        let mut with = input.clone();
+        with.accepted_deviations = deviations.to_vec();
+        week_cards::week_edit_ids(&analyse(&with))
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `the threshold card shows its normalised anchor, VDOT, T pace,
+    /// the plan's T pace and the setting (§0d AC 87)`.
+    #[test]
+    fn the_threshold_card_shows_its_normalised_anchor_vdot_t_pace_the_plan_s_t_pace_and_the_setting_sec_0d_ac_87(
+    ) {
+        let anchor = race(10, AnchorSource::Race);
+        let vdot = anchor::anchor_vdot(&anchor);
+        let t = pace_sec_per_mi(vdot, ZonePoint::T);
+
+        let card = threshold_card(
+            Some(&anchor),
+            Some(SETTINGS_ID),
+            Some(rule_fixtures::plan(
+                &[rule_fixtures::workout(
+                    1,
+                    1,
+                    rule_fixtures::session(4, rule_fixtures::t_rep(1.0)),
+                    "Run 1",
+                )],
+                rule_fixtures::danjels(),
+                None,
+            )),
+        );
+
+        assert_eq!(
+            ThresholdBasis {
+                anchor_name: "Parkrun".to_string(),
+                anchor_date: rule_fixtures::start() - Duration::days(10),
+                distance_m: FIVE_K_M,
+                time_sec: num::kotlin_round(RACE_SEC * FIVE_K_M / RACE_GPS_M) as i32,
+                vdot,
+                t_pace_sec_per_mi: t,
+                plan_t_pace: rule_fixtures::d_bands().t,
+                setting_sec_per_mi: Some(t + SETTING_OFFSET_SEC),
+            },
+            card.threshold.expect("a threshold basis"),
+        );
+        assert_eq!(
+            Some(SuggestionAction::WriteThreshold {
+                settings_id: SETTINGS_ID,
+                t_pace_sec_per_mi: t,
+                anchor: anchor.clone(),
+                setting_sec_per_mi: Some(t + SETTING_OFFSET_SEC),
+                anchor_folder_id: None,
+            }),
+            card.action
+        );
+        assert!(card.writable);
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `the threshold card's plan T band is the analysed plan's own,
+    /// none without a plan or T-labelled steps`.
+    #[test]
+    fn the_threshold_card_s_plan_t_band_is_the_analysed_plan_s_own_none_without_a_plan_or_t_labelled_steps(
+    ) {
+        let anchor = race(10, AnchorSource::Race);
+
+        assert_eq!(
+            rule_fixtures::d_bands().t,
+            threshold_card(
+                Some(&anchor),
+                Some(SETTINGS_ID),
+                Some(rule_fixtures::plan(
+                    &[rule_fixtures::workout(
+                        1,
+                        1,
+                        rule_fixtures::session(4, rule_fixtures::t_rep(1.0)),
+                        "Run 1",
+                    )],
+                    rule_fixtures::danjels(),
+                    None,
+                )),
+            )
+            .threshold
+            .expect("a threshold basis")
+            .plan_t_pace
+        );
+        assert_eq!(
+            None,
+            threshold_card(Some(&anchor), Some(SETTINGS_ID), None)
+                .threshold
+                .expect("a threshold basis")
+                .plan_t_pace
+        );
+        let easy_only = rule_fixtures::plan(
+            &[rule_fixtures::workout(
+                1,
+                1,
+                vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                    5.0,
+                    step_labels::EASY,
+                ))],
+                "Run 1",
+            )],
+            rule_fixtures::danjels(),
+            None,
+        );
+        assert_eq!(
+            None,
+            threshold_card(Some(&anchor), Some(SETTINGS_ID), Some(easy_only))
+                .threshold
+                .expect("a threshold basis")
+                .plan_t_pace
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `the threshold card can be accepted only for a race or marked
+    /// hard effort within the lookback (§0d AC 91)`.
+    #[test]
+    fn the_threshold_card_can_be_accepted_only_for_a_race_or_marked_hard_effort_within_the_lookback_sec_0d_ac_91(
+    ) {
+        let window = (LOOKBACK_WEEKS * 7) as i64;
+
+        assert_eq!(
+            Some(SETTINGS_ID),
+            write_settings_id(&threshold_card(
+                selected_race(window).as_ref(),
+                Some(SETTINGS_ID),
+                None
+            ))
+        );
+        assert_eq!(
+            Some(SETTINGS_ID),
+            write_settings_id(&threshold_card(
+                Some(&race(10, AnchorSource::HardEffort)),
+                Some(SETTINGS_ID),
+                None
+            ))
+        );
+        // The lookback window is the anchor selection's: a race a day past it is never the card's anchor, so the card
+        // offers nothing to write.
+        assert!(selected_race(window + 1).is_none());
+        let old = threshold_card(selected_race(window + 1).as_ref(), Some(SETTINGS_ID), None);
+        assert!(old.action.is_none());
+        assert!(!old.writable);
+        let manual = threshold_card(
+            Some(&race(10, AnchorSource::Manual)),
+            Some(SETTINGS_ID),
+            None,
+        );
+        assert!(manual.threshold.is_some());
+        assert!(manual.action.is_none());
+        assert!(!manual.writable);
+        assert_eq!(
+            "Entered by hand",
+            manual.threshold.expect("a threshold basis").anchor_name
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `without a Run sport-settings record or a known anchor the
+    /// threshold card stays advisory`.
+    #[test]
+    fn without_a_run_sport_settings_record_or_a_known_anchor_the_threshold_card_stays_advisory() {
+        let no_record = threshold_card(Some(&race(10, AnchorSource::Race)), None, None);
+        assert!(no_record.action.is_none());
+        assert!(!no_record.writable);
+        let bare = threshold_card(None, Some(SETTINGS_ID), None);
+        assert!(bare.threshold.is_none());
+        assert!(!bare.writable);
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `move AC 152 a Rule 4 card that rewrites a workout lists each
+    /// live deviation of it the edit drops, and no other`.
+    #[test]
+    fn move_ac_152_a_rule_4_card_that_rewrites_a_workout_lists_each_live_deviation_of_it_the_edit_drops_and_no_other(
+    ) {
+        let sessions = vec![
+            rule_fixtures::workout(
+                1,
+                2,
+                rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                "Run 1",
+            ),
+            rule_fixtures::workout(
+                2,
+                9,
+                rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                "Run 2",
+            ),
+            rule_fixtures::workout(
+                4,
+                4,
+                rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+                "Run 4",
+            ),
+        ];
+        let w = rule_fixtures::start() + Duration::days(9);
+        let spacing = AcceptedDeviation {
+            workout_id: 2,
+            date: w,
+            label: "Back-to-back hard days".to_string(),
+            week_monday: None,
+            reason: "Club night moved".to_string(),
+            targets: BTreeMap::new(),
+        };
+        let elsewhere = AcceptedDeviation {
+            workout_id: 4,
+            date: rule_fixtures::start() + Duration::days(4),
+            label: "Limited day".to_string(),
+            week_monday: None,
+            reason: "Short lunch run".to_string(),
+            targets: BTreeMap::new(),
+        };
+        let lapsed = AcceptedDeviation {
+            workout_id: 2,
+            date: w + Duration::days(1),
+            label: "Limited day".to_string(),
+            week_monday: None,
+            reason: "Moved since".to_string(),
+            targets: BTreeMap::new(),
+        };
+        let mut base = rule_fixtures::input(
+            Some(rule_fixtures::plan(
+                &sessions,
+                rule_fixtures::danjels(),
+                None,
+            )),
+            rule_fixtures::start(),
+        );
+        base.race_date = Some(rule_fixtures::start() + Duration::days(28));
+
+        let rule4 = |deviations: &[AcceptedDeviation]| {
+            let mut input = base.clone();
+            input.accepted_deviations = deviations.to_vec();
+            single_by(&analyse(&input), |s| s.rule_id == RuleIds::rule(4))
+        };
+
+        let card = rule4(&[spacing.clone(), elsewhere.clone(), lapsed.clone()]);
+        assert_eq!(Some(2), card.target_workout_id);
+        assert!(card.writable);
+        assert_eq!(
+            vec!["Dropped accepted deviation: Back-to-back hard days — Club night moved"],
+            card.notes
+        );
+        assert!(rule4(&[elsewhere, lapsed]).notes.is_empty());
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `move AC 120, 125 and 126 an accepted long-run share
+    /// deviation hides rule 2 for its workout alone, while it applies`.
+    #[test]
+    fn move_ac_120_125_and_126_an_accepted_long_run_share_deviation_hides_rule_2_for_its_workout_alone_while_it_applies(
+    ) {
+        // Weeks 0-3 hold a 6 mi long run over 35%: weeks 1 and 3 are flagged, their long runs 13 and 33.
+        let mut workouts = Vec::new();
+        for w in 0..=4 {
+            workouts.push(rule_fixtures::workout(
+                (10 * w + 1) as i64,
+                7 * w + 1,
+                vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                    3.0,
+                    step_labels::EASY,
+                ))],
+                &format!("Run {}", 10 * w + 1),
+            ));
+            workouts.push(rule_fixtures::workout(
+                (10 * w + 2) as i64,
+                7 * w + 3,
+                vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                    3.0,
+                    step_labels::EASY,
+                ))],
+                &format!("Run {}", 10 * w + 2),
+            ));
+            workouts.push(rule_fixtures::workout(
+                (10 * w + 3) as i64,
+                7 * w + 6,
+                vec![StepNode::Leaf(rule_fixtures::long_mi(if w < 4 {
+                    6.0
+                } else {
+                    3.0
+                }))],
+                &format!("Run {}", 10 * w + 3),
+            ));
+        }
+        let analysis = rule_fixtures::input(
+            Some(rule_fixtures::plan(
+                &workouts,
+                rule_fixtures::danjels(),
+                None,
+            )),
+            rule_fixtures::start(),
+        );
+
+        assert_eq!(vec![Some(13), Some(33)], targets(&analysis, Rule::R2, &[]));
+        assert_eq!(
+            vec![Some(33)],
+            targets(&analysis, Rule::R2, &[accepted(13, 13, Rule::R2, None)])
+        );
+        // Another rule's deviation, or one whose workout has left its date, hides nothing.
+        assert_eq!(
+            vec![Some(13), Some(33)],
+            targets(&analysis, Rule::R2, &[accepted(13, 13, Rule::R3, None)])
+        );
+        assert_eq!(
+            vec![Some(13), Some(33)],
+            targets(&analysis, Rule::R2, &[accepted(13, 12, Rule::R2, None)])
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `move AC 121 an accepted weekly volume deviation hides rule 1
+    /// for the workouts of its week, not another week's`.
+    #[test]
+    fn move_ac_121_an_accepted_weekly_volume_deviation_hides_rule_1_for_the_workouts_of_its_week_not_another_week_s(
+    ) {
+        let week = |w: i32| {
+            vec![
+                rule_fixtures::workout(
+                    (10 * w + 1) as i64,
+                    7 * w,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        6.0,
+                        step_labels::EASY,
+                    ))],
+                    &format!("Run {}", 10 * w + 1),
+                ),
+                rule_fixtures::workout(
+                    (10 * w + 2) as i64,
+                    7 * w + 1,
+                    rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+                    &format!("Run {}", 10 * w + 2),
+                ),
+                rule_fixtures::workout(
+                    (10 * w + 3) as i64,
+                    7 * w + 2,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        3.0,
+                        step_labels::EASY,
+                    ))],
+                    &format!("Run {}", 10 * w + 3),
+                ),
+                rule_fixtures::workout(
+                    (10 * w + 4) as i64,
+                    7 * w + 6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    &format!("Run {}", 10 * w + 4),
+                ),
+            ]
+        };
+        let weeks =
+            rule_fixtures::plan(&[week(0), week(1)].concat(), rule_fixtures::danjels(), None);
+        let mut analysis = rule_fixtures::input(Some(weeks.clone()), rule_fixtures::start());
+        analysis.volume_ceiling = Some(weeks.week_volume(0) - rule_fixtures::mi(3.0));
+
+        // Each week's card trims its easy runs and cuts its long run to its share.
+        assert_eq!(
+            vec![1, 3, 4, 11, 13, 14],
+            week_edit_ids_with(&analysis, &[])
+        );
+        // Accepted for the long run, it covers its whole week.
+        assert_eq!(
+            vec![11, 13, 14],
+            week_edit_ids_with(&analysis, &[accepted(4, 6, Rule::R1, None)])
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `move AC 122 an accepted zone-cap or session-count deviation
+    /// hides that rule for its workout only`.
+    #[test]
+    fn move_ac_122_an_accepted_zone_cap_or_session_count_deviation_hides_that_rule_for_its_workout_only(
+    ) {
+        let capped = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    1,
+                    rule_fixtures::session(3, rule_fixtures::t_rep(1.0)),
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    3,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 4",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let capped_input = rule_fixtures::input(Some(capped.clone()), rule_fixtures::start());
+        assert_eq!(vec![Some(2)], targets(&capped_input, Rule::R3, &[]));
+        assert_eq!(
+            Vec::<Option<i64>>::new(),
+            targets(&capped_input, Rule::R3, &[accepted(2, 1, Rule::R3, None)])
+        );
+
+        let crowded = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    2,
+                    rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    4,
+                    rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 4",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let crowded_input = rule_fixtures::input(Some(crowded), rule_fixtures::start());
+        assert_eq!(
+            vec![Some(2), Some(3)],
+            targets(&crowded_input, Rule::R6, &[])
+        );
+        assert_eq!(
+            vec![Some(2)],
+            targets(&crowded_input, Rule::R6, &[accepted(3, 4, Rule::R6, None)])
+        );
+        assert_eq!(
+            vec![Some(2), Some(3)],
+            targets(&crowded_input, Rule::R6, &[accepted(3, 4, Rule::R3, None)])
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `move C COR-2 a deviation accepted for an easy run's move
+    /// hides rule 2 for the long run its week targets, while both stay`.
+    #[test]
+    fn move_c_cor_2_a_deviation_accepted_for_an_easy_run_s_move_hides_rule_2_for_the_long_run_its_week_targets_while_both_stay(
+    ) {
+        // Weeks 0-3 hold a 6 mi long run over 35%: weeks 1 and 3 are flagged, their long runs 13 and 33.
+        let mut workouts = Vec::new();
+        for w in 0..=4 {
+            workouts.push(rule_fixtures::workout(
+                (10 * w + 1) as i64,
+                7 * w + 1,
+                vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                    3.0,
+                    step_labels::EASY,
+                ))],
+                &format!("Run {}", 10 * w + 1),
+            ));
+            workouts.push(rule_fixtures::workout(
+                (10 * w + 2) as i64,
+                7 * w + 3,
+                vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                    3.0,
+                    step_labels::EASY,
+                ))],
+                &format!("Run {}", 10 * w + 2),
+            ));
+            workouts.push(rule_fixtures::workout(
+                (10 * w + 3) as i64,
+                7 * w + 6,
+                vec![StepNode::Leaf(rule_fixtures::long_mi(if w < 4 {
+                    6.0
+                } else {
+                    3.0
+                }))],
+                &format!("Run {}", 10 * w + 3),
+            ));
+        }
+        let analysis = rule_fixtures::input(
+            Some(rule_fixtures::plan(
+                &workouts,
+                rule_fixtures::danjels(),
+                None,
+            )),
+            rule_fixtures::start(),
+        );
+        // Accepted for the move of easy run 21, now on day 15, which left week 1's long run 13 over its share.
+        let share = accepted_for(21, 15, Rule::R2, &[(13, 13)], None);
+
+        assert_eq!(vec![Some(33)], targets(&analysis, Rule::R2, &[share]));
+        // Rule-specific: the same acceptance for rule 3 hides no rule 2 card.
+        assert_eq!(
+            vec![Some(13), Some(33)],
+            targets(
+                &analysis,
+                Rule::R2,
+                &[accepted_for(21, 15, Rule::R3, &[(13, 13)], None)]
+            )
+        );
+        // It lapses once either workout it involves leaves its date.
+        assert_eq!(
+            vec![Some(13), Some(33)],
+            targets(
+                &analysis,
+                Rule::R2,
+                &[accepted_for(21, 16, Rule::R2, &[(13, 13)], None)]
+            )
+        );
+        assert_eq!(
+            vec![Some(13), Some(33)],
+            targets(
+                &analysis,
+                Rule::R2,
+                &[accepted_for(21, 15, Rule::R2, &[(13, 12)], None)]
+            )
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `move C COR-2 a deviation hides rule 3 for the session and
+    /// rule 6 for the later session its rule targets, not the moved one`.
+    #[test]
+    fn move_c_cor_2_a_deviation_hides_rule_3_for_the_session_and_rule_6_for_the_later_session_its_rule_targets_not_the_moved_one(
+    ) {
+        let capped = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    1,
+                    rule_fixtures::session(3, rule_fixtures::t_rep(1.0)),
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    3,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 4",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let capped_input = rule_fixtures::input(Some(capped.clone()), rule_fixtures::start());
+        // Easy run 3 moved, raising session 2's zone share.
+        assert_eq!(
+            Vec::<Option<i64>>::new(),
+            targets(
+                &capped_input,
+                Rule::R3,
+                &[accepted_for(3, 3, Rule::R3, &[(2, 1)], None)]
+            )
+        );
+        assert_eq!(
+            vec![Some(2)],
+            targets(
+                &capped_input,
+                Rule::R3,
+                &[accepted_for(3, 3, Rule::R6, &[(2, 1)], None)]
+            )
+        );
+
+        let crowded = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    2,
+                    rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    4,
+                    rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 4",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let crowded_input = rule_fixtures::input(Some(crowded), rule_fixtures::start());
+        // Session 1 moved onto Monday, ahead of the week's others: rule 6 targets the later session 3.
+        assert_eq!(
+            vec![Some(2)],
+            targets(
+                &crowded_input,
+                Rule::R6,
+                &[accepted_for(1, 0, Rule::R6, &[(3, 4)], None)]
+            )
+        );
+        assert_eq!(
+            vec![Some(2), Some(3)],
+            targets(
+                &crowded_input,
+                Rule::R6,
+                &[accepted_for(1, 0, Rule::R3, &[(3, 4)], None)]
+            )
+        );
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `move C COR-3 rule 2 and rule 3 advisories about a workout a
+    /// live deviation covers are hidden too`.
+    #[test]
+    fn move_c_cor_3_rule_2_and_rule_3_advisories_about_a_workout_a_live_deviation_covers_are_hidden_too(
+    ) {
+        // Week 1's long run 13 holds no top-level easy running to cut, so rule 2 can only advise on it.
+        let mut workouts = Vec::new();
+        for w in 0..=4 {
+            let long = if w == 1 {
+                vec![StepNode::Repeat(RepeatBlock {
+                    reps: 2,
+                    steps: vec![rule_fixtures::long_mi(3.0)],
+                })]
+            } else {
+                vec![StepNode::Leaf(rule_fixtures::long_mi(if w < 4 {
+                    6.0
+                } else {
+                    3.0
+                }))]
+            };
+            workouts.push(rule_fixtures::workout(
+                (10 * w + 1) as i64,
+                7 * w + 1,
+                vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                    3.0,
+                    step_labels::EASY,
+                ))],
+                &format!("Run {}", 10 * w + 1),
+            ));
+            workouts.push(rule_fixtures::workout(
+                (10 * w + 2) as i64,
+                7 * w + 3,
+                vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                    3.0,
+                    step_labels::EASY,
+                ))],
+                &format!("Run {}", 10 * w + 2),
+            ));
+            workouts.push(rule_fixtures::workout(
+                (10 * w + 3) as i64,
+                7 * w + 6,
+                long,
+                &format!("Run {}", 10 * w + 3),
+            ));
+        }
+        let weeks = rule_fixtures::plan(&workouts, rule_fixtures::danjels(), None);
+
+        let rule2 = |deviations: &[AcceptedDeviation]| {
+            let mut input = rule_fixtures::input(Some(weeks.clone()), rule_fixtures::start());
+            input.accepted_deviations = deviations.to_vec();
+            analyse(&input)
+                .into_iter()
+                .filter(|s| s.rule_id == Rule::R2.id())
+                .collect::<Vec<_>>()
+        };
+        let advisory = single_by(&rule2(&[]), |s| s.target_workout_id.is_none());
+        assert!(
+            advisory.reason.contains(&format!(
+                "on {}",
+                format_short_date(rule_fixtures::start() + Duration::days(13))
+            )),
+            "{}",
+            advisory.reason
+        );
+        assert_eq!(
+            vec![Some(33)],
+            rule2(&[accepted_for(21, 15, Rule::R2, &[(13, 13)], None)])
+                .iter()
+                .map(|s| s.target_workout_id)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            vec![Some(33)],
+            rule2(&[accepted(13, 13, Rule::R2, None)])
+                .iter()
+                .map(|s| s.target_workout_id)
+                .collect::<Vec<_>>()
+        );
+
+        // One 4 mi T rep is over the week's T cap whatever the reps, so rule 3 can only advise on session 2.
+        let capped = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    1,
+                    rule_fixtures::session(1, rule_fixtures::t_rep(4.0)),
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    3,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 4",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+
+        let rule3 = |deviations: &[AcceptedDeviation]| {
+            let mut input = rule_fixtures::input(Some(capped.clone()), rule_fixtures::start());
+            input.accepted_deviations = deviations.to_vec();
+            analyse(&input)
+                .into_iter()
+                .filter(|s| s.rule_id == Rule::R3.id())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            vec![None],
+            rule3(&[])
+                .iter()
+                .map(|s| s.target_workout_id)
+                .collect::<Vec<_>>()
+        );
+        assert!(rule3(&[accepted(2, 1, Rule::R3, None)]).is_empty());
+        assert!(rule3(&[accepted_for(3, 3, Rule::R3, &[(2, 1)], None)]).is_empty());
+        assert_eq!(1, rule3(&[accepted(2, 1, Rule::R6, None)]).len());
+    }
+
+    /// Mirrors `RulesEngineTest.kt`'s `move AC 145 and 146 an accepted race taper deviation hides
+    /// rule 4 for its workout on every analysis, not for another`.
+    #[test]
+    fn move_ac_145_and_146_an_accepted_race_taper_deviation_hides_rule_4_for_its_workout_on_every_analysis_not_for_another(
+    ) {
+        let sessions = vec![
+            rule_fixtures::workout(
+                1,
+                2,
+                rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                "Run 1",
+            ),
+            rule_fixtures::workout(
+                2,
+                9,
+                rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                "Run 2",
+            ),
+            rule_fixtures::workout(
+                3,
+                11,
+                rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                "Run 3",
+            ),
+        ];
+        let mut analysis = rule_fixtures::input(
+            Some(rule_fixtures::plan(
+                &sessions,
+                rule_fixtures::danjels(),
+                None,
+            )),
+            rule_fixtures::start(),
+        );
+        analysis.race_date = Some(rule_fixtures::start() + Duration::days(28));
+        let taper = accepted(2, 9, Rule::R4, Some(move_check::RACE_TAPER));
+
+        assert_eq!(vec![Some(2), Some(3)], targets(&analysis, Rule::R4, &[]));
+        assert_eq!(
+            vec![Some(3)],
+            targets(&analysis, Rule::R4, std::slice::from_ref(&taper))
+        );
+        // Nothing is used up: the same analysis again hides it again.
+        assert_eq!(vec![Some(3)], targets(&analysis, Rule::R4, &[taper]));
     }
 }
