@@ -116,8 +116,6 @@ pub fn t_rep(miles: f64) -> LeafStep {
 }
 
 /// An I rep of `km` at the Daniels I band, as the Kotlin `iRep`. The Kotlin default is 1.0.
-// Consumed by the sub-batch B/C mirrors (batches 41/42); remove this allow then.
-#[allow(dead_code)]
 pub fn i_rep(km: f64) -> LeafStep {
     LeafStep::new(
         Some(step_labels::I),
@@ -130,8 +128,6 @@ pub fn i_rep(km: f64) -> LeafStep {
 }
 
 /// An R rep of `km` at the Daniels R band, as the Kotlin `rRep`. The Kotlin default is 0.4.
-// Consumed by the sub-batch B/C mirrors (batches 41/42); remove this allow then.
-#[allow(dead_code)]
 pub fn r_rep(km: f64) -> LeafStep {
     LeafStep::new(
         Some(step_labels::R),
@@ -355,7 +351,8 @@ pub fn after_leaves(s: &Suggestion) -> Vec<LeafStep> {
 /// single-workout edit, as the Kotlin `limitedDays`.
 ///
 /// The Kotlin defaults are `last = first` and `miles = 3.0`.
-// Consumed by the sub-batch B/C mirrors (batches 41/42); remove this allow then.
+// The Kotlin consumers (SuggestionsHolderTest, SuggestionTitleTest) are tier-2 UI tests, out of
+// scope, so no mirror uses this; the allow stays.
 #[allow(dead_code)]
 pub fn limited_days(first: i32, last: i32, miles: f64) -> CalendarSpan {
     let mut span = CalendarSpan::new(

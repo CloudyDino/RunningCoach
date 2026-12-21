@@ -10,8 +10,6 @@ use crate::workout_model::{LeafStep, WorkoutDoc};
 
 /// Rule 1's week cards among `suggestions` (DOMAIN "§6 rule 1"): one per over-limit week, titled by
 /// it, as the Kotlin `weekCards`.
-// Consumed by the sub-batch B/C mirrors (batches 41/42); remove this allow then.
-#[allow(dead_code)]
 pub fn week_cards(suggestions: &[Suggestion]) -> Vec<Suggestion> {
     suggestions
         .iter()
@@ -27,8 +25,6 @@ pub fn week_cards(suggestions: &[Suggestion]) -> Vec<Suggestion> {
 
 /// Every workout rule 1's week cards among `suggestions` change, card by card, as the Kotlin
 /// `weekEdits`.
-// Consumed by the sub-batch B/C mirrors (batches 41/42); remove this allow then.
-#[allow(dead_code)]
 pub fn week_edits(suggestions: &[Suggestion]) -> Vec<WeekEdit> {
     week_cards(suggestions)
         .iter()
@@ -38,7 +34,8 @@ pub fn week_edits(suggestions: &[Suggestion]) -> Vec<WeekEdit> {
 
 /// The ids of the workouts rule 1's week cards among `suggestions` change, as the Kotlin
 /// `weekEditIds`.
-// Consumed by the sub-batch B/C mirrors (batches 41/42); remove this allow then.
+// The Kotlin consumers (SuggestionsHolderTest, SuggestionTitleTest) are tier-2 UI tests, out of
+// scope, so no mirror uses this; the allow stays.
 #[allow(dead_code)]
 pub fn week_edit_ids(suggestions: &[Suggestion]) -> Vec<i64> {
     week_edits(suggestions)

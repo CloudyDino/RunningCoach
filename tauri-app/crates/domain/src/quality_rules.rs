@@ -685,8 +685,11 @@ mod tests {
     use crate::plan_intent::PlanIntent;
     use crate::plan_workout::PlanWorkout;
     use crate::revisable::Revisable;
+    use crate::rule_fixtures;
+    use crate::rules_engine;
+    use crate::suggestion::Suggestion;
     use crate::training_method::{DanielsMethod, TrainingMethod};
-    use crate::workout_model::{DistanceUnit, LeafStep, StepIntensity};
+    use crate::workout_model::{DistanceUnit, LeafStep, PaceBand, StepIntensity};
     use chrono::NaiveDate;
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -712,6 +715,131 @@ mod tests {
                 ))],
             }),
         }
+    }
+
+    fn analyse(input: AnalysisInput, rule_id: &str) -> Vec<Suggestion> {
+        rules_engine::analyse(&input)
+            .into_iter()
+            .filter(|s| s.rule_id == rule_id)
+            .collect()
+    }
+
+    fn single<T>(items: Vec<T>) -> T {
+        let mut items = items.into_iter();
+        let first = items.next().expect("exactly one item");
+        assert!(items.next().is_none(), "more than one item");
+        first
+    }
+
+    /// The distance `s`'s single after-leaf carries, in meters, as the Kotlin `distance`.
+    fn distance(s: &Suggestion) -> f64 {
+        single(rule_fixtures::after_leaves(s))
+            .distance_m
+            .expect("a distance")
+    }
+
+    /// The reps of `s`'s single after repeat block, as the Kotlin `reps`.
+    fn reps(s: &Suggestion) -> i32 {
+        let steps = s
+            .after
+            .as_ref()
+            .expect("an after")
+            .steps
+            .clone()
+            .expect("steps");
+        single(
+            steps
+                .into_iter()
+                .filter_map(|node| match node {
+                    StepNode::Repeat(block) => Some(block),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+        )
+        .reps
+    }
+
+    /// The quality rule ids tests 36 and 41 check are absent, as the Kotlin `qualityRules`.
+    fn quality_rules() -> Vec<String> {
+        vec![RuleIds::rule(3), RuleIds::rule(4), RuleIds::rule(6)]
+    }
+
+    /// A Daniels week of a 5 mi easy, [session], a 5 mi easy and an 8 mi long run, as the Kotlin
+    /// `weekWith`.
+    fn week_with(session: Vec<StepNode>) -> AnalysedPlan {
+        rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(2, 1, session, "Run 2"),
+                rule_fixtures::workout(
+                    3,
+                    3,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 4",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        )
+    }
+
+    /// A three-workout plan whose T session is [percent] of a 10 mi week, returning its single rule-3
+    /// suggestion, as the Kotlin `qualityWorkShare`.
+    fn quality_work_share(percent: f64) -> Suggestion {
+        let total = 10.0;
+        let work = total * percent / 100.0;
+        let easy = (total - work) / 2.0;
+        let analysed = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    1,
+                    vec![StepNode::Leaf(rule_fixtures::t_rep(work))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    3,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        easy,
+                        step_labels::EASY,
+                    ))],
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    5,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        easy,
+                        step_labels::EASY,
+                    ))],
+                    "Run 3",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        single(analyse(
+            rule_fixtures::input(Some(analysed), rule_fixtures::start()),
+            &RuleIds::rule(3),
+        ))
     }
 
     /// Mirrors `QualityRulesCommonTest.kt`'s `race taper advises repacing interval work only in the three
@@ -793,5 +921,887 @@ mod tests {
             ..input.clone()
         };
         assert!(QualityRules::rule4(&later).is_empty());
+    }
+
+    #[test]
+    fn a_daniels_session_with_t_above_10_percent_of_its_week_gets_fewer_reps_ac_50() {
+        let plan = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    1,
+                    rule_fixtures::session(3, rule_fixtures::t_rep(1.0)),
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    3,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        5.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 4",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let s = single(analyse(
+            rule_fixtures::input(Some(plan), rule_fixtures::start()),
+            &RuleIds::rule(3),
+        ));
+
+        assert_eq!(Some(2), s.target_workout_id);
+        assert!(s.reason.to_lowercase().contains("zone t"), "{}", s.reason);
+        assert_eq!(2, reps(&s));
+    }
+
+    #[test]
+    fn two_t_sessions_each_within_10_percent_but_over_it_together_give_no_rule_3_suggestion_ac_51()
+    {
+        let plan = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        8.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    1,
+                    rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    3,
+                    rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    4,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        8.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 4",
+                ),
+                rule_fixtures::workout(
+                    5,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 5",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let week = plan.week_volume(0);
+        assert!(rule_fixtures::mi(4.0) > 0.10 * week && rule_fixtures::mi(2.0) <= 0.10 * week);
+
+        assert!(analyse(
+            rule_fixtures::input(Some(plan), rule_fixtures::start()),
+            &RuleIds::rule(3)
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn rule_3_reasons_round_zone_shares_to_whole_percentages_except_when_that_would_hide_the_breach(
+    ) {
+        let ordinary = quality_work_share(12.12);
+        let near_limit = quality_work_share(10.04);
+
+        assert!(
+            ordinary
+                .reason
+                .contains("12% of the week's distance, above the 10% per-session cap"),
+            "{}",
+            ordinary.reason
+        );
+        assert!(
+            near_limit
+                .reason
+                .contains("10.1% of the week's distance, above the 10% per-session cap"),
+            "{}",
+            near_limit.reason
+        );
+    }
+
+    #[test]
+    fn a_daniels_session_with_i_above_8_percent_of_its_week_gets_a_rule_3_suggestion_naming_zone_i_ac_52(
+    ) {
+        let s = single(analyse(
+            rule_fixtures::input(
+                Some(week_with(rule_fixtures::session(
+                    4,
+                    rule_fixtures::i_rep(1.0),
+                ))),
+                rule_fixtures::start(),
+            ),
+            &RuleIds::rule(3),
+        ));
+
+        assert!(s.reason.to_lowercase().contains("zone i"), "{}", s.reason);
+    }
+
+    #[test]
+    fn a_daniels_session_with_r_above_5_percent_of_its_week_gets_a_rule_3_suggestion_naming_zone_r_ac_53(
+    ) {
+        let s = single(analyse(
+            rule_fixtures::input(
+                Some(week_with(rule_fixtures::session(
+                    8,
+                    rule_fixtures::r_rep(0.4),
+                ))),
+                rule_fixtures::start(),
+            ),
+            &RuleIds::rule(3),
+        ));
+
+        assert!(s.reason.to_lowercase().contains("zone r"), "{}", s.reason);
+        assert!(!s.reason.to_lowercase().contains("zone i"));
+    }
+
+    #[test]
+    fn rule_3_keeps_the_most_work_that_fits_the_cap_across_several_repeat_blocks_ac_54() {
+        // 4 x 3 min + 3 x 10 min sub-T is 42 min; 3 x 3 + 2 x 10 = 29 min fits, cutting the first block to 1 is not needed.
+        fn jog() -> LeafStep {
+            LeafStep::new(
+                Some(step_labels::JOG),
+                Some(60),
+                None,
+                None,
+                Some(rule_fixtures::s_bands().rest),
+                StepIntensity::Rest,
+            )
+        }
+        let two_blocks = vec![
+            StepNode::Repeat(RepeatBlock {
+                reps: 4,
+                steps: vec![rule_fixtures::sub_t_rep(3), jog()],
+            }),
+            StepNode::Repeat(RepeatBlock {
+                reps: 3,
+                steps: vec![rule_fixtures::sub_t_rep(10), jog()],
+            }),
+        ];
+        let singles = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_min(
+                        40,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(2, 1, two_blocks, "Run 2"),
+                rule_fixtures::workout(
+                    3,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::easy_min(
+                        60,
+                        step_labels::LONG,
+                    ))],
+                    "Run 3",
+                ),
+            ],
+            rule_fixtures::singles(),
+            None,
+        );
+        let s = single(analyse(
+            rule_fixtures::input(Some(singles), rule_fixtures::start()),
+            &RuleIds::rule(3),
+        ));
+
+        let reps: Vec<i32> = s
+            .after
+            .as_ref()
+            .expect("an after")
+            .steps
+            .clone()
+            .expect("steps")
+            .into_iter()
+            .filter_map(|node| match node {
+                StepNode::Repeat(block) => Some(block.reps),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(vec![3, 2], reps);
+    }
+
+    #[test]
+    fn rule_3_cuts_a_session_of_many_large_repeat_blocks_in_bounded_time_ac_50_54() {
+        // 10 blocks of 10 x 0.1 mi T: 10^10 rep combinations, so the search must not try them all.
+        let jog = LeafStep::new(
+            Some(step_labels::JOG),
+            Some(60),
+            None,
+            None,
+            Some(rule_fixtures::d_bands().rest),
+            StepIntensity::Rest,
+        );
+        let blocks: Vec<StepNode> = (0..10)
+            .map(|_| {
+                StepNode::Repeat(RepeatBlock {
+                    reps: 10,
+                    steps: vec![rule_fixtures::t_rep(0.1), jog.clone()],
+                })
+            })
+            .collect();
+        let plan = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        15.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(2, 1, blocks, "Run 2"),
+                rule_fixtures::workout(
+                    3,
+                    3,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        15.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(15.0))],
+                    "Run 4",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let s = single(analyse(
+                rule_fixtures::input(Some(plan), rule_fixtures::start()),
+                &RuleIds::rule(3),
+            ));
+            tx.send(s).expect("send");
+        });
+        let s = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("within 10 s");
+
+        assert_eq!(Some(2), s.target_workout_id);
+        let t_miles: f64 = rule_fixtures::after_leaves(&s)
+            .iter()
+            .filter(|leaf| leaf.has_label(step_labels::T))
+            .map(|leaf| leaf.distance_m.expect("a distance"))
+            .sum::<f64>()
+            / METERS_PER_MILE;
+        let t_band = rule_fixtures::d_bands().t.expect("a T band");
+        assert!(
+            t_miles * t_band.mid_sec_per_mi() <= 30.0 * 60.0,
+            "{} mi of T",
+            t_miles
+        );
+        // No more cut than the cap needs: one more 0.1 mi rep would break it.
+        assert!(
+            (t_miles + 0.1) * t_band.mid_sec_per_mi() > 30.0 * 60.0,
+            "{} mi of T",
+            t_miles
+        );
+    }
+
+    #[test]
+    fn past_the_exhaustive_limit_rule_3_still_cuts_no_block_further_than_the_cap_needs_ac_54() {
+        // 4 x 3 min, 3 x 10 min and eight 2 x 1 min sub-T blocks: 3072 combinations, 58 min of sub-T against a 30 min cap.
+        fn jog() -> LeafStep {
+            LeafStep::new(
+                Some(step_labels::JOG),
+                Some(60),
+                None,
+                None,
+                Some(rule_fixtures::s_bands().rest),
+                StepIntensity::Rest,
+            )
+        }
+
+        fn block(reps: i32, minutes: i32) -> StepNode {
+            StepNode::Repeat(RepeatBlock {
+                reps,
+                steps: vec![rule_fixtures::sub_t_rep(minutes), jog()],
+            })
+        }
+        let mut session = vec![block(4, 3), block(3, 10)];
+        session.extend((0..8).map(|_| block(2, 1)));
+        let singles = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_min(
+                        40,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(2, 1, session, "Run 2"),
+                rule_fixtures::workout(
+                    3,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::easy_min(
+                        60,
+                        step_labels::LONG,
+                    ))],
+                    "Run 3",
+                ),
+            ],
+            rule_fixtures::singles(),
+            None,
+        );
+        let s = single(analyse(
+            rule_fixtures::input(Some(singles), rule_fixtures::start()),
+            &RuleIds::rule(3),
+        ));
+        let sub_t: i32 = rule_fixtures::after_leaves(&s)
+            .iter()
+            .filter(|leaf| leaf.has_label(step_labels::SUB_T))
+            .map(|leaf| leaf.duration_sec.expect("a duration"))
+            .sum();
+
+        assert_eq!(30 * 60, sub_t);
+        let first_reps = s
+            .after
+            .as_ref()
+            .expect("an after")
+            .steps
+            .clone()
+            .expect("steps")
+            .into_iter()
+            .find_map(|node| match node {
+                StepNode::Repeat(block) => Some(block.reps),
+                _ => None,
+            })
+            .expect("a repeat block");
+        assert!(first_reps > 1);
+    }
+
+    #[test]
+    fn more_than_30_minutes_at_threshold_in_one_session_gets_a_rule_3_suggestion_ac_54() {
+        let singles = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_min(
+                        40,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(2, 1, rule_fixtures::singles_session(4, 10), "Run 2"),
+                rule_fixtures::workout(
+                    3,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::easy_min(
+                        60,
+                        step_labels::LONG,
+                    ))],
+                    "Run 3",
+                ),
+            ],
+            rule_fixtures::singles(),
+            None,
+        );
+        let sub_t = single(analyse(
+            rule_fixtures::input(Some(singles), rule_fixtures::start()),
+            &RuleIds::rule(3),
+        ));
+        assert_eq!(Some(2), sub_t.target_workout_id);
+        assert_eq!(3, reps(&sub_t));
+
+        // Daniels: 4 × 8 min T is far under 10% of a 50 mi week, but 32 min is over the time cap.
+        let t_minutes = LeafStep::new(
+            Some(step_labels::T),
+            Some(8 * 60),
+            None,
+            None,
+            rule_fixtures::d_bands().t,
+            StepIntensity::Interval,
+        );
+        let daniels = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        15.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(2, 1, rule_fixtures::session(4, t_minutes), "Run 2"),
+                rule_fixtures::workout(
+                    3,
+                    3,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        15.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(15.0))],
+                    "Run 4",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let t = single(analyse(
+            rule_fixtures::input(Some(daniels), rule_fixtures::start()),
+            &RuleIds::rule(3),
+        ));
+        assert_eq!(Some(2), t.target_workout_id);
+        assert_eq!(3, reps(&t));
+    }
+
+    #[test]
+    fn a_rule_3_breach_no_rep_count_can_fix_is_an_advisory_not_a_writable_edit_ac_54_64() {
+        fn daniels(work: Vec<StepNode>) -> AnalysedPlan {
+            rule_fixtures::plan(
+                &[
+                    rule_fixtures::workout(
+                        1,
+                        0,
+                        vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                            15.0,
+                            step_labels::EASY,
+                        ))],
+                        "Run 1",
+                    ),
+                    rule_fixtures::workout(2, 1, work, "Run 2"),
+                    rule_fixtures::workout(
+                        3,
+                        3,
+                        vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                            15.0,
+                            step_labels::EASY,
+                        ))],
+                        "Run 3",
+                    ),
+                    rule_fixtures::workout(
+                        4,
+                        6,
+                        vec![StepNode::Leaf(rule_fixtures::long_mi(15.0))],
+                        "Run 4",
+                    ),
+                ],
+                rule_fixtures::danjels(),
+                None,
+            )
+        }
+        let long_reps = rule_fixtures::session(
+            2,
+            LeafStep::new(
+                Some(step_labels::T),
+                Some(40 * 60),
+                None,
+                None,
+                rule_fixtures::d_bands().t,
+                StepIntensity::Interval,
+            ),
+        );
+        let tempo_leaf = LeafStep::new(
+            Some(step_labels::T),
+            Some(35 * 60),
+            None,
+            None,
+            rule_fixtures::d_bands().t,
+            StepIntensity::Interval,
+        );
+
+        for work in [long_reps, vec![StepNode::Leaf(tempo_leaf.clone())]] {
+            let s = single(analyse(
+                rule_fixtures::input(Some(daniels(work)), rule_fixtures::start()),
+                &RuleIds::rule(3),
+            ));
+            assert!(s.target_workout_id.is_none());
+            assert!(!s.writable);
+            assert!(s.diff().is_empty());
+            assert!(
+                s.proposed_value
+                    .as_deref()
+                    .expect("a proposed value")
+                    .contains("30 min"),
+                "{:?}",
+                s.proposed_value
+            );
+            assert!(s.current_value.is_some());
+            assert!(
+                s.reason.contains(
+                    format_short_date(rule_fixtures::start() + Duration::days(1)).as_str()
+                ),
+                "{}",
+                s.reason
+            );
+        }
+
+        // 40 min at T, against 35 min at T plus the same distance easy: same week, same session, bigger breach.
+        let t = rule_fixtures::d_bands()
+            .t
+            .expect("a T band")
+            .mid_sec_per_mi();
+        let shorter = vec![
+            StepNode::Leaf(rule_fixtures::easy_mi(5.0 * 60.0 / t, step_labels::EASY)),
+            StepNode::Leaf(tempo_leaf.clone()),
+        ];
+        let longer = vec![StepNode::Leaf(LeafStep {
+            duration_sec: Some(40 * 60),
+            ..tempo_leaf.clone()
+        })];
+        let rejected = single(analyse(
+            rule_fixtures::input(Some(daniels(shorter.clone())), rule_fixtures::start()),
+            &RuleIds::rule(3),
+        ))
+        .fingerprint;
+        assert!(
+            (daniels(shorter.clone()).week_volume(0) - daniels(longer.clone()).week_volume(0))
+                .abs()
+                <= 1e-6
+        );
+        assert_eq!(
+            1,
+            analyse(
+                AnalysisInput {
+                    rejected_fingerprints: BTreeSet::from([rejected]),
+                    ..rule_fixtures::input(Some(daniels(longer)), rule_fixtures::start())
+                },
+                &RuleIds::rule(3)
+            )
+            .len()
+        );
+    }
+
+    #[test]
+    fn race_workouts_never_produce_rule_3_4_or_6_suggestions_ac_55() {
+        fn race(pace: PaceBand) -> Vec<StepNode> {
+            vec![StepNode::Leaf(LeafStep::new(
+                Some(step_labels::RACE),
+                None,
+                Some(10000.0),
+                Some(DistanceUnit::KM),
+                Some(pace),
+                StepIntensity::Interval,
+            ))]
+        }
+        let plan = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                        3.0,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    2,
+                    race(rule_fixtures::d_bands().i.expect("an I band")),
+                    "Race A",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    5,
+                    race(rule_fixtures::d_bands().t.expect("a T band")),
+                    "Race B",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let result = rules_engine::analyse(&AnalysisInput {
+            race_date: Some(rule_fixtures::start() + Duration::days(14)),
+            ..rule_fixtures::input(Some(plan), rule_fixtures::start())
+        });
+
+        assert!(
+            result.iter().all(|s| !quality_rules().contains(&s.rule_id)),
+            "{:?}",
+            result
+        );
+    }
+
+    #[test]
+    fn i_work_in_the_3_weeks_before_race_week_is_re_paced_to_the_plans_t_pace_ac_56() {
+        let mut workouts = vec![
+            rule_fixtures::workout(
+                1,
+                2,
+                rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                "Run 1",
+            ),
+            rule_fixtures::workout(
+                2,
+                9,
+                rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                "Run 2",
+            ),
+            rule_fixtures::workout(
+                3,
+                29,
+                rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                "Run 3",
+            ),
+        ];
+        workouts.push(rule_fixtures::workout(
+            4,
+            4,
+            rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+            "Run 4",
+        ));
+        let plan = rule_fixtures::plan(&workouts, rule_fixtures::danjels(), None);
+        let rule4 = analyse(
+            AnalysisInput {
+                race_date: Some(rule_fixtures::start() + Duration::days(28)),
+                ..rule_fixtures::input(Some(plan), rule_fixtures::start())
+            },
+            &RuleIds::rule(4),
+        );
+
+        let ids: Vec<Option<i64>> = rule4.iter().map(|s| s.target_workout_id).collect();
+        assert_eq!(vec![Some(2)], ids);
+        let s = single(rule4.clone());
+        let leaves = rule_fixtures::after_leaves(&s);
+        let reps: Vec<&LeafStep> = leaves
+            .iter()
+            .filter(|leaf| leaf.intensity == StepIntensity::Interval)
+            .collect();
+        assert!(
+            !reps.is_empty()
+                && reps
+                    .iter()
+                    .all(|leaf| leaf.pace == rule_fixtures::d_bands().t)
+        );
+        // The reps are relabelled too, so the derived title no longer calls them intervals.
+        assert!(reps.iter().all(|leaf| leaf.has_label(step_labels::T)));
+        assert!(
+            s.after
+                .as_ref()
+                .expect("an after")
+                .name
+                .contains("Threshold"),
+            "{:?}",
+            s.after.as_ref().map(|after| after.name.clone())
+        );
+    }
+
+    #[test]
+    fn late_i_work_in_a_plan_with_no_t_labelled_step_gets_an_advisory_with_no_edit() {
+        let sessions = vec![
+            rule_fixtures::workout(
+                1,
+                2,
+                rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                "Run 1",
+            ),
+            rule_fixtures::workout(
+                2,
+                9,
+                rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                "Run 2",
+            ),
+        ];
+        let rule4 = analyse(
+            AnalysisInput {
+                race_date: Some(rule_fixtures::start() + Duration::days(28)),
+                ..rule_fixtures::input(
+                    Some(rule_fixtures::plan(
+                        &sessions,
+                        rule_fixtures::danjels(),
+                        None,
+                    )),
+                    rule_fixtures::start(),
+                )
+            },
+            &RuleIds::rule(4),
+        );
+
+        let ids: Vec<Option<i64>> = rule4.iter().map(|s| s.target_workout_id).collect();
+        assert_eq!(vec![Some(2)], ids);
+        let s = single(rule4.clone());
+        assert!(s.after.is_none() && !s.writable, "{:?}", rule4);
+    }
+
+    #[test]
+    fn a_daniels_week_with_more_than_one_t_or_i_session_turns_each_later_one_into_easy_running_of_equal_duration_ac_58(
+    ) {
+        let plan = rule_fixtures::plan(
+            &[
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    2,
+                    2,
+                    rule_fixtures::session(3, rule_fixtures::i_rep(1.0)),
+                    "Run 2",
+                ),
+                rule_fixtures::workout(
+                    3,
+                    4,
+                    rule_fixtures::session(2, rule_fixtures::t_rep(1.0)),
+                    "Run 3",
+                ),
+                rule_fixtures::workout(
+                    4,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::long_mi(8.0))],
+                    "Run 4",
+                ),
+            ],
+            rule_fixtures::danjels(),
+            None,
+        );
+        let rule6 = analyse(
+            rule_fixtures::input(Some(plan.clone()), rule_fixtures::start()),
+            &RuleIds::rule(6),
+        );
+
+        let ids: Vec<Option<i64>> = rule6.iter().map(|s| s.target_workout_id).collect();
+        assert_eq!(vec![Some(2), Some(3)], ids);
+        for s in &rule6 {
+            let planned: f64 = plan
+                .workouts
+                .iter()
+                .find(|cw| Some(cw.workout.id) == s.target_workout_id)
+                .expect("a workout")
+                .zone_time_sec
+                .values()
+                .sum();
+            assert!(
+                (planned
+                    - distance(s) / METERS_PER_MILE * rule_fixtures::d_bands().e.mid_sec_per_mi())
+                .abs()
+                    <= 1e-6
+            );
+        }
+    }
+
+    #[test]
+    fn a_singles_week_with_2_sub_t_sessions_or_3_at_6_runs_a_week_gives_no_rule_3_4_or_6_suggestion_ac_59(
+    ) {
+        fn week(sessions: i32) -> AnalysedPlan {
+            let mut workouts = vec![
+                rule_fixtures::workout(
+                    1,
+                    0,
+                    vec![StepNode::Leaf(rule_fixtures::easy_min(
+                        40,
+                        step_labels::EASY,
+                    ))],
+                    "Run 1",
+                ),
+                rule_fixtures::workout(
+                    9,
+                    6,
+                    vec![StepNode::Leaf(rule_fixtures::easy_min(
+                        60,
+                        step_labels::LONG,
+                    ))],
+                    "Run 9",
+                ),
+            ];
+            workouts.extend((1..=sessions).map(|it| {
+                rule_fixtures::workout(
+                    (it + 1) as i64,
+                    2 * it - 1,
+                    rule_fixtures::singles_session(4, 6),
+                    &format!("Run {}", it + 1),
+                )
+            }));
+            rule_fixtures::plan(&workouts, rule_fixtures::singles(), None)
+        }
+
+        assert!(rules_engine::analyse(&rule_fixtures::input(
+            Some(week(2)),
+            rule_fixtures::start()
+        ))
+        .iter()
+        .all(|s| !quality_rules().contains(&s.rule_id)));
+        assert!(rules_engine::analyse(&AnalysisInput {
+            runs_per_week: 6,
+            ..rule_fixtures::input(Some(week(3)), rule_fixtures::start())
+        })
+        .iter()
+        .all(|s| !quality_rules().contains(&s.rule_id)));
+        assert_eq!(
+            1,
+            analyse(
+                rule_fixtures::input(Some(week(3)), rule_fixtures::start()),
+                &RuleIds::rule(6)
+            )
+            .len()
+        );
+    }
+
+    #[test]
+    fn a_missing_or_more_than_1_s_per_mile_off_threshold_setting_gives_one_advisory_0_5_s_none_ac_61(
+    ) {
+        let t = vdot::pace_sec_per_mi(rule_fixtures::VDOT, ZonePoint::T);
+
+        fn threshold(setting: Option<f64>) -> Vec<Suggestion> {
+            analyse(
+                AnalysisInput {
+                    anchor_vdot: Some(rule_fixtures::VDOT),
+                    threshold_pace_setting: setting,
+                    ..rule_fixtures::input(None, rule_fixtures::start())
+                },
+                RuleIds::THRESHOLD,
+            )
+        }
+
+        let unset = single(threshold(None));
+        assert_eq!(unset.current_value.as_deref(), Some("not set"));
+        let t_pace = format!("{}{}", format_pace(t), "/mi");
+        assert_eq!(unset.proposed_value.as_deref(), Some(t_pace.as_str()));
+        assert!(threshold(Some(t + 0.5)).is_empty());
+        assert!(threshold(Some(t + 1.0)).is_empty());
+        assert_eq!(1, threshold(Some(t + 1.1)).len());
+        assert_eq!(1, threshold(Some(t - 1.1)).len());
+        let off = single(threshold(Some(t + 3.0)));
+        let off_pace = format!("{}{}", format_pace(t + 3.0), "/mi");
+        assert_eq!(off.current_value.as_deref(), Some(off_pace.as_str()));
+        assert_eq!(off.proposed_value.as_deref(), Some(t_pace.as_str()));
     }
 }

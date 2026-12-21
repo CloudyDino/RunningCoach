@@ -1356,3 +1356,46 @@ and their TSV corpora are untouched.
 - **Test mirroring:** 84 new — the five JVM-only rule test classes above, with identical inputs and
   expected values. All pass; the domain crate holds 422 unit tests + 3 integration and is
   `wasm32-unknown-unknown`-clean; the workspace holds 602.
+
+## 2026-12-21 — The `PlanFixtures` fixture batch (batch 41): sub-batch B
+
+Sub-batch B of the fixture batch (see the batch-40 entry above): `PlanFixtures.kt` (657 lines, the
+JVM-only plan-request and plan-measurement helpers) → `#[cfg(test)] mod plan_fixtures` in
+`crates/domain/src/`, registered in `lib.rs`; and mirrors of all 42 `PlanRulesTest` cases with
+identical inputs and expected values. The split follows the rule each test exercises: tests 1–25 and
+39 (rules 1/2/5) → a new `#[cfg(test)] mod tests` in `volume_rules.rs` (26 mirrors); tests 26–38 and
+40–42 (rules 3/4/6/threshold) → appended to `quality_rules.rs`'s existing test mod (16 mirrors).
+
+- **Kotlin `object` vals → module functions**: `TODAY`/`START`/`FIVE_K_ANCHOR` → `today()`/`start()`/
+  `five_k_anchor()` (`NaiveDate` cannot be `const`, as in batch 40); `GENEROUS_CEILING` stays a const.
+- **The two Kotlin `DayOfWeek` types collapse to `chrono::Weekday`**; the fixture's stored weekday
+  fields are `DayNum = u32`. Deviation from a literal one-to-one mapping, recorded here.
+- **Top-level extension fns → free fns** `request_with_basis`/`spec_with_basis`/`with_long_recent_run`;
+  `request()` takes 18 explicit parameters in Kotlin's order (default arguments → explicit parameters,
+  the batch-40 precedent).
+- **`request()`'s Kotlin default `anchor = FIVE_K_ANCHOR` had to be passed explicitly** by the Rust
+  wrappers `request_at_miles` and `ramp_spec` (`Some(five_k_anchor())`). Passing `None` made the
+  validator reject every request ("…so the plan has a fitness anchor") — a real mirroring bug the
+  tests caught, fixed before the mirrors were committed.
+- **`RuleFixtures.workout`'s default `name = "Run $id"`** becomes an explicit required `&str`
+  argument; mirrors pass e.g. `"Run 1"`. Kotlin default args passed at call sites: `ramp_input(…, 15.0)`,
+  `t_rep(1.0)`, `i_rep(1.0)`, `r_rep(0.4)` for Kotlin's `tRep()`/`iRep()`/`rRep()` defaults.
+- **`assertTimeoutPreemptively(10 s)`** (test 32) mirrors as a spawned thread whose result arrives over
+  `mpsc::recv_timeout(10 s)` — Rust has no preemptive timeout, and the 10-block search must not be
+  given an out-of-band kill.
+- **Small type mappings:** Kotlin `List<RepeatBlock>` covariance → build `Vec<StepNode>` with
+  `StepNode::Repeat` wrappers (direct children of a step list are wrapped; `RepeatBlock.steps` holds
+  bare `LeafStep`s); `setOf(rejected)` → `BTreeSet::from([rejected])`; `assertEquals(a, b, 1e-6)` →
+  `(a - b).abs() <= 1e-6`; `.copy(durationSec = …)` → struct-update syntax; Kotlin's
+  `contains(x, ignoreCase = true)` → `.to_lowercase().contains(…)`.
+- **Batch 40's six `#[allow(dead_code)]` fixture fns:** four come off — `i_rep`, `r_rep`
+  (`rule_fixtures.rs`) and `week_cards`, `week_edits` (`week_cards.rs`) are consumed by this batch's
+  mirrors. `limited_days` and `week_edit_ids` keep theirs: their only Kotlin consumers
+  (`SuggestionsHolderTest`, `SuggestionTitleTest`) are tier-2 UI tests, out of scope, so no mirror will
+  ever consume them; the comments now say so.
+- **`plan_fixtures.rs` carries 30 `#[allow(dead_code)]` fns** — Kotlin helpers the 42 mirrors do not
+  touch, ported for API completeness (the mirrors use `request`, `request_at_miles`, `ramp_spec`,
+  `ramp_input`, `spec_with_basis`, `for_each_start_weekday`, `at_wire_paces`, `athlete_volume`,
+  `athlete_longest_run`, `GENEROUS_CEILING` and friends). Same owner rationale as batch 40.
+- **Test mirroring:** 42 new, all passing. The domain crate holds 464 unit tests + 3 integration and is
+  `wasm32-unknown-unknown`-clean; the workspace holds 644.
