@@ -1501,7 +1501,7 @@ instruction). The `RuleFixtures` object inside `RulesEngineTest.kt` was already 
 | `WithTooltip` / `TooltipWeb` | Titles for supplementary hover text; persist the accessible name separately |
 | Compose pointer kind and canvas gestures | Pointer events and DOM hit testing, with a keyboard/button alternative |
 | `LocalTextFocus`, sheet focus traps and open-dialog plumbing | Native modal dialogs, `focus-visible`, and standard editable elements |
-| `PickerLocale` workaround | A text field that reads and writes the app's own date form ("Mon 14 Dec 2026") with a small accessible popover month grid; no native `type="date"`, whose display follows the browser locale |
+| `PickerLocale` workaround | A text field that reads and writes the app's own date form ("Mon 14 Dec 2026") with a small accessible month grid in a native modal dialog; no native `type="date"`, whose display follows the browser locale |
 | Platform-specific window-class implementations | CSS breakpoints; chrome/capabilities declare platform differences |
 | Firefox graphics startup in CI | Playwright browser engines without Xvfb or WebGL |
 
@@ -1510,3 +1510,24 @@ instruction). The `RuleFixtures` object inside `RulesEngineTest.kt` was already 
 The owner decided against a demo mode (QUESTIONS #9). `StubServices` is the development backend only:
 Playwright, Vitest and local development use it, and it is deleted from `apps/desktop` and `apps/web`
 when the real Rust services are wired. Nothing exposes the synthetic athletes to end users.
+
+## 2026-12-22 — Kotlin parity pass for the Svelte UI
+
+Closing the visual and behavioural gaps against the Kotlin renders led to these choices:
+
+- **Only Kotlin's entry points.** The Calendar's Add workout and Add time off buttons, the loose-workout
+  editor, Undo after a delete, the Plan details tab and applying an existing folder were removed because
+  Kotlin has none of them. Time off opens from a day's "Mark time off" button, a click on empty day space, or a
+  range drag. Goal editing stays on Suggestions, where Kotlin puts it.
+- **Checks inline, not in modals.** Move to…, the move or swap check and the delete check render inside the
+  workout drawer, and Realign is an inline card on Plan and Suggestions, as in Kotlin. Native `<dialog>`
+  remains for the replace review, the date picker and forms Kotlin shows as sheets.
+- **Segmented controls are radio groups.** Plan type and the span editor's type and availability use a
+  native radio fieldset styled as a segmented control, so arrow keys and screen readers work without script.
+- **Realign and Away revisions rewrite the applied plan in place** from tomorrow, keeping its name and
+  past workouts, as Kotlin's "Applying rewrites "Spring Half"" describes.
+- **Accessible chip names keep their visible text.** Calendar chips put the date, kind and status in
+  visually hidden text around the visible title and distance rather than an `aria-label`, so the accessible
+  name contains the label users see (axe `label-content-name-mismatch`).
+- **Phone details.** The bottom sheet's scrim pins its colour against hover styles, and the page reserves
+  scroll padding for the tab bar so focused or scrolled-to content isn't hidden behind it.

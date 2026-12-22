@@ -10,13 +10,29 @@ The fixture clock is 9 December 2026, the clock used by Kotlin's `ScreenshotsTes
 | Sign-in, logout, replace key | Simulated OAuth, API-key fields, optional cleanup | `ConnectHolder`, `runningcoach-data` credential store and OAuth adapters |
 | Athletes | Synthetic roster, lookup by id, add/remove/switch | `ConnectedSessionServices`, `runningcoach-data` |
 | Dashboard | Activities, fitness/fatigue, wellness and calendar summaries | `DashboardHolder`, `runningcoach-data` and `runningcoach-domain` |
-| Calendar reads/edits | Workout snapshots, move/swap preview, warnings, edits, delete and undo | `CalendarHolder`, `CalendarMoves`, `CalendarDeletes`, `runningcoach-domain` |
+| Calendar reads/edits | Workout snapshots, done/missed/off-target states, move/swap preview with week volumes and warnings, delete (no undo, as in Kotlin) | `CalendarHolder`, `CalendarMoves`, `CalendarDeletes`, `runningcoach-domain` |
 | Time off, spans and injury | Inclusive date ranges, availability and resolution | `TimeOffHolder`, `SpanEditorHolder`, `AwayPeriodsHolder` |
-| Plan builder and writes | Synthetic preview, folder creation, apply/replace, goal edit | `SharedGeneratorHolder`, `SharedReplaceWrite`, generator and verifier in `runningcoach-domain` |
+| Plan builder and writes | Synthetic preview, Create only / Create and apply with the replace review, refusal of an existing folder name, goal edit (from Suggestions) | `SharedGeneratorHolder`, `SharedReplaceWrite`, generator and verifier in `runningcoach-domain` |
 | Suggestions and threshold | Review, accept/reject, calendar mutation and receipts | `SuggestionsHolder`, `AcceptService`, `runningcoach-domain` and `runningcoach-data` |
-| Realign and Away | New synthetic revision applied to the calendar | `RealignHolder`, `Realigner`, `AwayRule` |
+| Realign and Away | Rewrites the applied plan in place from tomorrow and re-applies it | `RealignHolder`, `Realigner`, `AwayRule` |
 | Preferences | In-memory units, theme, form display and ceiling | `runningcoach-data` preferences |
 | Events, locking and recovery | State subscription, latency, serialized writes and simulated recovery | `AppEvents`, `LockState`, calendar/plan/accept recovery |
+
+## Fixtures
+
+`services/fixtures.ts` mirrors `ScreenshotsTest`'s synthetic athletes:
+
+- Alex Rivera's history comes from a port of Kotlin's seeded `Random(7)` (`services/random.ts`), so weekly
+  run totals (28, 25, 34, 20, 32, 16, 27, 32, 24, 30, 30, 27, then 3.9 mi this week) and each run's pace
+  and heart rate match the oracle.
+- Plan workouts carry Kotlin's structured steps (`services/steps.ts`), which give the drawer's step rows,
+  paces, distances and durations ("2 × 15 min T" is 8.0 mi, 1:08:23).
+- Readiness follows Kotlin's `WellnessReadiness` windows and wording (`services/readiness.ts`).
+- Spans are Kotlin's: an older trip, the 12–15 Dec "Family trip" holiday, the 23–29 Dec family visit
+  (away) and the 11–15 Jan 2027 conference (limited to 45 min).
+- Jordan Kim's plan has an unknown method, so its drawer shows Kotlin's disabled Move to… and Delete
+  workout with their notes. Kotlin's own fixture plan has an unknown method; Alex's keeps a known one here
+  so move, swap and delete can be exercised.
 
 Use `?scenario=sign-in`, `loading`, `empty`, `error`, `pending`, `locked`, or `no-plan`.
 `error` fails the first read so retry can be exercised. These scenarios do not reproduce the
@@ -32,18 +48,24 @@ With Playwright Chromium and ImageMagick installed, run
 Comparison PNGs put Kotlin on the left and Svelte on the right. The phone agenda images are
 Svelte-only; this desktop Kotlin screenshot suite has no corresponding phone calendar fixture.
 
-The comparison covers both themes, all five tabs, sign-in, a workout move review and the
-720 px Dashboard (16 pairs). The shell, card order and major layouts correspond, but there
-are known differences:
+The comparison covers both themes, all five tabs, sign-in, a workout move check and the
+720 px Dashboard (16 pairs). Layout, copy and data correspond for the Dashboard, Calendar, the
+move check and the New plan page. Remaining known differences:
 
-- The Dashboard matches the volume chart's categories, not the oracle's full 12-week run history,
-  pace or wellness values. Fitness and Form use representative synthetic samples.
-- The calendar marks paired and missed workouts and shows representative planned-versus-done
-  values. Off-target intervals, activity links and excused/unshared details are still absent.
-  At compact widths, the detail panel stacks rather than opening over the month grid.
-- The Plan's initial validation/preview layout, available days, and charts are present; exact
-  readiness notices, generation and fitness projections still depend on the real service.
-- Suggestions uses shorter synthetic groups and simplified reviews/receipts. Settings has
-  additional fixture spans, and the inactive AI provider controls are not ported.
-- Native form controls have browser-specific rendering. Screens show representative copy and
-  dates, not all 117 Kotlin fixture states.
+- Dashboard: the oracle's default render uses the plan variant of the season card (no race goal)
+  and a "For information" suggestions summary; the stub's Alex has a race goal and actionable
+  suggestions, so the race variant and suggestion rows show instead. Fitness and Form values are
+  representative.
+- Calendar: the drawer shows a Time row for every planned workout; Kotlin shows it only when the
+  workout carries a duration. The oracle's main render has no away periods; the stub's family
+  visit is hatched as in Kotlin's availability render.
+- Plan: the stub fills the weekly ceiling from settings (47 mi), where Kotlin leaves it blank;
+  preview weeks don't show Kotlin's "Est. load" per workout, and generation, pace targets, VDOT,
+  readiness notices and projections are synthetic.
+- Realign: the verdict, chart and biggest changes follow Kotlin, but proposals, notes, failing
+  checks and the realigned goal are synthetic.
+- Suggestions still uses small synthetic groups with a modal review; Kotlin's inline review cards,
+  Away period cards with their per-day diffs, "Copy for AI" and the keyboard hints row aren't
+  ported yet. Settings has additional fixture spans, and the inactive AI provider controls are
+  not ported.
+- Screens show representative states, not all 117 Kotlin fixture states.

@@ -246,7 +246,7 @@
   <label class="plan-picker"><span>Plan</span>
     <select value={planId} onchange={(e) => { folder = e.currentTarget.value; selected = ""; }}>
       <option value="none">No plan</option>
-      {#each session.athlete.plans as item (item.id)}<option value={item.id}>{item.name}{item.id === session.athlete.appliedPlanId ? "" : " · Not applied"}</option>{/each}
+      {#each session.athlete.plans as item (item.id)}<option value={item.id}>{item.name}{item.unknownMethod ? "" : ` · ${item.request.method}`}{item.id === session.athlete.appliedPlanId ? "" : " · Not applied"}</option>{/each}
     </select>
   </label>
 {/snippet}

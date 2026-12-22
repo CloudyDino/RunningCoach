@@ -342,7 +342,7 @@
   .suffix { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--secondary); font-size: .85rem; font-weight: 400; }
   hr { width: 100%; border: 0; border-top: 1px solid var(--border); margin: 0; }
   .section-title { font-size: 1rem; margin: 0; }
-  .info { align-items: flex-start; gap: 12px; }
+  .info { align-items: flex-start; flex-wrap: nowrap; gap: 12px; }
   .info :global(svg) { flex: none; margin-top: 2px; color: var(--secondary); }
   .add { display: inline-flex; align-items: center; gap: 8px; }
   .anchor-option { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
