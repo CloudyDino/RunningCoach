@@ -269,12 +269,42 @@ Fixes for the 2026-12-22 review's Rust findings (DECISIONS "Review fixes (batch 
 
 | Crate | Tests |
 |---|---|
-| `crates/domain` | 518 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
+| `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 116 unit + 7 integration (`record_formats`) |
-| `crates/app` | 60 |
+| `crates/app` | 60 unit + 2 integration (`write_path_parity`) |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 |
-| **workspace** | **708, all passing** |
+| **workspace** | **1,121, all passing** |
+
+Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per
+Kotlin class) and added the write-path differential parity test (2):
+
+| Kotlin suite | Kotlin | Rust |
+|---|---|---|
+| `RealignerTest` | 42 | 41 (AC 133 goes through `DtoMapping`; the app crate's `legacy_records_preserve_units_and_realignment_eligibility` covers it) |
+| `MoveCheckTest` (incl. every DeleteCheck case) | 45 | 45 |
+| `MoveCheckCommonTest` | 1 | 1 (already in `move_check.rs`) |
+| `PlanVerifierTest` | 37 | 37 |
+| `SharedPlanVerifierTest` | 3 | 3 |
+| `TooHardPlanTest` | 33 | 33 |
+| `TooHardSinglesPlanTest` | 3 | 3 |
+| `PlanRequestValidatorTest` | 38 | 38 |
+| `CalendarWorkoutsTest` | 34 | 34 |
+| `AwayRuleTest` | 29 | 29 |
+| `AwayPlanTest` | 16 | 16 |
+| `ReturnLimitedPlanTest` | 29 | 29 |
+| `NonRacePlanTest` | 13 | 13 |
+| `PostRacePlanTest` | 13 | 13 |
+| `BuildRiseCapTest` | 10 | 10 |
+| `DownWeeksTest` | 12 | 12 |
+| `NewTerritoryTest` | 11 | 11 |
+| `RunSpikeRulesTest` | 12 | 12 |
+| `RunSpikeExamplesTest` | 5 | 5 |
+| `PlanGeneratorPropertiesTest` | 27 | 27 (full grid sweeps; Kotlin's 120 s pre-emptive timeout is not ported) |
+
+Parameterized Kotlin tests are one Rust `#[test]` looping over their rows. Two Kotlin tests keep an
+app-crate (`DtoMapping`) assertion unmirrored: RealignerTest AC 133 above and RunSpikeExamples'
+guard-held-weeks plan-record round trip; every other assertion is mirrored.
 
 Batch 44 added 4 domain, 2 + 7 data and 1 app test. The app-crate 59 of batch 39 are the 15 `commonTest` mapping cases, all 20 JVM `DtoMappingTest` cases, the two
 `WorkoutTextEditorTest` read-back cases that waited on the mapping layer (batch 38), and batch 39's 22 —
