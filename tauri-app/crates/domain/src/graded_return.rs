@@ -61,7 +61,7 @@ pub const THIRDS_AFTER_DAYS: i32 = 28;
 
 /// A third of the pre-break week (`THIRD_SHARE`), and the `ReturnShares` half / three-quarters constants.
 const THIRD_SHARE: f64 = 0.33;
-const HALF_SHARE: f64 = 0.50;
+pub(crate) const HALF_SHARE: f64 = 0.50;
 const THREE_QUARTER_SHARE: f64 = 0.75;
 
 const HALVES: i32 = 2;
