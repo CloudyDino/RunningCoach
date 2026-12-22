@@ -2,7 +2,7 @@
   import AthleteForm from "../components/AthleteForm.svelte";
   import Modal from "../components/Modal.svelte";
   import SpanForm from "../components/SpanForm.svelte";
-  import { displayDate, today } from "../dates";
+  import { displayDate } from "../dates";
   import { distanceIn, inMiles, unitLabel } from "../format";
   import type { PlatformChrome } from "../platform";
   import type { AppState, Athlete, FormDisplay, Preferences, Services, Span, Tab, Theme, Units } from "../services/types";
@@ -25,9 +25,8 @@
   const owner = $derived(session.athletes.find(a => a.id === session.connection?.ownerId));
   const logout = $derived(session.connection?.method === "OAuth" ? "Disconnect" : "Log out");
   const locked = $derived(!!session.lock);
-  const spans = $derived([...session.athlete.spans].sort((a, b) => a.start.localeCompare(b.start)));
-  const upcoming = $derived(spans.filter(s => s.ongoing || s.end >= today));
-  const older = $derived(spans.filter(s => !s.ongoing && s.end < today).reverse());
+  const upcoming = $derived(session.timeOff.current);
+  const older = $derived(session.timeOff.older);
   const ceilingValue = $derived(Number(distanceIn(prefs.ceiling, prefs.units).toFixed(1)));
   const initials = (name: string) => name.split(" ").slice(0, 2).map(p => p[0]).join("");
 
@@ -103,7 +102,7 @@
     <div class="row spread"><p class="muted">Add from the Calendar: click a day or drag across days.</p>
       <div class="row"><button class="ghost" onclick={() => navigate("Calendar")}>Open Calendar</button>
         <button disabled={locked} onclick={() => { selectedSpan = undefined; open("span"); }}>Add away period</button></div></div>
-    {#if spans.length}
+    {#if upcoming.length || older.length}
       <div><h3 class="caption">Current and upcoming</h3>
         {#each upcoming as item (item.id)}{@render spanRow(item)}{:else}<p class="muted">No current or upcoming time off.</p>{/each}
       </div>

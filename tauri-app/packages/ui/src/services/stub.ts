@@ -1,8 +1,14 @@
-import { addDays, daysBetween, today, weekStart } from "../dates";
-import { affectedBy, defaults, fixtureAthlete, fixtureFitness, fixtureSuggestions, fixtureWellness, hardShare, makePreview, roster } from "./fixtures";
-import { assessReadiness } from "./readiness";
-import type { AppEvent, AppState, Athlete, AthleteState, Connection, DashboardState, MoveReview, Plan,
-  PlanPreview, PlanRequest, Preferences, RecoveryKind, Scenario, Services, SpanInput, SuggestionReview, Workout } from "./types";
+import { addDays, daysBetween, monthStart, weekStart } from "../dates";
+import type { Day } from "../dates";
+import { affectedBy, FIXTURE_TODAY, defaults, fixtureAthlete, fixtureFitness, fixtureSuggestions, followsPercent, makePreview, roster } from "./fixtures";
+import { anchorOf, checkRaceResult, convertDraft, draftDefaults, generate, GOAL_MESSAGE, goalValid, HISTORY_WEEKS, validateDraft } from "./generator";
+import { calendarState, dashboardState, fitnessState, folderWorkouts, suggestionsState, timeOffState, weekMiles } from "./projections";
+import { fixtureReadiness } from "./readinessFixtures";
+import type {
+  AppEvent, AppState, Athlete, AthleteState, Connection, DeleteReview, GeneratorState, MoveReview, Plan, PlanDraft, PlanReceipt,
+  PlanPreview, Preferences, RaceResult, RealignProposal, RealignState, RecoveryKind, ReplaceReview, Scenario, Services, SpanInput,
+  SuggestionFilter, SuggestionReview, Units,
+} from "./types";
 
 const scenarios: Scenario[] = ["default", "sign-in", "loading", "empty", "error", "pending", "locked", "no-plan"];
 export function scenarioFromUrl(search: string): Scenario {
@@ -15,25 +21,37 @@ function requireValue<T>(value: T | undefined, message: string): T {
   if (value === undefined) throw new Error(message);
   return value;
 }
+const today = FIXTURE_TODAY;
+
+/** One athlete's synthetic data and the state each Kotlin holder keeps for them, which outlives a tab change. */
+interface World {
+  data: AthleteState;
+  draft: PlanDraft; preview: GeneratorState["preview"]; previewKey: string; previewRun: number;
+  month: Day; folder: string; selected: string | null;
+  filter: SuggestionFilter; suggestionsPlan: string; analysedAt?: number;
+  realign: RealignState;
+  proposals: Map<string, { planId: string; fingerprint: string; aligned: PlanPreview; replaced: number }>;
+}
 
 export class StubServices implements Services {
   private listeners = new Set<(event: AppEvent) => void>();
-  private worlds = new Map<string, AthleteState>();
-  private state: Omit<AppState, "athlete">;
+  private worlds = new Map<string, World>();
+  private state: Omit<AppState, "athlete" | "today" | "dashboard" | "calendar" | "generator" | "suggestions" | "realign" | "timeOff">;
   private nextId = 0;
   private failNext: boolean;
+  private reading = false;
 
   // BACKEND: ConnectedSessionServices and the app session bootstrap.
   constructor(scenario: Scenario = "default", private latency = 180) {
     if (scenario === "loading") this.latency = Math.max(latency, 2200);
     this.failNext = scenario === "error";
-    roster.forEach((athlete, i) => this.worlds.set(athlete.id, fixtureAthlete(i, scenario === "empty", scenario === "no-plan")));
     this.state = {
       athletes: clone(roster), athleteId: roster[0].id, preferences: { ...defaults },
       connection: scenario === "sign-in" ? null : { method: "API key", ownerId: roster[0].id, remember: false },
       lock: scenario === "locked" ? { reason: "An earlier request may still be running." } : null,
       updatedAt: null,
     };
+    roster.forEach((athlete, i) => this.worlds.set(athlete.id, this.world(fixtureAthlete(i, scenario === "empty", scenario === "no-plan"))));
     if (scenario === "pending") this.athlete.recovery = [
       { kind: "Calendar", message: "A calendar change may not have finished." },
       { kind: "Plan", message: "A plan write may not have finished." },
@@ -41,20 +59,61 @@ export class StubServices implements Services {
     ];
   }
 
-  // BACKEND: ConnectedSessionServices athlete-scoped state.
-  private get athlete() { return requireValue(this.worlds.get(this.state.athleteId), "Athlete not found."); }
+  private world(data: AthleteState): World {
+    const { units, ceiling } = this.state.preferences;
+    const world: World = {
+      data, draft: draftDefaults(data, today, units, ceiling), preview: { status: "waiting" }, previewKey: "", previewRun: 0,
+      month: monthStart(today), folder: "", selected: null, filter: "To review", suggestionsPlan: "",
+      realign: { open: false }, proposals: new Map(),
+    };
+    this.rebuild(world);
+    return world;
+  }
 
-  // BACKEND: AppEvents state updates.
+  // BACKEND: ConnectedSessionServices athlete-scoped state.
+  private get current() { return requireValue(this.worlds.get(this.state.athleteId), "Athlete not found."); }
+  private get athlete() { return this.current.data; }
+  private get index() { return Math.max(0, roster.findIndex(a => a.id === this.state.athleteId)); }
+  private get percent() {
+    const { form } = this.state.preferences;
+    return form === "Follow intervals.icu" ? followsPercent[this.index] : form === "Percent of fitness";
+  }
+
+  // BACKEND: AppEvents pushing each holder's state.
+  private snapshot(): AppState {
+    const world = this.current;
+    const data = world.data;
+    const { errors } = validateDraft(world.draft, this.state.preferences.units, data.runs.length > 0, today);
+    const preview = world.preview.value
+      ? { ...world.preview, value: { ...world.preview.value, fitness: fitnessState(world.preview.value.fitness.points, this.percent) } }
+      : world.preview;
+    return clone({
+      ...this.state, athlete: data, today,
+      dashboard: { loading: this.reading, value: dashboardState({ athlete: data, today, percent: this.percent,
+        fitness: fixtureFitness(data.spans, this.index), readiness: fixtureReadiness[this.index] }) },
+      calendar: calendarState(data, today, world.month, world.folder, world.selected),
+      generator: { draft: world.draft, errors, anchor: anchorOf(world.draft, data), historyWeeks: HISTORY_WEEKS, preview },
+      suggestions: suggestionsState(data, today, world.filter, world.suggestionsPlan, world.analysedAt),
+      realign: world.realign,
+      timeOff: timeOffState(data.spans, today),
+    });
+  }
+
   subscribe(listener: (event: AppEvent) => void) {
     this.listeners.add(listener);
-    listener({ type: "state", state: clone({ ...this.state, athlete: this.athlete }) });
+    listener({ type: "state", state: this.snapshot() });
     return () => { this.listeners.delete(listener); };
   }
 
-  // BACKEND: AppEvents state updates.
   private emit() {
-    const state = clone({ ...this.state, athlete: this.athlete });
+    const state = this.snapshot();
     for (const listener of this.listeners) listener({ type: "state", state });
+  }
+
+  /** A holder's own state change, such as the month shown: no write, no lock. */
+  private async local(change: (world: World) => void) {
+    change(this.current);
+    this.emit();
   }
 
   // BACKEND: LockState and app write services.
@@ -71,14 +130,16 @@ export class StubServices implements Services {
 
   // BACKEND: PortableLoadRunner and the app read services.
   async refresh() {
+    this.reading = true;
     for (const listener of this.listeners) listener({ type: "loading" });
-    await wait(this.latency);
-    if (this.failNext) {
-      this.failNext = false;
-      throw new Error("Couldn't load data from intervals.icu. Try again.");
-    }
-    this.state.updatedAt = Date.now();
-    this.emit();
+    try {
+      await wait(this.latency);
+      if (this.failNext) {
+        this.failNext = false;
+        throw new Error("Couldn't load data from intervals.icu. Try again.");
+      }
+      this.state.updatedAt = Date.now();
+    } finally { this.reading = false; this.emit(); }
   }
 
   // BACKEND: runningcoach-data credentials and OAuth; ConnectHolder.
@@ -88,7 +149,7 @@ export class StubServices implements Services {
     const athlete = await this.lookupAthlete(id);
     await this.write(() => {
       signal?.throwIfAborted();
-      if (!this.worlds.has(id)) this.worlds.set(id, fixtureAthlete(0, true, false));
+      if (!this.worlds.has(id)) this.worlds.set(id, this.world(fixtureAthlete(0, true, false)));
       if (!this.state.athletes.some(a => a.id === id)) this.state.athletes.unshift(athlete);
       this.state.connection = { method, ownerId: id, remember };
       this.state.athleteId = id;
@@ -104,7 +165,7 @@ export class StubServices implements Services {
         this.state.athletes = [clone(roster[0])];
         this.state.athleteId = roster[0].id;
         this.worlds.clear();
-        this.worlds.set(roster[0].id, fixtureAthlete(0, true, false));
+        this.worlds.set(roster[0].id, this.world(fixtureAthlete(0, true, false)));
       }
     });
   }
@@ -130,7 +191,7 @@ export class StubServices implements Services {
   addAthlete(athlete: Athlete) {
     return this.write(() => {
       if (this.state.athletes.some(a => a.id === athlete.id)) throw new Error("This athlete is already added.");
-      this.worlds.set(athlete.id, fixtureAthlete(0, true, false));
+      this.worlds.set(athlete.id, this.world(fixtureAthlete(0, true, false)));
       this.state.athletes.push(clone(athlete));
     });
   }
@@ -151,75 +212,76 @@ export class StubServices implements Services {
       if (patch.ceiling !== undefined && (!Number.isFinite(patch.ceiling) || patch.ceiling <= 0)) {
         throw new Error("Enter a weekly ceiling greater than zero.");
       }
+      const from: Units = this.state.preferences.units;
       Object.assign(this.state.preferences, patch);
+      if (patch.units && patch.units !== from) for (const world of this.worlds.values()) world.draft = convertDraft(world.draft, from, patch.units);
     });
   }
 
-  // BACKEND: DashboardHolder with runningcoach-data activity, wellness and calendar reads; runningcoach-domain WellnessReadiness.
-  dashboard(): DashboardState {
-    const { runs, workouts, spans } = this.athlete;
-    const index = Math.max(0, roster.findIndex(a => a.id === this.state.athleteId));
-    const byId = new Map(workouts.map(w => [w.id, w]));
-    return clone({
-      runs, fitness: runs.length ? fixtureFitness(spans, index).filter(p => p.day >= addDays(today, -42)) : [],
-      readiness: runs.length ? assessReadiness(fixtureWellness(index)) : null,
-      weeklyDistance: runs.length ? Array.from({ length: 13 }, (_, i) => {
-        const start = addDays(weekStart(today), (i - 12) * 7);
-        const end = addDays(start, 7);
-        const week = { start, easy: 0, quality: 0, unplanned: 0 };
-        for (const run of runs) {
-          if (run.day < start || run.day >= end) continue;
-          const workout = run.workoutId ? byId.get(run.workoutId) : undefined;
-          if (!workout) { week.unplanned += run.miles; continue; }
-          const hard = run.miles * hardShare(workout);
-          week.quality += hard;
-          week.easy += run.miles - hard;
-        }
-        return week;
-      }) : [],
-      upcoming: workouts.filter(w => w.day >= today && w.day < addDays(today, 7)).sort((a, b) => a.day.localeCompare(b.day)),
-      race: workouts.find(w => w.kind === "Race" && w.day >= today),
-      paces: runs.length ? { vdot: 47.2, rows: [
-        { label: "Easy (E)", zone: "Easy", pace: [530, 580] }, { label: "Marathon (M)", zone: "Marathon", pace: [439, 468] },
-        { label: "Threshold (T)", zone: "Threshold", pace: [425, 435] }, { label: "Interval (I)", zone: "Interval", pace: [388, 394] },
-        { label: "Repetition (R)", zone: "Repetition", pace: [363, 369] },
-      ] } : null,
-    });
-  }
+  // BACKEND: CalendarHolder month navigation.
+  showMonth(month: Day) { return this.local(world => { world.month = monthStart(month); }); }
+  // BACKEND: CalendarHolder folder picker.
+  selectFolder(id: string) { return this.local(world => { world.folder = id; world.selected = null; }); }
+  // BACKEND: CalendarHolder selection.
+  selectEntry(key: string | null) { return this.local(world => { world.selected = key; }); }
 
   // BACKEND: runningcoach-domain MoveCheck and CalendarMoves.
-  reviewMove(workoutId: string, target: Workout["day"]): MoveReview {
+  private moveCheck(workoutId: string, target: Day): MoveReview {
     const workout = requireValue(this.athlete.workouts.find(w => w.id === workoutId), "Workout no longer exists.");
+    if (target === workout.day) throw new Error("Choose a different date.");
     const swap = this.athlete.workouts.find(w => w.day === target && w.id !== workoutId);
     const warnings: string[] = [];
     if (target < today) warnings.push("The destination is before today.");
     if (this.athlete.spans.some(s => affectedBy(s, target) && s.availability !== "Normal")) {
       warnings.push("The destination falls in a time-off period.");
     }
-    if (Math.abs(daysBetween(workout.day, target)) >= 7) warnings.push("This change moves the workout to another training week.");
-    return clone({ workout, target, swap, warnings });
+    if (Math.abs(daysBetween(workout.day, target)) >= 7) {
+      warnings.push("This change moves the workout to another training week.");
+    }
+    const { workouts } = folderWorkouts(this.athlete, this.current.folder);
+    const moving = { id: workout.id, target, swap, from: workout.day };
+    const volumes = [...new Set([weekStart(workout.day), weekStart(target)])]
+      .map(week => ({ week, before: weekMiles(workouts, week), after: weekMiles(workouts, week, undefined, moving) }));
+    return clone({ workout, target, swap, warnings, volumes, loose: !workout.planId });
+  }
+
+  async checkMove(workoutId: string, target: Day) {
+    await wait(this.latency / 3);
+    return this.moveCheck(workoutId, target);
   }
 
   // BACKEND: CalendarMoves and runningcoach-domain CalendarWorkoutEdits.
   moveWorkout(review: MoveReview, deviation?: string) {
     return this.write(() => {
-      const current = this.reviewMove(review.workout.id, review.target);
-      if (JSON.stringify(current) !== JSON.stringify(review)) throw new Error("The calendar changed. Review the move again.");
-      if (current.target === current.workout.day) return;
-      if (current.warnings.length && !deviation?.trim()) throw new Error("Enter a reason to accept the deviation.");
+      const stale = () => new Error("The calendar changed. Review the move again.");
+      let current: MoveReview;
+      try { current = this.moveCheck(review.workout.id, review.target); } catch { throw stale(); }
+      if (JSON.stringify(current) !== JSON.stringify(review)) throw stale();
+      if (current.warnings.length && !current.loose && !deviation?.trim()) throw new Error("Enter a reason to accept the deviation.");
       if (deviation && deviation.length > 200) throw new Error("That would make the reason longer than 200 characters.");
       this.athlete.workouts.forEach(w => {
-        if (w.id === current.workout.id) { w.day = current.target; w.deviation = deviation; }
+        if (w.id === current.workout.id) { w.day = current.target; w.deviation = deviation || undefined; }
         else if (w.id === current.swap?.id) w.day = current.workout.day;
       });
     }, "Calendar");
   }
 
   // BACKEND: CalendarDeletes and runningcoach-domain DeleteCheck.
+  async checkDelete(workoutId: string): Promise<DeleteReview> {
+    await wait(this.latency / 3);
+    const workout = requireValue(this.athlete.workouts.find(w => w.id === workoutId), "Workout no longer exists.");
+    const { workouts } = folderWorkouts(this.athlete, this.current.folder);
+    const week = weekStart(workout.day);
+    return clone({ workout, problems: [],
+      volume: workout.planId ? { week, before: weekMiles(workouts, week), after: weekMiles(workouts, week, workout.id) } : undefined });
+  }
+
+  // BACKEND: CalendarDeletes and runningcoach-data calendar writes.
   deleteWorkout(id: string) {
     return this.write(() => {
       const workout = requireValue(this.athlete.workouts.find(w => w.id === id), "Workout no longer exists.");
       this.athlete.workouts = this.athlete.workouts.filter(w => w !== workout);
+      if (this.current.selected === id) this.current.selected = null;
     }, "Calendar");
   }
 
@@ -243,7 +305,7 @@ export class StubServices implements Services {
   }
 
   // BACKEND: SuggestionsHolder injury resolution and runningcoach-data calendar writes.
-  resolveSpan(id: string, end: Workout["day"]) {
+  resolveSpan(id: string, end: Day) {
     return this.write(() => {
       const span = requireValue(this.athlete.spans.find(s => s.id === id), "Time off no longer exists.");
       if (end < span.start || end > today) throw new Error("Choose a date between the start date and today.");
@@ -251,22 +313,62 @@ export class StubServices implements Services {
     }, "Calendar");
   }
 
-  // BACKEND: SharedGeneratorHolder and runningcoach-domain plan generation and verification.
-  async buildPlan(request: PlanRequest) {
-    const snapshot = clone(request);
-    const spans = clone(this.athlete.spans);
-    await wait(this.latency);
-    return makePreview(snapshot, spans);
+  /** BACKEND: SharedGeneratorHolder rebuilding its preview when the request changes (runningcoach-domain generator). */
+  private rebuild(world: World) {
+    const { request } = validateDraft(world.draft, this.state.preferences.units, world.data.runs.length > 0, today);
+    const key = request ? JSON.stringify(request) : "";
+    if (key === world.previewKey) return;
+    world.previewKey = key;
+    const run = ++world.previewRun;
+    if (!request) { world.preview = { status: "waiting" }; return; }
+    world.preview = { status: "building" };
+    const vdot = anchorOf(world.draft, world.data).vdot ?? 42.1;
+    setTimeout(() => {
+      if (run !== world.previewRun) return;
+      world.preview = { status: "ready", value: generate(request, world.data.spans, vdot) };
+      this.emit();
+    }, 140 + this.latency);
+  }
+
+  // BACKEND: SharedGeneratorHolder form input.
+  updateDraft(draft: PlanDraft) {
+    return this.local(world => { world.draft = clone(draft); this.rebuild(world); });
+  }
+
+  // BACKEND: SharedGeneratorHolder race-result entry.
+  async addRaceResult(result: RaceResult) {
+    const checked = checkRaceResult(result, today);
+    await this.local(world => { world.draft = { ...world.draft, raceResult: checked }; this.rebuild(world); });
+  }
+
+  private readyPreview() {
+    const world = this.current;
+    if (world.preview.status === "ready" && world.preview.value) return world.preview.value;
+    const { errors } = validateDraft(world.draft, this.state.preferences.units, world.data.runs.length > 0, today);
+    throw new Error(Object.values(errors)[0] ?? "Wait for the preview to finish.");
+  }
+
+  // BACKEND: ReplaceRead.
+  async reviewReplace(): Promise<ReplaceReview> {
+    const preview = this.readyPreview();
+    await wait(this.latency / 3);
+    const added = preview.weeks.flatMap(w => w.workouts);
+    return clone({ name: preview.name, added: added.length, first: added[0]?.day, last: added.at(-1)?.day,
+      replaced: this.athlete.workouts.filter(w => w.planId && w.day >= preview.request.start),
+      appliedName: this.athlete.plans.find(p => p.id === this.athlete.appliedPlanId)?.name });
   }
 
   // BACKEND: SharedReplaceWrite and runningcoach-data plan folder writes.
-  createPlan(preview: PlanPreview, apply: boolean) {
+  createPlan(apply: boolean): Promise<PlanReceipt> {
+    const preview = this.readyPreview();
     return this.write(() => {
       if (this.athlete.plans.some(p => p.name === preview.name)) throw new Error(`A folder named "${preview.name}" already exists; choose another plan name.`);
-      const plan = { ...clone(preview), id: `plan-${++this.nextId}` };
+      const { vdot: _vdot, notices: _notices, checks: _checks, loads: _loads, ...base } = clone(preview);
+      const plan: Plan = { ...base, id: `plan-${++this.nextId}` };
+      const replaced = apply ? this.athlete.workouts.filter(w => w.planId && w.day >= plan.request.start).length : 0;
       this.athlete.plans.push(plan);
       if (apply) this.apply(plan);
-      return plan.id;
+      return { applied: apply, written: plan.weeks.flatMap(w => w.workouts).length, removedFrom: replaced ? plan.request.start : undefined };
     }, "Plan");
   }
 
@@ -281,17 +383,52 @@ export class StubServices implements Services {
 
   // BACKEND: GeneratorSession goal and plan notes writes.
   updateGoal(id: string, goal: string) {
-    return this.write(() => { requireValue(this.athlete.plans.find(p => p.id === id), "Plan no longer exists.").request.goal = goal; }, "Plan");
+    if (!goalValid(goal)) return Promise.reject(new Error(GOAL_MESSAGE));
+    return this.write(() => { requireValue(this.athlete.plans.find(p => p.id === id), "Plan no longer exists.").request.goal = goal.trim(); }, "Plan");
   }
 
-  // BACKEND: RealignHolder and runningcoach-domain Realigner.
-  realign(id: string, race?: Workout["day"]) {
+  // BACKEND: RealignHolder.
+  openRealign() { return this.local(world => { world.realign = { open: true }; }); }
+  closeRealign() { return this.local(world => { world.realign = { open: false }; }); }
+
+  // BACKEND: RealignHolder proposal from runningcoach-domain Realigner.
+  async previewRealign(planId: string, race?: Day): Promise<RealignProposal> {
+    await wait(this.latency);
+    const plan = requireValue(this.athlete.plans.find(p => p.id === planId), "Plan no longer exists.");
+    const start = addDays(today, 1);
+    if (plan.request.type === "Race" && (!race || race <= start)) throw new Error("The race date must be after the start date.");
+    const aligned = makePreview({ ...plan.request, race: race ?? plan.request.race, start, name: plan.name }, this.athlete.spans);
+    const now = new Map(plan.weeks.map(w => [w.start, w]));
+    const replaced = plan.weeks.flatMap(w => w.workouts).filter(w => w.day >= today).length;
+    const token = `realign-${++this.nextId}`;
+    this.current.proposals.set(token, { planId, fingerprint: JSON.stringify(plan), aligned, replaced });
+    const changes = aligned.weeks.map(week => ({ week, before: now.get(week.start) }))
+      .filter(({ week, before }) => Math.abs(week.miles - (before?.miles ?? 0)) >= .5)
+      .sort((a, b) => Math.abs(b.week.miles - (b.before?.miles ?? 0)) - Math.abs(a.week.miles - (a.before?.miles ?? 0)))
+      .slice(0, 3).sort((a, b) => a.week.start < b.week.start ? -1 : 1);
+    return clone({
+      token, planId, from: today, race: plan.request.type === "Race" ? race : undefined, weeks: aligned.weeks,
+      before: aligned.weeks.map(w => now.get(w.start)), replaced, changes,
+      peakNow: Math.max(0, ...plan.weeks.filter(w => w.start >= addDays(today, -6)).map(w => w.miles)),
+      peakNext: Math.max(0, ...aligned.weeks.map(w => w.miles)),
+    });
+  }
+
+  // BACKEND: RealignHolder apply through SharedReplaceWrite: exactly the previewed proposal.
+  realign(token: string) {
     return this.write(() => {
-      const plan = requireValue(this.athlete.plans.find(p => p.id === id), "Plan no longer exists.");
-      const aligned = makePreview({ ...plan.request, race: race ?? plan.request.race, start: addDays(today, 1), name: plan.name }, this.athlete.spans);
+      const world = this.current;
+      const proposal = requireValue(world.proposals.get(token), "Review the realignment again.");
+      const plan = requireValue(this.athlete.plans.find(p => p.id === proposal.planId), "Plan no longer exists.");
+      if (JSON.stringify(plan) !== proposal.fingerprint) throw new Error("The plan changed. Review the realignment again.");
+      const { aligned } = proposal;
       const kept = plan.weeks.filter(w => w.start < aligned.weeks[0]?.start);
       Object.assign(plan, { request: aligned.request, weeks: [...kept, ...aligned.weeks], fitness: aligned.fitness });
       this.apply(plan);
+      for (const s of this.athlete.suggestions) if (s.action === "realign" && s.status === "Open") Object.assign(s, { status: "Accepted", receipt: "Changes applied." });
+      world.realign = { open: false };
+      world.proposals.clear();
+      return proposal.replaced;
     }, "Plan");
   }
 
@@ -308,22 +445,27 @@ export class StubServices implements Services {
     }, "Suggestions");
   }
 
+  // BACKEND: SuggestionsHolder filter and plan selection.
+  setFilter(filter: SuggestionFilter) { return this.local(world => { world.filter = filter; }); }
+  selectSuggestionsPlan(id: string) { return this.local(world => { world.suggestionsPlan = id; }); }
+
   // BACKEND: SuggestionsHolder and AnalysisService.
   async analyse() {
     await this.refresh();
     const retained = this.athlete.suggestions.filter(s => s.status !== "Open" || s.id.startsWith("return-"));
     const next = fixtureSuggestions(this.athlete.workouts, !!this.athlete.appliedPlanId);
     this.athlete.suggestions = [...retained, ...next.filter(s => !retained.some(r => r.id === s.id))];
+    this.current.analysedAt = Date.now();
     this.emit();
   }
 
   // BACKEND: AcceptService preview and runningcoach-domain rules.
-  reviewSuggestion(id: string): SuggestionReview {
+  private suggestionCheck(id: string): SuggestionReview {
     const suggestion = requireValue(this.athlete.suggestions.find(s => s.id === id), "Suggestion no longer exists.");
-    if (suggestion.group === "For information") return clone({ suggestion, changes: [] });
+    if (suggestion.group === "For information" || suggestion.action === "realign") return clone({ suggestion, changes: [] });
     const workout = requireValue(this.athlete.workouts.find(w => w.id === suggestion.workoutId), "Workout no longer exists. Analyse again.");
     if (suggestion.action === "move" && suggestion.target) {
-      const { swap, target } = this.reviewMove(workout.id, suggestion.target);
+      const { swap, target } = this.moveCheck(workout.id, suggestion.target);
       return clone({ suggestion, changes: [
         { before: workout, after: { ...workout, day: target } },
         ...(swap ? [{ before: swap, after: { ...swap, day: workout.day } }] : []),
@@ -336,28 +478,34 @@ export class StubServices implements Services {
       title: `${kind} ${miles.toFixed(1)} mi`, notes: "Run at easy effort." } }] });
   }
 
+  async reviewSuggestion(id: string) {
+    await wait(this.latency / 3);
+    return this.suggestionCheck(id);
+  }
+
   // BACKEND: SuggestionsHolder, AcceptService and runningcoach-domain analysis/rules.
   decideSuggestion(id: string, accept: boolean, review?: SuggestionReview) {
     return this.write(() => {
       const suggestion = requireValue(this.athlete.suggestions.find(s => s.id === id), "Suggestion no longer exists.");
       if (suggestion.status !== "Open") throw new Error("This suggestion has already been reviewed.");
       if (accept) {
-        const current = this.reviewSuggestion(id);
+        const current = this.suggestionCheck(id);
         if (!current.changes.length) throw new Error("This suggestion is for information only.");
         if (JSON.stringify(current) !== JSON.stringify(review)) throw new Error("The calendar changed. Review the suggestion again.");
         this.athlete.workouts = this.athlete.workouts.map(w => current.changes.find(change => change.before.id === w.id)?.after ?? w);
       }
       suggestion.status = accept ? "Accepted" : "Rejected";
       suggestion.receipt = accept ? "Changes applied." : "Suggestion rejected. No changes were made.";
+      if (suggestion.action === "realign") this.current.realign = { open: false };
     }, "Suggestions");
   }
 
   // BACKEND: ThresholdConfirm and runningcoach-data athlete settings.
-  setThreshold(value: number) {
-    return this.write(() => {
-      if (!Number.isFinite(value) || value <= 0) throw new Error("Enter a threshold pace.");
-      this.athlete.threshold = value;
-    }, "Suggestions");
+  setThreshold(pace: string) {
+    const match = /^(\d{1,2}):([0-5]\d)$/.exec(pace.trim());
+    if (!match) return Promise.reject(new Error("Enter a threshold pace as m:ss."));
+    const perUnit = this.state.preferences.units === "Miles" ? 1 : 1.609344;
+    return this.write(() => { this.athlete.threshold = (Number(match[1]) * 60 + Number(match[2])) * perUnit; }, "Suggestions");
   }
 
   // BACKEND: CalendarRecovery, PlanRecovery and SuggestionsRecovery.

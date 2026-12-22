@@ -4,11 +4,19 @@ on:
   pull_request:
     paths:
       - "tauri-app/**"
+      - "src/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle/**"
       - ".github/workflows/tauri-migration.yml"
   push:
     branches: [main, tauri-migration]
     paths:
       - "tauri-app/**"
+      - "src/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle/**"
       - ".github/workflows/tauri-migration.yml"
   workflow_dispatch:
 
@@ -25,22 +33,43 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Wasm target and tooling
-        run: |
-          rustup component add rustfmt clippy
-          rustup target add wasm32-unknown-unknown
-          cargo install wasm-pack --locked
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: tauri-app/.nvmrc
+          cache: npm
+          cache-dependency-path: tauri-app/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      - name: Install pinned Rust toolchain
+        run: rustup install --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tauri-app
+          key: ${{ hashFiles('tauri-app/rust-toolchain.toml') }}
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --version 0.15.2 --locked
       - name: Format, lint, and test native and Wasm targets
         run: |
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
-          cargo check -p runningcoach-data --target wasm32-unknown-unknown
+          cargo check -p runningcoach-data -p runningcoach-app -p runningcoach-domain --target wasm32-unknown-unknown
           wasm-pack test --node crates/wasm-core
       - name: Verify Kotlin parity fixtures are current
         run: |
           scripts/parity/regenerate-plan-fixtures.sh
-          git -C .. diff --exit-code -- tauri-app/crates/domain/tests/fixtures/parity
+          fixtures=tauri-app/crates/domain/tests/fixtures/parity
+          cat "../$fixtures/.source-revision"
+          changes=$(git -C .. status --porcelain --untracked-files=all -- \
+            "$fixtures/" ":(exclude)$fixtures/.source-revision")
+          if [[ -n "$changes" ]]; then
+            echo "::error::Kotlin parity fixture data is stale; regenerate and commit the fixtures."
+            printf '%s\n' "$changes"
+            exit 1
+          fi
       - name: Install desktop frontend dependencies
         working-directory: tauri-app
         run: npm ci
@@ -59,7 +88,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: tauri-app/.nvmrc
           cache: npm
           cache-dependency-path: tauri-app/package-lock.json
       - run: npm ci
@@ -81,7 +110,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: tauri-app/.nvmrc
           cache: npm
           cache-dependency-path: tauri-app/package-lock.json
       - run: npm ci

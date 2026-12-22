@@ -95,8 +95,8 @@ behavioural oracle; nothing here drifts from it without being written down.
 ## 2026-12-16 — Desktop shell
 
 - **Tauri 2 + Svelte 5 + Vite 6 + TypeScript**, hand-written scaffolding (no interactive `npm create`).
-- **`bundle.active = false` for now** (no icon assets yet). Enable bundling and add icons when the real app is
-  packaged; `tauri dev`/`tauri build` work without them.
+- **Bundling was initially disabled** until icon assets were available; superseded by the 2026-12-22
+  desktop packaging entry below.
 - **Command surface is a narrow, honest slice** of the domain — `vdot_from_race`, `pace_zones`,
   `format_decimal`, `distance_figure`, `race_distance_band`, `plan_weeks`, `format_pace`, `format_duration`.
   More commands land as the generator, rules engine and verifier are ported. The UI is deliberately minimal;
@@ -112,9 +112,10 @@ behavioural oracle; nothing here drifts from it without being written down.
   never reach domain operations that could create non-finite IPC values.
 - **Pace presentation stays in Rust.** The native and Wasm DTOs include the domain's `format_pace` output, so
   JavaScript cannot accidentally render rollover values such as `5:60`.
-- **The first web vertical slice exists.** `crates/wasm-core` exports the same domain evaluation used by the
-  native app, and `apps/web` runs it through `wasm-bindgen` in a Svelte/Vite page. CI exercises the Wasm runtime
-  with `wasm-pack test --node` and builds both frontend targets.
+- **The first web vertical slice proved the Wasm bridge.** `crates/wasm-core` exports the same domain
+  evaluation used by the native app through `wasm-bindgen`. CI still tests the bridge with
+  `wasm-pack test --node` and builds both frontends. The stubbed web app no longer loads the bridge (see
+  the 2026-12-22 Native DOM replacements entry below).
 
 ## 2026-12-16 — Graded return and goal move (incremental port)
 
@@ -1503,7 +1504,7 @@ instruction). The `RuleFixtures` object inside `RulesEngineTest.kt` was already 
 |---|---|
 | Skiko WebGL canvas, closed shadow root, accessibility mirror | Semantic DOM, HTML forms and controls, ARIA, inline SVG for charts |
 | iOS animation-frame shim, Wasm GC and Skiko/WebGL probes, viewport-mount overlay | Vite entry point with no runtime probe or Wasm requirement while services are stubbed |
-| Browser startup security guards | Keep the existing plain TypeScript frame and service-worker checks and production CSP; the stub bundle no longer needs `wasm-unsafe-eval` |
+| Browser startup security guards | Plain TypeScript ports of Kotlin `StartupGuards` (frame refusal with an "Open RunningCoach in its own tab" `target=_top` link, foreign service-worker refusal) and Kotlin's CSP and `no-referrer` policy |
 | Bundled fonts, font preload and Compose subsetting steps | Local WOFF2 CSS from Fontsource; keep Roboto and JetBrains Mono from the oracle |
 | `WithTooltip` / `TooltipWeb` | Titles for supplementary hover text; persist the accessible name separately |
 | Compose pointer kind and canvas gestures | Pointer events and DOM hit testing, with a keyboard/button alternative |
@@ -1511,6 +1512,28 @@ instruction). The `RuleFixtures` object inside `RulesEngineTest.kt` was already 
 | `PickerLocale` workaround | A text field that reads and writes the app's own date form ("Mon 14 Dec 2026") with a small accessible month grid in a native modal dialog; no native `type="date"`, whose display follows the browser locale |
 | Platform-specific window-class implementations | CSS breakpoints; chrome/capabilities declare platform differences |
 | Firefox graphics startup in CI | Playwright browser engines without Xvfb or WebGL |
+
+## 2026-12-22 — Desktop packaging and resolved migration questions
+
+- **#1, domain language:** Keep the deterministic domain in Rust, native on Tauri and available to the
+  browser through the Wasm bridge; Svelte/TypeScript handles presentation (rewrite plan §1.2).
+- **#2, web target:** The native/WebAssembly spike is complete. Test the bridge under Node independently
+  of the stubbed Svelte web app; wiring real browser services is a separate implementation task.
+- **#3 and #8, port order and parity harness:** The generator and the Kotlin fixture exporter are in place,
+  with a [2,700-case JVM corpus](PARITY.md). The Svelte frontends have Playwright coverage. Remaining
+  verification work is tracked in [MIGRATION.md](MIGRATION.md).
+- **#4, Kotlin retirement:** Keep Kotlin as the executable oracle until the parity, platform, safety,
+  rollback and release gates are met and the owner approves retirement. Archive the tests and fixtures
+  and retain the final exporter on a protected ref through the rollback window (rewrite plan §2.4).
+- **#5, branding and bundle:** The bundle identifier is `com.cloudydino.runningcoach`; icon assets and
+  branding are committed, and `bundle.active = true` in
+  [`tauri.conf.json`](../apps/desktop/src-tauri/tauri.conf.json).
+- **#6, intervals.icu:** Use live API access and OAuth, not an export-only app. Use browser `fetch` on web
+  and capability-restricted native transport and OS credential storage in Tauri; keep HTTP out of the
+  domain (rewrite plan §1.5).
+- **#7, command surface:** Grow a narrow, versioned use-case boundary as features land. Use typed,
+  JSON-compatible DTOs and stable domain errors rather than exposing Rust internals or UI-shaped commands
+  (rewrite plan §1.4).
 
 ## 2026-12-22 — No demo mode for the stubbed frontend
 
@@ -1612,3 +1635,32 @@ Fixes for the 2026-12-22 migration review's Rust findings.
   infinities as `null`, which a required field can never read back; kotlinx throws. A shared
   `finite` module (`value`, `option`, `seq`, `map`, `option_map`) is now the `serialize_with` of every
   `f64` in the stored records and the DTOs, so an encode fails instead.
+
+## 2026-12-22 — Migration review fixes for the Svelte UI
+
+- **A holder-shaped, all-async `Services` boundary.** Every call is a Promise and state is pushed as
+  Kotlin-shaped holder state (`DashboardState`, `CalendarState`, `GeneratorState`, `SuggestionsState`,
+  `RealignState`, `TimeOffState`), so wiring Tauri `invoke` needs no screen rewrites. Screens show
+  loading and error states for reads and checks. Holder state is kept per athlete in the service, above
+  the tab switch, as Kotlin's `ConnectedShell` scopes its holders.
+- **No domain logic in screens.** Validation, week counts, season phases, suggestion grouping, Fitness
+  zones and percent, calendar done/missed and week volumes, Dashboard aggregates, the replace review and
+  readiness moved behind the boundary (`services/projections.ts`, `services/generator.ts`). The deleted
+  TypeScript readiness rule is replaced by a fixture snapshot, since `WellnessReadiness` is ported to Rust.
+- **The clock is service state.** `AppState.today` stands in for Kotlin's `AthleteClock`; components read it
+  through a Svelte context (`clock.ts`).
+- **Realign by proposal.** The card previews with `previewRealign` and applies the proposal's token, so
+  what is written is exactly what was shown. It mounts only for a Realign suggestion or the header button,
+  as Kotlin's `SuggestionsScreen` does, and rebuilds only when the plan or race date changes.
+- **Native touch scrolling on the phone agenda.** Chips keep `touch-action: auto`; a non-passive window
+  `touchmove` listener calls `preventDefault` only after the 350 ms hold has lifted a workout.
+- **Loose workout moves only warn**, with Kotlin's `LOOSE_WARNINGS_NOTE`; plan workouts still need an
+  accepted deviation.
+- **Kotlin's web page policy.** `default-src 'none'` with Kotlin's directives and `no-referrer`.
+  `frame-ancestors` can't be set from a meta tag, so the frame refusal stays the web's clickjacking defence;
+  the desktop CSP keeps `frame-ancestors 'none'`. Vite's `assetsInlineLimit: 0` keeps fonts as files, since
+  `font-src 'self'` refuses `data:` URLs. Playwright fails any test that reports a CSP violation.
+- **Short (landscape phone) layout.** Below 480 px tall in landscape, a 64 px icon rail replaces the tab
+  bar, as Kotlin's short window class does; Settings is reached through the athlete switcher.
+- **Desktop window minimum** of 640 × 600, and ⌘/ toggles the shortcut list as Kotlin's `Shortcuts` does.
+

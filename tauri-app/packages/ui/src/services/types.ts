@@ -1,5 +1,7 @@
 import type { Day } from "../dates";
-import type { Step, Zone } from "./steps";
+
+// The boundary between the screens and what replaces Kotlin's holders. Screens render the holder states pushed through
+// `subscribe` and send intents, all asynchronous, so a Tauri `invoke` backend can replace the stub without screen rewrites.
 
 export type Tab = "Dashboard" | "Calendar" | "Plan" | "Suggestions" | "Settings";
 export type Units = "Miles" | "Kilometres";
@@ -9,6 +11,11 @@ export type Scenario = "default" | "sign-in" | "loading" | "empty" | "error" | "
 export interface Preferences { units: Units; theme: Theme; form: FormDisplay; ceiling: number }
 export interface Athlete { id: string; name: string }
 export interface Connection { method: "OAuth" | "API key"; ownerId: string; remember: boolean }
+
+export type Zone = "Easy" | "Marathon" | "Sub-threshold" | "Threshold" | "Interval" | "Repetition" | "Rest" | "Strides";
+export interface Step {
+  label: string; zone: Zone; miles?: number; km?: number; seconds?: number; pace?: [number, number]; reps?: number; steps?: Step[];
+}
 export type WorkoutKind = "Easy" | "Long" | "Threshold" | "Intervals" | "Race" | "Strength";
 export interface Workout {
   id: string; day: Day; title: string; kind: WorkoutKind; miles: number; minutes: number;
@@ -21,40 +28,153 @@ export interface Run {
   /** How far the work ran from its target band, s/mi; negative is fast. */
   paceMiss?: number;
 }
-export interface FitnessPoint { day: Day; fitness: number; fatigue: number; projected?: boolean }
+
+/** A day of Fitness and Fatigue, with Form in the display the athlete chose (Kotlin FitnessChartView's points). */
+export interface FitnessDay { day: Day; fitness: number; fatigue: number; form: number; projected: boolean }
+/** Kotlin's fitness card state: Form shown as a percent of fitness or absolute, and intervals.icu's zones (lowest first). */
+export interface FitnessState {
+  points: FitnessDay[]; percent: boolean;
+  /** Zone names, lowest first, and the floor of each zone after the first. */
+  zones: string[]; floors: number[];
+  current?: FitnessDay & { zone: string };
+}
 export interface ReadinessMetric {
   label: string; value: string; start: number; end: number; marker?: number; worse: boolean; trend: number[];
   format: "hrv" | "restingHr" | "sleep";
 }
-export interface Readiness { verdict: "Ready" | "Easier" | "Unknown"; detail: string; rows: ReadinessMetric[] }
+export interface Readiness { verdict: "Ready" | "Easier" | "Unknown"; title: string; detail: string; rows: ReadinessMetric[] }
 export interface DistanceWeek { start: Day; easy: number; quality: number; unplanned: number }
+export type Phase = "Base" | "Build" | "Peak" | "Taper";
+/** The Dashboard's season strip, as Kotlin's Season. */
+export interface SeasonState {
+  planName: string; start: Day; weeksLeft: number;
+  weeks: { phase: Phase; race: boolean; down: boolean }[];
+  /** The current week's index, and its "you · wk 2" marker. */
+  current?: number; marker?: string;
+  spans: { text: string; first: number; last: number }[];
+  /** "Week 2 of 16 · build", "Starts Mon 14 Dec" or "Plan finished". */
+  position: string;
+  /** "Spring Half, week 2 of 16", the page heading's detail. */
+  headerDetail?: string;
+  race?: { date: Day; distance?: string; goal?: string }; daysToGo?: number;
+}
+/** Kotlin DashboardState. */
 export interface DashboardState {
-  runs: Run[]; fitness: FitnessPoint[]; readiness: Readiness | null; weeklyDistance: DistanceWeek[];
-  upcoming: Workout[]; race?: Workout;
+  season?: SeasonState;
+  week: {
+    start: Day; miles: number; runs: number; lastWeek: number; average: number; recentRuns: number;
+    /** This week's plan: its run count, how many are done and the distance still to go. */
+    planned?: { runs: number; done: number; toGo: number; miles: number };
+  };
+  history: DistanceWeek[];
+  /** The plan's next weeks after this one, drawn outlined. */
+  ahead: { start: Day; miles: number }[];
+  today?: Workout; next?: Workout; upcoming: { day: Day; workout?: Workout }[]; planApplied: boolean; calendarWorkouts: number;
+  readiness: Readiness | null;
+  fitness: FitnessState;
+  suggestions: { rows: { title: string; detail: string }[]; count: number };
+  runs: Run[];
   paces: { vdot: number; rows: { label: string; zone: Zone; pace: [number, number] }[] } | null;
 }
+/** A holder's state while it reads: Kotlin's loading flag and read failure beside its last value. */
+export interface Loadable<T> { loading: boolean; error?: string; value?: T }
+
 export type SpanKind = "Away" | "Holiday" | "Injury" | "Illness";
 export type Availability = "Normal" | "Limited" | "Unavailable";
 export interface SpanInput { start: Day; end: Day; kind: SpanKind; availability: Availability; cap: number; note: string; ongoing?: boolean }
 export interface Span extends SpanInput { id: string; resolved?: boolean; description?: string }
+/** Kotlin TimeOffState: current and upcoming spans, then older ones, newest first. */
+export interface TimeOffState { current: Span[]; older: Span[] }
+
+export type EntryStatus = "Done" | "Missed" | "Planned" | "Not applied" | "Not in the plan";
+/** One chip on the calendar, as Kotlin CalendarState's day entries. */
+export interface CalendarEntry {
+  key: string; day: Day; title: string; kind: WorkoutKind; workout?: Workout; run?: Run; status: EntryStatus;
+  /** Planned for today or later, so Move to… and Delete apply (Kotlin `movable`). */
+  movable: boolean;
+  /** Its plan's method is unknown, so it can't be moved or deleted. */
+  methodUnknown: boolean;
+  /** On a day an injury or illness keeps from training. */
+  restricted: boolean;
+  /** The dates Move to… accepts. */
+  moveRange?: { first: Day; last: Day };
+}
+export interface CalendarDay { day: Day; outside: boolean; entries: CalendarEntry[]; spans: Span[] }
+export interface CalendarWeek { start: Day; days: CalendarDay[]; planned: number; done: number; count: number; doneCount: number; missed: number }
+/** Kotlin CalendarState: the month shown, the plan folder picked, its weeks and the selected entry. */
+export interface CalendarState { month: Day; folderId: string; archived: boolean; weeks: CalendarWeek[]; selected?: CalendarEntry }
+export interface WeekVolume { week: Day; before: number; after: number }
+export interface MoveReview {
+  workout: Workout; target: Day; swap?: Workout; warnings: string[]; volumes: WeekVolume[];
+  /** A calendar workout's warnings only warn (Kotlin LOOSE_WARNINGS_NOTE); a plan's need an accepted deviation. */
+  loose: boolean;
+}
+export interface DeleteReview { workout: Workout; volume?: WeekVolume; problems: string[] }
+
 export type PlanType = "Race" | "Base building" | "Maintenance" | "Post-race recovery";
 export type Method = "Daniels" | "Norwegian Singles";
+export interface RaceResult { day: Day; distance: string; time: string }
 export interface PlanRequest {
   name: string; type: PlanType; method: Method; start: Day; race: Day; raceDistance: string; goal: string;
   weeks: number; runs: number; days: number[]; longDay: number; startVolume: number; peakVolume: number;
-  downWeeks: number[]; hardEfforts: string[]; raceResult?: { day: Day; distance: string; time: string };
+  downWeeks: number[]; hardEfforts: string[]; raceResult?: RaceResult;
   postRaceDate?: Day;
 }
 export interface PlanWeek { start: Day; miles: number; workouts: Workout[]; phase: string; away: boolean; down: boolean }
-export interface PlanPreview { request: PlanRequest; name: string; weeks: PlanWeek[]; fitness: FitnessPoint[] }
+export interface PlanPreview { request: PlanRequest; name: string; weeks: PlanWeek[]; fitness: FitnessState }
 export interface Plan extends PlanPreview { id: string; unknownMethod?: boolean }
+/** The New plan form as typed, volumes in the display units (Kotlin GeneratorState's inputs). */
+export interface PlanDraft {
+  name: string; type: PlanType; method: Method; start: string; race: string; raceDistance: string; goal: string;
+  weeks: number; runs: number; days: number[]; longDay: number; startVolume: number; peakVolume: number;
+  downEvery: number; hardEfforts: string[]; raceResult?: RaceResult; postRaceDate: string;
+}
+export type PlanField = "start" | "race" | "runs" | "longDay" | "goal" | "volume" | "anchor" | "weeks";
+/** A generated plan with what Kotlin's preview shows beside it: its VDOT, notices, checks and each workout's load. */
+export interface GeneratorPreview extends PlanPreview {
+  vdot: number; notices: string[]; checks: { passed: number; total: number }; loads: Record<string, number>;
+}
+export interface PlanReceipt { applied: boolean; written: number; removedFrom?: Day }
+/** Kotlin SharedGeneratorHolder's GeneratorState, the parts the page shows. */
+export interface GeneratorState {
+  draft: PlanDraft; errors: Partial<Record<PlanField, string>>;
+  /** The fitness anchor: a race result, a hard effort, or the athlete's easy runs, with its VDOT. */
+  anchor: { source: "race" | "effort" | "easy" | "none"; vdot?: number; typicalEasyPace?: number };
+  /** How many weeks of history the generator reads. */
+  historyWeeks: number;
+  preview: { status: "waiting" | "building" | "ready" | "error"; value?: GeneratorPreview; error?: string };
+}
+/** Kotlin ReplaceRead: what Create and apply adds and replaces. */
+export interface ReplaceReview { name: string; added: number; first?: Day; last?: Day; replaced: Workout[]; appliedName?: string }
+
+export interface RealignProposal {
+  /** Applying passes this back, so exactly the previewed proposal is written. */
+  token: string; planId: string; from: Day; race?: Day;
+  weeks: PlanWeek[]; before: (PlanWeek | undefined)[];
+  peakNow: number; peakNext: number; replaced: number;
+  changes: { week: PlanWeek; before?: PlanWeek }[];
+}
+/** Kotlin RealignState: whether the card is open, and for which suggestion. */
+export interface RealignState { open: boolean; suggestionId?: string }
+
 export type Group = "Calendar workouts" | "Volume" | "Long run" | "Quality" | "For information";
 export interface Suggestion {
   id: string; title: string; reason: string; group: Group; workoutId?: string; target?: Day;
-  action?: "move" | "ease" | "shorten";
+  action?: "move" | "ease" | "shorten" | "realign";
   status: "Open" | "Accepted" | "Rejected"; receipt?: string;
 }
 export interface SuggestionReview { suggestion: Suggestion; changes: { before: Workout; after: Workout }[] }
+export type SuggestionFilter = Group | "To review" | "Away" | "Receipts";
+/** Kotlin SuggestionsState: the filter, the open suggestions by group, away periods, receipts and the realign suggestion. */
+export interface SuggestionsState {
+  filter: SuggestionFilter; planId?: string;
+  groups: { group: Group; items: Suggestion[] }[];
+  /** Open suggestions to act on (the navigation's count), and those plus away periods (the To review filter's). */
+  actionable: number; toReview: number; history: Suggestion[];
+  away: { span: Span; workouts: Workout[] }[];
+  injury?: Span; realign?: Suggestion; analysedAt?: number;
+}
+
 export type RecoveryKind = "Calendar" | "Plan" | "Suggestions";
 export interface Recovery { kind: RecoveryKind; message: string }
 export interface LockState { reason: string }
@@ -65,8 +185,15 @@ export interface AthleteState {
 export interface AppState {
   connection: Connection | null; athletes: Athlete[]; athleteId: string; preferences: Preferences;
   athlete: AthleteState; lock: LockState | null; updatedAt: number | null;
+  /** The athlete's today (Kotlin AthleteClock). */
+  today: Day;
+  dashboard: Loadable<DashboardState>;
+  calendar: CalendarState;
+  generator: GeneratorState;
+  suggestions: SuggestionsState;
+  realign: RealignState;
+  timeOff: TimeOffState;
 }
-export interface MoveReview { workout: Workout; target: Day; swap?: Workout; warnings: string[] }
 export type AppEvent = { type: "loading" } | { type: "state"; state: AppState };
 export interface Services {
   subscribe(listener: (event: AppEvent) => void): () => void;
@@ -79,22 +206,38 @@ export interface Services {
   addAthlete(athlete: Athlete): Promise<void>;
   removeAthlete(id: string): Promise<void>;
   setPreferences(patch: Partial<Preferences>): Promise<void>;
-  dashboard(): DashboardState;
-  reviewMove(workoutId: string, target: Day): MoveReview;
+
+  showMonth(month: Day): Promise<void>;
+  selectFolder(id: string): Promise<void>;
+  selectEntry(key: string | null): Promise<void>;
+  checkMove(workoutId: string, target: Day): Promise<MoveReview>;
   moveWorkout(review: MoveReview, deviation?: string): Promise<void>;
+  checkDelete(workoutId: string): Promise<DeleteReview>;
   deleteWorkout(id: string): Promise<void>;
   saveSpan(span: SpanInput, id?: string): Promise<void>;
   deleteSpan(id: string): Promise<void>;
   resolveSpan(id: string, end: Day): Promise<void>;
-  buildPlan(request: PlanRequest): Promise<PlanPreview>;
-  createPlan(preview: PlanPreview, apply: boolean): Promise<string>;
+
+  updateDraft(draft: PlanDraft): Promise<void>;
+  addRaceResult(result: RaceResult): Promise<void>;
+  reviewReplace(): Promise<ReplaceReview>;
+  createPlan(apply: boolean): Promise<PlanReceipt>;
   updateGoal(id: string, goal: string): Promise<void>;
-  realign(id: string, race?: Day): Promise<void>;
-  applyAway(id: string): Promise<void>;
+
+  openRealign(): Promise<void>;
+  closeRealign(): Promise<void>;
+  previewRealign(planId: string, race?: Day): Promise<RealignProposal>;
+  realign(token: string): Promise<number>;
+
+  setFilter(filter: SuggestionFilter): Promise<void>;
+  selectSuggestionsPlan(id: string): Promise<void>;
   analyse(): Promise<void>;
-  reviewSuggestion(id: string): SuggestionReview;
+  reviewSuggestion(id: string): Promise<SuggestionReview>;
   decideSuggestion(id: string, accept: boolean, review?: SuggestionReview): Promise<void>;
-  setThreshold(value: number): Promise<void>;
+  applyAway(id: string): Promise<void>;
+  /** A threshold pace typed as m:ss per display unit. */
+  setThreshold(pace: string): Promise<void>;
+
   recover(kind: RecoveryKind, action: "check" | "release"): Promise<void>;
   releaseLock(): Promise<void>;
 }

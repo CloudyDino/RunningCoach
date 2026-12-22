@@ -6,8 +6,9 @@ instruction for the not-yet-ported network layers.
 
 ## Bugs found while porting (all fixed)
 
-Caught by the fingerprint test (`plan_generator.rs` tests) diffing generated plan text against the JVM
-oracle via the `DumpPlans.java` harness, unless noted otherwise.
+Caught by the generator's JVM fingerprint test (`plan_generator.rs`), unless noted otherwise. The
+legacy `kotlin_hash` expectations are frozen; the original Java harness is not in the repository.
+For current differential coverage, regenerate the [Kotlin parity corpus](PARITY.md) with the exporter.
 
 1. **`HeldDays::weekday_hold` used the raw cap** (batch 5). The limited-weekday cap is in **seconds**; it
    must go through `cap_units` like a dated LIMITED day's `cap_sec`, otherwise weeks with limited weekdays

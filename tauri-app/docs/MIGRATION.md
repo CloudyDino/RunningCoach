@@ -49,7 +49,7 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `PlanSpec.kt` | `plan_spec.rs` | the validated plan request: taper, weeks, folder dates |
 | `DanielsPlanBuilder.kt` | `daniels_plan_builder.rs` | Daniels sessions, strides, hill sprints, peak shape |
 | `SinglesPlanBuilder.kt` | `singles_plan_builder.rs` | Copeland sub-T rotation, race week, sharpener |
-| `PlanGenerator.kt` | `plan_generator.rs` | **the generator**: `PlanContext`, `Layout`, `RaceWeek`, `Shape`, `Week`, `Draft`, `Roles`, `Schedule`, `GeneratedPlan`, `pickSpaced`, `volumeOf` — fingerprint-verified against the JVM (8 plans, both methods, all goal types) |
+| `PlanGenerator.kt` | `plan_generator.rs` | **the generator**: `PlanContext`, `Layout`, `RaceWeek`, `Shape`, `Week`, `Draft`, `Roles`, `Schedule`, `GeneratedPlan`, `pickSpaced`, `volumeOf` — verified against the [2,700-case Kotlin JVM corpus](PARITY.md) |
 | `LaterRaceDate.kt` | `later_race_date.rs` | later-race date shift |
 | `LaterRaceNote.kt` | `later_race_note.rs` | later-race note message |
 | `WorkoutEncodability.kt` | `workout_encodability.rs` | whether a workout can be written back out (amount + pace, stride/hill exempt) |
@@ -326,6 +326,9 @@ owns:
 
 The Svelte port lives in `packages/ui`; desktop and web inject chrome/capabilities and the same
 typed [stub services](UI_STUBS.md). Sign-in and all five tabs have native-DOM implementations.
+`Services` is async and pushes Kotlin-shaped holder state (`DashboardState`, `CalendarState`,
+`GeneratorState`, `SuggestionsState`, `RealignState`, `TimeOffState`); screens carry no domain logic and
+import no stub module, so the real backend replaces only `packages/ui/src/services/`.
 The inventory lists source names relative to `src/commonMain/kotlin/com/runningcoach/ui/`,
 without `.kt`. Coverage means an equivalent surface or responsibility exists; it does not
 mean that every Kotlin state, copy variant, or calculation has a corresponding render.
@@ -338,7 +341,7 @@ mean that every Kotlin state, copy variant, or calculation has a corresponding r
 | `SuggestionsScreen`, `SuggestionsList`, `SuggestionsHolder`, `SuggestionsState`, `SuggestionsSession`, `SuggestionsWiring`, `SuggestionsSummary`, `SuggestionTriage`, `SuggestionSummary`, `SuggestionCardText`, `SuggestionViews`, `SuggestionsRecovery`, `AcceptPendingRecovery`, `AcceptRecoveryPanel`, `AwayCards`, `ThresholdConfirm` | Group filters, analysis refresh, before/after review, receipts, accept/reject, advisory rows, calendar workouts without a plan, Away revision, Realign, threshold pace, injury report/resolution and pending writes. The stub uses small synthetic groups and does not model every advisory/write-safety reason or the AI-copy action. |
 | `SettingsSections`, `AthleteSummaries`, `AthleteSummary`, `TimeOffComponents`, `TimeOffHolder`, `TimeOffSection`, `TimeOffLayout`, `TimeOffSession`, `TimeOffState`, `AwayPeriodsHolder`, `AwayPeriodsSection`, `AwayPeriodsState` | Account, replace key and log-out options, athlete list and add/remove, units/ceiling/theme/form, current and older spans and away-period edits. Credential and preference persistence is intentionally not wired. |
 | `RunningCoachApp`, `ConnectedShell`, `ConnectedSessionServices`, `AppShell`, `AppLayout`, `AppChrome`, `AppPlatform`, `ConnectScreen`, `ConnectHolder`, `PhoneFrame`, `Page`, `LockState`, `Shortcuts`, `ShortcutViews`, `PendingWritesPanel` | Shared shell, capabilities, responsive rail/tab bar, sign-in, switcher, write lock, recovery panels and desktop shortcuts. Loading UI is native DOM rather than a Compose runtime overlay. |
-| `ChangeCount`, `LoadRunner`, `PortableLoadRunner`, `LoadFailure`, `LoadErrorText` | Shared event subscription, Svelte effects, Promise-based reads, retry and inline alerts. Typed stale-data and provider-specific failures remain backend work. |
+| `ChangeCount`, `LoadRunner`, `PortableLoadRunner`, `LoadFailure`, `LoadErrorText` | Shared event subscription, `Loadable` holder state, Promise-based intents, retry and inline alerts. Typed stale-data and provider-specific failures remain backend work. |
 | `Days`, `Format`, `Labels`, `Display`, `Entries` | `dates.ts`, `format.ts`, typed workout and preference states, local visible labels and CSS. Exact Kotlin rounding, all metadata and preference persistence are not yet covered. |
 | `CheckRow`, `FieldRow`, `StepRow`, `components/Buttons`, `components/Containers`, `components/Data`, `components/Inputs`, `components/Layout`, `components/Strips` | Native fieldsets, inputs and buttons, shared card/grid classes and SVG figures. Individual Compose wrappers aren't ported. |
 | `components/DateField`, `components/PickerLocale`, `components/PointerKind`, `components/Semantics`, `components/Sheets` | A text date field that shows and reads Kotlin's "Mon 14 Dec 2026" form, with Kotlin's messages and a "Pick a date" month grid in a native dialog; Pointer Events, semantic HTML and ARIA, native modal dialogs. |
@@ -351,7 +354,8 @@ mean that every Kotlin state, copy variant, or calculation has a corresponding r
   smoke tests; a JVM-fixture comparison for it is a follow-up.
 - JVM differential fixtures are still needed for the full `RulesEngine` analysis cycle, `Realigner`,
   `PlanVerifier`, `MoveCheck`, and `DeleteCheck` before their write paths drive production UI.
-- Proptest suites and Playwright end-to-end tests remain pending.
+- Proptest suites remain pending. Playwright end-to-end, accessibility (both themes, every dialog and
+  drawer) and web security tests run against the stubbed UI in [`web-tests`](../web-tests/).
 
 ### 5. QA scenario tests + upstream fakes
 

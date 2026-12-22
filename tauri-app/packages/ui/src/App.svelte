@@ -9,6 +9,7 @@
   import Plan from "./screens/Plan.svelte";
   import Suggestions from "./screens/Suggestions.svelte";
   import Settings from "./screens/Settings.svelte";
+  import { provideToday } from "./clock";
   import { providePageHeader, updatedText } from "./header.svelte";
   import type { PlatformChrome } from "./platform";
   import type { AppState, Services, Tab } from "./services/types";
@@ -26,11 +27,12 @@
   const initials = $derived(athlete?.name.split(" ").slice(0, 2).map(p => p[0]).join("") ?? "");
   const athleteDetail = $derived(session && (session.athleteId === session.connection?.ownerId
     ? `You · coaching ${session.athletes.length - 1}` : session.athleteId));
-  const reviewCount = $derived(session?.athlete.suggestions.filter(s => s.status === "Open" && s.group !== "For information").length ?? 0);
+  const reviewCount = $derived(session?.suggestions.actionable ?? 0);
   const mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
   const cmd = mac ? "⌘" : "Ctrl";
   const suggestionCountId = $props.id();
   const header = providePageHeader();
+  provideToday(() => session!.today);
   let now = $state(Date.now());
 
   onMount(() => {
@@ -54,6 +56,11 @@
     try { if (id !== session?.athleteId) await services.selectAthlete(id); overlay = undefined; }
     catch (e) { panelError = (e as Error).message; }
   }
+  async function releaseLock() {
+    error = "";
+    try { await services.releaseLock(); }
+    catch (e) { error = (e as Error).message; }
+  }
   function navigate(next: Tab) {
     tab = next;
     overlay = undefined;
@@ -61,12 +68,12 @@
   }
   function shortcut(event: KeyboardEvent) {
     if (!chrome.capabilities.shortcuts || !session?.connection || event.defaultPrevented || event.altKey || event.shiftKey) return;
-    if (document.querySelector("dialog[open]")) return;
     if (!(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+    if (document.querySelector("dialog[open]") && !(event.key === "/" && overlay === "shortcuts")) return;
     const next = /^[1-5]$/.test(event.key) ? tabs[Number(event.key) - 1] : undefined;
     if (next) navigate(next);
     else if (event.key.toLowerCase() === "r") void refresh();
-    else if (event.key === "/") overlay = "shortcuts";
+    else if (event.key === "/") overlay = overlay === "shortcuts" ? undefined : "shortcuts";
     else return;
     event.preventDefault();
   }
@@ -132,7 +139,7 @@
             <div class="notice row" role="status">
               <span>{session.lock.reason}</span>
               {#if session.lock.reason === "An earlier request may still be running."}
-                <button onclick={() => services.releaseLock()}>I've checked intervals.icu — release</button>
+                <button onclick={releaseLock}>I've checked intervals.icu — release</button>
               {/if}
             </div>
           {/if}
@@ -140,7 +147,7 @@
           {#if error}<div class="notice row"><p class="error" role="alert">{error}</p><button onclick={refresh}>Try again</button></div>{/if}
           {#if ready}
             {#key session.athleteId}
-              {#if tab === "Dashboard"}<Dashboard {session} {services} {navigate} />
+              {#if tab === "Dashboard"}<Dashboard {session} {navigate} />
               {:else if tab === "Calendar"}<Calendar {session} {services} shortcuts={chrome.capabilities.shortcuts} />
               {:else if tab === "Plan"}<Plan {session} {services} viewCalendar={() => navigate("Calendar")} />
               {:else if tab === "Suggestions"}<Suggestions {session} {services} shortcuts={chrome.capabilities.shortcuts} />
@@ -173,7 +180,7 @@
         <dl>
           <div><dt><kbd>{cmd} 1–5</kbd></dt><dd>Open Dashboard, Calendar, Plan, Suggestions or Settings</dd></div>
           <div><dt><kbd>{cmd} R</kbd></dt><dd>Refresh</dd></div>
-          <div><dt><kbd>{cmd} /</kbd></dt><dd>Show keyboard shortcuts</dd></div>
+          <div><dt><kbd>{cmd} /</kbd></dt><dd>Show or hide keyboard shortcuts</dd></div>
           <div><dt><kbd>←</kbd> <kbd>→</kbd> <kbd>T</kbd></dt><dd>Previous month, next month, today</dd></div>
           <div><dt><kbd>J</kbd> <kbd>K</kbd> <kbd>A</kbd> <kbd>R</kbd></dt><dd>Next, previous, accept or reject a suggestion</dd></div>
           <div><dt><kbd>Esc</kbd></dt><dd>Close</dd></div>
@@ -232,5 +239,20 @@
     .bottom { margin-top: 0; }
     .page { padding: 14px 12px; }
     .top-note { padding-inline: 12px; font-size: .8rem; }
+  }
+  /* Kotlin's short window, a phone held sideways: a compact rail with the avatar and four tabs; Settings opens from the athlete sheet. */
+  @media (max-height: 479px) and (orientation: landscape) {
+    .shell { display: grid; grid-template-columns: 64px minmax(0, 1fr); padding-bottom: 0; }
+    :global(html) { scroll-padding-bottom: 0; }
+    .rail { position: sticky; top: 0; height: 100dvh; width: 64px; flex-direction: column; justify-content: flex-start; align-items: center;
+      gap: 4px; padding: 8px 4px; overflow-y: auto; border: 0; border-right: 1px solid var(--border); }
+    .brand, .connection, .bottom, .nav-count { display: none; }
+    .switcher { width: 48px; max-width: none; justify-content: center; padding: 4px; }
+    .switcher :global(svg) { display: none; }
+    .athlete-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    nav { position: static; display: flex; flex-direction: column; gap: 4px; padding: 0; border: 0; background: none; }
+    nav button { width: 48px; min-height: 48px; padding: 0; justify-content: center; font-size: 0; gap: 0; }
+    nav button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .page { padding: 12px 16px; }
   }
 </style>
