@@ -38,7 +38,7 @@ class GeneratorProjectionHolderTest {
             ) = miles.mapIndexed { day, distance ->
                 val date = monday.plusDays(day.toLong())
                 date to
-                    """{"id":"farah-${runId++}","start_date_local":"${date}T07:00:00","type":"Run","distance":${distance * METERS_PER_MILE},"moving_time":${(distance * GeneratorTestbed.EASY_SEC_PER_MILE).toInt()}}"""
+                    """{"id":"mira-${runId++}","start_date_local":"${date}T07:00:00","type":"Run","distance":${distance * METERS_PER_MILE},"moving_time":${(distance * GeneratorTestbed.EASY_SEC_PER_MILE).toInt()}}"""
             }
 
             val completedRuns =
@@ -56,7 +56,7 @@ class GeneratorProjectionHolderTest {
                 COACHED,
                 events = plannedRuns,
                 activityRecords = completedRuns,
-                profile = """{"id":"$COACHED","name":"Farah"}""",
+                profile = """{"id":"$COACHED","name":"Mira Vale"}""",
                 race = false,
             )
             val (session, holder) = bed.holder(this)
