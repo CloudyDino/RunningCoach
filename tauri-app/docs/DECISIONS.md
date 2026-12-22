@@ -1496,7 +1496,7 @@ instruction). The `RuleFixtures` object inside `RulesEngineTest.kt` was already 
 |---|---|
 | Skiko WebGL canvas, closed shadow root, accessibility mirror | Semantic DOM, HTML forms and controls, ARIA, inline SVG for charts |
 | iOS animation-frame shim, Wasm GC and Skiko/WebGL probes, viewport-mount overlay | Vite entry point with no runtime probe or Wasm requirement while services are stubbed |
-| Browser startup security guards | Keep the existing plain TypeScript frame and service-worker checks and production CSP; the stub bundle no longer needs `wasm-unsafe-eval` |
+| Browser startup security guards | Plain TypeScript ports of Kotlin `StartupGuards` (frame refusal with an "Open RunningCoach in its own tab" `target=_top` link, foreign service-worker refusal) and Kotlin's CSP and `no-referrer` policy |
 | Bundled fonts, font preload and Compose subsetting steps | Local WOFF2 CSS from Fontsource; keep Roboto and JetBrains Mono from the oracle |
 | `WithTooltip` / `TooltipWeb` | Titles for supplementary hover text; persist the accessible name separately |
 | Compose pointer kind and canvas gestures | Pointer events and DOM hit testing, with a keyboard/button alternative |
@@ -1531,3 +1531,32 @@ Closing the visual and behavioural gaps against the Kotlin renders led to these 
   name contains the label users see (axe `label-content-name-mismatch`).
 - **Phone details.** The bottom sheet's scrim pins its colour against hover styles, and the page reserves
   scroll padding for the tab bar so focused or scrolled-to content isn't hidden behind it.
+
+## 2026-12-22 — Migration review fixes for the Svelte UI
+
+- **A holder-shaped, all-async `Services` boundary.** Every call is a Promise and state is pushed as
+  Kotlin-shaped holder state (`DashboardState`, `CalendarState`, `GeneratorState`, `SuggestionsState`,
+  `RealignState`, `TimeOffState`), so wiring Tauri `invoke` needs no screen rewrites. Screens show
+  loading and error states for reads and checks. Holder state is kept per athlete in the service, above
+  the tab switch, as Kotlin's `ConnectedShell` scopes its holders.
+- **No domain logic in screens.** Validation, week counts, season phases, suggestion grouping, Fitness
+  zones and percent, calendar done/missed and week volumes, Dashboard aggregates, the replace review and
+  readiness moved behind the boundary (`services/projections.ts`, `services/generator.ts`). The deleted
+  TypeScript readiness rule is replaced by a fixture snapshot, since `WellnessReadiness` is ported to Rust.
+- **The clock is service state.** `AppState.today` stands in for Kotlin's `AthleteClock`; components read it
+  through a Svelte context (`clock.ts`).
+- **Realign by proposal.** The card previews with `previewRealign` and applies the proposal's token, so
+  what is written is exactly what was shown. It mounts only for a Realign suggestion or the header button,
+  as Kotlin's `SuggestionsScreen` does, and rebuilds only when the plan or race date changes.
+- **Native touch scrolling on the phone agenda.** Chips keep `touch-action: auto`; a non-passive window
+  `touchmove` listener calls `preventDefault` only after the 350 ms hold has lifted a workout.
+- **Loose workout moves only warn**, with Kotlin's `LOOSE_WARNINGS_NOTE`; plan workouts still need an
+  accepted deviation.
+- **Kotlin's web page policy.** `default-src 'none'` with Kotlin's directives and `no-referrer`.
+  `frame-ancestors` can't be set from a meta tag, so the frame refusal stays the web's clickjacking defence;
+  the desktop CSP keeps `frame-ancestors 'none'`. Vite's `assetsInlineLimit: 0` keeps fonts as files, since
+  `font-src 'self'` refuses `data:` URLs. Playwright fails any test that reports a CSP violation.
+- **Short (landscape phone) layout.** Below 480 px tall in landscape, a 64 px icon rail replaces the tab
+  bar, as Kotlin's short window class does; Settings is reached through the athlete switcher.
+- **Desktop window minimum** of 640 × 600, and ⌘/ toggles the shortcut list as Kotlin's `Shortcuts` does.
+
