@@ -44,13 +44,12 @@ describe("synthetic services", () => {
     expect(w.current.athlete.workouts.find(x => x.id === before.id)?.day).toBe(target);
     expect(w.current.athlete.workouts.find(x => x.id === review.swap?.id)?.day).toBe(today);
     await expect(w.service.moveWorkout(review)).rejects.toThrow("calendar changed");
-    const removed = await w.service.deleteWorkout(before.id);
+    await w.service.deleteWorkout(before.id);
     expect(w.current.athlete.workouts.some(x => x.id === before.id)).toBe(false);
-    await w.service.restoreWorkout(removed);
     await w.service.selectAthlete("i100002");
     expect(w.current.athlete.workouts.find(x => x.id === before.id)?.day).toBe(today);
     await w.service.selectAthlete("i100001");
-    expect(w.current.athlete.workouts.find(x => x.id === before.id)?.day).toBe(target);
+    expect(w.current.athlete.workouts.some(x => x.id === before.id)).toBe(false);
   });
 
   it("creates a folder without writing the calendar, then applies it without replacing loose events", async () => {
@@ -81,13 +80,15 @@ describe("synthetic services", () => {
     const id = locked.current.athlete.workouts[0].id;
     await expect(locked.service.deleteWorkout(id)).rejects.toThrow("earlier request");
     await locked.service.releaseLock();
-    await expect(locked.service.deleteWorkout(id)).resolves.toMatchObject({ id });
+    await locked.service.deleteWorkout(id);
+    expect(locked.current.athlete.workouts.some(w => w.id === id)).toBe(false);
     const pending = world("pending");
     await expect(pending.service.deleteWorkout(id)).rejects.toThrow("pending write");
     await pending.service.recover("Calendar", "check");
     expect(pending.current.athlete.recovery).toHaveLength(3);
     await pending.service.recover("Calendar", "release");
-    await expect(pending.service.deleteWorkout(id)).resolves.toMatchObject({ id });
+    await pending.service.deleteWorkout(id);
+    expect(pending.current.athlete.workouts.some(w => w.id === id)).toBe(false);
   });
 
   it("keeps sign-in credentials out of snapshots and clears local records only on request", async () => {

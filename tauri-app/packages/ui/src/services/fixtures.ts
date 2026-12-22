@@ -119,6 +119,9 @@ function fixtureRuns(workouts: Workout[], index: number): Run[] {
     const nominal = nominalMiles.get(`${index}:${w.id}`) ?? w.miles;
     runs.push(run(`p${daysBetween(PLAN_START, w.day)}`, w.day, w.title, nominal * (.97 + rnd.nextDouble(.06)), pace, w.id, hard));
   }
+  // The first threshold session's reps ran 12 s/mi faster than the band's fast end, as the Kotlin fixture's intervals.
+  const fast = runs.find(r => r.id === "p2");
+  if (fast) fast.paceMiss = -12;
   return runs.sort((a, b) => b.day.localeCompare(a.day));
 }
 

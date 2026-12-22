@@ -215,30 +215,11 @@ export class StubServices implements Services {
     }, "Calendar");
   }
 
-  // BACKEND: LooseCalendarActions and runningcoach-data calendar writes.
-  saveWorkout(workout: Workout) {
-    return this.write(() => {
-      if (!workout.title.trim()) throw new Error("Enter a workout name.");
-      const index = this.athlete.workouts.findIndex(w => w.id === workout.id);
-      if (index >= 0) this.athlete.workouts[index] = clone(workout);
-      else this.athlete.workouts.push({ ...clone(workout), id: `workout-${++this.nextId}` });
-    }, "Calendar");
-  }
-
   // BACKEND: CalendarDeletes and runningcoach-domain DeleteCheck.
   deleteWorkout(id: string) {
     return this.write(() => {
       const workout = requireValue(this.athlete.workouts.find(w => w.id === id), "Workout no longer exists.");
-      this.athlete.workouts = this.athlete.workouts.filter(w => w.id !== id);
-      return clone(workout);
-    }, "Calendar");
-  }
-
-  // BACKEND: CalendarDeletes undo and runningcoach-data calendar writes.
-  restoreWorkout(workout: Workout) {
-    return this.write(() => {
-      if (this.athlete.workouts.some(w => w.id === workout.id)) throw new Error("This workout is already on the calendar.");
-      this.athlete.workouts.push(clone(workout));
+      this.athlete.workouts = this.athlete.workouts.filter(w => w !== workout);
     }, "Calendar");
   }
 

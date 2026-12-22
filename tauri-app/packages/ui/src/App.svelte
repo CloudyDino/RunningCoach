@@ -220,6 +220,7 @@
   }
   @media (max-width: 599px) {
     .shell { display: block; padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+    :global(html) { scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
     .rail { z-index: 1; height: auto; padding: 6px 12px; flex-direction: row; justify-content: space-between; border: 0; border-bottom: 1px solid var(--border); }
     .brand { padding: 0; }
     .switcher { width: auto; max-width: 52%; padding: 4px 8px; }

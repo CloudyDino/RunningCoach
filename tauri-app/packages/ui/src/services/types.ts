@@ -18,6 +18,8 @@ export interface Run {
   id: string; day: Day; title: string; miles: number; minutes: number; hard: boolean; race?: boolean; workoutId?: string;
   /** Moving pace, s/mi. */
   pace?: number; heartRate?: number;
+  /** How far the work ran from its target band, s/mi; negative is fast. */
+  paceMiss?: number;
 }
 export interface FitnessPoint { day: Day; fitness: number; fatigue: number; projected?: boolean }
 export interface ReadinessMetric {
@@ -80,9 +82,7 @@ export interface Services {
   dashboard(): DashboardState;
   reviewMove(workoutId: string, target: Day): MoveReview;
   moveWorkout(review: MoveReview, deviation?: string): Promise<void>;
-  saveWorkout(workout: Workout): Promise<void>;
-  deleteWorkout(id: string): Promise<Workout>;
-  restoreWorkout(workout: Workout): Promise<void>;
+  deleteWorkout(id: string): Promise<void>;
   saveSpan(span: SpanInput, id?: string): Promise<void>;
   deleteSpan(id: string): Promise<void>;
   resolveSpan(id: string, end: Day): Promise<void>;
