@@ -1,7 +1,8 @@
 <script lang="ts">
-  let { label, values, ceiling, highlight, outlined = [], phases = [], away = [] }: {
+  let { label, values, ceiling, highlight, outlined = [], phases = [], away = [], ticks, stacks, planned }: {
     label: string; values: number[]; ceiling?: number; highlight?: number; outlined?: number[];
-    phases?: string[]; away?: number[];
+    phases?: string[]; away?: number[]; ticks?: string[];
+    stacks?: { value: number; color: string }[][]; planned?: number;
   } = $props();
   const patternId = $props.id();
   const top = 14;
@@ -9,7 +10,7 @@
   const width = 540;
   const left = 32;
   const step = $derived((width - left - 7) / Math.max(1, values.length));
-  const max = $derived(Math.max(10, Math.ceil(Math.max(ceiling ?? 0, ...values) / 10) * 10));
+  const max = $derived(Math.max(10, Math.ceil(Math.max(ceiling ?? 0, planned ?? 0, ...values) / 10) * 10));
   const y = (value: number) => top + height - value / max * height;
   const bars = $derived(values.map((value, i) => ({
     value, x: left + i * step + step * .14, height: Math.max(away.includes(i) ? 5 : 1, (value / max) * height),
@@ -32,13 +33,24 @@
     <text x={width - 8} y={y(ceiling) - 4} text-anchor="end">ceiling {Math.round(ceiling)}</text>
   {/if}
   {#each bars as bar, i}
-    <rect x={bar.x} y={top + height - bar.height} width={step * .72} height={bar.height} rx="2"
-      fill={away.includes(i) ? `url(#${patternId})` : outlined.includes(i) ? "none" : i === highlight ? "var(--cyan)"
-        : phases[i] === "Build" ? "var(--accent)" : phases[i] === "Taper" ? "var(--tempo)" : "var(--past)"}
-      stroke={outlined.includes(i) ? "var(--secondary)" : "none"} stroke-dasharray="4 4">
-      <title>{Math.round(bar.value)}</title>
-    </rect>
-    {#if step >= 16 || i % 4 === 0}<text x={bar.x + step * .36} y="182" text-anchor="middle">{Math.round(bar.value)}</text>{/if}
+    {#if stacks?.[i]}
+      {#each stacks[i] as part, j}
+        <rect x={bar.x} y={y(stacks[i].slice(0, j + 1).reduce((sum, item) => sum + item.value, 0))}
+          width={step * .72} height={part.value / max * height} fill={part.color} />
+      {/each}
+    {:else}
+      <rect x={bar.x} y={top + height - bar.height} width={step * .72} height={bar.height} rx="2"
+        fill={away.includes(i) ? `url(#${patternId})` : outlined.includes(i) ? "none" : i === highlight ? "var(--cyan)"
+          : phases[i] === "Build" ? "var(--accent)" : phases[i] === "Taper" ? "var(--tempo)" : "var(--past)"}
+        stroke={outlined.includes(i) ? "var(--secondary)" : "none"} stroke-dasharray="4 4">
+        <title>{Math.round(bar.value)}</title>
+      </rect>
+    {/if}
+    {#if i === highlight && planned !== undefined}
+      <rect x={bar.x} y={y(planned)} width={step * .72} height={planned / max * height} rx="2"
+        fill="none" stroke="var(--cyan)" stroke-dasharray="3 3" />
+    {/if}
+    {#if step >= 16 || i % 4 === 0}<text x={bar.x + step * .36} y="182" text-anchor="middle">{ticks?.[i] ?? Math.round(bar.value)}</text>{/if}
   {/each}
 </svg>
 

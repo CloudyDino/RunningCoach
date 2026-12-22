@@ -42,6 +42,10 @@
     ? folderPlan.weeks.flatMap(w => w.workouts.map(item => ({ ...item, planId: folderPlan.id })))
     : session.athlete.workouts.filter(w => !w.planId || w.planId === planId));
   const workout = $derived(workouts.find(w => w.id === selected));
+  const completed = $derived(new Map(session.athlete.runs.flatMap(run => run.workoutId ? [[run.workoutId, run]] as const : [])));
+  const done = $derived(workout && completed.get(workout.id));
+  const workoutStatus = (item: Workout) => archived ? "Not applied" : completed.has(item.id) ? "Done"
+    : item.day < today ? "Missed" : item.planId ? "Planned" : "Calendar workout";
   const dates = $derived(monthGrid(month).map(day => ({
     day, entries: workouts.filter(w => w.day === day),
     spans: session.athlete.spans.filter(s => affectedBy(s, day)),
@@ -66,7 +70,7 @@
     month = monthStart(today);
     range = undefined;
     const list = agenda;
-    requestAnimationFrame(() => list?.querySelector(`[data-day="${today}"]`)?.scrollIntoView({ block: "nearest" }));
+    requestAnimationFrame(() => list?.querySelector(`[data-day="${today}"]`)?.scrollIntoView({ block: "start" }));
   }
   function shortcut(event: KeyboardEvent) {
     if (!shortcuts || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
@@ -98,7 +102,8 @@
     } catch (e) { error = (e as Error).message; }
   }
   function pointerDown(event: PointerEvent, day: Day, id?: string) {
-    if (!canEdit || !event.isPrimary || event.button !== 0 || !(event.currentTarget instanceof HTMLElement)) return;
+    if (!canEdit || (id && completed.has(id)) || !event.isPrimary || event.button !== 0 ||
+      !(event.currentTarget instanceof HTMLElement)) return;
     const current = { id: event.pointerId, x: event.clientX, y: event.clientY, start: day, workout: id, active: false,
       timer: undefined as ReturnType<typeof setTimeout> | undefined };
     gesture = current;
@@ -196,10 +201,10 @@
 {#if receipt}<div class="notice row"><p role="status">{receipt}</p>{#if undo}<button onclick={undoDelete} disabled={!canEdit}>Undo</button>{/if}</div>{/if}
 {#if error && !form}<p class="notice error" role="alert">{error}</p>{/if}
 
-{#snippet dayBody(entry: typeof dates[number])}
-  <button class="ghost date-number" aria-label={`Add time off for ${displayDate(entry.day)}`} aria-current={entry.day === today ? "date" : undefined}
+{#snippet dayBody(entry: typeof dates[number], phone = false)}
+  <button class={["ghost date-number", { "agenda-date": phone }]} aria-label={`Add time off for ${displayDate(entry.day)}`} aria-current={entry.day === today ? "date" : undefined}
     onclick={() => clickDay(entry.day)} onpointerdown={(e) => pointerDown(e, entry.day)} disabled={!canEdit}>
-    {Number(entry.day.slice(-2))}
+    {phone ? displayDate(entry.day) : Number(entry.day.slice(-2))}
   </button>
   {#each entry.spans as item (item.id)}
     <button class="span" data-kind={item.kind} title={`${item.kind} · ${item.note || item.availability}`}
@@ -208,10 +213,12 @@
     </button>
   {/each}
   {#each entry.entries as item (item.id)}
-    <button class="workout" data-kind={item.kind} aria-pressed={selected === item.id} title={item.title}
+    <button class="workout" data-kind={item.kind} data-status={workoutStatus(item)} aria-pressed={selected === item.id}
+      aria-describedby={`${phone ? "agenda" : "grid"}-status-${item.id}`} title={item.title}
       onclick={() => openWorkout(item.id)} onpointerdown={(e) => pointerDown(e, entry.day, item.id)}>
       <span class="workout-title">{item.title}</span>
       <small class="numeric">{item.kind === "Strength" ? duration(item.minutes) : distance(item.miles, units)}</small>
+      <span id={`${phone ? "agenda" : "grid"}-status-${item.id}`} hidden>{workoutStatus(item)}</span>
     </button>
   {/each}
 {/snippet}
@@ -238,8 +245,7 @@
         <div class="row spread"><h3>Week of {shortDate(week.key)}</h3><span class="numeric">{distance(week.total, units)}</span></div>
         {#each week.days as entry (entry.day)}
           <div class={{ "agenda-day": true, target: hover === entry.day }} data-day={entry.day}>
-            <p class="caption">{displayDate(entry.day)}</p>
-            {@render dayBody(entry)}
+            {@render dayBody(entry, true)}
             {#if !entry.entries.length && !entry.spans.length}<small>Rest</small>{/if}
           </div>
         {/each}
@@ -252,22 +258,23 @@
         <div><p class="caption">{displayDate(workout.day)} · {workout.kind}</p><h2>{workout.title}</h2></div>
         <button class="ghost" aria-label="Close workout details" onclick={() => selected = ""}><Icon name="Close" /></button>
       </div>
-      <div><span class="tag">{workout.planId ? "Planned" : "Calendar workout"}</span></div>
+      <div><span class="tag">{workoutStatus(workout)}</span></div>
       {#if workout.kind !== "Strength"}<Profile kind={workout.kind} />{/if}
       <details><summary>Show workout text</summary><p class="workout-text">{workout.notes || "No workout text."}</p></details>
       <table>
         <thead><tr><th></th><th scope="col">Planned</th><th scope="col">Done</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Distance</th><td class="numeric">{distance(workout.miles, units)}</td><td>–</td></tr>
-          <tr><th scope="row">Time</th><td class="numeric">{duration(workout.minutes)}</td><td>–</td></tr>
+          <tr><th scope="row">Distance</th><td class="numeric">{distance(workout.miles, units)}</td><td class="numeric">{done ? distance(done.miles, units) : "–"}</td></tr>
+          <tr><th scope="row">Time</th><td class="numeric">{duration(workout.minutes)}</td><td class="numeric">{done ? duration(done.minutes) : "–"}</td></tr>
         </tbody>
       </table>
+      {#if workoutStatus(workout) === "Missed"}<p class="muted">Not completed by the end of its day.</p>{/if}
       {#if workout.deviation}<p class="notice">Deviation accepted: {workout.deviation}</p>{/if}
       <div class="row">
-        <button disabled={!canEdit} onclick={() => { target = workout?.day ?? today; error = ""; form = "date"; }}>Move to…</button>
-        {#if !workout.planId}<button disabled={!canEdit} onclick={() => openEdit(workout)}>Edit workout</button>{/if}
+        <button disabled={!canEdit || !!done} onclick={() => { target = workout?.day ?? today; error = ""; form = "date"; }}>Move to…</button>
+        {#if !workout.planId}<button disabled={!canEdit || !!done} onclick={() => openEdit(workout)}>Edit workout</button>{/if}
       </div>
-      <div><button class="danger-button" disabled={!canEdit} onclick={() => { form = "delete"; error = ""; }}>Delete workout</button></div>
+      <div><button class="danger-button" disabled={!canEdit || !!done} onclick={() => { form = "delete"; error = ""; }}>Delete workout</button></div>
       {#if archived}<small>Apply this plan before editing its calendar workouts.</small>{/if}
     {:else}
       <p class="caption">Workout</p><p class="muted">Select a workout to see its steps and how it went.</p>
@@ -355,6 +362,8 @@
   .week-volume { display: grid; align-content: start; gap: 5px; }
   .workout, .span { min-height: 26px; padding: 4px 5px; text-align: left; min-width: 0; font-size: .84rem; }
   .workout { touch-action: none; border-color: color-mix(in srgb, var(--kind, var(--cyan)), var(--border)); display: grid; }
+  .workout[data-status="Done"] { background: color-mix(in srgb, var(--kind, var(--cyan)) 16%, var(--panel)); }
+  .workout[data-status="Missed"] { border-style: dashed; }
   .workout-title { overflow-wrap: anywhere; }
   .workout-title::before { content: ""; margin-right: 4px; }
   .workout[aria-pressed="true"] { outline: 1px solid var(--accent); outline-offset: -1px; }
@@ -362,7 +371,7 @@
   .span[data-kind="Away"] { background-image: repeating-linear-gradient(45deg, transparent 0 5px, color-mix(in srgb, var(--away) 18%, transparent) 5px 7px); }
   .workout-text { white-space: pre-wrap; font-family: var(--mono); }
   .agenda { display: none; }
-  @media (max-width: 1200px) {
+  @media (max-width: 1179px) {
     .calendar-layout { grid-template-columns: 1fr; }
     .drawer[data-open="false"] { display: none; }
     .drawer[data-open="true"] { grid-row: 1; }
@@ -370,7 +379,8 @@
   @media (max-width: 599px) {
     .calendar-grid { display: none; }
     .agenda { display: grid; }
-    .agenda-day { display: grid; gap: 5px; border-top: 1px solid var(--border); padding-top: 8px; }
+    .agenda-day { display: grid; gap: 5px; border-top: 1px solid var(--border); padding-top: 8px; scroll-margin-top: 65px; }
+    .agenda-date { font-family: var(--mono); font-size: .84rem; text-transform: uppercase; }
     .agenda-day button { min-height: 44px; }
     .calendar-legend { display: none; }
   }

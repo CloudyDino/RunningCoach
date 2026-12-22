@@ -21,3 +21,29 @@ The fixture clock is 9 December 2026, the clock used by Kotlin's `ScreenshotsTes
 Use `?scenario=sign-in`, `loading`, `empty`, `error`, `pending`, `locked`, or `no-plan`.
 `error` fails the first read so retry can be exercised. These scenarios do not reproduce the
 real services' transactional guarantees or rule and generator results.
+
+## Screenshot comparison
+
+Render the Kotlin `ScreenshotsTest` in an archived scratch checkout. Use `npm run build` in
+`tauri-app`, then run `npm run preview -w runningcoach-web -- --port 4273 --strictPort` and
+`npm run preview -w runningcoach-desktop -- --port 4274 --strictPort` in separate terminals.
+With Playwright Chromium and ImageMagick installed, run
+`node web-tests/capture.mjs <Kotlin screenshot directory> <output directory>`.
+Comparison PNGs put Kotlin on the left and Svelte on the right. The phone agenda images are
+Svelte-only; this desktop Kotlin screenshot suite has no corresponding phone calendar fixture.
+
+The comparison covers both themes, all five tabs, sign-in, a workout move review and the
+720 px Dashboard (16 pairs). The shell, card order and major layouts correspond, but there
+are known differences:
+
+- The Dashboard matches the volume chart's categories, not the oracle's full 12-week run history,
+  pace or wellness values. Fitness and Form use representative synthetic samples.
+- The calendar marks paired and missed workouts and shows representative planned-versus-done
+  values. Off-target intervals, activity links and excused/unshared details are still absent.
+  At compact widths, the detail panel stacks rather than opening over the month grid.
+- The Plan's initial validation/preview layout, available days, and charts are present; exact
+  readiness notices, generation and fitness projections still depend on the real service.
+- Suggestions uses shorter synthetic groups and simplified reviews/receipts. Settings has
+  additional fixture spans, and the inactive AI provider controls are not ported.
+- Native form controls have browser-specific rendering. Screens show representative copy and
+  dates, not all 117 Kotlin fixture states.

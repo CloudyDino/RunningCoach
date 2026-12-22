@@ -44,7 +44,8 @@
 </main>
 
 <style>
-  .connect { display: grid; place-items: center; min-height: 83dvh; padding: 32px 18px; }
+  .connect { display: grid; place-items: center; min-height: 94dvh; padding: 32px 18px;
+    background: radial-gradient(ellipse at 50% -25%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 56%); }
   form { width: min(100%, 440px); }
   h1 { font-size: 2rem; }
   .brand::before { content: ""; display: inline-block; margin-right: 8px; width: 10px; height: 10px; border-radius: 50%; background: var(--brand); }

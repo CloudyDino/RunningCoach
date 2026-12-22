@@ -2,7 +2,7 @@
   import type { Athlete, Services } from "../services/types";
   let { services, onAdded }: { services: Services; onAdded?: () => void } = $props();
   let id = $state("");
-  let athlete = $state<Athlete>();
+  let athlete = $state.raw<Athlete>();
   let error = $state("");
   let busy = $state(false);
   let lookupError = $state("");

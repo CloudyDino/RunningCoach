@@ -19,11 +19,13 @@ tauri-app/
 ├── apps/
 │   ├── desktop/
 │   │   ├── src-tauri/       # Tauri 2 shell; narrow commands into the domain
-│   │   ├── src/             # Svelte 5 + Vite + TS frontend (minimal for now)
+│   │   ├── src/             # Mounts the shared Svelte frontend with desktop chrome
 │   │   └── package.json
 │   └── web/
-│       ├── src/             # Svelte 5 + Vite + TS using the Rust Wasm package
+│       ├── src/             # Mounts the shared Svelte frontend with web chrome
 │       └── package.json
+├── packages/ui/             # Shared Svelte screens and typed stub services
+├── web-tests/               # Vitest, Playwright and axe
 └── docs/
     ├── DECISIONS.md         # every decision made during the migration, with dates
     ├── QUESTIONS.md         # open questions for the repo owner
@@ -38,7 +40,7 @@ tauri-app/
 - **Shared frontend** — desktop and web mount the Svelte 5 package in `packages/ui` with
   [synthetic services](docs/UI_STUBS.md). No credentials or remote writes are used.
 - **Web bridge** — the same domain exports a Wasm package through `wasm-bindgen`, exercised by
-  `wasm-pack test --node` and a Svelte/Vite browser build.
+  `wasm-pack test --node` separately from the stubbed frontends.
 - **Ported domain** — the generator, rules engine, verifier, calendar, and write-safety core.
 - **Ported data layer** — the intervals.icu client, preference records, and OAuth protocol helpers
   (`crates/data`); the OAuth loopback/platform adapters remain with the app layers.
@@ -63,6 +65,11 @@ npm run tauri -w runningcoach-desktop -- dev
 # Test the Wasm bridge separately when changing its Rust exports
 wasm-pack test --node crates/wasm-core
 ```
+
+Frontend tests: `npm run unit -w runningcoach-web-tests`. For end-to-end testing, build both frontends,
+run `npm exec -- playwright install chromium firefox webkit`, then `npm run test -w runningcoach-web-tests`.
+Playwright starts the preview servers itself. See [UI stubs](docs/UI_STUBS.md) for scenario URLs and
+notes on screenshot comparisons.
 
 ## Conventions
 

@@ -310,8 +310,10 @@ owns:
 ### 3. UI — 141 files
 
 The Svelte port lives in `packages/ui`; desktop and web inject chrome/capabilities and the same
-typed [stub services](UI_STUBS.md). The shell and sign-in now have a first native-DOM implementation.
-This is UI migration tracking, not a claim that the Rust service or Kotlin behavior is wired.
+typed [stub services](UI_STUBS.md). Sign-in and all five tabs have native-DOM implementations.
+The inventory lists source names relative to `src/commonMain/kotlin/com/runningcoach/ui/`,
+without `.kt`. Coverage means an equivalent surface or responsibility exists; it does not
+mean that every Kotlin state, copy variant, or calculation has a corresponding render.
 
 | Kotlin files | Svelte coverage |
 |---|---|
@@ -321,6 +323,12 @@ This is UI migration tracking, not a claim that the Rust service or Kotlin behav
 | `SuggestionsScreen`, `SuggestionsList`, `SuggestionsHolder`, `SuggestionsState`, `SuggestionsSession`, `SuggestionsWiring`, `SuggestionsSummary`, `SuggestionTriage`, `SuggestionSummary`, `SuggestionCardText`, `SuggestionViews`, `SuggestionsRecovery`, `AcceptPendingRecovery`, `AcceptRecoveryPanel`, `AwayCards`, `ThresholdConfirm` | Group filters, analysis refresh, before/after review, receipts, accept/reject, advisory rows, calendar workouts without a plan, Away revision, Realign, threshold pace, injury report/resolution and pending writes. The stub uses small synthetic groups and does not model every advisory/write-safety reason or the AI-copy action. |
 | `SettingsSections`, `AthleteSummaries`, `AthleteSummary`, `TimeOffComponents`, `TimeOffHolder`, `TimeOffSection`, `TimeOffLayout`, `TimeOffSession`, `TimeOffState`, `AwayPeriodsHolder`, `AwayPeriodsSection`, `AwayPeriodsState` | Account, replace key and log-out options, athlete list and add/remove, units/ceiling/theme/form, current and older spans and away-period edits. Credential and preference persistence is intentionally not wired. |
 | `RunningCoachApp`, `ConnectedShell`, `ConnectedSessionServices`, `AppShell`, `AppLayout`, `AppChrome`, `AppPlatform`, `ConnectScreen`, `ConnectHolder`, `PhoneFrame`, `Page`, `LockState`, `Shortcuts`, `ShortcutViews`, `PendingWritesPanel` | Shared shell, capabilities, responsive rail/tab bar, sign-in, switcher, write lock, recovery panels and desktop shortcuts. Loading UI is native DOM rather than a Compose runtime overlay. |
+| `ChangeCount`, `LoadRunner`, `PortableLoadRunner`, `LoadFailure`, `LoadErrorText` | Shared event subscription, Svelte effects, Promise-based reads, retry and inline alerts. Typed stale-data and provider-specific failures remain backend work. |
+| `Days`, `Format`, `Labels`, `Display`, `Entries` | `dates.ts`, `format.ts`, typed workout and preference states, local visible labels and CSS. Exact Kotlin rounding, all metadata and preference persistence are not yet covered. |
+| `CheckRow`, `FieldRow`, `StepRow`, `components/Buttons`, `components/Containers`, `components/Data`, `components/Inputs`, `components/Layout`, `components/Strips` | Native fieldsets, inputs and buttons, shared card/grid classes and SVG figures. Individual Compose wrappers aren't ported. |
+| `components/DateField`, `components/PickerLocale`, `components/PointerKind`, `components/Semantics`, `components/Sheets` | Native date control and readable date, Pointer Events, semantic HTML and ARIA, native modal dialogs. Calendars and IME use platform conventions. |
+| `components/AppIcons`, `components/Glow`, `theme/Motion`, `theme/Spacing`, `theme/Theme` | SVG icons and CSS variables, gradients, spacing and media queries. Compose drawables and motion wrappers are not used. |
+| `PlanHistoryGate`, `WriteResults` | Representative no-history validation, inline write receipts and recovery. The full history warning ladder, result wording, rename and partial-write states remain gaps. |
 
 ### 4. Parity-harness follow-ups
 

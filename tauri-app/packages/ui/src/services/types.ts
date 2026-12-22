@@ -13,11 +13,14 @@ export interface Workout {
   id: string; day: Day; title: string; kind: WorkoutKind; miles: number; minutes: number;
   notes: string; planId?: string; deviation?: string;
 }
-export interface Run { id: string; day: Day; title: string; miles: number; minutes: number; hard: boolean; race?: boolean }
+export interface Run {
+  id: string; day: Day; title: string; miles: number; minutes: number; hard: boolean; race?: boolean; workoutId?: string;
+}
 export interface FitnessPoint { day: Day; fitness: number; fatigue: number; projected?: boolean }
 export interface ReadinessMetric { label: string; value: string; percent: number; trend: number[] }
+export interface DistanceWeek { start: Day; easy: number; quality: number; unplanned: number }
 export interface DashboardState {
-  runs: Run[]; fitness: FitnessPoint[]; readiness: ReadinessMetric[]; weeklyMiles: number[];
+  runs: Run[]; fitness: FitnessPoint[]; readiness: ReadinessMetric[]; weeklyDistance: DistanceWeek[];
   upcoming: Workout[]; race?: Workout;
 }
 export type SpanKind = "Away" | "Holiday" | "Injury" | "Illness";

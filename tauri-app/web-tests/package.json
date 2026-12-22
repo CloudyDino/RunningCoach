@@ -2,7 +2,7 @@
   "name": "runningcoach-web-tests",
   "private": true,
   "type": "module",
-  "scripts": { "test": "playwright test", "unit": "vitest run" },
+  "scripts": { "test": "playwright test", "unit": "vitest run unit" },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.2",
     "@playwright/test": "^1.58.0",

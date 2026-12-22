@@ -13,11 +13,20 @@
   const monday = weekStart(today);
   const weekIndex = $derived(plan ? plan.weeks.findIndex(w => w.start === monday) : -1);
   const units = $derived(session.preferences.units);
-  const chartHistory = $derived(dashboard?.weeklyMiles ?? []);
-  const chartFuture = $derived(weekIndex >= 0 ? plan?.weeks.slice(weekIndex + 1, weekIndex + 5).map(w => w.miles) ?? [] : []);
+  const history = $derived(dashboard?.weeklyDistance ?? []);
+  const chartHistory = $derived(history.map(w => w.easy + w.quality + w.unplanned));
+  const chartFuture = $derived(weekIndex >= 0 ? plan?.weeks.slice(weekIndex + 1, weekIndex + 5) ?? [] : []);
   const thisWeek = $derived(chartHistory.at(-1) ?? 0);
-  const done = $derived(dashboard?.runs.filter(r => r.day >= monday && r.day <= today).length ?? 0);
   const planned = $derived(weekIndex >= 0 ? plan?.weeks[weekIndex] : undefined);
+  const done = $derived(dashboard?.runs.filter(r => r.day >= monday && r.day <= today &&
+    (!planned || planned.workouts.some(w => w.id === r.workoutId))).length ?? 0);
+  const average = $derived(chartHistory.slice(0, -1).reduce((sum, miles) => sum + miles, 0) /
+    Math.max(1, chartHistory.length - 1));
+  const chartStacks = $derived(history.map(w => [
+    { value: distanceIn(w.unplanned, units), color: "var(--history)" },
+    { value: distanceIn(w.easy, units), color: "var(--cyan)" },
+    { value: distanceIn(w.quality, units), color: "var(--tempo)" },
+  ]));
   const workout = $derived(dashboard?.upcoming.find(w => w.day === today));
   const tomorrow = $derived(dashboard?.upcoming.find(w => w.day === addDays(today, 1)));
   const nextDays = $derived(Array.from({ length: 7 }, (_, i) => {
@@ -31,14 +40,14 @@
 {#if dashboard}
   {#if plan}
     <section class="card season">
-      <div><p class="caption">{dashboard.race ? `Race · ${plan.name}` : "Plan"}</p>
+      <div><p class="caption">Plan</p>
         <h2>{plan.name}</h2>
-        <small>{dashboard.race ? `${daysBetween(today, dashboard.race.day)} days to race` : `${Math.max(0, plan.weeks.length - weekIndex - 1)} weeks left`}</small>
+        {#if dashboard.race}<small class="race-date">{shortDate(dashboard.race.day)} · {daysBetween(today, dashboard.race.day)} days to race</small>{/if}
       </div>
       <svg viewBox="0 0 650 38" width="100%" role="img" aria-label={`Season: week ${weekIndex + 1} of ${plan.weeks.length}`}>
         {#each plan.weeks as week, i (week.start)}
           <rect x={i * seasonStep + 1} y="15" rx="3" width={Math.max(1, seasonStep - 3)} height="12"
-            fill={week.away ? "var(--away)" : week.down ? "var(--border)" : week.phase === "Base" ? "var(--cyan)" : "var(--accent)"}
+            fill={week.away ? "var(--away)" : "var(--cyan)"}
             opacity={i < weekIndex ? ".55" : "1"}><title>Week {i + 1} · {week.phase}</title></rect>
         {/each}
         {#if weekIndex >= 0}
@@ -46,7 +55,7 @@
           <text x={(weekIndex + .5) * seasonStep} y="9" text-anchor="middle">you · wk {weekIndex + 1}</text>
         {/if}
       </svg>
-      <small>Week {weekIndex + 1} of {plan.weeks.length}{planned ? ` · ${planned.phase.toLowerCase()}` : ""}</small>
+      <div class="season-count"><strong class="figure">{Math.max(0, plan.weeks.length - Math.max(0, weekIndex))}</strong> <small>weeks left</small></div>
     </section>
   {/if}
   <div class="week">
@@ -57,16 +66,19 @@
       {:else}<p>{done} {done === 1 ? "run" : "runs"} this week.</p>{/if}
       <div class="row metrics">
         <div><p class="caption">Last week</p><strong>{distance(chartHistory.at(-2) ?? 0, units)}</strong></div>
-        <div><p class="caption">12-wk avg</p><strong>{distance(chartHistory.reduce((s, n) => s + n, 0) / Math.max(1, chartHistory.length), units)}</strong></div>
-        <div><p class="caption">Runs</p><strong>{dashboard.runs.length}</strong></div>
+        <div><p class="caption">12-wk avg</p><strong>{distance(average, units)}</strong></div>
+        <div><p class="caption">Runs</p><strong>{dashboard.runs.length}</strong> <small>in 13 wk</small></div>
       </div>
     </section>
     <section class="card stack">
       <h2>Running distance by week</h2>
       <div class="row muted legend"><span>Easy</span><span>Threshold and faster</span><span>Not in the plan</span><span>Planned</span><span>Ceiling</span></div>
       {#if chartHistory.length}
-        <Bars label={`Running distance by week (${unitLabel(units)})`} values={[...chartHistory, ...chartFuture].map(v => distanceIn(v, units))}
-          highlight={chartHistory.length - 1} outlined={chartFuture.map((_, i) => i + chartHistory.length)}
+        <Bars label={`Running distance by week (${unitLabel(units)})`}
+          values={[...chartHistory, ...chartFuture.map(w => w.miles)].map(v => distanceIn(v, units))}
+          ticks={[...history, ...chartFuture].map(w => String(Number(w.start.slice(-2))))} stacks={chartStacks}
+          planned={planned ? distanceIn(planned.miles, units) : undefined}
+          highlight={history.length - 1} outlined={chartFuture.map((_, i) => i + history.length)}
           ceiling={distanceIn(session.preferences.ceiling, units)} />
       {:else}<p class="muted">No runs in the last 12 weeks.</p>{/if}
     </section>
@@ -150,15 +162,17 @@
 <style>
   .season { display: grid; grid-template-columns: minmax(125px, 1fr) minmax(200px, 2fr) auto; gap: var(--gap); align-items: center; }
   .season h2 { margin: 4px 0; }
+  .season-count { display: grid; justify-items: end; }
+  .race-date { display: none; }
   svg text { fill: var(--ink); font: 10px var(--mono); }
   .week { display: grid; grid-template-columns: minmax(215px, 3fr) minmax(0, 5fr); gap: var(--gap); align-items: center; }
-  .big { color: var(--figure); font-size: clamp(2.7rem, 6vw, 5.2rem); line-height: 1.05; }
+  .big { color: var(--figure); font-size: clamp(3.55rem, 6.4vw, 5.2rem); line-height: 1.05; }
   .unit { font-size: 1.55rem; }
   .figures > p:not(.caption) { font-size: 1.35rem; }
   .metrics { gap: 18px; }
   .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; background: var(--cyan); border-radius: 2px; margin-right: 5px; }
   .legend span:nth-child(2)::before { background: var(--tempo); }
-  .legend span:nth-child(3)::before { background: var(--secondary); }
+  .legend span:nth-child(3)::before { background: var(--history); }
   .legend span:nth-child(4)::before { background: none; border: 1px dashed var(--secondary); }
   .legend span:nth-child(5)::before { height: 1px; background: none; border-top: 1px dashed var(--secondary); vertical-align: middle; }
   .today-grid { display: grid; grid-template-columns: 5fr 4fr 3fr; gap: var(--gap); }
@@ -169,5 +183,9 @@
   @media (max-width: 939px) {
     .today-grid, .week { grid-template-columns: 1fr; }
   }
-  @media (max-width: 700px) { .season { grid-template-columns: 1fr; } }
+  @media (max-width: 599px) {
+    .season { grid-template-columns: 1fr; }
+    .race-date { display: block; }
+    .season-count { display: none; }
+  }
 </style>

@@ -1,0 +1,326 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+async function open(page: Page, tab = "Dashboard", scenario?: string) {
+  await page.goto(scenario ? `./?scenario=${scenario}` : "./");
+  if (tab !== "Dashboard") await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: tab }).click();
+  await expect(page.getByRole("heading", { name: tab, exact: true })).toBeVisible();
+}
+
+const dialog = (page: Page) => page.getByRole("dialog");
+const calendarDay = (page: Page, date: string) => page.locator(`[data-day="${date}"]:visible`);
+
+test("OAuth cancellation, API-key connect, remember choice and athlete switch", async ({ page }) => {
+  await page.goto("./?scenario=sign-in");
+  await page.getByRole("button", { name: "Sign in with intervals.icu" }).click();
+  await page.getByRole("button", { name: "Cancel sign-in" }).click();
+  await expect(page.getByRole("button", { name: "Sign in with intervals.icu" })).toBeEnabled();
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Enter your API key and athlete id");
+  await page.getByLabel("API key").fill("synthetic-key");
+  await page.getByLabel("Your athlete id").fill("i100001");
+  await page.getByLabel("Remember me on this device").check();
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Switch athlete: Alex Rivera" }).click();
+  await dialog(page).getByRole("button", { name: /Jordan Kim/ }).click();
+  await expect(page.getByRole("button", { name: "Switch athlete: Jordan Kim" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Keyboard shortcuts" })).toHaveCount(0);
+});
+
+test("OAuth sign-in and disconnect", async ({ page }) => {
+  await page.goto("./?scenario=sign-in");
+  await page.getByRole("button", { name: "Sign in with intervals.icu" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await dialog(page).getByRole("button", { name: "Disconnect" }).click();
+  await expect(page.getByRole("heading", { name: "Connect intervals.icu" })).toBeVisible();
+});
+
+test("dashboard charts, wellness and keyboard-readable Fitness", async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole("img", { name: /Season: week 2/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Running distance by week" })).toBeVisible();
+  await page.getByText("Show 14-day trends").click();
+  await expect(page.getByRole("img", { name: /^HRV:/ })).toBeVisible();
+  await page.getByText("Show Fitness chart as text").click();
+  await expect(page.getByRole("columnheader", { name: "Fatigue" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Next 7 days" })).toBeVisible();
+});
+
+test("calendar swaps, deletes and restores a workout; navigates to today", async ({ page }) => {
+  await open(page, "Calendar");
+  await page.getByRole("button", { name: "Next month" }).click();
+  await expect(page.getByRole("heading", { name: "January 2027" })).toBeVisible();
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "December 2026" })).toBeVisible();
+  await calendarDay(page, "2026-12-08").getByRole("button", { name: /Easy.*strides/ }).click();
+  const drawer = page.getByRole("complementary", { name: "Workout details" });
+  await expect(drawer.getByRole("cell", { name: "3.9 mi" })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Move to…" })).toBeDisabled();
+  const origin = calendarDay(page, "2026-12-09");
+  const destination = calendarDay(page, "2026-12-10");
+  await expect(origin.getByRole("button", { name: /2 × 15 min T/ })).toBeInViewport();
+  await origin.getByRole("button", { name: /2 × 15 min T/ }).click();
+  await page.getByRole("button", { name: "Move to…" }).click();
+  await dialog(page).getByLabel("Move to").fill("2026-12-10");
+  await dialog(page).getByRole("button", { name: "Review move" }).click();
+  await expect(dialog(page).getByRole("heading", { name: "Swap" })).toBeVisible();
+  await expect(dialog(page).getByText("No rule conflicts")).toBeVisible();
+  await dialog(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect(destination.getByRole("button", { name: /2 × 15 min T/ })).toBeVisible();
+  await page.getByRole("button", { name: "Delete workout" }).click();
+  await dialog(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(destination.getByRole("button", { name: /2 × 15 min T/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(destination.getByRole("button", { name: /2 × 15 min T/ })).toBeVisible();
+  await page.getByRole("button", { name: "Move to…" }).click();
+  await dialog(page).getByLabel("Move to").fill("2026-12-14");
+  await dialog(page).getByRole("button", { name: "Review move" }).click();
+  await expect(dialog(page).getByText("The destination falls in a time-off period.")).toBeVisible();
+  const save = dialog(page).getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeDisabled();
+  await dialog(page).getByLabel("Accept deviation").check();
+  await dialog(page).getByLabel("Reason").fill("Travel workout moved with coach approval");
+  await save.click();
+  await expect(calendarDay(page, "2026-12-14").getByRole("button", { name: /2 × 15 min T/ })).toBeVisible();
+});
+
+test("calendar creates and edits a loose workout and saves a time-off span", async ({ page }) => {
+  await open(page, "Calendar");
+  await page.getByRole("button", { name: "Add workout" }).click();
+  await dialog(page).getByLabel("Workout name").fill("Track practice");
+  await dialog(page).getByLabel("Distance").fill("3");
+  await dialog(page).getByLabel("Duration").fill("30");
+  await dialog(page).getByRole("button", { name: "Save" }).click();
+  await calendarDay(page, "2026-12-09").getByRole("button", { name: /Track practice/ }).click();
+  await page.getByRole("button", { name: "Edit workout" }).click();
+  await dialog(page).getByLabel("Workout name").fill("Easy track run");
+  await dialog(page).getByRole("button", { name: "Save" }).click();
+  await expect(calendarDay(page, "2026-12-09").getByRole("button", { name: /Easy track run/ })).toBeVisible();
+  await page.getByRole("button", { name: "Add time off", exact: true }).click();
+  await dialog(page).getByLabel("First day").fill("2026-12-21");
+  await dialog(page).getByLabel("Last day").fill("2026-12-23");
+  await dialog(page).getByLabel("Availability").selectOption("Limited");
+  await dialog(page).getByLabel("Max minutes per day").fill("45");
+  await dialog(page).getByLabel("Note").fill("Travel window");
+  await dialog(page).getByRole("button", { name: "Save" }).click();
+  await expect(calendarDay(page, "2026-12-22").getByRole("button", { name: /Travel window.*45 min/ })).toBeVisible();
+});
+
+test("desktop pointer drags a workout and marks a time-off range", async ({ page }, info) => {
+  test.skip(info.project.name === "phone", "Desktop pointer input only.");
+  await open(page, "Calendar");
+  const from = calendarDay(page, "2026-12-09").getByRole("button", { name: /2 × 15 min T/ });
+  const target = calendarDay(page, "2026-12-11");
+  await expect(from).toBeVisible();
+  const a = (await from.boundingBox())!;
+  const b = (await target.boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(dialog(page).getByRole("heading", { name: "Move", exact: true })).toBeVisible();
+  await dialog(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect(target.getByRole("button", { name: /2 × 15 min T/ })).toBeVisible();
+  const start = (await calendarDay(page, "2026-12-14").getByRole("button", { name: /Add time off for/ }).boundingBox())!;
+  const end = (await calendarDay(page, "2026-12-17").boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(dialog(page).getByLabel("First day")).toHaveValue("2026-12-14");
+  await expect(dialog(page).getByLabel("Last day")).toHaveValue("2026-12-17");
+});
+
+test("phone agenda lifts a workout only after a touch hold", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "CDP drives genuine touch input in Chromium.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "Calendar");
+  const source = calendarDay(page, "2026-12-09").getByRole("button", { name: /2 × 15 min T/ });
+  const target = calendarDay(page, "2026-12-10");
+  await source.scrollIntoViewIfNeeded();
+  const a = (await source.boundingBox())!;
+  const b = (await target.boundingBox())!;
+  const touch = await context.newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const from = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+  const to = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+  await expect(calendarDay(page, "2026-12-09")).toHaveClass(/target/);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [to] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(dialog(page).getByRole("heading", { name: "Swap" })).toBeVisible();
+  await dialog(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect(target.getByRole("button", { name: /2 × 15 min T/ })).toBeVisible();
+});
+
+test("builds a preview, creates a folder, reviews replacement and edits its goal", async ({ page }) => {
+  await open(page, "Plan");
+  await page.getByRole("button", { name: "Create only" }).click();
+  await expect(page.getByRole("alert")).toContainText("Add a race date");
+  await page.getByLabel("Plan name").fill("Winter block");
+  await page.getByLabel("Race distance").selectOption("Half marathon");
+  await page.getByLabel("Race date").fill("2027-03-21");
+  await page.getByRole("button", { name: "More runs per week" }).click();
+  await page.getByRole("radio", { name: /Norwegian Singles/ }).check();
+  await page.getByRole("button", { name: "Add a race result" }).click();
+  await dialog(page).getByLabel("Finish time").fill("48:30");
+  await dialog(page).getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("Manual race · 10K in 48:30", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Fitness projection" })).toBeVisible();
+  await page.getByRole("button", { name: "Create only" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Plan created." })).toBeVisible();
+  await page.getByRole("button", { name: "Apply plan" }).click();
+  await expect(dialog(page).getByText(/replaces .* workouts from Spring Half/)).toBeVisible();
+  await dialog(page).getByRole("button", { name: "Apply to Alex's calendar" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Plan applied." })).toBeVisible();
+  await page.getByRole("button", { name: "Edit goal" }).click();
+  await dialog(page).getByLabel("Goal time").fill("1:46:03");
+  await dialog(page).getByRole("button", { name: "Save goal" }).click();
+  await expect(page.getByText("1:46:03", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Realign", exact: true }).click();
+  await expect(dialog(page).getByRole("img", { name: /Realigned weekly volume/ })).toBeVisible();
+  await dialog(page).getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Realigned plan applied." })).toBeVisible();
+});
+
+test("creates and applies a non-race plan from the preview", async ({ page }) => {
+  await open(page, "Plan");
+  await page.getByRole("button", { name: "Base building" }).click();
+  await page.getByLabel("Weeks", { exact: true }).fill("8");
+  await expect(page.getByRole("heading", { name: "Weekly volume" })).toBeVisible();
+  await page.getByRole("button", { name: "Create and apply" }).click();
+  await dialog(page).getByRole("button", { name: "Apply to Alex's calendar" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Plan created and applied." })).toBeVisible();
+});
+
+test("filters and reviews suggestions, accepts, rejects and reads receipts", async ({ page }) => {
+  await open(page, "Suggestions");
+  await page.getByRole("button", { name: /^Long run/ }).click();
+  await page.getByRole("button", { name: "Review: Move the long run" }).click();
+  await expect(dialog(page).getByRole("columnheader", { name: "Add" })).toBeVisible();
+  await dialog(page).getByRole("button", { name: "Accept" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Changes applied." })).toBeVisible();
+  await page.getByRole("button", { name: "Review: Shorten the long run" }).click();
+  await dialog(page).getByRole("button", { name: "Reject" }).click();
+  await page.getByRole("button", { name: /^Receipts/ }).click();
+  await expect(page.getByText("Accepted · Changes applied.")).toBeVisible();
+  await expect(page.getByText("Rejected · Suggestion rejected. No changes were made.")).toBeVisible();
+});
+
+test("accepts a calendar-only suggestion without an applied plan", async ({ page }) => {
+  await open(page, "Suggestions", "no-plan");
+  await page.getByRole("button", { name: "Review: Move the calendar workout" }).click();
+  await dialog(page).getByRole("button", { name: "Accept" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Changes applied." })).toBeVisible();
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await expect(calendarDay(page, "2026-12-10").getByRole("button", { name: /Easy 5 mi/ })).toBeVisible();
+});
+
+test("applies an Away revision, confirms threshold pace and reports and resolves injury", async ({ page }) => {
+  await open(page, "Suggestions");
+  await page.getByRole("button", { name: /^Away \d/ }).click();
+  await page.getByRole("button", { name: "Review", exact: true }).first().click();
+  await dialog(page).getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Away revision applied." })).toBeVisible();
+  await page.getByRole("button", { name: /^To review/ }).click();
+  await page.getByRole("button", { name: "Change threshold" }).click();
+  await dialog(page).getByLabel("New threshold pace").fill("7:05");
+  await dialog(page).getByRole("button", { name: "Change threshold" }).click();
+  await expect(page.getByText("7:05 /mi")).toBeVisible();
+  await page.getByRole("button", { name: "Report injury or illness" }).click();
+  await dialog(page).getByLabel("Note").fill("Sore left calf");
+  await dialog(page).getByRole("button", { name: "Report", exact: true }).click();
+  await expect(page.getByText(/Injury or illness since .*Sore left calf/)).toBeVisible();
+  await page.getByRole("button", { name: "Mark resolved", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Resolve" }).click();
+  await expect(page.getByText("Injury or illness marked resolved.")).toBeVisible();
+});
+
+test("settings units, ceiling, theme and form, adds athlete and manages older time off", async ({ page }) => {
+  await open(page, "Settings");
+  await page.getByRole("button", { name: "Kilometres" }).click();
+  await expect(page.getByRole("button", { name: "Kilometres" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await expect(page.locator(".app")).toHaveAttribute("data-theme", "Light");
+  await page.getByRole("button", { name: "Percent of fitness" }).click();
+  await expect(page.getByRole("button", { name: "Percent of fitness" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Weekly ceiling (km)").fill("65");
+  await page.getByRole("button", { name: "Save ceiling" }).click();
+  await expect(page.getByText("Weekly ceiling saved.")).toBeVisible();
+  await page.getByLabel("Athlete id", { exact: true }).fill("i100009");
+  await page.getByRole("button", { name: "Add athlete", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Remove Athlete i100009" })).toBeVisible();
+  await page.getByText("Show older (1)").click();
+  await page.getByRole("button", { name: "Edit away: Autumn trip" }).click();
+  await dialog(page).getByLabel("Note").fill("Autumn trip updated");
+  await dialog(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Autumn trip updated", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await dialog(page).getByLabel(/Remove all local data/).check();
+  await dialog(page).getByRole("button", { name: "Log out", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Connect intervals.icu" })).toBeVisible();
+});
+
+test("loading, first-read error, empty results, pending writes and lock scenarios", async ({ page }) => {
+  await open(page, "Dashboard", "loading");
+  await expect(page.getByText("Loading…", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Running distance by week" })).toBeVisible();
+  await open(page, "Dashboard", "error");
+  await expect(page.getByRole("alert")).toContainText("Couldn't load data");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Running distance by week" })).toBeVisible();
+  await open(page, "Dashboard", "empty");
+  await expect(page.getByText("No runs in the last 12 weeks.").first()).toBeVisible();
+  await open(page, "Calendar", "pending");
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "The earlier request could still arrive after release." })).toBeVisible();
+  await page.getByRole("button", { name: /I've checked intervals.icu/ }).click();
+  await expect(page.getByRole("heading", { name: "Pending write" })).toHaveCount(0);
+  for (const [tab, action] of [["Plan", "Create only"], ["Suggestions", "Change threshold"]]) {
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: tab }).click();
+    await expect(page.getByRole("heading", { name: "Pending write" })).toBeVisible();
+    await expect(page.getByRole("button", { name: action })).toBeDisabled();
+    await page.getByRole("button", { name: /I've checked intervals.icu/ }).click();
+    await expect(page.getByRole("heading", { name: "Pending write" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: action })).toBeEnabled();
+  }
+  await open(page, "Calendar", "locked");
+  await expect(page.getByRole("button", { name: "Add workout" })).toBeDisabled();
+  await page.getByRole("button", { name: /I've checked intervals.icu/ }).click();
+  await expect(page.getByRole("button", { name: "Add workout" })).toBeEnabled();
+});
+
+test("desktop frontend enables shortcuts and native modal focus", async ({ page }) => {
+  await page.goto("http://127.0.0.1:4174/");
+  await expect(page.getByRole("heading", { name: "Running distance by week" })).toBeVisible();
+  const trigger = page.getByRole("button", { name: "Keyboard shortcuts" });
+  await trigger.press("Enter");
+  await expect(dialog(page).getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
+  await page.keyboard.press(`${mac ? "Meta" : "Control"}+2`);
+  await expect(page.getByRole("heading", { name: "December 2026" })).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("heading", { name: "January 2027" })).toBeVisible();
+});
+
+test("axe checks sign-in and all five screens in the production bundle", async ({ page }) => {
+  const audit = async (screen: string) => {
+    const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.failureSummary) })), screen).toEqual([]);
+  };
+  await page.goto("./?scenario=sign-in");
+  await expect(page.getByRole("heading", { name: "Connect intervals.icu" })).toBeVisible();
+  await audit("Sign-in");
+  await open(page);
+  for (const [tab, heading] of [["Dashboard", "Running distance by week"], ["Calendar", "December 2026"],
+    ["Plan", "Preview"], ["Suggestions", "Away periods"], ["Settings", "Account"]]) {
+    if (tab !== "Dashboard") await page.getByRole("button", { name: tab, exact: true }).click();
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await audit(tab);
+  }
+});

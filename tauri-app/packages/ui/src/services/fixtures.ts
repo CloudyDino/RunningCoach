@@ -59,9 +59,9 @@ function fixturePlan(index: number) {
       workout(3, "Easy", `Easy ${easy.toFixed(1)} mi`, easy, "Run at easy effort."),
       down ? workout(5, "Easy", `Easy ${miles(5).toFixed(1)} mi`, miles(5), "Run at easy effort.")
         : workout(5, "Intervals", "5 × 1 km I", miles(6.5), "Warm up\n5 × 1 km I\nCool down"),
-      workout(6, "Long", `Long run ${long.toFixed(1)} mi`, long, "Run at easy effort."),
+      i === plan.weeks.length - 1 ? workout(6, "Race", "Spring Half", 13.1, "Goal: 1:45:00")
+        : workout(6, "Long", `Long run ${long.toFixed(1)} mi`, long, "Run at easy effort."),
     ];
-    if (i === plan.weeks.length - 1) workouts.push(workout(6, "Race", "Spring Half", 13.1, "Goal: 1:45:00"));
     return { ...week, workouts, down, miles: workouts.reduce((sum, w) => sum + w.miles, 0) };
   });
   return plan;
@@ -120,12 +120,16 @@ export function fixtureAthlete(index: number, empty: boolean, noPlan: boolean): 
   const workouts = noPlan ? [
     { id: "loose-run", day: today, title: "Easy 5 mi", miles: 5, minutes: 47, notes: "Run at easy effort.", kind: "Easy" as const },
   ] : plan.weeks.flatMap(w => w.workouts.map(workout => ({ ...workout, planId: plan.id })));
+  const paired = workouts.filter(w => w.day < today && w.day !== "2026-12-03").reverse();
   return {
     workouts, spans, plans: noPlan ? [] : [plan], appliedPlanId: noPlan ? null : plan.id, threshold: 435, recovery: [],
     runs: [
-      { id: "recent", day: "2026-12-08", title: "Easy 4.0 mi + strides", miles: 3.9 - index / 2, minutes: 38, hard: false },
-      ...Array.from({ length: 49 }, (_, i) => ({
-        id: `run-${i}`, day: addDays(today, -3 - Math.floor(i * 1.65)), title: i === 6 ? "10K race" : i % 4 === 2 ? "Tempo run" : "Easy run",
+      ...paired.map((w, i) => ({
+        id: i === 0 ? "recent" : `paired-${w.id}`, workoutId: w.id, title: w.title, day: w.day,
+        miles: Math.max(0, w.miles - .1), minutes: w.minutes + 3, hard: w.kind === "Threshold" || w.kind === "Intervals",
+      })),
+      ...Array.from({ length: 50 - paired.length }, (_, i) => ({
+        id: `run-${i}`, day: addDays(today, -10 - Math.floor(i * 1.6)), title: i === 6 ? "10K race" : i % 4 === 2 ? "Tempo run" : "Easy run",
         miles: i === 6 ? 6.2 : 5 + i % 3 / 2 - index / 2, minutes: i === 6 ? 48.5 : 43 + i % 8,
         hard: i % 4 === 2, race: i === 6,
       })),

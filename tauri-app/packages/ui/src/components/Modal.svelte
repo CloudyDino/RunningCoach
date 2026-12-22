@@ -5,16 +5,22 @@
   const headingId = $props.id();
   let dialog: HTMLDialogElement;
   $effect(() => {
-    dialog.showModal();
-    return () => dialog.close();
+    const element = dialog;
+    element.showModal();
+    return () => element.close();
   });
+  function dismiss(event: Event) {
+    event.preventDefault();
+    dialog.close();
+    close();
+  }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby={headingId} oncancel={close}>
+<dialog bind:this={dialog} aria-labelledby={headingId} oncancel={dismiss}>
   <div class="stack">
     <header class="row spread">
       <h2 id={headingId}>{title}</h2>
-      <button class="ghost" aria-label="Close" onclick={close}><Icon name="Close" /></button>
+      <button class="ghost" aria-label="Close" onclick={dismiss}><Icon name="Close" /></button>
     </header>
     {@render children()}
   </div>

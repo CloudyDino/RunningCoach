@@ -26,8 +26,8 @@ duplicating logic across native/web), say so and I'll restructure before more is
 ## 2. Wasm/web target — resolved
 
 The first native-and-web vertical slice is now implemented: `crates/wasm-core` uses `wasm-bindgen`,
-`apps/web` executes the exported domain call in a Svelte page, and CI runs the Wasm package under Node.
-Broader browser E2E coverage remains pending with the rest of the UI port.
+and CI runs the Wasm package under Node. Both Svelte apps now use the same synthetic `Services` adapter.
+The web build and its browser coverage deliberately do not load Wasm; the adapter will be wired separately.
 
 ## 3. Port order — generator next, or rules/verifier first?
 
@@ -64,3 +64,9 @@ validate, verify, realign) as each piece lands, or keep them minimal until the U
 Issue #22 describes a parity harness (golden fixtures from the Kotlin app, proptest suites, Playwright
 end-to-end). Should I build the golden-fixture harness now (it needs the Kotlin app to emit reference plans),
 or wait until the generator is ported? (I'd wait — the harness is only meaningful once there's a generator.)
+
+## 9. Stubbed frontend distribution
+
+The migration builds currently open a synthetic athlete so the main flows can be tried without
+credentials. Keep them marked as preview builds; remove stub mounting when the real service is
+available. If a standalone demo is still useful then, decide how to expose it separately from sign-in.

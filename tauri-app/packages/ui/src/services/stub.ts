@@ -164,9 +164,15 @@ export class StubServices implements Services {
         { label: "HRV", value: "64 ms", percent: 70, trend: [59, 60, 58, 60, 61, 58, 63, 65, 61, 60, 63, 60, 65, 64] },
         { label: "Sleep", value: "7 h 42 min", percent: 76, trend: [6, 8, 7, 7, 8, 6, 7, 8, 7, 8, 6, 7, 8, 8] },
       ] : [],
-      weeklyMiles: runs.length ? Array.from({ length: 8 }, (_, i) => {
-        const start = addDays(weekStart(today), (i - 7) * 7);
-        return runs.filter(r => r.day >= start && r.day < addDays(start, 7)).reduce((sum, r) => sum + r.miles, 0);
+      weeklyDistance: runs.length ? Array.from({ length: 13 }, (_, i) => {
+        const start = addDays(weekStart(today), (i - 12) * 7);
+        const end = addDays(start, 7);
+        const week = { start, easy: 0, quality: 0, unplanned: 0 };
+        for (const run of runs) {
+          if (run.day < start || run.day >= end) continue;
+          week[!run.workoutId ? "unplanned" : run.hard ? "quality" : "easy"] += run.miles;
+        }
+        return week;
       }) : [],
       upcoming: workouts.filter(w => w.day >= today && w.day < addDays(today, 7)).sort((a, b) => a.day.localeCompare(b.day)),
       race: workouts.find(w => w.kind === "Race" && w.day >= today),

@@ -23,9 +23,12 @@
   let overlay = $state<"athletes" | "add" | "shortcuts">();
   const athlete = $derived(session?.athletes.find(a => a.id === session?.athleteId));
   const initials = $derived(athlete?.name.split(" ").slice(0, 2).map(p => p[0]).join("") ?? "");
+  const athleteDetail = $derived(session && (session.athleteId === session.connection?.ownerId
+    ? `You · coaching ${session.athletes.length - 1}` : session.athleteId));
   const reviewCount = $derived(session?.athlete.suggestions.filter(s => s.status === "Open" && s.group !== "For information").length ?? 0);
   const mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
   const cmd = mac ? "⌘" : "Ctrl";
+  const suggestionCountId = $props.id();
 
   onMount(() => {
     const dispose = services.subscribe(event => {
@@ -82,17 +85,22 @@
     <div class="shell">
       <aside class="rail" aria-label="RunningCoach sidebar">
         <strong class="brand">RunningCoach</strong>
-        <button class="switcher" aria-label={`Switch athlete: ${athlete?.name}`} onclick={() => { panelError = ""; overlay = "athletes"; }}>
+        <button class="switcher" onclick={() => { panelError = ""; overlay = "athletes"; }}>
+          <span class="sr-only">Switch athlete:</span>
           <span class="avatar" aria-hidden="true">{initials}</span>
-          <span class="athlete-name"><strong>{athlete?.name}</strong><small>{session.athleteId === session.connection.ownerId ? `You · coaching ${session.athletes.length - 1}` : session.athleteId}</small></span>
+          <span class="athlete-name"><strong>{athlete?.name}</strong><small>{athleteDetail}</small></span>
           <Icon name="Chevron" />
         </button>
         <nav aria-label="Main navigation">
           {#each tabs as page (page)}
-            <button aria-current={tab === page ? "page" : undefined} aria-label={page}
+            <button aria-current={tab === page ? "page" : undefined}
+              aria-describedby={page === "Suggestions" && reviewCount ? suggestionCountId : undefined}
               title={page} class={{ ghost: true, bottom: page === "Settings" }} onclick={() => navigate(page)}>
               <Icon name={page} /><span>{page}</span>
-              {#if page === "Suggestions" && reviewCount}<small class="nav-count tag">{reviewCount}</small>{/if}
+              {#if page === "Suggestions" && reviewCount}
+                <small class="nav-count tag" aria-hidden="true" data-count={reviewCount}></small>
+                <span id={suggestionCountId} hidden>{reviewCount} to review</span>
+              {/if}
             </button>
           {/each}
         </nav>
@@ -178,6 +186,7 @@
   nav button { display: flex; gap: 12px; align-items: center; min-height: 41px; text-align: left; color: var(--secondary); }
   nav button[aria-current] { color: var(--ink); }
   .nav-count { margin-left: auto; }
+  .nav-count::before { content: attr(data-count); }
   .bottom { margin-top: auto; }
   .connection { border-top: 1px solid var(--border); display: flex; align-items: center; gap: 10px; padding: 14px 10px 5px; font-size: .82rem; }
   .dot { width: 7px; height: 7px; border-radius: 100%; background: var(--good); flex: 0 0 7px; }
@@ -194,7 +203,8 @@
     .rail { align-items: stretch; }
     .brand { font-size: 0; justify-content: center; }
     .switcher { justify-content: center; }
-    .athlete-name, .switcher :global(svg), .connection span:last-child, .nav-count { display: none; }
+    .athlete-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .switcher :global(svg), .connection span:last-child, .nav-count { display: none; }
     nav button { flex-direction: column; justify-content: center; gap: 2px; padding: 5px 0; font-size: .72rem; }
     .page { padding: 20px; }
   }
