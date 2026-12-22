@@ -5,8 +5,11 @@ import { expect, test } from "./guard";
 
 async function open(page: Page, tab = "Dashboard", scenario?: string) {
   await page.goto(scenario ? `./?scenario=${scenario}` : "./");
-  if (tab !== "Dashboard") await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: tab }).click();
-  await expect(page.getByRole("heading", { name: tab, exact: true })).toBeVisible();
+  const item = page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: tab });
+  if (tab !== "Dashboard") await item.click();
+  // Calendar retitles the page with its month once its read lands, so wait for the shell's own markers, not the heading.
+  await expect(item).toHaveAttribute("aria-current", "page");
+  if (scenario !== "loading") await expect(page.locator("main#main")).not.toHaveAttribute("aria-busy", "true");
 }
 
 const dialog = (page: Page) => page.getByRole("dialog");
