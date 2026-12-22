@@ -100,10 +100,10 @@ export class StubServices implements Services {
       this.state.connection = null;
       if (clear) {
         this.state.preferences = { ...defaults };
-        this.state.athletes = clone(roster);
+        this.state.athletes = [clone(roster[0])];
         this.state.athleteId = roster[0].id;
         this.worlds.clear();
-        roster.forEach((athlete, i) => this.worlds.set(athlete.id, fixtureAthlete(i, false, false)));
+        this.worlds.set(roster[0].id, fixtureAthlete(0, true, false));
       }
     });
   }
@@ -146,7 +146,12 @@ export class StubServices implements Services {
 
   // BACKEND: runningcoach-data preferences.
   setPreferences(patch: Partial<Preferences>) {
-    return this.write(() => { Object.assign(this.state.preferences, patch); });
+    return this.write(() => {
+      if (patch.ceiling !== undefined && (!Number.isFinite(patch.ceiling) || patch.ceiling <= 0)) {
+        throw new Error("Enter a weekly ceiling greater than zero.");
+      }
+      Object.assign(this.state.preferences, patch);
+    });
   }
 
   // BACKEND: DashboardHolder with runningcoach-data activity, wellness and calendar reads.

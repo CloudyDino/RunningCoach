@@ -8,6 +8,7 @@
   import Dashboard from "./screens/Dashboard.svelte";
   import Plan from "./screens/Plan.svelte";
   import Suggestions from "./screens/Suggestions.svelte";
+  import Settings from "./screens/Settings.svelte";
   import type { PlatformChrome } from "./platform";
   import type { AppState, Services, Tab } from "./services/types";
 
@@ -22,6 +23,7 @@
   let overlay = $state<"athletes" | "add" | "shortcuts">();
   const athlete = $derived(session?.athletes.find(a => a.id === session?.athleteId));
   const initials = $derived(athlete?.name.split(" ").slice(0, 2).map(p => p[0]).join("") ?? "");
+  const reviewCount = $derived(session?.athlete.suggestions.filter(s => s.status === "Open" && s.group !== "For information").length ?? 0);
   const mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
   const cmd = mac ? "⌘" : "Ctrl";
 
@@ -90,6 +92,7 @@
             <button aria-current={tab === page ? "page" : undefined} aria-label={page}
               title={page} class={{ ghost: true, bottom: page === "Settings" }} onclick={() => navigate(page)}>
               <Icon name={page} /><span>{page}</span>
+              {#if page === "Suggestions" && reviewCount}<small class="nav-count tag">{reviewCount}</small>{/if}
             </button>
           {/each}
         </nav>
@@ -124,7 +127,8 @@
               {#if tab === "Dashboard"}<Dashboard {session} {services} {navigate} />
               {:else if tab === "Calendar"}<Calendar {session} {services} shortcuts={chrome.capabilities.shortcuts} />
               {:else if tab === "Plan"}<Plan {session} {services} />
-              {:else if tab === "Suggestions"}<Suggestions {session} {services} shortcuts={chrome.capabilities.shortcuts} />{/if}
+              {:else if tab === "Suggestions"}<Suggestions {session} {services} shortcuts={chrome.capabilities.shortcuts} />
+              {:else if tab === "Settings"}<Settings {session} {services} {chrome} {navigate} />{/if}
             {/key}
           {/if}
         </main>
@@ -173,6 +177,7 @@
   nav { display: flex; flex: 1; flex-direction: column; gap: 3px; }
   nav button { display: flex; gap: 12px; align-items: center; min-height: 41px; text-align: left; color: var(--secondary); }
   nav button[aria-current] { color: var(--ink); }
+  .nav-count { margin-left: auto; }
   .bottom { margin-top: auto; }
   .connection { border-top: 1px solid var(--border); display: flex; align-items: center; gap: 10px; padding: 14px 10px 5px; font-size: .82rem; }
   .dot { width: 7px; height: 7px; border-radius: 100%; background: var(--good); flex: 0 0 7px; }
@@ -189,7 +194,7 @@
     .rail { align-items: stretch; }
     .brand { font-size: 0; justify-content: center; }
     .switcher { justify-content: center; }
-    .athlete-name, .switcher :global(svg), .connection span:last-child { display: none; }
+    .athlete-name, .switcher :global(svg), .connection span:last-child, .nav-count { display: none; }
     nav button { flex-direction: column; justify-content: center; gap: 2px; padding: 5px 0; font-size: .72rem; }
     .page { padding: 20px; }
   }
@@ -199,6 +204,7 @@
     .brand { padding: 0; }
     .switcher { width: auto; max-width: 52%; padding: 4px 8px; }
     .athlete-name small, .connection { display: none; }
+    .nav-count { display: none; }
     nav { position: fixed; z-index: 1; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; padding: 4px 3px env(safe-area-inset-bottom); background: var(--rail); border-top: 1px solid var(--border); }
     nav button { flex-direction: column; justify-content: center; gap: 3px; font-size: .72rem; padding: 3px 0; }
     .bottom { margin-top: 0; }

@@ -1,0 +1,211 @@
+<script lang="ts">
+  import AthleteForm from "../components/AthleteForm.svelte";
+  import Modal from "../components/Modal.svelte";
+  import SpanForm from "../components/SpanForm.svelte";
+  import { displayDate, today } from "../dates";
+  import { distanceIn, inMiles, unitLabel } from "../format";
+  import type { PlatformChrome } from "../platform";
+  import type { AppState, Athlete, FormDisplay, Preferences, Services, Span, Tab, Theme, Units } from "../services/types";
+
+  let { session, services, chrome, navigate }: {
+    session: AppState; services: Services; chrome: PlatformChrome; navigate: (tab: Tab) => void;
+  } = $props();
+  const unitChoices: Units[] = ["Miles", "Kilometres"];
+  const themes: Theme[] = ["Match system", "Light", "Dark"];
+  const forms: FormDisplay[] = ["Follow intervals.icu", "Percent of fitness", "Absolute"];
+  let modal = $state<"logout" | "key" | "remove" | "span" | "delete">();
+  let person = $state.raw<Athlete>();
+  let selectedSpan = $state.raw<Span>();
+  let key = $state("");
+  let clear = $state(false);
+  let error = $state("");
+  let notice = $state("");
+  let ceiling = $state<number | undefined>();
+  const prefs = $derived(session.preferences);
+  const owner = $derived(session.athletes.find(a => a.id === session.connection?.ownerId));
+  const logout = $derived(session.connection?.method === "OAuth" ? "Disconnect" : "Log out");
+  const locked = $derived(!!session.lock);
+  const spans = $derived([...session.athlete.spans].sort((a, b) => a.start.localeCompare(b.start)));
+  const upcoming = $derived(spans.filter(s => s.ongoing || s.end >= today));
+  const older = $derived(spans.filter(s => !s.ongoing && s.end < today).reverse());
+  const ceilingValue = $derived(Number(distanceIn(prefs.ceiling, prefs.units).toFixed(1)));
+  const initials = (name: string) => name.split(" ").slice(0, 2).map(p => p[0]).join("");
+
+  function open(which: typeof modal) {
+    error = "";
+    modal = which;
+  }
+  async function change(action: () => Promise<void>, success = "") {
+    error = "";
+    notice = "";
+    try { await action(); notice = success; modal = undefined; }
+    catch (e) { error = (e as Error).message; }
+  }
+  function set(patch: Partial<Preferences>) {
+    void change(() => services.setPreferences(patch));
+  }
+  function saveVolume(e: SubmitEvent) {
+    e.preventDefault();
+    if (!ceiling || ceiling <= 0) { error = "Enter a weekly ceiling greater than zero."; return; }
+    const miles = inMiles(ceiling, prefs.units);
+    void change(async () => { await services.setPreferences({ ceiling: miles }); ceiling = undefined; }, "Weekly ceiling saved.");
+  }
+</script>
+
+{#snippet spanRow(item: Span)}
+  <div class="setting-row row spread">
+    <div>
+      <strong>{item.kind} · {displayDate(item.start)}{item.ongoing ? " · Still open" : item.start !== item.end ? ` – ${displayDate(item.end)}` : ""}</strong>
+      <p class="muted">{item.availability}{item.cap ? ` · ≤ ${item.cap} min` : ""}{item.kind === "Away" ? " · RunningCoach" : " · intervals.icu"}</p>
+      {#if item.note}<p class="muted">{item.note}</p>{/if}
+    </div>
+    <div class="row">
+      <button class="ghost" aria-label={`Edit ${item.kind.toLowerCase()}: ${item.note || displayDate(item.start)}`} disabled={locked}
+        onclick={() => { selectedSpan = item; open("span"); }}>Edit</button>
+      <button class="danger-button" aria-label={`Delete ${item.kind.toLowerCase()}: ${item.note || displayDate(item.start)}`} disabled={locked}
+        onclick={() => { selectedSpan = item; open("delete"); }}>Delete</button>
+    </div>
+  </div>
+{/snippet}
+
+{#if notice}<p class="notice success" role="status">{notice}</p>{/if}
+{#if error && !modal}<p class="notice error" role="alert">{error}</p>{/if}
+<section class="section">
+  <div class="label"><h2>Account</h2><p>Your connected intervals.icu account.</p></div>
+  <div class="row spread account">
+    {#if owner}
+      <div class="row person"><span class="avatar" aria-hidden="true">{initials(owner.name)}</span>
+        <div><strong>{owner.name}</strong><small class="numeric">{owner.id} · {logout === "Disconnect" ? "OAuth token" : "key"} in memory</small></div></div>
+    {/if}
+    <div class="row">
+      {#if logout === "Log out"}<button disabled={locked} onclick={() => { key = ""; open("key"); }}>Replace key</button>{/if}
+      <button class="danger-button" disabled={locked} onclick={() => { clear = false; open("logout"); }}>{logout}</button>
+    </div>
+  </div>
+</section>
+<section class="section">
+  <div class="label"><h2>Athletes</h2><p>Athletes you coach. Your connection must be able to read each one; RunningCoach checks when you add them.</p></div>
+  <div class="stack">
+    <div>{#each session.athletes as item, i (item.id)}
+      <div class="setting-row row spread">
+        <div class="row person"><span class="avatar" data-index={i % 3} aria-hidden="true">{initials(item.name)}</span>
+          <div><strong>{item.name}</strong><small class="numeric">{item.id}</small></div></div>
+        {#if item.id === owner?.id}<span class="tag">You</span>
+        {:else}<button class="ghost" aria-label={`Remove ${item.name}`} disabled={locked} onclick={() => { person = item; open("remove"); }}>Remove</button>{/if}
+      </div>
+    {/each}</div>
+    <AthleteForm {services} />
+  </div>
+</section>
+<section class="section" id="time-off">
+  <div class="label"><h2>Time off and injuries</h2><p>Time off from intervals.icu and this app.</p></div>
+  <div class="stack">
+    <div class="row spread"><p class="muted">Add from the Calendar: click a day or drag across days.</p>
+      <div class="row"><button class="ghost" onclick={() => navigate("Calendar")}>Open Calendar</button>
+        <button disabled={locked} onclick={() => { selectedSpan = undefined; open("span"); }}>Add away period</button></div></div>
+    {#if spans.length}
+      <div><h3 class="caption">Current and upcoming</h3>
+        {#each upcoming as item (item.id)}{@render spanRow(item)}{:else}<p class="muted">No current or upcoming time off.</p>{/each}
+      </div>
+      {#if older.length}
+        <details><summary>Show older ({older.length})</summary>
+          <h3 class="caption">Older</h3>
+          {#each older as item (item.id)}{@render spanRow(item)}{/each}
+        </details>
+      {/if}
+    {:else}<p class="muted">No time off or injuries.</p>{/if}
+  </div>
+</section>
+<section class="section">
+  <div class="label"><h2>Display</h2></div>
+  <div class="stack">
+    <fieldset><legend>Units</legend><div class="row segmented">
+      {#each unitChoices as units}<button aria-pressed={prefs.units === units} onclick={() => { ceiling = undefined; set({ units }); }} disabled={locked}>{units}</button>{/each}
+    </div></fieldset>
+    <fieldset><legend>Theme</legend><div class="row segmented">
+      {#each themes as theme}<button aria-pressed={prefs.theme === theme} onclick={() => set({ theme })} disabled={locked}>{theme}</button>{/each}
+    </div></fieldset>
+    <fieldset><legend>Form shown as</legend><div class="row segmented">
+      {#each forms as form}<button aria-pressed={prefs.form === form} onclick={() => set({ form })} disabled={locked}>{form}</button>{/each}
+    </div></fieldset>
+    <form class="row volume" onsubmit={saveVolume}>
+      <label class="field">Weekly ceiling ({unitLabel(prefs.units)})
+        <input type="number" step="0.1" min="0.1" max="1000" required value={ceiling ?? ceilingValue}
+          oninput={(e) => ceiling = e.currentTarget.valueAsNumber} />
+      </label>
+      <button disabled={locked || ceiling === undefined}>Save ceiling</button>
+    </form>
+  </div>
+</section>
+<section class="section">
+  <div class="label"><h2>AI explanations</h2><p>Optional. Off until a provider can be connected.</p></div>
+  <p class="muted">Provider and key settings arrive with the AI feature. AI never writes to intervals.icu.</p>
+</section>
+<section class="section"><div class="label"><h2>About</h2></div>
+  <div class="row muted">RunningCoach · Data from intervals.icu
+    {#each chrome.links as link (link.label)}<a href={link.href}>{link.label}</a>{/each}
+  </div>
+</section>
+
+{#if modal === "key"}
+  <Modal title="Replace key" close={() => modal = undefined}>
+    <form class="stack" onsubmit={(e) => { e.preventDefault(); void change(() => services.replaceKey(key),
+      "Key replaced. RunningCoach now uses the new key."); }}>
+      <label class="field">New API key <input type="password" bind:value={key} required autocomplete="off" /></label>
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <div class="row"><button class="primary" disabled={locked}>Save key</button>
+        <button type="button" class="ghost" onclick={() => modal = undefined}>Cancel</button></div>
+    </form>
+  </Modal>
+{:else if modal === "logout"}
+  <Modal title={logout === "Disconnect" ? "Disconnect intervals.icu?" : "Log out of intervals.icu?"} close={() => modal = undefined}>
+    <p>Choose what happens to the local data.</p>
+    <fieldset class="stack"><legend>Local data</legend>
+      <label class="notice choice"><input type="radio" name="clear" bind:group={clear} value={false} />
+        <span>Keep athletes, plans and settings <small>Reconnect with a key later and pick up where you left off</small></span></label>
+      <label class="notice choice"><input type="radio" name="clear" bind:group={clear} value={true} />
+        <span>Remove all local data <small>Athletes, plan history, unfinished-write recovery records and display settings; everything returns to its defaults</small></span></label>
+    </fieldset>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <div class="row"><button class="danger-button" disabled={locked} onclick={() => change(() => services.logOut(clear))}>{logout}</button>
+      <button class="ghost" onclick={() => modal = undefined}>Cancel</button></div>
+  </Modal>
+{:else if modal === "remove" && person}
+  <Modal title={`Remove ${person.name}?`} close={() => modal = undefined}>
+    <p>This removes the athlete from RunningCoach, not from intervals.icu.</p>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <div class="row"><button class="danger-button" disabled={locked} onclick={() => person && change(() => services.removeAthlete(person?.id ?? ""))}>Remove</button>
+      <button class="ghost" onclick={() => modal = undefined}>Cancel</button></div>
+  </Modal>
+{:else if modal === "span"}
+  <Modal title={selectedSpan ? "Edit time off" : "Add away period"} close={() => modal = undefined}>
+    <SpanForm {services} span={selectedSpan} spans={session.athlete.spans} initialKind="Away" close={() => modal = undefined} />
+  </Modal>
+{:else if modal === "delete" && selectedSpan}
+  <Modal title="Delete time off?" close={() => modal = undefined}>
+    <p>{selectedSpan.kind} · {displayDate(selectedSpan.start)} · {selectedSpan.note}</p>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <div class="row"><button class="danger-button" disabled={locked} onclick={() => selectedSpan && change(() => services.deleteSpan(selectedSpan?.id ?? ""), "Time off deleted.")}>Delete</button>
+      <button class="ghost" onclick={() => modal = undefined}>Cancel</button></div>
+  </Modal>
+{/if}
+
+<style>
+  .section { display: grid; grid-template-columns: minmax(140px, 220px) minmax(0, 1fr); gap: 24px; align-items: start; border-bottom: 1px solid var(--border); padding: 3px 0 18px; }
+  .section:last-of-type { border: 0; }
+  .label { display: grid; gap: 5px; }
+  .label h2 { font-size: 1.15rem; }
+  .label p { color: var(--secondary); font-size: .9rem; }
+  .setting-row { padding-block: 9px; border-bottom: 1px solid var(--border); }
+  .person { align-items: center; gap: 12px; }
+  .avatar { display: grid; place-items: center; border-radius: 50%; width: 30px; height: 30px; background: var(--cyan); color: #0f0f1a; font-weight: 700; font-size: .82rem; }
+  .avatar[data-index="1"] { background: #a598ff; }.avatar[data-index="2"] { background: var(--pink); }
+  .person small, .choice small { display: block; }
+  .account { padding-block: 7px; }
+  legend { color: var(--secondary); }
+  .segmented { width: fit-content; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 9px; }
+  .segmented button { border: 0; background: transparent; }
+  .segmented button[aria-pressed="true"] { background: var(--active); }
+  .volume { align-items: end; }
+  @media (max-width: 760px) { .section { grid-template-columns: 1fr; gap: 12px; } }
+</style>
