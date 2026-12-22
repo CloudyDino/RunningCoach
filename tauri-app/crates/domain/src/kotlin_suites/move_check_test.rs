@@ -6,6 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use indexmap::{IndexMap, IndexSet};
+
 use chrono::{Duration, NaiveDate, Weekday};
 
 use crate::accepted_deviation::AcceptedDeviation;
@@ -1340,7 +1342,7 @@ fn availability_ac_110_the_next_analysis_raises_no_suggestion_for_a_finding_a_de
             label: share.label.clone(),
             week_monday: share.week_monday,
             reason: PlanDeviations::DELETION_REASON.to_string(),
-            targets: share.targets.clone(),
+            targets: share.targets.clone().into_iter().collect(),
         })
         .collect();
     let input = analysis(
@@ -1655,7 +1657,7 @@ fn ac_61_a_swap_keeps_both_slots_and_exchanges_their_sessions_each_checked_at_it
     // Each concerns the session in its receiving slot, whose record stores it once accepted (AC
     // 110, 111).
     assert_eq!(
-        vec![BTreeSet::from([id(dec(15))]), BTreeSet::from([id(dec(19))])],
+        vec![IndexSet::from([id(dec(15))]), IndexSet::from([id(dec(19))])],
         result
             .violations
             .iter()
@@ -1674,7 +1676,7 @@ fn ac_110_a_rule_table_violation_concerns_the_moved_sessions_in_its_week_or_ever
     let result = check(&base_input(&plan, jan(1), jan(7)));
     let share = single(labelled(&result, LONG_RUN_SHARE));
 
-    assert_eq!(BTreeSet::from([id(jan(1))]), share.workout_ids);
+    assert_eq!(IndexSet::from([id(jan(1))]), share.workout_ids);
 }
 
 #[test]
@@ -1687,7 +1689,7 @@ fn move_c_cor_2_a_rule_table_violation_targets_the_workout_its_rules_finding_is_
     let result = check(&base_input(&plan, jan(1), jan(7)));
     let share = single(labelled(&result, LONG_RUN_SHARE));
 
-    assert_eq!(BTreeMap::from([(id(jan(3)), jan(3))]), share.targets);
+    assert_eq!(IndexMap::from([(id(jan(3)), jan(3))]), share.targets);
     // An availability violation targets nothing beyond its moved session.
     let away = vec![away_note(jan(7), "Work trip")];
     let unavailable_result = check(&MoveCheckInput {
@@ -1696,7 +1698,7 @@ fn move_c_cor_2_a_rule_table_violation_targets_the_workout_its_rules_finding_is_
     });
     let unavailable = unavailable_result.violations.first().expect("a violation");
     assert_eq!(
-        ("Unavailable day", BTreeMap::new()),
+        ("Unavailable day", IndexMap::new()),
         (unavailable.label.as_str(), unavailable.targets.clone())
     );
 }
@@ -1866,9 +1868,9 @@ fn availability_cor_2_a_deletions_finding_on_the_plan_as_a_whole_is_stored_for_a
             .collect(),
     );
     assert_eq!(None, peak.week_monday);
-    assert_eq!(BTreeMap::new(), peak.targets);
+    assert_eq!(IndexMap::<i64, NaiveDate>::new(), peak.targets);
     // Stored for the plan's next workout after the deleted one, which stays in the plan.
-    assert_eq!(BTreeSet::from([id(dec(29))]), peak.workout_ids);
+    assert_eq!(IndexSet::from([id(dec(29))]), peak.workout_ids);
 
     // The plan as read once deleted, with that finding accepted as the deletion stores it (AC 110).
     let without = classify(
