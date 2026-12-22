@@ -1647,6 +1647,11 @@ Fixes for the 2026-12-22 migration review's Rust findings.
 - **Write-path differential parity lives in the app crate** (`crates/app/tests/write_path_parity.rs`),
   as the realign input needs the app's record mappings; it shares the plan corpus's request codec
   through `crates/domain/tests/support/codec.rs`.
+- **Two test fixtures now default as Kotlin's do.** `plan_fixtures::athlete_request` and
+  `post_race_request` passed no fitness anchor (and `post_race_request` no current volume), where
+  Kotlin's `athleteRequest`/`postRaceRequest` leave `FIVE_K_ANCHOR` and `GENEROUS_CEILING` at their
+  defaults; the validator blocked every plan they built. Found by the RealignerTest and
+  PlanVerifierTest ports; fixture-only, no domain source changed.
 - **Mirrored Kotlin suites live in `crates/domain/src/kotlin_suites/`**, one `#[cfg(test)]` module
   per Kotlin test class, so a suite's count reads off one file and the fixtures stay crate-private.
 
