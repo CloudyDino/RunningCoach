@@ -1,7 +1,7 @@
 import { addDays, daysBetween, today, weekStart } from "../dates";
-import { defaults, fixtureAthlete, fixtureFitness, makePreview, roster } from "./fixtures";
+import { affectedBy, defaults, fixtureAthlete, fixtureFitness, fixtureSuggestions, makePreview, roster } from "./fixtures";
 import type { AppEvent, AppState, Athlete, AthleteState, Connection, DashboardState, MoveReview, Plan,
-  PlanPreview, PlanRequest, Preferences, RecoveryKind, Scenario, Services, SpanInput, Workout } from "./types";
+  PlanPreview, PlanRequest, Preferences, RecoveryKind, Scenario, Services, SpanInput, SuggestionReview, Workout } from "./types";
 
 const scenarios: Scenario[] = ["default", "sign-in", "loading", "empty", "error", "pending", "locked", "no-plan"];
 export function scenarioFromUrl(search: string): Scenario {
@@ -174,7 +174,7 @@ export class StubServices implements Services {
     const swap = this.athlete.workouts.find(w => w.day === target && w.id !== workoutId);
     const warnings: string[] = [];
     if (target < today) warnings.push("The destination is before today.");
-    if (this.athlete.spans.some(s => s.start <= target && s.end >= target && s.availability !== "Normal")) {
+    if (this.athlete.spans.some(s => affectedBy(s, target) && s.availability !== "Normal")) {
       warnings.push("The destination falls in a time-off period.");
     }
     if (Math.abs(daysBetween(workout.day, target)) >= 7) warnings.push("This change moves the workout to another training week.");
@@ -228,7 +228,12 @@ export class StubServices implements Services {
     return this.write(() => {
       if (span.end < span.start) throw new Error("The end date must be on or after the start date.");
       if (id) requireValue(this.athlete.spans.find(s => s.id === id), "Time off no longer exists.");
-      this.athlete.spans = [...this.athlete.spans.filter(s => s.id !== id), { ...clone(span), id: id ?? `span-${++this.nextId}` }];
+      const spanId = id ?? `span-${++this.nextId}`;
+      this.athlete.spans = [...this.athlete.spans.filter(s => s.id !== id), { ...clone(span), id: spanId }];
+      const firstQuality = span.ongoing && this.athlete.workouts.find(w => w.day >= today && ["Threshold", "Intervals"].includes(w.kind));
+      if (firstQuality) this.athlete.suggestions.push({ id: `return-${spanId}`, group: "Quality", title: "Ease back into running",
+        reason: `A new ${span.kind.toLowerCase()} report is open. Keep the next quality session easy.`,
+        workoutId: firstQuality.id, action: "ease", status: "Open" });
     }, "Calendar");
   }
 
@@ -242,7 +247,7 @@ export class StubServices implements Services {
     return this.write(() => {
       const span = requireValue(this.athlete.spans.find(s => s.id === id), "Time off no longer exists.");
       if (end < span.start || end > today) throw new Error("Choose a date between the start date and today.");
-      Object.assign(span, { end, resolved: true });
+      Object.assign(span, { end, resolved: true, ongoing: false });
     }, "Calendar");
   }
 
@@ -299,27 +304,52 @@ export class StubServices implements Services {
     return this.write(() => {
       const span = requireValue(this.athlete.spans.find(s => s.id === id), "Time off no longer exists.");
       const plan = requireValue(this.athlete.plans.find(p => p.id === this.athlete.appliedPlanId), "Away revisions require the plan applied to the athlete's calendar.");
-      const revised = { ...makePreview({ ...plan.request, name: `${plan.name} (revised)` }, [span]), id: `plan-${++this.nextId}` };
+      const revised = { ...makePreview({ ...plan.request, start: addDays(today, 1), name: `${plan.name} (revised)` },
+        this.athlete.spans), id: `plan-${++this.nextId}` };
       this.athlete.plans.push(revised);
       this.apply(revised);
       span.resolved = true;
     }, "Suggestions");
   }
 
+  // BACKEND: SuggestionsHolder and AnalysisService.
+  async analyse() {
+    await this.refresh();
+    const retained = this.athlete.suggestions.filter(s => s.status !== "Open" || s.id.startsWith("return-"));
+    const next = fixtureSuggestions(this.athlete.workouts, !!this.athlete.appliedPlanId);
+    this.athlete.suggestions = [...retained, ...next.filter(s => !retained.some(r => r.id === s.id))];
+    this.emit();
+  }
+
+  // BACKEND: AcceptService preview and runningcoach-domain rules.
+  reviewSuggestion(id: string): SuggestionReview {
+    const suggestion = requireValue(this.athlete.suggestions.find(s => s.id === id), "Suggestion no longer exists.");
+    if (suggestion.group === "For information") return clone({ suggestion, changes: [] });
+    const workout = requireValue(this.athlete.workouts.find(w => w.id === suggestion.workoutId), "Workout no longer exists. Analyse again.");
+    if (suggestion.action === "move" && suggestion.target) {
+      const { swap, target } = this.reviewMove(workout.id, suggestion.target);
+      return clone({ suggestion, changes: [
+        { before: workout, after: { ...workout, day: target } },
+        ...(swap ? [{ before: swap, after: { ...swap, day: workout.day } }] : []),
+      ] });
+    }
+    const miles = suggestion.action === "shorten" ? Math.round(workout.miles * 1.6) / 2 : workout.miles;
+    const kind = suggestion.action === "ease" ? "Easy" : workout.kind;
+    return clone({ suggestion, changes: [{ before: workout, after: { ...workout, kind, miles,
+      minutes: suggestion.action === "shorten" ? Math.round(workout.minutes * .8) : workout.minutes,
+      title: `${kind} ${miles.toFixed(1)} mi`, notes: "Run at easy effort." } }] });
+  }
+
   // BACKEND: SuggestionsHolder, AcceptService and runningcoach-domain analysis/rules.
-  decideSuggestion(id: string, accept: boolean) {
+  decideSuggestion(id: string, accept: boolean, review?: SuggestionReview) {
     return this.write(() => {
       const suggestion = requireValue(this.athlete.suggestions.find(s => s.id === id), "Suggestion no longer exists.");
       if (suggestion.status !== "Open") throw new Error("This suggestion has already been reviewed.");
-      if (accept && suggestion.workoutId && suggestion.target) {
-        const { workout, swap } = this.reviewMove(suggestion.workoutId, suggestion.target);
-        this.athlete.workouts.forEach(w => {
-          if (w.id === workout.id) w.day = suggestion.target ?? w.day;
-          else if (w.id === swap?.id) w.day = workout.day;
-        });
-      } else if (accept) {
-        const workout = this.athlete.workouts.find(w => w.day >= today && ["Threshold", "Intervals"].includes(w.kind));
-        if (workout) Object.assign(workout, { kind: "Easy", title: `Easy ${workout.miles} mi`, notes: "Run at easy effort." });
+      if (accept) {
+        const current = this.reviewSuggestion(id);
+        if (!current.changes.length) throw new Error("This suggestion is for information only.");
+        if (JSON.stringify(current) !== JSON.stringify(review)) throw new Error("The calendar changed. Review the suggestion again.");
+        this.athlete.workouts = this.athlete.workouts.map(w => current.changes.find(change => change.before.id === w.id)?.after ?? w);
       }
       suggestion.status = accept ? "Accepted" : "Rejected";
       suggestion.receipt = accept ? "Changes applied." : "Suggestion rejected. No changes were made.";
@@ -329,7 +359,7 @@ export class StubServices implements Services {
   // BACKEND: ThresholdConfirm and runningcoach-data athlete settings.
   setThreshold(value: number) {
     return this.write(() => {
-      if (!Number.isInteger(value) || value <= 0) throw new Error("Enter a threshold heart rate.");
+      if (!Number.isFinite(value) || value <= 0) throw new Error("Enter a threshold pace.");
       this.athlete.threshold = value;
     }, "Suggestions");
   }

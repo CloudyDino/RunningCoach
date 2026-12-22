@@ -27,7 +27,8 @@
     busy = true;
     error = "";
     try {
-      await services.saveSpan({ start: from, end: to, kind, availability, cap: cap ?? 0, note: note.trim() }, span?.id);
+      await services.saveSpan({ start: from, end: to, kind, availability, cap: cap ?? 0, note: note.trim(),
+        ongoing: report || span?.ongoing }, span?.id);
       close();
     } catch (e) { error = (e as Error).message; }
     finally { busy = false; }

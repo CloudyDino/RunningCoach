@@ -22,7 +22,7 @@ export interface DashboardState {
 }
 export type SpanKind = "Away" | "Holiday" | "Injury" | "Illness";
 export type Availability = "Normal" | "Limited" | "Unavailable";
-export interface SpanInput { start: Day; end: Day; kind: SpanKind; availability: Availability; cap: number; note: string }
+export interface SpanInput { start: Day; end: Day; kind: SpanKind; availability: Availability; cap: number; note: string; ongoing?: boolean }
 export interface Span extends SpanInput { id: string; resolved?: boolean }
 export type PlanType = "Race" | "Base building" | "Maintenance" | "Post-race recovery";
 export type Method = "Daniels" | "Norwegian Singles";
@@ -35,11 +35,13 @@ export interface PlanRequest {
 export interface PlanWeek { start: Day; miles: number; workouts: Workout[]; phase: string; away: boolean; down: boolean }
 export interface PlanPreview { request: PlanRequest; name: string; weeks: PlanWeek[]; fitness: FitnessPoint[] }
 export interface Plan extends PlanPreview { id: string }
-export type Group = "Calendar workouts" | "Training plan" | "Fitness";
+export type Group = "Calendar workouts" | "Volume" | "Long run" | "Quality" | "For information";
 export interface Suggestion {
   id: string; title: string; reason: string; group: Group; workoutId?: string; target?: Day;
+  action?: "move" | "ease" | "shorten";
   status: "Open" | "Accepted" | "Rejected"; receipt?: string;
 }
+export interface SuggestionReview { suggestion: Suggestion; changes: { before: Workout; after: Workout }[] }
 export type RecoveryKind = "Calendar" | "Plan" | "Suggestions";
 export interface Recovery { kind: RecoveryKind; message: string }
 export interface LockState { reason: string }
@@ -79,7 +81,9 @@ export interface Services {
   updateGoal(id: string, goal: string): Promise<void>;
   realign(id: string, race?: Day): Promise<void>;
   applyAway(id: string): Promise<void>;
-  decideSuggestion(id: string, accept: boolean): Promise<void>;
+  analyse(): Promise<void>;
+  reviewSuggestion(id: string): SuggestionReview;
+  decideSuggestion(id: string, accept: boolean, review?: SuggestionReview): Promise<void>;
   setThreshold(value: number): Promise<void>;
   recover(kind: RecoveryKind, action: "check" | "release"): Promise<void>;
   releaseLock(): Promise<void>;

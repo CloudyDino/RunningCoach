@@ -9,6 +9,7 @@
   import { addDays, displayDate, monthGrid, monthLabel, monthStart, parseDay, shortDate, stepMonth, today, weekdays, weekStart } from "../dates";
   import type { Day } from "../dates";
   import { distance, distanceIn, duration, inMiles, unitLabel } from "../format";
+  import { affectedBy } from "../services/fixtures";
   import type { AppState, MoveReview, Services, Span, Workout } from "../services/types";
 
   let { session, services, shortcuts }: { session: AppState; services: Services; shortcuts: boolean } = $props();
@@ -43,7 +44,7 @@
   const workout = $derived(workouts.find(w => w.id === selected));
   const dates = $derived(monthGrid(month).map(day => ({
     day, entries: workouts.filter(w => w.day === day),
-    spans: session.athlete.spans.filter(s => s.start <= day && s.end >= day),
+    spans: session.athlete.spans.filter(s => affectedBy(s, day)),
   })));
   const weeks = $derived(Array.from({ length: dates.length / 7 }, (_, index) => {
     const days = dates.slice(index * 7, index * 7 + 7);
