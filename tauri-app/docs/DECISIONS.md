@@ -1555,3 +1555,11 @@ Fixes for the 2026-12-22 migration review's Rust findings.
 - **`[profile.dev.package.runningcoach-domain] opt-level = 2`.** Debug parity runs the full plan corpus;
   optimising the domain crate cuts `plan_parity` from ~157 s to under a minute. Rust never applies
   fast-math, so float results are unchanged.
+- **The plan parity corpus carries each request (review D2).** `plan-corpus.tsv.gz` rows encode every
+  `PlanRequest` field, so the Rust test decodes the oracle's exact request instead of re-deriving
+  `PlanGrid`/`PlanFixtures` defaults; this is what lets the corpus hold Base, Maintenance and Post-race
+  goals, availability, limited weekdays, multi-run histories and the edited flag. INVALID rows compare each
+  error's field and message, BLOCKED rows their message. Per-field hashes are truncated to 64 bits and the
+  file is gzipped (39 MB → 2.7 MB); `flate2` is a domain dev-dependency only. Widening the grid caught a
+  harness bug, not a port bug: the test rendered `PlanType::PostRace` as `POSTRACE` in the intent text
+  where Kotlin writes `POST_RACE`.

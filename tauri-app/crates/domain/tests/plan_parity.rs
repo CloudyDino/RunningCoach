@@ -1,85 +1,170 @@
-//! Kotlin/JVM golden parity for the complete PlanGrid corpus.
+//! Kotlin/JVM golden parity for the PlanGrid corpus plus the extra goal, availability, history and
+//! validation cases (review D2).
 //!
-//! Regenerate the 2,700-case corpus with:
-//! `scripts/parity/regenerate-plan-fixtures.sh`
+//! Each row carries the full request the oracle validated, encoded field by field, so this test
+//! decodes it rather than rebuilding the Kotlin fixtures. Regenerate the corpus with
+//! `scripts/parity/regenerate-plan-fixtures.sh`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::Read;
 
-use chrono::{Datelike, Duration, NaiveDate, Weekday};
+use chrono::NaiveDate;
 use runningcoach_domain::anchor::{AnchorCandidate, AnchorSource};
-use runningcoach_domain::constants::FIVE_K_M;
-use runningcoach_domain::plan_generator::GeneratedPlan;
-use runningcoach_domain::plan_goal::PlanGoalInput;
+use runningcoach_domain::availability::{Availability, DayAvailability};
+use runningcoach_domain::date_stretch::DateStretch;
+use runningcoach_domain::plan_availability::PlanAvailability;
+use runningcoach_domain::plan_generator::{DayNum, GeneratedPlan};
+use runningcoach_domain::plan_goal::{PlanGoalInput, RecoveryRace};
 use runningcoach_domain::plan_request::PlanRequest;
 use runningcoach_domain::plan_request_validator::{self, PlanValidation};
+use runningcoach_domain::plan_type::PlanType;
 use runningcoach_domain::planned_week::PlanPhaseName;
-use runningcoach_domain::progression_rule::{self, ProgressionBasis};
+use runningcoach_domain::progression_rule::ProgressionBasis;
 use runningcoach_domain::run_spike_guard::RunVolume;
 use runningcoach_domain::training_method::{DanielsMethod, SinglesMethod, TrainingMethod};
-use runningcoach_domain::vdot;
 use runningcoach_domain::workout_model::{DistanceUnit, StepNode};
 
-const PLAN_CORPUS: &str = include_str!("fixtures/parity/plan-corpus.tsv");
+const PLAN_CORPUS_GZ: &[u8] = include_bytes!("fixtures/parity/plan-corpus.tsv.gz");
+/// 2,700 PlanGrid cases plus 465 extra ones.
+const CORPUS_ROWS: usize = 3_165;
+
+fn corpus() -> String {
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(PLAN_CORPUS_GZ)
+        .read_to_string(&mut text)
+        .expect("the plan corpus is gzipped UTF-8");
+    text
+}
 
 #[test]
 fn generated_plans_match_complete_kotlin_plan_grid() {
+    let corpus = corpus();
     let mut checked = 0;
+    let mut extra = 0;
+    let mut covered: BTreeMap<&str, usize> = BTreeMap::new();
     let mut failures = Vec::new();
-    for (line_index, line) in PLAN_CORPUS.lines().enumerate() {
+    for (line_index, line) in corpus.lines().enumerate() {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         let cols: Vec<_> = line.split('\t').collect();
         assert_eq!(
             cols.len(),
-            17,
+            9,
             "line {} has {} columns",
             line_index + 1,
             cols.len()
         );
         let context = format!("line {} {}", line_index + 1, cols[0]);
-        let (request, default) = request_from(&cols);
+        let request = decode_request(cols[1]);
+        let default = request
+            .volume_ceiling
+            .is_none()
+            .then(|| plan_request_validator::default_ceiling(&request))
+            .flatten();
+        compare_opt_bits(&mut failures, default, cols[4], &context, "default ceiling");
         let validation = plan_request_validator::validate(&PlanRequest {
             volume_ceiling: request.volume_ceiling.or(default),
             ..request
         });
-        match (cols[11], validation) {
-            ("INVALID", PlanValidation::Ok { .. }) => {
-                failures.push(format!("{context}: expected NotOk, got PlanValidation::Ok"))
+        match (cols[2], validation) {
+            ("INVALID", PlanValidation::Invalid { errors }) => {
+                *covered.entry("invalid").or_default() += 1;
+                let actual = errors
+                    .iter()
+                    .map(|e| format!("{}={}", e.field, base64_url(&e.message)))
+                    .collect::<Vec<_>>()
+                    .join(";");
+                compare_equal(
+                    &mut failures,
+                    &context,
+                    "validation errors",
+                    &actual,
+                    cols[3],
+                );
             }
-            ("INVALID", _) => {}
+            ("BLOCKED", PlanValidation::Blocked { message }) => {
+                *covered.entry("blocked").or_default() += 1;
+                compare_equal(
+                    &mut failures,
+                    &context,
+                    "blocked message",
+                    &base64_url(&message),
+                    cols[3],
+                );
+            }
             ("PLAN", PlanValidation::Ok { spec }) => {
                 let plan = runningcoach_domain::plan_generator::generate(&spec).unwrap();
-                compare_opt_bits(
-                    &mut failures,
-                    default,
-                    cols[12],
-                    &context,
-                    "default ceiling",
-                );
+                let mut cover = |axis| *covered.entry(axis).or_default() += 1;
+                cover(match plan.intent.plan_type {
+                    PlanType::Race => "race plan",
+                    PlanType::Base => "base plan",
+                    PlanType::Maintenance => "maintenance plan",
+                    PlanType::PostRace => "post-race plan",
+                });
+                if !plan.intent.guard_held_weeks.is_empty() {
+                    cover("spike guard held a week");
+                }
+                if !spec.availability.days.is_empty() {
+                    cover("dated availability");
+                }
+                if !spec.limited_weekdays.is_empty() {
+                    cover("limited weekday");
+                }
+                if spec.basis.current_volume_edited {
+                    cover("edited current volume");
+                }
+                if spec.basis.recent_runs.len() > 2 {
+                    cover("multi-run history");
+                }
                 compare_blob(
                     &mut failures,
                     &context,
                     "workouts",
                     &workouts(&plan),
-                    cols[13],
+                    cols[5],
                 );
-                compare_blob(&mut failures, &context, "weeks", &weeks(&plan), cols[14]);
-                compare_equal(&mut failures, &context, "intent", &intent(&plan), cols[15]);
+                compare_blob(&mut failures, &context, "weeks", &weeks(&plan), cols[6]);
+                compare_equal(&mut failures, &context, "intent", &intent(&plan), cols[7]);
                 compare_opt_bits(
                     &mut failures,
                     plan.longest_week1_run,
-                    cols[16],
+                    cols[8],
                     &context,
                     "longest week 1 run",
                 );
             }
-            ("PLAN", other) => panic!("{context}: expected plan, got {other:?}"),
-            (status, _) => panic!("{context}: unknown status {status}"),
+            (status, other) => failures.push(format!(
+                "{context}: expected {status}, got {}",
+                validation_name(&other)
+            )),
         }
         checked += 1;
+        if cols[0].starts_with("extra/") {
+            extra += 1;
+        }
     }
-    assert_eq!(checked, 2_700, "PlanGrid corpus changed size");
+    assert_eq!(checked, CORPUS_ROWS, "plan corpus changed size");
+    assert_eq!(checked - extra, 2_700, "PlanGrid changed size");
+    eprintln!("coverage: {covered:?}");
+    for axis in [
+        "race plan",
+        "base plan",
+        "maintenance plan",
+        "post-race plan",
+        "spike guard held a week",
+        "dated availability",
+        "limited weekday",
+        "edited current volume",
+        "multi-run history",
+        "invalid",
+        "blocked",
+    ] {
+        assert!(
+            covered.contains_key(axis),
+            "the corpus no longer covers {axis}"
+        );
+    }
     assert!(
         failures.is_empty(),
         "{} field mismatches; first 20:\n{}",
@@ -88,72 +173,183 @@ fn generated_plans_match_complete_kotlin_plan_grid() {
     );
 }
 
-fn request_from(cols: &[&str]) -> (PlanRequest, Option<f64>) {
-    let vdot_value = from_bits(cols[7]);
-    let miles = from_bits(cols[5]);
-    let method = match cols[1] {
+fn validation_name(validation: &PlanValidation) -> String {
+    match validation {
+        PlanValidation::Ok { .. } => "PLAN".into(),
+        PlanValidation::Invalid { errors } => format!("INVALID {errors:?}"),
+        PlanValidation::Blocked { message } => format!("BLOCKED {message}"),
+    }
+}
+
+/// The exporter's `encodeRequest`: every `PlanRequest` field, `|`-separated.
+fn decode_request(text: &str) -> PlanRequest {
+    let f: Vec<_> = text.split('|').collect();
+    assert_eq!(f.len(), 17, "request {text}");
+    let method = match f[1] {
         "DANIELS" => TrainingMethod::Daniels(DanielsMethod::default()),
         "SINGLES" => TrainingMethod::Singles(SinglesMethod::default()),
         other => panic!("unknown method {other}"),
     };
-    let mile = progression_rule::per_session_step(
-        method.volume_unit(),
-        method.bands(vdot_value).unwrap().e.fast_sec_per_mi.into(),
-    );
-    let current = miles * mile;
-    let longest = miles * 0.30 * mile;
-    let explicit_ceiling = match cols[6] {
-        "BLANK" => None,
-        "TIMES_1_3" => Some(1.3 * current),
-        "SIXTY" => Some(60.0 * mile),
-        other => panic!("unknown ceiling {other}"),
-    };
-    let start = date(2027, 3, 8);
-    let weeks: i32 = cols[4].parse().unwrap();
-    let race_date = saturday_on_or_after(start + Duration::weeks((weeks - 1) as i64));
-    let recent_date = date(2027, 2, 28);
-    let anchor = AnchorCandidate {
-        source: AnchorSource::Manual,
-        date: date(2027, 2, 21),
-        distance_m: FIVE_K_M,
-        time_sec: vdot::race_time_sec(vdot_value, FIVE_K_M).unwrap(),
-        activity_id: None,
+    let anchor = opt(f[2]).map(|a| {
+        let a: Vec<_> = a.split(',').collect();
+        AnchorCandidate {
+            source: match a[0] {
+                "RACE" => AnchorSource::Race,
+                "HARD_EFFORT" => AnchorSource::HardEffort,
+                "MANUAL" => AnchorSource::Manual,
+                "EASY_RUNS" => AnchorSource::EasyRuns,
+                other => panic!("unknown anchor source {other}"),
+            },
+            date: parse_date(a[1]),
+            distance_m: from_bits(a[2]),
+            time_sec: from_bits(a[3]),
+            activity_id: opt(a[4]).map(base64_url_decode),
+        }
+    });
+    let goal_fields: Vec<_> = f[3].split(',').collect();
+    let goal = match goal_fields[0] {
+        "RACE" => PlanGoalInput::Race {
+            date: opt(goal_fields[1]).map(parse_date),
+            distance_m: from_bits(goal_fields[2]),
+        },
+        "BASE" => PlanGoalInput::Base {
+            weeks: goal_fields[1].parse().unwrap(),
+        },
+        "MAINTENANCE" => PlanGoalInput::Maintenance,
+        "POST_RACE" => PlanGoalInput::PostRace {
+            race: opt(goal_fields[1]).map(|r| {
+                let (date, distance) = r.split_once(':').unwrap();
+                RecoveryRace {
+                    race_date: parse_date(date),
+                    race_distance_m: from_bits(distance),
+                }
+            }),
+            v_race: opt(goal_fields[2]).map(from_bits),
+        },
+        other => panic!("unknown goal {other}"),
     };
     let mut request = PlanRequest::new(
-        "Test Runner plan".to_string(),
+        base64_url_decode(f[0]),
         method,
-        Some(anchor),
-        PlanGoalInput::Race {
-            date: Some(race_date),
-            distance_m: from_bits(cols[2]),
-        },
-        None,
-        cols[3].parse().unwrap(),
-        BTreeSet::new(),
-        6,
-        explicit_ceiling,
-        date(2027, 3, 3),
+        anchor,
+        goal,
+        opt(f[4]).map(parse_date),
+        f[5].parse().unwrap(),
+        list(f[6]).map(weekday).collect::<BTreeSet<_>>(),
+        weekday(f[7]),
+        opt(f[8]).map(from_bits),
+        parse_date(f[9]),
     );
-    request.down_week_every = (cols[9] == "true").then_some(4);
-    request.distance_unit = match cols[8] {
+    let basis: Vec<_> = f[10].split(',').collect();
+    request.basis = ProgressionBasis {
+        current_volume: opt(basis[0]).map(from_bits),
+        recent_longest_run: opt(basis[1]).map(from_bits),
+        current_volume_edited: basis[2] == "true",
+        peak_week: opt(basis[3]).map(from_bits),
+        recent_runs: list(basis[4])
+            .map(|run| {
+                let (date, volume) = run.split_once(':').unwrap();
+                RunVolume {
+                    date: parse_date(date),
+                    volume: from_bits(volume),
+                }
+            })
+            .collect(),
+    };
+    request.goal_time_sec = opt(f[11]).map(|v| v.parse().unwrap());
+    request.down_week_every = opt(f[12]).map(|v| v.parse().unwrap());
+    let availability: Vec<_> = f[13].split(',').collect();
+    request.availability = PlanAvailability {
+        days: list(availability[0])
+            .map(|day| {
+                let d: Vec<_> = day.split(':').collect();
+                (
+                    parse_date(d[0]),
+                    DayAvailability {
+                        availability: match d[1] {
+                            "NORMAL" => Availability::Normal,
+                            "LIMITED" => Availability::Limited,
+                            "UNAVAILABLE" => Availability::Unavailable,
+                            other => panic!("unknown availability {other}"),
+                        },
+                        cap_sec: opt(d[2]).map(|v| v.parse().unwrap()),
+                    },
+                )
+            })
+            .collect::<HashMap<_, _>>(),
+        earlier_stretches: list(availability[1])
+            .map(|s| {
+                let (first, last) = s.split_once(':').unwrap();
+                DateStretch {
+                    first: parse_date(first),
+                    last: parse_date(last),
+                }
+            })
+            .collect(),
+        earlier_v_pre: list(availability[2])
+            .map(|v| {
+                let (date, value) = v.split_once(':').unwrap();
+                (parse_date(date), from_bits(value))
+            })
+            .collect(),
+    };
+    request.limited_weekdays = list(f[14])
+        .map(|entry| {
+            let (day, cap) = entry.split_once(':').unwrap();
+            (weekday(day), opt(cap).map(|v| v.parse().unwrap()))
+        })
+        .collect::<BTreeMap<_, _>>();
+    request.distance_unit = match f[15] {
         "MI" => DistanceUnit::MI,
         "KM" => DistanceUnit::KM,
         other => panic!("unknown unit {other}"),
     };
-    request.basis = ProgressionBasis {
-        current_volume: Some(current),
-        recent_longest_run: Some(longest),
-        current_volume_edited: false,
-        peak_week: (cols[10] == "true").then_some(current * 1.1),
-        recent_runs: vec![RunVolume {
-            date: recent_date,
-            volume: longest,
-        }],
-    };
-    let default = (cols[6] == "BLANK").then(|| {
-        plan_request_validator::default_ceiling(&request).expect("PlanGrid default ceiling")
-    });
-    (request, default)
+    request.anchor_projected = f[16] == "true";
+    request
+}
+
+fn opt(value: &str) -> Option<&str> {
+    (value != "-").then_some(value)
+}
+
+fn list(value: &str) -> impl Iterator<Item = &str> {
+    value.split(';').filter(|v| !v.is_empty())
+}
+
+fn parse_date(value: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(value, "%Y-%m-%d").unwrap()
+}
+
+/// A Kotlin `DayOfWeek` name as its ordinal, Monday = 0.
+fn weekday(name: &str) -> DayNum {
+    [
+        "MONDAY",
+        "TUESDAY",
+        "WEDNESDAY",
+        "THURSDAY",
+        "FRIDAY",
+        "SATURDAY",
+        "SUNDAY",
+    ]
+    .iter()
+    .position(|d| *d == name)
+    .unwrap_or_else(|| panic!("unknown weekday {name}")) as DayNum
+}
+
+fn base64_url_decode(value: &str) -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut bytes = Vec::new();
+    let (mut acc, mut n) = (0u32, 0);
+    for c in value.bytes() {
+        acc = (acc << 6) | ALPHABET.iter().position(|a| *a == c).unwrap() as u32;
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            bytes.push((acc >> n) as u8);
+            acc &= (1 << n) - 1;
+        }
+    }
+    String::from_utf8(bytes).unwrap()
 }
 
 fn workouts(plan: &GeneratedPlan) -> String {
@@ -166,9 +362,9 @@ fn workouts(plan: &GeneratedPlan) -> String {
                 w.week_index.to_string(),
                 kind(w.kind).to_string(),
                 bits(w.volume),
-                sha256(w.name.as_bytes()),
-                sha256(w.description.as_bytes()),
-                sha256(canonical_steps(&w.steps).as_bytes()),
+                sha16(w.name.as_bytes()),
+                sha16(w.description.as_bytes()),
+                sha16(canonical_steps(&w.steps).as_bytes()),
             ]
             .join(",")
         })
@@ -214,7 +410,13 @@ fn intent(plan: &GeneratedPlan) -> String {
         })
         .unwrap_or_else(|| "-".into());
     let text = [
-        format!("{:?}", i.plan_type).to_uppercase(),
+        match i.plan_type {
+            PlanType::Race => "RACE",
+            PlanType::Base => "BASE",
+            PlanType::Maintenance => "MAINTENANCE",
+            PlanType::PostRace => "POST_RACE",
+        }
+        .to_string(),
         i.taper_weeks
             .map(|v| v.to_string())
             .unwrap_or_else(|| "-".into()),
@@ -458,14 +660,8 @@ fn from_bits(value: &str) -> f64 {
 fn bits(value: f64) -> String {
     format!("{:016x}", value.to_bits())
 }
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).unwrap()
-}
-fn saturday_on_or_after(d: NaiveDate) -> NaiveDate {
-    d + Duration::days(
-        (Weekday::Sat.num_days_from_monday() as i64 - d.weekday().num_days_from_monday() as i64)
-            .rem_euclid(7),
-    )
+fn sha16(input: &[u8]) -> String {
+    sha256(input)[..16].to_string()
 }
 
 fn sha256(input: &[u8]) -> String {

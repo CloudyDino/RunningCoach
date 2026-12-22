@@ -21,20 +21,31 @@ migration-only commits do not invalidate otherwise unchanged Kotlin fixtures.
 Current fixtures:
 
 - oracle `src/` tree revision: `e86bb002d90aed53f72c130d7a8ac986c491bde5`
-- `plan-corpus.tsv`: all 2,700 `PlanGrid.cases` (both methods, five race distances, 3–7 runs,
-  8/12/19 weeks, six volume bases, three ceiling states, rotating VDOT, unit, down-week, and
-  past-peak axes)
-- `rule-corpus.tsv`: differential scenarios for `WeekSpread`, `LayoffRule`, `QualityRules`,
-  `AwayRule`, and `VolumeRules`
+- `plan-corpus.tsv.gz` (gzipped, 2.7 MB; 18.9 MB inflated): 3,165 rows.
+  - All 2,700 `PlanGrid.cases`: both methods, five race distances, 3–7 runs, 8/12/19 weeks, six
+    volume bases, three ceiling states, rotating VDOT, unit, down-week and past-peak axes.
+  - 465 extra requests (review D2):
+    - Base (8/12/19 weeks), Maintenance and Post-race goals for both methods at 3–7 runs, three
+      volumes and three recovery distances;
+    - the 4-run Base hill-sprint guard case (Daniels, 6 mi, Saturday long run, 3–5 runs);
+    - away stretches, dated LIMITED days and limited weekdays (held weeks and their rise-cap
+      exemptions);
+    - multi-run recent histories for the 1.3× 30-day spike guard (164 plans hold a guard week);
+    - the edited-current-volume flag on and off;
+    - 24 requests the validator rejects (INVALID) or blocks (BLOCKED).
+- `rule-corpus.tsv`: differential scenarios for `WeekSpread`, `LayoffRule`, `QualityRules`
+  (including the three-zone rule 3 case), `AwayRule` and `VolumeRules`
 
 ## Comparison contract
 
 The Rust integration tests reconstruct the original request and run the Rust validator/generator.
-They compare:
+Each plan row carries the full `PlanRequest` the oracle validated, encoded field by field, and the
+Rust test decodes it rather than rebuilding the Kotlin fixtures' defaults. They compare:
 
-- validation outcome (plan versus not-ok);
+- validation outcome (plan, INVALID or BLOCKED), with every INVALID error's field and message and a
+  BLOCKED message byte-for-byte;
 - every workout's day, date, week, kind and `f64` bits field-by-field;
-- SHA-256 hashes of exact workout name, description and canonical step tree;
+- 64-bit SHA-256 prefixes of exact workout name, description and canonical step tree;
 - every planned week's index/full-week/phase/down-week and `f64` bits;
 - a SHA-256 hash of canonical plan-intent fields;
 - `f64` default-ceiling and week-1 guard values by raw bits.
@@ -50,6 +61,8 @@ cargo test -p runningcoach-domain --test plan_parity
 cargo test -p runningcoach-domain --test rule_parity
 ```
 
-At oracle source-tree revision `e86bb002...`, all 2,700 complete generator cases and all five focused
-rule scenarios pass. The test intentionally fails any non-exact difference rather than weakening the
+At oracle source-tree revision `e86bb002...`, all 3,165 plan rows and all six focused rule scenarios
+pass. The plan test also asserts the corpus still covers every goal type, held weeks, limited
+weekdays, the spike guard, the edited flag and both rejection kinds. The domain crate is built at
+`opt-level = 2` in dev, so `plan_parity` takes under a minute in a debug `cargo test`. The test intentionally fails any non-exact difference rather than weakening the
 oracle or adding a tolerance.
