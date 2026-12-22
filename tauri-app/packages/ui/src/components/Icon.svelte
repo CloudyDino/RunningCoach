@@ -12,6 +12,9 @@
     Previous: "m15 6-6 6 6 6",
     Warning: "M12 4 2.5 20h19z M12 10v4.5 M12 17.5v.01",
     Check: "m5 12.5 4.5 4.5L19 7.5",
+    Info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v5 M12 8v.01",
+    Add: "M12 5v14M5 12h14",
+    Pending: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 12v.01",
   };
   let { name }: { name: keyof typeof paths } = $props();
 </script>

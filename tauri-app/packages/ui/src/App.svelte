@@ -115,7 +115,7 @@
         <main class="stack page" id="main" tabindex="-1" aria-busy={loading}>
           <div class="page-heading">
             <h1>{header.title ?? tab}</h1>
-            <small class="context">{athlete?.name}{header.detail ? ` · ${header.detail}` : ""}</small>
+            <small class="context">{header.context ?? athlete?.name}{header.detail ? ` · ${header.detail}` : ""}</small>
             {#if header.leading}<div class="row leading">{@render header.leading()}</div>{/if}
             <span class="grow"></span>
             {#if chrome.capabilities.shortcuts}
@@ -124,6 +124,7 @@
             {#if tab === "Dashboard" && session.updatedAt}
               <small class="stamp">{updatedText(session.updatedAt, now)}</small>
             {/if}
+            {#if header.tools}{@render header.tools()}{/if}
             <button class="icon" aria-label="Refresh" title="Refresh" disabled={loading} onclick={refresh}><Icon name="Refresh" /></button>
             {#if header.actions}{@render header.actions()}{/if}
           </div>
@@ -141,7 +142,7 @@
             {#key session.athleteId}
               {#if tab === "Dashboard"}<Dashboard {session} {services} {navigate} />
               {:else if tab === "Calendar"}<Calendar {session} {services} shortcuts={chrome.capabilities.shortcuts} />
-              {:else if tab === "Plan"}<Plan {session} {services} />
+              {:else if tab === "Plan"}<Plan {session} {services} viewCalendar={() => navigate("Calendar")} />
               {:else if tab === "Suggestions"}<Suggestions {session} {services} shortcuts={chrome.capabilities.shortcuts} />
               {:else if tab === "Settings"}<Settings {session} {services} {chrome} {navigate} />{/if}
             {/key}

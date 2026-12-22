@@ -52,10 +52,10 @@ try {
     if (scheme === "dark") {
       await page.getByLabel("Race distance").selectOption("Half marathon");
       await page.getByLabel("Race date").fill("Sun 21 Mar 2027");
-      await page.getByRole("heading", { name: "Weekly volume" }).waitFor();
+      await page.getByRole("img", { name: /^Weekly volume/ }).waitFor();
       await capture("plan-projection");
-      await page.getByRole("button", { name: "Base building" }).click();
-      await page.getByRole("heading", { name: "Weekly volume" }).waitFor();
+      await page.getByRole("radio", { name: "Base building" }).check();
+      await page.getByRole("img", { name: /^Weekly volume/ }).waitFor();
       await capture("plan-base", "1440-generate-base");
     }
     await nav.getByRole("button", { name: "Suggestions", exact: true }).click();

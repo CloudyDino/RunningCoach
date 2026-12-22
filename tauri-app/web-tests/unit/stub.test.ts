@@ -52,14 +52,16 @@ describe("synthetic services", () => {
     expect(w.current.athlete.workouts.some(x => x.id === before.id)).toBe(false);
   });
 
-  it("creates a folder without writing the calendar, then applies it without replacing loose events", async () => {
+  it("creates a folder without writing the calendar, or creates and applies one without replacing loose events", async () => {
     const w = world("no-plan");
     const preview = await w.service.buildPlan(planDefaults);
     const initial = w.current.athlete.workouts;
-    const id = await w.service.createPlan(preview, false);
+    const folder = await w.service.createPlan(preview, false);
     expect(w.current.athlete.appliedPlanId).toBeNull();
     expect(w.current.athlete.workouts).toEqual(initial);
-    await w.service.applyPlan(id);
+    const id = await w.service.createPlan({ ...preview, name: "Applied copy" }, true);
+    expect(id).not.toBe(folder);
+    await expect(w.service.createPlan(preview, true)).rejects.toThrow(`A folder named "${preview.name}" already exists; choose another plan name.`);
     expect(w.current.athlete.appliedPlanId).toBe(id);
     expect(w.current.athlete.workouts).toContainEqual(initial[0]);
     expect(w.current.athlete.workouts.some(workout => workout.planId === id)).toBe(true);
@@ -132,5 +134,19 @@ describe("calendar and plan input", () => {
     expect(parseDisplayDate("32 Jan 2027")).toBeNull();
     expect(parseDisplayDate("1 December 2026")).toBeNull();
     expect(parseDisplayDate("1 Dec 26")).toBeNull();
+  });
+
+  it("realigns the applied plan in place from tomorrow", async () => {
+    const w = world();
+    const plan = w.current.athlete.plans.find(p => p.id === w.current.athlete.appliedPlanId)!;
+    const past = w.current.athlete.workouts.filter(x => x.planId === plan.id && x.day <= today);
+    const count = w.current.athlete.plans.length;
+    await w.service.realign(plan.id);
+    const after = w.current.athlete.plans.find(p => p.id === plan.id)!;
+    expect(after.name).toBe(plan.name);
+    expect(w.current.athlete.plans).toHaveLength(count);
+    expect(w.current.athlete.workouts.filter(x => x.planId === plan.id && x.day <= today)).toEqual(past);
+    const days = w.current.athlete.workouts.filter(x => x.planId === plan.id).map(x => x.day + x.title);
+    expect(new Set(days).size).toBe(days.length);
   });
 });

@@ -13,7 +13,8 @@
   let { session, services, shortcuts }: { session: AppState; services: Services; shortcuts: boolean } = $props();
   const groups: Group[] = ["Volume", "Long run", "Quality", "Calendar workouts", "For information"];
   let filter = $state<Group | "To review" | "Away" | "Receipts">("To review");
-  let modal = $state<"review" | "injury" | "resolve" | "away" | "realign" | "threshold" | "goal">();
+  let realignSetAside = $state(false);
+  let modal = $state<"review" | "injury" | "resolve" | "away" | "threshold" | "goal">();
   let selected = $state("");
   let planId = $state("");
   let review = $state.raw<SuggestionReview>();
@@ -163,8 +164,10 @@
 {/if}
 {#if filter === "To review"}
   {#if applied}
-    <section class="card stack"><h2>Realign the plan</h2><p class="muted">Review the remaining weeks of {applied.name}.</p>
-      <div><button disabled={locked} onclick={() => modal = "realign"}>Realign</button></div></section>
+    {#if !realignSetAside}
+      <Realign plan={applied} {services} {units} {athlete} close={() => realignSetAside = true}
+        applied={() => { receipt = `Applied to ${athlete}'s calendar.`; realignSetAside = true; }} />
+    {/if}
   {/if}
   {#if session.athlete.threshold}
     <section class="card stack"><h2>Run threshold pace</h2>
@@ -208,7 +211,7 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="row">
       <button class="primary" disabled={locked || !applied} onclick={() => away && mutate(() => services.applyAway(away?.id ?? ""), "Away revision applied.")}>Apply</button>
-      <button disabled={locked || !applied} onclick={() => modal = "realign"}>Realign</button>
+      <button disabled={locked || !applied} onclick={() => { modal = undefined; filter = "To review"; realignSetAside = false; }}>Realign</button>
       <button class="ghost" onclick={() => modal = undefined}>Cancel</button>
     </div>
   </Modal>
@@ -241,8 +244,6 @@
       <div class="row"><button class="primary" disabled={locked}>Resolve</button><button type="button" class="ghost" onclick={() => modal = undefined}>Cancel</button></div>
     </form>
   </Modal>
-{:else if modal === "realign" && applied}
-  <Realign plan={applied} {services} {units} close={() => modal = undefined} applied={() => { modal = undefined; receipt = "Realigned plan applied."; planId = ""; }} />
 {:else if modal === "goal" && plan}
   <Modal title="Edit goal" close={() => modal = undefined}><GoalForm {plan} {services} close={() => modal = undefined} /></Modal>
 {/if}

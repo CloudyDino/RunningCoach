@@ -157,7 +157,7 @@ export function makePreview(request: PlanRequest, spans: Span[]): PlanPreview {
   const weeks = Array.from({ length: count }, (_, i) => {
     const first = addDays(weekStart(start), i * 7);
     const phase = type === "Post-race recovery" ? "Recovery" : type === "Maintenance" ? "Maintenance"
-      : type === "Race" && i >= count - 2 ? "Taper" : i < 3 ? "Base" : "Build";
+      : type === "Race" && i >= count - 2 ? "Taper" : type === "Race" && i === count - 3 && count > 4 ? "Peak" : i < 3 ? "Base" : "Build";
     const down = request.downWeeks.includes(i + 1);
     const miles = Math.round((type === "Maintenance" ? startVolume : type === "Post-race recovery" ? startVolume * (.5 + i * .15)
       : startVolume + (peakVolume - startVolume) * Math.min(i / Math.max(1, count - 3), 1)) * (down || phase === "Taper" ? .75 : 1));

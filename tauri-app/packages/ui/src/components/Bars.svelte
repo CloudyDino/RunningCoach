@@ -1,17 +1,20 @@
 <script lang="ts">
-  let { label, values, ceiling, highlight, outlined = [], phases = [], away = [], ticks, stacks, planned, unit = "" }: {
-    label: string; values: number[]; ceiling?: number; highlight?: number; outlined?: number[];
+  let { label, values, ceiling, highlight, outlined = [], phases = [], away = [], ticks, stacks, planned, unit = "", ghosts, width = 540 }: {
+    label: string; values: number[]; ceiling?: number; highlight?: number; outlined?: number[]; ghosts?: (number | undefined)[];
     phases?: string[]; away?: number[]; ticks?: string[];
     stacks?: { value: number; color: string }[][]; planned?: number; unit?: string;
+    /** The drawing's width in user units; a wide card passes more so its labels keep their size. */
+    width?: number;
   } = $props();
   const patternId = $props.id();
   const top = 8;
   const height = 158;
-  const width = 540;
   const left = 30;
   const step = $derived((width - left - 4) / Math.max(1, values.length));
   const barWidth = $derived(Math.min(step * .62, 30));
-  const peak = $derived(Math.max(1, ceiling ?? 0, planned ?? 0, ...values));
+  const peak = $derived(Math.max(1, ceiling ?? 0, planned ?? 0, ...values, ...(ghosts ?? []).map(g => g ?? 0)));
+  const phaseColor = (phase?: string) => phase === "Build" ? "var(--tempo)" : phase === "Peak" ? "var(--pink)"
+    : phase === "Taper" ? "var(--zone-stride)" : phase ? "var(--zone-e)" : "var(--past)";
   // A nice step so the axis holds three or four gridlines, as the Kotlin chart's axis.
   const tickStep = $derived([1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500].find(s => peak / s <= 3) ?? 1000);
   const max = $derived(Math.ceil(peak / tickStep) * tickStep + (peak % tickStep === 0 ? tickStep : 0));
@@ -38,6 +41,10 @@
     <text x={width - 6} y={y(ceiling) - 4} text-anchor="end">ceiling {Math.round(ceiling)}{unit ? ` ${unit}` : ""}</text>
   {/if}
   {#each bars as bar, i (i)}
+    {#if ghosts?.[i] !== undefined}
+      <rect class="ghost" x={bar.x - 4} y={y(ghosts[i]!)} width={barWidth + 8} height={ghosts[i]! / max * height} rx="3"
+        fill="none" stroke="var(--secondary)" stroke-dasharray="5 4" />
+    {/if}
     {#if i === highlight && planned !== undefined}
       <rect x={bar.x} y={y(planned)} width={barWidth} height={planned / max * height} rx="3" fill="var(--cyan)" opacity=".3" />
     {/if}
@@ -50,7 +57,7 @@
     {:else}
       <rect x={bar.x} y={top + height - bar.height} width={barWidth} height={bar.height} rx="3"
         fill={away.includes(i) ? `url(#${patternId})` : outlined.includes(i) ? "none" : i === highlight ? "var(--cyan)"
-          : phases[i] === "Build" ? "var(--accent)" : phases[i] === "Taper" ? "var(--tempo)" : "var(--past)"}
+          : phaseColor(phases[i])}
         stroke={outlined.includes(i) ? "var(--secondary)" : "none"} stroke-dasharray="5 4">
         <title>{Math.round(bar.value)}</title>
       </rect>

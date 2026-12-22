@@ -88,7 +88,6 @@ export interface Services {
   resolveSpan(id: string, end: Day): Promise<void>;
   buildPlan(request: PlanRequest): Promise<PlanPreview>;
   createPlan(preview: PlanPreview, apply: boolean): Promise<string>;
-  applyPlan(id: string): Promise<void>;
   updateGoal(id: string, goal: string): Promise<void>;
   realign(id: string, race?: Day): Promise<void>;
   applyAway(id: string): Promise<void>;

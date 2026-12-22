@@ -262,6 +262,7 @@ export class StubServices implements Services {
   // BACKEND: SharedReplaceWrite and runningcoach-data plan folder writes.
   createPlan(preview: PlanPreview, apply: boolean) {
     return this.write(() => {
+      if (this.athlete.plans.some(p => p.name === preview.name)) throw new Error(`A folder named "${preview.name}" already exists; choose another plan name.`);
       const plan = { ...clone(preview), id: `plan-${++this.nextId}` };
       this.athlete.plans.push(plan);
       if (apply) this.apply(plan);
@@ -273,14 +274,9 @@ export class StubServices implements Services {
   private apply(plan: Plan) {
     this.athlete.workouts = [
       ...this.athlete.workouts.filter(w => !w.planId || w.day < plan.request.start),
-      ...plan.weeks.flatMap(week => week.workouts.map(w => ({ ...w, id: `${plan.id}:${w.id}`, planId: plan.id }))),
+      ...plan.weeks.flatMap(week => week.workouts.filter(w => w.day >= plan.request.start).map(w => ({ ...w, id: `${plan.id}:${w.id}`, planId: plan.id }))),
     ];
     this.athlete.appliedPlanId = plan.id;
-  }
-
-  // BACKEND: SharedReplaceWrite and runningcoach-data plan apply.
-  applyPlan(id: string) {
-    return this.write(() => this.apply(requireValue(this.athlete.plans.find(p => p.id === id), "Plan no longer exists.")), "Plan");
   }
 
   // BACKEND: GeneratorSession goal and plan notes writes.
@@ -292,10 +288,10 @@ export class StubServices implements Services {
   realign(id: string, race?: Workout["day"]) {
     return this.write(() => {
       const plan = requireValue(this.athlete.plans.find(p => p.id === id), "Plan no longer exists.");
-      const aligned = { ...makePreview({ ...plan.request, race: race ?? plan.request.race, start: addDays(today, 1), name: `${plan.name} (realigned)` },
-        this.athlete.spans), id: `plan-${++this.nextId}` };
-      this.athlete.plans.push(aligned);
-      this.apply(aligned);
+      const aligned = makePreview({ ...plan.request, race: race ?? plan.request.race, start: addDays(today, 1), name: plan.name }, this.athlete.spans);
+      const kept = plan.weeks.filter(w => w.start < aligned.weeks[0]?.start);
+      Object.assign(plan, { request: aligned.request, weeks: [...kept, ...aligned.weeks], fitness: aligned.fitness });
+      this.apply(plan);
     }, "Plan");
   }
 
@@ -304,10 +300,10 @@ export class StubServices implements Services {
     return this.write(() => {
       const span = requireValue(this.athlete.spans.find(s => s.id === id), "Time off no longer exists.");
       const plan = requireValue(this.athlete.plans.find(p => p.id === this.athlete.appliedPlanId), "Away revisions require the plan applied to the athlete's calendar.");
-      const revised = { ...makePreview({ ...plan.request, start: addDays(today, 1), name: `${plan.name} (revised)` },
-        this.athlete.spans), id: `plan-${++this.nextId}` };
-      this.athlete.plans.push(revised);
-      this.apply(revised);
+      const revised = makePreview({ ...plan.request, start: addDays(today, 1), name: plan.name }, this.athlete.spans);
+      const kept = plan.weeks.filter(w => w.start < revised.weeks[0]?.start);
+      Object.assign(plan, { request: revised.request, weeks: [...kept, ...revised.weeks], fitness: revised.fitness });
+      this.apply(plan);
       span.resolved = true;
     }, "Suggestions");
   }

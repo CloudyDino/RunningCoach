@@ -198,32 +198,38 @@ test("builds a preview, creates a folder, reviews replacement and edits its goal
   await page.getByRole("button", { name: "Add a race result" }).click();
   await dialog(page).getByLabel("Finish time").fill("48:30");
   await dialog(page).getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.getByText("Manual race · 10K in 48:30", { exact: true })).toBeVisible();
+  await expect(page.getByText("10K · 48:30", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Fitness projection" })).toBeVisible();
   await page.getByRole("button", { name: "Create only" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Plan created." })).toBeVisible();
-  await page.getByRole("button", { name: "Apply plan" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /Created the plan folder with \d+ workouts\./ })).toBeVisible();
+  await page.getByRole("button", { name: "Create only" }).click();
+  await expect(page.getByRole("alert")).toHaveText('A folder named "Winter block" already exists; choose another plan name.');
+  await page.getByLabel("Plan name").fill("Winter block 2");
+  await expect(page.getByText("Winter block 2", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Create and apply" }).click();
   await expect(dialog(page).getByText(/replaces .* workouts from Spring Half/)).toBeVisible();
   await dialog(page).getByRole("button", { name: "Apply to Alex's calendar" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Plan applied." })).toBeVisible();
-  await page.getByRole("button", { name: "Edit goal" }).click();
-  await dialog(page).getByLabel("Goal time").fill("1:46:03");
-  await dialog(page).getByRole("button", { name: "Save goal" }).click();
-  await expect(page.getByText("1:46:03", { exact: true })).toBeVisible();
+  const receipt = page.getByRole("status").filter({ hasText: "Applied to Alex Rivera's calendar." });
+  await expect(receipt).toContainText("Old workouts from Mon 14 Dec on removed");
   await page.getByRole("button", { name: "Realign", exact: true }).click();
-  await expect(dialog(page).getByRole("img", { name: /Realigned weekly volume/ })).toBeVisible();
-  await dialog(page).getByRole("button", { name: "Apply", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Realigned plan applied." })).toBeVisible();
+  const realign = page.getByRole("region", { name: "Realign Winter block 2 from today" });
+  await expect(realign.getByRole("img", { name: /Realigned weekly volume/ })).toBeVisible();
+  await expect(realign.getByText(/Applying rewrites "Winter block 2" from Wed 9 Dec in Alex Rivera's intervals.icu/)).toBeVisible();
+  await realign.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(realign).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Applied to Alex Rivera's calendar." })).toBeVisible();
+  await page.getByRole("button", { name: "View in Calendar" }).click();
+  await expect(page.getByRole("heading", { name: "December 2026", level: 1 })).toBeVisible();
 });
 
 test("creates and applies a non-race plan from the preview", async ({ page }) => {
   await open(page, "Plan");
-  await page.getByRole("button", { name: "Base building" }).click();
+  await page.getByRole("radio", { name: "Base building" }).check();
   await page.getByLabel("Weeks", { exact: true }).fill("8");
-  await expect(page.getByRole("heading", { name: "Weekly volume" })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Weekly volume/ })).toBeVisible();
   await page.getByRole("button", { name: "Create and apply" }).click();
   await dialog(page).getByRole("button", { name: "Apply to Alex's calendar" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Plan created and applied." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Applied to Alex Rivera's calendar." })).toBeVisible();
 });
 
 test("filters and reviews suggestions, accepts, rejects and reads receipts", async ({ page }) => {
@@ -256,6 +262,14 @@ test("applies an Away revision, confirms threshold pace and reports and resolves
   await dialog(page).getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Away revision applied." })).toBeVisible();
   await page.getByRole("button", { name: /^To review/ }).click();
+  const realign = page.getByRole("region", { name: "Realign Spring Half from today" });
+  await expect(realign.getByText("Rebuilds the plan from its next day to fit your current fitness, keeping its race and rebuilding its taper.")).toBeVisible();
+  await realign.getByRole("button", { name: "Reject" }).click();
+  await expect(realign).toHaveCount(0);
+  await page.getByRole("button", { name: /^(Edit|Set) goal$/ }).click();
+  await dialog(page).getByLabel("Goal time").fill("1:46:03");
+  await dialog(page).getByRole("button", { name: "Save goal" }).click();
+  await expect(page.getByText("1:46:03", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Change threshold" }).click();
   await dialog(page).getByLabel("New threshold pace").fill("7:05");
   await dialog(page).getByRole("button", { name: "Change threshold" }).click();

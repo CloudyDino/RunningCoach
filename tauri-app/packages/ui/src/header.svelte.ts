@@ -5,6 +5,10 @@ import type { Snippet } from "svelte";
 export class PageHeader {
   title = $state<string>();
   detail = $state<string>();
+  /** Replaces the athlete name beside the title, as Kotlin's "for Alex Rivera" on New plan. */
+  context = $state<string>();
+  /** Actions before Refresh, as Kotlin's Plan header puts its history note and Realign there. */
+  tools = $state<Snippet>();
   leading = $state<Snippet>();
   actions = $state<Snippet>();
 }
@@ -13,19 +17,21 @@ const KEY = Symbol("page-header");
 export const providePageHeader = () => setContext(KEY, new PageHeader());
 
 /** Sets the heading while the calling screen is mounted; [read] runs in an effect so it follows the screen's state. */
-export function usePageHeader(read: () => Partial<Pick<PageHeader, "title" | "detail" | "leading" | "actions">>) {
+export function usePageHeader(read: () => Partial<Pick<PageHeader, "title" | "detail" | "context" | "leading" | "tools" | "actions">>) {
   const header = getContext<PageHeader | undefined>(KEY);
   if (!header) return;
   $effect(() => {
     const next = read();
     header.title = next.title;
     header.detail = next.detail;
+    header.context = next.context;
+    header.tools = next.tools;
     header.leading = next.leading;
     header.actions = next.actions;
   });
   $effect(() => () => {
-    header.title = header.detail = undefined;
-    header.leading = header.actions = undefined;
+    header.title = header.detail = header.context = undefined;
+    header.leading = header.tools = header.actions = undefined;
   });
 }
 
