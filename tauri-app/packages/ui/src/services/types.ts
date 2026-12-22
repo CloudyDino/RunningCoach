@@ -1,4 +1,5 @@
 import type { Day } from "../dates";
+import type { Step, Zone } from "./steps";
 
 export type Tab = "Dashboard" | "Calendar" | "Plan" | "Suggestions" | "Settings";
 export type Units = "Miles" | "Kilometres";
@@ -11,22 +12,29 @@ export interface Connection { method: "OAuth" | "API key"; ownerId: string; reme
 export type WorkoutKind = "Easy" | "Long" | "Threshold" | "Intervals" | "Race" | "Strength";
 export interface Workout {
   id: string; day: Day; title: string; kind: WorkoutKind; miles: number; minutes: number;
-  notes: string; planId?: string; deviation?: string;
+  notes: string; planId?: string; deviation?: string; steps?: Step[];
 }
 export interface Run {
   id: string; day: Day; title: string; miles: number; minutes: number; hard: boolean; race?: boolean; workoutId?: string;
+  /** Moving pace, s/mi. */
+  pace?: number; heartRate?: number;
 }
 export interface FitnessPoint { day: Day; fitness: number; fatigue: number; projected?: boolean }
-export interface ReadinessMetric { label: string; value: string; percent: number; trend: number[] }
+export interface ReadinessMetric {
+  label: string; value: string; start: number; end: number; marker?: number; worse: boolean; trend: number[];
+  format: "hrv" | "restingHr" | "sleep";
+}
+export interface Readiness { verdict: "Ready" | "Easier" | "Unknown"; detail: string; rows: ReadinessMetric[] }
 export interface DistanceWeek { start: Day; easy: number; quality: number; unplanned: number }
 export interface DashboardState {
-  runs: Run[]; fitness: FitnessPoint[]; readiness: ReadinessMetric[]; weeklyDistance: DistanceWeek[];
+  runs: Run[]; fitness: FitnessPoint[]; readiness: Readiness | null; weeklyDistance: DistanceWeek[];
   upcoming: Workout[]; race?: Workout;
+  paces: { vdot: number; rows: { label: string; zone: Zone; pace: [number, number] }[] } | null;
 }
 export type SpanKind = "Away" | "Holiday" | "Injury" | "Illness";
 export type Availability = "Normal" | "Limited" | "Unavailable";
 export interface SpanInput { start: Day; end: Day; kind: SpanKind; availability: Availability; cap: number; note: string; ongoing?: boolean }
-export interface Span extends SpanInput { id: string; resolved?: boolean }
+export interface Span extends SpanInput { id: string; resolved?: boolean; description?: string }
 export type PlanType = "Race" | "Base building" | "Maintenance" | "Post-race recovery";
 export type Method = "Daniels" | "Norwegian Singles";
 export interface PlanRequest {
@@ -37,7 +45,7 @@ export interface PlanRequest {
 }
 export interface PlanWeek { start: Day; miles: number; workouts: Workout[]; phase: string; away: boolean; down: boolean }
 export interface PlanPreview { request: PlanRequest; name: string; weeks: PlanWeek[]; fitness: FitnessPoint[] }
-export interface Plan extends PlanPreview { id: string }
+export interface Plan extends PlanPreview { id: string; unknownMethod?: boolean }
 export type Group = "Calendar workouts" | "Volume" | "Long run" | "Quality" | "For information";
 export interface Suggestion {
   id: string; title: string; reason: string; group: Group; workoutId?: string; target?: Day;

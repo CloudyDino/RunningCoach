@@ -1501,6 +1501,12 @@ instruction). The `RuleFixtures` object inside `RulesEngineTest.kt` was already 
 | `WithTooltip` / `TooltipWeb` | Titles for supplementary hover text; persist the accessible name separately |
 | Compose pointer kind and canvas gestures | Pointer events and DOM hit testing, with a keyboard/button alternative |
 | `LocalTextFocus`, sheet focus traps and open-dialog plumbing | Native modal dialogs, `focus-visible`, and standard editable elements |
-| `PickerLocale` workaround | Native date inputs plus the shared formatted-date label |
+| `PickerLocale` workaround | A text field that reads and writes the app's own date form ("Mon 14 Dec 2026") with a small accessible popover month grid; no native `type="date"`, whose display follows the browser locale |
 | Platform-specific window-class implementations | CSS breakpoints; chrome/capabilities declare platform differences |
 | Firefox graphics startup in CI | Playwright browser engines without Xvfb or WebGL |
+
+## 2026-12-22 — No demo mode for the stubbed frontend
+
+The owner decided against a demo mode (QUESTIONS #9). `StubServices` is the development backend only:
+Playwright, Vitest and local development use it, and it is deleted from `apps/desktop` and `apps/web`
+when the real Rust services are wired. Nothing exposes the synthetic athletes to end users.

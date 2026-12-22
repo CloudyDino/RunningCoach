@@ -8,8 +8,8 @@ const formatter = (options: Intl.DateTimeFormatOptions) =>
 const display = formatter({ weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const short = formatter({ day: "numeric", month: "short" });
 const monthYear = formatter({ month: "long", year: "numeric" });
-export const displayDate = (day: Day) => display.format(atUtc(day)).replace(",", "");
-export const shortDate = (day: Day) => short.format(atUtc(day));
+export const displayDate = (day: Day) => display.format(atUtc(day)).replace(",", "").replace("Sept", "Sep");
+export const shortDate = (day: Day) => short.format(atUtc(day)).replace("Sept", "Sep");
 export const monthLabel = (day: Day) => monthYear.format(atUtc(day));
 export function parseDay(value: string): Day | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;

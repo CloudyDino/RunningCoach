@@ -65,8 +65,8 @@ Issue #22 describes a parity harness (golden fixtures from the Kotlin app, propt
 end-to-end). Should I build the golden-fixture harness now (it needs the Kotlin app to emit reference plans),
 or wait until the generator is ported? (I'd wait — the harness is only meaningful once there's a generator.)
 
-## 9. Stubbed frontend distribution
+## 9. Stubbed frontend distribution — resolved: no demo mode
 
-The migration builds currently open a synthetic athlete so the main flows can be tried without
-credentials. Keep them marked as preview builds; remove stub mounting when the real service is
-available. If a standalone demo is still useful then, decide how to expose it separately from sign-in.
+**Answer (owner, 2026-12-22): no demo mode.** `StubServices` stays as the development backend until
+the real services are wired, then it is removed from both app entry points. No synthetic athlete
+ships in a release build.

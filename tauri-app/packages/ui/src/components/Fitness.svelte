@@ -1,76 +1,100 @@
 <script lang="ts">
-  import { displayDate, shortDate } from "../dates";
+  import { displayDate, shortDate, weekday, weekdays } from "../dates";
   import type { FitnessPoint, FormDisplay } from "../services/types";
-  let { points, display, title = "Fitness" }: { points: FitnessPoint[]; display: FormDisplay; title?: string } = $props();
+  let { points, display, title = "Fitness", formChart = false }: {
+    points: FitnessPoint[]; display: FormDisplay; title?: string; formChart?: boolean;
+  } = $props();
   const headingId = $props.id();
   const percent = $derived(display === "Percent of fitness");
   const current = $derived(points.filter(p => !p.projected).at(-1) ?? points[0]);
-  function form(point: FitnessPoint) {
+  const form = (point: FitnessPoint) => {
     const raw = point.fitness - point.fatigue;
-    return percent && point.fitness ? Math.round(raw / point.fitness * 100) : raw;
-  }
+    return percent && point.fitness ? raw / point.fitness * 100 : raw;
+  };
+  // intervals.icu's form zones, lowest first, each from its floor up to the next one's (Kotlin FormZone).
   const zones = ["High risk", "Optimal", "Grey zone", "Fresh", "Transition"];
-  const series = ["fitness", "fatigue"] as const;
-  const thresholds = $derived([-30, -10, 5, percent ? 25 : 20]);
-  const zoneIndex = (value: number) => thresholds.filter(t => value >= t).length;
+  const zoneColors = ["var(--danger)", "var(--good)", "var(--history)", "var(--cyan)", "var(--warning)"];
+  const floors = $derived([-30, -10, 5, percent ? 20 : 25]);
+  const scale = $derived<[number, number]>(percent ? [-40, 30] : [-40, 35]);
+  const zoneOf = (value: number) => floors.filter(f => (percent ? Math.round(value) : value) >= f).length;
+  const share = (value: number) => (Math.min(Math.max(value, scale[0]), scale[1]) - scale[0]) / (scale[1] - scale[0]);
+  const edges = $derived([scale[0], ...floors, scale[1]]);
+  const figure = (value: number) => `${Math.round(value)}`.replace("-", "−");
   const currentForm = $derived(current ? form(current) : 0);
-  const maximum = $derived(Math.max(65, ...points.flatMap(p => [p.fitness, p.fatigue])) + 5);
-  const minimum = $derived(Math.min(-35, ...points.map(form)) - 2);
-  const formMax = $derived(Math.max(30, ...points.map(form)) + 2);
-  const edges = $derived([minimum, ...thresholds, formMax]);
-  const position = (i: number) => 4 + 490 * i / Math.max(1, points.length - 1);
-  const rate = (n: number) => 104 - n / maximum * 102;
-  const formY = (n: number) => 104 - (n - minimum) / (formMax - minimum) * 102;
+
+  const chartWidth = 640;
+  const plotRight = 560;
+  const plotHeight = 100;
+  const maximum = $derived(Math.max(...points.flatMap(p => [p.fitness, p.fatigue])) * 1.05);
+  const minimum = $derived(Math.min(...points.flatMap(p => [p.fitness, p.fatigue])) * .9);
+  const x = (i: number) => 4 + (plotRight - 4) * i / Math.max(1, points.length - 1);
+  const rate = (n: number) => 22 + plotHeight - (n - minimum) / Math.max(1, maximum - minimum) * plotHeight;
   const anchor = $derived(points.findIndex(p => p.projected));
-  const poly = (field: "fitness" | "fatigue", projected: boolean) => points.map((p, i) =>
-    ((anchor === -1 && !projected) || (projected ? anchor !== -1 && i >= anchor - 1 : i < anchor))
-      ? `${position(i)},${rate(p[field])}` : "").filter(Boolean).join(" ");
+  const todayIndex = $derived(anchor === -1 ? points.length - 1 : anchor - 1);
+  const line = (field: "fitness" | "fatigue", projected: boolean) => points
+    .map((p, i) => (projected ? i >= Math.max(0, todayIndex) : i <= todayIndex) ? `${x(i)},${rate(p[field])}` : "")
+    .filter(Boolean).join(" ");
+  const mondays = $derived(points.map((p, i) => ({ p, i })).filter(({ p }) => weekday(p.day) === 0));
+  const formMin = $derived(Math.min(scale[0], ...points.map(form)));
+  const formMax = $derived(Math.max(scale[1], ...points.map(form)));
+  const formY = (n: number) => 6 + 96 - (n - formMin) / (formMax - formMin) * 96;
+  const last = $derived(points.at(-1));
 </script>
 
 <section class="card stack" aria-labelledby={headingId}>
   <header class="row spread"><h2 id={headingId}>{title}</h2>
-    {#if current}<small>{current.projected ? "Projected" : "Today"} · {shortDate(current.day)}</small>{/if}
+    {#if current}<small>{current.projected ? "Projected" : "Today"} · {weekdays[weekday(current.day)]} {shortDate(current.day)}</small>{/if}
   </header>
   {#if current}
     <div class="fitness-layout">
-      <div class="stack">
+      <div class="stack summary">
         <div><p class="caption">Form</p>
-          <div class="row"><strong class="form-value numeric">{currentForm > 0 ? "+" : ""}{currentForm}{percent ? "%" : ""}</strong>
-            <span class="tag">{zones[zoneIndex(currentForm)]}</span></div>
-          <small>Fitness <span class="fit">{current.fitness}</span> · Fatigue <span class="fatigue">{current.fatigue}</span></small>
+          <div class="row"><strong class="form-value numeric">{figure(currentForm)}{percent ? "%" : ""}</strong>
+            <span class="tag">{zones[zoneOf(currentForm)]}</span></div>
+          <small>Fitness <span class="fit">{Math.round(current.fitness)}</span> · Fatigue <span class="fatigue">{Math.round(current.fatigue)}</span></small>
         </div>
-        <svg viewBox="0 0 300 32" width="100%" role="img" aria-label={`Current form zone: ${zones[zoneIndex(currentForm)]}`}>
-          {#each zones as zone, i}
-            <rect x={i * 60} y="8" width="57" height="7" rx="2" fill={["var(--pink)", "var(--good)", "var(--secondary)", "var(--cyan)", "var(--warning)"][i]} opacity=".65" />
-            <text x={i * 60 + 28} y="29" text-anchor="middle">{zone}</text>
+        <svg viewBox="0 0 300 34" width="100%" role="img" aria-label={`Form zone: ${zones[zoneOf(currentForm)]}`}>
+          {#each zones as zone, i (zone)}
+            {const from = $derived(share(edges[i]) * 300)}
+            {const to = $derived(share(edges[i + 1]) * 300)}
+            <rect x={from + 1} y="6" width={Math.max(1, to - from - 2)} height="7" rx="2" fill={zoneColors[i]} opacity=".5" />
+            <text x={(from + to) / 2} y="30" text-anchor="middle">{zone}</text>
           {/each}
-          <circle cx={zoneIndex(currentForm) * 60 + 28} cy="11.5" r="5.5" fill="var(--ink)" stroke="var(--panel)" />
+          <circle cx={share(currentForm) * 300} cy="9.5" r="5.5" fill="var(--ink)" stroke="var(--panel)" stroke-width="1.5" />
         </svg>
       </div>
       <div>
-        <svg viewBox="0 0 548 126" width="100%" role="img" aria-label="Fitness and fatigue over time">
+        <svg viewBox={`0 0 ${chartWidth} 146`} width="100%" role="img" aria-label="Fitness and fatigue over time">
           {#if anchor > 0}
-            <rect x={position(anchor - 1)} y="6" width={494 - position(anchor - 1)} height="101" fill="var(--active)" opacity=".65" />
-            <text x={position(anchor - 1) - 4} y="11" text-anchor="end">Today</text>
-            <text x={position(anchor - 1) + 4} y="11">Projected</text>
+            <rect x={x(todayIndex)} y="20" width={plotRight - x(todayIndex)} height={plotHeight + 4} fill="var(--active)" opacity=".6" />
+            <line x1={x(todayIndex)} x2={x(todayIndex)} y1="16" y2={plotHeight + 30} stroke="var(--secondary)" />
+            <text x={x(todayIndex) - 5} y="12" text-anchor="end">Today</text>
+            <text x={x(todayIndex) + 5} y="12">Projected</text>
           {/if}
-          {#each series as field, i}
-            <polyline points={poly(field, false)} fill="none" stroke={i ? "var(--accent)" : "var(--cyan)"} stroke-width="1.5" />
-            <polyline points={poly(field, true)} fill="none" stroke={i ? "var(--accent)" : "var(--cyan)"} stroke-width="1.5" stroke-dasharray="5 3" opacity=".8" />
-            <text x="498" y={rate(points[points.length - 1][field]) + (i ? -3 : 7)}>{i ? "Fatigue" : "Fitness"} {points[points.length - 1][field]}</text>
+          {#each ["fatigue", "fitness"] as const as field (field)}
+            {const color = $derived(field === "fitness" ? "var(--cyan)" : "var(--accent)")}
+            <polyline points={line(field, false)} fill="none" stroke={color} stroke-width="1.8" stroke-linejoin="round" />
+            <polyline points={line(field, true)} fill="none" stroke={color} stroke-width="1.6" stroke-dasharray="5 4" opacity=".75" />
+            {#if todayIndex >= 0}<circle cx={x(todayIndex)} cy={rate(points[todayIndex][field])} r="3.2" fill={color} />{/if}
+            {#if last}
+              <text class={field} x={plotRight + 6} y={rate(last[field]) + (field === "fatigue" ? -3 : 9)}>{field === "fitness" ? "Fitness" : "Fatigue"} {Math.round(last[field])}</text>
+            {/if}
           {/each}
-          {#each points as point, i}
-            {#if i % Math.max(1, Math.ceil(points.length / 7)) === 0}<text x={position(i) + 2} y="120">{shortDate(point.day)}</text>{/if}
+          {#each mondays as { p, i } (p.day)}
+            <text x={x(i)} y="142" text-anchor="middle">{shortDate(p.day)}</text>
           {/each}
         </svg>
-        <h3 class="caption">Form{percent ? " percent" : ""}</h3>
-        <svg viewBox="0 0 500 108" width="100%" role="img" aria-label="Form over time with training zones">
-          {#each zones as _, i}
-            <rect x="4" y={formY(edges[i + 1])} width="490" height={formY(edges[i]) - formY(edges[i + 1])}
-              fill={["var(--pink)", "var(--good)", "var(--secondary)", "var(--cyan)", "var(--warning)"][i]} opacity=".13" />
-          {/each}
-          <polyline points={points.map((p, i) => `${position(i)},${formY(form(p))}`).join(" ")} fill="none" stroke="var(--accent)" stroke-width="1.4" />
-        </svg>
+        {#if formChart}
+          <h3 class="caption">Form{percent ? " percent" : ""}</h3>
+          <svg viewBox={`0 0 ${chartWidth} 108`} width="100%" role="img" aria-label="Form over time with training zones">
+            {#each zones as zone, i (zone)}
+              {const low = $derived(i ? floors[i - 1] : formMin)}
+              {const high = $derived(i < floors.length ? floors[i] : formMax)}
+              <rect x="4" y={formY(high)} width={plotRight - 4} height={formY(low) - formY(high)} fill={zoneColors[i]} opacity=".12" />
+            {/each}
+            <polyline points={points.map((p, i) => `${x(i)},${formY(form(p))}`).join(" ")} fill="none" stroke="var(--accent)" stroke-width="1.5" />
+          </svg>
+        {/if}
       </div>
     </div>
     <details>
@@ -79,7 +103,7 @@
         <table>
           <thead><tr><th>Date</th><th>Fitness</th><th>Fatigue</th><th>Form{percent ? " (%)" : ""}</th></tr></thead>
           <tbody>{#each points as point (point.day)}
-            <tr><th scope="row">{displayDate(point.day)}{point.projected ? " · Projected" : ""}</th><td>{point.fitness}</td><td>{point.fatigue}</td><td>{form(point)}</td></tr>
+            <tr><th scope="row">{displayDate(point.day)}{point.projected ? " · Projected" : ""}</th><td>{Math.round(point.fitness)}</td><td>{Math.round(point.fatigue)}</td><td>{figure(form(point))}</td></tr>
           {/each}</tbody>
         </table>
       </div>
@@ -90,11 +114,12 @@
 </section>
 
 <style>
-  .fitness-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--gap); }
+  .fitness-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: calc(var(--gap) * 2); align-items: center; }
   .form-value { font-size: 2.8rem; }
-  .fit { color: var(--figure); }
-  .fatigue { color: var(--accent); }
+  .fit, text.fitness { color: var(--figure); fill: var(--cyan); }
+  .fatigue, text.fatigue { color: var(--accent); fill: var(--accent); }
   svg { display: block; }
-  text { fill: var(--secondary); font-size: 8px; }
-  @media (max-width: 850px) { .fitness-layout { grid-template-columns: 1fr; } }
+  text { fill: var(--secondary); font-size: 9.5px; }
+  .summary text { font-size: 8.5px; }
+  @media (max-width: 999px) { .fitness-layout { grid-template-columns: 1fr; } }
 </style>

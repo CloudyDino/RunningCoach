@@ -263,7 +263,7 @@
         {/each}
         <div><button class="ghost" onclick={() => allWeeks = !allWeeks}>{allWeeks ? "Hide the other weeks" : "Show all weeks"}</button></div>
       </div>
-      <Fitness points={shown.fitness} display={session.preferences.form} title="Fitness projection" />
+      <Fitness points={shown.fitness} display={session.preferences.form} title="Fitness projection" formChart />
     {:else if mode === "builder"}
       <p>The preview builds as soon as the plan has what it needs. Nothing is written to intervals.icu until you create it.</p>
       <ul class="checklist">

@@ -18,9 +18,20 @@ describe("synthetic services", () => {
     const { race, weeklyDistance } = w.service.dashboard();
     expect(race).toMatchObject({ day: "2027-03-21", kind: "Race" });
     expect(w.current.athlete.workouts.filter(entry => entry.day === race?.day).map(entry => entry.kind)).toEqual(["Race"]);
-    expect(weeklyDistance.at(-1)).toMatchObject({ start: "2026-12-07", easy: 3.9, quality: 0, unplanned: 0 });
+    expect(weeklyDistance.at(-1)).toMatchObject({ start: "2026-12-07", quality: 0, unplanned: 0 });
     expect(weeklyDistance.at(-2)?.quality).toBeGreaterThan(0);
     expect(weeklyDistance.at(-3)?.unplanned).toBeGreaterThan(0);
+  });
+
+  it("reproduces the Kotlin screenshot fixture's seeded history, wellness and fitness", () => {
+    const { weeklyDistance, readiness, fitness, runs } = new StubServices("default", 0).dashboard();
+    expect(weeklyDistance.map(w => Math.round(w.easy + w.quality + w.unplanned))).toEqual([28, 25, 34, 20, 32, 16, 27, 32, 24, 30, 30, 27, 4]);
+    expect(weeklyDistance.at(-2)?.quality).toBeCloseTo(6.2, 1);
+    expect(readiness?.verdict).toBe("Ready");
+    expect(readiness?.rows.map(r => r.value)).toEqual(["60 ms", "48 bpm", "7h 29m"]);
+    const now = fitness.filter(p => !p.projected).at(-1)!;
+    expect([Math.round(now.fitness), Math.round(now.fatigue)]).toEqual([48, 55]);
+    expect(runs.slice(0, 2).map(r => [r.day, r.miles.toFixed(1), r.heartRate])).toEqual([["2026-12-08", "3.9", 142], ["2026-12-06", "9.7", 150]]);
   });
 
   it("isolates workouts by athlete, rejects stale moves and restores deleted workouts", async () => {

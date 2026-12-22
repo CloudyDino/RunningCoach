@@ -39,10 +39,13 @@ test("OAuth sign-in and disconnect", async ({ page }) => {
 
 test("dashboard charts, wellness and keyboard-readable Fitness", async ({ page }) => {
   await open(page);
-  await expect(page.getByRole("img", { name: /Season: week 2/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Week 2 of 16 · build\. Base, Build, Peak, Race/ })).toBeVisible();
+  await expect(page.getByText("102 days")).toBeVisible();
+  await expect(page.getByText("Updated just now")).toBeVisible();
+  await expect(page.getByText("1 of 5 planned runs done, 30.0 mi to go.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Running distance by week" })).toBeVisible();
   await page.getByText("Show 14-day trends").click();
-  await expect(page.getByRole("img", { name: /^HRV:/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: "HRV, last 14 days" })).toBeVisible();
   await page.getByText("Show Fitness chart as text").click();
   await expect(page.getByRole("columnheader", { name: "Fatigue" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Next 7 days" })).toBeVisible();

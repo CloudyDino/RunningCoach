@@ -8,6 +8,10 @@
     Refresh: "M20 5v5h-5m5 0A8 8 0 1 0 20 15",
     Chevron: "m6 9 6 6 6-6",
     Close: "m6 6 12 12M18 6 6 18",
+    Next: "m9 6 6 6-6 6",
+    Previous: "m15 6-6 6 6 6",
+    Warning: "M12 4 2.5 20h19z M12 10v4.5 M12 17.5v.01",
+    Check: "m5 12.5 4.5 4.5L19 7.5",
   };
   let { name }: { name: keyof typeof paths } = $props();
 </script>

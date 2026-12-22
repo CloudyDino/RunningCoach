@@ -1,22 +1,21 @@
-import { addDays, daysBetween, monthLabel, today, weekStart } from "../dates";
-import type { AthleteState, FitnessPoint, PlanPreview, PlanRequest, Preferences, Span, Suggestion, Workout } from "./types";
+import { addDays, daysBetween, monthLabel, today, weekday, weekStart } from "../dates";
+import type { Day } from "../dates";
+import { KotlinRandom } from "./random";
+import { estimate } from "./steps";
+import type { Step } from "./steps";
+import type { AthleteState, FitnessPoint, Plan, PlanPreview, PlanRequest, Preferences, Run, Span, Suggestion, Workout } from "./types";
 
 export const roster = [
   { id: "i100001", name: "Alex Rivera" },
   { id: "i100002", name: "Jordan Kim" },
   { id: "i100003", name: "Priya Nair" },
 ];
-export const defaults: Preferences = { units: "Miles", theme: "Match system", form: "Follow intervals.icu", ceiling: 40 };
+export const defaults: Preferences = { units: "Miles", theme: "Match system", form: "Follow intervals.icu", ceiling: 47 };
 export const planDefaults: PlanRequest = {
   name: "", type: "Race", method: "Daniels", start: "2026-12-14", race: "2027-03-21",
   raceDistance: "Half marathon", goal: "", weeks: 12, runs: 5, days: [0, 1, 3, 5, 6], longDay: 6,
   startVolume: 25, peakVolume: 40, downWeeks: [], hardEfforts: [],
 };
-export const fixtureFitness: FitnessPoint[] = Array.from({ length: 70 }, (_, i) => ({
-  day: addDays(today, i - 55), fitness: Math.round(38 + i * .29 + Math.sin(i / 7) * 1.4),
-  fatigue: Math.round(40 + i * .46 + Math.sin(i / 5) * 8), projected: i > 55,
-}));
-
 export const affectedBy = (span: Span, day: Workout["day"]) => span.start <= day && (span.ongoing || day <= span.end);
 
 export function fixtureSuggestions(workouts: Workout[], hasPlan: boolean): Suggestion[] {
@@ -41,30 +40,111 @@ export function fixtureSuggestions(workouts: Workout[], hasPlan: boolean): Sugge
   return suggestions;
 }
 
+const EASY: [number, number] = [530, 580];
+const REST: [number, number] = [900, 1200];
+const easyStep = (miles: number, label = "easy"): Step => ({ label, zone: "Easy", miles, pace: EASY });
+const jog: Step = { label: "jog", zone: "Rest", seconds: 180, pace: REST };
+const strides: Step = { label: "strides", zone: "Strides", reps: 6, steps: [
+  { label: "strides", zone: "Strides", seconds: 20 }, { label: "walk back", zone: "Rest", seconds: 60, pace: REST }] };
+const warmed = (work: Step): Step[] => [easyStep(2, "warm up"), work, easyStep(1.5, "cool down")];
+const tempo = warmed({ label: "T", zone: "Threshold", reps: 2, steps: [{ label: "T", zone: "Threshold", seconds: 900, pace: [425, 435] }, jog] });
+const intervals = warmed({ label: "I", zone: "Interval", reps: 5, steps: [{ label: "I", zone: "Interval", km: 1, pace: [388, 394] }, jog] });
+const STRIDES_TEXT = "6x\n- 20s strides\n- 60s 15:00-20:00/mi Pace walk back";
+const TEMPO_TEXT = "- 2mi 8:50-9:40/mi Pace warm up\n\n2x\n- 15m 7:05-7:15/mi Pace T\n- 3m 15:00-20:00/mi Pace jog\n\n- 1.5mi 8:50-9:40/mi Pace cool down";
+const INTERVAL_TEXT = "- 2mi 8:50-9:40/mi Pace warm up\n\n5x\n- 1km 6:28-6:34/mi Pace I\n- 3m 15:00-20:00/mi Pace jog\n\n- 1.5mi 8:50-9:40/mi Pace cool down";
+const easyText = (miles: number, label = "easy") => `- ${miles.toFixed(1)}mi 8:50-9:40/mi Pace ${label}`;
+export const PLAN_START: Day = "2026-11-30";
+export const MISSED_DAY: Day = "2026-12-03";
+
+/** The Kotlin fixture's nominal workout distances, which its completed runs are scaled from, by athlete and workout id. */
+const nominalMiles = new Map<string, number>();
+
+/** The Kotlin screenshot fixture's plan: five runs a week, every fourth week a down week with no quality sessions. */
 function fixturePlan(index: number) {
-  const plan = { ...makePreview({ ...planDefaults, start: "2026-11-30", name: "Spring Half", goal: "1:45:00" }, []),
+  const plan: Plan = { ...makePreview({ ...planDefaults, start: PLAN_START, weeks: 16, name: "Spring Half", goal: "1:45:00" }, []),
     id: "spring-half" };
-  plan.weeks = plan.weeks.map((week, i) => {
-    const down = i % 4 === 3;
-    const miles = (n: number) => Math.round(n * (down ? .7 : 1 + i * .03) * (1 - index * .1) * 2) / 2;
-    const workout = (d: number, kind: Workout["kind"], title: string, distance: number, notes: string): Workout =>
-      ({ id: `${plan.id}:${i}-${d}`, planId: plan.id, day: addDays(week.start, d), kind, title,
-        miles: distance, minutes: Math.round(distance * 8.55), notes });
-    const easy = miles(4);
-    const long = miles(10 + i * .3);
+  if (index === 1) plan.unknownMethod = true;
+  plan.weeks = plan.weeks.map((week, w) => {
+    const down = w % 4 === 3;
+    const scale = (down ? .7 : 1 + w * .03) * (1 - index * .1);
+    const mi = (x: number) => Math.round(x * scale * 2) / 2;
+    const workout = (d: number, kind: Workout["kind"], title: string, steps: Step[], notes: string, nominal = 0): Workout => {
+      const { miles, seconds } = estimate(steps);
+      nominalMiles.set(`${index}:${plan.id}:${w}-${d}`, nominal || miles);
+      return { id: `${plan.id}:${w}-${d}`, planId: plan.id, day: addDays(week.start, d), kind, title, miles,
+        minutes: seconds / 60, notes, steps };
+    };
+    const easyRun = (d: number, miles: number) => workout(d, "Easy", `Easy ${miles.toFixed(1)} mi`, [easyStep(miles)], easyText(miles), miles);
+    const easy = mi(4);
+    const long = mi(10 + w * .3);
     const workouts = [
-      workout(1, "Easy", `Easy ${easy.toFixed(1)} mi + strides`, easy, "Run at easy effort.\n6 × 20 s strides"),
-      down ? workout(2, "Easy", `Easy ${easy.toFixed(1)} mi`, easy, "Run at easy effort.")
-        : workout(2, "Threshold", "2 × 15 min T", i === 1 ? 8 : miles(7), "2 mi warm up\n2 × 15 min T, 3 min jog\n1.5 mi cool down"),
-      workout(3, "Easy", `Easy ${easy.toFixed(1)} mi`, easy, "Run at easy effort."),
-      down ? workout(5, "Easy", `Easy ${miles(5).toFixed(1)} mi`, miles(5), "Run at easy effort.")
-        : workout(5, "Intervals", "5 × 1 km I", miles(6.5), "Warm up\n5 × 1 km I\nCool down"),
-      i === plan.weeks.length - 1 ? workout(6, "Race", "Spring Half", 13.1, "Goal: 1:45:00")
-        : workout(6, "Long", `Long run ${long.toFixed(1)} mi`, long, "Run at easy effort."),
+      workout(1, "Easy", `Easy ${easy.toFixed(1)} mi + strides`, [easyStep(easy), strides], `${easyText(easy)}\n\n${STRIDES_TEXT}`, easy),
+      down ? easyRun(2, mi(4)) : workout(2, "Threshold", "2 × 15 min T", tempo, TEMPO_TEXT, mi(7)),
+      easyRun(3, easy),
+      down ? easyRun(5, mi(5)) : workout(5, "Intervals", "5 × 1 km I", intervals, INTERVAL_TEXT, mi(6.5)),
+      w === plan.weeks.length - 1 ? { ...workout(6, "Race", "Spring Half", [], "Goal: 1:45:00"), miles: 13.1, minutes: 105 }
+        : workout(6, "Long", `Long run ${long.toFixed(1)} mi`, [easyStep(long, "long")], easyText(long, "long"), long),
     ];
-    return { ...week, workouts, down, miles: workouts.reduce((sum, w) => sum + w.miles, 0) };
+    return { ...week, workouts, down, miles: workouts.reduce((sum, item) => sum + item.miles, 0) };
   });
   return plan;
+}
+
+/** The share of a workout's planned distance at threshold and faster, as the Kotlin weekly chart splits runs. */
+export function hardShare(workout: Workout) {
+  if (!workout.steps?.length) return workout.kind === "Threshold" || workout.kind === "Intervals" ? 1 : 0;
+  const { miles, hard } = estimate(workout.steps);
+  return miles ? hard / miles : 0;
+}
+
+/** The Kotlin fixture's runs: twelve weeks of history before the plan, then the plan's completed workouts (one missed). */
+function fixtureRuns(workouts: Workout[], index: number): Run[] {
+  const rnd = new KotlinRandom(7 + index);
+  const runs: Run[] = [];
+  const run = (id: string, day: Day, title: string, miles: number, pace: number, workoutId?: string, hard = false): Run => ({
+    id, day, title, miles, pace, workoutId, hard, minutes: (Math.trunc(miles * pace) + 60) / 60,
+    heartRate: 130 + Math.trunc((600 - pace) / 3),
+  });
+  let n = 0;
+  for (let day = addDays(today, -84); day < PLAN_START; day = addDays(day, 1)) {
+    if ([1, 2, 3, 5, 6].includes(weekday(day)) && rnd.nextIntBelow(10) < 8) {
+      const sunday = weekday(day) === 6;
+      const miles = sunday ? 9 + rnd.nextDouble(3) : 4 + rnd.nextDouble(3);
+      runs.push(run(`h${n++}`, day, sunday ? "Long run" : "Easy run", miles, 535 + rnd.nextIntBelow(40)));
+    }
+  }
+  for (const w of workouts.filter(w => w.planId && w.day < today && w.day !== MISSED_DAY)) {
+    const hard = w.title.includes("T") || w.title.includes("I");
+    const pace = hard ? 465 : 540 + rnd.nextIntBelow(30);
+    const nominal = nominalMiles.get(`${index}:${w.id}`) ?? w.miles;
+    runs.push(run(`p${daysBetween(PLAN_START, w.day)}`, w.day, w.title, nominal * (.97 + rnd.nextDouble(.06)), pace, w.id, hard));
+  }
+  return runs.sort((a, b) => b.day.localeCompare(a.day));
+}
+
+/** The Kotlin fixture's made-up fitness: a daily load (rest Monday and Friday, none on the family trip) growing 2% a week. */
+export function fixtureFitness(spans: Span[], index = 0): FitnessPoint[] {
+  const first = addDays(today, -84);
+  let ctl = 38 - index * 4, atl = ctl;
+  const points: FitnessPoint[] = [];
+  for (let day = first; day <= addDays(today, 14); day = addDays(day, 1)) {
+    const week = Math.floor(daysBetween(first, day) / 7);
+    const away = spans.some(s => s.availability === "Unavailable" && s.kind !== "Away" && affectedBy(s, day));
+    const load = (away ? 0 : [0, 45, 70, 45, 0, 45, 95][weekday(day)]) * (1 + week * .02);
+    ctl += (load - ctl) / 42;
+    atl += (load - atl) / 7;
+    points.push({ day, fitness: ctl, fatigue: atl, projected: day > today });
+  }
+  return points;
+}
+
+/** The Kotlin fixture's wellness: HRV, resting heart rate and sleep for twelve weeks. */
+export function fixtureWellness(index = 0) {
+  const rnd = new KotlinRandom(3 + index);
+  return Array.from({ length: 84 }, (_, i) => ({
+    day: addDays(today, i - 83),
+    hrv: Math.round(54 + rnd.nextDouble(10)), restingHr: 46 + rnd.nextIntBelow(5), sleep: 24000 + rnd.nextIntBelow(6000),
+  }));
 }
 
 export function makePreview(request: PlanRequest, spans: Span[]): PlanPreview {
@@ -112,28 +192,19 @@ export function fixtureAthlete(index: number, empty: boolean, noPlan: boolean): 
   if (empty) return { runs: [], spans: [], workouts: [], plans: [], appliedPlanId: null, suggestions: [], threshold: 0, recovery: [] };
   const spans: Span[] = [
     { id: "older-trip", start: "2026-11-06", end: "2026-11-08", kind: "Away", note: "Autumn trip", cap: 0, availability: "Unavailable" },
-    { id: "trip", start: "2026-12-12", end: "2026-12-15", kind: "Away", note: "Family trip", cap: 0, availability: "Unavailable" },
-    { id: "holiday", start: "2026-12-21", end: "2026-12-24", kind: "Holiday", note: "Holiday", cap: 30, availability: "Limited" },
-    { id: "camp", start: "2027-01-02", end: "2027-01-04", kind: "Away", note: "Weekend away", cap: 45, availability: "Limited" },
+    { id: "trip", start: "2026-12-12", end: "2026-12-15", kind: "Holiday", note: "Family trip", cap: 0, availability: "Unavailable",
+      description: "Visiting family; no running" },
+    { id: "family-visit", start: "2026-12-23", end: "2026-12-29", kind: "Away", note: "Family visit", cap: 0, availability: "Unavailable" },
+    { id: "conference", start: "2027-01-11", end: "2027-01-15", kind: "Away", note: "Conference", cap: 45, availability: "Limited" },
   ];
   const plan = fixturePlan(index);
+  const planWorkouts = plan.weeks.flatMap(w => w.workouts.map(workout => ({ ...workout, planId: plan.id })));
   const workouts = noPlan ? [
     { id: "loose-run", day: today, title: "Easy 5 mi", miles: 5, minutes: 47, notes: "Run at easy effort.", kind: "Easy" as const },
-  ] : plan.weeks.flatMap(w => w.workouts.map(workout => ({ ...workout, planId: plan.id })));
-  const paired = workouts.filter(w => w.day < today && w.day !== "2026-12-03").reverse();
+  ] : planWorkouts;
   return {
     workouts, spans, plans: noPlan ? [] : [plan], appliedPlanId: noPlan ? null : plan.id, threshold: 435, recovery: [],
-    runs: [
-      ...paired.map((w, i) => ({
-        id: i === 0 ? "recent" : `paired-${w.id}`, workoutId: w.id, title: w.title, day: w.day,
-        miles: Math.max(0, w.miles - .1), minutes: w.minutes + 3, hard: w.kind === "Threshold" || w.kind === "Intervals",
-      })),
-      ...Array.from({ length: 50 - paired.length }, (_, i) => ({
-        id: `run-${i}`, day: addDays(today, -10 - Math.floor(i * 1.6)), title: i === 6 ? "10K race" : i % 4 === 2 ? "Tempo run" : "Easy run",
-        miles: i === 6 ? 6.2 : 5 + i % 3 / 2 - index / 2, minutes: i === 6 ? 48.5 : 43 + i % 8,
-        hard: i % 4 === 2, race: i === 6,
-      })),
-    ],
+    runs: fixtureRuns(planWorkouts, index).map(run => noPlan ? { ...run, workoutId: undefined } : run),
     suggestions: fixtureSuggestions(workouts, !noPlan),
   };
 }

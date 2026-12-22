@@ -9,6 +9,7 @@
   import Plan from "./screens/Plan.svelte";
   import Suggestions from "./screens/Suggestions.svelte";
   import Settings from "./screens/Settings.svelte";
+  import { providePageHeader, updatedText } from "./header.svelte";
   import type { PlatformChrome } from "./platform";
   import type { AppState, Services, Tab } from "./services/types";
 
@@ -29,6 +30,8 @@
   const mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
   const cmd = mac ? "⌘" : "Ctrl";
   const suggestionCountId = $props.id();
+  const header = providePageHeader();
+  let now = $state(Date.now());
 
   onMount(() => {
     const dispose = services.subscribe(event => {
@@ -36,12 +39,13 @@
       else { session = event.state; loading = false; }
     });
     void refresh();
-    return dispose;
+    const tick = setInterval(() => now = Date.now(), 60_000);
+    return () => { dispose(); clearInterval(tick); };
   });
 
   async function refresh() {
     error = "";
-    try { await services.refresh(); ready = true; }
+    try { await services.refresh(); ready = true; now = Date.now(); }
     catch (e) { error = (e as Error).message; }
     finally { loading = false; }
   }
@@ -110,15 +114,18 @@
         {#if chrome.note}<p class="top-note">{chrome.note}</p>{/if}
         <main class="stack page" id="main" tabindex="-1" aria-busy={loading}>
           <div class="page-heading">
-            <h1>{tab}</h1>
-            <small class="grow">{athlete?.name}</small>
+            <h1>{header.title ?? tab}</h1>
+            <small class="context">{athlete?.name}{header.detail ? ` · ${header.detail}` : ""}</small>
+            {#if header.leading}<div class="row leading">{@render header.leading()}</div>{/if}
+            <span class="grow"></span>
             {#if chrome.capabilities.shortcuts}
-              <button class="ghost" onclick={() => overlay = "shortcuts"} aria-label="Keyboard shortcuts"><kbd>{cmd}</kbd> <kbd>/</kbd> shortcuts</button>
+              <button class="ghost shortcuts" onclick={() => overlay = "shortcuts"} aria-label="Keyboard shortcuts"><kbd>{cmd}</kbd> <kbd>/</kbd> shortcuts</button>
             {/if}
-            {#if chrome.capabilities.updatedStamp && session.updatedAt}
-              <small>Updated {new Date(session.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small>
+            {#if tab === "Dashboard" && session.updatedAt}
+              <small class="stamp">{updatedText(session.updatedAt, now)}</small>
             {/if}
-            <button aria-label="Refresh" title="Refresh" disabled={loading} onclick={refresh}><Icon name="Refresh" /></button>
+            <button class="icon" aria-label="Refresh" title="Refresh" disabled={loading} onclick={refresh}><Icon name="Refresh" /></button>
+            {#if header.actions}{@render header.actions()}{/if}
           </div>
           {#if session.lock}
             <div class="notice row" role="status">
@@ -154,6 +161,8 @@
         {/each}
         <button onclick={() => overlay = "add"} disabled={!!session.lock}>Add athlete</button>
         <button onclick={() => navigate("Settings")}>Settings</button>
+        <p class="row status muted"><span class="dot"></span><span class="grow">Connected to intervals.icu</span>
+          {#if chrome.capabilities.updatedStamp && session.updatedAt}<small>{updatedText(session.updatedAt, now)}</small>{/if}</p>
         {#if panelError}<p class="error" role="alert">{panelError}</p>{/if}
       </Modal>
     {:else if overlay === "add"}
@@ -189,6 +198,7 @@
   .nav-count::before { content: attr(data-count); }
   .bottom { margin-top: auto; }
   .connection { border-top: 1px solid var(--border); display: flex; align-items: center; gap: 10px; padding: 14px 10px 5px; font-size: .82rem; }
+  .status .grow { flex: 1; }
   .dot { width: 7px; height: 7px; border-radius: 100%; background: var(--good); flex: 0 0 7px; }
   .content { min-width: 0; display: flex; flex-direction: column; }
   .page { padding: 28px; flex: 1; }

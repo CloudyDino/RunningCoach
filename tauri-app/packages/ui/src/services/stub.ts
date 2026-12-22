@@ -1,5 +1,6 @@
 import { addDays, daysBetween, today, weekStart } from "../dates";
-import { affectedBy, defaults, fixtureAthlete, fixtureFitness, fixtureSuggestions, makePreview, roster } from "./fixtures";
+import { affectedBy, defaults, fixtureAthlete, fixtureFitness, fixtureSuggestions, fixtureWellness, hardShare, makePreview, roster } from "./fixtures";
+import { assessReadiness } from "./readiness";
 import type { AppEvent, AppState, Athlete, AthleteState, Connection, DashboardState, MoveReview, Plan,
   PlanPreview, PlanRequest, Preferences, RecoveryKind, Scenario, Services, SpanInput, SuggestionReview, Workout } from "./types";
 
@@ -154,28 +155,35 @@ export class StubServices implements Services {
     });
   }
 
-  // BACKEND: DashboardHolder with runningcoach-data activity, wellness and calendar reads.
+  // BACKEND: DashboardHolder with runningcoach-data activity, wellness and calendar reads; runningcoach-domain WellnessReadiness.
   dashboard(): DashboardState {
-    const { runs, workouts } = this.athlete;
+    const { runs, workouts, spans } = this.athlete;
+    const index = Math.max(0, roster.findIndex(a => a.id === this.state.athleteId));
+    const byId = new Map(workouts.map(w => [w.id, w]));
     return clone({
-      runs, fitness: runs.length ? fixtureFitness : [],
-      readiness: runs.length ? [
-        { label: "Resting HR", value: "48 bpm", percent: 43, trend: [44, 49, 46, 45, 50, 47, 49, 48, 47, 49, 47, 48, 49, 48] },
-        { label: "HRV", value: "64 ms", percent: 70, trend: [59, 60, 58, 60, 61, 58, 63, 65, 61, 60, 63, 60, 65, 64] },
-        { label: "Sleep", value: "7 h 42 min", percent: 76, trend: [6, 8, 7, 7, 8, 6, 7, 8, 7, 8, 6, 7, 8, 8] },
-      ] : [],
+      runs, fitness: runs.length ? fixtureFitness(spans, index).filter(p => p.day >= addDays(today, -42)) : [],
+      readiness: runs.length ? assessReadiness(fixtureWellness(index)) : null,
       weeklyDistance: runs.length ? Array.from({ length: 13 }, (_, i) => {
         const start = addDays(weekStart(today), (i - 12) * 7);
         const end = addDays(start, 7);
         const week = { start, easy: 0, quality: 0, unplanned: 0 };
         for (const run of runs) {
           if (run.day < start || run.day >= end) continue;
-          week[!run.workoutId ? "unplanned" : run.hard ? "quality" : "easy"] += run.miles;
+          const workout = run.workoutId ? byId.get(run.workoutId) : undefined;
+          if (!workout) { week.unplanned += run.miles; continue; }
+          const hard = run.miles * hardShare(workout);
+          week.quality += hard;
+          week.easy += run.miles - hard;
         }
         return week;
       }) : [],
       upcoming: workouts.filter(w => w.day >= today && w.day < addDays(today, 7)).sort((a, b) => a.day.localeCompare(b.day)),
       race: workouts.find(w => w.kind === "Race" && w.day >= today),
+      paces: runs.length ? { vdot: 47.2, rows: [
+        { label: "Easy (E)", zone: "Easy", pace: [530, 580] }, { label: "Marathon (M)", zone: "Marathon", pace: [439, 468] },
+        { label: "Threshold (T)", zone: "Threshold", pace: [425, 435] }, { label: "Interval (I)", zone: "Interval", pace: [388, 394] },
+        { label: "Repetition (R)", zone: "Repetition", pace: [363, 369] },
+      ] } : null,
     });
   }
 
