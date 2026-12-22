@@ -1926,7 +1926,7 @@ fn fixture_request(
     method: &TrainingMethod,
     weeks: i32,
     runs_per_week: i32,
-    unavailable_days: &BTreeSet<Weekday>,
+    unavailable_days: &BTreeSet<plan_generator::DayNum>,
     race_distance_m: f64,
     race_day: Weekday,
     ceiling: Option<f64>,
@@ -2085,13 +2085,14 @@ fn a_generated_race_weeks_session_moved_inside_the_races_quality_window_is_the_r
 /// the plan's first day. Its peak weeks already read back a hair over the ceiling, which once hid
 /// the move's real excess (QA-3).
 fn qa4_move(from: i32) -> (MoveCheckResult, GeneratedPlan) {
-    // `Weekday` is not `Ord`, so the fixture's set cannot hold Mon and Fri: set them on the request
-    // as the fixture maps them.
     let base = fixture_request(
         &danjels(),
         13,
         5,
-        &BTreeSet::new(),
+        &[Weekday::Mon, Weekday::Fri]
+            .iter()
+            .map(|day| day.num_days_from_monday())
+            .collect(),
         TEN_K_M,
         Weekday::Sat,
         None,
@@ -2099,13 +2100,6 @@ fn qa4_move(from: i32) -> (MoveCheckResult, GeneratedPlan) {
         Some(mi(8.0)),
         Some(3),
     );
-    let base = PlanRequest {
-        unavailable_days: [Weekday::Mon, Weekday::Fri]
-            .iter()
-            .map(|day| day.num_days_from_monday())
-            .collect(),
-        ..base
-    };
     let generated = plan_generator::generate(&plan_fixtures::spec(&PlanRequest {
         volume_ceiling: plan_request_validator::default_ceiling(&base),
         ..base.clone()
