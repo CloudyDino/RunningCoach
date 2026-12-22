@@ -22,9 +22,48 @@ pub fn kotlin_round(x: f64) -> f64 {
     }
 }
 
+/// Kotlin's `Iterable<Double>.sum()` / `sumOf`: a left fold from `+0.0`.
+///
+/// Rust's `Sum for f64` starts from `-0.0`, so an empty (or all-`-0.0`) sum is `-0.0` and formats as
+/// "-0.0"; Kotlin's is `0.0`. Every other sum is bit-identical, since `-0.0 + x == x`.
+pub fn kotlin_sum<I>(values: I) -> f64
+where
+    I: IntoIterator,
+    I::Item: std::borrow::Borrow<f64>,
+{
+    values
+        .into_iter()
+        .fold(0.0, |sum, value| sum + *std::borrow::Borrow::borrow(&value))
+}
+
+/// [`kotlin_sum`] as an iterator method, a drop-in for `.sum::<f64>()`.
+pub trait KotlinSum {
+    fn kotlin_sum(self) -> f64;
+}
+
+impl<I> KotlinSum for I
+where
+    I: Iterator,
+    I::Item: std::borrow::Borrow<f64>,
+{
+    fn kotlin_sum(self) -> f64 {
+        kotlin_sum(self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kotlin_sum_of_nothing_is_positive_zero() {
+        let empty: [f64; 0] = [];
+        assert_eq!(kotlin_sum(empty).to_bits(), 0.0f64.to_bits());
+        assert_eq!(kotlin_sum([-0.0, -0.0]).to_bits(), 0.0f64.to_bits());
+        // The Rust built-in differs exactly here, which is why every possibly-empty sum uses this helper.
+        assert_eq!(empty.iter().sum::<f64>().to_bits(), (-0.0f64).to_bits());
+        assert_eq!([1.5, 2.25].iter().kotlin_sum(), 3.75);
+    }
 
     #[test]
     fn ties_round_toward_positive_infinity() {

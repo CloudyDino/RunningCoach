@@ -1,5 +1,6 @@
 //! §6 rule 0: after six or more days missed, rebuild with easy running — rules/LayoffRule.kt.
 
+use crate::num::KotlinSum;
 use std::collections::BTreeSet;
 
 use chrono::{Duration, NaiveDate};
@@ -286,7 +287,7 @@ impl LayoffRule {
             weeks
                 .iter()
                 .map(|w| w.volume(method.volume_unit()))
-                .sum::<f64>()
+                .kotlin_sum()
                 / weeks.len() as f64,
         )
     }

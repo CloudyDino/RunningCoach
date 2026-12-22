@@ -516,6 +516,7 @@ mod tests {
     use crate::calendar_span::{CalendarSpan, InjuryCalendarReport};
     use crate::constants::METERS_PER_MILE;
     use crate::num;
+    use crate::num::KotlinSum;
     use crate::plan_intent::PlanIntent;
     use crate::plan_workout::PlanWorkout;
     use crate::revisable::Revisable;
@@ -824,7 +825,7 @@ mod tests {
             .expect("workout 1")
             .zone_time_sec
             .values()
-            .sum();
+            .kotlin_sum();
         let computed = easy.distance_m.expect("an easy run carries a distance") / METERS_PER_MILE
             * rule_fixtures::d_bands().e.mid_sec_per_mi();
         assert!((planned - computed).abs() < 1e-6);
@@ -860,7 +861,7 @@ mod tests {
                 .expect("first workout")
                 .zone_time_sec
                 .values()
-                .sum::<f64>(),
+                .kotlin_sum(),
         ) as i32;
         assert_eq!(
             planned_sec,
@@ -962,7 +963,7 @@ mod tests {
         let remaining: f64 = rule_fixtures::after_leaves(&single(&result))
             .iter()
             .map(|leaf| leaf.distance_m.expect("a distance step"))
-            .sum();
+            .kotlin_sum();
         assert!(
             (rule_fixtures::mi(8.0) - rule_fixtures::danjels().injury_long_run_cut() - remaining)
                 .abs()
@@ -1158,7 +1159,7 @@ mod tests {
         let cut_sum: f64 = rule_fixtures::after_leaves(&again)
             .iter()
             .map(|leaf| leaf.distance_m.expect("a distance step"))
-            .sum();
+            .kotlin_sum();
         assert!(
             (rule_fixtures::mi(8.0)
                 - 2.0 * rule_fixtures::danjels().injury_long_run_cut()

@@ -12,6 +12,7 @@ use runningcoach_domain::calendar_span::CalendarSpan;
 use runningcoach_domain::constants::METERS_PER_MILE;
 use runningcoach_domain::folder_snapshot::FolderSnapshot;
 use runningcoach_domain::layoff_rule::LayoffRule;
+use runningcoach_domain::num::KotlinSum;
 use runningcoach_domain::plan_intent::PlanIntent;
 use runningcoach_domain::plan_workout::PlanWorkout;
 use runningcoach_domain::progression_rule::ProgressionBasis;
@@ -45,6 +46,7 @@ fn kotlin_rule_scenarios_match_week_spread_layoff_and_quality_rules() {
 
     week_spread(rows[&("user-example", "WeekSpread")]);
     quality(rows[&("four-t-reps", "QualityRules")]);
+    three_zones(rows[&("three-zones", "QualityRules")]);
     layoff(rows[&("ten-day-gap", "LayoffRule")]);
     away(rows[&("away-stretch", "AwayRule")]);
     volume(rows[&("volume-ceiling", "VolumeRules")]);
@@ -160,31 +162,9 @@ fn quality(expected: &str) {
         &method,
         &bands,
     );
-    let drafts = QualityRules::rule3(&input(plan, date(2027, 3, 1)));
-    let actual = drafts
+    let actual = QualityRules::rule3(&input(plan, date(2027, 3, 1)))
         .iter()
-        .map(|draft| {
-            [
-                draft.rule_id.clone(),
-                draft
-                    .about()
-                    .map(|w| w.workout.id.to_string())
-                    .unwrap_or_else(|| "-".into()),
-                sha256(draft.reason.as_bytes()),
-                draft
-                    .after_steps
-                    .as_ref()
-                    .map(|s| sha256(canonical_steps(s).as_bytes()))
-                    .unwrap_or_else(|| "-".into()),
-                draft
-                    .compared_values
-                    .iter()
-                    .map(|v| sha256(v.as_bytes()))
-                    .collect::<Vec<_>>()
-                    .join(","),
-            ]
-            .join(":")
-        })
+        .map(quality_draft)
         .collect::<Vec<_>>()
         .join(";");
     assert_eq!(actual, expected);
@@ -452,6 +432,118 @@ fn opt_sha(value: Option<&str>) -> String {
     value
         .map(|v| sha256(v.as_bytes()))
         .unwrap_or_else(|| "-".into())
+}
+
+fn quality_draft(draft: &RuleDraft) -> String {
+    [
+        draft.rule_id.clone(),
+        draft
+            .about()
+            .map(|w| w.workout.id.to_string())
+            .unwrap_or_else(|| "-".into()),
+        sha256(draft.reason.as_bytes()),
+        draft
+            .after_steps
+            .as_ref()
+            .map(|s| sha256(canonical_steps(s).as_bytes()))
+            .unwrap_or_else(|| "-".into()),
+        draft
+            .compared_values
+            .iter()
+            .map(|v| sha256(v.as_bytes()))
+            .collect::<Vec<_>>()
+            .join(","),
+    ]
+    .join(":")
+}
+
+/// Rule 3 over a session reaching E, T, rest and R zones: its zone volumes in step order, the week's
+/// zone distance summed in that order, and the drafts quoting it (review D1).
+fn three_zones(expected: &str) {
+    let (method, bands) = daniels();
+    let jog = LeafStep::new(
+        Some(step_labels::JOG),
+        Some(60),
+        None,
+        None,
+        Some(bands.rest),
+        StepIntensity::Rest,
+    );
+    let r_rep = LeafStep::new(
+        Some(step_labels::R),
+        None,
+        Some(0.3 * 1000.0),
+        Some(DistanceUnit::KM),
+        bands.r,
+        StepIntensity::Interval,
+    );
+    let mixed = vec![
+        StepNode::Leaf(warm_cool(
+            &bands,
+            1.3,
+            step_labels::WARM_UP,
+            StepIntensity::Warmup,
+        )),
+        StepNode::Repeat(RepeatBlock {
+            reps: 4,
+            steps: vec![t_rep(&bands, 1.1), jog.clone()],
+        }),
+        StepNode::Repeat(RepeatBlock {
+            reps: 5,
+            steps: vec![r_rep, jog],
+        }),
+        StepNode::Leaf(warm_cool(
+            &bands,
+            0.7,
+            step_labels::COOL_DOWN,
+            StepIntensity::Cooldown,
+        )),
+    ];
+    let plan = classify(
+        vec![
+            workout(
+                1,
+                0,
+                vec![StepNode::Leaf(easy(&bands, 5.3, step_labels::EASY))],
+            ),
+            workout(2, 1, mixed),
+            workout(
+                3,
+                3,
+                vec![StepNode::Leaf(easy(&bands, 5.3, step_labels::EASY))],
+            ),
+            workout(
+                4,
+                6,
+                vec![StepNode::Leaf(easy(&bands, 8.7, step_labels::LONG))],
+            ),
+        ],
+        &method,
+        &bands,
+    );
+    let session = plan
+        .workouts
+        .iter()
+        .find(|w| w.workout.id == 2)
+        .expect("the mixed session");
+    let zones = session
+        .zone_distance_m
+        .iter()
+        .map(|(zone, m)| format!("{}:{}", format!("{zone:?}").to_uppercase(), bits(*m)))
+        .collect::<Vec<_>>()
+        .join(",");
+    let week = bits(
+        plan.week(0)
+            .iter()
+            .map(|w| w.zone_distance_m.values().kotlin_sum())
+            .kotlin_sum(),
+    );
+    let drafts = QualityRules::rule3(&input(plan, date(2027, 3, 1)))
+        .iter()
+        .map(quality_draft)
+        .collect::<Vec<_>>()
+        .join(";");
+    assert_eq!(format!("{zones}|{week}|{drafts}"), expected);
 }
 
 fn daniels() -> (

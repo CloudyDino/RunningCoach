@@ -16,6 +16,14 @@ wasm-bindgen-test = "0.3"
 # The app layer's `WorkoutMapping` pace-unit pattern needs no look-ahead, so the plain `regex`
 # crate carries it verbatim (the domain's name-hint regexes need `fancy-regex`; see DECISIONS).
 regex = "1"
+# Insertion-ordered maps and sets, standing in for Kotlin's LinkedHashMap/LinkedHashSet wherever iteration
+# order is observable (sums, joined text, encoded JSON).
+indexmap = { version = "2", features = ["serde"] }
+
+# Debug parity runs the whole Kotlin plan corpus through the generator; optimise the domain crate so
+# `cargo test` stays fast without changing any float semantics (no fast-math in Rust).
+[profile.dev.package.runningcoach-domain]
+opt-level = 2
 
 [profile.release]
 lto = true

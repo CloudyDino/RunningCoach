@@ -151,6 +151,7 @@ class ParityFixtureExporter {
                 "# scenario\tmodule\tresult",
                 weekSpreadScenario(),
                 qualityRuleScenario(),
+                threeZoneScenario(),
                 layoffScenario(),
                 awayScenario(),
                 volumeScenario(),
@@ -316,18 +317,47 @@ class ParityFixtureExporter {
                     RuleFixtures.workout(4, 6, listOf(RuleFixtures.longMi(8.0))),
                 ),
             )
-        val drafts = QualityRules.rule3(RuleFixtures.input(plan))
-        val result =
-            drafts.joinToString(";") {
-                listOf(
-                    it.ruleId,
-                    it.target?.workout?.id ?: it.subject?.workout?.id ?: "-",
-                    sha(it.reason),
-                    it.afterSteps?.let { steps -> sha(canonical(steps)) } ?: "-",
-                    it.comparedValues.joinToString(",") { v -> sha(v) },
-                ).joinToString(":")
-            }
+        val result = QualityRules.rule3(RuleFixtures.input(plan)).joinToString(";") { qualityDraft(it) }
         return "four-t-reps\tQualityRules\t$result"
+    }
+
+    private fun qualityDraft(draft: com.runningcoach.domain.rules.RuleDraft): String =
+        listOf(
+            draft.ruleId,
+            draft.target?.workout?.id ?: draft.subject?.workout?.id ?: "-",
+            sha(draft.reason),
+            draft.afterSteps?.let { steps -> sha(canonical(steps)) } ?: "-",
+            draft.comparedValues.joinToString(",") { v -> sha(v) },
+        ).joinToString(":")
+
+    /**
+     * Rule 3 over a session reaching three zones (E warm-up, T reps, R reps): the session's zone volumes in the
+     * order its steps reach them, the week's zone distance (summed in that order, as `groupBy` keeps it) and the
+     * drafts, whose compared values quote that week distance. A hash-ordered zone map changes the sum's last bit.
+     */
+    private fun threeZoneScenario(): String {
+        val jog = LeafStep(StepLabels.JOG, 60, null, null, RuleFixtures.D_BANDS.rest, StepIntensity.REST)
+        val mixed =
+            listOf(
+                LeafStep(StepLabels.WARM_UP, null, RuleFixtures.mi(1.3), DistanceUnit.MI, RuleFixtures.D_BANDS.e, StepIntensity.WARMUP),
+                RepeatBlock(4, listOf(RuleFixtures.tRep(1.1), jog)),
+                RepeatBlock(5, listOf(RuleFixtures.rRep(0.3), jog)),
+                LeafStep(StepLabels.COOL_DOWN, null, RuleFixtures.mi(0.7), DistanceUnit.MI, RuleFixtures.D_BANDS.e, StepIntensity.COOLDOWN),
+            )
+        val plan =
+            RuleFixtures.plan(
+                listOf(
+                    RuleFixtures.workout(1, 0, listOf(RuleFixtures.easyMi(5.3))),
+                    RuleFixtures.workout(2, 1, mixed),
+                    RuleFixtures.workout(3, 3, listOf(RuleFixtures.easyMi(5.3))),
+                    RuleFixtures.workout(4, 6, listOf(RuleFixtures.longMi(8.7))),
+                ),
+            )
+        val session = plan.workouts.single { it.workout.id == 2L }
+        val zones = session.zoneDistanceM.entries.joinToString(",") { "${it.key.name}:${bits(it.value)}" }
+        val week = bits(plan.week(0).sumOf { it.zoneDistanceM.values.sum() })
+        val drafts = QualityRules.rule3(RuleFixtures.input(plan)).joinToString(";") { qualityDraft(it) }
+        return "three-zones\tQualityRules\t$zones|$week|$drafts"
     }
 
     private fun layoffScenario(): String {

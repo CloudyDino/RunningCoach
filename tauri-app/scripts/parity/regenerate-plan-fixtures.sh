@@ -18,6 +18,7 @@ git -C "$oracle" rev-parse HEAD:src > "$output/.source-revision"
 RC_PARITY_EXPORTER_SOURCE="$source" RC_PARITY_OUTPUT_DIR="$output" \
   "$oracle/gradlew" -p "$oracle" \
   -I "$source/add-parity-exporter.gradle" \
+  -Pkotlin.compiler.execution.strategy=in-process \
   test --tests 'com.runningcoach.domain.ParityFixtureExporter.exportParityFixtures' \
   --console=plain
 

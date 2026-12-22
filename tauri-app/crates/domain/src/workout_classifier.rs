@@ -1,7 +1,10 @@
 //! Reads kinds and zones back from workout step labels, never from paces: the one zone source for
 //! verifier and rules engine, built to agree with what the generator wrote — WorkoutClassifier.kt.
 
+use crate::num::KotlinSum;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use indexmap::IndexMap;
 
 use chrono::{Duration, NaiveDate};
 
@@ -295,15 +298,18 @@ fn classify_workout(
                 ..measure.clone()
             },
         ),
-        volume: leaves.iter().map(|leaf| leaf_volume(leaf, measure)).sum(),
+        volume: leaves
+            .iter()
+            .map(|leaf| leaf_volume(leaf, measure))
+            .kotlin_sum(),
         has_hill_sprints: zones.contains(&Zone::Hill),
         has_strides: zones.contains(&Zone::Stride),
         fully_encodable: workout_encodability::is_fully_encodable(workout.doc.as_ref()),
     }
 }
 
-fn zone_volumes(zoned: &[(LeafStep, Zone)], measure: &Measure) -> HashMap<Zone, f64> {
-    let mut out: HashMap<Zone, f64> = HashMap::new();
+fn zone_volumes(zoned: &[(LeafStep, Zone)], measure: &Measure) -> IndexMap<Zone, f64> {
+    let mut out: IndexMap<Zone, f64> = IndexMap::new();
     for (leaf, zone) in zoned {
         *out.entry(*zone).or_default() += leaf_volume(leaf, measure);
     }
@@ -533,6 +539,50 @@ mod tests {
             athlete_id: None,
             starting_ctl: None,
             starting_atl: None,
+        }
+    }
+
+    /// Kotlin's `groupBy` keeps each zone where the steps first reach it, and `values.sum()` folds in
+    /// that order. These three volumes are order-sensitive in `f64`, so a hash-ordered map would
+    /// change the sum's last digit from map to map (and launch to launch).
+    #[test]
+    fn zone_volumes_keep_step_order_and_sum_deterministically() {
+        use crate::rule_fixtures::{easy_mi, plan, r_rep, t_rep, workout};
+        use crate::workout_model::StepNode;
+        let steps = vec![
+            StepNode::Leaf(easy_mi(0.5, crate::workout_model::step_labels::EASY)),
+            StepNode::Leaf(t_rep(0.7)),
+            StepNode::Leaf(r_rep(1.0)),
+        ];
+        let [e, t, r] = [
+            easy_mi(0.5, "").distance_m.unwrap(),
+            t_rep(0.7).distance_m.unwrap(),
+            r_rep(1.0).distance_m.unwrap(),
+        ];
+        let in_step_order = 0.0 + e + t + r;
+        let other_orders = [[e, r, t], [t, e, r], [t, r, e], [r, e, t], [r, t, e]];
+        assert!(other_orders
+            .iter()
+            .any(|[a, b, c]| (0.0 + a + b + c).to_bits() != in_step_order.to_bits()));
+        for _ in 0..64 {
+            let analysed = plan(
+                &[workout(1, 2, steps.clone(), "Mixed")],
+                crate::rule_fixtures::danjels(),
+                None,
+            );
+            let classified = &analysed.workouts[0];
+            assert_eq!(
+                vec![Zone::E, Zone::T, Zone::R],
+                classified
+                    .zone_distance_m
+                    .keys()
+                    .copied()
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                in_step_order.to_bits(),
+                classified.zone_distance_m.values().kotlin_sum().to_bits()
+            );
         }
     }
 

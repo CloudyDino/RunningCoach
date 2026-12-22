@@ -1,6 +1,7 @@
 //! §6 rules 3 (per-session caps), 4 (no I work before the taper), 6 (quality days) and the
 //! threshold check — rules/QualityRules.kt.
 
+use crate::num::KotlinSum;
 use chrono::Duration;
 
 use crate::analysed_plan::AnalysedPlan;
@@ -400,8 +401,8 @@ impl QualityRules {
     fn week_distance(plan: &AnalysedPlan, week: i32) -> f64 {
         plan.week(week)
             .iter()
-            .map(|w| w.zone_distance_m.values().sum::<f64>())
-            .sum()
+            .map(|w| w.zone_distance_m.values().kotlin_sum())
+            .kotlin_sum()
     }
 
     fn zone_distance(session: &ClassifiedWorkout, zone: Zone) -> f64 {
@@ -628,8 +629,8 @@ impl RepSearch<'_> {
     /// `candidate` reclassified, when its zone volumes and threshold time keep the session within its caps.
     fn fit(&self, candidate: &[StepNode]) -> Option<ClassifiedWorkout> {
         let cut = QualityRules::reclassified(self.plan, self.session, candidate);
-        let week = self.week_distance - self.session.zone_distance_m.values().sum::<f64>()
-            + cut.zone_distance_m.values().sum::<f64>();
+        let week = self.week_distance - self.session.zone_distance_m.values().kotlin_sum()
+            + cut.zone_distance_m.values().kotlin_sum();
         if QualityRules::zones_over_cap(&self.plan.method, &cut, week).is_empty()
             && !QualityRules::over_threshold_time(&self.plan.method, &cut)
         {
@@ -1219,7 +1220,7 @@ mod tests {
             .iter()
             .filter(|leaf| leaf.has_label(step_labels::T))
             .map(|leaf| leaf.distance_m.expect("a distance"))
-            .sum::<f64>()
+            .kotlin_sum()
             / METERS_PER_MILE;
         let t_band = rule_fixtures::d_bands().t.expect("a T band");
         assert!(
@@ -1708,7 +1709,7 @@ mod tests {
                 .expect("a workout")
                 .zone_time_sec
                 .values()
-                .sum();
+                .kotlin_sum();
             assert!(
                 (planned
                     - distance(s) / METERS_PER_MILE * rule_fixtures::d_bands().e.mid_sec_per_mi())

@@ -4,6 +4,7 @@
 //! range is the mean of the `BASELINE_DAYS` days before them, less and plus one sample standard
 //! deviation, at least the field's `minSpread`. App default (no book source).
 
+use crate::num::KotlinSum;
 use chrono::{Duration, NaiveDate};
 
 use crate::wellness::WellnessSeries;
@@ -199,7 +200,7 @@ pub fn reading(
 /// `values` has at least two.
 fn normal_range(values: &[f64], min_spread: f64) -> NormalRange {
     let mean = average(values);
-    let sd = (values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>()
+    let sd = (values.iter().map(|v| (v - mean) * (v - mean)).kotlin_sum()
         / (values.len() - 1) as f64)
         .sqrt();
     let spread = sd.max(min_spread);
@@ -212,7 +213,7 @@ fn normal_range(values: &[f64], min_spread: f64) -> NormalRange {
 
 /// Kotlin's `average()`: the sum over the count, in order.
 fn average(values: &[f64]) -> f64 {
-    values.iter().sum::<f64>() / values.len() as f64
+    values.iter().kotlin_sum() / values.len() as f64
 }
 
 #[cfg(test)]

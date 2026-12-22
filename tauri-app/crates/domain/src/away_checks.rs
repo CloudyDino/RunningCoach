@@ -11,6 +11,7 @@
 //! identity. Kotlin's `java.time.LocalDate` and `kotlinx.datetime.LocalDate` collapse to
 //! [`chrono::NaiveDate`].
 
+use crate::num::KotlinSum;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Duration, NaiveDate, Weekday};
@@ -134,7 +135,7 @@ pub fn assert_away_plan(plan: &GeneratedPlan, no_away: &GeneratedPlan) {
         workouts
             .iter()
             .map(|w| plan_fixtures::step_volume(w, unit))
-            .sum()
+            .kotlin_sum()
     };
     // The plan with down weeks Off: a down week stands for the week it replaced (AC 35), and a week
     // `noAway` makes a down week that this plan's held weeks keep from being one (AC 96) is
@@ -318,7 +319,7 @@ pub fn assert_away_plan(plan: &GeneratedPlan, no_away: &GeneratedPlan) {
                     .iter()
                     .filter(|w| w.date == *date && w.kind != WorkoutKind::Race)
                     .map(|w| plan_fixtures::step_volume(w, unit))
-                    .sum();
+                    .kotlin_sum();
                 let cap_sec = [
                     availability.at(*date).cap_sec,
                     spec.limited_weekdays
@@ -345,7 +346,7 @@ pub fn assert_away_plan(plan: &GeneratedPlan, no_away: &GeneratedPlan) {
                 });
                 (run - cap.unwrap_or(run)).max(0.0)
             })
-            .sum();
+            .kotlin_sum();
         let kept = volume(&others(target(week), week))
             - removed
             - progression_rule::rounding_tolerance(unit);

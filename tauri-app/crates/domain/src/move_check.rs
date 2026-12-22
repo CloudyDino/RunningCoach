@@ -2,6 +2,7 @@
 //! MoveCheck.kt. Kotlin's `object MoveCheck` becomes this module's free functions; its `internal`
 //! members are `pub` (the crate is a library), per the repo's standing convention.
 
+use crate::num::KotlinSum;
 use chrono::{Datelike, Duration, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
@@ -277,7 +278,7 @@ pub fn volume_in_week_of(plan: &AnalysedPlan, monday: NaiveDate) -> f64 {
         .iter()
         .filter(|cw| monday_on_or_before(cw.date) == monday)
         .map(|cw| cw.volume)
-        .sum()
+        .kotlin_sum()
 }
 
 fn blocked(block: &str) -> MoveCheckResult {
@@ -759,21 +760,7 @@ pub fn new_findings(
             violation.week_monday = monday;
             violation.workout_ids = concerns(&finding, &detail);
             violation.targets = detail.workouts.clone();
-            // One sentence of the limits broken: "Weekly volume above the ceiling; run above the
-            // safe build rate".
-            let problem = detail
-                .problems
-                .iter()
-                .enumerate()
-                .map(|(i, problem)| {
-                    if i == 0 {
-                        problem.clone()
-                    } else {
-                        first_char_lowercase(problem)
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("; ");
+            let problem = problem_sentence(&detail.problems);
             violation.problem = if problem.is_empty() {
                 finding
                     .rule
@@ -801,6 +788,23 @@ fn first_char_lowercase(text: &str) -> String {
     }
 }
 
+/// One sentence of the limits a finding breaks, in the order its suggestions first named them (Kotlin's
+/// `linkedSetOf`): "Weekly volume above the ceiling; run above the safe build rate".
+fn problem_sentence(problems: &indexmap::IndexSet<String>) -> String {
+    problems
+        .iter()
+        .enumerate()
+        .map(|(i, problem)| {
+            if i == 0 {
+                problem.clone()
+            } else {
+                first_char_lowercase(problem)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -814,6 +818,20 @@ mod tests {
     }
 
     /// Mirrors `MoveCheckCommonTest.kt`.
+    #[test]
+    fn a_findings_problems_read_in_the_order_first_named_not_alphabetically() {
+        let problems: indexmap::IndexSet<String> = [
+            "Weekly volume above the ceiling".to_string(),
+            "Run above the safe build rate".to_string(),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            "Weekly volume above the ceiling; run above the safe build rate",
+            problem_sentence(&problems)
+        );
+    }
+
     #[test]
     fn a_swap_preserves_slots_and_a_completed_run_blocks_changes_today() {
         let start = d(2027, 3, 1);

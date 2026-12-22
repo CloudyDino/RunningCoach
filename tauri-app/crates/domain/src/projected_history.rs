@@ -1,5 +1,6 @@
 //! History the plan builder assumes is complete by a future plan's start date — ProjectedHistory.kt.
 
+use crate::num::KotlinSum;
 use std::collections::{BTreeSet, HashMap};
 
 use chrono::{Duration, NaiveDate};
@@ -152,12 +153,12 @@ pub fn build(
             let distance = if method.volume_unit() == VolumeUnit::DistanceM {
                 workout.volume
             } else {
-                workout.zone_distance_m.values().sum()
+                workout.zone_distance_m.values().kotlin_sum()
             };
             let moving_time = if method.volume_unit() == VolumeUnit::TimeSec {
                 workout.volume
             } else {
-                workout.zone_time_sec.values().sum()
+                workout.zone_time_sec.values().kotlin_sum()
             };
             Some(RunActivity {
                 id: format!("calendar:{}", event.id),

@@ -4,6 +4,7 @@
 //! run share the rest. Every step is timed except the race. Ported from `SinglesPlanBuilder.kt`.
 
 use crate::constants::SECONDS_PER_MINUTE;
+use crate::num::KotlinSum;
 use crate::plan_generator::{MethodPlanBuilder, PlanContext, Week};
 use crate::plan_type::PlanType;
 use crate::taper_shape::Sharpener;
@@ -113,7 +114,7 @@ impl MethodPlanBuilder for SinglesPlanBuilder {
             // The interface default (Daniels, after Pfitzinger): its share of the peak counts its race (AC 55).
             return taper.race_week_share * peak.volume() - race_volume;
         };
-        peak.volume() - cuts.iter().sum::<f64>() * plan.normal_easy_units(peak) as f64 * plan.unit
+        peak.volume() - cuts.iter().kotlin_sum() * plan.normal_easy_units(peak) as f64 * plan.unit
     }
 
     /// Copeland's sharpener (Tables 3.3, 3.5): warm-up, the sharpener's reps at the sub-T band of its rep distance's

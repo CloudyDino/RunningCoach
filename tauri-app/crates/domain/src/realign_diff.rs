@@ -1,5 +1,6 @@
 //! Compare a realigned plan with the applied one week by week — RealignDiff.kt.
 
+use crate::num::KotlinSum;
 use chrono::{Duration, NaiveDate};
 
 use crate::calendar_math::monday_on_or_before;
@@ -41,7 +42,7 @@ pub fn realign_diff(
             .iter()
             .filter(|w| monday_on_or_before(w.date) == monday)
             .collect();
-        let volume: f64 = in_week.iter().map(|w| w.volume).sum();
+        let volume: f64 = in_week.iter().map(|w| w.volume).kotlin_sum();
         let volume = format_volume(volume);
         if in_week.is_empty() {
             "No workouts".to_string()

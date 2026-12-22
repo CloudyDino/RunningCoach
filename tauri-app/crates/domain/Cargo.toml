@@ -10,3 +10,6 @@ ryu = { workspace = true }
 # Kotlin's name-hint regexes use look-ahead (`(?=\d|\b)`), which the `regex` crate does not support;
 # fancy-regex keeps the patterns verbatim from Anchor.kt.
 fancy-regex = "0.14"
+# Kotlin's `groupBy`/`linkedSetOf` iterate in first-insertion order; the zone maps and problem sets
+# keep that order so float sums and joined text match the oracle bit-for-bit.
+indexmap = { workspace = true }

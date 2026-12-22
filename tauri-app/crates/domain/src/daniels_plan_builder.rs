@@ -4,6 +4,7 @@
 //! run as the second stimulus. A Base plan adds hill sprints and keeps its T sessions to its later weeks; a
 //! Maintenance plan alternates T and R weeks (Daniels' Running Formula ch. 13). Ported from `DanielsPlanBuilder.kt`.
 
+use crate::num::KotlinSum;
 use std::collections::BTreeSet;
 
 use crate::constants::METERS_PER_MILE;
@@ -348,9 +349,9 @@ fn work_of(steps: &[StepNode]) -> f64 {
                     .iter()
                     .filter(|s| s.intensity == StepIntensity::Interval)
                     .map(|s| s.distance_m.unwrap_or(0.0))
-                    .sum::<f64>()
+                    .kotlin_sum()
         })
-        .sum()
+        .kotlin_sum()
 }
 
 /// Warm-up, reps and cool-down. The rep option covering the most distance wins, with reps limited so the session's
@@ -468,7 +469,7 @@ pub fn shape_volume(volume: f64, races: &[(f64, bool)], current_volume: Option<f
                 *goal || progression_rule::race_left_out_of_volume(*race, current_volume)
             })
             .map(|(race, _)| *race)
-            .sum::<f64>()
+            .kotlin_sum()
 }
 
 /// Daniels' peak-then-fall shape (Daniels' Running Formula ch. 13; SPEC AC 53, 57, 181, 182) over `volumes`: the

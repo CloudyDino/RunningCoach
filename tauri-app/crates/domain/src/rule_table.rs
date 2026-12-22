@@ -1,6 +1,6 @@
 //! Rule verdicts and plan findings — RuleTable.kt.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
 
@@ -37,6 +37,6 @@ impl PlanFinding {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FindingDetail {
     pub workouts: BTreeMap<i64, NaiveDate>,
-    pub problems: BTreeSet<String>,
+    pub problems: indexmap::IndexSet<String>,
     pub reasons: Vec<String>,
 }

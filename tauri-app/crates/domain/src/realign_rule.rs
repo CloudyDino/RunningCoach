@@ -9,6 +9,7 @@
 //! [`RulesEngine`](crate::rules_engine) flattens over the input, and it calls
 //! [`Realigner::propose`], which calls back into the engine's `planChecks`.
 
+use crate::num::KotlinSum;
 use chrono::Duration;
 
 use crate::analysed_plan::AnalysedPlan;
@@ -164,7 +165,7 @@ fn too_hard(input: &AnalysisInput, plan: &AnalysedPlan) -> Option<String> {
                 .iter()
                 .filter(|w| w.kind != WorkoutKind::Race)
                 .map(|w| w.volume)
-                .sum()
+                .kotlin_sum()
         })
         .collect();
     if completed.is_empty() || upcoming.is_empty() {
@@ -212,8 +213,8 @@ fn too_hard(input: &AnalysisInput, plan: &AnalysedPlan) -> Option<String> {
     let rise = progression_rule::build_rise(input.runs_per_week, step);
     // Current volume trails a plan that has just risen, so the progression check skips an athlete
     // keeping up (R1).
-    let kept_up = weeks.iter().map(|w| w.1).sum::<f64>() + VOLUME_EPSILON
-        >= KEPT_UP_SHARE * weeks.iter().map(|w| w.0).sum::<f64>();
+    let kept_up = weeks.iter().map(|w| w.1).kotlin_sum() + VOLUME_EPSILON
+        >= KEPT_UP_SHARE * weeks.iter().map(|w| w.0).kotlin_sum();
     let above_progression = current.is_some() && !kept_up && {
         let current_v = current.expect("a current volume was checked");
         safe_levels(current_v, input.runs_per_week, step)
@@ -255,8 +256,8 @@ fn too_hard(input: &AnalysisInput, plan: &AnalysedPlan) -> Option<String> {
                 *planned_week > 0.0 && *ran_week <= *planned_week * UNDER_COMPLETED_SHARE + VOLUME_EPSILON
             });
     if under_completed {
-        let share = last_weeks.iter().map(|w| w.1).sum::<f64>()
-            / last_weeks.iter().map(|w| w.0).sum::<f64>();
+        let share = last_weeks.iter().map(|w| w.1).kotlin_sum()
+            / last_weeks.iter().map(|w| w.0).kotlin_sum();
         Some(format!(
             "You ran about {}% of the last two weeks' plan.",
             whole_percent(share)

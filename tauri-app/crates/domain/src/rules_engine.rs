@@ -9,6 +9,7 @@
 //! and the calendar-drafts builder came first, because AwayRule needs [`snapshot`] and
 //! [`edited_plan_workout`].
 
+use crate::num::KotlinSum;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -639,9 +640,10 @@ pub fn plan_findings(
 /// With `down_weeks_exempt` false, as a user's move is judged, rule 1 holds a down week and the week
 /// after it to their levels too (QA-4).
 ///
-/// Findings come in the order first raised, as Kotlin's `linkedMapOf` does; each detail's
-/// `workouts` and `problems` are sorted (`BTreeMap`/`BTreeSet`) rather than in insertion order — a
-/// documented deviation with no consumer yet, which the MoveCheck batch revisits (DECISIONS.md).
+/// Findings come in the order first raised, as Kotlin's `linkedMapOf` does; each detail's `problems`
+/// keep the order first named (Kotlin's `linkedSetOf`), so a move's warning reads them in the
+/// oracle's order. Its `workouts` are keyed by id (`BTreeMap`), a lookup no consumer iterates in
+/// text (DECISIONS.md).
 #[allow(clippy::too_many_arguments)]
 pub fn plan_finding_targets(
     plan: &AnalysedPlan,
@@ -672,7 +674,7 @@ pub fn plan_finding_targets(
     input.down_weeks_exempt = down_weeks_exempt;
     let mut order: Vec<PlanFinding> = Vec::new();
     let mut workouts: BTreeMap<PlanFinding, BTreeMap<i64, NaiveDate>> = BTreeMap::new();
-    let mut problems: BTreeMap<PlanFinding, BTreeSet<String>> = BTreeMap::new();
+    let mut problems: BTreeMap<PlanFinding, indexmap::IndexSet<String>> = BTreeMap::new();
     let mut reasons: BTreeMap<PlanFinding, Vec<String>> = BTreeMap::new();
     for draft in drafts(&input).into_iter().filter(|draft| {
         draft
@@ -695,7 +697,7 @@ pub fn plan_finding_targets(
         if !order.contains(&finding) {
             order.push(finding.clone());
             workouts.insert(finding.clone(), BTreeMap::new());
-            problems.insert(finding.clone(), BTreeSet::new());
+            problems.insert(finding.clone(), indexmap::IndexSet::new());
             reasons.insert(finding.clone(), Vec::new());
         }
         if let Some(about) = draft.about() {
@@ -1147,7 +1149,7 @@ fn week_suggestion(draft: RuleDraft, input: &AnalysisInput, calendar: bool) -> S
             these,
             if by_hand.len() == 1 { "it" } else { "them" },
             names,
-            v(by_hand.iter().map(|week_edit| week_edit.shown_cut).sum::<f64>())
+            v(by_hand.iter().map(|week_edit| week_edit.shown_cut).kotlin_sum())
         )]
     };
     let dropped: Vec<AcceptedDeviation> = if calendar || !writable {

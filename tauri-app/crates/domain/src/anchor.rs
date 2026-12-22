@@ -3,6 +3,7 @@
 //! Kotlin's `AnchorSelector` object becomes this module's free functions (`anchor::candidates`, `anchor::strip_recoveries`,
 //! …); the name mappings are one-to-one. The name-hint regexes are compiled once via `LazyLock`.
 
+use crate::num::KotlinSum;
 use chrono::{Duration, NaiveDate};
 use std::cmp::Ordering;
 use std::sync::LazyLock;
@@ -249,12 +250,12 @@ pub fn strip_recoveries(activity: &RunActivity) -> Option<AnchorCandidate> {
     } else {
         Vec::new()
     };
-    let effort_distance_m = distance_m - recoveries.iter().map(|it| it.distance_m).sum::<f64>();
+    let effort_distance_m = distance_m - recoveries.iter().map(|it| it.distance_m).kotlin_sum();
     let effort_sec = elapsed_sec as f64
         - recoveries
             .iter()
             .map(|it| it.elapsed_time_sec as f64)
-            .sum::<f64>();
+            .kotlin_sum();
     if effort_distance_m <= 0.0 || effort_sec <= 0.0 {
         return None;
     }

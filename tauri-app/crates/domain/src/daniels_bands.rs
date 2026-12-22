@@ -1,6 +1,7 @@
 //! Daniels' limits on a generated Daniels plan's runs and his weekly-mileage bands — DanielsBands.kt.
 
 use crate::constants::{METERS_PER_MILE, SECONDS_PER_MINUTE};
+use crate::num::KotlinSum;
 use crate::progression_rule;
 use crate::volume_math::VOLUME_EPSILON;
 use crate::workout_model::VolumeUnit;
@@ -46,7 +47,7 @@ pub fn long_run_keeps_cap(
     if run > max_run + VOLUME_EPSILON {
         return false;
     }
-    let week: f64 = week_runs.iter().sum();
+    let week: f64 = week_runs.iter().kotlin_sum();
     if !upper_share || week < UPPER_FROM_M - VOLUME_EPSILON {
         return true;
     }
