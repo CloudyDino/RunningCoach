@@ -40,6 +40,10 @@ oracle via the `DumpPlans.java` harness, unless noted otherwise.
    change-set comparison failed with "5 changes vs 8". The `AwayRule` port itself was faithful
    throughout (verified by instrumenting `revision`/`returned` against the oracle's values); the
    range now matches and the scenario passes.
+9. **`plan_fixtures::athlete_request` had no fitness anchor** (RealignerTest suite port). The Kotlin
+   `athleteRequest` leaves `request`'s `anchor` at its default `FIVE_K_ANCHOR`; the Rust fixture
+   passed `None`, so every Race-plan request it built was Blocked by the validator ("Mark an activity
+   as a hard effort…"). The fixture now passes `Some(five_k_anchor())`, as the Kotlin does.
 
 ## Improvement opportunities (Kotlin-parity complexity that Rust can drop later)
 

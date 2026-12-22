@@ -370,7 +370,7 @@ pub fn athlete_request(
         TEN_K_M,
         race_day,
         Some((ceiling_factor * athlete_volume(method)).min(GENEROUS_CEILING)),
-        None,
+        Some(five_k_anchor()),
         Some(athlete_volume(method)),
         Some(athlete_longest_run(method)),
         down_week_every,
