@@ -18,6 +18,7 @@
   interface Entry { key: string; day: Day; title: string; kind: Workout["kind"]; workout?: Workout; run?: Run; status: Status }
 
   const wide = typeof matchMedia === "function" && matchMedia("(min-width: 1180px)").matches;
+  const compact = typeof matchMedia === "function" && matchMedia("(max-width: 639px)").matches;
   let month = $state(monthStart(today));
   let folder = $state("");
   let selected = $state("");
@@ -213,6 +214,10 @@
       .then(() => { form = undefined; moved = value.workout.id; selected = value.workout.id; })
       .catch((e: Error) => error = e.message);
   }
+  $effect(() => {
+    const day = parseDay(target);
+    if (form === "date" && day && entry?.workout && day !== entry.workout.day) untrack(() => move(entry.workout!.id, day));
+  });
   function remove(item: Workout) {
     void change(async () => { await services.deleteWorkout(item.id); selected = ""; }, "Workout deleted.");
   }
@@ -225,7 +230,9 @@
   const weekVolumes = (value: MoveReview) => [...new Set([weekStart(value.workout.day), weekStart(value.target)])]
     .map(monday => volumeLine(monday, weekMiles(monday), weekMiles(monday, undefined, value)));
   const moveFirst = $derived(today);
-  const moveLast = $derived(workouts.reduce((last, w) => w.day > last ? w.day : last, today));
+  const moveLast = $derived(!entry?.workout?.planId ? addDays(today, 366)
+    : workouts.filter(w => w.planId === entry?.workout?.planId).reduce((last, w) => w.day > last ? w.day : last, today));
+  const moveSpan = (day: Day) => entry?.workout?.planId ? dayMonth(day) : displayDate(day);
 </script>
 
 <svelte:window onkeydown={shortcut} onpointermove={pointerMove} onpointerup={pointerUp} onpointercancel={clearGesture} />
@@ -411,11 +418,10 @@
           </section>
         {:else if form === "date"}
           <div class="stack">
-            <DateField label="Move to" bind:value={target} />
-            <small>{dayMonth(moveFirst)} to {dayMonth(moveLast)}</small>
+            <DateField label="Move to" bind:value={target} min={moveFirst} max={moveLast} openPicker={compact}
+              help={`${dayMonth(moveFirst)} to ${dayMonth(moveLast)}`} refusal={(day) => day < today ? "Dates before today can't be changed." : `Choose a date from ${moveSpan(moveFirst)} to ${moveSpan(moveLast)}.`} />
             {#if error}<p role="alert" class="error">{error}</p>{/if}
-            <div class="row"><button class="primary" onclick={() => { const day = parseDay(target); if (day) move(workout.id, day); }}>Review move</button>
-              <button class="ghost" onclick={() => form = undefined}>Cancel</button></div>
+            <div><button class="ghost" onclick={() => form = undefined}>Cancel</button></div>
           </div>
         {:else}
           <div><button disabled={!canChange} onclick={() => { target = workout.day; error = ""; form = "date"; }}><Icon name="Calendar" /> Move to…</button></div>

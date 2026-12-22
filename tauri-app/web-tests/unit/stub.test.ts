@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, displayDate, monthGrid, parseDay, today } from "../../packages/ui/src/dates";
+import { addDays, displayDate, monthGrid, parseDay, parseDisplayDate, today } from "../../packages/ui/src/dates";
 import { planRequest } from "../../packages/ui/src/planForm";
 import { planDefaults } from "../../packages/ui/src/services/fixtures";
 import { StubServices } from "../../packages/ui/src/services/stub";
@@ -120,5 +120,17 @@ describe("calendar and plan input", () => {
     const request = planRequest(draft, "Kilometres", true).request!;
     expect(request.startVolume).toBeCloseTo(18.64, 2);
     expect(request.downWeeks).toEqual([4, 8, 12]);
+  });
+
+  it("reads typed dates as Kotlin's parseDisplayDate does", () => {
+    expect(parseDisplayDate("2026-12-01")).toBe("2026-12-01");
+    expect(parseDisplayDate(" tue 1 DEC 2026 ")).toBe("2026-12-01");
+    expect(parseDisplayDate("Fri 1 Dec 2026")).toBe("2026-12-01");
+    expect(parseDisplayDate("31 Feb 2026")).toBe("2026-02-28");
+    expect(parseDisplayDate("29 feb 2028")).toBe("2028-02-29");
+    expect(parseDisplayDate("2026-02-31")).toBeNull();
+    expect(parseDisplayDate("32 Jan 2027")).toBeNull();
+    expect(parseDisplayDate("1 December 2026")).toBeNull();
+    expect(parseDisplayDate("1 Dec 26")).toBeNull();
   });
 });

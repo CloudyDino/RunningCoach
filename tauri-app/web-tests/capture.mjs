@@ -37,11 +37,10 @@ try {
       await capture("calendar-drawer", "1440-calendar-drawer");
       await page.locator('[data-day="2026-12-10"]:visible').getByRole("button", { name: /Easy/ }).click();
       await page.getByRole("button", { name: "Move to…" }).click();
-      await page.getByRole("dialog").getByLabel("Move to").fill("2026-12-11");
-      await page.getByRole("button", { name: "Review move" }).click();
+      await page.getByLabel("Move to").fill("Fri 11 Dec 2026");
       await page.getByRole("heading", { name: /^(Move|Swap)$/ }).waitFor();
       await capture("calendar-move", "1440-calendar-move-preview", 1200);
-      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Cancel" }).click();
     } else {
       await nav.getByRole("button", { name: "Calendar" }).click();
       await page.getByRole("heading", { name: "December 2026" }).waitFor();
@@ -52,7 +51,7 @@ try {
     await capture("plan", "1440-generate-auto-preview");
     if (scheme === "dark") {
       await page.getByLabel("Race distance").selectOption("Half marathon");
-      await page.getByLabel("Race date").fill("2027-03-21");
+      await page.getByLabel("Race date").fill("Sun 21 Mar 2027");
       await page.getByRole("heading", { name: "Weekly volume" }).waitFor();
       await capture("plan-projection");
       await page.getByRole("button", { name: "Base building" }).click();

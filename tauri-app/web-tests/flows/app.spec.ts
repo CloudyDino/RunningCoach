@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 async function open(page: Page, tab = "Dashboard", scenario?: string) {
   await page.goto(scenario ? `./?scenario=${scenario}` : "./");
@@ -9,6 +9,11 @@ async function open(page: Page, tab = "Dashboard", scenario?: string) {
 }
 
 const dialog = (page: Page) => page.getByRole("dialog");
+async function moveTo(page: Page, drawer: Locator, date: string) {
+  const picker = page.getByRole("dialog", { name: "Pick a date" });
+  if (page.viewportSize()!.width < 640) await picker.getByRole("button", { name: "Cancel" }).click();
+  await drawer.getByLabel("Move to").fill(date);
+}
 const calendarDay = (page: Page, date: string) => page.locator(`[data-day="${date}"]:visible`);
 
 test("OAuth cancellation, API-key connect, remember choice and athlete switch", async ({ page }) => {
@@ -67,8 +72,7 @@ test("calendar swaps, deletes and restores a workout; navigates to today", async
   await expect(origin.getByRole("button", { name: /2 × 15 min T/ })).toBeInViewport();
   await origin.getByRole("button", { name: /2 × 15 min T/ }).click();
   await drawer.getByRole("button", { name: "Move to…" }).click();
-  await drawer.getByLabel("Move to").fill("2026-12-10");
-  await drawer.getByRole("button", { name: "Review move" }).click();
+  await moveTo(page, drawer, "2026-12-10");
   const swap = drawer.getByRole("region", { name: "Swap" });
   await expect(swap.getByText("2 × 15 min T: Wed 9 Dec → Thu 10 Dec")).toBeVisible();
   await expect(swap.getByText("No rule conflicts")).toBeVisible();
@@ -80,8 +84,7 @@ test("calendar swaps, deletes and restores a workout; navigates to today", async
   await expect(removal.getByText("Deletes it from your calendar and the plan. Can't be undone.")).toBeVisible();
   await removal.getByRole("button", { name: "Cancel" }).click();
   await drawer.getByRole("button", { name: "Move to…" }).click();
-  await drawer.getByLabel("Move to").fill("2026-12-14");
-  await drawer.getByRole("button", { name: "Review move" }).click();
+  await moveTo(page, drawer, "2026-12-14");
   const check = drawer.getByRole("region", { name: "Move" });
   await expect(check.getByText("The destination falls in a time-off period.")).toBeVisible();
   const save = check.getByRole("button", { name: "Save", exact: true });
@@ -102,8 +105,7 @@ test("calendar moves and deletes a loose workout and saves a time-off span from 
   const drawer = page.getByRole("complementary", { name: "Workout details" });
   await expect(drawer.getByText("Calendar workout, not part of a plan")).toBeVisible();
   await drawer.getByRole("button", { name: "Move to…" }).click();
-  await drawer.getByLabel("Move to").fill("2026-12-11");
-  await drawer.getByRole("button", { name: "Review move" }).click();
+  await moveTo(page, drawer, "2026-12-11");
   await drawer.getByRole("button", { name: "Save", exact: true }).click();
   await expect(calendarDay(page, "2026-12-11").getByRole("button", { name: /^Easy 5 mi/ })).toBeVisible();
   await drawer.getByRole("button", { name: "Delete workout" }).click();
@@ -113,7 +115,7 @@ test("calendar moves and deletes a loose workout and saves a time-off span from 
   await calendarDay(page, "2026-12-21").getByRole("button", { name: /^Mark time off, Mon 21 Dec/ }).click();
   const editor = page.getByRole("complementary", { name: "Time off" });
   await expect(editor.getByText("Add to calendar")).toBeVisible();
-  await editor.getByLabel("Last day").fill("2026-12-23");
+  await editor.getByLabel("Last day").fill("wed 23 dec 2026");
   await editor.getByRole("radio", { name: "Limited" }).check();
   await editor.getByLabel("Max minutes per day").fill("45");
   await editor.getByLabel("Note").fill("Travel window");
@@ -144,8 +146,8 @@ test("desktop pointer drags a workout and marks a time-off range", async ({ page
   await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 6 });
   await page.mouse.up();
   const editor = page.getByRole("complementary", { name: "Time off" });
-  await expect(editor.getByLabel("First day")).toHaveValue("2026-12-14");
-  await expect(editor.getByLabel("Last day")).toHaveValue("2026-12-17");
+  await expect(editor.getByLabel("First day")).toHaveValue("Mon 14 Dec 2026");
+  await expect(editor.getByLabel("Last day")).toHaveValue("Thu 17 Dec 2026");
 });
 
 test("phone agenda lifts a workout only after a touch hold", async ({ page, context, browserName }) => {
@@ -177,7 +179,20 @@ test("builds a preview, creates a folder, reviews replacement and edits its goal
   await expect(page.getByRole("alert")).toContainText("Add a race date");
   await page.getByLabel("Plan name").fill("Winter block");
   await page.getByLabel("Race distance").selectOption("Half marathon");
-  await page.getByLabel("Race date").fill("2027-03-21");
+  const race = page.getByLabel("Race date");
+  await race.fill("someday");
+  await expect(page.getByText("Enter a date such as Mon 14 Dec 2026, or pick it from the calendar.")).toHaveCount(0);
+  await race.blur();
+  await expect(page.getByText("Enter a date such as Mon 14 Dec 2026, or pick it from the calendar.")).toBeVisible();
+  await race.fill("31 Feb 2027");
+  await race.press("Enter");
+  await expect(race).toHaveValue("Sun 28 Feb 2027");
+  await page.getByRole("button", { name: "Pick a date" }).last().click();
+  const picker = page.getByRole("dialog", { name: "Pick a date" });
+  await picker.getByRole("button", { name: "Next month" }).click();
+  await picker.getByRole("gridcell", { name: "Sun 21 Mar 2027" }).click();
+  await picker.getByRole("button", { name: "OK" }).click();
+  await expect(race).toHaveValue("Sun 21 Mar 2027");
   await page.getByRole("button", { name: "More runs per week" }).click();
   await page.getByRole("radio", { name: /Norwegian Singles/ }).check();
   await page.getByRole("button", { name: "Add a race result" }).click();
