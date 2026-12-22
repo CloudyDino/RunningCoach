@@ -73,6 +73,8 @@ try {
   await phone.getByRole("button", { name: "Calendar", exact: true }).click();
   await phone.getByLabel("Calendar agenda").waitFor();
   await phone.getByRole("button", { name: "Today", exact: true }).click();
+  // Today scrolls the agenda to today's row; let the scroll settle before the screenshot.
+  await phone.waitForFunction(() => new Promise(done => { const y = scrollY; setTimeout(() => done(y > 0 && scrollY === y), 200); }));
   await phone.screenshot({ path: join(output, "dark-phone-agenda-svelte.png") });
 } finally {
   await browser.close();
