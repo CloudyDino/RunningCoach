@@ -1,7 +1,7 @@
 # Kotlin/Rust domain parity
 
-The sibling Kotlin repository at `../app` is the behavioural oracle. The parity corpus is generated
-from that repository's real `PlanGrid`, `PlanRequestValidator`, `PlanGenerator`, `WeekSpreads`,
+The Kotlin app at the repository root (`..` from `tauri-app/`) is the behavioural oracle. The parity corpus
+is generated from its real `PlanGrid`, `PlanRequestValidator`, `PlanGenerator`, `WeekSpreads`,
 `LayoffRule`, and `QualityRules` code; no Rust output is used to produce it.
 
 ## Regenerate
@@ -13,7 +13,7 @@ scripts/parity/regenerate-plan-fixtures.sh
 ```
 
 The script injects `scripts/parity/ParityFixtureExporter.kt` into the oracle's JVM test source set
-for that invocation, runs only `ParityFixtureExporter.exportParityFixtures`, and leaves `../app`
+for that invocation, runs only `ParityFixtureExporter.exportParityFixtures`, and leaves the Kotlin sources
 unchanged. `RC_ORACLE_REPO` may select another local oracle checkout. It records the exact Git
 source-tree revision (`HEAD:src`) in `crates/domain/tests/fixtures/parity/.source-revision`, so
 migration-only commits do not invalidate otherwise unchanged Kotlin fixtures.

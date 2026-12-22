@@ -95,8 +95,8 @@ behavioural oracle; nothing here drifts from it without being written down.
 ## 2026-12-16 — Desktop shell
 
 - **Tauri 2 + Svelte 5 + Vite 6 + TypeScript**, hand-written scaffolding (no interactive `npm create`).
-- **`bundle.active = false` for now** (no icon assets yet). Enable bundling and add icons when the real app is
-  packaged; `tauri dev`/`tauri build` work without them.
+- **Bundling was initially disabled** until icon assets were available; superseded by the 2026-12-22
+  desktop packaging entry below.
 - **Command surface is a narrow, honest slice** of the domain — `vdot_from_race`, `pace_zones`,
   `format_decimal`, `distance_figure`, `race_distance_band`, `plan_weeks`, `format_pace`, `format_duration`.
   More commands land as the generator, rules engine and verifier are ported. The UI is deliberately minimal;
@@ -112,9 +112,10 @@ behavioural oracle; nothing here drifts from it without being written down.
   never reach domain operations that could create non-finite IPC values.
 - **Pace presentation stays in Rust.** The native and Wasm DTOs include the domain's `format_pace` output, so
   JavaScript cannot accidentally render rollover values such as `5:60`.
-- **The first web vertical slice exists.** `crates/wasm-core` exports the same domain evaluation used by the
-  native app, and `apps/web` runs it through `wasm-bindgen` in a Svelte/Vite page. CI exercises the Wasm runtime
-  with `wasm-pack test --node` and builds both frontend targets.
+- **The first web vertical slice proved the Wasm bridge.** `crates/wasm-core` exports the same domain
+  evaluation used by the native app through `wasm-bindgen`. CI still tests the bridge with
+  `wasm-pack test --node` and builds both frontends. The stubbed web app no longer loads the bridge (see
+  the 2026-12-22 Native DOM replacements entry below).
 
 ## 2026-12-16 — Graded return and goal move (incremental port)
 
@@ -1504,6 +1505,28 @@ instruction). The `RuleFixtures` object inside `RulesEngineTest.kt` was already 
 | `PickerLocale` workaround | A text field that reads and writes the app's own date form ("Mon 14 Dec 2026") with a small accessible month grid in a native modal dialog; no native `type="date"`, whose display follows the browser locale |
 | Platform-specific window-class implementations | CSS breakpoints; chrome/capabilities declare platform differences |
 | Firefox graphics startup in CI | Playwright browser engines without Xvfb or WebGL |
+
+## 2026-12-22 — Desktop packaging and resolved migration questions
+
+- **#1, domain language:** Keep the deterministic domain in Rust, native on Tauri and available to the
+  browser through the Wasm bridge; Svelte/TypeScript handles presentation (rewrite plan §1.2).
+- **#2, web target:** The native/WebAssembly spike is complete. Test the bridge under Node independently
+  of the stubbed Svelte web app; wiring real browser services is a separate implementation task.
+- **#3 and #8, port order and parity harness:** The generator and the Kotlin fixture exporter are in place,
+  with a [2,700-case JVM corpus](PARITY.md). The Svelte frontends have Playwright coverage. Remaining
+  verification work is tracked in [MIGRATION.md](MIGRATION.md).
+- **#4, Kotlin retirement:** Keep Kotlin as the executable oracle until the parity, platform, safety,
+  rollback and release gates are met and the owner approves retirement. Archive the tests and fixtures
+  and retain the final exporter on a protected ref through the rollback window (rewrite plan §2.4).
+- **#5, branding and bundle:** The bundle identifier is `com.cloudydino.runningcoach`; icon assets and
+  branding are committed, and `bundle.active = true` in
+  [`tauri.conf.json`](../apps/desktop/src-tauri/tauri.conf.json).
+- **#6, intervals.icu:** Use live API access and OAuth, not an export-only app. Use browser `fetch` on web
+  and capability-restricted native transport and OS credential storage in Tauri; keep HTTP out of the
+  domain (rewrite plan §1.5).
+- **#7, command surface:** Grow a narrow, versioned use-case boundary as features land. Use typed,
+  JSON-compatible DTOs and stable domain errors rather than exposing Rust internals or UI-shaped commands
+  (rewrite plan §1.4).
 
 ## 2026-12-22 — No demo mode for the stubbed frontend
 

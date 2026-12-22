@@ -2,19 +2,22 @@
 
 This is the new workspace for the [issue #22](https://github.com/CloudyDino/RunningCoach/issues/22) migration:
 the RunningCoach app rewritten as **Tauri 2 + Svelte + TypeScript** with a **pure-Rust domain core**, compiled
-natively for the desktop app and to Wasm for the web.
+natively for desktop and with a separately tested Wasm bridge.
 
-The Kotlin app in `../app` stays as the **behavioural oracle**. This workspace must not drift from it.
+The Kotlin app at the repository root (`..`) stays as the **behavioural oracle**. Do not edit its `../src`,
+`../build.gradle.kts` or `../docs` as part of the migration.
 
 ```
 tauri-app/
-├── Cargo.toml               # workspace: domain, Wasm bridge, desktop shell
+├── Cargo.toml               # Rust workspace for the core, adapters and desktop shell
 ├── crates/
 │   ├── domain/              # pure-Rust port of the Kotlin domain layer (no I/O, no UI)
 │   │   ├── src/             # one module per Kotlin file, tests mirror commonTest
 │   │   └── tests/
 │   │       ├── oracle/      # Java differential oracle for decimal formatting
 │   │       └── decimal_oracle.rs
+│   ├── data/                # intervals.icu client, preferences and OAuth protocol helpers
+│   ├── app/                 # application services and use cases
 │   └── wasm-core/           # wasm-bindgen entry point to the same domain
 ├── apps/
 │   ├── desktop/
@@ -25,6 +28,7 @@ tauri-app/
 │       ├── src/             # Mounts the shared Svelte frontend with web chrome
 │       └── package.json
 ├── packages/ui/             # Shared Svelte screens and typed stub services
+├── scripts/parity/          # Kotlin exporter and fixture regeneration script
 ├── web-tests/               # Vitest, Playwright and axe
 └── docs/
     ├── DECISIONS.md         # every decision made during the migration, with dates
@@ -48,12 +52,17 @@ tauri-app/
 
 ## Build & test
 
+Run these commands from `tauri-app/`. Rustup reads the pinned
+[`rust-toolchain.toml`](rust-toolchain.toml); use Node 22 (`nvm use`) and install Wasm tooling with
+`cargo install wasm-pack --version 0.15.2 --locked`. See the root
+[migration workflow](../.github/workflows/tauri-migration.yml) for the corresponding CI checks.
+
 ```bash
 # Domain core (the parity-critical part)
 cargo test -p runningcoach-domain
 
 # Regenerate the Java decimal oracle corpus (needs a JDK)
-cd crates/domain/tests/oracle && javac Oracle.java && java Oracle > ../oracle_corpus.tsv
+(cd crates/domain/tests/oracle && javac Oracle.java && java Oracle > ../oracle_corpus.tsv)
 
 # Frontend commands from tauri-app (Node 22)
 npm ci
@@ -79,4 +88,4 @@ notes on screenshot comparisons.
 - Float semantics are ported exactly, including Kotlin's `roundToInt`/`roundToLong` (ties toward positive
   infinity — see `num::kotlin_round`) and shortest-decimal rounding (see `decimal_format`).
 - Never restate a constant that a verifier checks; import it. Never hand-type a pace band; derive it from
-  `vdot`. (These rules come from the Kotlin repo's `AGENTS.md` and apply here too.)
+  `vdot`. These oracle conventions apply to the Rust port too.

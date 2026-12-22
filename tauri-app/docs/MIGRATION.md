@@ -49,7 +49,7 @@ Bugs found while porting and improvement opportunities are marked down in `PORTI
 | `PlanSpec.kt` | `plan_spec.rs` | the validated plan request: taper, weeks, folder dates |
 | `DanielsPlanBuilder.kt` | `daniels_plan_builder.rs` | Daniels sessions, strides, hill sprints, peak shape |
 | `SinglesPlanBuilder.kt` | `singles_plan_builder.rs` | Copeland sub-T rotation, race week, sharpener |
-| `PlanGenerator.kt` | `plan_generator.rs` | **the generator**: `PlanContext`, `Layout`, `RaceWeek`, `Shape`, `Week`, `Draft`, `Roles`, `Schedule`, `GeneratedPlan`, `pickSpaced`, `volumeOf` — fingerprint-verified against the JVM (8 plans, both methods, all goal types) |
+| `PlanGenerator.kt` | `plan_generator.rs` | **the generator**: `PlanContext`, `Layout`, `RaceWeek`, `Shape`, `Week`, `Draft`, `Roles`, `Schedule`, `GeneratedPlan`, `pickSpaced`, `volumeOf` — verified against the [2,700-case Kotlin JVM corpus](PARITY.md) |
 | `LaterRaceDate.kt` | `later_race_date.rs` | later-race date shift |
 | `LaterRaceNote.kt` | `later_race_note.rs` | later-race note message |
 | `WorkoutEncodability.kt` | `workout_encodability.rs` | whether a workout can be written back out (amount + pace, stride/hill exempt) |
@@ -336,7 +336,7 @@ mean that every Kotlin state, copy variant, or calculation has a corresponding r
   smoke tests; a JVM-fixture comparison for it is a follow-up.
 - JVM differential fixtures are still needed for the full `RulesEngine` analysis cycle, `Realigner`,
   `PlanVerifier`, `MoveCheck`, and `DeleteCheck` before their write paths drive production UI.
-- Proptest suites and Playwright end-to-end tests remain pending.
+- Proptest suites remain pending. Playwright end-to-end tests for both frontends live in [`web-tests`](../web-tests/).
 
 ### 5. QA scenario tests + upstream fakes
 
