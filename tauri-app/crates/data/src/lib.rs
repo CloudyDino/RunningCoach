@@ -17,6 +17,7 @@ pub mod intervals_api_exception;
 pub mod intervals_auth;
 pub mod intervals_client;
 pub mod json_config;
+pub mod maybe_send;
 pub mod oauth_authorization;
 pub mod oauth_errors;
 pub mod oauth_pkce;

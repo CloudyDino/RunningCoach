@@ -101,13 +101,13 @@ pub struct PreferencesAccessException {
     /// Kotlin's `missing`: the safety history is unavailable, as opposed to changed concurrently.
     pub missing: bool,
     /// Kotlin's `Throwable.cause`: the failure this wraps, or `None` when there is none.
-    pub cause: Option<Box<dyn std::error::Error>>,
+    pub cause: Option<crate::maybe_send::DynError>,
 }
 
 impl PreferencesAccessException {
     /// Kotlin's constructor; `cause` defaults to `null` and `missing` to `false`, which Rust
     /// spells as explicit arguments.
-    pub fn new(message: String, cause: Option<Box<dyn std::error::Error>>, missing: bool) -> Self {
+    pub fn new(message: String, cause: Option<crate::maybe_send::DynError>, missing: bool) -> Self {
         Self {
             message,
             cause,
@@ -129,7 +129,9 @@ impl std::fmt::Display for PreferencesAccessException {
 
 impl std::error::Error for PreferencesAccessException {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.cause.as_deref()
+        self.cause
+            .as_deref()
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
     }
 }
 

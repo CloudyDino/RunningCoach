@@ -1158,9 +1158,10 @@ serde). Decisions, in the order they were made:
   - **`segment` panics.** Kotlin's `require(id.isNotBlank() && …)` throws
     `IllegalArgumentException`; the mirror uses `assert!` (the `preferences_access` precedent) and
     the mirrored test wraps the call in `catch_unwind`, asserting the payload names the id and that
-    no request was sent.
+    no request was sent. *Superseded 2026-12-22 (batch 44): an `IntervalsApiException`, no panic.*
   - **Write bodies are encoded eagerly** (`serde_json::to_string`); a non-finite threshold pace
-    would panic where Kotlin throws a `SerializationException`. No test exercises that.
+    would panic where Kotlin throws a `SerializationException`. No test exercises that. *Superseded
+    2026-12-22 (batch 44): an `IntervalsApiException` before anything is sent.*
   - **Dates are ISO `&str`s**, not a date type: the data crate adds no date dependency, and Kotlin
     only calls `toString()` on the wire. `create_availability_event` slices the first 10 characters
     without Kotlin's `LocalDate.parse` validation (untested edge).
@@ -1168,7 +1169,8 @@ serde). Decisions, in the order they were made:
     the `ApiCredentials::new` precedent), and `ACTIVITY_PAGE_LIMIT` is `pub` so callers can pass it.
   - **The status is an `Rc<Cell<ConnectionStatus>>`** with a `status()` reader (Kotlin's
     `StateFlow`); the `statusClient` test's `lateinit`-capturing delay closure becomes a shared cell
-    passed to a private `with_status` constructor.
+    passed to a private `with_status` constructor. *Superseded 2026-12-22 (batch 44): an
+    `Arc<Mutex<ConnectionStatus>>`, so the client is `Send + Sync`.*
   - **The fake server's path matcher is a hand-written tokenizer** covering the literal/`[^/]+`/`.+`
     subset the tests use; the data crate adds no regex dependency.
   - **`jsonLocation`'s message parsing has no counterpart:** `decode.rs`'s path tracker already owns
@@ -1571,3 +1573,17 @@ Fixes for the 2026-12-22 migration review's Rust findings.
   check and `conflicts_or_fail_closed` treats an unreadable reservation as conflicting with everything.
   The constructors keep their `assert!`s: they guard ids and dates the app builds itself, not stored
   input. A value with no `:` or an unknown kind still reads as "not a reservation", as in Kotlin.
+- **The intervals.icu client is `Send + Sync` on native targets (review A2).** Tauri's async commands
+  and managed `State` need it. A new `maybe_send` module (no Kotlin counterpart) defines `MaybeSend`/
+  `MaybeSync` (blanket `Send`/`Sync` natively, empty on `wasm32`, where JS-backed futures are not
+  `Send`), `BoxFuture` and `SharedFn`. `Transport`, `Platform` and `DuplicateCheck` take them as
+  supertraits; `RetryDelay` (and its future), the new `Logger` alias and the transport future are
+  `Send`/`Sync` natively; the status cell is `Arc<Mutex<_>>`. Every error cause is `DynError`
+  (`Box<dyn Error + Send + Sync>`) on all targets. A native-only test asserts the client, its errors and
+  its request futures are `Send`/`Sync`. `PreferencesAccess`'s RPITIT futures are unchanged: they take a
+  borrowed `&dyn Fn` transform, and no Tauri command holds one yet.
+- **The client no longer panics on bad input (review A9).** `segment` returns an
+  `IntervalsApiException` (empty method and path: no request was built) for an empty or dot-only id,
+  and a body the DTOs refuse to encode (a non-finite number, which Kotlin's encoder rejects) is an
+  `IntervalsApiException` ("… not sent: SerializationException: …") before anything is sent. On Wasm a
+  panic would abort the module.

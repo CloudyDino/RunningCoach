@@ -20,7 +20,7 @@
 //!   Kotlin tests use stays one segment and round-trips through a percent-decoder either way
 //!   (DECISIONS batch 37).
 
-use std::future::Future;
+use crate::maybe_send::{BoxFuture, MaybeSend, MaybeSync};
 
 /// Percent-encodes `value` as an `application/x-www-form-urlencoded` value.
 ///
@@ -92,7 +92,7 @@ pub fn encode_url_path_part(value: &str) -> String {
 /// The desktop (Tauri) and web (wasm) app layers each provide one; the data crate ships no target
 /// impl. Kotlin's `transportFailure` is not a method here: the app layer's [`Transport`] impl owns
 /// the mapping from its errors to [`TransportFailure`].
-pub trait Platform {
+pub trait Platform: MaybeSend + MaybeSync {
     /// Desktop: `Some(AppInfo::USER_AGENT)`; web: `None`.
     fn outgoing_user_agent(&self) -> Option<String>;
 
@@ -214,12 +214,14 @@ impl std::error::Error for TransportFailure {}
 /// The injectable HTTP engine. Every `Err` is a transport failure the client may retry.
 ///
 /// The returned future is boxed, not `impl Future`: an RPITIT method is not dyn-compatible, and
-/// the client holds the engine as `Box<dyn Transport>` (see the module doc).
-pub trait Transport {
+/// the client holds the engine as `Box<dyn Transport>` (see the module doc). The engine and its
+/// future are `Send` (and the engine `Sync`) on native targets, so a Tauri command can await the
+/// client (`maybe_send`).
+pub trait Transport: MaybeSend + MaybeSync {
     fn send<'a>(
         &'a self,
         request: &'a TransportRequest<'a>,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<TransportResponse, TransportFailure>> + 'a>>;
+    ) -> BoxFuture<'a, Result<TransportResponse, TransportFailure>>;
 }
 
 #[cfg(test)]
