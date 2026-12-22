@@ -1,9 +1,9 @@
 //! The shared weekly-volume progression rule — ProgressionRule.kt.
 //!
 //! Volumes are in the method unit (metres or seconds). `riseCapping` is a Kotlin `internal var` global toggled only
-//! by tests that compare plans with main; it is a `static AtomicBool` here with the same semantics.
+//! by tests that compare plans with main; it is a thread-local here, so a test that turns it off changes only the plans its own thread builds.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 
 use crate::constants::{METERS_PER_MILE, SECONDS_PER_MINUTE};
 use crate::num::kotlin_round;
@@ -39,15 +39,17 @@ pub const MAX_BUILD_RISE_STEPS: i32 = 10;
 /// the lesser of this and the per-session steps (`build_rise`); graded returns and recovery rebuilds are exempt.
 pub const MAX_RISE_SHARE: f64 = 0.30;
 
-/// Whether the generator applies `MAX_RISE_SHARE`; only a test that compares plans with main's turns it off.
-static RISE_CAPPING: AtomicBool = AtomicBool::new(true);
+thread_local! {
+    /// Whether the generator applies `MAX_RISE_SHARE`; only a test that compares plans with main's turns it off.
+    static RISE_CAPPING: Cell<bool> = const { Cell::new(true) };
+}
 
 pub fn rise_capping() -> bool {
-    RISE_CAPPING.load(Ordering::Relaxed)
+    RISE_CAPPING.with(Cell::get)
 }
 
 pub fn set_rise_capping(value: bool) {
-    RISE_CAPPING.store(value, Ordering::Relaxed);
+    RISE_CAPPING.with(|flag| flag.set(value));
 }
 
 /// Easy pace assumed for the Singles time step when no E band is known: an app default of 10:00/mi.

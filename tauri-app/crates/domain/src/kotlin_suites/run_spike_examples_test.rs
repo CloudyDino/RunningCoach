@@ -2,11 +2,7 @@
 //! guard"), each plan as the generator builds it with the guard and as it built it before
 //! (`run_spike_guard::generating` off), week by week.
 //!
-//! Deviation: Kotlin's `plans` builds the guard-off plan by turning `RunSpikeGuard.generating` off. In Rust that
-//! is the process-wide `run_spike_guard::set_generating`, and cargo runs tests in parallel, so turning it off in a
-//! default test would let other tests' plans generate unguarded. Each of the two tests that need the guard-off
-//! plan keeps its guard-on assertions in the default test. Its guard-off assertions live in an `#[ignore]`d
-//! `…_without_the_guard` companion; run those alone with `-- --ignored --test-threads=1`.
+//! `run_spike_guard::set_generating` is thread-local, so `plans` turning it off leaves other tests' plans guarded.
 
 use chrono::{Duration, NaiveDate, Weekday};
 
@@ -39,7 +35,6 @@ fn plan_of(case: &plan_grid::Case) -> GeneratedPlan {
 }
 
 /// `case`'s plan with the guard and without it, as the plan builder builds them, a blank ceiling at its default.
-/// Turns the process-wide guard off for the second plan: call it only from an `#[ignore]`d test run alone.
 fn plans(case: &plan_grid::Case) -> (GeneratedPlan, GeneratedPlan) {
     let with = plan_of(case);
     run_spike_guard::set_generating(false);
@@ -96,13 +91,22 @@ fn users_half() -> plan_grid::Case {
 #[test]
 fn a_9_mi_a_week_beginner_whose_longest_run_of_the_past_30_days_is_2_mi_starts_at_2_6_mi_runs_and_builds_by_1_3_times(
 ) {
-    let with = plan_of(&beginner());
+    let (with, without) = plans(&beginner());
     println!(
-        "2 mi beginner, weekly volume/longest run in mi:\n  after  {:?}",
+        "2 mi beginner, weekly volume/longest run in mi:\n  before {:?}\n  after  {:?}",
+        weeks(&without),
         weeks(&with)
     );
 
     assert_intent_holds(&with);
+    assert!(
+        without
+            .workouts
+            .iter()
+            .filter(|it| it.week_index == 0)
+            .any(|it| it.volume > 2.6 * MILE),
+        "without the guard week 1 spikes"
+    );
     for it in with.workouts.iter().filter(|it| it.week_index == 0) {
         assert!(it.volume <= 2.6 * MILE + 1e-6, "{it:?}");
     }
@@ -123,40 +127,7 @@ fn a_9_mi_a_week_beginner_whose_longest_run_of_the_past_30_days_is_2_mi_starts_a
 }
 
 #[test]
-#[ignore = "toggles the process-wide run_spike_guard::set_generating; run alone with --ignored --test-threads=1"]
-fn a_9_mi_a_week_beginner_whose_longest_run_of_the_past_30_days_is_2_mi_starts_at_2_6_mi_runs_and_builds_by_1_3_times_without_the_guard(
-) {
-    let (with, without) = plans(&beginner());
-    println!(
-        "2 mi beginner, weekly volume/longest run in mi:\n  before {:?}\n  after  {:?}",
-        weeks(&without),
-        weeks(&with)
-    );
-
-    assert!(
-        without
-            .workouts
-            .iter()
-            .filter(|it| it.week_index == 0)
-            .any(|it| it.volume > 2.6 * MILE),
-        "without the guard week 1 spikes"
-    );
-}
-
-#[test]
 fn the_users_19_week_daniels_half_from_5_8_mi_a_week_and_a_7_1_mi_longest_run() {
-    let with = plan_of(&users_half());
-    println!(
-        "user's half, weekly volume/longest run in mi:\n  after  {:?}",
-        weeks(&with)
-    );
-
-    assert_intent_holds(&with);
-}
-
-#[test]
-#[ignore = "toggles the process-wide run_spike_guard::set_generating; run alone with --ignored --test-threads=1"]
-fn the_users_19_week_daniels_half_from_5_8_mi_a_week_and_a_7_1_mi_longest_run_without_the_guard() {
     let (with, without) = plans(&users_half());
     println!(
         "user's half, weekly volume/longest run in mi:\n  before {:?}\n  after  {:?}",
@@ -164,6 +135,7 @@ fn the_users_19_week_daniels_half_from_5_8_mi_a_week_and_a_7_1_mi_longest_run_wi
         weeks(&with)
     );
 
+    assert_intent_holds(&with);
     // The 7.1 mi run covers the first four weeks, and the plan's runs build no faster than 1.3 times its own: the
     // guard changes nothing.
     assert_eq!(without.workouts, with.workouts);

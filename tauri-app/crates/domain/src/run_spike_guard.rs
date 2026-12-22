@@ -1,7 +1,7 @@
 //! The rolling single-run limit shared by generation, analysis, verification, and move checks — RunSpikeGuard.kt.
 
 use chrono::{Duration, NaiveDate};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 
 use crate::run_activity::RunActivity;
 use crate::volume_math::VOLUME_EPSILON;
@@ -18,16 +18,19 @@ pub struct RunVolume {
 pub const LOOKBACK_DAYS: i64 = 30;
 pub const LIMIT: f64 = 1.3;
 
-/// Whether the plan generator applies the guard. Only a test turns it off, to build the plans the app built before
-/// the guard and compare them with what it builds now.
-static GENERATING: AtomicBool = AtomicBool::new(true);
+thread_local! {
+    /// Whether the plan generator applies the guard. Only a test turns it off, to build the plans the app built before
+    /// the guard and compare them with what it builds now. Thread-local, so that test changes only the plans its own
+    /// thread builds while other tests run in parallel.
+    static GENERATING: Cell<bool> = const { Cell::new(true) };
+}
 
 pub fn generating() -> bool {
-    GENERATING.load(Ordering::Relaxed)
+    GENERATING.with(Cell::get)
 }
 
 pub fn set_generating(value: bool) {
-    GENERATING.store(value, Ordering::Relaxed);
+    GENERATING.with(|flag| flag.set(value));
 }
 
 /// The largest comparable run in the 30 calendar days before `date`, None when that window has no run.

@@ -1652,6 +1652,11 @@ Fixes for the 2026-12-22 migration review's Rust findings.
   Kotlin's `athleteRequest`/`postRaceRequest` leave `FIVE_K_ANCHOR` and `GENEROUS_CEILING` at their
   defaults; the validator blocked every plan they built. Found by the RealignerTest and
   PlanVerifierTest ports; fixture-only, no domain source changed.
+- **The test-only generator switches are thread-local.** `run_spike_guard::set_generating` and
+  `progression_rule::set_rise_capping` (Kotlin `internal var`s only tests set) were process-wide
+  atomics, so a mirrored RunSpikeExamplesTest that builds the guard-off plan would have changed other
+  tests' plans under cargo's parallel runner. Thread-local, they mirror both Kotlin tests whole, with no
+  `#[ignore]`.
 - **Mirrored Kotlin suites live in `crates/domain/src/kotlin_suites/`**, one `#[cfg(test)]` module
   per Kotlin test class, so a suite's count reads off one file and the fixtures stay crate-private.
 
