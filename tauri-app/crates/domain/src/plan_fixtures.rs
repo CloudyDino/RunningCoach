@@ -281,8 +281,6 @@ pub fn request(
 /// the day before `start` by default, with that athlete's volume as V_race and no ceiling, as the
 /// plan builder sends it (SPEC AC 108). The race is among the athlete's recent runs, as the app
 /// reads a race already run, as the Kotlin `postRaceRequest`.
-// Consumed by a later batch's generator-test mirrors; kept for parity with `PlanFixtures.kt`.
-#[allow(dead_code)]
 pub fn post_race_request(
     method: &TrainingMethod,
     race_distance_m: f64,
@@ -299,8 +297,8 @@ pub fn post_race_request(
         TEN_K_M,
         Weekday::Sat,
         None,
-        None,
-        None,
+        Some(five_k_anchor()),
+        Some(GENEROUS_CEILING),
         Some(athlete_longest_run(method)),
         None,
         &PlanAvailability::none(),
