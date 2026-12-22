@@ -1,68 +1,80 @@
 <script lang="ts">
+  import { tick, untrack } from "svelte";
   import DateField from "../components/DateField.svelte";
   import GoalForm from "../components/GoalForm.svelte";
   import Modal from "../components/Modal.svelte";
   import Realign from "../components/Realign.svelte";
   import Recovery from "../components/Recovery.svelte";
   import SpanForm from "../components/SpanForm.svelte";
-  import { displayDate, parseDay, shortDate, today } from "../dates";
+  import { displayDate, parseDay, shortDate } from "../dates";
   import { distanceIn, duration, unitLabel } from "../format";
-  import { affectedBy } from "../services/fixtures";
-  import type { AppState, Group, Services, Span, Suggestion, SuggestionReview } from "../services/types";
+  import type { AppState, Services, Span, Suggestion, SuggestionFilter, SuggestionReview } from "../services/types";
 
   let { session, services, shortcuts }: { session: AppState; services: Services; shortcuts: boolean } = $props();
-  const groups: Group[] = ["Volume", "Long run", "Quality", "Calendar workouts", "For information"];
-  let filter = $state<Group | "To review" | "Away" | "Receipts">("To review");
-  let realignSetAside = $state(false);
   let modal = $state<"review" | "injury" | "resolve" | "away" | "threshold" | "goal">();
   let selected = $state("");
-  let planId = $state("");
   let review = $state.raw<SuggestionReview>();
-  let away = $state.raw<Span>();
-  let analysed = $state<string>();
+  let reviewing = $state(false);
+  let away = $state.raw<{ span: Span; workouts: SuggestionReview["changes"][number]["before"][] }>();
   let pace = $state("");
-  let resolved = $state<string>(today);
+  let resolved = $state<string>(untrack(() => session.today));
   let analysing = $state(false);
   let error = $state("");
   let receipt = $state("");
+  let receiptElement = $state<HTMLElement>();
+  const today = $derived(session.today);
+  const holder = $derived(session.suggestions);
+  const filter = $derived(holder.filter);
   const recovery = $derived(session.athlete.recovery.find(r => r.kind === "Suggestions"));
   const locked = $derived(!!session.lock || !!recovery);
   const athlete = $derived(session.athletes.find(a => a.id === session.athleteId)?.name ?? "the athlete");
   const units = $derived(session.preferences.units);
   const perUnit = $derived(distanceIn(1, units));
   const applied = $derived(session.athlete.plans.find(p => p.id === session.athlete.appliedPlanId));
-  const plan = $derived(session.athlete.plans.find(p => p.id === planId) ?? applied);
-  const injury = $derived(session.athlete.spans.find(s => s.ongoing && !s.resolved));
-  const awayPeriods = $derived(session.athlete.spans.filter(s => s.kind === "Away" && s.end >= today && !s.resolved));
-  const suggestions = $derived(session.athlete.suggestions.filter(s => s.status === "Open" && (plan?.id === applied?.id || s.group === "Calendar workouts")));
-  const history = $derived(session.athlete.suggestions.filter(s => s.status !== "Open"));
-  const byGroup = $derived(groups.map(group => ({ group, items: suggestions.filter(s => s.group === group) })).filter(g => g.items.length));
-  const active = $derived(suggestions.filter(s => s.group !== "For information"));
-  const visible = $derived(filter === "To review" ? active : suggestions.filter(s => s.group === filter));
-  const thresholdSeconds = $derived(/^\d{1,2}:[0-5]\d$/.test(pace.trim())
-    ? (Number(pace.trim().split(":")[0]) * 60 + Number(pace.trim().split(":")[1])) * perUnit : 0);
+  const plan = $derived(session.athlete.plans.find(p => p.id === holder.planId));
+  const awayPeriods = $derived(holder.away);
+  const active = $derived(holder.groups.filter(g => g.group !== "For information").flatMap(g => g.items));
+  const visible = $derived(filter === "To review" ? active : holder.groups.find(g => g.group === filter)?.items ?? []);
+  const realignShown = $derived(!!applied && (session.realign.open || (filter === "To review" && !!holder.realign)));
 
+  function setFilter(next: SuggestionFilter) { void services.setFilter(next); }
   async function analyse() {
     analysing = true;
     error = "";
-    try { await services.analyse(); analysed = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+    try { await services.analyse(); }
     catch (e) { error = (e as Error).message; }
     finally { analysing = false; }
   }
-  function show(item: Suggestion) {
+  async function show(item: Suggestion) {
     error = "";
-    try { review = services.reviewSuggestion(item.id); selected = item.id; modal = "review"; }
+    selected = item.id;
+    review = undefined;
+    reviewing = true;
+    modal = "review";
+    try { review = await services.reviewSuggestion(item.id); }
     catch (e) { error = (e as Error).message; }
+    finally { reviewing = false; }
   }
   async function mutate(action: () => Promise<void>, success: string) {
     error = "";
     try { await action(); receipt = success; modal = undefined; }
     catch (e) { error = (e as Error).message; }
   }
-  function decide(accept: boolean, item = review?.suggestion) {
+  /** After a decision, focus moves to the next row to review, or to the receipt when none is left. */
+  async function decide(accept: boolean, item = review?.suggestion) {
     if (!item || locked) return;
-    void mutate(() => services.decideSuggestion(item.id, accept, accept ? review : undefined),
+    const next = visible[visible.findIndex(s => s.id === item.id) + 1] ?? visible[visible.findIndex(s => s.id === item.id) - 1];
+    await mutate(() => services.decideSuggestion(item.id, accept, accept ? review : undefined),
       accept ? "Changes applied." : item.group === "For information" ? "Suggestion dismissed." : "Suggestion rejected. No changes were made.");
+    if (modal) return;
+    await tick();
+    const row = next && document.getElementById(`review-${next.id}`);
+    if (row) { selected = next.id; row.focus(); }
+    else receiptElement?.focus();
+  }
+  function rejectRealign() {
+    void services.closeRealign();
+    if (holder.realign) void mutate(() => services.decideSuggestion(holder.realign!.id, false), "Suggestion rejected. No changes were made.");
   }
   function shortcut(e: KeyboardEvent) {
     if (!shortcuts || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
@@ -75,8 +87,8 @@
       if (!next) return;
       selected = next.id;
       document.getElementById(`review-${next.id}`)?.focus();
-    } else if (index >= 0 && key === "a") show(visible[index]);
-    else if (index >= 0 && key === "r") decide(false, visible[index]);
+    } else if (index >= 0 && key === "a") void show(visible[index]);
+    else if (index >= 0 && key === "r") void decide(false, visible[index]);
     else return;
     e.preventDefault();
   }
@@ -88,12 +100,12 @@
   <div class="row">
     {#if session.athlete.plans.length}
       <label class="row">Plan
-        <select value={plan?.id ?? ""} onchange={(e) => { planId = e.currentTarget.value; selected = ""; }}>
+        <select value={plan?.id ?? ""} onchange={(e) => { void services.selectSuggestionsPlan(e.currentTarget.value); selected = ""; }}>
           {#each session.athlete.plans as p (p.id)}<option value={p.id}>{p.name} · {p.request.method}</option>{/each}
         </select>
       </label>
     {/if}
-    {#if analysed}<small>Analysed {analysed}</small>{/if}
+    {#if holder.analysedAt}<small>Analysed {new Date(holder.analysedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small>{/if}
   </div>
   <div class="row">
     <button class="ghost" disabled={locked} onclick={() => { modal = "injury"; error = ""; }}>Report injury or illness</button>
@@ -109,38 +121,39 @@
     <button class="ghost" disabled={locked} onclick={() => modal = "goal"}>{plan.request.goal ? "Edit goal" : "Set goal"}</button></div>
 {/if}
 {#if recovery}<Recovery {recovery} locked={!!session.lock} {services} />{/if}
-{#if injury}
+{#if holder.injury}
+  {const injury = $derived(holder.injury)}
   <div class="notice row spread">
     <p>Injury or illness since {displayDate(injury.start)}: {injury.note || injury.kind}</p>
     <button disabled={locked} onclick={() => { resolved = today; modal = "resolve"; error = ""; }}>Mark resolved</button>
   </div>
 {/if}
-{#if receipt}<p class="notice success" role="status">{receipt}</p>{/if}
+{#if receipt}<p class="notice success" role="status" tabindex="-1" bind:this={receiptElement}>{receipt}</p>{/if}
 {#if error && !modal}<p class="notice error" role="alert">{error}</p>{/if}
 
 <div class="row filters" aria-label="Suggestion filters">
-  <button aria-pressed={filter === "To review"} onclick={() => filter = "To review"}>To review <small>{active.length + awayPeriods.length}</small></button>
-  {#if awayPeriods.length}<button aria-pressed={filter === "Away"} onclick={() => filter = "Away"}>Away <small>{awayPeriods.length}</small></button>{/if}
-  {#each byGroup as { group, items } (group)}
-    <button aria-pressed={filter === group} onclick={() => filter = group}>{group} <small>{items.length}</small></button>
+  <button aria-pressed={filter === "To review"} onclick={() => setFilter("To review")}>To review <small>{holder.toReview}</small></button>
+  {#if awayPeriods.length}<button aria-pressed={filter === "Away"} onclick={() => setFilter("Away")}>Away <small>{awayPeriods.length}</small></button>{/if}
+  {#each holder.groups as { group, items } (group)}
+    <button aria-pressed={filter === group} onclick={() => setFilter(group)}>{group} <small>{items.length}</small></button>
   {/each}
-  <button aria-pressed={filter === "Receipts"} onclick={() => filter = "Receipts"}>Receipts <small>{history.length}</small></button>
+  <button aria-pressed={filter === "Receipts"} onclick={() => setFilter("Receipts")}>Receipts <small>{holder.history.length}</small></button>
 </div>
 
 {#if (filter === "To review" || filter === "Away") && awayPeriods.length}
   <section class="group">
     <header class="row"><h2>Away periods</h2><small>{awayPeriods.length}</small></header>
-    {#each awayPeriods as item (item.id)}
+    {#each awayPeriods as item (item.span.id)}
       <div class="suggestion-row">
-        <span class="tag">{shortDate(item.start)} – {shortDate(item.end)}</span>
-        <div><h3>{item.note || "Away"}</h3>
+        <span class="tag">{shortDate(item.span.start)} – {shortDate(item.span.end)}</span>
+        <div><h3>{item.span.note || "Away"}</h3>
           <p class="muted">{applied ? "Review the workouts during your away period." : "Away revisions require the plan applied to the athlete's calendar."}</p></div>
         <button onclick={() => { away = item; modal = "away"; error = ""; }}>Review</button>
       </div>
     {/each}
   </section>
 {/if}
-{#each byGroup.filter(g => filter === g.group || (filter === "To review" && g.group !== "For information")) as { group, items } (group)}
+{#each holder.groups.filter(g => filter === g.group || (filter === "To review" && g.group !== "For information")) as { group, items } (group)}
   <section class="group">
     <header class="row"><h2>{group}</h2><small>{items.length}</small></header>
     {#if group === "For information"}<p class="group-note muted">Changes RunningCoach won't write; open one to see where to make it instead.</p>{/if}
@@ -155,20 +168,18 @@
 {/each}
 {#if filter === "Receipts"}
   <section class="card stack"><h2>Receipts</h2>
-    {#each history as item (item.id)}
+    {#each holder.history as item (item.id)}
       <div class="notice"><h3>{item.title}</h3><p>{item.status} · {item.receipt}</p></div>
     {:else}<p class="muted">No suggestions have been reviewed.</p>{/each}
   </section>
 {:else if !visible.length && !(awayPeriods.length && (filter === "Away" || filter === "To review"))}
   <section class="card stack"><h2>No suggestions</h2><p class="muted">Nothing to accept for this athlete.</p></section>
 {/if}
+{#if realignShown && applied}
+  <Realign plan={applied} {services} {units} {athlete} {today} close={rejectRealign}
+    applied={() => { receipt = `Applied to ${athlete}'s calendar.`; }} />
+{/if}
 {#if filter === "To review"}
-  {#if applied}
-    {#if !realignSetAside}
-      <Realign plan={applied} {services} {units} {athlete} close={() => realignSetAside = true}
-        applied={() => { receipt = `Applied to ${athlete}'s calendar.`; realignSetAside = true; }} />
-    {/if}
-  {/if}
   {#if session.athlete.threshold}
     <section class="card stack"><h2>Run threshold pace</h2>
       <p class="numeric">{duration(session.athlete.threshold / perUnit / 60)} /{unitLabel(units)}</p>
@@ -179,7 +190,13 @@
   {/if}
 {/if}
 
-{#if modal === "review" && review}
+{#if modal === "review" && !review}
+  <Modal title="Review suggestion" close={() => modal = undefined}>
+    {#if reviewing}<p class="muted" role="status">Loading the change…</p>{/if}
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <div class="row"><button class="ghost" onclick={() => modal = undefined}>Cancel</button></div>
+  </Modal>
+{:else if modal === "review" && review}
   <Modal title={review.suggestion.title} close={() => modal = undefined}>
     <p>{review.suggestion.reason}</p>
     {#if review.changes.length}
@@ -201,17 +218,17 @@
   </Modal>
 {:else if modal === "away" && away}
   <Modal title="Away period" close={() => modal = undefined}>
-    <p>{displayDate(away.start)} – {displayDate(away.end)}{away.note ? ` · ${away.note}` : ""}</p>
+    <p>{displayDate(away.span.start)} – {displayDate(away.span.end)}{away.span.note ? ` · ${away.span.note}` : ""}</p>
     {#if applied}
-      <p>{away.availability === "Unavailable" ? "Remove planned workouts during this period." : "Review training availability during this period."}</p>
-      <ul>{#each session.athlete.workouts.filter(w => w.planId === applied.id && away && affectedBy(away, w.day)) as w (w.id)}
+      <p>{away.span.availability === "Unavailable" ? "Remove planned workouts during this period." : "Review training availability during this period."}</p>
+      <ul>{#each away.workouts as w (w.id)}
         <li>{shortDate(w.day)} · {w.title}</li>
       {:else}<li>No workouts in this period.</li>{/each}</ul>
     {:else}<p class="muted">Away revisions require the plan applied to the athlete's calendar.</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="row">
-      <button class="primary" disabled={locked || !applied} onclick={() => away && mutate(() => services.applyAway(away?.id ?? ""), "Away revision applied.")}>Apply</button>
-      <button disabled={locked || !applied} onclick={() => { modal = undefined; filter = "To review"; realignSetAside = false; }}>Realign</button>
+      <button class="primary" disabled={locked || !applied} onclick={() => away && mutate(() => services.applyAway(away?.span.id ?? ""), "Away revision applied.")}>Apply</button>
+      <button disabled={locked || !applied} onclick={() => { modal = undefined; setFilter("To review"); void services.openRealign(); }}>Realign</button>
       <button class="ghost" onclick={() => modal = undefined}>Cancel</button>
     </div>
   </Modal>
@@ -220,8 +237,7 @@
     <p>Current threshold: {duration(session.athlete.threshold / perUnit / 60)} /{unitLabel(units)}</p>
     <form class="stack" onsubmit={(e) => {
       e.preventDefault();
-      if (!thresholdSeconds) { error = "Enter a threshold pace as m:ss."; return; }
-      void mutate(() => services.setThreshold(thresholdSeconds), "Run threshold pace changed.");
+      void mutate(() => services.setThreshold(pace), "Run threshold pace changed.");
     }}>
       <label class="field">New threshold pace (/{unitLabel(units)}) <input bind:value={pace} placeholder="m:ss" required /></label>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -233,7 +249,8 @@
     <SpanForm {services} initialKind="Injury" report spans={session.athlete.spans}
       close={() => { modal = undefined; }} />
   </Modal>
-{:else if modal === "resolve" && injury}
+{:else if modal === "resolve" && holder.injury}
+  {const injury = $derived(holder.injury)}
   <Modal title="Mark resolved" close={() => modal = undefined}>
     <form class="stack" onsubmit={(e) => {
       e.preventDefault(); const day = parseDay(resolved); const item = injury;

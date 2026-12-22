@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { profileBlocks } from "../services/steps";
-  import type { Step } from "../services/steps";
+  import { profileBlocks } from "../workoutSteps";
+  import type { Step } from "../services/types";
   import type { Workout } from "../services/types";
   let { kind, steps }: { kind: Workout["kind"]; steps?: Step[] } = $props();
   const fallback = $derived<Step[]>(kind === "Threshold" || kind === "Intervals"

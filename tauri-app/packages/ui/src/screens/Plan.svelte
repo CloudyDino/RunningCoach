@@ -9,13 +9,10 @@
   import Recovery from "../components/Recovery.svelte";
   import Segmented from "../components/Segmented.svelte";
   import { usePageHeader } from "../header.svelte";
-  import { addDays, displayDate, parseDay, shortDate, today, weekday as d, weekdays } from "../dates";
+  import { addDays, displayDate, parseDay, shortDate, weekday as d, weekdays } from "../dates";
   import type { Day } from "../dates";
   import { distance, distanceIn, duration, paceValue, unitLabel } from "../format";
-  import { goalValid, planRequest } from "../planForm";
-  import type { PlanDraft } from "../planForm";
-  import { planDefaults } from "../services/fixtures";
-  import type { AppState, Method, PlanPreview, PlanType, Services } from "../services/types";
+  import type { AppState, Method, PlanDraft, PlanField, PlanReceipt, PlanType, ReplaceReview, Services } from "../services/types";
 
   let { session, services, viewCalendar }: { session: AppState; services: Services; viewCalendar?: () => void } = $props();
   const methods: { name: Method; detail: string }[] = [
@@ -25,62 +22,43 @@
   const types: PlanType[] = ["Race", "Base building", "Maintenance", "Post-race recovery"];
   const distances = ["5K", "10K", "Half marathon", "Marathon"];
   const dayLabels = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-  let draft = $state<PlanDraft>(untrack(() => ({
-    ...planDefaults, startVolume: Number(distanceIn(27.8, session.preferences.units).toFixed(1)),
-    peakVolume: Number(distanceIn(session.preferences.ceiling, session.preferences.units).toFixed(1)),
-    race: "", raceDistance: "Marathon", postRaceDate: "", downEvery: 0, runs: 4, days: [1, 2, 3, 5, 6],
-  })));
+  // The form edits a copy of the holder's draft and sends each change back, so typing never waits on a round trip and
+  // the draft is still there after a tab change.
+  let draft = $state<PlanDraft>(untrack(() => structuredClone(session.generator.draft)));
+  $effect(() => {
+    const next = $state.snapshot(draft) as PlanDraft;
+    untrack(() => void services.updateDraft(next));
+  });
   let modal = $state<"race" | "replace">();
-  let realigning = $state(false);
-  let result = $state<{ applied: boolean; written: number; removedFrom?: string }>();
-  let preview = $state.raw<PlanPreview>();
-  let pending = $state.raw<PlanPreview>();
+  let result = $state<PlanReceipt>();
+  let replace = $state.raw<ReplaceReview>();
   let formError = $state("");
-  let previewError = $state("");
   let submitted = $state(false);
-  let left = $state<Record<string, boolean>>({});
+  let left = $state<Partial<Record<PlanField, boolean>>>({});
   let allRuns = $state(false);
   let allWeeks = $state(false);
   let allDays = $state(false);
-  let raceDay = $state<string>(today);
+  let raceDay = $state<string>(untrack(() => session.today));
   let raceDistance = $state("10K");
   let raceTime = $state("");
 
+  const today = $derived(session.today);
+  const generator = $derived(session.generator);
   const units = $derived(session.preferences.units);
-  const validation = $derived(planRequest(draft, units, session.athlete.runs.length > 0));
+  const errors = $derived(generator.errors);
   const recovery = $derived(session.athlete.recovery.find(r => r.kind === "Plan"));
   const locked = $derived(!!session.lock || !!recovery);
   const applied = $derived(session.athlete.plans.find(p => p.id === session.athlete.appliedPlanId));
-  const shown = $derived(preview);
+  const shown = $derived(generator.preview.status === "ready" ? generator.preview.value : undefined);
   const raceSelected = $derived(draft.type === "Race");
   const recovering = $derived(draft.type === "Post-race recovery");
-  const easyPace = $derived.by(() => {
-    const paces = session.athlete.runs.filter(r => !r.hard && r.pace).map(r => r.pace!).sort((a, b) => a - b);
-    return paces.length ? paces[Math.floor(paces.length / 2)] : undefined;
-  });
-  const anchor = $derived(draft.raceResult ? `Manual race · ${draft.raceResult.distance} in ${draft.raceResult.time}`
-    : draft.hardEfforts.length ? "Hard effort · VDOT 41.1" : session.athlete.runs.length ? "estimated from your easy runs" : "None yet");
+  const anchor = $derived(generator.anchor);
+  const anchorText = $derived(draft.raceResult ? `Manual race · ${draft.raceResult.distance} in ${draft.raceResult.time}`
+    : anchor.source === "effort" ? `Hard effort · VDOT ${anchor.vdot?.toFixed(1)}` : anchor.source === "easy" ? "estimated from your easy runs" : "None yet");
   const runs = $derived(allRuns ? session.athlete.runs : session.athlete.runs.filter(r => r.hard || draft.hardEfforts.includes(r.id)));
-  const added = $derived(pending?.weeks.flatMap(w => w.workouts) ?? []);
-  const replaced = $derived(session.athlete.workouts.filter(w => w.planId && w.day >= (pending?.request.start ?? today)));
   const athlete = $derived(session.athletes.find(a => a.id === session.athleteId)?.name ?? "the athlete");
 
-  const requestKey = $derived(validation.request ? JSON.stringify(validation.request) : "");
-  $effect(() => {
-    const request = requestKey ? JSON.parse(requestKey) as NonNullable<typeof validation.request> : undefined;
-    preview = undefined;
-    previewError = "";
-    if (!request) return;
-    let active = true;
-    const timer = setTimeout(async () => {
-      try {
-        const generated = await services.buildPlan(request);
-        if (active) preview = generated;
-      } catch (e) { if (active) previewError = (e as Error).message; }
-    }, 140);
-    return () => { active = false; clearTimeout(timer); };
-  });
-  function showError(field: keyof typeof validation.errors) { return submitted || left[field] ? validation.errors[field] : undefined; }
+  function showError(field: PlanField) { return submitted || left[field] ? errors[field] : undefined; }
   function toggleDay(day: number) {
     draft.days = draft.days.includes(day) ? draft.days.filter(d => d !== day) : [...draft.days, day];
     left.runs = true;
@@ -90,57 +68,45 @@
     draft.hardEfforts = draft.hardEfforts.includes(id) ? draft.hardEfforts.filter(r => r !== id) : [...draft.hardEfforts, id];
   }
   usePageHeader(() => ({ title: "New plan", context: `for ${athlete}`, tools: headerTools }));
-  async function handleWrite(write: () => Promise<void>, next: NonNullable<typeof result>) {
+  async function handleWrite(write: () => Promise<PlanReceipt>) {
     formError = "";
     result = undefined;
     try {
-      await write();
-      result = next;
+      result = await write();
       modal = undefined;
     } catch (e) { formError = (e as Error).message; modal = undefined; }
   }
   async function create(andApply: boolean) {
     submitted = true;
     formError = "";
-    const created = preview;
-    if (!created) {
-      formError = Object.values(validation.errors)[0] ?? "Wait for the preview to finish.";
-      return;
-    }
-    if (andApply) { pending = created; allDays = false; modal = "replace"; }
-    else await handleWrite(async () => { await services.createPlan(created, false); }, { applied: false, written: created.weeks.flatMap(w => w.workouts).length });
+    if (!andApply) return handleWrite(() => services.createPlan(false));
+    try { replace = await services.reviewReplace(); allDays = false; modal = "replace"; }
+    catch (e) { formError = (e as Error).message; }
   }
-  function apply() {
-    if (!pending) return;
-    const next = pending;
-    const removedFrom = replaced.length ? next.request.start : undefined;
-    void handleWrite(async () => { await services.createPlan(next, true); }, { applied: true, written: added.length, removedFrom });
-  }
-  function saveRace(e: SubmitEvent) {
+  async function saveRace(e: SubmitEvent) {
     e.preventDefault();
-    const day = parseDay(raceDay);
-    if (!day || day > today || !raceTime.trim() || !goalValid(raceTime)) {
-      formError = "Choose a date and enter a finish time as h:mm:ss or m:ss.";
-      return;
-    }
-    draft.raceResult = { day, distance: raceDistance, time: raceTime.trim() };
-    modal = undefined;
+    try {
+      await services.addRaceResult({ day: (parseDay(raceDay) ?? "") as Day, distance: raceDistance, time: raceTime });
+      draft.raceResult = session.generator.draft.raceResult;
+      formError = "";
+      modal = undefined;
+    } catch (error) { formError = (error as Error).message; }
   }
 </script>
 
 {#snippet headerTools()}
-  <small class="muted history">Uses 26 weeks of history</small>
-  <button disabled={!applied || locked || realigning} title={applied ? undefined : "Apply a plan to realign it."}
-    onclick={() => realigning = true}>Realign</button>
+  <small class="muted history">Uses {generator.historyWeeks} weeks of history</small>
+  <button disabled={!applied || locked || session.realign.open} title={applied ? undefined : "Apply a plan to realign it."}
+    onclick={() => services.openRealign()}>Realign</button>
 {/snippet}
 
 {#snippet suffix(unit: string)}<span class="suffix" aria-hidden="true">{unit}</span>{/snippet}
 
 {#if recovery}<Recovery {recovery} locked={!!session.lock} {services} />{/if}
 <div class="plan-layout">
-  {#if realigning && applied}
-    <Realign plan={applied} {services} {units} {athlete} close={() => realigning = false}
-      applied={(written) => { realigning = false; result = { applied: true, written, removedFrom: addDays(today, 1) }; }} />
+  {#if session.realign.open && applied}
+    <Realign plan={applied} {services} {units} {athlete} {today} close={() => services.closeRealign()}
+      applied={(written) => { result = { applied: true, written, removedFrom: addDays(today, 1) }; }} />
   {/if}
   <section class="card stack builder" aria-label="Plan builder">
     <Segmented legend="Plan type" options={types} bind:value={draft.type} />
@@ -210,12 +176,12 @@
     {#if draft.raceResult}
       <label class="choice option anchor-option"><input type="radio" checked readonly />
         <span><strong>{draft.raceResult.distance} · {draft.raceResult.time}</strong><small>Entered by hand · {displayDate(draft.raceResult.day).split(" ").slice(1).join(" ")}</small></span>
-        <small class="numeric">VDOT 41.1</small></label>
-      <p class="sr-only">{anchor}</p>
-    {:else if draft.hardEfforts.length}<p>{anchor}</p>
-    {:else if session.athlete.runs.length}
+        {#if anchor.vdot}<small class="numeric">VDOT {anchor.vdot.toFixed(1)}</small>{/if}</label>
+      <p class="sr-only">{anchorText}</p>
+    {:else if anchor.source === "effort"}<p>{anchorText}</p>
+    {:else if anchor.source === "easy"}
       <p class="notice row info"><Icon name="Info" />
-        <span>No race or hard effort yet, so paces are estimated from your easy runs{easyPace ? ` (typical ${paceValue(easyPace, units)} /${unitLabel(units)})` : ""}: VDOT 42.1. Enter a race result or tick a hard effort to set them from a real effort.</span></p>
+        <span>No race or hard effort yet, so paces are estimated from your easy runs{anchor.typicalEasyPace ? ` (typical ${paceValue(anchor.typicalEasyPace, units)} /${unitLabel(units)})` : ""}: VDOT {anchor.vdot?.toFixed(1)}. Enter a race result or tick a hard effort to set them from a real effort.</span></p>
     {:else}<p class="muted">None yet</p>{/if}
     <div><button class="ghost add" onclick={() => { modal = "race"; formError = ""; }}><Icon name="Add" /> Add a race result</button></div>
     <hr />
@@ -240,15 +206,15 @@
         <div><p class="caption">Weeks</p><strong>{shown.weeks.length}</strong></div>
         <div><p class="caption">Runs</p><strong>{shown.weeks.reduce((n, w) => n + w.workouts.length, 0)}</strong></div>
         <div><p class="caption">Peak week</p><strong>{distanceIn(Math.max(0, ...shown.weeks.map(w => w.miles)), units).toFixed(1)}</strong> <small>{unitLabel(units)}</small></div>
-        <div><p class="caption">VDOT</p><strong>{shown.request.raceResult ? "41.1" : "42.1"}</strong></div>
+        <div><p class="caption">VDOT</p><strong>{shown.vdot.toFixed(1)}</strong></div>
       </div>
-      {#if shown.request.type === "Race" && shown.request.raceDistance === "Marathon" && shown.request.startVolume < 30}
-        <p class="notice warning">Not yet in a good spot to finish a marathon</p>
-      {/if}
+      {#each shown.notices as notice (notice)}<p class="notice warning">{notice}</p>{/each}
+      <small class="muted">{shown.checks.passed} of {shown.checks.total} checks pass</small>
       <h3 class="sr-only">Weekly volume</h3>
       <Bars label={`Weekly volume (${unitLabel(units)})`} values={shown.weeks.map(w => distanceIn(w.miles, units))} unit={unitLabel(units)}
         ceiling={raceSelected || draft.type === "Base building" ? draft.peakVolume : undefined}
-        phases={shown.weeks.map(w => w.phase)} away={shown.weeks.flatMap((w, i) => w.away ? [i] : [])} />
+        phases={shown.weeks.map(w => w.phase)} away={shown.weeks.flatMap((w, i) => w.away ? [i] : [])}
+        described={shown.weeks.map((w, i) => `Week ${i + 1}, ${shortDate(w.start)}`)} />
       <div class="row legend">
         {#each [...new Set(shown.weeks.map(w => w.phase))] as phase (phase)}<span><i style:background={phase === "Build" ? "var(--tempo)" : phase === "Peak" ? "var(--pink)" : phase === "Taper" ? "var(--zone-stride)" : "var(--zone-e)"}></i>{phase}</span>{/each}
         {#if shown.weeks.some(w => w.away)}<span><i class="away"></i>Time off</span>{/if}
@@ -261,14 +227,14 @@
             {#each Array.from({ length: 7 }, (_, d) => addDays(week.start, d)) as day (day)}
               {const items = $derived(week.workouts.filter(w => w.day === day))}
               <div class="week-day"><span class="caption">{weekdays[d(day)]} {Number(day.slice(-2))}</span>
-                <span class="stack">{#each items as w (w.id)}<span class="workout" style:--kind={w.kind === "Threshold" ? "var(--tempo)" : w.kind === "Race" ? "var(--race-color)" : "var(--cyan)"}><i></i>{w.title}</span>
+                <span class="stack">{#each items as w (w.id)}<span class="workout" style:--kind={w.kind === "Threshold" ? "var(--tempo)" : w.kind === "Race" ? "var(--race-color)" : "var(--cyan)"}><i></i>{w.title}{#if shown.loads[w.id]}<small class="load">Est. load ~{shown.loads[w.id]}</small>{/if}</span>
                   {:else}<small class="muted">{week.away ? "Away" : "Rest"}</small>{/each}</span></div>
             {/each}
           </div>
         {/each}
         <div><button class="ghost" onclick={() => allWeeks = !allWeeks}>{allWeeks ? "Hide the other weeks" : "Show all weeks"}</button></div>
       </div>
-      <Fitness points={shown.fitness} display={session.preferences.form} title="Fitness projection" formChart />
+      <Fitness fitness={shown.fitness} title="Fitness projection" formChart />
     {:else}
       <p>The preview builds as soon as the plan has what it needs. Nothing is written to intervals.icu until you create it.</p>
       <ul class="checklist">
@@ -276,10 +242,10 @@
         {#if raceSelected}<li><Icon name="Check" />Race distance: {draft.raceDistance.toLowerCase()}</li>
           <li class={{ needed: !draft.race }}><Icon name={draft.race ? "Check" : "Pending"} />{draft.race ? `Race date: ${displayDate(parseDay(draft.race) ?? today)}` : "Race date — still needed"}</li>{/if}
         <li class={{ needed: !parseDay(draft.start) }}><Icon name={parseDay(draft.start) ? "Check" : "Pending"} />Start: {parseDay(draft.start) ? displayDate(parseDay(draft.start) ?? today) : "still needed"}</li>
-        <li><Icon name="Check" />Fitness anchor: {anchor}</li>
+        <li><Icon name="Check" />Fitness anchor: {anchorText}</li>
       </ul>
-      {#if validation.request && !previewError}<p class="muted" role="status">Building preview…</p>
-      {:else if previewError}<p class="error" role="alert">{previewError}</p>{/if}
+      {#if generator.preview.status === "building"}<p class="muted" role="status">Building preview…</p>
+      {:else if generator.preview.status === "error"}<p class="error" role="alert">{generator.preview.error}</p>{/if}
     {/if}
     {#if formError && !modal}<p class="error" role="alert">{formError}</p>{/if}
     {#if result}
@@ -290,7 +256,7 @@
       </div>
     {/if}
     <div class="row spread actions">
-      <small>{validation.errors.race ?? `“Create and apply” also puts it on ${athlete}'s calendar.`}</small>
+      <small>{errors.race ?? `“Create and apply” also puts it on ${athlete}'s calendar.`}</small>
       <div class="row"><button disabled={locked} onclick={() => create(false)}>Create only</button>
         <button class="primary" disabled={locked} onclick={() => create(true)}>Create and apply</button></div>
     </div>
@@ -306,17 +272,17 @@
       <div class="row"><button class="primary">Add</button><button type="button" class="ghost" onclick={() => modal = undefined}>Cancel</button></div>
     </form>
   </Modal>
-{:else if modal === "replace"}
+{:else if modal === "replace" && replace}
   <Modal title={`Apply the new plan to ${athlete}'s calendar?`} close={() => modal = undefined}>
-    <p>{pending?.name} · review before applying</p>
-    {#if added.length}<p>Adds {added.length} workouts from {shortDate(added[0].day)} to {shortDate(added[added.length - 1].day)}.</p>{/if}
-    {#if replaced.length}
-      <p class="notice warning">Applying the new plan replaces {replaced.length} workouts from {applied?.name ?? "the applied plan"}.</p>
-      <ul>{#each replaced.slice(0, allDays ? undefined : 5) as w (w.id)}<li>{shortDate(w.day)} · {w.title}</li>{/each}</ul>
-      {#if !allDays && replaced.length > 5}<div><button class="ghost" onclick={() => allDays = true}>Show all</button></div>{/if}
+    <p>{replace.name} · review before applying</p>
+    {#if replace.added && replace.first && replace.last}<p>Adds {replace.added} workouts from {shortDate(replace.first)} to {shortDate(replace.last)}.</p>{/if}
+    {#if replace.replaced.length}
+      <p class="notice warning">Applying the new plan replaces {replace.replaced.length} workouts from {replace.appliedName ?? "the applied plan"}.</p>
+      <ul>{#each replace.replaced.slice(0, allDays ? undefined : 5) as w (w.id)}<li>{shortDate(w.day)} · {w.title}</li>{/each}</ul>
+      {#if !allDays && replace.replaced.length > 5}<div><button class="ghost" onclick={() => allDays = true}>Show all</button></div>{/if}
     {/if}
     {#if formError}<p class="error" role="alert">{formError}</p>{/if}
-    <div class="row"><button class="primary" onclick={apply} disabled={locked}>Apply to {athlete.split(" ")[0]}'s calendar</button>
+    <div class="row"><button class="primary" onclick={() => handleWrite(() => services.createPlan(true))} disabled={locked}>Apply to {athlete.split(" ")[0]}'s calendar</button>
       <button class="ghost" onclick={() => modal = undefined}>Cancel</button></div>
   </Modal>
 {/if}
@@ -360,6 +326,7 @@
   .week-day { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); gap: 8px; align-items: center; min-height: 26px; }
   .workout { display: flex; align-items: center; gap: 7px; border: 1px solid color-mix(in srgb, var(--kind) 70%, var(--border)); border-radius: 7px; padding: 3px 8px; font-size: .85rem; }
   .workout i { width: 6px; height: 6px; border-radius: 1px; background: var(--kind); }
+  .workout .load { margin-left: auto; color: var(--secondary); font-size: .75rem; }
   .actions { border-top: 1px solid var(--border); padding-top: var(--gap); }
   .checklist { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
   .checklist li { display: flex; align-items: center; gap: 10px; }

@@ -3,63 +3,49 @@
   import Fitness from "../components/Fitness.svelte";
   import Icon from "../components/Icon.svelte";
   import Profile from "../components/Profile.svelte";
-  import { addDays, displayDate, shortDate, today, weekday, weekdays, weekStart } from "../dates";
+  import { addDays, displayDate, shortDate, weekday, weekdays } from "../dates";
   import type { Day } from "../dates";
   import { distance, distanceIn, duration, paceRange, paceValue, unitLabel } from "../format";
   import { usePageHeader } from "../header.svelte";
-  import { countdown, marker, planWeek, position, season, spans, weeksLeftText } from "../season";
-  import type { SeasonWeek } from "../season";
-  import { mainSet, stepRows, zoneCode, zoneColor } from "../services/steps";
-  import type { AppState, Services, Tab, Workout } from "../services/types";
-  import { actionableCount, countOf, suggestionSummary } from "../summary";
-  let { session, services, navigate }: { session: AppState; services: Services; navigate: (tab: Tab) => void } = $props();
-  const dashboard = $derived(session.connection ? services.dashboard() : undefined);
-  const plan = $derived(session.athlete.plans.find(p => p.id === session.athlete.appliedPlanId));
-  const strip = $derived(plan ? season(plan) : undefined);
-  usePageHeader(() => ({ detail: plan && strip ? [plan.name, planWeek(strip)].filter(Boolean).join(", ") : undefined }));
-  const monday = weekStart(today);
-  const weekIndex = $derived(plan ? plan.weeks.findIndex(w => w.start === monday) : -1);
+  import { mainSet, stepRows, zoneCode, zoneColor } from "../workoutSteps";
+  import type { AppState, SeasonState, Tab, Workout } from "../services/types";
+  let { session, navigate }: { session: AppState; navigate: (tab: Tab) => void } = $props();
+  const state = $derived(session.dashboard);
+  const dashboard = $derived(state.value);
+  const strip = $derived(dashboard?.season);
+  usePageHeader(() => ({ detail: strip?.headerDetail }));
+  const today = $derived(session.today);
   const units = $derived(session.preferences.units);
-  const history = $derived(dashboard?.weeklyDistance ?? []);
+  const week = $derived(dashboard?.week);
+  const history = $derived(dashboard?.history ?? []);
+  const ahead = $derived(dashboard?.ahead ?? []);
   const chartHistory = $derived(history.map(w => w.easy + w.quality + w.unplanned));
-  const chartFuture = $derived(weekIndex >= 0 ? plan?.weeks.slice(weekIndex + 1, weekIndex + 5) ?? [] : []);
-  const thisWeek = $derived(chartHistory.at(-1) ?? 0);
-  const planned = $derived(weekIndex >= 0 ? plan?.weeks[weekIndex] : undefined);
-  const doneIds = $derived(new Set(dashboard?.runs.map(r => r.workoutId).filter(Boolean)));
-  const done = $derived(planned ? planned.workouts.filter(w => doneIds.has(w.id)).length
-    : dashboard?.runs.filter(r => r.day >= monday && r.day <= today).length ?? 0);
-  const toGo = $derived(planned ? planned.workouts.filter(w => !doneIds.has(w.id)).reduce((sum, w) => sum + w.miles, 0) : 0);
-  const average = $derived(chartHistory.slice(0, -1).reduce((sum, miles) => sum + miles, 0) / Math.max(1, chartHistory.length - 1));
-  const runCount = $derived(dashboard?.runs.filter(r => r.day >= addDays(monday, -84)).length ?? 0);
   const chartStacks = $derived(history.map(w => [
     { value: distanceIn(w.unplanned, units), color: "var(--history)" },
     { value: distanceIn(w.easy, units), color: "var(--cyan)" },
     { value: distanceIn(w.quality, units), color: "var(--tempo)" },
   ]));
-  const period = $derived(history.length ? `${shortDate(history[0].start)} – ${shortDate(addDays((chartFuture.at(-1) ?? history.at(-1))!.start, 6))} ${addDays((chartFuture.at(-1) ?? history.at(-1))!.start, 6).slice(0, 4)}` : "");
-  const workout = $derived(dashboard?.upcoming.find(w => w.day === today));
+  const lastStart = $derived((ahead.at(-1) ?? history.at(-1))?.start);
+  const period = $derived(history.length && lastStart ? `${shortDate(history[0].start)} – ${shortDate(addDays(lastStart, 6))} ${addDays(lastStart, 6).slice(0, 4)}` : "");
+  const chartTicks = $derived([...history, ...ahead].map(w => w.start));
+  const workout = $derived(dashboard?.today);
   const workoutSet = $derived(workout?.steps ? mainSet(workout.steps) : undefined);
-  const next = $derived(dashboard?.upcoming.find(w => w.day > today));
-  const nextDays = $derived(Array.from({ length: 7 }, (_, i) => {
-    const day = addDays(today, i);
-    return { day, workout: dashboard?.upcoming.find(w => w.day === day) };
-  }));
-  const summary = $derived(suggestionSummary(session.athlete.suggestions));
-  const count = $derived(actionableCount(session.athlete.suggestions));
-  const recent = $derived(dashboard?.runs.slice(0, 10) ?? []);
+  const recent = $derived(dashboard?.runs ?? []);
   const dayLabel = (day: Day) => `${weekdays[weekday(day)]} ${Number(day.slice(-2))}`;
   const kindColor = (kind: Workout["kind"]) => kind === "Threshold" ? zoneColor.Threshold : kind === "Intervals" ? zoneColor.Interval
     : kind === "Race" ? "var(--race-color)" : kind === "Strength" ? zoneColor.Rest : zoneColor.Easy;
-  const seasonColor = (week: SeasonWeek) => week.race ? "var(--race-color)" : week.phase === "Peak" ? "var(--pink)"
-    : week.phase === "Build" ? "var(--tempo)" : week.phase === "Taper" ? "var(--accent)" : "var(--past)";
+  const seasonColor = (item: SeasonState["weeks"][number]) => item.race ? "var(--race-color)" : item.phase === "Peak" ? "var(--pink)"
+    : item.phase === "Build" ? "var(--tempo)" : item.phase === "Taper" ? "var(--accent)" : "var(--past)";
   const sliceStep = $derived(strip ? 100 / strip.weeks.length : 0);
-  const readinessTitle = $derived(!dashboard?.readiness ? "" : dashboard.readiness.verdict === "Easier" ? "Take it easier today"
-    : dashboard.readiness.verdict === "Unknown" ? "Not enough wellness data"
-      : !workout ? "Ready to train" : workout.kind === "Threshold" ? "Ready for today's threshold session"
-        : workout.kind === "Intervals" ? "Ready for today's interval session" : "Ready for today's run");
+  const countdown = (value: SeasonState) => value.daysToGo === undefined ? undefined
+    : value.daysToGo === 0 ? ["Race day"] : [`${value.daysToGo}`, value.daysToGo === 1 ? "day" : "days"];
+  const metricText = (values: number[], format: string) => values.map(v => format === "sleep"
+    ? `${Math.floor(v / 3600)}h ${Math.round(v % 3600 / 60)}m` : `${Math.round(v)}`).join(", ");
 </script>
 
-{#if dashboard}
+{#if state.error}<div class="notice" role="alert">{state.error}</div>{/if}
+{#if !dashboard}<p class="notice muted" role="status">{state.loading ? "Loading your weeks…" : "Nothing to show yet."}</p>
+{:else if week}
   {#if strip}
     {const days = $derived(countdown(strip))}
     <section class="card season" aria-label="Season">
@@ -71,12 +57,12 @@
         {:else}
           <p class="caption">Plan</p>
           <h2>{strip.planName}</h2>
-          <small>{weeksLeftText(strip)}</small>
+          <small>{strip.weeksLeft} {strip.weeksLeft === 1 ? "week" : "weeks"} left</small>
         {/if}
       </div>
-      <div class="ribbon" role="img" aria-label={`${position(strip)}. ${spans(strip).map(s => s.text).join(", ")}`}>
+      <div class="ribbon" role="img" aria-label={`${strip.position}. ${strip.spans.map(s => s.text).join(", ")}`}>
         {#if strip.current !== undefined}
-          <span class="marker" style:left={`${(strip.current + .5) * sliceStep}%`}>{marker(strip)}</span>
+          <span class="marker" style:left={`${(strip.current + .5) * sliceStep}%`}>{strip.marker}</span>
         {/if}
         <div class="weeks">
           {#each strip.weeks as week, i (i)}
@@ -85,39 +71,39 @@
           {/each}
         </div>
         <div class="labels">
-          {#each spans(strip) as span (span.first)}
+          {#each strip.spans as span (span.first)}
             <small style:left={`${span.first * sliceStep}%`} style:width={`${(span.last - span.first + 1) * sliceStep}%`}>{span.text}</small>
           {/each}
         </div>
       </div>
       <div class="season-count">
         {#if days}<strong class="countdown">{days.join(" ")}</strong>{/if}
-        <small>{position(strip)}</small>
+        <small>{strip.position}</small>
       </div>
     </section>
   {/if}
   <div class="week">
     <section class="stack figures" aria-label="This week">
-      <p class="caption">This week · {shortDate(monday)} – {shortDate(addDays(monday, 6))} {monday.slice(0, 4)}</p>
-      <p><strong class="big">{distanceIn(thisWeek, units).toFixed(1)}</strong> <span class="muted unit">{unitLabel(units)}</span></p>
-      {#if planned}<p>{done} of {planned.workouts.length} planned runs done, {distance(toGo, units)} to go.</p>
-      {:else}<p>{done} {done === 1 ? "run" : "runs"} this week.</p>{/if}
+      <p class="caption">This week · {shortDate(week.start)} – {shortDate(addDays(week.start, 6))} {week.start.slice(0, 4)}</p>
+      <p><strong class="big">{distanceIn(week.miles, units).toFixed(1)}</strong> <span class="muted unit">{unitLabel(units)}</span></p>
+      {#if week.planned}<p>{week.planned.done} of {week.planned.runs} planned runs done, {distance(week.planned.toGo, units)} to go.</p>
+      {:else}<p>{week.runs} {week.runs === 1 ? "run" : "runs"} this week.</p>{/if}
       <div class="row metrics">
-        <div><p class="caption">Last week</p><strong>{distanceIn(chartHistory.at(-2) ?? 0, units).toFixed(1)}</strong> <small>{unitLabel(units)}</small></div>
-        <div><p class="caption">12-wk avg</p><strong>{distanceIn(average, units).toFixed(1)}</strong> <small>{unitLabel(units)}</small></div>
-        <div><p class="caption">Runs</p><strong>{runCount}</strong> <small>in 13 wk</small></div>
+        <div><p class="caption">Last week</p><strong>{distanceIn(week.lastWeek, units).toFixed(1)}</strong> <small>{unitLabel(units)}</small></div>
+        <div><p class="caption">12-wk avg</p><strong>{distanceIn(week.average, units).toFixed(1)}</strong> <small>{unitLabel(units)}</small></div>
+        <div><p class="caption">Runs</p><strong>{week.recentRuns}</strong> <small>in 13 wk</small></div>
       </div>
     </section>
     <section class="card stack">
       <header class="row spread"><h2>Running distance by week</h2>
-        {#if history.length}<small>{period}{chartFuture.length ? ` · ${countOf(chartFuture.length, "week")} planned` : ""}</small>{/if}
+        {#if history.length}<small>{period}{ahead.length ? ` · ${ahead.length} ${ahead.length === 1 ? "week" : "weeks"} planned` : ""}</small>{/if}
       </header>
       <div class="row muted legend"><span>Easy</span><span>Threshold and faster</span><span>Not in the plan</span><span>Planned</span><span>Ceiling</span></div>
       {#if chartHistory.length}
         <Bars label={`Running distance by week (${unitLabel(units)})`} unit={unitLabel(units)}
-          values={[...chartHistory, ...chartFuture.map(w => w.miles)].map(v => distanceIn(v, units))} stacks={chartStacks}
-          planned={planned ? distanceIn(planned.miles, units) : undefined}
-          highlight={history.length - 1} outlined={chartFuture.map((_, i) => i + history.length)}
+          values={[...chartHistory, ...ahead.map(w => w.miles)].map(v => distanceIn(v, units))} stacks={chartStacks}
+          planned={week.planned ? distanceIn(week.planned.miles, units) : undefined} described={chartTicks.map(day => `Week of ${shortDate(day)}`)}
+          highlight={history.length - 1} outlined={ahead.map((_, i) => i + history.length)}
           ceiling={distanceIn(session.preferences.ceiling, units)} />
       {:else}<p class="muted">No runs in the last 12 weeks.</p>{/if}
     </section>
@@ -130,21 +116,21 @@
           <h2>{workout.title}</h2>
           <div class="today-figures">
             <strong class="numeric">{workout.kind === "Strength" ? duration(workout.minutes) : distance(workout.miles, units)}</strong>
-            {#if workoutSet?.pace}<small class="numeric" style:color={zoneColor[workoutSet.zone]}>{zoneCode[workoutSet.zone] ?? workoutSet.zone} pace {paceRange(workoutSet.pace, units)}</small>{/if}
+            {#if workoutSet?.pace}<small class="numeric pace"><i style:background={zoneColor[workoutSet.zone]} aria-hidden="true"></i>{zoneCode[workoutSet.zone] ?? workoutSet.zone} pace {paceRange(workoutSet.pace, units)}</small>{/if}
           </div>
         </div>
         <Profile kind={workout.kind} steps={workout.steps} />
         {#if workout.steps?.length}<small>{stepRows(workout.steps, units === "Kilometres").map(r => r.text).join(" · ")}</small>{/if}
-      {:else if plan}<h2>Rest day</h2>
+      {:else if dashboard.planApplied}<h2>Rest day</h2>
       {:else}<p class="muted">No plan is applied. Generate one on the Plan page, or apply one in intervals.icu.</p>{/if}
-      {#if next}<small>{next.day === addDays(today, 1) ? `Tomorrow: ${next.title}` : `Next: ${dayLabel(next.day)} · ${next.title}`}</small>{/if}
+      {#if dashboard.next}{const next = $derived(dashboard.next)}<small>{next.day === addDays(today, 1) ? `Tomorrow: ${next.title}` : `Next: ${dayLabel(next.day)} · ${next.title}`}</small>{/if}
     </section>
     <section class="card stack">
       <p class="caption">Readiness · last 7 days</p>
       {#if dashboard.readiness}
         <div class="verdict">
           <span class={["verdict-icon", dashboard.readiness.verdict]} aria-hidden="true">{dashboard.readiness.verdict === "Ready" ? "✓" : dashboard.readiness.verdict === "Easier" ? "!" : "?"}</span>
-          <div><h2>{readinessTitle}</h2><small>{dashboard.readiness.detail}</small></div>
+          <div><h2>{dashboard.readiness.title}</h2><small>{dashboard.readiness.detail}</small></div>
         </div>
         <div class="readiness">
           {#each dashboard.readiness.rows as metric (metric.label)}
@@ -162,7 +148,7 @@
             {const low = $derived(Math.min(...metric.trend))}
             {const high = $derived(Math.max(...metric.trend))}
             <h3>{metric.label}</h3>
-            <svg viewBox="0 0 200 30" width="100%" height="35" role="img" aria-label={`${metric.label}, last 14 days`}>
+            <svg viewBox="0 0 200 30" width="100%" height="35" role="img" aria-label={`${metric.label}, last 14 days: ${metricText(metric.trend, metric.format)}`}>
               <polyline points={metric.trend.map((p, i) => `${i * 200 / Math.max(1, metric.trend.length - 1)},${27 - (p - low) * 25 / Math.max(1, high - low)}`).join(" ")}
                 fill="none" stroke="var(--cyan)" stroke-width="1.5" />
             </svg>
@@ -171,17 +157,17 @@
       {:else}<h2>Not enough wellness data</h2>{/if}
     </section>
     <section class="card stack suggestions">
-      <header class="row"><h2>Suggestions</h2>{#if count}<span class="tag">{count}</span>{/if}</header>
-      {#each summary as row (row.title)}
+      <header class="row"><h2>Suggestions</h2>{#if dashboard.suggestions.count}<span class="tag">{dashboard.suggestions.count}</span>{/if}</header>
+      {#each dashboard.suggestions.rows as row (row.title)}
         <button class="ghost summary-row" onclick={() => navigate("Suggestions")}>
           <span><strong>{row.title}</strong><small>{row.detail}</small></span><Icon name="Next" />
         </button>
       {:else}
-        <p class="muted">{plan ? "Nothing to change right now." : session.athlete.workouts.length ? "Nothing to change in your calendar workouts." : "No plan is applied."}</p>
+        <p class="muted">{dashboard.planApplied ? "Nothing to change right now." : dashboard.calendarWorkouts ? "Nothing to change in your calendar workouts." : "No plan is applied."}</p>
       {/each}
     </section>
   </div>
-  <Fitness points={dashboard.fitness} display={session.preferences.form} />
+  <Fitness fitness={dashboard.fitness} />
   <div class="bottom-grid">
     <section class="card stack">
       <header class="row spread"><h2>Recent runs</h2>
@@ -209,7 +195,7 @@
       </section>
       <section class="card stack">
         <header class="row spread"><h2>Next 7 days</h2><small>{shortDate(today)} – {shortDate(addDays(today, 6))}</small></header>
-        <ul class="next-days">{#each nextDays as item (item.day)}
+        <ul class="next-days">{#each dashboard.upcoming as item (item.day)}
           <li><span class="muted">{dayLabel(item.day)}</span>
             {#if item.workout}
               <span class="chip" style:border-color={kindColor(item.workout.kind)}><span class="dot" style:background={kindColor(item.workout.kind)}></span>
@@ -253,6 +239,8 @@
   .today-head h2 { font-size: 1.3rem; }
   .today-figures { display: grid; justify-items: end; gap: 4px; }
   .today-figures strong { font-size: 1.15rem; }
+  .pace { display: inline-flex; align-items: center; gap: 6px; }
+  .pace i { width: 8px; height: 8px; border-radius: 2px; }
   .verdict { display: flex; gap: 12px; align-items: center; }
   .verdict-icon { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 50%; background: color-mix(in srgb, var(--good) 18%, var(--panel)); color: var(--good); font-weight: 700; }
   .verdict-icon.Easier { background: color-mix(in srgb, var(--warning) 18%, var(--panel)); color: var(--warning); }

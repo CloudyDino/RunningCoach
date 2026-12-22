@@ -4,7 +4,8 @@
 </script>
 
 <script lang="ts">
-  import { addDays, displayDate, monthGrid, monthLabel, monthStart, parseDay, parseDisplayDate, stepMonth, today, weekdays } from "../dates";
+  import { useToday } from "../clock";
+  import { addDays, displayDate, monthGrid, monthLabel, monthStart, parseDay, parseDisplayDate, stepMonth, weekdays } from "../dates";
   import type { Day } from "../dates";
   import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
@@ -15,13 +16,15 @@
   } = $props();
 
   const id = $props.id();
+  const clock = useToday();
+  const today = $derived(clock());
   const shown = (day: string) => { const parsed = parseDay(day); return parsed ? displayDate(parsed) : ""; };
   let committed = $state(value);
   let text = $state(shown(value));
   let typedError = $state<string>();
   let left = $state(false);
   let dialog = $state<HTMLDialogElement>();
-  let month = $state(monthStart(parseDay(value) ?? today));
+  let month = $state(untrack(() => monthStart(parseDay(value) ?? today)));
   let chosen = $state<Day>();
   const selectable = (day: Day) => (!min || day >= min) && (!max || day <= max);
   const message = $derived((left ? typedError : undefined) ?? error);

@@ -1,10 +1,12 @@
 <script lang="ts">
-  let { label, values, ceiling, highlight, outlined = [], phases = [], away = [], ticks, stacks, planned, unit = "", ghosts, width = 540 }: {
+  let { label, values, ceiling, highlight, outlined = [], phases = [], away = [], ticks, stacks, planned, unit = "", ghosts, width = 540, described }: {
     label: string; values: number[]; ceiling?: number; highlight?: number; outlined?: number[]; ghosts?: (number | undefined)[];
     phases?: string[]; away?: number[]; ticks?: string[];
     stacks?: { value: number; color: string }[][]; planned?: number; unit?: string;
     /** The drawing's width in user units; a wide card passes more so its labels keep their size. */
     width?: number;
+    /** What each bar is, for the chart's text version; "Week 1" and so on when not given. */
+    described?: string[];
   } = $props();
   const patternId = $props.id();
   const top = 8;
@@ -25,7 +27,7 @@
   })));
 </script>
 
-<svg viewBox={`0 0 ${width} 190`} width="100%" role="img" aria-label={`${label}: ${values.map(Math.round).join(", ")}`}>
+<svg viewBox={`0 0 ${width} 190`} width="100%" role="img" aria-label={label}>
   <defs>
     <pattern id={patternId} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
       <rect width="6" height="6" fill="var(--active)" />
@@ -67,6 +69,14 @@
     {/if}
   {/each}
 </svg>
+<table class="sr-only">
+  <caption>{label}</caption>
+  <thead><tr><th scope="col">Bar</th><th scope="col">{unit ? `Distance (${unit})` : "Value"}</th>{#if ghosts}<th scope="col">Now</th>{/if}</tr></thead>
+  <tbody>{#each values as value, i (i)}
+    <tr><th scope="row">{described?.[i] ?? `Week ${i + 1}`}{outlined.includes(i) ? ", planned" : ""}{phases[i] ? `, ${phases[i]}` : ""}{away.includes(i) ? ", time off" : ""}</th>
+      <td>{value.toFixed(1)}</td>{#if ghosts}<td>{ghosts[i] === undefined ? "–" : ghosts[i]!.toFixed(1)}</td>{/if}</tr>
+  {/each}</tbody>
+</table>
 
 <style>
   svg { display: block; min-width: 0; }
