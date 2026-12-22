@@ -126,7 +126,8 @@ fn without_history_the_default_target_is_todays_for_every_plan_type() {
 }
 
 #[test]
-fn a_maintenance_plans_default_stays_the_current_volume_and_a_typed_current_volume_past_the_cap_is_never_cut() {
+fn a_maintenance_plans_default_stays_the_current_volume_and_a_typed_current_volume_past_the_cap_is_never_cut(
+) {
     let maintenance = base(
         None,
         Some(PEAK_WEEK_MILES),
@@ -272,7 +273,8 @@ fn each_level_above_the_biggest_week_is_held_4_weeks_and_the_levels_below_keep_t
 }
 
 #[test]
-fn a_rise_from_a_level_above_the_biggest_week_held_under_4_weeks_fails_the_hold_one_below_it_does_not() {
+fn a_rise_from_a_level_above_the_biggest_week_held_under_4_weeks_fails_the_hold_one_below_it_does_not(
+) {
     let plan = plan_at(&base(
         Some(34.2),
         Some(PEAK_WEEK_MILES),

@@ -52,7 +52,11 @@ pub(super) mod down_week_checks {
         step_labels::WALK_BACK,
     ];
 
-    fn dated(p: &GeneratedPlan, keep: impl Fn(&PlannedWorkout) -> bool, unit: VolumeUnit) -> Vec<RunVolume> {
+    fn dated(
+        p: &GeneratedPlan,
+        keep: impl Fn(&PlannedWorkout) -> bool,
+        unit: VolumeUnit,
+    ) -> Vec<RunVolume> {
         p.workouts
             .iter()
             .filter(|w| w.kind != WorkoutKind::Race && keep(w))
@@ -71,7 +75,8 @@ pub(super) mod down_week_checks {
         before.extend(dated(plan, |w| w.week_index < index, unit));
         let held = !run_spike_guard::keeps(&dated(off, |w| w.week_index == index, unit), &before);
         assert!(
-            !held || plan.weeks[index as usize].volume <= off.weeks[index as usize].volume + EPSILON,
+            !held
+                || plan.weeks[index as usize].volume <= off.weeks[index as usize].volume + EPSILON,
             "AC 95 week {index} held above Off"
         );
         held
@@ -168,7 +173,8 @@ pub(super) mod down_week_checks {
             );
             if lower_bound {
                 let floor = SHARE * volume(previous) - progression_rule::rounding_tolerance(unit);
-                let cap = floor_units(SHARE * longest(previous) + EPSILON * rounding, rounding) as f64
+                let cap = floor_units(SHARE * longest(previous) + EPSILON * rounding, rounding)
+                    as f64
                     * rounding;
                 let full = plan.intent.daniels_max_run.is_some()
                     && down.iter().all(|w| {
@@ -200,11 +206,17 @@ pub(super) mod down_week_checks {
                 })
                 .count();
             assert!(
-                strides <= if method.id() == MethodId::Daniels { 1 } else { 0 },
+                strides
+                    <= if method.id() == MethodId::Daniels {
+                        1
+                    } else {
+                        0
+                    },
                 "AC 93 {label} {strides} runs with strides"
             );
-            let long_cap =
-                floor_units(SHARE * longest(previous) + EPSILON * rounding, rounding) as f64 * rounding;
+            let long_cap = floor_units(SHARE * longest(previous) + EPSILON * rounding, rounding)
+                as f64
+                * rounding;
             let down_max = down.iter().map(run).fold(f64::NEG_INFINITY, f64::max);
             assert!(
                 down_max <= long_cap + EPSILON,
@@ -280,7 +292,8 @@ pub(super) mod down_week_checks {
 
     /// The whole rounding units `run` was planned at, its hill-sprint reps riding inside them (AC 115).
     fn planned_units(run: &PlannedWorkout, unit: VolumeUnit) -> i32 {
-        (plan_fixtures::step_volume(run, unit) / progression_rule::rounding_unit(unit, DistanceUnit::MI)
+        (plan_fixtures::step_volume(run, unit)
+            / progression_rule::rounding_unit(unit, DistanceUnit::MI)
             - EPSILON)
             .ceil() as i32
     }
@@ -290,13 +303,19 @@ pub(super) mod down_week_checks {
     }
 }
 
-fn request(method: &TrainingMethod, weeks: i32, every: Option<i32>, ceiling_factor: f64) -> PlanRequest {
+fn request(
+    method: &TrainingMethod,
+    weeks: i32,
+    every: Option<i32>,
+    ceiling_factor: f64,
+) -> PlanRequest {
     Req {
         weeks,
         current_volume: Some(plan_fixtures::athlete_volume(method)),
         recent_longest_run: Some(plan_fixtures::athlete_longest_run(method)),
         ceiling: Some(
-            (ceiling_factor * plan_fixtures::athlete_volume(method)).min(plan_fixtures::GENEROUS_CEILING),
+            (ceiling_factor * plan_fixtures::athlete_volume(method))
+                .min(plan_fixtures::GENEROUS_CEILING),
         ),
         down_week_every: every,
         ..Req::new(method)
@@ -351,7 +370,11 @@ fn down_weeks_fall_on_full_weeks_m_n_plus_1_through_b_minus_2_ac_88() {
         let (plan, off) = with_off(&spec);
 
         assert_eq!(Weekday::Mon, spec.start_date.weekday());
-        assert_eq!(expected, down_weeks::candidates(&spec), "{id:?} every {every}, {weeks} weeks");
+        assert_eq!(
+            expected,
+            down_weeks::candidates(&spec),
+            "{id:?} every {every}, {weeks} weeks"
+        );
         assert_eq!(
             expected.iter().copied().map(Some).collect::<Vec<_>>(),
             down_full_weeks(&plan),
@@ -386,7 +409,8 @@ fn a_down_week_interval_other_than_3_4_5_or_off_is_a_field_error_before_any_plan
 }
 
 #[test]
-fn each_interval_n_is_named_by_its_down_weeks_place_in_the_cycle_n_build_weeks_then_the_down_week() {
+fn each_interval_n_is_named_by_its_down_weeks_place_in_the_cycle_n_build_weeks_then_the_down_week()
+{
     let mut intervals = plan_request_validator::down_week_intervals().to_vec();
     intervals.sort();
     assert_eq!(
@@ -447,7 +471,12 @@ fn a_plan_of_8_weeks_or_fewer_has_no_down_week_from_any_start_weekday_ac_90() {
     for method in plan_fixtures::methods() {
         for weeks in 6..=8 {
             plan_fixtures::for_each_start_weekday(
-                &spec(&request(&method, weeks, Some(3), plan_fixtures::GENEROUS_CEILING)),
+                &spec(&request(
+                    &method,
+                    weeks,
+                    Some(3),
+                    plan_fixtures::GENEROUS_CEILING,
+                )),
                 |spec| {
                     let from = spec.start_date.weekday();
                     assert_eq!(
@@ -472,12 +501,17 @@ fn a_plan_of_8_weeks_or_fewer_has_no_down_week_from_any_start_weekday_ac_90() {
 }
 
 #[test]
-fn a_daniels_down_week_is_easy_running_at_0_8_of_the_week_before_its_hard_session_dropped_ac_91_93_94() {
+fn a_daniels_down_week_is_easy_running_at_0_8_of_the_week_before_its_hard_session_dropped_ac_91_93_94(
+) {
     let (plan, off) = with_off(&spec(&request(&daniels(), 18, Some(3), 1.0)));
     let unit = VolumeUnit::DistanceM;
     // Full week 8 is an R week; weeks 1-4 are base weeks with no session.
     let week8 = plan.spec.week_index(8);
-    let down: Vec<_> = plan.workouts.iter().filter(|w| w.week_index == week8).collect();
+    let down: Vec<_> = plan
+        .workouts
+        .iter()
+        .filter(|w| w.week_index == week8)
+        .collect();
     let before: Vec<_> = off
         .workouts
         .iter()
@@ -516,7 +550,10 @@ fn a_daniels_down_week_is_easy_running_at_0_8_of_the_week_before_its_hard_sessio
     };
     let before_volume = sum(&before);
     assert!(sum(&down) <= 0.8 * before_volume + 1e-6);
-    let long: Vec<_> = before.iter().filter(|w| w.kind == WorkoutKind::Long).collect();
+    let long: Vec<_> = before
+        .iter()
+        .filter(|w| w.kind == WorkoutKind::Long)
+        .collect();
     assert_eq!(1, long.len());
     let before_long = plan_fixtures::step_volume(long[0], unit);
     assert!(
@@ -531,7 +568,11 @@ fn a_daniels_down_week_is_easy_running_at_0_8_of_the_week_before_its_hard_sessio
 fn a_singles_down_week_holds_no_sub_t_session_and_no_strides_ac_93() {
     let (plan, off) = with_off(&spec(&request(&singles(), 18, Some(4), 1.0)));
     let week5 = plan.spec.week_index(5);
-    let down: Vec<_> = plan.workouts.iter().filter(|w| w.week_index == week5).collect();
+    let down: Vec<_> = plan
+        .workouts
+        .iter()
+        .filter(|w| w.week_index == week5)
+        .collect();
 
     assert!(
         off.workouts
@@ -556,7 +597,8 @@ fn a_singles_down_week_holds_no_sub_t_session_and_no_strides_ac_93() {
 }
 
 #[test]
-fn every_week_but_the_down_weeks_equals_the_off_plans_whether_the_ceiling_or_the_guard_sets_the_ramp_ac_95_100() {
+fn every_week_but_the_down_weeks_equals_the_off_plans_whether_the_ceiling_or_the_guard_sets_the_ramp_ac_95_100(
+) {
     for method in plan_fixtures::methods() {
         for ceiling_factor in [1.0, plan_fixtures::GENEROUS_CEILING] {
             plan_fixtures::for_each_start_weekday(
@@ -578,8 +620,17 @@ fn every_week_but_the_down_weeks_equals_the_off_plans_whether_the_ceiling_or_the
                     };
                     let from = spec.start_date.weekday();
 
-                    assert!(!down.is_empty(), "{:?} ×{ceiling_factor} {from}", method.id());
-                    assert_eq!(same(&off), same(&plan), "{:?} ×{ceiling_factor} {from}", method.id());
+                    assert!(
+                        !down.is_empty(),
+                        "{:?} ×{ceiling_factor} {from}",
+                        method.id()
+                    );
+                    assert_eq!(
+                        same(&off),
+                        same(&plan),
+                        "{:?} ×{ceiling_factor} {from}",
+                        method.id()
+                    );
                     assert_eq!(
                         off.weeks.iter().map(|w| w.phase).collect::<Vec<_>>(),
                         plan.weeks.iter().map(|w| w.phase).collect::<Vec<_>>(),
@@ -593,7 +644,8 @@ fn every_week_but_the_down_weeks_equals_the_off_plans_whether_the_ceiling_or_the
 }
 
 #[test]
-fn a_guard_bound_ramp_guards_the_weeks_after_a_down_week_by_the_week_it_replaced_with_no_rule_1_flag_ac_95_99_178() {
+fn a_guard_bound_ramp_guards_the_weeks_after_a_down_week_by_the_week_it_replaced_with_no_rule_1_flag_ac_95_99_178(
+) {
     for method in plan_fixtures::methods() {
         // A Daniels ramp held under 40 mi a week (30 mi, a 6 mi longest run): above it Daniels' Upper band caps every
         // run at 150 minutes, under the per-run guard, which then never binds (`DanielsBands`).
@@ -655,7 +707,8 @@ fn a_guard_bound_ramp_guards_the_weeks_after_a_down_week_by_the_week_it_replaced
 }
 
 #[test]
-fn a_down_week_is_sized_from_the_final_week_before_it_and_a_week_before_too_small_for_one_leaves_none_ac_97_cor_4() {
+fn a_down_week_is_sized_from_the_final_week_before_it_and_a_week_before_too_small_for_one_leaves_none_ac_97_cor_4(
+) {
     // Daniels: 0.1 mi units, a 1 mi minimum. 0.8 of 2.6 mi holds a long run and an easy run at a mile; 2.4 mi does
     // not.
     let unit = progression_rule::rounding_unit(VolumeUnit::DistanceM, DistanceUnit::MI);
@@ -680,7 +733,12 @@ fn a_down_week_is_sized_from_the_final_week_before_it_and_a_week_before_too_smal
         "a week with no long run"
     );
     // Placement reads each candidate's week before through the one function given, and places none it cannot size.
-    let spec = spec(&request(&daniels(), 18, Some(3), plan_fixtures::GENEROUS_CEILING));
+    let spec = spec(&request(
+        &daniels(),
+        18,
+        Some(3),
+        plan_fixtures::GENEROUS_CEILING,
+    ));
     let asked = RefCell::new(Vec::new());
     let placed = down_weeks::placed(&spec, &BTreeSet::new(), &|previous| {
         asked.borrow_mut().push(previous);
@@ -692,7 +750,8 @@ fn a_down_week_is_sized_from_the_final_week_before_it_and_a_week_before_too_smal
 }
 
 #[test]
-fn a_week_too_small_to_hold_a_long_run_and_an_easy_run_at_a_mile_each_stays_as_in_the_off_plan_ac_97() {
+fn a_week_too_small_to_hold_a_long_run_and_an_easy_run_at_a_mile_each_stays_as_in_the_off_plan_ac_97(
+) {
     // 2 mi a week over 5 runs holds 2 mi through full week 3: 0.8 of week 3 is under 2 mi. Each rise is at most 30%
     // (user decision 2026-12-14), so week 7's 3.3 mi is still too small for week 8; week 12 has grown.
     let request = plan_fixtures::request_at_miles(&daniels(), 2, 18, 5, FIVE_K_M, Weekday::Mon);
@@ -720,18 +779,28 @@ fn a_week_too_small_to_hold_a_long_run_and_an_easy_run_at_a_mile_each_stays_as_i
 }
 
 #[test]
-fn a_low_volume_down_week_drops_runs_keeping_its_long_run_and_an_easy_run_at_a_mile_or_more_ac_98() {
+fn a_low_volume_down_week_drops_runs_keeping_its_long_run_and_an_easy_run_at_a_mile_or_more_ac_98()
+{
     let request = plan_fixtures::request_at_miles(&daniels(), 5, 18, 5, FIVE_K_M, Weekday::Mon);
     let (plan, off) = with_off(&spec(&PlanRequest {
         down_week_every: Some(3),
         ..request
     }));
     let week4 = plan.spec.week_index(4);
-    let down: Vec<_> = plan.workouts.iter().filter(|w| w.week_index == week4).collect();
+    let down: Vec<_> = plan
+        .workouts
+        .iter()
+        .filter(|w| w.week_index == week4)
+        .collect();
 
     assert!(plan.weeks[week4 as usize].down_week);
     assert!(
-        down.len() < off.workouts.iter().filter(|w| w.week_index == week4).count(),
+        down.len()
+            < off
+                .workouts
+                .iter()
+                .filter(|w| w.week_index == week4)
+                .count(),
         "{down:?}"
     );
     down_week_checks::assert_down_weeks(&plan, &off, false);
