@@ -90,7 +90,7 @@ impl Req {
             &self.limited_weekdays,
             self.plan_type,
             self.base_weeks,
-            self.post_race.clone(),
+            self.post_race,
             self.v_race,
         )
     }

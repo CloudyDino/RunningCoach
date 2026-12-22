@@ -585,7 +585,11 @@ fn away_days_that_hold_no_recovery_run_take_nothing_from_the_runs_around_them_ac
                             away: std::ops::RangeInclusive<NaiveDate>,
                             expected: Vec<(NaiveDate, f64)>| {
         let (plan, off) = plan_fixtures::plans(&PlanRequest {
-            availability: plan_fixtures::away(&[away.clone()], Availability::Unavailable, None),
+            availability: plan_fixtures::away(
+                std::slice::from_ref(&away),
+                Availability::Unavailable,
+                None,
+            ),
             ..request.clone()
         });
         assert_eq!(

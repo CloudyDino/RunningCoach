@@ -9,8 +9,8 @@
 
 use chrono::{Duration, NaiveDate, Weekday};
 
-use crate::analysis_input::AnalysisInput;
 use crate::analysed_plan::AnalysedPlan;
+use crate::analysis_input::AnalysisInput;
 use crate::constants::{HALF_MARATHON_M, MARATHON_M, METERS_PER_MILE, TEN_K_M};
 use crate::hard_days::WorkoutKind;
 use crate::plan_fixtures::{self, generate};
@@ -79,7 +79,13 @@ fn assert_rises_capped(plan: &GeneratedPlan) {
 fn weeks(plan: &GeneratedPlan, unit: f64) -> String {
     plan.weeks
         .iter()
-        .map(|it| format!("{:.1}{}", it.volume / unit, if it.down_week { "↓" } else { "" }))
+        .map(|it| {
+            format!(
+                "{:.1}{}",
+                it.volume / unit,
+                if it.down_week { "↓" } else { "" }
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -164,7 +170,8 @@ fn a_singles_hour_a_week_over_6_runs_rises_18_minutes_not_six_steps() {
 }
 
 #[test]
-fn a_week_back_from_a_down_week_rises_from_the_week_the_down_week_replaced_so_it_is_not_held_back() {
+fn a_week_back_from_a_down_week_rises_from_the_week_the_down_week_replaced_so_it_is_not_held_back()
+{
     let request = PlanRequest {
         down_week_every: Some(3),
         ..plan_fixtures::request_at_miles(&daniels(), 10, 18, 6, HALF_MARATHON_M, Weekday::Mon)
@@ -196,7 +203,8 @@ fn a_week_back_from_a_down_week_rises_from_the_week_the_down_week_replaced_so_it
 }
 
 #[test]
-fn rule_1_flags_a_hand_edited_week_that_rises_40_percent_and_its_card_cuts_it_back_within_the_cap() {
+fn rule_1_flags_a_hand_edited_week_that_rises_40_percent_and_its_card_cuts_it_back_within_the_cap()
+{
     let plan = generate(&ten_k_at_6_mi());
     let spec = &plan.spec;
     let levels = levels(&plan);
@@ -369,7 +377,8 @@ fn reasons(cards: &[Suggestion]) -> Vec<String> {
 }
 
 #[test]
-fn an_external_plans_cutback_week_is_read_as_a_down_week_so_the_week_back_is_held_to_its_level_not_30_percent_of_the_cutback() {
+fn an_external_plans_cutback_week_is_read_as_a_down_week_so_the_week_back_is_held_to_its_level_not_30_percent_of_the_cutback(
+) {
     // 10, 7, 10 mi with no down week recorded: from the 10 mi level, the week back is no rise at all, though it is
     // over 30% more than the 7 mi cutback.
     let walked = |plan: AnalysedPlan| AnalysisInput {
@@ -406,7 +415,10 @@ fn a_calendar_week_the_schedule_only_partly_covers_sets_no_build_rise_cap_for_th
         rule_fixtures::workout(
             id,
             day,
-            vec![StepNode::Leaf(rule_fixtures::easy_mi(miles, step_labels::EASY))],
+            vec![StepNode::Leaf(rule_fixtures::easy_mi(
+                miles,
+                step_labels::EASY,
+            ))],
             &format!("Run {id}"),
         )
     };
@@ -429,7 +441,8 @@ fn a_calendar_week_the_schedule_only_partly_covers_sets_no_build_rise_cap_for_th
 }
 
 #[test]
-fn a_week_the_spike_guard_held_is_still_held_to_its_rise_by_rule_1_though_left_out_of_rule_5s_peak() {
+fn a_week_the_spike_guard_held_is_still_held_to_its_rise_by_rule_1_though_left_out_of_rule_5s_peak()
+{
     let method = daniels();
     let volume = 15.0 * MILE;
     let request = super::non_race_plan_test::Req {
@@ -444,8 +457,8 @@ fn a_week_the_spike_guard_held_is_still_held_to_its_rise_by_rule_1_though_left_o
     let PlanValidation::Ok { spec } = plan_request_validator::validate(&request) else {
         panic!("not Ok");
     };
-    let last = spec.folder_start() + Duration::weeks(spec.peak_week_index() as i64)
-        - Duration::days(15);
+    let last =
+        spec.folder_start() + Duration::weeks(spec.peak_week_index() as i64) - Duration::days(15);
     let plan = generate(&PlanRequest {
         availability: plan_fixtures::away(
             &[last - Duration::days(20)..=last],
@@ -491,7 +504,10 @@ fn a_week_the_spike_guard_held_is_still_held_to_its_rise_by_rule_1_though_left_o
 fn before_and_after_the_cap_for_the_users_half_a_6_mi_beginner_and_a_40_mi_runner() {
     let cases = [
         ("user's half", case(HALF_MARATHON_M, 4, 19, 5.8, 7.1, 33.8)),
-        ("6 mi beginner, 7 runs", case(TEN_K_M, 7, 12, 6.0, 2.0, 33.8)),
+        (
+            "6 mi beginner, 7 runs",
+            case(TEN_K_M, 7, 12, 6.0, 2.0, 33.8),
+        ),
         ("40 mi runner", case(MARATHON_M, 5, 18, 40.0, 13.0, 45.0)),
     ];
     for (name, case) in cases {
@@ -499,7 +515,10 @@ fn before_and_after_the_cap_for_the_users_half_a_6_mi_beginner_and_a_40_mi_runne
             panic!("{name}: not a plan");
         };
         // Not mirrored: the uncapped "before" plan, printed only (see the module docs).
-        println!("{name}, weekly volume in mi:\n  after  {}", weeks(&with, MILE));
+        println!(
+            "{name}, weekly volume in mi:\n  after  {}",
+            weeks(&with, MILE)
+        );
         assert_rises_capped(&with);
         plan_fixtures::assert_intent_holds(&with);
     }

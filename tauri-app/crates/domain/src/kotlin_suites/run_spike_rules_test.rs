@@ -22,7 +22,9 @@ use crate::run_spike_guard::{self, RunVolume};
 use crate::suggestion::Suggestion;
 use crate::suggestion_action::SuggestionAction;
 use crate::verification_report::{CheckNames, CheckStatus};
-use crate::workout_model::{step_labels, DistanceUnit, LeafStep, RepeatBlock, StepIntensity, StepNode};
+use crate::workout_model::{
+    step_labels, DistanceUnit, LeafStep, RepeatBlock, StepIntensity, StepNode,
+};
 
 fn prior_date() -> NaiveDate {
     start() - Duration::days(1)
@@ -86,12 +88,20 @@ fn rule(n: i32) -> String {
 }
 
 fn count(suggestions: &[Suggestion], n: i32) -> usize {
-    suggestions.iter().filter(|it| it.rule_id == rule(n)).count()
+    suggestions
+        .iter()
+        .filter(|it| it.rule_id == rule(n))
+        .count()
 }
 
 fn single(suggestions: Vec<Suggestion>, keep: impl Fn(&Suggestion) -> bool) -> Suggestion {
     let found: Vec<Suggestion> = suggestions.into_iter().filter(|it| keep(it)).collect();
-    assert_eq!(1, found.len(), "{:?}", found.iter().map(|it| &it.reason).collect::<Vec<_>>());
+    assert_eq!(
+        1,
+        found.len(),
+        "{:?}",
+        found.iter().map(|it| &it.reason).collect::<Vec<_>>()
+    );
     found.into_iter().next().unwrap()
 }
 
@@ -158,12 +168,26 @@ fn accept_trims_a_spike_and_redistributes_its_excess_to_an_easy_run_within_limit
     assert_eq!(0, count(&suggestions, 1), "no duplicate per-run card");
     assert_eq!(
         BTreeSet::from([1, 5]),
-        card.week_edits.iter().map(|it| it.workout_id).collect::<BTreeSet<_>>()
+        card.week_edits
+            .iter()
+            .map(|it| it.workout_id)
+            .collect::<BTreeSet<_>>()
     );
-    let long = card.week_edits.iter().find(|it| it.workout_id == 5).unwrap();
-    let easy = card.week_edits.iter().find(|it| it.workout_id == 1).unwrap();
+    let long = card
+        .week_edits
+        .iter()
+        .find(|it| it.workout_id == 5)
+        .unwrap();
+    let easy = card
+        .week_edits
+        .iter()
+        .find(|it| it.workout_id == 1)
+        .unwrap();
     assert!((6.0 * METERS_PER_MILE - long.volume_after).abs() <= 0.11 * METERS_PER_MILE);
-    assert!(easy.cut < 0.0, "easy run should receive the long-run excess");
+    assert!(
+        easy.cut < 0.0,
+        "easy run should receive the long-run excess"
+    );
     assert!(easy.volume_after > 4.0 * METERS_PER_MILE);
     let cuts: f64 = card.week_edits.iter().map(|it| it.cut).sum();
     assert!(cuts.abs() <= 0.11 * METERS_PER_MILE);
@@ -180,7 +204,10 @@ fn accept_trims_a_spike_and_redistributes_its_excess_to_an_easy_run_within_limit
                 .map_or(run.volume, |it| it.volume_after),
         })
         .collect();
-    assert!(run_spike_guard::keeps(&after, &five_mile_history()), "{after:?}");
+    assert!(
+        run_spike_guard::keeps(&after, &five_mile_history()),
+        "{after:?}"
+    );
     assert!(
         after.iter().all(|it| it.volume <= long.volume_after + 1e-6),
         "{after:?}"
@@ -203,7 +230,11 @@ fn a_rule_1_week_card_changing_the_spiking_run_stands_in_for_the_rule_9_card_unt
         "{:?}",
         week_card.week_edits
     );
-    assert_eq!(0, count(&suggestions, 9), "no second card changes the same runs");
+    assert_eq!(
+        0,
+        count(&suggestions, 9),
+        "no second card changes the same runs"
+    );
     let dismissed = rules_engine::analyse(&AnalysisInput {
         rejected_fingerprints: BTreeSet::from([week_card.fingerprint.clone()]),
         ..input
@@ -215,7 +246,8 @@ fn a_rule_1_week_card_changing_the_spiking_run_stands_in_for_the_rule_9_card_unt
 }
 
 #[test]
-fn an_easy_run_with_strides_takes_the_excess_measured_with_its_strides_so_the_week_keeps_its_volume() {
+fn an_easy_run_with_strides_takes_the_excess_measured_with_its_strides_so_the_week_keeps_its_volume(
+) {
     let bands = d_bands();
     let strides = StepNode::Repeat(RepeatBlock {
         reps: 6,
@@ -250,7 +282,9 @@ fn an_easy_run_with_strides_takes_the_excess_measured_with_its_strides_so_the_we
     let written = accepted(&plan, &card);
 
     assert!(
-        card.week_edits.iter().any(|it| it.workout_id == 1 && it.cut < 0.0),
+        card.week_edits
+            .iter()
+            .any(|it| it.workout_id == 1 && it.cut < 0.0),
         "{:?}",
         card.week_edits
     );
@@ -311,7 +345,11 @@ fn an_accepted_spike_card_leaves_its_week_within_the_guard_and_raises_no_card_in
     let card = single(cards(&plan), |it| {
         it.week_edits.iter().any(|edit| edit.workout_id == 1)
     });
-    let trimmed = card.week_edits.iter().find(|it| it.workout_id == 3).unwrap();
+    let trimmed = card
+        .week_edits
+        .iter()
+        .find(|it| it.workout_id == 3)
+        .unwrap();
     assert!(
         trimmed.volume_after <= 8.45 * METERS_PER_MILE + 1e-6,
         "{:?}",
@@ -328,7 +366,10 @@ fn an_accepted_spike_card_leaves_its_week_within_the_guard_and_raises_no_card_in
             volume: it.volume,
         })
         .collect();
-    assert_eq!(None, run_spike_guard::first_over(&week0, &five_mile_history()));
+    assert_eq!(
+        None,
+        run_spike_guard::first_over(&week0, &five_mile_history())
+    );
     // Kotlin's `it !== card`: every card but the accepted one, by identity; the cards differ in fingerprint.
     let later_before: BTreeSet<Option<NaiveDate>> = cards(&plan)
         .iter()
@@ -343,7 +384,8 @@ fn an_accepted_spike_card_leaves_its_week_within_the_guard_and_raises_no_card_in
 }
 
 #[test]
-fn a_spike_card_whose_trimmed_run_cant_be_rewritten_has_no_accept_so_it_never_writes_the_additions_alone() {
+fn a_spike_card_whose_trimmed_run_cant_be_rewritten_has_no_accept_so_it_never_writes_the_additions_alone(
+) {
     // The long run's blank description can't be rewritten exactly; the easy runs taking its cut could be.
     let mut workouts = spiking_week();
     workouts[4] = PlanWorkout {
@@ -364,7 +406,9 @@ fn a_spike_card_whose_trimmed_run_cant_be_rewritten_has_no_accept_so_it_never_wr
             .writable
     );
     assert!(
-        card.week_edits.iter().any(|it| it.workout_id != 5 && it.writable),
+        card.week_edits
+            .iter()
+            .any(|it| it.workout_id != 5 && it.writable),
         "{:?}",
         card.week_edits
     );
@@ -377,14 +421,18 @@ fn a_spike_card_whose_trimmed_run_cant_be_rewritten_has_no_accept_so_it_never_wr
         card.notes
     );
     assert!(
-        !card.notes.iter().any(|it| it.contains("short of the full cut")),
+        !card
+            .notes
+            .iter()
+            .any(|it| it.contains("short of the full cut")),
         "{:?}",
         card.notes
     );
 }
 
 #[test]
-fn a_post_race_plans_run_over_the_guard_gets_a_rule_9_card_and_fails_its_checks_row_as_the_verifier_fails_it() {
+fn a_post_race_plans_run_over_the_guard_gets_a_rule_9_card_and_fails_its_checks_row_as_the_verifier_fails_it(
+) {
     let plan = daniels_plan(vec![
         workout(1, 0, easy(4.0)),
         workout(2, 2, easy(4.0)),
@@ -405,10 +453,11 @@ fn a_post_race_plans_run_over_the_guard_gets_a_rule_9_card_and_fails_its_checks_
     };
 
     assert_eq!(1, count(&rules_engine::analyse(&input), 9));
-    let rows: Vec<_> = rules_engine::plan_checks(&plan, input.today, 4, None, None, &basis, &post_race)
-        .into_iter()
-        .filter(|it| it.rule == Rule::R9)
-        .collect();
+    let rows: Vec<_> =
+        rules_engine::plan_checks(&plan, input.today, 4, None, None, &basis, &post_race)
+            .into_iter()
+            .filter(|it| it.rule == Rule::R9)
+            .collect();
     assert_eq!(1, rows.len());
     assert!(rows[0].finding.is_some());
     assert!(PlanVerifier::pre_write_analysed(
