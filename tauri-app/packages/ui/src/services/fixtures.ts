@@ -8,7 +8,7 @@ export const roster = [
 ];
 export const defaults: Preferences = { units: "Miles", theme: "Match system", form: "Follow intervals.icu", ceiling: 40 };
 export const planDefaults: PlanRequest = {
-  name: "", type: "Race plan", method: "Daniels", start: "2026-12-10", race: "2027-03-21",
+  name: "", type: "Race", method: "Daniels", start: "2026-12-14", race: "2027-03-21",
   raceDistance: "Half marathon", goal: "", weeks: 12, runs: 5, days: [0, 1, 3, 5, 6], longDay: 6,
   startVolume: 25, peakVolume: 40, downWeeks: [], hardEfforts: [],
 };
@@ -45,27 +45,30 @@ function fixturePlan(index: number) {
 
 export function makePreview(request: PlanRequest, spans: Span[]): PlanPreview {
   const { start, type, race, startVolume, peakVolume, days, longDay, runs, method } = request;
-  const count = type === "Race plan" ? Math.ceil((daysBetween(weekStart(start), race) + 1) / 7) : request.weeks;
-  const name = request.name.trim() || `${type === "Race plan" ? request.raceDistance : type} · ${monthLabel(type === "Race plan" ? race : start)}`;
+  const count = type === "Race" ? Math.ceil((daysBetween(weekStart(start), race) + 1) / 7) : request.weeks;
+  const name = request.name.trim() || `${type === "Race" ? request.raceDistance : type} · ${monthLabel(type === "Race" ? race : start)}`;
   const weeks = Array.from({ length: count }, (_, i) => {
     const first = addDays(weekStart(start), i * 7);
-    const phase = i < 3 ? "Base" : i >= count - 2 ? "Taper" : "Build";
+    const phase = type === "Post-race recovery" ? "Recovery" : type === "Maintenance" ? "Maintenance"
+      : type === "Race" && i >= count - 2 ? "Taper" : i < 3 ? "Base" : "Build";
     const down = request.downWeeks.includes(i + 1);
-    const miles = Math.round((startVolume + (peakVolume - startVolume) * Math.min(i / Math.max(1, count - 3), 1)) * (down || phase === "Taper" ? .75 : 1));
+    const miles = Math.round((type === "Maintenance" ? startVolume : type === "Post-race recovery" ? startVolume * (.5 + i * .15)
+      : startVolume + (peakVolume - startVolume) * Math.min(i / Math.max(1, count - 3), 1)) * (down || phase === "Taper" ? .75 : 1));
     const unavailable = (day: Workout["day"]) => spans.some(s =>
       s.start <= day && day <= s.end && (s.kind === "Away" || s.availability === "Unavailable"));
     const runDays = [...days].sort((a, b) => a - b).slice(0, runs);
-    if (!runDays.includes(longDay) && runDays.length) runDays[runDays.length - 1] = longDay;
+    if (type !== "Post-race recovery" && !runDays.includes(longDay) && runDays.length) runDays[runDays.length - 1] = longDay;
     const workouts: Workout[] = runDays.sort((a, b) => a - b).flatMap(d => {
       const day = addDays(first, d);
-      if (day < start || unavailable(day) || (type === "Race plan" && day >= race)) return [];
-      const kind = d === longDay ? "Long" : d === runDays[1] && i >= 2 ? "Threshold" : "Easy";
-      const distance = Math.round(miles * (kind === "Long" ? .32 : .68 / Math.max(1, runs - 1)) * 2) / 2;
+      if (day < start || unavailable(day) || (type === "Race" && day >= race)) return [];
+      const kind = type === "Post-race recovery" ? "Easy" : d === longDay ? "Long" : d === runDays[1] && i >= 2 ? "Threshold" : "Easy";
+      const share = type === "Post-race recovery" ? 1 / runs : kind === "Long" ? .32 : .68 / Math.max(1, runs - 1);
+      const distance = Math.round(miles * share * 2) / 2;
       return [{ id: `${i}-${d}`, day, kind, miles: distance, minutes: Math.round(distance * 9.5),
         title: kind === "Threshold" ? method === "Daniels" ? "2 × 15 min T" : "3 × 10 min sub-threshold" : `${kind} ${distance} mi`,
         notes: kind === "Threshold" ? "Warm up\n2 × 15 min at threshold\nCool down" : "Run at easy effort." }];
     });
-    if (type === "Race plan" && !request.raceRun && first <= race && race <= addDays(first, 6)) {
+    if (type === "Race" && first <= race && race <= addDays(first, 6)) {
       const raceMiles: Record<string, number> = { "5K": 3.1, "10K": 6.2, "Half marathon": 13.1, Marathon: 26.2 };
       workouts.push({ id: "race", day: race, title: name, kind: "Race",
         miles: raceMiles[request.raceDistance] ?? 13.1, minutes: 0, notes: request.goal });

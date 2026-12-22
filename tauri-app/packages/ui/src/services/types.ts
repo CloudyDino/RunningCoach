@@ -24,13 +24,13 @@ export type SpanKind = "Away" | "Holiday" | "Injury" | "Illness";
 export type Availability = "Normal" | "Limited" | "Unavailable";
 export interface SpanInput { start: Day; end: Day; kind: SpanKind; availability: Availability; cap: number; note: string }
 export interface Span extends SpanInput { id: string; resolved?: boolean }
-export type PlanType = "Race plan" | "Base building" | "Maintenance";
+export type PlanType = "Race" | "Base building" | "Maintenance" | "Post-race recovery";
 export type Method = "Daniels" | "Norwegian Singles";
 export interface PlanRequest {
   name: string; type: PlanType; method: Method; start: Day; race: Day; raceDistance: string; goal: string;
   weeks: number; runs: number; days: number[]; longDay: number; startVolume: number; peakVolume: number;
   downWeeks: number[]; hardEfforts: string[]; raceResult?: { day: Day; distance: string; time: string };
-  raceRun?: boolean;
+  postRaceDate?: Day;
 }
 export interface PlanWeek { start: Day; miles: number; workouts: Workout[]; phase: string; away: boolean; down: boolean }
 export interface PlanPreview { request: PlanRequest; name: string; weeks: PlanWeek[]; fitness: FitnessPoint[] }
@@ -74,10 +74,10 @@ export interface Services {
   deleteSpan(id: string): Promise<void>;
   resolveSpan(id: string, end: Day): Promise<void>;
   buildPlan(request: PlanRequest): Promise<PlanPreview>;
-  createPlan(preview: PlanPreview, apply: boolean): Promise<void>;
+  createPlan(preview: PlanPreview, apply: boolean): Promise<string>;
   applyPlan(id: string): Promise<void>;
   updateGoal(id: string, goal: string): Promise<void>;
-  realign(id: string): Promise<void>;
+  realign(id: string, race?: Day): Promise<void>;
   applyAway(id: string): Promise<void>;
   decideSuggestion(id: string, accept: boolean): Promise<void>;
   setThreshold(value: number): Promise<void>;

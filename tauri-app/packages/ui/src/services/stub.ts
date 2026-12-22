@@ -260,6 +260,7 @@ export class StubServices implements Services {
       const plan = { ...clone(preview), id: `plan-${++this.nextId}` };
       this.athlete.plans.push(plan);
       if (apply) this.apply(plan);
+      return plan.id;
     }, "Plan");
   }
 
@@ -283,10 +284,10 @@ export class StubServices implements Services {
   }
 
   // BACKEND: RealignHolder and runningcoach-domain Realigner.
-  realign(id: string) {
+  realign(id: string, race?: Workout["day"]) {
     return this.write(() => {
       const plan = requireValue(this.athlete.plans.find(p => p.id === id), "Plan no longer exists.");
-      const aligned = { ...makePreview({ ...plan.request, start: addDays(today, 1), name: `${plan.name} (realigned)` },
+      const aligned = { ...makePreview({ ...plan.request, race: race ?? plan.request.race, start: addDays(today, 1), name: `${plan.name} (realigned)` },
         this.athlete.spans), id: `plan-${++this.nextId}` };
       this.athlete.plans.push(aligned);
       this.apply(aligned);

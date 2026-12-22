@@ -289,7 +289,7 @@
     {#if review.warnings.length}
       <ul class="warning">{#each review.warnings as warning}<li>{warning}</li>{/each}</ul>
       <label class="choice"><input type="checkbox" bind:checked={deviation} /> Accept deviation</label>
-      {#if deviation}<label class="field">Reason <textarea bind:value={reason} maxlength="200" /><small>Why this move is right for you ({reason.length} of 200)</small></label>{/if}
+      {#if deviation}<label class="field">Reason <textarea bind:value={reason} maxlength="200"></textarea><small>Why this move is right for you ({reason.length} of 200)</small></label>{/if}
     {:else}<p class="success">No rule conflicts</p>{/if}
     {#if error}<p role="alert" class="error">{error}</p>{/if}
     <div class="row"><button class="primary" onclick={saveMove} disabled={!canEdit || (!!review.warnings.length && (!deviation || !reason.trim()))}>Save</button>

@@ -6,6 +6,7 @@
   import Connect from "./Connect.svelte";
   import Calendar from "./screens/Calendar.svelte";
   import Dashboard from "./screens/Dashboard.svelte";
+  import Plan from "./screens/Plan.svelte";
   import type { PlatformChrome } from "./platform";
   import type { AppState, Services, Tab } from "./services/types";
 
@@ -120,7 +121,8 @@
           {#if ready}
             {#key session.athleteId}
               {#if tab === "Dashboard"}<Dashboard {session} {services} {navigate} />
-              {:else if tab === "Calendar"}<Calendar {session} {services} shortcuts={chrome.capabilities.shortcuts} />{/if}
+              {:else if tab === "Calendar"}<Calendar {session} {services} shortcuts={chrome.capabilities.shortcuts} />
+              {:else if tab === "Plan"}<Plan {session} {services} />{/if}
             {/key}
           {/if}
         </main>
