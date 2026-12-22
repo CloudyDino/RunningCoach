@@ -2,7 +2,7 @@
 //! Kotlin's `object DeleteCheck` becomes this module's free function.
 
 use chrono::NaiveDate;
-use std::collections::BTreeSet;
+use indexmap::IndexSet;
 
 use crate::calendar_math::monday_on_or_before;
 use crate::hard_days::WorkoutKind;
@@ -116,7 +116,7 @@ pub fn check(input: &DeleteCheckInput) -> DeleteCheckResult {
             .copied()
             .or_else(|| without.workouts.iter().find(|cw| cw.date >= target_date))
             .or_else(|| without.workouts.last());
-        let mut result = BTreeSet::new();
+        let mut result = IndexSet::new();
         let id = detail
             .workouts
             .keys()

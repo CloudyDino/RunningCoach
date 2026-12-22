@@ -31,7 +31,9 @@ class ParityFixtureExporter {
         val output = Path.of(checkNotNull(System.getenv("RC_PARITY_OUTPUT_DIR")))
         Files.createDirectories(output)
         Files.deleteIfExists(output.resolve("plan-corpus.tsv"))
-        exportPlans(output.resolve("plan-corpus.tsv.gz"))
+        val cases = PlanGrid.cases.map { it.key to PlanGrid.request(it) } + extraCases()
+        exportPlans(output.resolve("plan-corpus.tsv.gz"), cases)
+        WritePathExporter.export(output.resolve("write-path-corpus.tsv.gz"), cases, ::encodeRequest)
         exportRules(output.resolve("rule-corpus.tsv"))
         RecordFormatExporter.export(output.resolve("record-formats.tsv"))
     }
@@ -41,9 +43,10 @@ class ParityFixtureExporter {
      * rebuilding fixture defaults), the validation outcome with each error's field and message, and for a plan its
      * workouts, weeks, intent and week-1 guard. Gzipped: the corpus is mostly hashes.
      */
-    private fun exportPlans(path: Path) {
-        val cases =
-            PlanGrid.cases.map { it.key to PlanGrid.request(it) } + extraCases()
+    private fun exportPlans(
+        path: Path,
+        cases: List<Pair<String, PlanRequest>>,
+    ) {
         val lines = ArrayList<String>(cases.size + 1)
         lines +=
             "# key\trequest\tstatus\tvalidation\tdefaultBits\tworkouts\tweeksSummary\tintentHash\tlongestWeek1Bits"

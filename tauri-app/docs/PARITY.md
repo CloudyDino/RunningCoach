@@ -39,6 +39,15 @@ Current fixtures:
   preferences records and 12 `runningcoach:v1` plan-details payloads — each with the canonical bytes
   Kotlin re-encodes it to, or `-` where Kotlin rejects it. Read by
   `cargo test -p runningcoach-data --test record_formats`.
+- `write-path-corpus.tsv.gz` (from `WritePathExporter.kt`): 84 plans — every 37th plan-corpus
+  case that validates — each with the full request and Kotlin's answers on the write path:
+  `RulesEngine.planChecks` (rule, name, fingerprint), `PlanVerifier.preWrite` (check, status,
+  detail), `RulesEngine.analyse` suggestions (every field), two `MoveCheck`s (+1 day and −2 days),
+  a `DeleteCheck`, and a `Realigner` proposal judged 25 days in, after a 10-day layoff (`REBUILT`
+  58, `NONE` 24, non-realignable 2). Text compares by SHA-256 prefix, doubles by raw bits and
+  every list in the order Kotlin returns it. Read by
+  `cargo test -p runningcoach-app --test write_path_parity`, since the realign input goes through
+  the app's `DtoMapping.planRecord` and `PlanRecordAnalysis.realignInput`.
 
 ## Comparison contract
 

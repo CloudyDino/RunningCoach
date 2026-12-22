@@ -17,3 +17,7 @@ regex = { workspace = true }
 # `DtoMappingTest` decodes the same JSON the Kotlin test feeds `IntervalsJson.decodeFromString`,
 # and the DTOs' serde attributes stand in for the kotlinx config.
 serde_json = "1"
+
+[dev-dependencies]
+# The write-path parity corpus is gzipped, as the plan corpus is.
+flate2 = "1"

@@ -5,6 +5,8 @@
 use crate::num::KotlinSum;
 use chrono::{Datelike, Duration, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
+
+use indexmap::{IndexMap, IndexSet};
 use std::ops::RangeInclusive;
 
 use crate::analysed_plan::AnalysedPlan;
@@ -80,8 +82,8 @@ pub struct MoveViolation {
     pub label: String,
     pub reason: String,
     pub week_monday: Option<NaiveDate>,
-    pub workout_ids: BTreeSet<i64>,
-    pub targets: BTreeMap<i64, NaiveDate>,
+    pub workout_ids: IndexSet<i64>,
+    pub targets: IndexMap<i64, NaiveDate>,
     pub problem: String,
 }
 
@@ -93,8 +95,8 @@ impl MoveViolation {
             label: label.to_string(),
             reason: reason.to_string(),
             week_monday: None,
-            workout_ids: BTreeSet::new(),
-            targets: BTreeMap::new(),
+            workout_ids: IndexSet::new(),
+            targets: IndexMap::new(),
             problem: label.to_string(),
         }
     }
@@ -624,7 +626,7 @@ fn taper(
 /// Each long run or session next to another one, only where one of the pair is a moved session
 /// (AC 45–50). A pair is listed once.
 fn spacing(plan: &AnalysedPlan, sessions: &[&ClassifiedWorkout]) -> Vec<MoveViolation> {
-    let mut pairs: Vec<BTreeSet<i64>> = Vec::new();
+    let mut pairs: Vec<IndexSet<i64>> = Vec::new();
     for session in sessions
         .iter()
         .copied()
@@ -632,7 +634,7 @@ fn spacing(plan: &AnalysedPlan, sessions: &[&ClassifiedWorkout]) -> Vec<MoveViol
     {
         for other in plan.workouts.iter() {
             if hard_days_spacing::hard_days_next_to(session, other) {
-                let mut set = BTreeSet::new();
+                let mut set = IndexSet::new();
                 set.insert(session.workout.id);
                 set.insert(other.workout.id);
                 if !pairs.contains(&set) {
@@ -681,7 +683,7 @@ fn rule_table(
     moved: &AnalysedPlan,
     sessions: &[&ClassifiedWorkout],
 ) -> Vec<MoveViolation> {
-    let concerns = |finding: &PlanFinding, _detail: &FindingDetail| -> BTreeSet<i64> {
+    let concerns = |finding: &PlanFinding, _detail: &FindingDetail| -> IndexSet<i64> {
         let filtered: Vec<i64> = sessions
             .iter()
             .copied()
@@ -717,7 +719,7 @@ pub fn new_findings(
     input: &RuleTableInput,
     current: &AnalysedPlan,
     changed: &AnalysedPlan,
-    concerns: &dyn Fn(&PlanFinding, &FindingDetail) -> BTreeSet<i64>,
+    concerns: &dyn Fn(&PlanFinding, &FindingDetail) -> IndexSet<i64>,
 ) -> Vec<MoveViolation> {
     let plan_basis = if input.external {
         None

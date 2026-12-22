@@ -1,8 +1,7 @@
 //! Rule verdicts and plan findings — RuleTable.kt.
 
-use std::collections::BTreeMap;
-
 use chrono::NaiveDate;
+use indexmap::IndexMap;
 
 use crate::rule::Rule;
 use crate::suggestion::Suggestion;
@@ -36,7 +35,7 @@ impl PlanFinding {
 /// distinct, in the order found (QA-22).
 #[derive(Debug, Clone, PartialEq)]
 pub struct FindingDetail {
-    pub workouts: BTreeMap<i64, NaiveDate>,
+    pub workouts: IndexMap<i64, NaiveDate>,
     pub problems: indexmap::IndexSet<String>,
     pub reasons: Vec<String>,
 }

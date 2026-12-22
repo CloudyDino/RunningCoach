@@ -1636,6 +1636,20 @@ Fixes for the 2026-12-22 migration review's Rust findings.
   `finite` module (`value`, `option`, `seq`, `map`, `option_map`) is now the `serialize_with` of every
   `f64` in the stored records and the DTOs, so an encode fails instead.
 
+## 2026-12-22 — Write-path parity (review batch 2)
+
+- **Violations list their workouts in Kotlin's order.** `MoveViolation.workout_ids`/`targets` and
+  `FindingDetail.workouts` are `IndexSet`/`IndexMap`, kept in first-named order as Kotlin's
+  `setOf`/`mutableMapOf` are; they were `BTreeSet`/`BTreeMap`. The write-path corpus caught a
+  back-to-back pair listed as `16,17` where Kotlin lists the moved session first (`17,16`, 8 rows);
+  and a delete stores a finding for its detail's *first* workout, which a sorted map made the lowest
+  id instead.
+- **Write-path differential parity lives in the app crate** (`crates/app/tests/write_path_parity.rs`),
+  as the realign input needs the app's record mappings; it shares the plan corpus's request codec
+  through `crates/domain/tests/support/codec.rs`.
+- **Mirrored Kotlin suites live in `crates/domain/src/kotlin_suites/`**, one `#[cfg(test)]` module
+  per Kotlin test class, so a suite's count reads off one file and the fixtures stay crate-private.
+
 ## 2026-12-22 — Migration review fixes for the Svelte UI
 
 - **A holder-shaped, all-async `Services` boundary.** Every call is a Promise and state is pushed as

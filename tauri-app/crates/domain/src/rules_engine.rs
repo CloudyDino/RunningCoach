@@ -14,6 +14,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Duration, NaiveDate};
+use indexmap::IndexMap;
 
 use crate::accepted_deviation::AcceptedDeviation;
 use crate::analysed_plan::AnalysedPlan;
@@ -642,8 +643,8 @@ pub fn plan_findings(
 ///
 /// Findings come in the order first raised, as Kotlin's `linkedMapOf` does; each detail's `problems`
 /// keep the order first named (Kotlin's `linkedSetOf`), so a move's warning reads them in the
-/// oracle's order. Its `workouts` are keyed by id (`BTreeMap`), a lookup no consumer iterates in
-/// text (DECISIONS.md).
+/// oracle's order. Its `workouts` keep the order first named too (Kotlin's `mutableMapOf`): a
+/// move's violation lists them, and a delete stores its finding for the first.
 #[allow(clippy::too_many_arguments)]
 pub fn plan_finding_targets(
     plan: &AnalysedPlan,
@@ -673,7 +674,7 @@ pub fn plan_finding_targets(
     );
     input.down_weeks_exempt = down_weeks_exempt;
     let mut order: Vec<PlanFinding> = Vec::new();
-    let mut workouts: BTreeMap<PlanFinding, BTreeMap<i64, NaiveDate>> = BTreeMap::new();
+    let mut workouts: BTreeMap<PlanFinding, IndexMap<i64, NaiveDate>> = BTreeMap::new();
     let mut problems: BTreeMap<PlanFinding, indexmap::IndexSet<String>> = BTreeMap::new();
     let mut reasons: BTreeMap<PlanFinding, Vec<String>> = BTreeMap::new();
     for draft in drafts(&input).into_iter().filter(|draft| {
@@ -696,7 +697,7 @@ pub fn plan_finding_targets(
         );
         if !order.contains(&finding) {
             order.push(finding.clone());
-            workouts.insert(finding.clone(), BTreeMap::new());
+            workouts.insert(finding.clone(), IndexMap::new());
             problems.insert(finding.clone(), indexmap::IndexSet::new());
             reasons.insert(finding.clone(), Vec::new());
         }

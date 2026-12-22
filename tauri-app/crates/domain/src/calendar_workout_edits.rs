@@ -444,6 +444,11 @@ mod tests {
         ids.iter().copied().collect()
     }
 
+    /// A violation's workout ids, in the order listed.
+    fn listed(ids: &[i64]) -> indexmap::IndexSet<i64> {
+        ids.iter().copied().collect()
+    }
+
     /// The Kotlin `syntheticSuggestion` test helper: every field it does not set is empty.
     fn synthetic(
         rule_id: &str,
@@ -1011,13 +1016,13 @@ mod tests {
             vec![
                 (
                     "Weekly volume above the safe build rate".to_string(),
-                    planned(&[1, 2])
+                    listed(&[1, 2])
                 ),
-                (move_check::UNAVAILABLE_DAY.to_string(), planned(&[1])),
-                ("Back-to-back hard days".to_string(), planned(&[1])),
+                (move_check::UNAVAILABLE_DAY.to_string(), listed(&[1])),
+                ("Back-to-back hard days".to_string(), listed(&[1])),
                 (
                     "Long run over its share of the week".to_string(),
-                    planned(&[5])
+                    listed(&[5])
                 ),
             ],
             found
@@ -1046,7 +1051,7 @@ mod tests {
         );
 
         assert_eq!(
-            vec![planned(&[1])],
+            vec![listed(&[1])],
             found
                 .iter()
                 .map(|v| v.workout_ids.clone())
