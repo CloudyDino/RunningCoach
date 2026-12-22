@@ -215,12 +215,14 @@ pub fn request_at_miles(
 /// `recent_longest_run = null`, `down_week_every = null`, `availability = PlanAvailability.NONE`,
 /// `limited_weekdays = emptyMap()`, `plan_type = RACE`, `base_weeks = null` (the validator's
 /// `DEFAULT_BASE_WEEKS`), `post_race = null`, `v_race = null`.
+///
+/// `unavailable_days` and `limited_weekdays` key by [`DayNum`], as chrono's [`Weekday`] is not `Ord`.
 #[allow(clippy::too_many_arguments)]
 pub fn request(
     method: &TrainingMethod,
     weeks: i32,
     runs_per_week: i32,
-    unavailable_days: &BTreeSet<Weekday>,
+    unavailable_days: &BTreeSet<DayNum>,
     long_run_day: Weekday,
     race_distance_m: f64,
     race_day: Weekday,
@@ -230,7 +232,7 @@ pub fn request(
     recent_longest_run: Option<f64>,
     down_week_every: Option<i32>,
     availability: &PlanAvailability,
-    limited_weekdays: &BTreeMap<Weekday, Option<i32>>,
+    limited_weekdays: &BTreeMap<DayNum, Option<i32>>,
     plan_type: PlanType,
     base_weeks: Option<i32>,
     post_race: Option<RecoveryRace>,
@@ -252,10 +254,7 @@ pub fn request(
         ),
         start_date: None,
         runs_per_week,
-        unavailable_days: unavailable_days
-            .iter()
-            .map(|day| day.num_days_from_monday() as DayNum)
-            .collect(),
+        unavailable_days: unavailable_days.clone(),
         long_run_day: long_run_day.num_days_from_monday() as DayNum,
         volume_ceiling: ceiling,
         today: today(),
@@ -268,10 +267,7 @@ pub fn request(
         goal_time_sec: None,
         down_week_every,
         availability: availability.clone(),
-        limited_weekdays: limited_weekdays
-            .iter()
-            .map(|(day, cap)| (day.num_days_from_monday() as DayNum, *cap))
-            .collect(),
+        limited_weekdays: limited_weekdays.clone(),
         distance_unit: DistanceUnit::MI,
         anchor_projected: false,
     }
@@ -356,8 +352,8 @@ pub fn athlete_request(
     ceiling_factor: f64,
     down_week_every: Option<i32>,
     availability: &PlanAvailability,
-    limited_weekdays: &BTreeMap<Weekday, Option<i32>>,
-    unavailable: &BTreeSet<Weekday>,
+    limited_weekdays: &BTreeMap<DayNum, Option<i32>>,
+    unavailable: &BTreeSet<DayNum>,
     race_day: Weekday,
     long_run_day: Weekday,
 ) -> PlanRequest {
