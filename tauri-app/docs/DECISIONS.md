@@ -834,7 +834,8 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
 - **`FindingDetail` ordering deviation.** Kotlin's `linkedMapOf`/`linkedSetOf` preserve insertion
   order; the port holds `problems: BTreeSet<String>` and `workouts: BTreeMap<i64, NaiveDate>` in
   sorted order instead. Accepted — no Rust consumer reads the order yet; the MoveCheck batch revisits
-  it when it consumes `planFindingTargets`.
+  it when it consumes `planFindingTargets`. *Superseded 2026-12-22 (batch 44): `problems` is now an
+  insertion-ordered `IndexSet`.*
 - **Kotlin collection semantics, kept exactly**: stable `sortedWith`/`sortBy` == `sort_by`;
   `maxByOrNull` keeps the *first* maximum (strict-`>` fold); `associate` keeps the *last* (BTreeMap
   insert); `groupBy` preserves encounter order within groups (`BTreeMap<String, Vec<_>>` push);
@@ -876,7 +877,10 @@ them) passes against the JVM oracle's values, so the port is behaviour-verified 
   `linkedMapOf`/`linkedSetOf` preserve insertion order; the port holds `problems: BTreeSet<String>` and
   `workouts: BTreeMap<i64, NaiveDate>` sorted. `newFindings` reads `detail.workouts` (as `targets`) and
   `detail.problems` (as `problem`); no test pins insertion order, and the sorted order is acceptable for
-  the move-violation text, so the ruling is: keep the sorted `BTreeSet`/`BTreeMap`.
+  the move-violation text, so the ruling is: keep the sorted `BTreeSet`/`BTreeMap`. *Superseded
+  2026-12-22 (batch 44): the joined problem text is user-visible ("Weekly volume above the ceiling; run
+  above the safe build rate"), so `problems` is an `IndexSet` in Kotlin's first-named order; `workouts`
+  stays a `BTreeMap` id lookup.*
 - **Reference identity (`===`/`!==`) becomes a workout-id comparison.** Kotlin's `it === source`
   (`MoveCheck.laidOut`), `it !== target` (`DeleteCheck`) and `it === partner` compare object identity;
   workout ids are unique in a plan, so the id comparison excludes/selects exactly the same workout (the
@@ -1155,9 +1159,10 @@ serde). Decisions, in the order they were made:
   - **`segment` panics.** Kotlin's `require(id.isNotBlank() && …)` throws
     `IllegalArgumentException`; the mirror uses `assert!` (the `preferences_access` precedent) and
     the mirrored test wraps the call in `catch_unwind`, asserting the payload names the id and that
-    no request was sent.
+    no request was sent. *Superseded 2026-12-22 (batch 44): an `IntervalsApiException`, no panic.*
   - **Write bodies are encoded eagerly** (`serde_json::to_string`); a non-finite threshold pace
-    would panic where Kotlin throws a `SerializationException`. No test exercises that.
+    would panic where Kotlin throws a `SerializationException`. No test exercises that. *Superseded
+    2026-12-22 (batch 44): an `IntervalsApiException` before anything is sent.*
   - **Dates are ISO `&str`s**, not a date type: the data crate adds no date dependency, and Kotlin
     only calls `toString()` on the wire. `create_availability_event` slices the first 10 characters
     without Kotlin's `LocalDate.parse` validation (untested edge).
@@ -1165,7 +1170,8 @@ serde). Decisions, in the order they were made:
     the `ApiCredentials::new` precedent), and `ACTIVITY_PAGE_LIMIT` is `pub` so callers can pass it.
   - **The status is an `Rc<Cell<ConnectionStatus>>`** with a `status()` reader (Kotlin's
     `StateFlow`); the `statusClient` test's `lateinit`-capturing delay closure becomes a shared cell
-    passed to a private `with_status` constructor.
+    passed to a private `with_status` constructor. *Superseded 2026-12-22 (batch 44): an
+    `Arc<Mutex<ConnectionStatus>>`, so the client is `Send + Sync`.*
   - **The fake server's path matcher is a hand-written tokenizer** covering the literal/`[^/]+`/`.+`
     subset the tests use; the data crate adds no regex dependency.
   - **`jsonLocation`'s message parsing has no counterpart:** `decode.rs`'s path tracker already owns
@@ -1286,7 +1292,8 @@ is unavailable offline. Decisions, in the order they were made:
 - **`WriteReservations` needs a JSON round-trip**, so `serde_json` is promoted from dev-dependency
   to regular dependency. Kotlin `require` throws map to `assert!` panics; the read-path library
   throws (`Json.decodeFromString`, `toLong`, `LocalDate.parse` inside `parse`) map to `None`
-  (total, `conflicts=false`) — a documented deviation, since Kotlin lets those escape.
+  (total, `conflicts=false`) — a documented deviation, since Kotlin lets those escape. *Superseded
+  2026-12-22 (batch 44): that failed open; read-path throws are now `ReservationError`s.*
 - **Kotlin default arguments become explicit parameters**: `history_basis` takes `injury_reports`,
   `classify_plan` takes `method`, `plan_ceiling` takes `as_built`.
 - **Throwing paths return `Result<_, MappingError>`**: `anchor_candidates`, `current_anchor`,
@@ -1554,3 +1561,77 @@ Closing the visual and behavioural gaps against the Kotlin renders led to these 
   name contains the label users see (axe `label-content-name-mismatch`).
 - **Phone details.** The bottom sheet's scrim pins its colour against hover styles, and the page reserves
   scroll padding for the tab bar so focused or scrolled-to content isn't hidden behind it.
+
+## 2026-12-22 — Review fixes (batch 44)
+
+Fixes for the 2026-12-22 migration review's Rust findings.
+
+- **Zone maps are `IndexMap`s (review D1).** `ClassifiedWorkout.zone_distance_m`/`zone_time_sec` were
+  `HashMap`s, so summing their values added in a per-map random order and rule 3's week distance (which
+  feeds `comparedValues` and the suggestion fingerprint) could change in its last bit from launch to
+  launch, letting a rejected suggestion reappear. Kotlin's `groupBy` keeps the order the steps first reach
+  each zone; the port fills an `IndexMap` in step order. `rule_parity`'s `three-zones` scenario pins the
+  zone order and the week sum's bits against the JVM.
+- **`FindingDetail.problems` is an `IndexSet` (review D2-minor).** The joined move-violation problem text
+  now reads in Kotlin's `linkedSetOf` order; the batch-31/32 sorted-order deviation is withdrawn.
+- **`num::kotlin_sum` / `KotlinSum` for every `f64` sum.** Rust's `Sum for f64` starts at `-0.0`, so an
+  empty sum (an empty planned week, an analysed week with no runs) was `-0.0` and could print "-0.0 mi".
+  Kotlin's `sum()`/`sumOf` fold from `0.0`. Every `f64` `.sum()` in the domain and app crates goes through
+  `kotlin_sum`, which is bit-identical for any non-empty sum.
+- **`[profile.dev.package.runningcoach-domain] opt-level = 2`.** Debug parity runs the full plan corpus;
+  optimising the domain crate cuts `plan_parity` from ~157 s to under a minute. Rust never applies
+  fast-math, so float results are unchanged.
+- **The plan parity corpus carries each request (review D2).** `plan-corpus.tsv.gz` rows encode every
+  `PlanRequest` field, so the Rust test decodes the oracle's exact request instead of re-deriving
+  `PlanGrid`/`PlanFixtures` defaults; this is what lets the corpus hold Base, Maintenance and Post-race
+  goals, availability, limited weekdays, multi-run histories and the edited flag. INVALID rows compare each
+  error's field and message, BLOCKED rows their message. Per-field hashes are truncated to 64 bits and the
+  file is gzipped (39 MB → 2.7 MB); `flate2` is a domain dev-dependency only. Widening the grid caught a
+  harness bug, not a port bug: the test rendered `PlanType::PostRace` as `POSTRACE` in the intent text
+  where Kotlin writes `POST_RACE`.
+- **`WriteReservations` fails closed (review A3).** `conflicts` returns `Result<bool, ReservationError>`
+  and `parse` `Result<Option<Resource>, _>`: every place Kotlin's `parse`/`require` throws on stored text
+  (blank value, corrupt JSON, wrong part count, non-canonical or non-positive id, bad or unordered span
+  date) is an error rather than a panic or a quiet `false`. `validate` is Kotlin's `conflicts(it, it)`
+  check and `conflicts_or_fail_closed` treats an unreadable reservation as conflicting with everything.
+  The constructors keep their `assert!`s: they guard ids and dates the app builds itself, not stored
+  input. A value with no `:` or an unknown kind still reads as "not a reservation", as in Kotlin.
+- **The intervals.icu client is `Send + Sync` on native targets (review A2).** Tauri's async commands
+  and managed `State` need it. A new `maybe_send` module (no Kotlin counterpart) defines `MaybeSend`/
+  `MaybeSync` (blanket `Send`/`Sync` natively, empty on `wasm32`, where JS-backed futures are not
+  `Send`), `BoxFuture` and `SharedFn`. `Transport`, `Platform` and `DuplicateCheck` take them as
+  supertraits; `RetryDelay` (and its future), the new `Logger` alias and the transport future are
+  `Send`/`Sync` natively; the status cell is `Arc<Mutex<_>>`. Every error cause is `DynError`
+  (`Box<dyn Error + Send + Sync>`) on all targets. A native-only test asserts the client, its errors and
+  its request futures are `Send`/`Sync`. `PreferencesAccess`'s RPITIT futures are unchanged: they take a
+  borrowed `&dyn Fn` transform, and no Tauri command holds one yet.
+- **The client no longer panics on bad input (review A9).** `segment` returns an
+  `IntervalsApiException` (empty method and path: no request was built) for an empty or dot-only id,
+  and a body the DTOs refuse to encode (a non-finite number, which Kotlin's encoder rejects) is an
+  `IntervalsApiException` ("… not sent: SerializationException: …") before anything is sent. On Wasm a
+  panic would abort the module.
+- **The strict record formats (review A1).** Kotlin writes the browser preferences record
+  (`BrowserPreferencesCodec`) and the `runningcoach:v1` plan-details payload (`PlanDetailsBlock`) with
+  `Json { encodeDefaults = true }`: every field, a null one as `null` (kotlinx's `explicitNulls` default is
+  `true`; the module doc that said otherwise is corrected), maps and sets in insertion order, and both
+  readers demand an exact re-encode. The records' maps and sets are now `IndexMap`/`IndexSet` (the app
+  crate's `moved_events::of` returns one too), and one set of serde attributes yields both shapes: a plain
+  defaulted field's `skip_serializing_if` is a `lenient_*` predicate that holds only outside a strict
+  encode, `encode_strict` sets a thread-local strict flag (restored by a guard, so nested or panicking
+  encodes cannot leak it) and `encode_plain` clears it; `@EncodeDefault(Mode.NEVER)` fields keep their
+  plain predicates in both. The thread-local is chosen over a second copy of every struct, which would
+  drift. A new `record_formats` module holds `browser::{encode, decode}` (with the codec's validation
+  ported), `plan_details::{payload, parse}` (the payload format and canonical/legacy/retired-field
+  checks; the description framing, `PlanDetailsBlock.valid` and the shared-detail merge are app logic
+  not ported yet) and `local_file::encode`. Kotlin accepts a map in any key order and re-encodes it in
+  that order, so the port must keep insertion order, not sort.
+  `scripts/parity/RecordFormatExporter.kt` writes `record-formats.tsv` from Kotlin's own encoders and
+  readers (23 rows: browser records and plan-details payloads Kotlin accepts with the canonical bytes it
+  re-encodes them to, and ones it rejects); `crates/data/tests/record_formats.rs` holds Rust to every row
+  and to Kotlin's bytes for records it builds itself, including the retired `establishedVolume`/
+  `recentInjury` forms. One row Kotlin rejects only through `valid` (an anchor VDOT that no longer
+  matches its race) is asserted canonical in form.
+- **Record floats refuse to encode when non-finite (review A8).** `serde_json` writes NaN and the
+  infinities as `null`, which a required field can never read back; kotlinx throws. A shared
+  `finite` module (`value`, `option`, `seq`, `map`, `option_map`) is now the `serialize_with` of every
+  `f64` in the stored records and the DTOs, so an encode fails instead.

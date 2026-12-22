@@ -1443,6 +1443,8 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -2367,6 +2369,7 @@ name = "runningcoach-app"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "indexmap",
  "regex",
  "runningcoach-data",
  "runningcoach-domain",
@@ -2378,6 +2381,7 @@ name = "runningcoach-data"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
+ "indexmap",
  "serde",
  "serde_json",
 ]
@@ -2400,6 +2404,8 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "fancy-regex",
+ "flate2",
+ "indexmap",
  "ryu",
 ]
 

@@ -55,12 +55,12 @@ impl std::fmt::Debug for Secret {
 pub struct SecretStoreException {
     pub message: String,
     /// Kotlin's `Throwable.cause`; `None` when there is none.
-    pub cause: Option<Box<dyn std::error::Error>>,
+    pub cause: Option<crate::maybe_send::DynError>,
 }
 
 impl SecretStoreException {
     /// Kotlin's constructor takes both; Kotlin's `cause` has no default here.
-    pub fn new(message: String, cause: Option<Box<dyn std::error::Error>>) -> Self {
+    pub fn new(message: String, cause: Option<crate::maybe_send::DynError>) -> Self {
         Self { message, cause }
     }
 }
@@ -73,6 +73,8 @@ impl std::fmt::Display for SecretStoreException {
 
 impl std::error::Error for SecretStoreException {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.cause.as_deref()
+        self.cause
+            .as_deref()
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
     }
 }

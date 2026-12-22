@@ -1,5 +1,6 @@
 //! One rule's proposal before the engine turns it into a suggestion — rules/RuleDraft.kt.
 
+use crate::num::KotlinSum;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
@@ -181,7 +182,7 @@ pub fn own_easy_pace(plan: &AnalysedPlan, workout: &ClassifiedWorkout) -> Option
 /// without a pace, which cannot be written, when the plan has no labelled easy pace to convert a
 /// distance at.
 pub fn easy_of_equal_duration(plan: &AnalysedPlan, workout: &ClassifiedWorkout) -> LeafStep {
-    let seconds: f64 = workout.zone_time_sec.values().sum();
+    let seconds: f64 = workout.zone_time_sec.values().kotlin_sum();
     let easy = plan.paces.get(&Zone::E).copied();
     let Some(easy) = easy else {
         return LeafStep::new(
@@ -273,7 +274,10 @@ pub fn shortened(
         };
     }
     // Each step as it will be written: scaled, then rounded as the encoder rounds it.
-    let written_total: f64 = amounts.iter().map(|(_, amount)| amount.volume()).sum();
+    let written_total: f64 = amounts
+        .iter()
+        .map(|(_, amount)| amount.volume())
+        .kotlin_sum();
     let factor = kept / written_total;
     let mut own: Vec<f64> = amounts
         .iter()
@@ -283,7 +287,7 @@ pub fn shortened(
         .iter()
         .enumerate()
         .map(|(i, (_, amount))| amount.volume_of(own[i]))
-        .sum::<f64>()
+        .kotlin_sum()
         - kept;
     if over > volume_math::VOLUME_EPSILON {
         // The largest step, the last of equals, gives up the rounding excess, rounded down to what can
@@ -494,7 +498,7 @@ pub fn easy_volume(plan: &AnalysedPlan, steps: &[StepNode]) -> f64 {
             };
             with_pace.volume(plan.method.volume_unit(), false)
         })
-        .sum()
+        .kotlin_sum()
 }
 
 /// `steps`' top-level easy-running steps, each step's zone read exactly as `plan` was classified
@@ -729,7 +733,7 @@ mod tests {
             .map(|mi| kotlin_round(mi * 100.0) / 100.0)
             .collect();
         assert_eq!(vec![0.53, 2.17], rounded);
-        assert!(distances.iter().sum::<f64>() <= 2.7 + 1e-9);
+        assert!(distances.iter().kotlin_sum() <= 2.7 + 1e-9);
     }
 
     /// Mirrors `SharedWrittenCutTest.kt`'s `percentage rounding keeps a small violation visible`.

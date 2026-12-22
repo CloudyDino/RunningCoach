@@ -8,33 +8,10 @@
 //! (`encodeDefaults = true`). `WellnessDto` is not `@Serializable` in Kotlin: it is built by
 //! [`WellnessDto::from_json`], which drops every non-numeric field.
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::decode::ParseFailure;
-
-fn serialize_finite<S>(value: &f64, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    if value.is_finite() {
-        serializer.serialize_f64(*value)
-    } else {
-        Err(serde::ser::Error::custom(
-            "non-finite floating-point value cannot be encoded as JSON",
-        ))
-    }
-}
-
-fn serialize_optional_finite<S>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    match value {
-        Some(value) => serialize_finite(value, serializer),
-        None => serializer.serialize_none(),
-    }
-}
 
 /// Athlete profile from `GET /athlete/{id}`; the server's `icu_api_key` field is deliberately
 /// not modelled.
@@ -115,7 +92,7 @@ pub struct SportSettingsDto {
         rename = "threshold_pace",
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub threshold_pace: Option<f64>,
     /// Each heart-rate zone's top in bpm, lowest zone first.
@@ -134,7 +111,7 @@ pub struct SportSettingsDto {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SportSettingsUpdateDto {
     /// Metres per second, whatever pace unit the athlete displays.
-    #[serde(rename = "threshold_pace", serialize_with = "serialize_finite")]
+    #[serde(rename = "threshold_pace", serialize_with = "crate::finite::value")]
     pub threshold_pace: f64,
 }
 
@@ -149,7 +126,7 @@ pub struct ActivityDto {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub distance: Option<f64>,
     #[serde(
@@ -178,14 +155,14 @@ pub struct ActivityDto {
         rename = "average_heartrate",
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub average_heartrate: Option<f64>,
     #[serde(
         rename = "icu_training_load",
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub icu_training_load: Option<f64>,
 }
@@ -217,7 +194,7 @@ pub struct IntervalDto {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub distance: Option<f64>,
 }
@@ -317,7 +294,7 @@ pub struct EventDto {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub distance: Option<f64>,
     /// Metres.
@@ -325,7 +302,7 @@ pub struct EventDto {
         rename = "distance_target",
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub distance_target: Option<f64>,
     #[serde(
@@ -438,13 +415,13 @@ pub struct WorkoutDocDto {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub distance: Option<f64>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub duration: Option<f64>,
     #[serde(default)]
@@ -459,13 +436,13 @@ pub struct StepDto {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub distance: Option<f64>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub duration: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -485,13 +462,13 @@ pub struct PaceTargetDto {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub start: Option<f64>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub end: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -499,7 +476,7 @@ pub struct PaceTargetDto {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_finite"
+        serialize_with = "crate::finite::option"
     )]
     pub value: Option<f64>,
 }

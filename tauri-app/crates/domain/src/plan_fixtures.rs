@@ -11,6 +11,7 @@
 //! functions become [`request_with_basis`] and [`spec_with_basis`]; `withLongRecentRun` becomes
 //! [`with_long_recent_run`].
 
+use crate::num::KotlinSum;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::RangeInclusive;
 
@@ -650,7 +651,7 @@ pub fn zone_volume(
     .iter()
     .filter(|leaf| zone_of(leaf, bands) == Some(zone))
     .map(|leaf| leaf.volume(unit, false))
-    .sum()
+    .kotlin_sum()
 }
 
 /// `workout`'s leaves in execution order, as the Kotlin `leaves`.
@@ -667,7 +668,7 @@ pub fn step_volume(workout: &PlannedWorkout, unit: VolumeUnit) -> f64 {
     leaves(workout)
         .iter()
         .map(|leaf| leaf.volume(unit, false))
-        .sum()
+        .kotlin_sum()
 }
 
 /// The per-run guard (2a AC 56) of each of `plan`'s weeks, from its spec and steps:
@@ -864,7 +865,7 @@ pub fn with_run(plan: &GeneratedPlan, date: NaiveDate, volume: f64) -> Generated
         .leaves()
         .iter()
         .map(|leaf| leaf.volume(plan.spec.method.volume_unit(), false))
-        .sum(),
+        .kotlin_sum(),
     };
     let mut workouts: Vec<PlannedWorkout> = plan
         .workouts
@@ -968,7 +969,7 @@ pub fn planned_week_volume(plan: &GeneratedPlan, week_index: i32, unit: VolumeUn
                 volume
             }
         })
-        .sum()
+        .kotlin_sum()
 }
 
 /// Week `week_index`'s volume in `unit` from its workouts' leaves, as the Kotlin `weekStepVolume`.
@@ -977,7 +978,7 @@ pub fn week_step_volume(plan: &GeneratedPlan, week_index: i32, unit: VolumeUnit)
         .iter()
         .filter(|w| w.week_index == week_index)
         .map(|workout| step_volume(workout, unit))
-        .sum()
+        .kotlin_sum()
 }
 
 /// `plan`'s normal easy run: its peak week's longest easy run, in the method's unit, from its
@@ -1006,7 +1007,7 @@ pub fn copeland_budget(plan: &GeneratedPlan) -> Option<f64> {
             plan,
             plan.spec.peak_week_index(),
             plan.spec.method.volume_unit(),
-        ) - cuts.iter().sum::<f64>() * normal_easy(plan),
+        ) - cuts.iter().kotlin_sum() * normal_easy(plan),
     )
 }
 

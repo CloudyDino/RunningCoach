@@ -7,6 +7,7 @@
 //! private `Rise`/`RiseCap`/`Bound`/`PerRunChain`/`SpikeViolation`/`SpikeWeekEdits`/`SpikeWeekDrafts`/
 //! `LongRunLimit`/`WeekTrims` classes are module-private structs here.
 
+use crate::num::KotlinSum;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Duration, NaiveDate};
@@ -796,7 +797,7 @@ fn rise_cap_of(
         .collect();
     // An empty week (a gap, or runs deleted) or one holding a run whose steps cannot be read understates what
     // the athlete can build from, so it sets no cap.
-    if runs.iter().map(|it| it.volume).sum::<f64>() <= VOLUME_EPSILON
+    if runs.iter().map(|it| it.volume).kotlin_sum() <= VOLUME_EPSILON
         || runs.iter().any(|it| it.workout.doc.is_none())
     {
         return None;
@@ -806,7 +807,7 @@ fn rise_cap_of(
         .get(&previous)
         .filter(|_| intent.down_week_indexes.contains(&previous))
         .copied()
-        .unwrap_or_else(|| runs.iter().map(|it| it.volume).sum());
+        .unwrap_or_else(|| runs.iter().map(|it| it.volume).kotlin_sum());
     let from = volume.max(floor.unwrap_or(volume));
     Some(RiseCap {
         limit: progression_rule::rise_cap(from),
@@ -906,7 +907,7 @@ fn walked_rises(
                 .iter()
                 .filter(|it| it.kind != WorkoutKind::Race)
                 .map(|it| it.volume)
-                .sum::<f64>()
+                .kotlin_sum()
                 / share;
             let from = level;
             let Some(from) = from else {
@@ -945,7 +946,7 @@ fn rise_of(
         .iter()
         .filter(|it| it.kind == WorkoutKind::Race)
         .map(|it| it.volume)
-        .sum::<f64>();
+        .kotlin_sum();
     let run_count = plan
         .week(i)
         .iter()
@@ -1060,7 +1061,7 @@ fn week_cuts(
         .iter()
         .filter(|it| input.fixed_workout_ids.contains(&it.workout.id))
         .map(|it| it.volume)
-        .sum::<f64>();
+        .kotlin_sum();
     let fixed_bound = Bound {
         text: format!("the {} your plan already holds that week", v(fixed)),
         citation: PROGRESSION_CITATION.to_string(),
@@ -1205,7 +1206,7 @@ fn week_draft(
         .cuts
         .iter()
         .map(|it| shown(it.run.volume) - shown(it.run.volume - it.cut))
-        .sum::<f64>();
+        .kotlin_sum();
     let after = shown(volume) - cut;
     let left_over = {
         let diff = after - shown(limit);
@@ -1454,7 +1455,7 @@ fn left_out_races(plan: &AnalysedPlan, i: i32, current_volume: Option<f64>) -> f
                 && progression_rule::race_left_out_of_volume(it.volume, current_volume)
         })
         .map(|it| it.volume)
-        .sum()
+        .kotlin_sum()
 }
 
 /// The per-run limits of `plan`'s weeks: each week's limits, the recent-run baseline floored as the generator
@@ -2556,7 +2557,7 @@ mod tests {
                         == week
                 })
                 .map(|e| e.cut)
-                .sum::<f64>()
+                .kotlin_sum()
     }
 
     /// Each run `suggestions`' week cards change, by id, with its volume after, in miles to a
@@ -3478,7 +3479,7 @@ mod tests {
                                     .duration_sec
                                     .expect("a duration") as f64
                         })
-                        .sum::<f64>(),
+                        .kotlin_sum(),
             )
         }
         let allowed = 120 + 3 * step_minutes;

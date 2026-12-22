@@ -9,6 +9,7 @@
 //! `propose` calls `RulesEngine.planChecks`, and `RulesEngine.drafts`/`RealignRule.drafts` call back
 //! into `Realigner`. The three land together.
 
+use crate::num::KotlinSum;
 use std::cmp::max;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -582,7 +583,7 @@ impl Realigner {
         // Kotlin's maxOfOrNull keeps the first maximum; the summed volume is the result either way.
         by_week
             .values()
-            .map(|vols| vols.iter().sum::<f64>())
+            .map(|vols| vols.iter().kotlin_sum())
             .max_by(|a, b| a.partial_cmp(b).unwrap())
     }
 

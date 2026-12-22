@@ -1,5 +1,6 @@
 //! Intervals.icu pace-load model inputs, athlete calibration and CTL/ATL fitness projections — TrainingLoad.kt.
 
+use crate::num::KotlinSum;
 use std::collections::HashMap;
 
 use chrono::{Duration, NaiveDate};
@@ -116,11 +117,11 @@ fn raw_load(steps: &[StepNode], threshold_pace_sec_per_mi: f64) -> f64 {
                     .steps
                     .iter()
                     .map(|leaf| leaf_load(leaf, threshold_pace_sec_per_mi))
-                    .sum::<f64>()
+                    .kotlin_sum()
                     * block.reps.max(0) as f64
             }
         })
-        .sum()
+        .kotlin_sum()
 }
 
 fn leaf_load(step: &LeafStep, threshold_pace_sec_per_mi: f64) -> f64 {

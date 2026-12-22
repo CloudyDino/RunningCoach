@@ -9,15 +9,16 @@
 //! - Kotlin's `findExisting` suspend closure cannot be a Rust async closure (three probes fail: the
 //!   returned future cannot outlive the captured client), so the duplicate check is a
 //!   `DuplicateCheck` trait object instead.
-//! - `segment`'s `require` becomes an `assert!` panic (the `preferences_access` precedent); the
-//!   mirrored test uses `catch_unwind`.
-//! - Write bodies are encoded eagerly (`serde_json::to_string`); a non-finite threshold pace would
-//!   panic where Kotlin throws a `SerializationException`. No test exercises that.
+//! - `segment`'s `require` is an [`IntervalsApiException`] with no request (empty method and path),
+//!   returned before anything is sent: a panic would abort the Wasm module (review A9).
+//! - Write bodies are encoded eagerly (`serde_json::to_string`); a body the DTOs refuse to encode
+//!   (a non-finite number, where Kotlin throws a `SerializationException`) is an
+//!   [`IntervalsApiException`] before anything is sent, not a panic.
 //! - Kotlin's `LocalDate` parameters are ISO-8601 `&str`s: the data crate adds no date dependency,
 //!   and the wire value is `toString()` either way. `create_availability_event`'s first-day
 //!   `LocalDate.parse` validation is likewise dropped (untested edge).
-//! - `StateFlow<ConnectionStatus>` becomes `Rc<Cell<ConnectionStatus>>` with a [`status`](
-//!   IntervalsClient::status) reader; the `statusClient` test's `lateinit`-capturing delay closure
+//! - `StateFlow<ConnectionStatus>` becomes `Arc<Mutex<ConnectionStatus>>` with a [`status`](
+//!   IntervalsClient::status) reader, so the client is `Send + Sync` for Tauri (review A2); the `statusClient` test's `lateinit`-capturing delay closure
 //!   becomes a shared cell passed to the private `with_status` constructor.
 //! - `jsonLocation`'s message parsing lives in [`decode`](crate::decode): a [`ParseFailure`]
 //!   already carries the JSON path or the Kotlin simple name, so the client never reads a message
@@ -25,11 +26,8 @@
 //! - Kotlin's default arguments (`pageLimit`, `categories`, `existing`) are explicit parameters;
 //!   `ACTIVITY_PAGE_LIMIT` is `pub` so callers can pass it.
 
-use std::cell::Cell;
 use std::collections::BTreeSet;
-use std::future::Future;
-use std::pin::Pin;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -42,6 +40,7 @@ use crate::dtos::{
 };
 use crate::intervals_api_exception::IntervalsApiException;
 use crate::intervals_auth::{ApiCredentials, ConnectionStatus, OAuthTokenResponse};
+use crate::maybe_send::{BoxFuture, SharedFn};
 use crate::transport_platform::{
     encode_url_path_part, oauth_encode, Platform, Transport, TransportBody, TransportFailure,
     TransportRequest,
@@ -125,7 +124,7 @@ impl Outcome {
             path.to_string(),
             self.status(),
             format!("{method} {path} {verb}: {}", self.summary()),
-            cause.map(|cause| Box::new(cause) as Box<dyn std::error::Error>),
+            cause.map(|cause| Box::new(cause) as crate::maybe_send::DynError),
             false,
         )
     }
@@ -134,17 +133,21 @@ impl Outcome {
 /// The duplicate check a create's retry runs after its backoff (Kotlin's `findExisting` suspend
 /// closure, which cannot be a Rust async closure — module doc). `find` re-lists and returns the
 /// record that stands in for the failed POST, or `None` to re-send it.
-pub(crate) trait DuplicateCheck<R> {
+pub(crate) trait DuplicateCheck<R>: crate::maybe_send::MaybeSync {
     fn find<'a>(
         &'a self,
         client: &'a IntervalsClient,
         failure: &'a Outcome,
-    ) -> Pin<Box<dyn Future<Output = Result<Option<R>, IntervalsApiException>> + 'a>>;
+    ) -> BoxFuture<'a, Result<Option<R>, IntervalsApiException>>;
 }
 
 /// The injected retry wait: Kotlin's `delay: suspend (Long) -> Unit`, boxed so tests can record
-/// backoff without sleeping (the client's `delay` seam).
-pub type RetryDelay = Box<dyn Fn(u64) -> Pin<Box<dyn Future<Output = ()>>>>;
+/// backoff without sleeping (the client's `delay` seam). `Send + Sync`, as is its future, on native
+/// targets (`maybe_send`).
+pub type RetryDelay = Box<SharedFn<u64, BoxFuture<'static, ()>>>;
+
+/// The injected logger, `Send + Sync` on native targets.
+pub type Logger = Box<SharedFn<String, ()>>;
 
 /// The only HTTP client for intervals.icu. The engine is always supplied by the caller; tests use
 /// a fake. The injected `delay` lets tests record retry backoff without sleeping.
@@ -154,9 +157,9 @@ pub struct IntervalsClient {
     authorization: String,
     base_url: String,
     delay: RetryDelay,
-    logger: Box<dyn Fn(String)>,
+    logger: Logger,
     platform: Box<dyn Platform>,
-    status: Rc<Cell<ConnectionStatus>>,
+    status: Arc<Mutex<ConnectionStatus>>,
 }
 
 impl IntervalsClient {
@@ -167,7 +170,7 @@ impl IntervalsClient {
         credentials: ApiCredentials,
         base_url: String,
         delay: RetryDelay,
-        logger: Box<dyn Fn(String)>,
+        logger: Logger,
         platform: Box<dyn Platform>,
     ) -> Self {
         Self::with_status(
@@ -177,7 +180,7 @@ impl IntervalsClient {
             delay,
             logger,
             platform,
-            Rc::new(Cell::new(ConnectionStatus::Unknown)),
+            Arc::new(Mutex::new(ConnectionStatus::Unknown)),
         )
     }
 
@@ -190,9 +193,9 @@ impl IntervalsClient {
         credentials: ApiCredentials,
         base_url: String,
         delay: RetryDelay,
-        logger: Box<dyn Fn(String)>,
+        logger: Logger,
         platform: Box<dyn Platform>,
-        status: Rc<Cell<ConnectionStatus>>,
+        status: Arc<Mutex<ConnectionStatus>>,
     ) -> Self {
         Self {
             oauth: credentials.oauth,
@@ -209,7 +212,11 @@ impl IntervalsClient {
     /// The outcome of the last request to finish, or a pending retry; concurrent requests
     /// overwrite it in turn.
     pub fn status(&self) -> ConnectionStatus {
-        self.status.get()
+        *self.status.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set_status(&self, status: ConnectionStatus) {
+        *self.status.lock().unwrap_or_else(PoisonError::into_inner) = status;
     }
 
     /// Exchanges a single-use code exactly once; a failed exchange cannot safely be retried.
@@ -264,7 +271,7 @@ impl IntervalsClient {
     /// decoded.
     pub async fn get_athlete(&self, athlete_id: &str) -> Result<AthleteDto, IntervalsApiException> {
         self.get(
-            &format!("/athlete/{}", segment(athlete_id)),
+            &format!("/athlete/{}", segment(athlete_id)?),
             vec![],
             |body| {
                 let value: Value = serde_json::from_str(&body)
@@ -296,7 +303,7 @@ impl IntervalsClient {
         loop {
             let page: Vec<ActivityDto> = self
                 .get(
-                    &format!("/athlete/{}/activities", segment(athlete_id)),
+                    &format!("/athlete/{}/activities", segment(athlete_id)?),
                     vec![
                         ("oldest".to_string(), oldest.to_string()),
                         ("newest".to_string(), cursor.clone()),
@@ -335,10 +342,13 @@ impl IntervalsClient {
     ) -> Result<Vec<ActivityDetailDto>, IntervalsApiException> {
         let mut details: Vec<ActivityDetailDto> = Vec::new();
         for chunk in activity_ids.chunks(ACTIVITY_DETAIL_CHUNK) {
-            let ids: Vec<String> = chunk.iter().map(|id| segment(id)).collect();
+            let ids = chunk
+                .iter()
+                .map(|id| segment(id))
+                .collect::<Result<Vec<String>, _>>()?;
             let path = format!(
                 "/athlete/{}/activities/{}",
-                segment(athlete_id),
+                segment(athlete_id)?,
                 ids.join(",")
             );
             let page: Vec<ActivityDetailDto> = self
@@ -361,7 +371,7 @@ impl IntervalsClient {
         newest: &str,
     ) -> Result<Vec<WellnessDto>, IntervalsApiException> {
         self.get(
-            &format!("/athlete/{}/wellness", segment(athlete_id)),
+            &format!("/athlete/{}/wellness", segment(athlete_id)?),
             vec![
                 ("oldest".to_string(), oldest.to_string()),
                 ("newest".to_string(), newest.to_string()),
@@ -400,7 +410,7 @@ impl IntervalsClient {
         }
         let events: Vec<EventDto> = self
             .get(
-                &format!("/athlete/{}/events", segment(athlete_id)),
+                &format!("/athlete/{}/events", segment(athlete_id)?),
                 query,
                 |body| decode_str(&body),
             )
@@ -418,7 +428,7 @@ impl IntervalsClient {
     ) -> Result<TrainingPlanDto, IntervalsApiException> {
         let mut plan: TrainingPlanDto = self
             .get(
-                &format!("/athlete/{}/training-plan", segment(athlete_id)),
+                &format!("/athlete/{}/training-plan", segment(athlete_id)?),
                 vec![],
                 |body| decode_str(&body),
             )
@@ -450,7 +460,7 @@ impl IntervalsClient {
         athlete_id: &str,
     ) -> Result<Vec<SportSettingsDto>, IntervalsApiException> {
         self.get(
-            &format!("/athlete/{}/sport-settings", segment(athlete_id)),
+            &format!("/athlete/{}/sport-settings", segment(athlete_id)?),
             vec![],
             |body| decode_str(&body),
         )
@@ -463,7 +473,7 @@ impl IntervalsClient {
         owner_id: &str,
     ) -> Result<Vec<FolderDto>, IntervalsApiException> {
         self.get(
-            &format!("/athlete/{}/folders", segment(owner_id)),
+            &format!("/athlete/{}/folders", segment(owner_id)?),
             vec![],
             |body| decode_str(&body),
         )
@@ -476,7 +486,7 @@ impl IntervalsClient {
         owner_id: &str,
     ) -> Result<Vec<Value>, IntervalsApiException> {
         self.get(
-            &format!("/athlete/{}/folders", segment(owner_id)),
+            &format!("/athlete/{}/folders", segment(owner_id)?),
             vec![],
             |body| {
                 let values: Vec<Value> = decode_str(&body)?;
@@ -501,7 +511,7 @@ impl IntervalsClient {
     ) -> Result<Vec<WorkoutDto>, IntervalsApiException> {
         let mut workouts: Vec<WorkoutDto> = self
             .get(
-                &format!("/athlete/{}/workouts", segment(owner_id)),
+                &format!("/athlete/{}/workouts", segment(owner_id)?),
                 vec![("folderId".to_string(), folder_id.to_string())],
                 |body| decode_str(&body),
             )
@@ -524,7 +534,7 @@ impl IntervalsClient {
             name: &body.name,
         };
         self.post_with_duplicate_check(
-            &format!("/athlete/{}/folders", segment(owner_id)),
+            &format!("/athlete/{}/folders", segment(owner_id)?),
             body,
             check,
         )
@@ -539,7 +549,7 @@ impl IntervalsClient {
         body: &Value,
     ) -> Result<Value, IntervalsApiException> {
         self.put(
-            &format!("/athlete/{}/folders/{folder_id}", segment(owner_id)),
+            &format!("/athlete/{}/folders/{folder_id}", segment(owner_id)?),
             body,
             vec![],
             false,
@@ -562,7 +572,7 @@ impl IntervalsClient {
             name: &body.name,
         };
         self.post_with_duplicate_check(
-            &format!("/athlete/{}/workouts", segment(owner_id)),
+            &format!("/athlete/{}/workouts", segment(owner_id)?),
             body,
             check,
         )
@@ -578,7 +588,7 @@ impl IntervalsClient {
         body: &WorkoutUpdateDto,
     ) -> Result<WorkoutDto, IntervalsApiException> {
         self.put(
-            &format!("/athlete/{}/workouts/{workout_id}", segment(owner_id)),
+            &format!("/athlete/{}/workouts/{workout_id}", segment(owner_id)?),
             body,
             vec![],
             true,
@@ -596,7 +606,7 @@ impl IntervalsClient {
         body: &EventUpdateDto,
     ) -> Result<EventDto, IntervalsApiException> {
         self.put(
-            &format!("/athlete/{}/events/{event_id}", segment(athlete_id)),
+            &format!("/athlete/{}/events/{event_id}", segment(athlete_id)?),
             body,
             vec![],
             true,
@@ -623,7 +633,7 @@ impl IntervalsClient {
             existing,
         };
         self.post_with_duplicate_check(
-            &format!("/athlete/{}/events", segment(athlete_id)),
+            &format!("/athlete/{}/events", segment(athlete_id)?),
             body,
             check,
         )
@@ -640,7 +650,7 @@ impl IntervalsClient {
         body: &AvailabilityEventDto,
     ) -> Result<EventDto, IntervalsApiException> {
         self.put(
-            &format!("/athlete/{}/events/{event_id}", segment(athlete_id)),
+            &format!("/athlete/{}/events/{event_id}", segment(athlete_id)?),
             body,
             vec![],
             true,
@@ -661,7 +671,7 @@ impl IntervalsClient {
             training_plan_start_date: start_date.to_string(),
         };
         self.put(
-            &format!("/athlete/{}/training-plan", segment(athlete_id)),
+            &format!("/athlete/{}/training-plan", segment(athlete_id)?),
             &body,
             vec![],
             true,
@@ -684,7 +694,7 @@ impl IntervalsClient {
         self.put(
             &format!(
                 "/athlete/{}/sport-settings/{settings_id}",
-                segment(athlete_id)
+                segment(athlete_id)?
             ),
             &body,
             vec![(RECALC_HR_ZONES.to_string(), "false".to_string())],
@@ -704,7 +714,7 @@ impl IntervalsClient {
     ) -> Result<(), IntervalsApiException> {
         self.with_retry(
             "DELETE",
-            &format!("/athlete/{}/events/{event_id}", segment(athlete_id)),
+            &format!("/athlete/{}/events/{event_id}", segment(athlete_id)?),
             vec![],
             None,
             |_| Ok(()),
@@ -724,7 +734,7 @@ impl IntervalsClient {
     ) -> Result<(), IntervalsApiException> {
         self.with_retry(
             "DELETE",
-            &format!("/athlete/{}/workouts/{workout_id}", segment(owner_id)),
+            &format!("/athlete/{}/workouts/{workout_id}", segment(owner_id)?),
             vec![],
             None,
             |_| Ok(()),
@@ -759,7 +769,7 @@ impl IntervalsClient {
         B: Serialize,
         P: Fn(String) -> Result<R, ParseFailure>,
     {
-        let text = serde_json::to_string(body).expect("a DTO body always encodes");
+        let text = encode_body("PUT", path, body)?;
         self.with_retry(
             "PUT",
             path,
@@ -786,7 +796,7 @@ impl IntervalsClient {
         C: DuplicateCheck<R>,
         R: serde::de::DeserializeOwned,
     {
-        let text = serde_json::to_string(body).expect("a DTO body always encodes");
+        let text = encode_body("POST", path, body)?;
         self.with_retry(
             "POST",
             path,
@@ -823,7 +833,7 @@ impl IntervalsClient {
         loop {
             let outcome = self.send(method, path, &query, body.as_ref()).await;
             if !matches!(&outcome, Outcome::Failure { cause: Some(_), .. }) {
-                self.status.set(ConnectionStatus::Connected);
+                self.set_status(ConnectionStatus::Connected);
             }
             let failure = match outcome {
                 Outcome::Success { status, body } => {
@@ -849,14 +859,14 @@ impl IntervalsClient {
             if uncertain_write {
                 let cause = failure.cause().cloned();
                 if cause.is_some() {
-                    self.status.set(ConnectionStatus::Offline);
+                    self.set_status(ConnectionStatus::Offline);
                 }
                 return Err(IntervalsApiException::new(
                     method.to_string(),
                     path.to_string(),
                     failure.status(),
                     format!("{method} {path} has an uncertain outcome ({}); check intervals.icu before retrying", failure.summary()),
-                    cause.map(|cause| Box::new(cause) as Box<dyn std::error::Error>),
+                    cause.map(|cause| Box::new(cause) as crate::maybe_send::DynError),
                     true,
                 ));
             }
@@ -874,7 +884,7 @@ impl IntervalsClient {
                 return Err(failure.to_exception(method, path, "failed"));
             }
             if attempt < MAX_ATTEMPTS || find_existing.is_some() {
-                self.status.set(ConnectionStatus::Reconnecting);
+                self.set_status(ConnectionStatus::Reconnecting);
                 (self.delay)(RETRY_BACKOFF_MILLIS * attempt as u64).await;
                 if let Some(check) = find_existing {
                     match check.find(self, &failure).await {
@@ -899,7 +909,7 @@ impl IntervalsClient {
             }
             if attempt == MAX_ATTEMPTS {
                 if failure.cause().is_some() {
-                    self.status.set(ConnectionStatus::Offline);
+                    self.set_status(ConnectionStatus::Offline);
                 }
                 return Err(failure.to_exception(
                     method,
@@ -995,13 +1005,37 @@ impl IntervalsClient {
 }
 
 /// Percent-encodes an id as exactly one path segment, so no id can change which endpoint is
-/// called. Kotlin's `require` throws `IllegalArgumentException`; the mirror panics (module doc).
-fn segment(id: &str) -> String {
-    assert!(
-        !id.is_empty() && id.chars().any(|c| c != '.'),
-        "Invalid intervals.icu id: \"{id}\""
-    );
-    encode_url_path_part(id)
+/// called. Kotlin's `require` throws `IllegalArgumentException`; the mirror returns an error with
+/// no request, before anything is sent (module doc).
+fn segment(id: &str) -> Result<String, IntervalsApiException> {
+    if id.is_empty() || id.chars().all(|c| c == '.') {
+        return Err(IntervalsApiException::without_cause(
+            "",
+            "",
+            None,
+            format!("Invalid intervals.icu id: \"{id}\""),
+        ));
+    }
+    Ok(encode_url_path_part(id))
+}
+
+/// `body` as JSON, or the error Kotlin's `SerializationException` stands for (a non-finite number
+/// the DTOs refuse to write), before anything is sent.
+fn encode_body<B: Serialize>(
+    method: &str,
+    path: &str,
+    body: &B,
+) -> Result<String, IntervalsApiException> {
+    serde_json::to_string(body).map_err(|error| {
+        IntervalsApiException::new(
+            method.to_string(),
+            path.to_string(),
+            None,
+            format!("{method} {path} not sent: SerializationException: {error}"),
+            Some(Box::new(error)),
+            false,
+        )
+    })
 }
 
 /// Re-lists the folders and looks for the name the failed POST tried to create.
@@ -1015,7 +1049,7 @@ impl DuplicateCheck<FolderDto> for FolderCheck<'_> {
         &'a self,
         client: &'a IntervalsClient,
         _failure: &'a Outcome,
-    ) -> Pin<Box<dyn Future<Output = Result<Option<FolderDto>, IntervalsApiException>> + 'a>> {
+    ) -> BoxFuture<'a, Result<Option<FolderDto>, IntervalsApiException>> {
         Box::pin(async move {
             let folders = client.get_folders(self.owner_id).await?;
             Ok(folders.into_iter().find(|folder| folder.name == self.name))
@@ -1036,7 +1070,7 @@ impl DuplicateCheck<WorkoutDto> for WorkoutCheck<'_> {
         &'a self,
         client: &'a IntervalsClient,
         _failure: &'a Outcome,
-    ) -> Pin<Box<dyn Future<Output = Result<Option<WorkoutDto>, IntervalsApiException>> + 'a>> {
+    ) -> BoxFuture<'a, Result<Option<WorkoutDto>, IntervalsApiException>> {
         Box::pin(async move {
             let workouts = client.get_workouts(self.owner_id, self.folder_id).await?;
             Ok(workouts.into_iter().find(|workout| {
@@ -1059,7 +1093,7 @@ impl DuplicateCheck<EventDto> for AvailabilityCheck<'_> {
         &'a self,
         client: &'a IntervalsClient,
         _failure: &'a Outcome,
-    ) -> Pin<Box<dyn Future<Output = Result<Option<EventDto>, IntervalsApiException>> + 'a>> {
+    ) -> BoxFuture<'a, Result<Option<EventDto>, IntervalsApiException>> {
         Box::pin(async move {
             let first = self
                 .body
@@ -1096,8 +1130,8 @@ mod tests {
     use crate::app_info;
     use crate::dtos::AvailabilityCategory;
     use crate::transport_platform::TransportResponse;
-    use std::cell::RefCell;
     use std::collections::BTreeMap;
+    use std::future::Future;
     use std::task::{Context, Poll, Waker};
 
     // IntervalsClientTest:
@@ -1135,12 +1169,13 @@ mod tests {
         headers: Vec<(String, String)>,
     }
 
-    type Handler = Rc<dyn Fn(&RecordedRequest) -> Result<TransportResponse, TransportFailure>>;
+    type Handler =
+        Arc<dyn Fn(&RecordedRequest) -> Result<TransportResponse, TransportFailure> + Send + Sync>;
 
     struct Route {
         method: String,
         path_regex: String,
-        handlers: Rc<RefCell<Vec<Handler>>>,
+        handlers: Arc<Mutex<Vec<Handler>>>,
     }
 
     /// A fake intervals.icu. Registering the same method and path pattern again queues another
@@ -1148,30 +1183,30 @@ mod tests {
     /// Unmatched requests get 404 `{}`.
     #[derive(Clone)]
     struct FakeServer {
-        routes: Rc<RefCell<Vec<Route>>>,
-        recorded: Rc<RefCell<Vec<RecordedRequest>>>,
+        routes: Arc<Mutex<Vec<Route>>>,
+        recorded: Arc<Mutex<Vec<RecordedRequest>>>,
     }
 
     impl FakeServer {
         fn new() -> Self {
             Self {
-                routes: Rc::new(RefCell::new(Vec::new())),
-                recorded: Rc::new(RefCell::new(Vec::new())),
+                routes: Arc::new(Mutex::new(Vec::new())),
+                recorded: Arc::new(Mutex::new(Vec::new())),
             }
         }
 
         fn on(&self, method: &str, path_regex: &str, handler: Handler) {
-            let mut routes = self.routes.borrow_mut();
+            let mut routes = self.routes.lock().unwrap();
             if let Some(route) = routes
                 .iter()
                 .find(|route| route.method == method && route.path_regex == path_regex)
             {
-                route.handlers.borrow_mut().push(handler);
+                route.handlers.lock().unwrap().push(handler);
             } else {
                 routes.push(Route {
                     method: method.to_string(),
                     path_regex: path_regex.to_string(),
-                    handlers: Rc::new(RefCell::new(vec![handler])),
+                    handlers: Arc::new(Mutex::new(vec![handler])),
                 });
             }
         }
@@ -1181,7 +1216,7 @@ mod tests {
             self.on(
                 method,
                 path_regex,
-                Rc::new(move |_request| {
+                Arc::new(move |_request| {
                     Ok(TransportResponse {
                         status,
                         body: body.clone(),
@@ -1191,7 +1226,7 @@ mod tests {
         }
 
         fn requests(&self) -> Vec<RecordedRequest> {
-            self.recorded.borrow().clone()
+            self.recorded.lock().unwrap().clone()
         }
 
         /// Every request that is not a GET, i.e. every request that could change intervals.icu
@@ -1208,10 +1243,9 @@ mod tests {
         fn send<'a>(
             &'a self,
             request: &'a TransportRequest<'a>,
-        ) -> Pin<Box<dyn Future<Output = Result<TransportResponse, TransportFailure>> + 'a>>
-        {
-            let routes = Rc::clone(&self.routes);
-            let recorded = Rc::clone(&self.recorded);
+        ) -> BoxFuture<'a, Result<TransportResponse, TransportFailure>> {
+            let routes = Arc::clone(&self.routes);
+            let recorded = Arc::clone(&self.recorded);
             Box::pin(async move {
                 // Kotlin records the path relative to `Url(BASE_URL).encodedPath`, which for the
                 // OAuth exchange (base without "/v1") leaves the "/api/…" prefix in place.
@@ -1236,9 +1270,9 @@ mod tests {
                     body,
                     headers: request.headers.clone(),
                 };
-                recorded.borrow_mut().push(entry.clone());
+                recorded.lock().unwrap().push(entry.clone());
                 let handler = {
-                    let routes = routes.borrow();
+                    let routes = routes.lock().unwrap();
                     routes
                         .iter()
                         .find(|route| {
@@ -1246,7 +1280,7 @@ mod tests {
                                 && path_matches(&route.path_regex, &entry.path)
                         })
                         .map(|route| {
-                            let mut handlers = route.handlers.borrow_mut();
+                            let mut handlers = route.handlers.lock().unwrap();
                             if handlers.len() > 1 {
                                 handlers.remove(0)
                             } else {
@@ -1344,16 +1378,16 @@ mod tests {
     fn test_client(
         server: &FakeServer,
         api_key: &str,
-        logger: Box<dyn Fn(String)>,
-        delays: Rc<RefCell<Vec<u64>>>,
+        logger: Logger,
+        delays: Arc<Mutex<Vec<u64>>>,
     ) -> IntervalsClient {
-        let delay_delays = Rc::clone(&delays);
+        let delay_delays = Arc::clone(&delays);
         IntervalsClient::new(
             Box::new(server.clone()),
             ApiCredentials::new(api_key.to_string(), false),
             BASE_URL.to_string(),
             Box::new(move |millis| {
-                delay_delays.borrow_mut().push(millis);
+                delay_delays.lock().unwrap().push(millis);
                 Box::pin(std::future::ready(()))
             }),
             logger,
@@ -1364,17 +1398,20 @@ mod tests {
     /// A client whose retry waits record its [`ConnectionStatus`] while they wait.
     fn status_client(
         server: &FakeServer,
-        waiting: Rc<RefCell<Vec<ConnectionStatus>>>,
+        waiting: Arc<Mutex<Vec<ConnectionStatus>>>,
     ) -> IntervalsClient {
-        let status = Rc::new(Cell::new(ConnectionStatus::Unknown));
-        let delay_status = Rc::clone(&status);
-        let delay_waiting = Rc::clone(&waiting);
+        let status = Arc::new(Mutex::new(ConnectionStatus::Unknown));
+        let delay_status = Arc::clone(&status);
+        let delay_waiting = Arc::clone(&waiting);
         IntervalsClient::with_status(
             Box::new(server.clone()),
             ApiCredentials::new(TEST_API_KEY.to_string(), false),
             BASE_URL.to_string(),
             Box::new(move |_millis| {
-                delay_waiting.borrow_mut().push(delay_status.get());
+                delay_waiting
+                    .lock()
+                    .unwrap()
+                    .push(*delay_status.lock().unwrap());
                 Box::pin(std::future::ready(()))
             }),
             Box::new(|_| {}),
@@ -1495,7 +1532,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         let plan_path = "/athlete/i900001/training-plan";
         server.on_json("GET", plan_path, 200, r#"{"timezone":null}"#);
@@ -1555,7 +1592,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json(
             "GET",
@@ -1595,7 +1632,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json(
             "GET",
@@ -1619,7 +1656,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         let body = r#"{"id":42,"name":"Plan","owner":{"name":"Runner"},"visibility":"PRIVATE","description":"New"}"#;
         server.on_json("PUT", "/athlete/i900001/folders/42", 200, body);
@@ -1645,8 +1682,8 @@ mod tests {
     fn a_failed_full_folder_update_is_not_replayed() {
         // IntervalsClientTest.`a failed full folder update is not replayed`
         let server = FakeServer::new();
-        let delays = Rc::new(RefCell::new(Vec::new()));
-        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Rc::clone(&delays));
+        let delays = Arc::new(Mutex::new(Vec::new()));
+        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Arc::clone(&delays));
         let path = "/athlete/i900001/folders/42";
         server.on_json("PUT", path, 502, "{}");
         server.on_json("PUT", path, 200, r#"{"id":42}"#);
@@ -1656,20 +1693,20 @@ mod tests {
 
         assert!(error.write_outcome_uncertain);
         assert_eq!(1, server.writes().len());
-        assert!(delays.borrow().is_empty());
+        assert!(delays.lock().unwrap().is_empty());
     }
 
     #[test]
     fn a_full_folder_update_with_a_lost_response_is_not_replayed() {
         // IntervalsClientTest.`a full folder update with a lost response is not replayed`
         let server = FakeServer::new();
-        let delays = Rc::new(RefCell::new(Vec::new()));
-        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Rc::clone(&delays));
+        let delays = Arc::new(Mutex::new(Vec::new()));
+        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Arc::clone(&delays));
         let path = "/athlete/i900001/folders/42";
         server.on(
             "PUT",
             path,
-            Rc::new(|_| {
+            Arc::new(|_| {
                 Err(TransportFailure {
                     kind: "IOException".to_string(),
                     message: "connection reset".to_string(),
@@ -1683,7 +1720,7 @@ mod tests {
 
         assert!(error.write_outcome_uncertain);
         assert_eq!(1, server.writes().len());
-        assert!(delays.borrow().is_empty());
+        assert!(delays.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -1694,7 +1731,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json("GET", "/athlete/i900001", 200, &athlete_json());
         server.on_json("GET", "/athlete/i900001/folders", 200, "[]");
@@ -1744,7 +1781,7 @@ mod tests {
                 &server,
                 TEST_API_KEY,
                 Box::new(|_| {}),
-                Rc::new(RefCell::new(Vec::new())),
+                Arc::new(Mutex::new(Vec::new())),
             );
             server.on_json("GET", "/athlete/i900001/folders", status as u16, "{}");
             server.on_json("GET", "/athlete/i900001/folders", status as u16, "{}");
@@ -1770,12 +1807,12 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on(
             "GET",
             "/athlete/i900001/folders",
-            Rc::new(|_| {
+            Arc::new(|_| {
                 Err(TransportFailure {
                     kind: "IOException".to_string(),
                     message: "connection reset".to_string(),
@@ -1804,7 +1841,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json("PUT", "/athlete/i900001/workouts/42", 502, "{}");
         server.on_json(
@@ -1833,8 +1870,8 @@ mod tests {
     fn a_delete_is_retried_on_a_retryable_status() {
         // IntervalsClientTest.`a DELETE is retried on a retryable status`
         let server = FakeServer::new();
-        let delays = Rc::new(RefCell::new(Vec::new()));
-        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Rc::clone(&delays));
+        let delays = Arc::new(Mutex::new(Vec::new()));
+        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Arc::clone(&delays));
         server.on_json("DELETE", "/athlete/i900001/events/42", 503, "{}");
         server.on_json("DELETE", "/athlete/i900001/events/42", 200, "{}");
 
@@ -1848,7 +1885,7 @@ mod tests {
                 .map(|request| request.method.as_str())
                 .collect::<Vec<_>>()
         );
-        assert_eq!(vec![2000], *delays.borrow());
+        assert_eq!(vec![2000], *delays.lock().unwrap());
     }
 
     #[test]
@@ -1859,7 +1896,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json("DELETE", "/athlete/i900001/events/42", 200, "{}");
 
@@ -1884,7 +1921,7 @@ mod tests {
                 &server,
                 TEST_API_KEY,
                 Box::new(|_| {}),
-                Rc::new(RefCell::new(Vec::new())),
+                Arc::new(Mutex::new(Vec::new())),
             );
             let path = match method {
                 "GET" => "/athlete/i900001/folders",
@@ -1926,12 +1963,12 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on(
             "GET",
             "/athlete/i900001/folders",
-            Rc::new(|_| {
+            Arc::new(|_| {
                 Err(TransportFailure {
                     kind: "IOException".to_string(),
                     message: "connection reset".to_string(),
@@ -1961,15 +1998,15 @@ mod tests {
         // (parameterized over 400, 401, 403, 404)
         for status in [400, 401, 403, 404] {
             let server = FakeServer::new();
-            let delays = Rc::new(RefCell::new(Vec::new()));
-            let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Rc::clone(&delays));
+            let delays = Arc::new(Mutex::new(Vec::new()));
+            let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Arc::clone(&delays));
             server.on_json("GET", "/athlete/i900001", status as u16, "{}");
 
             let error = block_on(client.get_athlete(ATHLETE)).unwrap_err();
 
             assert_eq!(1, server.requests().len());
             assert_eq!(Some(status), error.status);
-            assert!(delays.borrow().is_empty());
+            assert!(delays.lock().unwrap().is_empty());
         }
     }
 
@@ -1977,13 +2014,13 @@ mod tests {
     fn retry_waits_are_2_4_6_and_8_seconds_through_the_injected_delay() {
         // IntervalsClientTest.`retry waits are 2, 4, 6 and 8 seconds through the injected delay`
         let server = FakeServer::new();
-        let delays = Rc::new(RefCell::new(Vec::new()));
-        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Rc::clone(&delays));
+        let delays = Arc::new(Mutex::new(Vec::new()));
+        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Arc::clone(&delays));
         server.on_json("GET", "/athlete/i900001/folders", 429, "{}");
 
         block_on(client.get_folders(ATHLETE)).unwrap_err();
 
-        assert_eq!(vec![2000, 4000, 6000, 8000], *delays.borrow());
+        assert_eq!(vec![2000, 4000, 6000, 8000], *delays.lock().unwrap());
     }
 
     #[test]
@@ -1992,8 +2029,8 @@ mod tests {
         // IntervalsClientTest.`§0f AC 125 any response, an error status included, leaves the status
         // CONNECTED and a 503 retry waits RECONNECTING`
         let server = FakeServer::new();
-        let waiting = Rc::new(RefCell::new(Vec::new()));
-        let watched = status_client(&server, Rc::clone(&waiting));
+        let waiting = Arc::new(Mutex::new(Vec::new()));
+        let watched = status_client(&server, Arc::clone(&waiting));
         server.on_json("GET", "/athlete/i900001", 200, &athlete_json());
         server.on_json("GET", "/athlete/i900001/folders", 503, "{}");
         server.on_json("GET", "/athlete/i900001/folders", 200, "[]");
@@ -2003,7 +2040,10 @@ mod tests {
         block_on(watched.get_athlete(ATHLETE)).unwrap();
         assert_eq!(ConnectionStatus::Connected, watched.status());
         block_on(watched.get_folders(ATHLETE)).unwrap();
-        assert_eq!(vec![ConnectionStatus::Reconnecting], *waiting.borrow());
+        assert_eq!(
+            vec![ConnectionStatus::Reconnecting],
+            *waiting.lock().unwrap()
+        );
         assert_eq!(ConnectionStatus::Connected, watched.status());
         block_on(watched.get_events(ATHLETE, "2026-01-05", "2026-01-11", &BTreeSet::new()))
             .unwrap_err();
@@ -2016,12 +2056,12 @@ mod tests {
         // IntervalsClientTest.`§0f AC 125 network failures wait RECONNECTING, end OFFLINE once no
         // retry is left, and the next response reconnects`
         let server = FakeServer::new();
-        let waiting = Rc::new(RefCell::new(Vec::new()));
-        let watched = status_client(&server, Rc::clone(&waiting));
+        let waiting = Arc::new(Mutex::new(Vec::new()));
+        let watched = status_client(&server, Arc::clone(&waiting));
         server.on(
             "GET",
             "/athlete/i900001/folders",
-            Rc::new(|_| {
+            Arc::new(|_| {
                 Err(TransportFailure {
                     kind: "IOException".to_string(),
                     message: "connection reset".to_string(),
@@ -2033,7 +2073,7 @@ mod tests {
         block_on(watched.get_folders(ATHLETE)).unwrap_err();
         assert_eq!(
             vec![ConnectionStatus::Reconnecting; MAX_ATTEMPTS - 1],
-            *waiting.borrow()
+            *waiting.lock().unwrap()
         );
         assert_eq!(ConnectionStatus::Offline, watched.status());
 
@@ -2085,12 +2125,12 @@ mod tests {
         // RECONNECTING and ends OFFLINE` (parameterized over the five named failures)
         for (name, transport_failure) in transport_failures() {
             let server = FakeServer::new();
-            let waiting = Rc::new(RefCell::new(Vec::new()));
-            let watched = status_client(&server, Rc::clone(&waiting));
+            let waiting = Arc::new(Mutex::new(Vec::new()));
+            let watched = status_client(&server, Arc::clone(&waiting));
             server.on(
                 "GET",
                 "/athlete/i900001/folders",
-                Rc::new(move |_| {
+                Arc::new(move |_| {
                     Err(failure(
                         transport_failure.kind.as_str(),
                         &transport_failure.message,
@@ -2104,7 +2144,7 @@ mod tests {
             assert_eq!(None, error.status, "{name}");
             assert_eq!(
                 vec![ConnectionStatus::Reconnecting; MAX_ATTEMPTS - 1],
-                *waiting.borrow(),
+                *waiting.lock().unwrap(),
                 "{name}"
             );
             assert_eq!(ConnectionStatus::Offline, watched.status(), "{name}");
@@ -2121,12 +2161,12 @@ mod tests {
                 &server,
                 TEST_API_KEY,
                 Box::new(|_| {}),
-                Rc::new(RefCell::new(Vec::new())),
+                Arc::new(Mutex::new(Vec::new())),
             );
             server.on(
                 "GET",
                 "/athlete/i900001/folders",
-                Rc::new(move |_| {
+                Arc::new(move |_| {
                     Err(failure(
                         transport_failure.kind.as_str(),
                         &transport_failure.message,
@@ -2154,7 +2194,7 @@ mod tests {
         // IntervalsClientTest.`§0f AC 125 a first response with an error status turns a fresh
         // client CONNECTED`
         let server = FakeServer::new();
-        let watched = status_client(&server, Rc::new(RefCell::new(Vec::new())));
+        let watched = status_client(&server, Arc::new(Mutex::new(Vec::new())));
         server.on_json("GET", "/athlete/i900001", 404, "{}");
         assert_eq!(ConnectionStatus::Unknown, watched.status());
 
@@ -2167,11 +2207,11 @@ mod tests {
     fn sec_0f_ac_125_an_error_status_response_after_going_offline_reconnects() {
         // IntervalsClientTest.`§0f AC 125 an error-status response after going OFFLINE reconnects`
         let server = FakeServer::new();
-        let watched = status_client(&server, Rc::new(RefCell::new(Vec::new())));
+        let watched = status_client(&server, Arc::new(Mutex::new(Vec::new())));
         server.on(
             "GET",
             "/athlete/i900001/folders",
-            Rc::new(|_| {
+            Arc::new(|_| {
                 Err(TransportFailure {
                     kind: "IOException".to_string(),
                     message: "connection reset".to_string(),
@@ -2193,8 +2233,8 @@ mod tests {
         // IntervalsClientTest.`§0f AC 125 a server answering 503 to every attempt waits
         // RECONNECTING and ends CONNECTED, not OFFLINE`
         let server = FakeServer::new();
-        let waiting = Rc::new(RefCell::new(Vec::new()));
-        let watched = status_client(&server, Rc::clone(&waiting));
+        let waiting = Arc::new(Mutex::new(Vec::new()));
+        let watched = status_client(&server, Arc::clone(&waiting));
         server.on_json("GET", "/athlete/i900001/folders", 503, "{}");
 
         let error = block_on(watched.get_folders(ATHLETE)).unwrap_err();
@@ -2202,7 +2242,7 @@ mod tests {
         assert_eq!(Some(503), error.status);
         assert_eq!(
             vec![ConnectionStatus::Reconnecting; MAX_ATTEMPTS - 1],
-            *waiting.borrow()
+            *waiting.lock().unwrap()
         );
         assert_eq!(ConnectionStatus::Connected, watched.status());
     }
@@ -2213,11 +2253,11 @@ mod tests {
         // IntervalsClientTest.`§0f AC 125 a POST failing on the network every attempt ends OFFLINE
         // after its duplicate checks`
         let server = FakeServer::new();
-        let watched = status_client(&server, Rc::new(RefCell::new(Vec::new())));
+        let watched = status_client(&server, Arc::new(Mutex::new(Vec::new())));
         server.on(
             "POST",
             "/athlete/i900001/folders",
-            Rc::new(|_| {
+            Arc::new(|_| {
                 Err(TransportFailure {
                     kind: "IOException".to_string(),
                     message: "connection reset".to_string(),
@@ -2243,19 +2283,19 @@ mod tests {
     fn the_api_key_never_appears_in_credentials_exception_messages_or_log_lines() {
         // IntervalsClientTest.`the api key never appears in credentials, exception messages or log lines`
         let server = FakeServer::new();
-        let log_lines = Rc::new(RefCell::new(Vec::new()));
-        let logger_lines = Rc::clone(&log_lines);
+        let log_lines = Arc::new(Mutex::new(Vec::new()));
+        let logger_lines = Arc::clone(&log_lines);
         let client = test_client(
             &server,
             TEST_API_KEY,
-            Box::new(move |line| logger_lines.borrow_mut().push(line)),
-            Rc::new(RefCell::new(Vec::new())),
+            Box::new(move |line| logger_lines.lock().unwrap().push(line)),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json("GET", "/athlete/i900001", 401, "{}");
         server.on(
             "GET",
             "/athlete/i900001/folders",
-            Rc::new(|_| {
+            Arc::new(|_| {
                 Err(TransportFailure {
                     kind: "IOException".to_string(),
                     message: "connection reset".to_string(),
@@ -2286,8 +2326,13 @@ mod tests {
             assert!(!error.to_string().contains(TEST_API_KEY), "{error}");
         }
         // One line per attempt: 1 (401) + 5 (transport) + 5 (500).
-        assert_eq!(11, log_lines.borrow().len(), "{:?}", log_lines.borrow());
-        for line in log_lines.borrow().iter() {
+        assert_eq!(
+            11,
+            log_lines.lock().unwrap().len(),
+            "{:?}",
+            log_lines.lock().unwrap()
+        );
+        for line in log_lines.lock().unwrap().iter() {
             assert!(!line.contains(TEST_API_KEY), "{line}");
         }
     }
@@ -2300,7 +2345,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json("GET", "/athlete/i900001", 200, &athlete_json());
 
@@ -2330,7 +2375,7 @@ mod tests {
                 &server,
                 TEST_API_KEY,
                 Box::new(|_| {}),
-                Rc::new(RefCell::new(Vec::new())),
+                Arc::new(Mutex::new(Vec::new())),
             );
             server.on_json("GET", "/athlete/i900001", 200, &payload);
 
@@ -2356,7 +2401,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         let body = r#"{"unexpected":"synthetic-body-text"}"#;
         server.on_json("GET", "/athlete/i900001/folders", 200, body);
@@ -2421,7 +2466,7 @@ mod tests {
                 &server,
                 TEST_API_KEY,
                 Box::new(|_| {}),
-                Rc::new(RefCell::new(Vec::new())),
+                Arc::new(Mutex::new(Vec::new())),
             );
             server.on_json("GET", "/athlete/i900001/folders", 200, body);
 
@@ -2443,7 +2488,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         // kotlinx quotes a mistyped number before its own trailing "at path:" suffix.
         server.on_json(
@@ -2476,7 +2521,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json(
             "GET",
@@ -2503,7 +2548,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json(
             "GET",
@@ -2538,7 +2583,7 @@ mod tests {
             &server,
             key_sentinel,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         let error = block_on(client.get_folders(ATHLETE)).unwrap_err();
 
@@ -2569,7 +2614,7 @@ mod tests {
                 &server,
                 TEST_API_KEY,
                 Box::new(|_| {}),
-                Rc::new(RefCell::new(Vec::new())),
+                Arc::new(Mutex::new(Vec::new())),
             );
             server.on_json("GET", "/athlete/[^/]+/folders", 200, "[]");
             server.on_json("PUT", "/athlete/[^/]+/workouts/42", 200, r#"{"id":42}"#);
@@ -2605,39 +2650,103 @@ mod tests {
     fn an_empty_or_dot_only_id_is_rejected_before_any_request() {
         // IntervalsClientTest.`an empty or dot-only id is rejected before any request`
         // (parameterized over "", ".", ".."); Kotlin's `require` throws
-        // IllegalArgumentException, the mirror panics (module doc).
+        // IllegalArgumentException, the mirror returns an error rather than panicking (module doc).
         for id in ["", ".", ".."] {
             let server = FakeServer::new();
             let client = test_client(
                 &server,
                 TEST_API_KEY,
                 Box::new(|_| {}),
-                Rc::new(RefCell::new(Vec::new())),
+                Arc::new(Mutex::new(Vec::new())),
             );
 
-            let get_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                block_on(client.get_folders(id))
-            }));
-            let post_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                block_on(client.create_folder(
-                    id,
-                    &FolderCreateDto {
-                        r#type: "Run".to_string(),
-                        name: "P".to_string(),
-                        start_date_local: "x".to_string(),
-                        activity_types: vec![],
-                        workout_targets: vec![],
-                        description: None,
-                        starting_ctl: None,
-                        starting_atl: None,
-                    },
-                ))
-            }));
+            let get_error = block_on(client.get_folders(id)).expect_err("an invalid id");
+            let post_error = block_on(client.create_folder(
+                id,
+                &FolderCreateDto {
+                    r#type: "Run".to_string(),
+                    name: "P".to_string(),
+                    start_date_local: "x".to_string(),
+                    activity_types: vec![],
+                    workout_targets: vec![],
+                    description: None,
+                    starting_ctl: None,
+                    starting_atl: None,
+                },
+            ))
+            .expect_err("an invalid id");
 
-            assert!(get_result.is_err(), "get_folders({id:?}) did not panic");
-            assert!(post_result.is_err(), "create_folder({id:?}) did not panic");
+            for error in [get_error, post_error] {
+                assert_eq!(format!("Invalid intervals.icu id: \"{id}\""), error.message);
+                assert_eq!(None, error.status);
+            }
             assert!(server.requests().is_empty());
         }
+    }
+
+    #[test]
+    fn a_body_the_dtos_refuse_to_encode_is_an_error_before_any_request() {
+        // Kotlin's encoder throws a SerializationException for a non-finite threshold pace; a
+        // panic here would abort the Wasm module (review A9).
+        let server = FakeServer::new();
+        let client = test_client(
+            &server,
+            TEST_API_KEY,
+            Box::new(|_| {}),
+            Arc::new(Mutex::new(Vec::new())),
+        );
+        for pace in [f64::NAN, f64::INFINITY] {
+            let error = block_on(client.update_sport_settings(ATHLETE, 12, pace))
+                .expect_err("a non-finite threshold pace does not encode");
+            assert!(
+                error.message.starts_with(
+                    "PUT /athlete/i900001/sport-settings/12 not sent: SerializationException"
+                ),
+                "{}",
+                error.message
+            );
+        }
+        assert!(server.requests().is_empty());
+    }
+
+    /// The client and everything it holds can move to, and be shared with, a Tauri async command
+    /// (review A2); this is a compile-time check.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_client_and_its_errors_are_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        fn assert_send<T: Send>(_: &T) {}
+        assert_send_sync::<IntervalsClient>();
+        assert_send_sync::<IntervalsApiException>();
+        assert_send_sync::<crate::credentials::SecretStoreException>();
+        assert_send_sync::<crate::preferences_access::PreferencesAccessException>();
+        assert_send_sync::<RetryDelay>();
+        assert_send_sync::<Logger>();
+        assert_send_sync::<Box<dyn Transport>>();
+        assert_send_sync::<Box<dyn Platform>>();
+        let server = FakeServer::new();
+        let client = test_client(
+            &server,
+            TEST_API_KEY,
+            Box::new(|_| {}),
+            Arc::new(Mutex::new(Vec::new())),
+        );
+        // The futures a command awaits are Send.
+        assert_send(&client.get_folders(OWNER));
+        assert_send(&client.get_athlete(ATHLETE));
+        assert_send(&client.create_folder(
+            OWNER,
+            &FolderCreateDto {
+                r#type: "Run".to_string(),
+                name: "P".to_string(),
+                start_date_local: "2027-03-01T00:00:00".to_string(),
+                activity_types: vec![],
+                workout_targets: vec![],
+                description: None,
+                starting_ctl: None,
+                starting_atl: None,
+            },
+        ));
     }
 
     #[test]
@@ -2650,7 +2759,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         let path = "/athlete/i900001/activities";
         server.on_json(
@@ -2709,7 +2818,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         let path = "/athlete/i900001/activities";
         server.on_json(
@@ -2741,7 +2850,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json(
             "GET",
@@ -2776,12 +2885,12 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on(
             "GET",
             "/athlete/i900001/activities/.+",
-            Rc::new(|request| {
+            Arc::new(|request| {
                 let ids = ids_in_path(&request.path);
                 let body = ids
                     .iter()
@@ -2826,7 +2935,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json(
             "GET",
@@ -2870,8 +2979,8 @@ mod tests {
         // IntervalsClientWriteTest.`a failed folder POST returns the folder found by name on re-list
         // without re-posting`
         let server = FakeServer::new();
-        let delays = Rc::new(RefCell::new(Vec::new()));
-        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Rc::clone(&delays));
+        let delays = Arc::new(Mutex::new(Vec::new()));
+        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Arc::clone(&delays));
         server.on_json("POST", FOLDERS, 503, "{}");
         server.on_json(
             "GET",
@@ -2886,7 +2995,7 @@ mod tests {
         assert_eq!(1, posts(&server).len());
         // The re-list waits out the first backoff so a POST the server is still committing becomes
         // visible.
-        assert_eq!(vec![2000], *delays.borrow());
+        assert_eq!(vec![2000], *delays.lock().unwrap());
     }
 
     #[test]
@@ -2899,12 +3008,12 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on(
             "POST",
             WORKOUTS,
-            Rc::new(|_| {
+            Arc::new(|_| {
                 Err(TransportFailure {
                     kind: "IOException".to_string(),
                     message: "connection reset".to_string(),
@@ -2932,8 +3041,8 @@ mod tests {
         // IntervalsClientWriteTest.`a folder POST is re-sent while re-list finds no match, up to 5
         // POSTs`
         let server = FakeServer::new();
-        let delays = Rc::new(RefCell::new(Vec::new()));
-        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Rc::clone(&delays));
+        let delays = Arc::new(Mutex::new(Vec::new()));
+        let client = test_client(&server, TEST_API_KEY, Box::new(|_| {}), Arc::clone(&delays));
         server.on_json("POST", FOLDERS, 502, "{}");
         server.on_json("GET", FOLDERS, 200, r#"[{"id":5,"name":"Other"}]"#);
 
@@ -2953,7 +3062,7 @@ mod tests {
                 .map(|request| request.method.as_str())
                 .collect::<Vec<_>>()
         );
-        assert_eq!(vec![2000, 4000, 6000, 8000, 10000], *delays.borrow());
+        assert_eq!(vec![2000, 4000, 6000, 8000, 10000], *delays.lock().unwrap());
     }
 
     #[test]
@@ -2962,19 +3071,19 @@ mod tests {
         // IntervalsClientWriteTest.`every failed POST is followed by a backoff and then a re-list,
         // and a later match is returned`
         let server = FakeServer::new();
-        let timeline = Rc::new(RefCell::new(Vec::new()));
-        let wait_timeline = Rc::clone(&timeline);
-        let log_timeline = Rc::clone(&timeline);
+        let timeline = Arc::new(Mutex::new(Vec::new()));
+        let wait_timeline = Arc::clone(&timeline);
+        let log_timeline = Arc::clone(&timeline);
         let client = IntervalsClient::new(
             Box::new(server.clone()),
             ApiCredentials::new(TEST_API_KEY.to_string(), false),
             BASE_URL.to_string(),
             Box::new(move |millis| {
-                wait_timeline.borrow_mut().push(format!("wait {millis}"));
+                wait_timeline.lock().unwrap().push(format!("wait {millis}"));
                 Box::pin(std::future::ready(()))
             }),
             Box::new(move |line| {
-                log_timeline.borrow_mut().push(
+                log_timeline.lock().unwrap().push(
                     line.split(" ->")
                         .next()
                         .unwrap_or(line.as_str())
@@ -3009,7 +3118,7 @@ mod tests {
                 "wait 6000",
                 "GET /athlete/i900001/folders",
             ],
-            *timeline.borrow()
+            *timeline.lock().unwrap()
         );
     }
 
@@ -3022,7 +3131,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json("POST", WORKOUTS, 503, "{}");
         server.on_json(
@@ -3052,7 +3161,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json("POST", FOLDERS, 400, "{}");
 
@@ -3077,7 +3186,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json("POST", FOLDERS, 503, "{}");
         server.on_json("GET", FOLDERS, 503, "{}");
@@ -3111,7 +3220,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json(
             "PUT",
@@ -3141,7 +3250,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json(
             "PUT",
@@ -3191,7 +3300,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json("PUT", "/athlete/i900001/workouts/42", 200, r#"{"id":42}"#);
 
@@ -3239,7 +3348,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json("DELETE", "/athlete/i900002/events/77", 200, "{}");
         server.on_json("DELETE", "/athlete/i900001/workouts/42", 200, "{}");
@@ -3274,7 +3383,7 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on_json(
             "POST",
@@ -3360,12 +3469,12 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on(
             "POST",
             "/athlete/i900002/events",
-            Rc::new(|_| {
+            Arc::new(|_| {
                 Err(TransportFailure {
                     kind: "IOException".to_string(),
                     message: "connection reset".to_string(),
@@ -3417,12 +3526,12 @@ mod tests {
             &server,
             TEST_API_KEY,
             Box::new(|_| {}),
-            Rc::new(RefCell::new(Vec::new())),
+            Arc::new(Mutex::new(Vec::new())),
         );
         server.on(
             "POST",
             "/athlete/i900002/events",
-            Rc::new(|_| {
+            Arc::new(|_| {
                 Err(TransportFailure {
                     kind: "IOException".to_string(),
                     message: "connection reset".to_string(),

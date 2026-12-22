@@ -250,18 +250,33 @@ the crate's `lib.rs`.
   Batch 40's `#[allow(dead_code)]` on `rule_fixtures::limited_days` and `week_cards::week_edit_ids` come
   off — this batch's mirrors consume them.
 
+### Review fixes (batch 44, 2026-12-22)
+
+Fixes for the 2026-12-22 review's Rust findings (DECISIONS "Review fixes (batch 44)"):
+
+- domain: zone maps in step order (`IndexMap`, D1), move-problem text in Kotlin's order (`IndexSet`),
+  `num::kotlin_sum` for every `f64` sum (no `-0.0`), and the plan parity corpus widened to 3,165
+  requests carried in full (Base, Maintenance, Post-race, availability, limited weekdays, spike-guard
+  histories, the edited flag, INVALID field+message), gzipped;
+- data: the intervals.icu client is `Send + Sync` natively (`maybe_send`) and panic-free on bad ids or
+  unencodable bodies; the stored records keep insertion order and gain the strict
+  `encodeDefaults = true` encoder (`record_formats`: browser record, plan-details payload, local file),
+  held to Kotlin's bytes by `tests/record_formats.rs` over the exporter's `record-formats.tsv`; every
+  record float refuses to encode when non-finite;
+- app: `WriteReservations` fails closed on corrupt stored reservations.
+
 ### Test totals
 
 | Crate | Tests |
 |---|---|
-| `crates/domain` | 514 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 114 |
-| `crates/app` | 59 |
+| `crates/domain` | 518 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
+| `crates/data` | 116 unit + 7 integration (`record_formats`) |
+| `crates/app` | 60 |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 |
-| **workspace** | **694, all passing** |
+| **workspace** | **708, all passing** |
 
-The app-crate 59 are the 15 `commonTest` mapping cases, all 20 JVM `DtoMappingTest` cases, the two
+Batch 44 added 4 domain, 2 + 7 data and 1 app test. The app-crate 59 of batch 39 are the 15 `commonTest` mapping cases, all 20 JVM `DtoMappingTest` cases, the two
 `WorkoutTextEditorTest` read-back cases that waited on the mapping layer (batch 38), and batch 39's 22 —
 the 16 `commonTest` helper cases plus the 6 JVM cases portable now. The domain 514 include batch 40's 84,
 batch 41's 42 fixture-backed mirrors, batch 42's 15 `RacePlanFitTest` mirrors, and batch 43's 35

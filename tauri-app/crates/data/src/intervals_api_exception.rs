@@ -16,7 +16,7 @@ pub struct IntervalsApiException {
     pub write_outcome_uncertain: bool,
     /// Kotlin's `Throwable.cause`: the transport failure or the nested exception this wraps,
     /// or `None` when there is none.
-    pub cause: Option<Box<dyn std::error::Error>>,
+    pub cause: Option<crate::maybe_send::DynError>,
 }
 
 impl IntervalsApiException {
@@ -27,7 +27,7 @@ impl IntervalsApiException {
         path: String,
         status: Option<i32>,
         message: String,
-        cause: Option<Box<dyn std::error::Error>>,
+        cause: Option<crate::maybe_send::DynError>,
         write_outcome_uncertain: bool,
     ) -> Self {
         Self {
@@ -61,6 +61,8 @@ impl std::fmt::Display for IntervalsApiException {
 
 impl std::error::Error for IntervalsApiException {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.cause.as_deref()
+        self.cause
+            .as_deref()
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
     }
 }

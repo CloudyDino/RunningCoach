@@ -1,5 +1,6 @@
 //! How rule 1 spreads an over-limit week's excess over its runs — rules/WeekSpread.kt.
 
+use crate::num::KotlinSum;
 use std::collections::BTreeSet;
 
 use crate::analysed_plan::AnalysedPlan;
@@ -366,7 +367,7 @@ impl<'a> Spread<'a> {
     }
 
     fn total(&self) -> f64 {
-        self.week.iter().map(|w| self.volume_of(w)).sum()
+        self.week.iter().map(|w| self.volume_of(w)).kotlin_sum()
     }
 
     fn week_volumes(&self) -> Vec<f64> {
@@ -386,7 +387,7 @@ impl<'a> Spread<'a> {
                 .iter()
                 .filter(|l| l.state != UNCHANGED)
                 .map(|l| self.shown(l.run.volume) - self.shown(l.volume()))
-                .sum::<f64>()
+                .kotlin_sum()
     }
 
     fn over(&self) -> bool {

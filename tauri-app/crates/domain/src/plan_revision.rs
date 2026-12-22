@@ -1,5 +1,6 @@
 //! A plan revised from the applied one — PlanRevision.kt.
 
+use crate::num::KotlinSum;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Duration, NaiveDate};
@@ -168,7 +169,7 @@ pub fn rebase(
                         .iter()
                         .filter(|cw| cw.kind != WorkoutKind::Race)
                         .map(|cw| cw.volume)
-                        .sum();
+                        .kotlin_sum();
                     WeekLevels {
                         before_week1: current,
                         weeks: progression_rule::levels(

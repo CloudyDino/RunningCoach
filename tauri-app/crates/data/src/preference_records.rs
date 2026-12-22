@@ -2,19 +2,24 @@
 //! read and written as one JSON file. The API key is never part of it (it lives in the app layer's
 //! secret store), and no field here can hold one (pinned by the mirrored model test).
 //!
-//! Kotlin configures one `Json` for the file (`PreferencesJson`: `ignoreUnknownKeys`,
-//! `prettyPrint`, and the library defaults `encodeDefaults = false` / `explicitNulls = false`);
-//! the Rust mirror is the serde attributes on these structs plus [`crate::json_config::JsonConfig::Preferences`]
-//! for the pretty four-space encode. Unknown keys are ignored by serde's default; a field equal to
-//! its Kotlin default is left out on write (`skip_serializing_if`), a `null` field is left out
-//! (`Option::is_none`), and the two `@EncodeDefault` overrides are:
+//! Kotlin configures one `Json` for the local file (`PreferencesJson`: `ignoreUnknownKeys`,
+//! `prettyPrint`, and the library defaults `encodeDefaults = false` / `explicitNulls = true`).
+//! Under `encodeDefaults = false` a field equal to its default is left out, and a nullable field
+//! defaulting to null is such a field, so `explicitNulls` never shows in that file. The browser
+//! record and the shared plan-details block use `Json { encodeDefaults = true }` instead, where
+//! every field is written and a null one as `null`. Both shapes come from the one set of serde
+//! attributes here: [`encode_plain`] is the local file's, [`encode_strict`] the other's (see
+//! [`crate::record_formats`]). The `skip_serializing_if` of a plain defaulted field is a
+//! `lenient_*` predicate that holds only outside a strict encode; the `@EncodeDefault` overrides
+//! are:
 //!
 //! - `PlanRecord::origin` is `Mode.ALWAYS` — written even when it holds the default;
-//! - the `Mode.NEVER` fields are omitted when equal to their default, which under
-//!   `encodeDefaults = false` is exactly what a plain defaulted field does, so they carry the
-//!   same attributes (verified against kotlinx-serialization 1.13.0 with the app's own toolchain:
-//!   a `NEVER` field is written only when it differs from its default, and a `DEFAULT` field is
-//!   omitted when it equals it).
+//! - the `Mode.NEVER` fields are omitted when equal to their default in both encodes, so they keep
+//!   the plain predicates (verified against kotlinx-serialization 1.13.0 with the app's own
+//!   toolchain: a `NEVER` field is written only when it differs from its default).
+//!
+//! Every float is written through [`crate::finite`], refusing NaN and the infinities as kotlinx's
+//! encoder does, rather than serde_json's silent `null`.
 //!
 //! Each stored `PlanRecord` is read through `StoredPlanRecordSerializer`, ported as the manual
 //! [`Deserialize`] below: it transforms the raw JSON tree (dropping the retired basis fields and
@@ -22,15 +27,18 @@
 //! before decoding, so one bad entry never keeps the rest of the file from loading.
 //!
 //! Kotlin's `Map`/`Set` are insertion-ordered (`LinkedHashMap`/`LinkedHashSet`); the mirrors are
-//! [`BTreeMap`]/[`BTreeSet`], so an encode sorts keys and set members. No stored-record behaviour
-//! depends on that order — equality and every mirrored assertion are order-independent — and the
-//! wire shape (one JSON object per record) is unchanged.
+//! [`IndexMap`]/[`IndexSet`], so a record re-encodes its maps and sets in the order it read or
+//! built them, as the strict formats' exact re-encode checks require. Remove entries with
+//! `shift_remove`, which keeps the rest in order as Kotlin's `map - key` does.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::Cell;
+
+use indexmap::{IndexMap, IndexSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::finite;
 use crate::preference_platform::{is_valid_stored_date, name_based_uuid, new_away_period_id};
 use crate::retired_basis_fields;
 
@@ -40,23 +48,23 @@ use crate::retired_basis_fields;
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppPreferences {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub owner_athlete_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
     pub coached_athlete_ids: Vec<String>,
     /// Keyed by athlete id.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub athletes: BTreeMap<String, AthleteSettings>,
+    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    pub athletes: IndexMap<String, AthleteSettings>,
     /// Keyed by plan folder id; each read through `StoredPlanRecordSerializer`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub plans: BTreeMap<String, PlanRecord>,
+    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    pub plans: IndexMap<String, PlanRecord>,
     /// Athlete display names from `GET /athlete/{id}`, keyed by athlete id; a cache, refreshed on
     /// every connect.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub athlete_names: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    pub athlete_names: IndexMap<String, String>,
     #[serde(default, skip_serializing_if = "is_default_display")]
     pub display: DisplayPrefs,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "lenient_false")]
     pub oauth_sign_in: bool,
 }
 
@@ -126,7 +134,7 @@ impl AppPreferences {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayPrefs {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub units: Option<String>,
     #[serde(
         default = "default_system_theme",
@@ -154,21 +162,29 @@ impl Default for DisplayPrefs {
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AthleteSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
     pub volume_ceiling_meters: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
     pub volume_ceiling_seconds: Option<f64>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub hard_effort_activity_ids: BTreeSet<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "lenient_empty_set")]
+    pub hard_effort_activity_ids: IndexSet<String>,
+    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
     pub manual_race_results: Vec<ManualRaceRecord>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
     pub injury_reports: Vec<InjuryReportRecord>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub rejected_fingerprints: BTreeSet<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "lenient_empty_set")]
+    pub rejected_fingerprints: IndexSet<String>,
+    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
     pub away_periods: Vec<AwayPeriodRecord>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub race_distance_choice: Option<RaceDistanceChoiceRecord>,
 }
 
@@ -178,8 +194,9 @@ pub struct AthleteSettings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaceDistanceChoiceRecord {
+    #[serde(serialize_with = "finite::value")]
     pub distance_meters: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub event_id: Option<i64>,
 }
 
@@ -198,11 +215,11 @@ pub struct AwayPeriodRecord {
         skip_serializing_if = "is_unavailable"
     )]
     pub availability: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub max_minutes: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub note: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub id: Option<String>,
 }
 
@@ -238,7 +255,9 @@ impl AwayPeriodRecord {
 #[serde(rename_all = "camelCase")]
 pub struct ManualRaceRecord {
     pub date: String,
+    #[serde(serialize_with = "finite::value")]
     pub distance_meters: f64,
+    #[serde(serialize_with = "finite::value")]
     pub time_seconds: f64,
 }
 
@@ -248,7 +267,7 @@ pub struct ManualRaceRecord {
 pub struct InjuryReportRecord {
     pub start_date: String,
     pub note: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub resolved_on: Option<String>,
 }
 
@@ -279,8 +298,77 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+/// Whether the encode running on this thread is [`encode_strict`]'s: kotlinx's
+/// `Json { encodeDefaults = true }` (explicit nulls being kotlinx's default), which writes every
+/// field but the `@EncodeDefault(Mode.NEVER)` ones that hold their default.
+fn strict() -> bool {
+    STRICT.with(Cell::get)
+}
+
+thread_local! {
+    static STRICT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Restores the previous [`strict`] mode on drop, so a panic or nested encode cannot leak it.
+struct StrictGuard(bool);
+
+impl StrictGuard {
+    fn enter() -> Self {
+        Self::set(true)
+    }
+
+    fn set(strict: bool) -> Self {
+        Self(STRICT.with(|cell| cell.replace(strict)))
+    }
+}
+
+impl Drop for StrictGuard {
+    fn drop(&mut self) {
+        STRICT.with(|cell| cell.set(self.0));
+    }
+}
+
+/// `value` as kotlinx's `Json { encodeDefaults = true }` writes it, the format of the browser
+/// preferences record and the shared plan-details block: every field, a null one as `null`, but
+/// the `@EncodeDefault(Mode.NEVER)` ones holding their default; maps and sets in insertion order.
+/// Fails, as Kotlin's encoder throws, on a non-finite float.
+pub fn encode_strict<T: Serialize>(value: &T) -> Result<Value, serde_json::Error> {
+    let _strict = StrictGuard::enter();
+    serde_json::to_value(value)
+}
+
+/// `value` as the local preferences file holds it (`PreferencesJson`, `encodeDefaults = false`):
+/// a field holding its default is left out, `PlanRecord::origin` aside. Fails on a non-finite
+/// float.
+pub fn encode_plain<T: Serialize>(value: &T) -> Result<Value, serde_json::Error> {
+    let _plain = StrictGuard::set(false);
+    serde_json::to_value(value)
+}
+
+/// The `skip_serializing_if` of a plain defaulted field: left out of a local-file encode when it
+/// holds its default (`encodeDefaults = false`), always written by [`encode_strict`].
+fn lenient_none<T>(value: &Option<T>) -> bool {
+    !strict() && value.is_none()
+}
+
+fn lenient_empty_vec<T>(value: &[T]) -> bool {
+    !strict() && value.is_empty()
+}
+
+fn lenient_empty_map<K, V>(value: &IndexMap<K, V>) -> bool {
+    !strict() && value.is_empty()
+}
+
+fn lenient_empty_set<T>(value: &IndexSet<T>) -> bool {
+    !strict() && value.is_empty()
+}
+
+fn lenient_false(value: &bool) -> bool {
+    !strict() && !*value
+}
+
 fn is_default_display(value: &DisplayPrefs) -> bool {
-    *value == DisplayPrefs::default()
+    !strict() && *value == DisplayPrefs::default()
 }
 
 fn default_system_theme() -> String {
@@ -288,7 +376,7 @@ fn default_system_theme() -> String {
 }
 
 fn is_system_theme(value: &str) -> bool {
-    value == "SYSTEM"
+    !strict() && value == "SYSTEM"
 }
 
 fn default_follow_intervals() -> String {
@@ -296,7 +384,7 @@ fn default_follow_intervals() -> String {
 }
 
 fn is_follow_intervals(value: &str) -> bool {
-    value == "FOLLOW_INTERVALS"
+    !strict() && value == "FOLLOW_INTERVALS"
 }
 
 fn default_unavailable() -> String {
@@ -304,7 +392,7 @@ fn default_unavailable() -> String {
 }
 
 fn is_unavailable(value: &str) -> bool {
-    value == "UNAVAILABLE"
+    !strict() && value == "UNAVAILABLE"
 }
 
 fn default_plan_origin() -> String {
@@ -316,7 +404,7 @@ fn default_race_plan_type() -> String {
 }
 
 fn is_race_plan_type(value: &str) -> bool {
-    value == PlanRecord::RACE_PLAN_TYPE
+    !strict() && value == PlanRecord::RACE_PLAN_TYPE
 }
 
 /// A plan folder's record: one the app created, or an external folder whose method the user chose;
@@ -363,21 +451,29 @@ pub struct PlanRecord {
     pub owner_id: String,
     pub athlete_id: String,
     pub method: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub race_date: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
     pub race_distance_meters: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub requested_start_date: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub runs_per_week: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
     pub peak_ceiling: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub basis: Option<ProgressionBasisRecord>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub goal_time_sec: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub goal_before_layoff: Option<GoalBeforeLayoffRecord>,
     /// `@EncodeDefault(Mode.ALWAYS)`: written even when it holds the default.
     #[serde(default = "default_plan_origin")]
@@ -387,62 +483,86 @@ pub struct PlanRecord {
         skip_serializing_if = "is_race_plan_type"
     )]
     pub plan_type: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub taper_weeks: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub down_week_every: Option<i32>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
     pub down_week_indexes: Vec<i32>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub replaced_longest_runs: BTreeMap<i64, f64>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub replaced_volumes: BTreeMap<i64, f64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        serialize_with = "finite::map",
+        default,
+        skip_serializing_if = "lenient_empty_map"
+    )]
+    pub replaced_longest_runs: IndexMap<i64, f64>,
+    #[serde(
+        serialize_with = "finite::map",
+        default,
+        skip_serializing_if = "lenient_empty_map"
+    )]
+    pub replaced_volumes: IndexMap<i64, f64>,
+    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
     pub stretches: Vec<StretchRecord>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub limited_weekdays: BTreeMap<String, Option<i32>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_caps: Option<BTreeMap<String, f64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    pub limited_weekdays: IndexMap<String, Option<i32>>,
+    #[serde(
+        serialize_with = "finite::option_map",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
+    pub run_caps: Option<IndexMap<String, f64>>,
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub run_days: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub long_run_day: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub levels: Option<WeekLevelsRecord>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub revised_from: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub realigned_layoff: Option<DateRangeRecord>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
     pub post_race_volume: Option<f64>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub moved_events: BTreeMap<i64, MovedEventRecord>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub moved_workouts: BTreeMap<i64, String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    pub moved_events: IndexMap<i64, MovedEventRecord>,
+    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    pub moved_workouts: IndexMap<i64, String>,
+    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
     pub accepted_deviations: Vec<AcceptedDeviationRecord>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
     pub build_peak_week: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub built_on: Option<String>,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "lenient_false")]
     pub paces_estimated: bool,
     /// The unit the plan is written in (QA-6): `KM`, or null for miles, as every plan written before
     /// units were stored is.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub distance_unit: Option<String>,
     /// Whether the plan's volume counts its walks' distance (COR-1): `false` for a plan generated
     /// since QA-24, sized in running distance; null in a record from before, whose runs were sized
     /// with their walk backs counted, as they are read. A revised or shifted plan keeps its replaced
     /// plan's, as it keeps its workouts.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub walks_counted: Option<bool>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub deleted_workouts: BTreeMap<i64, DeletedWorkoutRecord>,
+    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    pub deleted_workouts: IndexMap<i64, DeletedWorkoutRecord>,
     /// A Daniels plan's longest run in metres, which rule 2 judges its long runs by
     /// (`PlanIntent.danielsMaxRun`); null for every other plan and in a record from before it.
     /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub daniels_max_run_meters: Option<f64>,
     /// The weeks the spike guard held under their build (`PlanIntent.guardHeldWeeks`); absent when
     /// none, so a record of a plan the guard held no week of reads as one from before it.
@@ -451,11 +571,19 @@ pub struct PlanRecord {
     pub guard_held_weeks: Vec<i32>,
     /// A plan-specific override, shared in folder details; null for the method's default.
     /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub volume_ceiling_meters: Option<f64>,
     /// A plan-specific override, shared in folder details; null for the method's default.
     /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub volume_ceiling_seconds: Option<f64>,
     /// Distinguishes an explicitly cleared plan override from an older plan with no shared setting.
     /// `@EncodeDefault(Mode.NEVER)`.
@@ -471,8 +599,8 @@ pub struct PlanRecord {
     pub fitness_anchor: Option<FitnessAnchorRecord>,
     /// Shared-field edits not yet confirmed in the folder; device-local and never copied into the
     /// shared block. `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub shared_details_pending: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "IndexSet::is_empty")]
+    pub shared_details_pending: IndexSet<String>,
     /// Last shared goal and ceiling values seen on this device, for detecting remote and local edits.
     /// `@EncodeDefault(Mode.NEVER)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -509,10 +637,10 @@ impl Default for PlanRecord {
             taper_weeks: None,
             down_week_every: None,
             down_week_indexes: Vec::new(),
-            replaced_longest_runs: BTreeMap::new(),
-            replaced_volumes: BTreeMap::new(),
+            replaced_longest_runs: IndexMap::new(),
+            replaced_volumes: IndexMap::new(),
             stretches: Vec::new(),
-            limited_weekdays: BTreeMap::new(),
+            limited_weekdays: IndexMap::new(),
             run_caps: None,
             run_days: None,
             long_run_day: None,
@@ -520,15 +648,15 @@ impl Default for PlanRecord {
             revised_from: None,
             realigned_layoff: None,
             post_race_volume: None,
-            moved_events: BTreeMap::new(),
-            moved_workouts: BTreeMap::new(),
+            moved_events: IndexMap::new(),
+            moved_workouts: IndexMap::new(),
             accepted_deviations: Vec::new(),
             build_peak_week: None,
             built_on: None,
             paces_estimated: false,
             distance_unit: None,
             walks_counted: None,
-            deleted_workouts: BTreeMap::new(),
+            deleted_workouts: IndexMap::new(),
             daniels_max_run_meters: None,
             guard_held_weeks: Vec::new(),
             volume_ceiling_meters: None,
@@ -536,7 +664,7 @@ impl Default for PlanRecord {
             volume_ceiling_meters_configured: false,
             volume_ceiling_seconds_configured: false,
             fitness_anchor: None,
-            shared_details_pending: BTreeSet::new(),
+            shared_details_pending: IndexSet::new(),
             shared_details_baseline: None,
             shared_details_notice: false,
             browser_history_started_on: None,
@@ -551,11 +679,11 @@ impl PlanRecord {
     /// `athlete_id`'s `moved_events` among `event_ids`, the ids of that athlete's own event read:
     /// event id to workout id. A mapping made on another athlete's calendar, or of an id their read
     /// does not hold, is never theirs to match or remove.
-    pub fn moved_events_of(&self, athlete_id: &str, event_ids: &[i64]) -> BTreeMap<i64, i64> {
-        let read: BTreeSet<i64> = event_ids.iter().copied().collect();
+    pub fn moved_events_of(&self, athlete_id: &str, event_ids: &[i64]) -> IndexMap<i64, i64> {
+        let read: IndexSet<i64> = event_ids.iter().copied().collect();
         self.moved_events
             .iter()
-            .filter(|(id, moved)| moved.athlete_id == athlete_id && read.contains(id))
+            .filter(|(id, moved)| moved.athlete_id == athlete_id && read.contains(*id))
             .map(|(id, moved)| (*id, moved.workout_id))
             .collect()
     }
@@ -563,7 +691,7 @@ impl PlanRecord {
     /// The workouts of `deleted_workouts` whose calendar event is known to be gone, which every
     /// reader of the plan leaves out (AC 111–118). A [`deletion_state::PENDING`] one, its outcome not
     /// yet known, stays in the plan as the calendar still shows it (COR-1), until a read settles it.
-    pub fn recorded_deletions(&self) -> BTreeSet<i64> {
+    pub fn recorded_deletions(&self) -> IndexSet<i64> {
         self.deleted_workouts
             .iter()
             .filter(|(_, deleted)| deleted.state != deletion_state::PENDING)
@@ -596,10 +724,13 @@ impl PlanRecord {
 pub struct FitnessAnchorRecord {
     pub source: String,
     pub date: String,
+    #[serde(serialize_with = "finite::value")]
     pub distance_meters: f64,
+    #[serde(serialize_with = "finite::value")]
     pub time_seconds: f64,
+    #[serde(serialize_with = "finite::value")]
     pub vdot: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub activity_id: Option<String>,
     /// `@EncodeDefault(Mode.NEVER)`.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -625,11 +756,11 @@ pub struct AcceptedDeviationRecord {
     pub workout_id: i64,
     pub date: String,
     pub label: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub week_monday: Option<String>,
     pub reason: String,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub targets: BTreeMap<i64, String>,
+    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    pub targets: IndexMap<i64, String>,
 }
 
 /// A deleted workout of [`PlanRecord::deleted_workouts`]: dated `date` (`YYYY-MM-DD`) on athlete
@@ -644,7 +775,7 @@ pub struct DeletedWorkoutRecord {
     pub athlete_id: String,
     pub event_id: i64,
     pub state: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
     pub accepted: Vec<AcceptedDeviationRecord>,
 }
 
@@ -661,11 +792,21 @@ pub struct DateRangeRecord {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WeekLevelsRecord {
+    #[serde(serialize_with = "finite::value")]
     pub before_week_1: f64,
+    #[serde(serialize_with = "finite::seq")]
     pub weeks: Vec<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
     pub lead_in: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
     pub before_lead_in: Option<f64>,
 }
 
@@ -678,7 +819,7 @@ pub struct StretchRecord {
     pub first: String,
     pub last: String,
     pub availability: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub cap_sec: Option<i32>,
 }
 
@@ -690,7 +831,7 @@ pub struct StretchRecord {
 pub struct GoalBeforeLayoffRecord {
     pub layoff_start: String,
     pub goal_time_sec: i32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub layoff_last: Option<String>,
 }
 
@@ -698,17 +839,25 @@ pub struct GoalBeforeLayoffRecord {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SharedPlanDetailsBaseline {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub goal_time_sec: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "lenient_none")]
     pub goal_before_layoff: Option<GoalBeforeLayoffRecord>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
     pub volume_ceiling_meters: Option<f64>,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "lenient_false")]
     pub volume_ceiling_meters_configured: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
     pub volume_ceiling_seconds: Option<f64>,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "lenient_false")]
     pub volume_ceiling_seconds_configured: bool,
 }
 
@@ -732,12 +881,17 @@ impl From<&PlanRecord> for SharedPlanDetailsBaseline {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressionBasisRecord {
+    #[serde(serialize_with = "finite::value")]
     pub current_volume: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "finite::option",
+        default,
+        skip_serializing_if = "lenient_none"
+    )]
     pub recent_longest_run: Option<f64>,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "lenient_false")]
     pub current_volume_edited: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
     pub recent_runs: Vec<RunVolumeRecord>,
 }
 
@@ -746,6 +900,7 @@ pub struct ProgressionBasisRecord {
 #[serde(rename_all = "camelCase")]
 pub struct RunVolumeRecord {
     pub date: String,
+    #[serde(serialize_with = "finite::value")]
     pub volume: f64,
 }
 
@@ -970,15 +1125,15 @@ struct PlanRecordStored {
     #[serde(default)]
     down_week_indexes: Vec<i32>,
     #[serde(default)]
-    replaced_longest_runs: BTreeMap<i64, f64>,
+    replaced_longest_runs: IndexMap<i64, f64>,
     #[serde(default)]
-    replaced_volumes: BTreeMap<i64, f64>,
+    replaced_volumes: IndexMap<i64, f64>,
     #[serde(default)]
     stretches: Vec<StretchRecord>,
     #[serde(default)]
-    limited_weekdays: BTreeMap<String, Option<i32>>,
+    limited_weekdays: IndexMap<String, Option<i32>>,
     #[serde(default)]
-    run_caps: Option<BTreeMap<String, f64>>,
+    run_caps: Option<IndexMap<String, f64>>,
     #[serde(default)]
     run_days: Option<Vec<String>>,
     #[serde(default)]
@@ -992,9 +1147,9 @@ struct PlanRecordStored {
     #[serde(default)]
     post_race_volume: Option<f64>,
     #[serde(default)]
-    moved_events: BTreeMap<i64, MovedEventRecord>,
+    moved_events: IndexMap<i64, MovedEventRecord>,
     #[serde(default)]
-    moved_workouts: BTreeMap<i64, String>,
+    moved_workouts: IndexMap<i64, String>,
     #[serde(default)]
     accepted_deviations: Vec<AcceptedDeviationRecord>,
     #[serde(default)]
@@ -1008,7 +1163,7 @@ struct PlanRecordStored {
     #[serde(default)]
     walks_counted: Option<bool>,
     #[serde(default)]
-    deleted_workouts: BTreeMap<i64, DeletedWorkoutRecord>,
+    deleted_workouts: IndexMap<i64, DeletedWorkoutRecord>,
     #[serde(default)]
     daniels_max_run_meters: Option<f64>,
     #[serde(default)]
@@ -1024,7 +1179,7 @@ struct PlanRecordStored {
     #[serde(default)]
     fitness_anchor: Option<FitnessAnchorRecord>,
     #[serde(default)]
-    shared_details_pending: BTreeSet<String>,
+    shared_details_pending: IndexSet<String>,
     #[serde(default)]
     shared_details_baseline: Option<SharedPlanDetailsBaseline>,
     #[serde(default)]
@@ -1127,7 +1282,7 @@ mod tests {
     fn safety_records_round_trip_with_legacy_ids() {
         let preferences = AppPreferences {
             owner_athlete_id: Some("i1".into()),
-            athletes: BTreeMap::from([(
+            athletes: IndexMap::from([(
                 "i2".to_string(),
                 AthleteSettings {
                     away_periods: vec![AwayPeriodRecord {
@@ -1141,30 +1296,30 @@ mod tests {
                     ..Default::default()
                 },
             )]),
-            plans: BTreeMap::from([(
+            plans: IndexMap::from([(
                 "700".to_string(),
                 PlanRecord {
                     folder_id: 700,
                     owner_id: "i1".into(),
                     athlete_id: "i2".into(),
                     method: "DANIELS".into(),
-                    moved_events: BTreeMap::from([(
+                    moved_events: IndexMap::from([(
                         9,
                         MovedEventRecord {
                             workout_id: 10,
                             athlete_id: "i2".into(),
                         },
                     )]),
-                    moved_workouts: BTreeMap::from([(10, "2026-02-01".into())]),
+                    moved_workouts: IndexMap::from([(10, "2026-02-01".into())]),
                     accepted_deviations: vec![AcceptedDeviationRecord {
                         workout_id: 10,
                         date: "2026-02-01".into(),
                         label: "rule".into(),
                         week_monday: None,
                         reason: "reason".into(),
-                        targets: BTreeMap::new(),
+                        targets: IndexMap::new(),
                     }],
-                    deleted_workouts: BTreeMap::from([(
+                    deleted_workouts: IndexMap::from([(
                         11,
                         DeletedWorkoutRecord {
                             date: "2026-02-02".into(),
@@ -1212,7 +1367,7 @@ mod tests {
             },
         ];
         let prefs = AppPreferences {
-            athletes: BTreeMap::from([(
+            athletes: IndexMap::from([(
                 "i900002".to_string(),
                 AthleteSettings {
                     away_periods: periods.clone(),
@@ -1274,7 +1429,7 @@ mod tests {
         assert!(settings.away_periods.is_empty());
         assert_eq!(Some(80_000.0), settings.volume_ceiling_meters);
         assert_eq!(
-            BTreeSet::from(["rule-3:abc123".to_string()]),
+            IndexSet::from(["rule-3:abc123".to_string()]),
             settings.rejected_fingerprints
         );
         assert_eq!(
@@ -1322,7 +1477,7 @@ mod tests {
             plan_type: "POST_RACE".into(),
             down_week_every: Some(4),
             down_week_indexes: vec![5, 10],
-            replaced_longest_runs: BTreeMap::from([(5, 5_400.0), (10, 6_000.0)]),
+            replaced_longest_runs: IndexMap::from([(5, 5_400.0), (10, 6_000.0)]),
             stretches: vec![
                 StretchRecord {
                     first: "2027-03-20".into(),
@@ -1343,7 +1498,7 @@ mod tests {
                     cap_sec: None,
                 },
             ],
-            limited_weekdays: BTreeMap::from([
+            limited_weekdays: IndexMap::from([
                 ("THURSDAY".to_string(), None),
                 ("TUESDAY".to_string(), Some(1_800)),
             ]),
@@ -1374,14 +1529,14 @@ mod tests {
             event_id: Some(101),
         };
         let prefs = AppPreferences {
-            athletes: BTreeMap::from([(
+            athletes: IndexMap::from([(
                 "i900002".to_string(),
                 AthleteSettings {
                     race_distance_choice: Some(choice.clone()),
                     ..Default::default()
                 },
             )]),
-            plans: BTreeMap::from([("720".to_string(), record)]),
+            plans: IndexMap::from([("720".to_string(), record)]),
             ..Default::default()
         };
         let saved = save(&prefs);
@@ -1440,7 +1595,7 @@ mod tests {
             owner_id: "i900001".into(),
             athlete_id: "i900002".into(),
             method: "DANIELS".into(),
-            moved_events: BTreeMap::from([
+            moved_events: IndexMap::from([
                 (
                     1,
                     MovedEventRecord {
@@ -1466,7 +1621,7 @@ mod tests {
             ..Default::default()
         };
         let prefs = AppPreferences {
-            plans: BTreeMap::from([("720".to_string(), record.clone())]),
+            plans: IndexMap::from([("720".to_string(), record.clone())]),
             ..Default::default()
         };
         let loaded = load(&save(&prefs))
@@ -1477,11 +1632,11 @@ mod tests {
         assert_eq!(record, loaded);
         // Event 3 is not in the athlete's read, and event 2 is on another athlete's calendar.
         assert_eq!(
-            BTreeMap::from([(1, 10)]),
+            IndexMap::from([(1, 10)]),
             loaded.moved_events_of("i900002", &[1, 2])
         );
         assert_eq!(
-            BTreeMap::from([(2, 20)]),
+            IndexMap::from([(2, 20)]),
             loaded.moved_events_of("i900003", &[1, 2, 3])
         );
     }
@@ -1493,7 +1648,7 @@ mod tests {
           "origin": "GENERATED", "movedEvents": {"9002": 3002, "9003": {"workoutId": 3003, "athleteId": "i900002"}}}}}"#;
         let loaded = load(raw);
         assert_eq!(
-            BTreeMap::from([(
+            IndexMap::from([(
                 9003,
                 MovedEventRecord {
                     workout_id: 3003,
@@ -1544,7 +1699,7 @@ mod tests {
     #[test]
     fn too_hard_cor_1_a_record_s_build_peak_none_included_loads_back_as_saved_and_one_from_before_it_loads_without_it(
     ) {
-        let records: BTreeMap<String, PlanRecord> = BTreeMap::from([
+        let records: IndexMap<String, PlanRecord> = IndexMap::from([
             (
                 "0".to_string(),
                 PlanRecord {
@@ -1615,7 +1770,7 @@ mod tests {
             owner_id: "i900001".into(),
             athlete_id: "i900002".into(),
             method: "DANIELS".into(),
-            moved_workouts: BTreeMap::from([
+            moved_workouts: IndexMap::from([
                 (3001, "2026-12-09".to_string()),
                 (3002, "2026-12-08".to_string()),
             ]),
@@ -1626,7 +1781,7 @@ mod tests {
                     label: "Back-to-back hard days".into(),
                     week_monday: None,
                     reason: "Track night moved".into(),
-                    targets: BTreeMap::new(),
+                    targets: IndexMap::new(),
                 },
                 AcceptedDeviationRecord {
                     workout_id: 3002,
@@ -1634,13 +1789,13 @@ mod tests {
                     label: "Long run within its share of each week".into(),
                     week_monday: Some("2026-12-07".into()),
                     reason: "Short week".into(),
-                    targets: BTreeMap::new(),
+                    targets: IndexMap::new(),
                 },
             ],
             ..Default::default()
         };
         let prefs = AppPreferences {
-            plans: BTreeMap::from([("720".to_string(), record.clone())]),
+            plans: IndexMap::from([("720".to_string(), record.clone())]),
             ..Default::default()
         };
         let loaded = load(&save(&prefs));
@@ -1659,7 +1814,7 @@ mod tests {
             owner_id: "i900001".into(),
             athlete_id: "i900002".into(),
             method: "DANIELS".into(),
-            deleted_workouts: BTreeMap::from([
+            deleted_workouts: IndexMap::from([
                 (
                     3001,
                     DeletedWorkoutRecord {
@@ -1684,7 +1839,7 @@ mod tests {
             ..Default::default()
         };
         let prefs = AppPreferences {
-            plans: BTreeMap::from([("720".to_string(), record.clone())]),
+            plans: IndexMap::from([("720".to_string(), record.clone())]),
             ..Default::default()
         };
         let loaded = load(&save(&prefs));
@@ -1715,7 +1870,7 @@ mod tests {
             .deleted_workouts
             .is_empty());
         assert_eq!(
-            BTreeMap::from([(
+            IndexMap::from([(
                 3001,
                 DeletedWorkoutRecord {
                     date: "2026-12-09".into(),
@@ -1757,7 +1912,7 @@ mod tests {
         let prefs = load(raw);
 
         assert_eq!(
-            BTreeMap::from([(
+            IndexMap::from([(
                 3001,
                 DeletedWorkoutRecord {
                     date: "2026-12-09".into(),
@@ -1770,7 +1925,7 @@ mod tests {
                         label: "Limited day".into(),
                         week_monday: None,
                         reason: "Deleted workout".into(),
-                        targets: BTreeMap::new(),
+                        targets: IndexMap::new(),
                     }],
                 }
             )]),
@@ -1805,7 +1960,7 @@ mod tests {
         let record = prefs.plans.get("720").expect("720 is stored");
 
         assert_eq!(
-            BTreeMap::from([(3001, "2026-12-09".to_string())]),
+            IndexMap::from([(3001, "2026-12-09".to_string())]),
             record.moved_workouts
         );
         assert_eq!(
@@ -1815,7 +1970,7 @@ mod tests {
                 label: "Limited day".into(),
                 week_monday: None,
                 reason: "Kept short".into(),
-                targets: BTreeMap::new(),
+                targets: IndexMap::new(),
             }],
             record.accepted_deviations
         );
@@ -1835,10 +1990,10 @@ mod tests {
             label: "Limited day".into(),
             week_monday: None,
             reason: "Kept short".into(),
-            targets: BTreeMap::from([(3003, "2026-12-13".to_string())]),
+            targets: IndexMap::from([(3003, "2026-12-13".to_string())]),
         };
         let prefs = AppPreferences {
-            plans: BTreeMap::from([(
+            plans: IndexMap::from([(
                 "720".to_string(),
                 PlanRecord {
                     folder_id: 720,
@@ -1899,7 +2054,7 @@ mod tests {
             ..Default::default()
         };
         let prefs = AppPreferences {
-            plans: BTreeMap::from([
+            plans: IndexMap::from([
                 ("710".to_string(), generated.clone()),
                 ("711".to_string(), external.clone()),
             ]),
@@ -1908,7 +2063,7 @@ mod tests {
         let saved = save(&prefs);
         assert_eq!(2, saved.matches("\"origin\"").count(), "{saved}");
         assert_eq!(
-            BTreeMap::from([
+            IndexMap::from([
                 ("710".to_string(), generated),
                 ("711".to_string(), external),
             ]),
@@ -1921,7 +2076,7 @@ mod tests {
     /// and every descriptor kind; Rust has no reflection, so the mirror encodes a fully populated
     /// preference tree and collects every JSON key it writes. The kind check is structurally
     /// guaranteed: every field of every record is a concrete `String`, number, `bool`, `Option`,
-    /// `Vec`, `BTreeMap`, `BTreeSet` or nested record, so no field can hold arbitrary JSON.
+    /// `Vec`, `IndexMap`, `IndexSet` or nested record, so no field can hold arbitrary JSON.
     #[test]
     fn the_preferences_model_has_no_field_that_could_hold_the_api_key_or_a_raw_payload() {
         let encoded =
@@ -1948,12 +2103,12 @@ mod tests {
         AppPreferences {
             owner_athlete_id: Some("i900001".into()),
             coached_athlete_ids: vec!["i900002".to_string()],
-            athletes: BTreeMap::from([(
+            athletes: IndexMap::from([(
                 "i900002".to_string(),
                 AthleteSettings {
                     volume_ceiling_meters: Some(30_000.0),
                     volume_ceiling_seconds: Some(3_600.0),
-                    hard_effort_activity_ids: BTreeSet::from(["act-1".to_string()]),
+                    hard_effort_activity_ids: IndexSet::from(["act-1".to_string()]),
                     manual_race_results: vec![ManualRaceRecord {
                         date: "2026-10-17".into(),
                         distance_meters: 10_000.0,
@@ -1964,7 +2119,7 @@ mod tests {
                         note: "Arch".into(),
                         resolved_on: Some("2026-11-10".into()),
                     }],
-                    rejected_fingerprints: BTreeSet::from(["rule-3:abc123".to_string()]),
+                    rejected_fingerprints: IndexSet::from(["rule-3:abc123".to_string()]),
                     away_periods: vec![AwayPeriodRecord {
                         first: "2027-03-10".into(),
                         last: "2027-03-12".into(),
@@ -1979,8 +2134,8 @@ mod tests {
                     }),
                 },
             )]),
-            plans: BTreeMap::from([("720".to_string(), fully_populated_plan())]),
-            athlete_names: BTreeMap::from([("i900002".to_string(), "Bea".to_string())]),
+            plans: IndexMap::from([("720".to_string(), fully_populated_plan())]),
+            athlete_names: IndexMap::from([("i900002".to_string(), "Bea".to_string())]),
             display: DisplayPrefs {
                 units: Some("MILES".into()),
                 theme: "LIGHT".into(),
@@ -2023,16 +2178,16 @@ mod tests {
             taper_weeks: Some(3),
             down_week_every: Some(2),
             down_week_indexes: vec![3],
-            replaced_longest_runs: BTreeMap::from([(1, 10_000.0)]),
-            replaced_volumes: BTreeMap::from([(1, 20_000.0)]),
+            replaced_longest_runs: IndexMap::from([(1, 10_000.0)]),
+            replaced_volumes: IndexMap::from([(1, 20_000.0)]),
             stretches: vec![StretchRecord {
                 first: "2027-03-10".into(),
                 last: "2027-03-12".into(),
                 availability: "LIMITED".into(),
                 cap_sec: Some(2_700),
             }],
-            limited_weekdays: BTreeMap::from([("SAT".to_string(), Some(1))]),
-            run_caps: Some(BTreeMap::from([("TUE".to_string(), 10.0)])),
+            limited_weekdays: IndexMap::from([("SAT".to_string(), Some(1))]),
+            run_caps: Some(IndexMap::from([("TUE".to_string(), 10.0)])),
             run_days: Some(vec!["TUE".to_string()]),
             long_run_day: Some("SAT".to_string()),
             levels: Some(WeekLevelsRecord {
@@ -2047,28 +2202,28 @@ mod tests {
                 last: "2026-12-13".into(),
             }),
             post_race_volume: Some(5_000.0),
-            moved_events: BTreeMap::from([(
+            moved_events: IndexMap::from([(
                 1,
                 MovedEventRecord {
                     workout_id: 10,
                     athlete_id: "i900002".into(),
                 },
             )]),
-            moved_workouts: BTreeMap::from([(3_001, "2026-12-09".to_string())]),
+            moved_workouts: IndexMap::from([(3_001, "2026-12-09".to_string())]),
             accepted_deviations: vec![AcceptedDeviationRecord {
                 workout_id: 3_001,
                 date: "2026-12-09".into(),
                 label: "Limited day".into(),
                 week_monday: Some("2026-12-07".into()),
                 reason: "Kept short".into(),
-                targets: BTreeMap::from([(3_003, "2026-12-13".to_string())]),
+                targets: IndexMap::from([(3_003, "2026-12-13".to_string())]),
             }],
             build_peak_week: Some(64_373.76),
             built_on: Some("2026-12-01".into()),
             paces_estimated: true,
             distance_unit: Some("KM".into()),
             walks_counted: Some(false),
-            deleted_workouts: BTreeMap::from([(
+            deleted_workouts: IndexMap::from([(
                 3_001,
                 DeletedWorkoutRecord {
                     date: "2026-12-09".into(),
@@ -2081,7 +2236,7 @@ mod tests {
                         label: "Limited day".into(),
                         week_monday: None,
                         reason: "Deleted workout".into(),
-                        targets: BTreeMap::new(),
+                        targets: IndexMap::new(),
                     }],
                 },
             )]),
@@ -2100,7 +2255,7 @@ mod tests {
                 activity_id: Some("act-9".into()),
                 projected: true,
             }),
-            shared_details_pending: BTreeSet::from(["goal".to_string()]),
+            shared_details_pending: IndexSet::from(["goal".to_string()]),
             shared_details_baseline: Some(SharedPlanDetailsBaseline {
                 goal_time_sec: Some(3_300),
                 goal_before_layoff: Some(GoalBeforeLayoffRecord {

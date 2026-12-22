@@ -3,6 +3,7 @@
 //! Kotlin's `TrainingMethod` interface has exactly two implementations (`DanielsMethod`, `SinglesMethod`); in Rust
 //! they are the variants of one closed enum, so a method is a value, not a trait object.
 
+use crate::num::KotlinSum;
 use std::collections::HashMap;
 
 use crate::constants::{
@@ -159,7 +160,7 @@ impl TrainingMethod {
     /// no longer than another of its runs, as the generator splits a week of too few runs evenly. A capped run
     /// counts as a run fewer, so a 3-run week with one capped run is judged as a 2-run week (not an exception).
     pub fn long_run_passes_share(&self, run: f64, week_runs: &[f64], capped_runs: i32) -> bool {
-        let total: f64 = week_runs.iter().sum();
+        let total: f64 = week_runs.iter().kotlin_sum();
         run <= self.long_run_max_share() * total + VOLUME_EPSILON
             || (!self.long_run_share_binds(week_runs.len() as i32 - capped_runs)
                 && week_runs

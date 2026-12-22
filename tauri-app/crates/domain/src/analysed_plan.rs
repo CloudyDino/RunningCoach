@@ -1,5 +1,6 @@
 //! A folder's workouts classified under a method — AnalysedPlan.kt.
 
+use crate::num::KotlinSum;
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
@@ -71,6 +72,19 @@ impl AnalysedPlan {
             .iter()
             .filter(|cw| cw.week_index == i)
             .map(|cw| cw.volume)
-            .sum()
+            .kotlin_sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::rule_fixtures::{danjels, plan};
+
+    /// Kotlin's `sumOf` folds from `0.0`; Rust's `f64` sum starts at `-0.0`, which would show an empty
+    /// week as "-0.0 mi".
+    #[test]
+    fn an_empty_week_has_positive_zero_volume() {
+        let empty = plan(&[], danjels(), None);
+        assert_eq!(0.0f64.to_bits(), empty.week_volume(0).to_bits());
     }
 }

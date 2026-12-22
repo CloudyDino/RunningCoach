@@ -6,6 +6,7 @@
 
 use crate::decimal_format::{distance_figure, format_decimal, DecimalError};
 use crate::num::kotlin_round;
+use crate::num::KotlinSum;
 use crate::time_format::{step_duration_text, whole_minutes};
 use crate::workout_model::{
     metric_distance_text, step_labels, DistanceUnit, LeafStep, StepIntensity, StepNode, TitleStyle,
@@ -67,7 +68,10 @@ pub fn derive(
     let leaves = doc.leaves();
     Ok(match style {
         TitleStyle::Distance => {
-            let total: f64 = leaves.iter().map(|l| l.distance_m.unwrap_or(0.0)).sum();
+            let total: f64 = leaves
+                .iter()
+                .map(|l| l.distance_m.unwrap_or(0.0))
+                .kotlin_sum();
             format!("{base} {}", distance(total, unit)?)
         }
         TitleStyle::Minutes => {
@@ -186,7 +190,7 @@ fn easy_distance(doc: &WorkoutDoc, exclude: Option<usize>) -> f64 {
         .enumerate()
         .filter(|(i, _)| Some(*i) != exclude)
         .map(|(_, l)| l.distance_m.unwrap_or(0.0))
-        .sum()
+        .kotlin_sum()
 }
 
 /// One rep's work: its duration in a minutes-budget plan, else its distance: a round metric rep, or any rep of a

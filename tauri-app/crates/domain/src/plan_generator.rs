@@ -9,6 +9,7 @@
 //! `Cell`) so the build closures can capture `&self`; Kotlin's `by lazy` taper recomputes per call here (see
 //! DECISIONS.md). Kotlin's `object PlanGenerator` functions are module functions.
 
+use crate::num::KotlinSum;
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -152,7 +153,7 @@ fn volume_in(workouts: &[PlannedWorkout], week_index: i32) -> f64 {
         .iter()
         .filter(|w| w.week_index == week_index)
         .map(|w| w.volume)
-        .sum()
+        .kotlin_sum()
 }
 
 /// Weekdays every training week runs on, the quality days among them, and the race week's easy days before the
@@ -197,7 +198,7 @@ impl Week {
         quality_days: Vec<DayNum>,
         run_limit: Option<f64>,
     ) -> Week {
-        let volume: f64 = workouts.iter().map(|w| w.volume).sum();
+        let volume: f64 = workouts.iter().map(|w| w.volume).kotlin_sum();
         Week {
             index,
             workouts,
@@ -1292,7 +1293,7 @@ impl PlanContext {
         let index = week.index;
         let quality_days = week.quality_days.clone();
         let run_limit = week.run_limit;
-        let volume: f64 = kept.iter().map(|d| d.volume).sum();
+        let volume: f64 = kept.iter().map(|d| d.volume).kotlin_sum();
         let before_away = if kept != week.workouts {
             Some(Box::new(week))
         } else {
@@ -1522,7 +1523,7 @@ impl PlanContext {
                         share_trim,
                         race.volume,
                         held_days::kept(
-                            planned.iter().map(|d| d.volume).sum::<f64>(),
+                            planned.iter().map(|d| d.volume).kotlin_sum(),
                             days.len() as i32,
                             held.away.len() as i32,
                         ),
@@ -1721,7 +1722,7 @@ impl<'a> RaceWeek<'a> {
             .collect();
         // Keeping its long run, the week runs its race in a session's place, so the race counts against its budget.
         let left = self.budget
-            - fixed.iter().map(|d| d.volume).sum::<f64>()
+            - fixed.iter().map(|d| d.volume).kotlin_sum()
             - if self.long.is_none() {
                 0.0
             } else {
@@ -1803,7 +1804,7 @@ impl<'a> RaceWeek<'a> {
             self.plan
                 .easy_run(self.plan.date_in(self.index, day), units)
         }));
-        if runs.iter().map(|d| d.volume).sum::<f64>() <= budget + volume_math::VOLUME_EPSILON
+        if runs.iter().map(|d| d.volume).kotlin_sum() <= budget + volume_math::VOLUME_EPSILON
             && trimmed.len() == easy.len()
         {
             Some(runs)
@@ -1853,7 +1854,7 @@ impl<'a> RaceWeek<'a> {
                 self.plan
                     .easy_run(self.plan.date_in(self.index, day), units)
             }));
-            let kept = runs.iter().map(|d| d.volume).sum::<f64>();
+            let kept = runs.iter().map(|d| d.volume).kotlin_sum();
             let sized = session_target;
             session_target = session_target.min(kept);
             if drafts.is_empty()
@@ -1866,7 +1867,7 @@ impl<'a> RaceWeek<'a> {
         }
         // Sessions the week cannot hold leave it easy.
         if !session_days.is_empty()
-            && runs.iter().map(|d| d.volume).sum::<f64>() > target + volume_math::VOLUME_EPSILON
+            && runs.iter().map(|d| d.volume).kotlin_sum() > target + volume_math::VOLUME_EPSILON
         {
             let combined: Vec<DayNum> = easy_days
                 .iter()
@@ -1891,7 +1892,7 @@ impl<'a> RaceWeek<'a> {
         if self.share_trim {
             self.plan.within_share(
                 easy,
-                self.race_volume + sessions.iter().map(|d| d.volume).sum::<f64>(),
+                self.race_volume + sessions.iter().map(|d| d.volume).kotlin_sum(),
             )
         } else {
             easy.to_vec()
@@ -2256,7 +2257,7 @@ impl PlanContext {
                 )
             })
             .collect();
-        let shakeout_volume: f64 = shakeouts.iter().map(|d| d.volume).sum();
+        let shakeout_volume: f64 = shakeouts.iter().map(|d| d.volume).kotlin_sum();
         let mut t = target;
         let mut kept: Option<Week> = None;
         // What an Upper week's cap holds it to, its sessions sized for that instead of its target.
@@ -2373,7 +2374,7 @@ impl PlanContext {
                     - sessions
                         .iter()
                         .map(|s| volume_of(s, self.volume_unit, false))
-                        .sum::<f64>(),
+                        .kotlin_sum(),
                 self.unit,
             )
             .max(0);
@@ -2623,7 +2624,7 @@ impl PlanContext {
             return units;
         }
         let share = self.spec.method.long_run_max_share()
-            * (units as f64 * self.unit + others.iter().map(|d| d.volume).sum::<f64>());
+            * (units as f64 * self.unit + others.iter().map(|d| d.volume).kotlin_sum());
         if self
             .spec
             .method
@@ -2986,13 +2987,13 @@ impl PlanContext {
             .iter()
             .filter(|w| out.contains(&day_num(w.date)))
             .map(|w| w.volume)
-            .sum();
+            .kotlin_sum();
         let long_units = self.whole_units(
             week.workouts
                 .iter()
                 .filter(|w| w.kind == WorkoutKind::Long)
                 .map(|w| w.volume)
-                .sum::<f64>(),
+                .kotlin_sum(),
         );
         let taper_roles = Roles {
             long: roles.long.filter(|d| long_out != Some(*d)),
@@ -3088,7 +3089,7 @@ impl PlanContext {
                     ))
             })
             .map(|d| d.volume)
-            .sum();
+            .kotlin_sum();
         let mut volumes: Vec<f64> = training.iter().map(|w| w.volume()).collect();
         volumes.push(race_week_kept);
         // The shape judges race week by its training, as rule 5 does ([`crate::daniels_plan_builder::shape_volume`]).
@@ -3099,7 +3100,7 @@ impl PlanContext {
             .collect();
         let mut shape_volumes: Vec<f64> = training.iter().map(|w| w.volume()).collect();
         shape_volumes.push(daniels_plan_builder::shape_volume(
-            race_week.iter().map(|d| d.volume).sum::<f64>(),
+            race_week.iter().map(|d| d.volume).kotlin_sum(),
             &races,
             Some(self.spec.current_volume),
         ));
@@ -3341,7 +3342,7 @@ pub fn keeps_away_share(plan: &GeneratedPlan, unheld: &GeneratedPlan) -> bool {
                 .iter()
                 .filter(|w| w.week_index == week && w.kind != WorkoutKind::Race)
                 .map(|w| w.volume)
-                .sum::<f64>()
+                .kotlin_sum()
         };
         volume(plan)
             <= volume(unheld) * (run_days.len() as i32 - away_days) as f64 / run_days.len() as f64
@@ -3605,7 +3606,7 @@ pub fn volume_of(steps: &[StepNode], unit: VolumeUnit, walks_counted: bool) -> f
     .leaves()
     .iter()
     .map(|l| l.volume(unit, walks_counted))
-    .sum()
+    .kotlin_sum()
 }
 
 /// The `count` `candidates` that, with `fixed`, spread most evenly round the week: the smallest gap is maximised,

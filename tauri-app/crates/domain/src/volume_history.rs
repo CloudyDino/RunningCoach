@@ -1,5 +1,6 @@
 //! Activity-based progression inputs shared by desktop and browser — VolumeHistory.kt.
 
+use crate::num::KotlinSum;
 use chrono::{Duration, NaiveDate};
 
 use crate::calendar_math::monday_on_or_before;
@@ -67,7 +68,7 @@ pub fn current_volume(
     if volumes.is_empty() {
         return None;
     }
-    Some(volumes.iter().sum::<f64>() / volumes.len() as f64)
+    Some(volumes.iter().kotlin_sum() / volumes.len() as f64)
 }
 
 /// Whether [`current_volume`] leaves `week` out as saying nothing of capacity: it overlaps a LIMITED

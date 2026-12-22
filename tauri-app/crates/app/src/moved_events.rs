@@ -4,8 +4,7 @@
 //! 155: by the move, the replace that deletes a plan's workouts, the analysis, the calendar and
 //! the dashboard alike.
 
-use std::collections::BTreeMap;
-
+use indexmap::IndexMap;
 use runningcoach_data::preference_records::PlanRecord;
 use runningcoach_domain::calendar_event::CalendarEvent;
 
@@ -21,12 +20,12 @@ pub fn of(
     owner_id: &str,
     athlete_id: &str,
     events: &[CalendarEvent],
-) -> BTreeMap<i64, i64> {
+) -> IndexMap<i64, i64> {
     let own = match record {
         Some(record) if record.owner_id == owner_id && Some(record.folder_id) == folder_id => {
             record
         }
-        _ => return BTreeMap::new(),
+        _ => return IndexMap::new(),
     };
     let unlinked: Vec<i64> = events
         .iter()
@@ -41,8 +40,6 @@ pub fn of(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use chrono::NaiveDate;
     use runningcoach_data::preference_records::{MovedEventRecord, PlanRecord};
     use runningcoach_domain::calendar_event::CalendarEvent;
@@ -59,7 +56,7 @@ mod tests {
             owner_id: "owner".to_string(),
             athlete_id: "athlete".to_string(),
             method: "synthetic".to_string(),
-            moved_events: BTreeMap::from([
+            moved_events: IndexMap::from([
                 (1, moved_event(101, "athlete")),
                 (2, moved_event(102, "athlete")),
                 (3, moved_event(103, "athlete")),
@@ -90,19 +87,19 @@ mod tests {
 
         assert_eq!(
             of(Some(&record), Some(10), "owner", "athlete", &events),
-            BTreeMap::from([(1, 101), (2, 102)])
+            IndexMap::from([(1, 101), (2, 102)])
         );
         assert_eq!(
             of(Some(&record), Some(11), "owner", "athlete", &events),
-            BTreeMap::new()
+            IndexMap::<i64, i64>::new()
         );
         assert_eq!(
             of(Some(&record), Some(10), "other", "athlete", &events),
-            BTreeMap::new()
+            IndexMap::<i64, i64>::new()
         );
         assert_eq!(
             of(None, Some(10), "owner", "athlete", &events),
-            BTreeMap::new()
+            IndexMap::<i64, i64>::new()
         );
     }
 

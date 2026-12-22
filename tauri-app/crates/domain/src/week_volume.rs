@@ -1,5 +1,6 @@
 //! One Monday–Sunday week of running volume — WeekVolume.kt.
 
+use crate::num::KotlinSum;
 use chrono::{Duration, NaiveDate};
 
 use crate::calendar_math::monday_on_or_before;
@@ -56,7 +57,10 @@ pub fn weekly_volumes(
         let runs = by_week.get(&week).unwrap_or(&empty);
         out.push(WeekVolume {
             week_start: week,
-            distance_m: runs.iter().map(|a| a.distance_m.unwrap_or(0.0)).sum(),
+            distance_m: runs
+                .iter()
+                .map(|a| a.distance_m.unwrap_or(0.0))
+                .kotlin_sum(),
             moving_time_sec: runs
                 .iter()
                 .map(|a| a.moving_time_sec.unwrap_or(0) as i64)

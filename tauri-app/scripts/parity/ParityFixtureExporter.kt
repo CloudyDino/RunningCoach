@@ -1,6 +1,8 @@
 package com.runningcoach.domain
 
+import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanGrid
+import com.runningcoach.testing.withBasis
 import com.runningcoach.domain.rules.AwayRule
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.QualityRules
@@ -28,51 +30,315 @@ class ParityFixtureExporter {
     fun exportParityFixtures() {
         val output = Path.of(checkNotNull(System.getenv("RC_PARITY_OUTPUT_DIR")))
         Files.createDirectories(output)
-        exportPlans(output.resolve("plan-corpus.tsv"))
+        Files.deleteIfExists(output.resolve("plan-corpus.tsv"))
+        exportPlans(output.resolve("plan-corpus.tsv.gz"))
         exportRules(output.resolve("rule-corpus.tsv"))
+        RecordFormatExporter.export(output.resolve("record-formats.tsv"))
     }
 
+    /**
+     * Every PlanGrid case plus [extraCases], one row each: the full request (so the Rust side decodes it rather than
+     * rebuilding fixture defaults), the validation outcome with each error's field and message, and for a plan its
+     * workouts, weeks, intent and week-1 guard. Gzipped: the corpus is mostly hashes.
+     */
     private fun exportPlans(path: Path) {
-        val lines = ArrayList<String>(PlanGrid.cases.size + 1)
+        val cases =
+            PlanGrid.cases.map { it.key to PlanGrid.request(it) } + extraCases()
+        val lines = ArrayList<String>(cases.size + 1)
         lines +=
-            "# key\tmethod\tdistanceBits\truns\tweeks\tmilesBits\tceiling\tvdotBits\tunit\t" +
-            "downWeeks\tpastPeak\tstatus\tdefaultBits\tworkouts\tweeksSummary\tintentHash\tlongestWeek1Bits"
-        for (case in PlanGrid.cases) {
-            val outcome = PlanGrid.outcome(case)
-            val prefix =
-                listOf(
-                    case.key,
-                    case.method.id,
-                    bits(case.distanceM),
-                    case.runs,
-                    case.weeks,
-                    bits(case.miles),
-                    case.ceiling.name,
-                    bits(case.vdot),
-                    case.unit,
-                    case.downWeeks,
-                    case.pastPeak,
-                ).joinToString("\t")
-            when (outcome) {
-                is PlanGrid.Outcome.NotOk ->
-                    lines += "$prefix\tINVALID\t-\t-\t-\t${sha(outcome.validation)}\t-"
-                is PlanGrid.Outcome.Plan -> {
-                    val plan = outcome.plan
+            "# key\trequest\tstatus\tvalidation\tdefaultBits\tworkouts\tweeksSummary\tintentHash\tlongestWeek1Bits"
+        for ((key, request) in cases) {
+            val default = if (request.volumeCeiling == null) PlanRequestValidator.defaultCeiling(request) else null
+            val prefix = listOf(key, encodeRequest(request)).joinToString("\t")
+            when (val validation = PlanRequestValidator.validate(request.copy(volumeCeiling = request.volumeCeiling ?: default))) {
+                is PlanValidation.Ok -> {
+                    val plan = PlanGenerator.generate(validation.spec)
                     lines +=
                         listOf(
                             prefix,
                             "PLAN",
-                            outcome.default?.let(::bits) ?: "-",
+                            "-",
+                            default?.let(::bits) ?: "-",
                             workouts(plan),
                             weeks(plan),
                             intent(plan),
                             plan.longestWeek1Run?.let(::bits) ?: "-",
                         ).joinToString("\t")
                 }
+                is PlanValidation.Invalid ->
+                    lines +=
+                        "$prefix\tINVALID\t${validation.errors.joinToString(";") { "${it.field}=${b64(it.message)}" }}\t" +
+                        "${default?.let(::bits) ?: "-"}\t-\t-\t-\t-"
+                is PlanValidation.Blocked ->
+                    lines += "$prefix\tBLOCKED\t${b64(validation.message)}\t${default?.let(::bits) ?: "-"}\t-\t-\t-\t-"
             }
         }
-        Files.write(path, lines.joinToString("\n").plus("\n").toByteArray(StandardCharsets.UTF_8))
+        java.util.zip.GZIPOutputStream(Files.newOutputStream(path)).use { out ->
+            out.write(lines.joinToString("\n").plus("\n").toByteArray(StandardCharsets.UTF_8))
+        }
     }
+
+    /** Every field of [r], in a fixed text form the Rust parity test decodes field by field. */
+    private fun encodeRequest(r: PlanRequest): String {
+        fun opt(value: Double?) = value?.let(::bits) ?: "-"
+        val anchor =
+            r.anchor?.let {
+                listOf(it.source.name, it.date, bits(it.distanceM), bits(it.timeSec), it.activityId?.let(::b64) ?: "-").joinToString(",")
+            } ?: "-"
+        val goal =
+            when (val g = r.goal) {
+                is PlanGoalInput.Race -> "RACE,${g.date ?: "-"},${bits(g.distanceM)}"
+                is PlanGoalInput.Base -> "BASE,${g.weeks}"
+                PlanGoalInput.Maintenance -> "MAINTENANCE"
+                is PlanGoalInput.PostRace ->
+                    "POST_RACE,${g.race?.let { "${it.raceDate}:${bits(it.raceDistanceM)}" } ?: "-"},${opt(g.vRace)}"
+            }
+        val b = r.basis
+        val basis =
+            listOf(
+                opt(b.currentVolume),
+                opt(b.recentLongestRun),
+                b.currentVolumeEdited,
+                opt(b.peakWeek),
+                b.recentRuns.joinToString(";") { "${it.date}:${bits(it.volume)}" },
+            ).joinToString(",")
+        val a = r.availability
+        val availability =
+            listOf(
+                a.days.entries.joinToString(";") { "${it.key}:${it.value.availability.name}:${it.value.capSec ?: "-"}" },
+                a.earlierStretches.joinToString(";") { "${it.first}:${it.last}" },
+                a.earlierVPre.entries.joinToString(";") { "${it.key}:${bits(it.value)}" },
+            ).joinToString(",")
+        return listOf(
+            b64(r.name),
+            r.method.id,
+            anchor,
+            goal,
+            r.startDate ?: "-",
+            r.runsPerWeek,
+            r.unavailableDays.sortedBy { it.ordinal }.joinToString(";") { it.name },
+            r.longRunDay.name,
+            opt(r.volumeCeiling),
+            r.today,
+            basis,
+            r.goalTimeSec ?: "-",
+            r.downWeekEvery ?: "-",
+            availability,
+            r.limitedWeekdays.entries.sortedBy { it.key.ordinal }.joinToString(";") { "${it.key.name}:${it.value ?: "-"}" },
+            r.distanceUnit.name,
+            r.anchorProjected,
+        ).joinToString("|")
+    }
+
+    /**
+     * Requests beyond PlanGrid's Race axes (review D2): Base, Maintenance and Post-race goals, the 4-run Base
+     * hill-sprint guard case, away stretches and limited days (held weeks and their rise-cap exemptions), multi-run
+     * recent histories for the 1.3x 30-day spike guard, the edited-current-volume flag, and requests the validator
+     * rejects or blocks.
+     */
+    private fun extraCases(): List<Pair<String, PlanRequest>> =
+        buildList {
+            val methods = listOf(DanielsMethod(), SinglesMethod())
+            var index = 0
+            fun unit() = if ((index / 2) % 3 == 0) DistanceUnit.KM else DistanceUnit.MI
+            fun vdot() = if (index % 2 == 0) 33.8 else 50.0
+
+            fun basic(
+                method: TrainingMethod,
+                runs: Int,
+                miles: Double,
+                vdot: Double,
+                planType: PlanType = PlanType.RACE,
+                weeks: Int = 12,
+                raceDistanceM: Double = TEN_K_M,
+                longRunDay: java.time.DayOfWeek = java.time.DayOfWeek.SUNDAY,
+                postRace: RecoveryRace? = null,
+                vRace: Double? = null,
+                downWeekEvery: Int? = null,
+            ): PlanRequest {
+                val mile = PlanGrid.mile(method, vdot)
+                return PlanFixtures.request(
+                    method,
+                    weeks = weeks,
+                    runsPerWeek = runs,
+                    longRunDay = longRunDay,
+                    raceDistanceM = raceDistanceM,
+                    ceiling = null,
+                    anchor = PlanGrid.anchor(vdot),
+                    currentVolume = miles * mile,
+                    recentLongestRun = miles * 0.3 * mile,
+                    downWeekEvery = downWeekEvery,
+                    planType = planType,
+                    baseWeeks = if (planType == PlanType.BASE) weeks else null,
+                    postRace = postRace,
+                    vRace = vRace,
+                )
+            }
+
+            fun add(key: String, request: PlanRequest) {
+                add("extra/${index++}/$key" to request)
+            }
+
+            // Base, Maintenance and Post-race goals.
+            for (method in methods) {
+                for (runs in 3..7) {
+                    for (miles in listOf(12.0, 26.0, 45.0)) {
+                        for (weeks in listOf(8, 12, 19)) {
+                            add(
+                                "${method.id}/BASE/r$runs/v$miles/w$weeks",
+                                basic(method, runs, miles, vdot(), PlanType.BASE, weeks, downWeekEvery = if (index % 2 == 0) 4 else null)
+                                    .copy(distanceUnit = unit()),
+                            )
+                        }
+                        add(
+                            "${method.id}/MAINTENANCE/r$runs/v$miles",
+                            basic(method, runs, miles, vdot(), PlanType.MAINTENANCE).copy(distanceUnit = unit()),
+                        )
+                        for (distance in listOf(FIVE_K_M, HALF_MARATHON_M, MARATHON_M)) {
+                            val race = RecoveryRace(PlanFixtures.START.minusDays(1).toKotlinLocalDate(), distance)
+                            val v = vdot()
+                            val current = miles * PlanGrid.mile(method, v)
+                            add(
+                                "${method.id}/POST_RACE/r$runs/v$miles/d${distance.toInt()}",
+                                basic(method, runs, miles, v, PlanType.POST_RACE, postRace = race, vRace = current)
+                                    .copy(distanceUnit = unit()),
+                            )
+                        }
+                    }
+                    for (distance in listOf(FIVE_K_M, HALF_MARATHON_M, MARATHON_M)) {
+                        add("${method.id}/POST_RACE/athlete/r$runs/d${distance.toInt()}", PlanFixtures.postRaceRequest(method, distance, runsPerWeek = runs))
+                    }
+                }
+            }
+
+            // The 4-run Base hill-sprint guard: Daniels, 6 mi a week, the long run on Saturday, 3-5 runs.
+            for (runs in 3..5) {
+                for (weeks in listOf(8, 12, 19)) {
+                    add(
+                        "DANIELS/BASE/hill-guard/r$runs/w$weeks",
+                        basic(DanielsMethod(), runs, 6.0, 33.8, PlanType.BASE, weeks, longRunDay = java.time.DayOfWeek.SATURDAY),
+                    )
+                }
+            }
+
+            // Away stretches and limited days: held weeks and their rise-cap exemptions.
+            val start = PlanFixtures.START
+            val variants: List<Pair<String, (TrainingMethod, Int, Int, Double) -> PlanRequest>> =
+                listOf(
+                    "away-week3" to { m, r, w, d ->
+                        PlanFixtures.athleteRequest(m, r, w, availability = PlanFixtures.away(start.plusWeeks(2)..start.plusWeeks(2).plusDays(6)))
+                            .copy(goal = PlanGoalInput.Race((PlanFixtures.request(m, weeks = w).goal as PlanGoalInput.Race).date, d))
+                    },
+                    "away-midweek5" to { m, r, w, d ->
+                        PlanFixtures.athleteRequest(m, r, w, availability = PlanFixtures.away(start.plusWeeks(4).plusDays(1)..start.plusWeeks(4).plusDays(3)))
+                            .copy(goal = PlanGoalInput.Race((PlanFixtures.request(m, weeks = w).goal as PlanGoalInput.Race).date, d))
+                    },
+                    "limited-wednesday" to { m, r, w, d ->
+                        PlanFixtures.athleteRequest(m, r, w, limitedWeekdays = mapOf(java.time.DayOfWeek.WEDNESDAY to 30 * 60))
+                            .copy(goal = PlanGoalInput.Race((PlanFixtures.request(m, weeks = w).goal as PlanGoalInput.Race).date, d))
+                    },
+                    "limited-days-week4" to { m, r, w, d ->
+                        PlanFixtures.athleteRequest(
+                            m,
+                            r,
+                            w,
+                            availability =
+                                PlanFixtures.away(
+                                    start.plusWeeks(3)..start.plusWeeks(3).plusDays(6),
+                                    availability = Availability.LIMITED,
+                                    capSec = 40 * 60,
+                                ),
+                        ).copy(goal = PlanGoalInput.Race((PlanFixtures.request(m, weeks = w).goal as PlanGoalInput.Race).date, d))
+                    },
+                    "away-and-limited" to { m, r, w, d ->
+                        PlanFixtures.athleteRequest(
+                            m,
+                            r,
+                            w,
+                            downWeekEvery = 4,
+                            availability = PlanFixtures.away(start.plusWeeks(5)..start.plusWeeks(5).plusDays(9)),
+                            limitedWeekdays = mapOf(java.time.DayOfWeek.TUESDAY to null, java.time.DayOfWeek.THURSDAY to 45 * 60),
+                        ).copy(goal = PlanGoalInput.Race((PlanFixtures.request(m, weeks = w).goal as PlanGoalInput.Race).date, d))
+                    },
+                )
+            for (method in methods) {
+                for (distance in listOf(TEN_K_M, HALF_MARATHON_M, MARATHON_M)) {
+                    for (runs in listOf(4, 5, 6)) {
+                        for ((name, build) in variants) {
+                            val weeks = if (index % 2 == 0) 12 else 19
+                            add("${method.id}/$name/d${distance.toInt()}/r$runs/w$weeks", build(method, runs, weeks, distance).copy(distanceUnit = unit()))
+                        }
+                    }
+                }
+            }
+
+            // Multi-run recent histories for the 1.3x 30-day spike guard.
+            for (method in methods) {
+                for (distance in listOf(FIVE_K_M, HALF_MARATHON_M, MARATHON_M)) {
+                    for (runs in listOf(3, 5, 7)) {
+                        val v = vdot()
+                        val mile = PlanGrid.mile(method, v)
+                        val base = basic(method, runs, 26.0, v, raceDistanceM = distance)
+                        val kStart = start.toKotlinLocalDate()
+                        fun before(days: Int) = start.minusDays(days.toLong()).toKotlinLocalDate()
+                        add("${method.id}/edge-history/d${distance.toInt()}/r$runs", base.withBasis { copy(recentRuns = PlanFixtures.edgeHistory(method, kStart)) })
+                        add(
+                            "${method.id}/spike-history/d${distance.toInt()}/r$runs",
+                            base.withBasis {
+                                copy(recentRuns = listOf(28, 21, 17, 14, 10, 7, 3).map { RunVolume(before(it), (if (it == 10) 11.0 else 4.0) * mile) })
+                            },
+                        )
+                        add(
+                            "${method.id}/short-history/d${distance.toInt()}/r$runs",
+                            base.withBasis {
+                                copy(recentLongestRun = 5.0 * mile, recentRuns = listOf(26, 19, 12, 5).map { RunVolume(before(it), 5.0 * mile) })
+                            },
+                        )
+                    }
+                }
+            }
+
+            // The edited-current-volume flag.
+            for (method in methods) {
+                for (miles in listOf(12.0, 26.0, 45.0)) {
+                    for (distance in listOf(TEN_K_M, MARATHON_M)) {
+                        for (runs in listOf(4, 6)) {
+                            for (edited in listOf(true, false)) {
+                                val v = vdot()
+                                val mile = PlanGrid.mile(method, v)
+                                add(
+                                    "${method.id}/edited-$edited/v$miles/d${distance.toInt()}/r$runs",
+                                    basic(method, runs, miles, v, raceDistanceM = distance)
+                                        .copy(volumeCeiling = 1.3 * miles * mile)
+                                        .withBasis { copy(currentVolumeEdited = edited, peakWeek = if (edited) null else miles * mile * 1.2) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Requests the validator rejects or blocks: the message and field are compared too.
+            for (method in methods) {
+                val ok = basic(method, 5, 26.0, 41.0)
+                val mile = PlanGrid.mile(method, 41.0)
+                add("${method.id}/invalid/runs8", ok.copy(runsPerWeek = 8))
+                add("${method.id}/invalid/runs0", ok.copy(runsPerWeek = 0))
+                add(
+                    "${method.id}/invalid/long-run-day-unavailable",
+                    ok.copy(unavailableDays = setOf(kotlinx.datetime.DayOfWeek.SUNDAY)),
+                )
+                add("${method.id}/invalid/too-few-days", ok.copy(unavailableDays = kotlinx.datetime.DayOfWeek.entries.take(4).toSet()))
+                add("${method.id}/invalid/ceiling-below-current", ok.copy(volumeCeiling = 10.0 * mile))
+                add("${method.id}/invalid/race-before-start", ok.copy(goal = PlanGoalInput.Race(PlanFixtures.TODAY.toKotlinLocalDate(), TEN_K_M)))
+                add("${method.id}/invalid/race-date-missing", ok.copy(goal = PlanGoalInput.Race(null, TEN_K_M)))
+                add("${method.id}/invalid/no-anchor", ok.copy(anchor = null))
+                add("${method.id}/invalid/base-weeks-0", ok.copy(goal = PlanGoalInput.Base(0)))
+                add("${method.id}/invalid/post-race-missing", ok.copy(goal = PlanGoalInput.PostRace(null, null)))
+                add("${method.id}/invalid/down-weeks-1", ok.copy(downWeekEvery = 1))
+                add("${method.id}/invalid/start-in-past", ok.copy(startDate = PlanFixtures.TODAY.minusDays(7).toKotlinLocalDate()))
+            }
+        }
 
     private fun workouts(plan: GeneratedPlan): String =
         plan.workouts.joinToString(";") { workout ->
@@ -82,9 +348,9 @@ class ParityFixtureExporter {
                 workout.weekIndex,
                 workout.kind.name,
                 bits(workout.volume),
-                sha(workout.name),
-                sha(workout.description),
-                sha(canonical(workout.steps)),
+                sha16(workout.name),
+                sha16(workout.description),
+                sha16(canonical(workout.steps)),
             ).joinToString(",")
         }
 
@@ -151,6 +417,7 @@ class ParityFixtureExporter {
                 "# scenario\tmodule\tresult",
                 weekSpreadScenario(),
                 qualityRuleScenario(),
+                threeZoneScenario(),
                 layoffScenario(),
                 awayScenario(),
                 volumeScenario(),
@@ -316,18 +583,47 @@ class ParityFixtureExporter {
                     RuleFixtures.workout(4, 6, listOf(RuleFixtures.longMi(8.0))),
                 ),
             )
-        val drafts = QualityRules.rule3(RuleFixtures.input(plan))
-        val result =
-            drafts.joinToString(";") {
-                listOf(
-                    it.ruleId,
-                    it.target?.workout?.id ?: it.subject?.workout?.id ?: "-",
-                    sha(it.reason),
-                    it.afterSteps?.let { steps -> sha(canonical(steps)) } ?: "-",
-                    it.comparedValues.joinToString(",") { v -> sha(v) },
-                ).joinToString(":")
-            }
+        val result = QualityRules.rule3(RuleFixtures.input(plan)).joinToString(";") { qualityDraft(it) }
         return "four-t-reps\tQualityRules\t$result"
+    }
+
+    private fun qualityDraft(draft: com.runningcoach.domain.rules.RuleDraft): String =
+        listOf(
+            draft.ruleId,
+            draft.target?.workout?.id ?: draft.subject?.workout?.id ?: "-",
+            sha(draft.reason),
+            draft.afterSteps?.let { steps -> sha(canonical(steps)) } ?: "-",
+            draft.comparedValues.joinToString(",") { v -> sha(v) },
+        ).joinToString(":")
+
+    /**
+     * Rule 3 over a session reaching three zones (E warm-up, T reps, R reps): the session's zone volumes in the
+     * order its steps reach them, the week's zone distance (summed in that order, as `groupBy` keeps it) and the
+     * drafts, whose compared values quote that week distance. A hash-ordered zone map changes the sum's last bit.
+     */
+    private fun threeZoneScenario(): String {
+        val jog = LeafStep(StepLabels.JOG, 60, null, null, RuleFixtures.D_BANDS.rest, StepIntensity.REST)
+        val mixed =
+            listOf(
+                LeafStep(StepLabels.WARM_UP, null, RuleFixtures.mi(1.3), DistanceUnit.MI, RuleFixtures.D_BANDS.e, StepIntensity.WARMUP),
+                RepeatBlock(4, listOf(RuleFixtures.tRep(1.1), jog)),
+                RepeatBlock(5, listOf(RuleFixtures.rRep(0.3), jog)),
+                LeafStep(StepLabels.COOL_DOWN, null, RuleFixtures.mi(0.7), DistanceUnit.MI, RuleFixtures.D_BANDS.e, StepIntensity.COOLDOWN),
+            )
+        val plan =
+            RuleFixtures.plan(
+                listOf(
+                    RuleFixtures.workout(1, 0, listOf(RuleFixtures.easyMi(5.3))),
+                    RuleFixtures.workout(2, 1, mixed),
+                    RuleFixtures.workout(3, 3, listOf(RuleFixtures.easyMi(5.3))),
+                    RuleFixtures.workout(4, 6, listOf(RuleFixtures.longMi(8.7))),
+                ),
+            )
+        val session = plan.workouts.single { it.workout.id == 2L }
+        val zones = session.zoneDistanceM.entries.joinToString(",") { "${it.key.name}:${bits(it.value)}" }
+        val week = bits(plan.week(0).sumOf { it.zoneDistanceM.values.sum() })
+        val drafts = QualityRules.rule3(RuleFixtures.input(plan)).joinToString(";") { qualityDraft(it) }
+        return "three-zones\tQualityRules\t$zones|$week|$drafts"
     }
 
     private fun layoffScenario(): String {
@@ -386,6 +682,9 @@ class ParityFixtureExporter {
             .getInstance("SHA-256")
             .digest(value.toByteArray(StandardCharsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
+
+    /** The first 64 bits of [sha]: plenty to catch a difference, a quarter of the corpus size. */
+    private fun sha16(value: String): String = sha(value).take(16)
 
     private fun String?.orElse(other: String): String = this ?: other
 
