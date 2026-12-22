@@ -4,6 +4,7 @@
   import Icon from "./components/Icon.svelte";
   import Modal from "./components/Modal.svelte";
   import Connect from "./Connect.svelte";
+  import Calendar from "./screens/Calendar.svelte";
   import Dashboard from "./screens/Dashboard.svelte";
   import type { PlatformChrome } from "./platform";
   import type { AppState, Services, Tab } from "./services/types";
@@ -13,6 +14,7 @@
   let tab = $state<Tab>("Dashboard");
   let session = $state.raw<AppState>();
   let loading = $state(true);
+  let ready = $state(false);
   let error = $state("");
   let panelError = $state("");
   let overlay = $state<"athletes" | "add" | "shortcuts">();
@@ -32,7 +34,7 @@
 
   async function refresh() {
     error = "";
-    try { await services.refresh(); }
+    try { await services.refresh(); ready = true; }
     catch (e) { error = (e as Error).message; }
     finally { loading = false; }
   }
@@ -113,9 +115,14 @@
               {/if}
             </div>
           {/if}
-          {#if loading}<p class="notice muted" role="status">Loading…</p>
-          {:else if error}<div class="notice row"><p class="error" role="alert">{error}</p><button onclick={refresh}>Try again</button></div>
-          {:else if tab === "Dashboard"}<Dashboard {session} {services} {navigate} />{/if}
+          {#if loading}<p class="notice muted" role="status">Loading…</p>{/if}
+          {#if error}<div class="notice row"><p class="error" role="alert">{error}</p><button onclick={refresh}>Try again</button></div>{/if}
+          {#if ready}
+            {#key session.athleteId}
+              {#if tab === "Dashboard"}<Dashboard {session} {services} {navigate} />
+              {:else if tab === "Calendar"}<Calendar {session} {services} shortcuts={chrome.capabilities.shortcuts} />{/if}
+            {/key}
+          {/if}
         </main>
         {#if chrome.links.length}
           <footer class="web-footer row">{#each chrome.links as link (link.label)}<a href={link.href}>{link.label}</a>{/each}</footer>

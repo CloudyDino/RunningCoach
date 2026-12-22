@@ -11,7 +11,7 @@ export interface Connection { method: "OAuth" | "API key"; ownerId: string; reme
 export type WorkoutKind = "Easy" | "Long" | "Threshold" | "Intervals" | "Race" | "Strength";
 export interface Workout {
   id: string; day: Day; title: string; kind: WorkoutKind; miles: number; minutes: number;
-  notes: string; planId?: string;
+  notes: string; planId?: string; deviation?: string;
 }
 export interface Run { id: string; day: Day; title: string; miles: number; minutes: number; hard: boolean; race?: boolean }
 export interface FitnessPoint { day: Day; fitness: number; fatigue: number; projected?: boolean }
@@ -66,7 +66,7 @@ export interface Services {
   setPreferences(patch: Partial<Preferences>): Promise<void>;
   dashboard(): DashboardState;
   reviewMove(workoutId: string, target: Day): MoveReview;
-  moveWorkout(review: MoveReview): Promise<void>;
+  moveWorkout(review: MoveReview, deviation?: string): Promise<void>;
   saveWorkout(workout: Workout): Promise<void>;
   deleteWorkout(id: string): Promise<Workout>;
   restoreWorkout(workout: Workout): Promise<void>;

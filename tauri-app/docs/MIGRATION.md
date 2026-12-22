@@ -316,6 +316,7 @@ This is UI migration tracking, not a claim that the Rust service or Kotlin behav
 | Kotlin files | Svelte coverage |
 |---|---|
 | `DashboardScreen`, `DashboardContent`, `DashboardViews`, `DashboardCards`, `DashboardFigures`, `DashboardFitness`, `DashboardReadiness`, `DashboardHolder`, `DashboardState`, `Season`, `FitnessChartView`, `FitnessFormView` | Dashboard, season, distance bars, workout profile, readiness/trends, fitness and textual chart, recent runs, paces and upcoming workouts. Uses synthetic read projections rather than reproducing Kotlin calculations. |
+| `CalendarScreen`, `CalendarGrid`, `CalendarMonth`, `CalendarAgenda`, `CalendarPhone`, `CalendarHolder`, `CalendarState`, `CalendarSession`, `CalendarKeyboard`, `CalendarMove`, `CalendarMoves`, `CalendarDelete`, `CalendarDeletes`, `CalendarLoose`, `CalendarEditActions`, `LooseCalendarActions`, `CalendarRecovery`, `CalendarWriteFailure`, `WorkoutDetail`, `SpanDetail`, `SpanEditorHolder`, `SpanEditorSection`, `SpanEditorState` | Month, agenda, folder picker, workout details, pointer/keyboard move path, simulated rule review and deviation, deletion and undo, loose-workout editor, range drag and time-off editor, pending-write controls. Detailed Kotlin read-back, pairing, verification and rule states are not yet mirrored. |
 
 ### 4. Parity-harness follow-ups
 

@@ -182,13 +182,15 @@ export class StubServices implements Services {
   }
 
   // BACKEND: CalendarMoves and runningcoach-domain CalendarWorkoutEdits.
-  moveWorkout(review: MoveReview) {
+  moveWorkout(review: MoveReview, deviation?: string) {
     return this.write(() => {
       const current = this.reviewMove(review.workout.id, review.target);
       if (JSON.stringify(current) !== JSON.stringify(review)) throw new Error("The calendar changed. Review the move again.");
       if (current.target === current.workout.day) return;
+      if (current.warnings.length && !deviation?.trim()) throw new Error("Enter a reason to accept the deviation.");
+      if (deviation && deviation.length > 200) throw new Error("That would make the reason longer than 200 characters.");
       this.athlete.workouts.forEach(w => {
-        if (w.id === current.workout.id) w.day = current.target;
+        if (w.id === current.workout.id) { w.day = current.target; w.deviation = deviation; }
         else if (w.id === current.swap?.id) w.day = current.workout.day;
       });
     }, "Calendar");
