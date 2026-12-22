@@ -3,7 +3,33 @@
 The desktop and browser entry points inject the same `Services` implementation from `packages/ui`.
 It makes no network requests and never retains a submitted key or OAuth token. Changes last for the
 life of the running app; the remember checkbox records a session preference, not credentials.
-The fixture clock is 9 December 2026, the clock used by Kotlin's `ScreenshotsTest`.
+The fixture clock is 9 December 2026, the clock used by Kotlin's `ScreenshotsTest`; screens read it from
+`AppState.today` (Kotlin `AthleteClock`), never from a constant.
+
+## Boundary shape
+
+`Services` (`services/types.ts`) is the holder layer. Every intent is async, so each can become a Tauri
+`invoke` or a Wasm call unchanged. State is pushed through `subscribe` as one `AppState` carrying
+holder-shaped state modelled on Kotlin's `*State` classes: `dashboard` (`DashboardState`, a `Loadable`),
+`calendar` (`CalendarState`: month, folder, weeks with done/planned/missed figures, the selected entry),
+`generator` (`GeneratorState`: draft, field errors, anchor, history weeks and the preview with VDOT,
+notices, checks and per-workout loads), `suggestions` (`SuggestionsState`: filter, plan, groups, Away
+periods with their affected workouts, injury, the Realign suggestion), `realign` and `timeOff`. Holder
+state lives in the service per athlete, above the tab switch, as Kotlin's `ConnectedShell` scopes its
+holders, so the plan draft, the Suggestions filter and the Calendar month survive a tab change.
+
+Screens hold only view state (open dialogs, touched fields, focus) and import nothing from `services/`
+but types. Only `services/` modules are replaced when the real backend lands:
+
+| Stub module | Stands in for | Future owner |
+|---|---|---|
+| `services/stub.ts` | Every intent and the per-athlete holder world | `ConnectedSessionServices`, the holders, Tauri commands |
+| `services/projections.ts` | Dashboard, Calendar, Suggestions, season, Fitness zones and time-off projections | `DashboardHolder`, `CalendarHolder`, `SuggestionsHolder`, `Season`, `FormZone`, `TimeOffHolder` |
+| `services/generator.ts` | Generator defaults, validation, fitness anchor and a synthetic preview (VDOT 41.1 or 42.1, 12/12 checks, minutes × intensity loads, the marathon readiness notice) | `GeneratorDefaults`, `GeneratorRequest`, `FitnessAnchorLabel`, `runningcoach-domain` generator and `PlanVerifier` |
+| `services/readinessFixtures.ts` | A fixed snapshot of each athlete's readiness | `runningcoach-domain` `WellnessReadiness` (already ported) |
+| `services/fixtures.ts`, `services/random.ts` | The synthetic world and fixture clock | intervals.icu through `runningcoach-data` |
+
+Each builder and intent carries a `// BACKEND:` comment naming its replacement.
 
 | UI boundary | Stub behavior | Future owner |
 |---|---|---|
@@ -14,7 +40,7 @@ The fixture clock is 9 December 2026, the clock used by Kotlin's `ScreenshotsTes
 | Time off, spans and injury | Inclusive date ranges, availability and resolution | `TimeOffHolder`, `SpanEditorHolder`, `AwayPeriodsHolder` |
 | Plan builder and writes | Synthetic preview, Create only / Create and apply with the replace review, refusal of an existing folder name, goal edit (from Suggestions) | `SharedGeneratorHolder`, `SharedReplaceWrite`, generator and verifier in `runningcoach-domain` |
 | Suggestions and threshold | Review, accept/reject, calendar mutation and receipts | `SuggestionsHolder`, `AcceptService`, `runningcoach-domain` and `runningcoach-data` |
-| Realign and Away | Rewrites the applied plan in place from tomorrow and re-applies it | `RealignHolder`, `Realigner`, `AwayRule` |
+| Realign and Away | `previewRealign` returns a proposal token; `realign(token)` applies exactly that proposal, refusing it if the plan changed since. Rewrites the applied plan in place from tomorrow | `RealignHolder`, `Realigner`, `AwayRule` |
 | Preferences | In-memory units, theme, form display and ceiling | `runningcoach-data` preferences |
 | Events, locking and recovery | State subscription, latency, serialized writes and simulated recovery | `AppEvents`, `LockState`, calendar/plan/accept recovery |
 
@@ -25,9 +51,12 @@ The fixture clock is 9 December 2026, the clock used by Kotlin's `ScreenshotsTes
 - Alex Rivera's history comes from a port of Kotlin's seeded `Random(7)` (`services/random.ts`), so weekly
   run totals (28, 25, 34, 20, 32, 16, 27, 32, 24, 30, 30, 27, then 3.9 mi this week) and each run's pace
   and heart rate match the oracle.
-- Plan workouts carry Kotlin's structured steps (`services/steps.ts`), which give the drawer's step rows,
+- Plan workouts carry Kotlin's structured steps (`workoutSteps.ts` formats them), which give the drawer's step rows,
   paces, distances and durations ("2 × 15 min T" is 8.0 mi, 1:08:23).
-- Readiness follows Kotlin's `WellnessReadiness` windows and wording (`services/readiness.ts`).
+- Readiness is a fixed snapshot of Kotlin's `WellnessReadiness` output (`services/readinessFixtures.ts`);
+  the TypeScript copy of the rule was deleted, since the Rust port replaces it.
+- A Realign suggestion is open whenever a plan is applied, so the Realign card shows on Suggestions as
+  Kotlin's does for that suggestion. "Follow intervals.icu" form display uses a per-athlete fixture flag.
 - Spans are Kotlin's: an older trip, the 12–15 Dec "Family trip" holiday, the 23–29 Dec family visit
   (away) and the 11–15 Jan 2027 conference (limited to 45 min).
 - Jordan Kim's plan has an unknown method, so its drawer shows Kotlin's disabled Move to… and Delete
@@ -60,8 +89,8 @@ move check and the New plan page. Remaining known differences:
   workout carries a duration. The oracle's main render has no away periods; the stub's family
   visit is hatched as in Kotlin's availability render.
 - Plan: the stub fills the weekly ceiling from settings (47 mi), where Kotlin leaves it blank;
-  preview weeks don't show Kotlin's "Est. load" per workout, and generation, pace targets, VDOT,
-  readiness notices and projections are synthetic.
+  generation, pace targets, VDOT, checks, "Est. load" figures, readiness notices and projections are
+  synthetic.
 - Realign: the verdict, chart and biggest changes follow Kotlin, but proposals, notes, failing
   checks and the realigned goal are synthetic.
 - Suggestions still uses small synthetic groups with a modal review; Kotlin's inline review cards,

@@ -1,5 +1,4 @@
 export type Day = `${number}-${number}-${number}`;
-export const today: Day = "2026-12-09";
 export const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const atUtc = (day: Day) => new Date(`${day}T00:00:00Z`);
 const iso = (date: Date) => date.toISOString().slice(0, 10) as Day;

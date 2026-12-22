@@ -1,9 +1,13 @@
-import { addDays, daysBetween, monthLabel, today, weekday, weekStart } from "../dates";
+import { addDays, daysBetween, monthLabel, weekday, weekStart } from "../dates";
 import type { Day } from "../dates";
+import { estimate } from "../workoutSteps";
+import { fitnessState } from "./projections";
 import { KotlinRandom } from "./random";
-import { estimate } from "./steps";
-import type { Step } from "./steps";
-import type { AthleteState, FitnessPoint, Plan, PlanPreview, PlanRequest, Preferences, Run, Span, Suggestion, Workout } from "./types";
+import type { AthleteState, FitnessDay, Plan, PlanPreview, PlanRequest, Preferences, Run, Span, Step, Suggestion, Workout } from "./types";
+
+/** BACKEND: AthleteClock. The synthetic world's today, the Kotlin screenshot fixture's. */
+export const FIXTURE_TODAY: Day = "2026-12-09";
+const today = FIXTURE_TODAY;
 
 export const roster = [
   { id: "i100001", name: "Alex Rivera" },
@@ -17,6 +21,8 @@ export const planDefaults: PlanRequest = {
   startVolume: 25, peakVolume: 40, downWeeks: [], hardEfforts: [],
 };
 export const affectedBy = (span: Span, day: Workout["day"]) => span.start <= day && (span.ongoing || day <= span.end);
+/** BACKEND: the athlete's intervals.icu setting that "Follow intervals.icu" reads for how Form is shown. */
+export const followsPercent = [false, true, false];
 
 export function fixtureSuggestions(workouts: Workout[], hasPlan: boolean): Suggestion[] {
   const future = workouts.filter(w => w.day >= today);
@@ -35,6 +41,8 @@ export function fixtureSuggestions(workouts: Workout[], hasPlan: boolean): Sugge
     reason: "The long run is above the suggested share of its week.", workoutId: laterLong.id, action: "shorten", status: "Open" });
   if (laterEasy) suggestions.push({ id: "volume", group: "Volume", title: "Trim the week's volume",
     reason: "Weekly volume above the ceiling and the safe build rate.", workoutId: laterEasy.id, action: "shorten", status: "Open" });
+  if (hasPlan && future.length) suggestions.push({ id: "realign", group: "Volume", title: "Realign the plan from today",
+    reason: "Your recent weeks ran below the plan; rebuild it from tomorrow to fit your current fitness.", action: "realign", status: "Open" });
   if (future.length) suggestions.push({ id: "info", group: "For information", title: "Check your recent hard efforts",
     reason: "Review your recent sessions before changing your training paces.", status: "Open" });
   return suggestions;
@@ -90,13 +98,6 @@ function fixturePlan(index: number) {
   return plan;
 }
 
-/** The share of a workout's planned distance at threshold and faster, as the Kotlin weekly chart splits runs. */
-export function hardShare(workout: Workout) {
-  if (!workout.steps?.length) return workout.kind === "Threshold" || workout.kind === "Intervals" ? 1 : 0;
-  const { miles, hard } = estimate(workout.steps);
-  return miles ? hard / miles : 0;
-}
-
 /** The Kotlin fixture's runs: twelve weeks of history before the plan, then the plan's completed workouts (one missed). */
 function fixtureRuns(workouts: Workout[], index: number): Run[] {
   const rnd = new KotlinRandom(7 + index);
@@ -126,10 +127,10 @@ function fixtureRuns(workouts: Workout[], index: number): Run[] {
 }
 
 /** The Kotlin fixture's made-up fitness: a daily load (rest Monday and Friday, none on the family trip) growing 2% a week. */
-export function fixtureFitness(spans: Span[], index = 0): FitnessPoint[] {
+export function fixtureFitness(spans: Span[], index = 0): Omit<FitnessDay, "form">[] {
   const first = addDays(today, -84);
   let ctl = 38 - index * 4, atl = ctl;
-  const points: FitnessPoint[] = [];
+  const points: Omit<FitnessDay, "form">[] = [];
   for (let day = first; day <= addDays(today, 14); day = addDays(day, 1)) {
     const week = Math.floor(daysBetween(first, day) / 7);
     const away = spans.some(s => s.availability === "Unavailable" && s.kind !== "Away" && affectedBy(s, day));
@@ -139,15 +140,6 @@ export function fixtureFitness(spans: Span[], index = 0): FitnessPoint[] {
     points.push({ day, fitness: ctl, fatigue: atl, projected: day > today });
   }
   return points;
-}
-
-/** The Kotlin fixture's wellness: HRV, resting heart rate and sleep for twelve weeks. */
-export function fixtureWellness(index = 0) {
-  const rnd = new KotlinRandom(3 + index);
-  return Array.from({ length: 84 }, (_, i) => ({
-    day: addDays(today, i - 83),
-    hrv: Math.round(54 + rnd.nextDouble(10)), restingHr: 46 + rnd.nextIntBelow(5), sleep: 24000 + rnd.nextIntBelow(6000),
-  }));
 }
 
 export function makePreview(request: PlanRequest, spans: Span[]): PlanPreview {
@@ -188,7 +180,7 @@ export function makePreview(request: PlanRequest, spans: Span[]): PlanPreview {
     day: addDays(week.start, j), fitness: Math.round(52 + i * 1.1 + j / 7),
     fatigue: Math.round(55 + i * 1.3 + Math.sin(j) * 5), projected: true,
   })));
-  return { request, name, weeks, fitness };
+  return { request, name, weeks, fitness: fitnessState(fitness, false) };
 }
 
 export function fixtureAthlete(index: number, empty: boolean, noPlan: boolean): AthleteState {

@@ -1,7 +1,5 @@
-export type Zone = "Easy" | "Marathon" | "Sub-threshold" | "Threshold" | "Interval" | "Repetition" | "Rest" | "Strides";
-export interface Step {
-  label: string; zone: Zone; miles?: number; km?: number; seconds?: number; pace?: [number, number]; reps?: number; steps?: Step[];
-}
+import type { Step, Zone } from "./services/types";
+export type { Step, Zone };
 
 const KM_IN_MILES = 0.621371;
 const HARD: Zone[] = ["Threshold", "Interval", "Repetition"];

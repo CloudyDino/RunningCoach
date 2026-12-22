@@ -1,31 +1,41 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import DateField from "../components/DateField.svelte";
   import Icon from "../components/Icon.svelte";
   import Profile from "../components/Profile.svelte";
   import Recovery from "../components/Recovery.svelte";
   import SpanForm from "../components/SpanForm.svelte";
-  import { addDays, displayDate, monthGrid, monthLabel, monthStart, parseDay, shortDate, stepMonth, today, weekday, weekdays, weekStart } from "../dates";
+  import { displayDate, monthLabel, monthStart, parseDay, shortDate, stepMonth, weekday, weekdays } from "../dates";
   import type { Day } from "../dates";
-  import { distance, duration, paceRange, paceValue, unitLabel } from "../format";
+  import { distance, distanceIn, duration, paceRange, paceValue, unitLabel } from "../format";
   import { usePageHeader } from "../header.svelte";
-  import { affectedBy } from "../services/fixtures";
-  import { stepRows, zoneColor } from "../services/steps";
-  import type { AppState, MoveReview, Run, Services, Span, Workout } from "../services/types";
+  import { stepRows, zoneColor } from "../workoutSteps";
+  import type { AppState, CalendarEntry, DeleteReview, MoveReview, Run, Services, Span, WeekVolume, Workout } from "../services/types";
 
   let { session, services, shortcuts }: { session: AppState; services: Services; shortcuts: boolean } = $props();
-  type Status = "Done" | "Missed" | "Planned" | "Not applied" | "Not in the plan";
-  interface Entry { key: string; day: Day; title: string; kind: Workout["kind"]; workout?: Workout; run?: Run; status: Status }
+  const LOOSE_WARNINGS_NOTE = "These only warn; once saved, Suggestions lists what to change.";
 
-  const wide = typeof matchMedia === "function" && matchMedia("(min-width: 1180px)").matches;
-  const compact = typeof matchMedia === "function" && matchMedia("(max-width: 639px)").matches;
-  let month = $state(monthStart(today));
-  let folder = $state("");
-  let selected = $state("");
-  let target = $state<string>(today);
+  const media = (query: string) => typeof matchMedia === "function" ? matchMedia(query) : undefined;
+  let wide = $state(!!media("(min-width: 1180px)")?.matches);
+  let compact = $state(!!media("(max-width: 639px)")?.matches);
+  onMount(() => {
+    const queries = [[media("(min-width: 1180px)"), (v: boolean) => wide = v], [media("(max-width: 639px)"), (v: boolean) => compact = v]] as const;
+    const stops = queries.map(([query, set]) => {
+      const listener = (e: MediaQueryListEvent) => set(e.matches);
+      query?.addEventListener("change", listener);
+      return () => query?.removeEventListener("change", listener);
+    });
+    // A long-press lifts a workout; once it has, the touch drags it rather than scrolling the agenda.
+    const hold = (e: TouchEvent) => { if (gesture?.active && e.cancelable) e.preventDefault(); };
+    window.addEventListener("touchmove", hold, { passive: false });
+    return () => { stops.forEach(stop => stop()); window.removeEventListener("touchmove", hold); };
+  });
+  let target = $state<string>(untrack(() => session.today));
   let form = $state<"date" | "move" | "delete">();
   let editor = $state<{ span?: Span; start: Day; end: Day }>();
   let review = $state.raw<MoveReview>();
+  let removal = $state.raw<DeleteReview>();
+  let checking = $state(false);
   let moved = $state("");
   let deviation = $state(false);
   let reason = $state("");
@@ -37,46 +47,24 @@
   let dragRange = $state<{ start: Day; end: Day }>();
   let ignoreClickUntil = 0;
   let agenda: HTMLElement;
+  const today = $derived(session.today);
+  const calendar = $derived(session.calendar);
+  const month = $derived(calendar.month);
   const units = $derived(session.preferences.units);
   const locked = $derived(!!session.lock);
-  const planId = $derived(folder || session.athlete.appliedPlanId || "none");
-  const folderPlan = $derived(session.athlete.plans.find(p => p.id === planId));
-  const archived = $derived(!!folderPlan && folderPlan.id !== session.athlete.appliedPlanId);
-  const workouts = $derived(archived && folderPlan
-    ? folderPlan.weeks.flatMap(w => w.workouts.map(item => ({ ...item, planId: folderPlan.id })))
-    : session.athlete.workouts.filter(w => !w.planId || w.planId === planId));
-  const runsByWorkout = $derived(new Map(session.athlete.runs.flatMap(run => run.workoutId ? [[run.workoutId, run]] as const : [])));
-  const entries = $derived<Entry[]>([
-    ...workouts.map(w => {
-      const run = archived ? undefined : runsByWorkout.get(w.id);
-      const status: Status = archived ? "Not applied" : run ? "Done" : w.day < today ? "Missed" : "Planned";
-      return { key: w.id, day: w.day, title: w.title, kind: w.kind, workout: w, run, status };
-    }),
-    ...session.athlete.runs.filter(r => !r.workoutId).map(r => ({ key: r.id, day: r.day, title: r.title, kind: "Easy" as const, run: r, status: "Not in the plan" as const })),
-  ]);
-  const entry = $derived(entries.find(e => e.key === selected));
-  if (wide) selected = untrack(() => session.athlete.workouts
-    .find(w => w.day === today && (!w.planId || w.planId === session.athlete.appliedPlanId))?.id ?? "");
-  const restricted = (day: Day) => session.athlete.spans.some(s => affectedBy(s, day) && (s.kind === "Illness" || s.kind === "Injury") && s.availability !== "Normal");
-  const dates = $derived(monthGrid(month).map(day => ({
-    day, entries: entries.filter(e => e.day === day),
-    spans: session.athlete.spans.filter(s => affectedBy(s, day)),
-  })));
-  const weeks = $derived(Array.from({ length: dates.length / 7 }, (_, index) => {
-    const days = dates.slice(index * 7, index * 7 + 7);
-    const items = days.flatMap(d => d.entries);
-    const planned = items.filter(e => e.workout);
-    return {
-      days, key: days[0].day, planned: planned.reduce((sum, e) => sum + (e.workout?.miles ?? 0), 0),
-      done: items.reduce((sum, e) => sum + (e.run?.miles ?? 0), 0), count: planned.length,
-      doneCount: planned.filter(e => e.status === "Done").length, missed: planned.filter(e => e.status === "Missed").length,
-    };
-  }));
+  const archived = $derived(calendar.archived);
+  const weeks = $derived(calendar.weeks);
+  const entry = $derived(calendar.selected);
+  const selected = $derived(entry?.key ?? "");
+  onMount(() => {
+    if (!wide || calendar.selected) return;
+    const first = weeks.flatMap(w => w.days).find(d => d.day === today)?.entries.find(e => e.workout);
+    if (first) void services.selectEntry(first.key);
+  });
   const recovery = $derived(session.athlete.recovery.find(r => r.kind === "Calendar"));
   const canEdit = $derived(!locked && !archived && !recovery);
-  const plan = $derived(entry?.workout?.planId ? session.athlete.plans.find(p => p.id === entry?.workout?.planId) : undefined);
-  const methodUnknown = $derived(!!plan?.unknownMethod);
-  const canChange = $derived(canEdit && !!entry?.workout && entry.status !== "Done" && !methodUnknown);
+  const methodUnknown = $derived(!!entry?.methodUnknown);
+  const canChange = $derived(canEdit && !!entry?.workout && entry.status !== "Done" && !methodUnknown && !checking);
   const marked = (day: Day) => {
     const range = dragRange ?? (editor && !editor.span ? editor : undefined);
     return !!range && range.start <= day && day <= range.end;
@@ -84,79 +72,84 @@
   usePageHeader(() => ({ title: monthLabel(month), leading: monthControls, actions: planPicker }));
   onDestroy(() => clearTimeout(gesture?.timer));
 
-  const kindLabel = (e: Entry) => !e.workout ? "Run" : e.kind === "Race" ? "Race" : e.kind === "Threshold" ? "Threshold"
+  const kindLabel = (e: CalendarEntry) => !e.workout ? "Run" : e.kind === "Race" ? "Race" : e.kind === "Threshold" ? "Threshold"
     : e.kind === "Intervals" ? "Interval" : e.kind === "Strength" || !e.workout.planId ? "Workout" : "Easy";
   const kindColor = (kind: Workout["kind"]) => kind === "Threshold" ? zoneColor.Threshold : kind === "Intervals" ? zoneColor.Interval
     : kind === "Race" ? "var(--race-color)" : kind === "Strength" ? zoneColor.Rest : zoneColor.Easy;
   const spanLabel = (span: Span) => `${span.kind === "Illness" ? "Sick" : span.kind === "Injury" ? "Injured" : span.kind}${span.note ? ` · ${span.note}` : ""}`;
   const dayMonth = (day: Day) => `${weekdays[weekday(day)]} ${shortDate(day)}`;
   const offTarget = (run?: Run) => run?.paceMiss ? `${Math.round(Math.abs(run.paceMiss) / (units === "Miles" ? 1 : 1.609344))} s/${unitLabel(units)} ${run.paceMiss < 0 ? "fast" : "slow"}` : undefined;
-  const meta = (e: Entry) => e.status === "Missed" ? "missed" : e.workout?.kind === "Strength" ? duration(e.workout.minutes)
+  const meta = (e: CalendarEntry) => e.status === "Missed" ? "missed" : e.workout?.kind === "Strength" ? duration(e.workout.minutes)
     : e.run ? distance(e.run.miles, units) : e.workout ? distance(e.workout.miles, units) : "";
-  const spokenHead = (e: Entry) => [dayMonth(e.day), kindLabel(e) !== e.title ? kindLabel(e) : undefined].filter(Boolean).join(", ");
-  const spokenTail = (e: Entry) => [e.status === "Missed" ? undefined : e.status === "Not in the plan" ? "done, not in the plan" : e.status.toLowerCase(),
-    offTarget(e.run) ? `off target, ${offTarget(e.run)}` : undefined, restricted(e.day) && e.workout ? "on a restricted day" : undefined,
+  const spokenHead = (e: CalendarEntry) => [dayMonth(e.day), kindLabel(e) !== e.title ? kindLabel(e) : undefined].filter(Boolean).join(", ");
+  const spokenTail = (e: CalendarEntry) => [e.status === "Missed" ? undefined : e.status === "Not in the plan" ? "done, not in the plan" : e.status.toLowerCase(),
+    offTarget(e.run) ? `off target, ${offTarget(e.run)}` : undefined, e.restricted && e.workout ? "on a restricted day" : undefined,
     selected === e.key ? "selected" : undefined].filter(Boolean).join(", ");
   const dayAction = (day: Day) => ["Mark time off", dayMonth(day), day === today ? "today" : undefined, marked(day) ? "marked" : undefined]
     .filter(Boolean).join(", ");
+  const figure = (miles: number) => distanceIn(miles, units).toFixed(1);
 
+  function select(key: string | null) { void services.selectEntry(key); }
   function chooseMonth(count: number) {
-    month = stepMonth(month, count);
+    void services.showMonth(stepMonth(month, count));
     dragRange = undefined;
   }
-  function goToday() {
-    month = monthStart(today);
+  async function goToday() {
     dragRange = undefined;
+    await services.showMonth(monthStart(today));
     const list = agenda;
     requestAnimationFrame(() => list?.querySelector(`[data-day="${today}"]`)?.scrollIntoView({ block: "start" }));
   }
+  function close() { select(null); editor = undefined; }
   function shortcut(event: KeyboardEvent) {
-    if (!shortcuts || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || document.querySelector("dialog[open]") || (event.target instanceof HTMLElement &&
       event.target.closest("input, textarea, select, [contenteditable]"))) return;
-    if (event.key === "Escape" && (selected || editor)) { selected = ""; editor = undefined; }
+    // Escape closes the drawer wherever it lays over the month; the other keys are desktop shortcuts.
+    if (event.key === "Escape" && (entry || editor) && (shortcuts || !wide)) close();
+    else if (!shortcuts) return;
     else if (event.key === "ArrowLeft") chooseMonth(-1);
     else if (event.key === "ArrowRight") chooseMonth(1);
-    else if (event.key.toLowerCase() === "t") goToday();
+    else if (event.key.toLowerCase() === "t") void goToday();
     else return;
     event.preventDefault();
   }
   function openEntry(key: string) {
     if (performance.now() < ignoreClickUntil) return;
     if (selected !== key) { form = undefined; moved = ""; }
-    selected = key;
+    select(key);
     editor = undefined;
     showText = false;
     receipt = "";
     error = "";
   }
-  function move(id: string, day: Day) {
+  async function move(id: string, day: Day) {
     error = "";
+    checking = true;
     try {
-      const checked = services.reviewMove(id, day);
-      if (checked.workout.day === day) { error = "Choose a different date."; return; }
+      const checked = await services.checkMove(id, day);
       review = checked;
-      selected = id;
+      select(id);
       moved = "";
       editor = undefined;
       deviation = false;
       reason = "";
       form = "move";
     } catch (e) { error = (e as Error).message; }
+    finally { checking = false; }
   }
   function draggable(key?: string) {
     if (!key) return true;
-    const item = entries.find(e => e.key === key);
-    const owner = item?.workout?.planId ? session.athlete.plans.find(p => p.id === item.workout?.planId) : undefined;
-    return !!item?.workout && item.status !== "Done" && !owner?.unknownMethod;
+    const item = weeks.flatMap(w => w.days).flatMap(d => d.entries).find(e => e.key === key);
+    return !!item?.workout && item.status !== "Done" && !item.methodUnknown;
   }
   function pointerDown(event: PointerEvent, day: Day, key?: string) {
     if (!canEdit || !draggable(key) || !event.isPrimary || event.button !== 0 || !(event.currentTarget instanceof HTMLElement)) return;
     const current = { id: event.pointerId, x: event.clientX, y: event.clientY, start: day, workout: key, active: false,
       timer: undefined as ReturnType<typeof setTimeout> | undefined };
     gesture = current;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    if (event.pointerType === "touch") current.timer = setTimeout(() => {
+    if (event.pointerType !== "touch") event.currentTarget.setPointerCapture(event.pointerId);
+    else current.timer = setTimeout(() => {
       if (gesture === current) { current.active = true; hover = day; }
     }, 350);
   }
@@ -187,13 +180,13 @@
     clearGesture();
     if (!active || !day) return;
     ignoreClickUntil = performance.now() + 250;
-    if (id) { if (day !== start) move(id, day); }
+    if (id) { if (day !== start) void move(id, day); }
     else openEditor(undefined, day < start ? day : start, day < start ? start : day);
   }
   function openEditor(span?: Span, start: Day = today, end: Day = start) {
     if (!canEdit) return;
     editor = { span, start, end };
-    selected = "";
+    select(null);
     receipt = "";
   }
   function clickDay(event: MouseEvent, day: Day) {
@@ -201,37 +194,32 @@
     if (event.target instanceof HTMLElement && event.target.closest("button:not(.date-number), a")) return;
     openEditor(undefined, day);
   }
-  async function change(action: () => Promise<void>, success: string) {
-    error = "";
-    try { await action(); receipt = success; form = undefined; }
-    catch (e) { error = (e as Error).message; }
-  }
   function saveMove() {
     if (!review) return;
     const value = review;
     error = "";
     services.moveWorkout(value, deviation ? reason.trim() : undefined)
-      .then(() => { form = undefined; moved = value.workout.id; selected = value.workout.id; })
+      .then(() => { form = undefined; moved = value.workout.id; select(value.workout.id); })
       .catch((e: Error) => error = e.message);
   }
   $effect(() => {
     const day = parseDay(target);
-    if (form === "date" && day && entry?.workout && day !== entry.workout.day) untrack(() => move(entry.workout!.id, day));
+    const workout = entry?.workout;
+    if (form === "date" && day && workout && day !== workout.day) untrack(() => move(workout.id, day));
   });
-  function remove(item: Workout) {
-    void change(async () => { await services.deleteWorkout(item.id); selected = ""; }, "Workout deleted.");
+  async function checkDelete(item: Workout) {
+    error = "";
+    checking = true;
+    try { removal = await services.checkDelete(item.id); form = "delete"; }
+    catch (e) { error = (e as Error).message; }
+    finally { checking = false; }
   }
-  const weekMiles = (monday: Day, without?: string, moving?: MoveReview) => workouts.reduce((n, w) => {
-    if (w.id === without) return n;
-    const day = !moving ? w.day : w.id === moving.workout.id ? moving.target : w.id === moving.swap?.id ? moving.workout.day : w.day;
-    return weekStart(day) === monday ? n + w.miles : n;
-  }, 0);
-  const volumeLine = (monday: Day, before: number, after: number) => `Week of ${dayMonth(monday)}: ${distance(before, units)} → ${distance(after, units)}`;
-  const weekVolumes = (value: MoveReview) => [...new Set([weekStart(value.workout.day), weekStart(value.target)])]
-    .map(monday => volumeLine(monday, weekMiles(monday), weekMiles(monday, undefined, value)));
-  const moveFirst = $derived(today);
-  const moveLast = $derived(!entry?.workout?.planId ? addDays(today, 366)
-    : workouts.filter(w => w.planId === entry?.workout?.planId).reduce((last, w) => w.day > last ? w.day : last, today));
+  async function remove(item: Workout) {
+    error = "";
+    try { await services.deleteWorkout(item.id); receipt = "Workout deleted."; form = undefined; }
+    catch (e) { error = (e as Error).message; }
+  }
+  const volumeLine = (volume: WeekVolume) => `Week of ${dayMonth(volume.week)}: ${distance(volume.before, units)} → ${distance(volume.after, units)}`;
   const moveSpan = (day: Day) => entry?.workout?.planId ? dayMonth(day) : displayDate(day);
 </script>
 
@@ -244,7 +232,7 @@
 {/snippet}
 {#snippet planPicker()}
   <label class="plan-picker"><span>Plan</span>
-    <select value={planId} onchange={(e) => { folder = e.currentTarget.value; selected = ""; }}>
+    <select value={calendar.folderId} onchange={(e) => void services.selectFolder(e.currentTarget.value)}>
       <option value="none">No plan</option>
       {#each session.athlete.plans as item (item.id)}<option value={item.id}>{item.name}{item.unknownMethod ? "" : ` · ${item.request.method}`}{item.id === session.athlete.appliedPlanId ? "" : " · Not applied"}</option>{/each}
     </select>
@@ -261,10 +249,10 @@
 {#if receipt}<p class="notice" role="status">{receipt}</p>{/if}
 {#if error && !form}<p class="notice error" role="alert">{error}</p>{/if}
 
-{#snippet chip(item: Entry, phone: boolean)}
+{#snippet chip(item: CalendarEntry)}
   {const off = $derived(offTarget(item.run))}
   <button class={["chip", item.status === "Done" || item.status === "Not in the plan" ? "done" : item.status === "Missed" ? "missed" : "planned",
-    { dimmed: restricted(item.day) && !!item.workout && item.status !== "Done" }]}
+    { dimmed: item.restricted && !!item.workout && item.status !== "Done" }]}
     style:--kind={kindColor(item.kind)} aria-pressed={selected === item.key}
     title={[kindLabel(item), item.title, off].filter(Boolean).join(" · ")}
     onclick={() => openEntry(item.key)} onpointerdown={(e) => pointerDown(e, item.day, item.workout ? item.key : "run")}>
@@ -278,7 +266,7 @@
   </button>
 {/snippet}
 
-{#snippet spanBars(entry: typeof dates[number])}
+{#snippet spanBars(entry: (typeof weeks)[number]["days"][number])}
   {#each entry.spans as item (item.id)}
     {const starts = $derived(item.start === entry.day)}
     {const ends = $derived(item.end === entry.day)}
@@ -293,33 +281,33 @@
 
 {#snippet weekFigure(week: typeof weeks[number])}
   {const showDone = $derived(week.done > 0 || week.planned === 0)}
-  <span class="week-figure"><strong>{(showDone ? week.done : week.planned).toFixed(1)}</strong>
-    <small>{showDone && week.planned > 0 ? ` / ${week.planned.toFixed(1)} ${unitLabel(units)}` : showDone ? ` ${unitLabel(units)}` : ` ${unitLabel(units)} planned`}</small></span>
+  <span class="week-figure"><strong>{figure(showDone ? week.done : week.planned)}</strong>
+    <small>{showDone && week.planned > 0 ? ` / ${figure(week.planned)} ${unitLabel(units)}` : showDone ? ` ${unitLabel(units)}` : ` ${unitLabel(units)} planned`}</small></span>
 {/snippet}
 
 <div class={["calendar-layout", { "has-drawer": !!entry || !!editor }]}>
   <div class="calendar-grid" aria-label="Month calendar">
     {#each [...weekdays, "Week"] as label (label)}<div class="calendar-column caption">{label}</div>{/each}
-    {#each weeks as week (week.key)}
+    {#each weeks as week (week.start)}
       <div class="week-strip">
-        <span class="caption">{shortDate(week.key)}</span>{@render weekFigure(week)}
+        <span class="caption">{shortDate(week.start)}</span>{@render weekFigure(week)}
         {#if week.planned > 0}<span class="thin"><span style:width={`${Math.min(100, week.done / week.planned * 100)}%`}></span></span>{/if}
         {#if week.missed}<span class="tag">{week.missed} missed</span>{/if}
       </div>
       {#each week.days as day (day.day)}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class={{ "calendar-day": true, target: hover === day.day, marked: marked(day.day), today: day.day === today }} data-day={day.day}
-          data-outside={!day.day.startsWith(month.slice(0, 7))} onclick={(e) => clickDay(e, day.day)} onpointerdown={(e) => {
+          data-outside={day.outside} onclick={(e) => clickDay(e, day.day)} onpointerdown={(e) => {
             if (!(e.target instanceof HTMLElement) || !e.target.closest(".chip, .span")) pointerDown(e, day.day);
           }}>
           <button class="date-number" aria-label={dayAction(day.day)} aria-pressed={marked(day.day)} aria-current={day.day === today ? "date" : undefined}
             onclick={() => openEditor(undefined, day.day)} disabled={!canEdit}>{Number(day.day.slice(-2))}</button>
           {@render spanBars(day)}
-          {#each day.entries as item (item.key)}{@render chip(item, false)}{/each}
+          {#each day.entries as item (item.key)}{@render chip(item)}{/each}
         </div>
       {/each}
       <div class="week-volume">
-        <p class="caption">{shortDate(week.key)}</p>
+        <p class="caption">{shortDate(week.start)}</p>
         {@render weekFigure(week)}
         {#if week.planned > 0}<span class="thin"><span style:width={`${Math.min(100, week.done / week.planned * 100)}%`}></span></span>{/if}
         {#if week.missed}<span><span class="tag">{week.missed} missed</span></span>{/if}
@@ -329,9 +317,9 @@
     {/each}
   </div>
   <div class="agenda stack" bind:this={agenda} aria-label="Calendar agenda">
-    {#each weeks as week (week.key)}
+    {#each weeks as week (week.start)}
       <section class="stack agenda-week">
-        <div class="row agenda-head"><h3 class="caption">{shortDate(week.key)}</h3>{@render weekFigure(week)}
+        <div class="row agenda-head"><h3 class="caption">{shortDate(week.start)}</h3>{@render weekFigure(week)}
           {#if week.planned > 0}<span class="thin short"><span style:width={`${Math.min(100, week.done / week.planned * 100)}%`}></span></span>{/if}
           {#if week.missed}<span class="tag">{week.missed} missed</span>{:else if week.count}<small>{week.doneCount} of {week.count}</small>{/if}</div>
         {#each week.days as day (day.day)}
@@ -341,7 +329,7 @@
               {weekdays[weekday(day.day)]} {Number(day.day.slice(-2))}</button>
             <div class="stack agenda-items">
               {@render spanBars(day)}
-              {#each day.entries as item (item.key)}{@render chip(item, true)}{/each}
+              {#each day.entries as item (item.key)}{@render chip(item)}{/each}
               {#if !day.entries.length && !day.spans.length}<small class="muted">Rest</small>{/if}
             </div>
           </div>
@@ -363,7 +351,7 @@
       {const off = $derived(offTarget(run))}
       <div class="row spread drawer-head">
         <div><p class="caption">{dayMonth(entry.day)} · {kindLabel(entry)}</p><h2>{entry.title}</h2></div>
-        <button class="ghost icon" aria-label="Close workout details" onclick={() => selected = ""}><Icon name="Close" /></button>
+        <button class="ghost icon" aria-label="Close workout details" onclick={() => select(null)}><Icon name="Close" /></button>
       </div>
       <div class="row tags">
         <span class={["tag", { good: entry.status === "Done", bad: entry.status === "Missed" }]}>{entry.status}</span>
@@ -398,7 +386,7 @@
       {#if entry.status === "Missed"}<p class="muted">Not completed by the end of its day.</p>{/if}
       {#if workout?.deviation}<p class="notice">Deviation accepted: {workout.deviation}</p>{/if}
       {#if run}<a class="ghost link" href={`https://intervals.icu/activities/${run.id}`} target="_blank" rel="noreferrer">Open in intervals.icu</a>{/if}
-      {#if workout && (entry.status === "Planned" || entry.status === "Not applied") && workout.day >= today}
+      {#if workout && entry.movable}
         {#if !workout.planId}<small>Calendar workout, not part of a plan</small>{/if}
         <hr />
         {#if form === "move" && review}
@@ -406,20 +394,25 @@
             <h3 class="caption">{review.swap ? "Swap" : "Move"}</h3>
             <p>{review.workout.title}: {dayMonth(review.workout.day)} → {dayMonth(review.target)}</p>
             {#if review.swap}<p>{review.swap.title}: {dayMonth(review.target)} → {dayMonth(review.workout.day)}</p>{/if}
-            {#each weekVolumes(review) as line (line)}<small>{line}</small>{/each}
+            {#each review.volumes as volume (volume.week)}<small>{volumeLine(volume)}</small>{/each}
             {#if review.warnings.length}
               <ul class="warning">{#each review.warnings as warning (warning)}<li>{warning}</li>{/each}</ul>
-              <label class="choice"><input type="checkbox" bind:checked={deviation} /> Accept deviation</label>
-              <label class="field">Reason <textarea bind:value={reason} maxlength="200"></textarea><small>Why this move is right for you ({reason.length} of 200)</small></label>
+              {#if review.loose}<small>{LOOSE_WARNINGS_NOTE}</small>
+              {:else}
+                <label class="choice"><input type="checkbox" bind:checked={deviation} /> Accept deviation</label>
+                <label class="field">Reason <textarea bind:value={reason} maxlength="200"></textarea><small>Why this move is right for you ({reason.length} of 200)</small></label>
+              {/if}
             {:else}<p>No rule conflicts</p>{/if}
             {#if error}<p role="alert" class="error">{error}</p>{/if}
-            <div class="row"><button class="primary" onclick={saveMove} disabled={!canEdit || (!!review.warnings.length && (!deviation || !reason.trim()))}>Save</button>
+            <div class="row"><button class="primary" onclick={saveMove} disabled={!canEdit || (!review.loose && !!review.warnings.length && (!deviation || !reason.trim()))}>Save</button>
               <button class="ghost" onclick={() => form = undefined}>Cancel</button></div>
           </section>
         {:else if form === "date"}
           <div class="stack">
-            <DateField label="Move to" bind:value={target} min={moveFirst} max={moveLast} openPicker={compact}
-              help={`${dayMonth(moveFirst)} to ${dayMonth(moveLast)}`} refusal={(day) => day < today ? "Dates before today can't be changed." : `Choose a date from ${moveSpan(moveFirst)} to ${moveSpan(moveLast)}.`} />
+            {const range = $derived(entry.moveRange ?? { first: today, last: today })}
+            <DateField label="Move to" bind:value={target} min={range.first} max={range.last} openPicker={compact}
+              help={`${dayMonth(range.first)} to ${dayMonth(range.last)}`} refusal={(day) => day < today ? "Dates before today can't be changed." : `Choose a date from ${moveSpan(range.first)} to ${moveSpan(range.last)}.`} />
+            {#if checking}<p class="muted" role="status">Checking…</p>{/if}
             {#if error}<p role="alert" class="error">{error}</p>{/if}
             <div><button class="ghost" onclick={() => form = undefined}>Cancel</button></div>
           </div>
@@ -429,19 +422,20 @@
         {/if}
         {#if form !== "move" && form !== "date"}
           <hr />
-          {#if form === "delete"}
+          {#if form === "delete" && removal}
             <section class="stack edit-check" aria-label="Delete">
               <h3 class="caption">Delete</h3>
               <p>{workout.title}, {dayMonth(workout.day)}</p>
               <small>{workout.planId ? "Deletes it from your calendar and the plan. Can't be undone." : "Deletes it from your calendar. Can't be undone."}</small>
-              {#if workout.planId}<small>{volumeLine(weekStart(workout.day), weekMiles(weekStart(workout.day)), weekMiles(weekStart(workout.day), workout.id))}</small>
-                <p>No rule problems.</p>{/if}
+              {#if removal.volume}<small>{volumeLine(removal.volume)}</small>{/if}
+              {#each removal.problems as problem (problem)}<p class="warning">{problem}</p>{/each}
+              {#if workout.planId && !removal.problems.length}<p>No rule problems.</p>{/if}
               {#if error}<p role="alert" class="error">{error}</p>{/if}
               <div class="row"><button class="danger-filled" onclick={() => remove(workout)} disabled={!canEdit}>Delete</button>
                 <button class="ghost" onclick={() => form = undefined}>Cancel</button></div>
             </section>
           {:else}
-            <div><button class="danger-button" disabled={!canChange} onclick={() => { form = "delete"; error = ""; }}>Delete workout</button></div>
+            <div><button class="danger-button" disabled={!canChange} onclick={() => checkDelete(workout)}>Delete workout</button></div>
             {#if methodUnknown}<small>Choose this plan's method to delete its workouts.</small>{/if}
           {/if}
         {/if}
@@ -453,7 +447,7 @@
     {/if}
   </aside>
 </div>
-{#if (entry || editor) && !wide}<button class="scrim" aria-label="Close details" tabindex="-1" onclick={() => { selected = ""; editor = undefined; }}></button>{/if}
+{#if (entry || editor) && !wide}<button class="scrim" aria-label="Close details" tabindex="-1" onclick={close}></button>{/if}
 
 <style>
   .edit-check p { margin: 0; }
@@ -482,10 +476,10 @@
   .calendar-day.today { background: color-mix(in srgb, var(--active) 70%, var(--panel)); }
   .calendar-day.target, .agenda-day.target { outline: 1px solid var(--accent); outline-offset: -1px; }
   .calendar-day.marked, .agenda-day.marked { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
-  .date-number { justify-self: start; min-height: 0; min-width: 24px; height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--secondary); font-size: .84rem; touch-action: none; border-radius: 12px; }
+  .date-number { justify-self: start; min-height: 0; min-width: 24px; height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--secondary); font-size: .84rem; border-radius: 12px; }
   .date-number:disabled { opacity: 1; }
   .date-number[aria-current] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
-  .chip { display: flex; align-items: start; gap: 6px; padding: 4px 6px; min-height: 0; text-align: left; min-width: 0; border-radius: 7px; border: 1px solid transparent; font-size: .8rem; touch-action: none; background: transparent; }
+  .chip { display: flex; align-items: start; gap: 6px; padding: 4px 6px; min-height: 0; text-align: left; min-width: 0; border-radius: 7px; border: 1px solid transparent; font-size: .8rem; background: transparent; }
   .chip.planned { border-color: color-mix(in srgb, var(--kind) 60%, transparent); }
   .chip.done { background: color-mix(in srgb, var(--kind) 16%, transparent); }
   .chip.missed { border: 1px dashed var(--border); }

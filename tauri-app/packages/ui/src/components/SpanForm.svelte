@@ -1,23 +1,30 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { displayDate, parseDay, shortDate, today, weekday, weekdays } from "../dates";
+  import { useToday } from "../clock";
+  import { displayDate, parseDay, shortDate, weekday, weekdays } from "../dates";
   import type { Day } from "../dates";
   import type { Availability, Services, Span, SpanKind } from "../services/types";
   import DateField from "./DateField.svelte";
   import Segmented from "./Segmented.svelte";
-  let { services, first = today, last = first, span, spans = [], initialKind = "Holiday", report = false, calendar = false, close }: {
+  let { services, first, last, span, spans = [], initialKind = "Holiday", report = false, calendar = false, close }: {
     services: Services; first?: Day; last?: Day; span?: Span; spans?: Span[];
     initialKind?: SpanKind; report?: boolean; calendar?: boolean; close: () => void;
   } = $props();
-  let start = $state<string>(untrack(() => span?.start ?? first));
-  let end = $state<string>(untrack(() => span?.end ?? last));
+  const today = useToday();
+  let start = $state<string>(untrack(() => span?.start ?? first ?? today()));
+  let end = $state<string>(untrack(() => span?.end ?? last ?? first ?? today()));
   let kind = $state<SpanKind>(untrack(() => span?.kind ?? initialKind));
   let availability = $state<Availability>(untrack(() => span?.availability ?? "Unavailable"));
   let cap = $state<number | undefined>(untrack(() => span?.cap || undefined));
   let note = $state(untrack(() => span?.note ?? ""));
   let busy = $state(false);
   let error = $state("");
-  $effect(() => { start = first; end = last; });
+  // A new span follows the range dragged on the calendar while it's open; an edited span keeps its own dates.
+  $effect(() => {
+    if (span) return;
+    if (first) start = first;
+    if (last ?? first) end = last ?? first!;
+  });
   const overlaps = $derived(spans.filter(s => s.id !== span?.id && start <= s.end && s.start <= end));
   const calendarKinds: readonly SpanKind[] = ["Illness", "Injury", "Holiday"];
   const availabilities: readonly Availability[] = ["Unavailable", "Limited", "Normal"];
@@ -27,7 +34,7 @@
   async function save(event: SubmitEvent) {
     event.preventDefault();
     const from = parseDay(start);
-    const to = report ? today : parseDay(end);
+    const to = report ? today() : parseDay(end);
     if (!from || !to) { error = "Choose a date."; return; }
     if (to < from) { error = "The end date must be on or after the start date."; return; }
     busy = true;
@@ -55,7 +62,7 @@
   {/if}
   <fieldset class="stack dates">
     {#if calendar}<legend>Dates</legend>{/if}
-    <DateField label={report ? "Start date" : "First day"} bind:value={start} max={report ? today : undefined} />
+    <DateField label={report ? "Start date" : "First day"} bind:value={start} max={report ? today() : undefined} />
     {#if !report}<DateField label="Last day" bind:value={end} />{/if}
   </fieldset>
   {#if calendar}
