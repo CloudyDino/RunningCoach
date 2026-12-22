@@ -1289,7 +1289,8 @@ is unavailable offline. Decisions, in the order they were made:
 - **`WriteReservations` needs a JSON round-trip**, so `serde_json` is promoted from dev-dependency
   to regular dependency. Kotlin `require` throws map to `assert!` panics; the read-path library
   throws (`Json.decodeFromString`, `toLong`, `LocalDate.parse` inside `parse`) map to `None`
-  (total, `conflicts=false`) — a documented deviation, since Kotlin lets those escape.
+  (total, `conflicts=false`) — a documented deviation, since Kotlin lets those escape. *Superseded
+  2026-12-22 (batch 44): that failed open; read-path throws are now `ReservationError`s.*
 - **Kotlin default arguments become explicit parameters**: `history_basis` takes `injury_reports`,
   `classify_plan` takes `method`, `plan_ceiling` takes `as_built`.
 - **Throwing paths return `Result<_, MappingError>`**: `anchor_candidates`, `current_anchor`,
@@ -1563,3 +1564,10 @@ Fixes for the 2026-12-22 migration review's Rust findings.
   file is gzipped (39 MB → 2.7 MB); `flate2` is a domain dev-dependency only. Widening the grid caught a
   harness bug, not a port bug: the test rendered `PlanType::PostRace` as `POSTRACE` in the intent text
   where Kotlin writes `POST_RACE`.
+- **`WriteReservations` fails closed (review A3).** `conflicts` returns `Result<bool, ReservationError>`
+  and `parse` `Result<Option<Resource>, _>`: every place Kotlin's `parse`/`require` throws on stored text
+  (blank value, corrupt JSON, wrong part count, non-canonical or non-positive id, bad or unordered span
+  date) is an error rather than a panic or a quiet `false`. `validate` is Kotlin's `conflicts(it, it)`
+  check and `conflicts_or_fail_closed` treats an unreadable reservation as conflicting with everything.
+  The constructors keep their `assert!`s: they guard ids and dates the app builds itself, not stored
+  input. A value with no `:` or an unknown kind still reads as "not a reservation", as in Kotlin.
