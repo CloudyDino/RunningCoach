@@ -145,6 +145,8 @@ pub mod workout_zones;
 #[cfg(test)]
 mod away_checks;
 #[cfg(test)]
+mod kotlin_suites;
+#[cfg(test)]
 mod plan_fixtures;
 #[cfg(test)]
 mod plan_grid;

@@ -1,0 +1,1 @@
+//! Mirrors `MoveCheckTest.kt`.
