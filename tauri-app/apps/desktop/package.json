@@ -11,6 +11,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@runningcoach/ui": "0.1.0",
     "@tauri-apps/api": "^2.4.0"
   },
   "devDependencies": {

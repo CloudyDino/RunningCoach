@@ -309,8 +309,9 @@ owns:
 
 ### 3. UI — 141 files
 
-The `ui/` files — screens, navigation, presentation. **Deliberately last**; the owner asked for logic
-first.
+The Svelte port lives in `packages/ui`; desktop and web inject chrome/capabilities and the same
+typed [stub services](UI_STUBS.md). The shell and sign-in now have a first native-DOM implementation.
+This is UI migration tracking, not a claim that the Rust service or Kotlin behavior is wired.
 
 ### 4. Parity-harness follow-ups
 

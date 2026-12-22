@@ -1,0 +1,9 @@
+{
+  "name": "runningcoach-migration",
+  "private": true,
+  "workspaces": ["apps/desktop", "apps/web", "packages/ui", "web-tests"],
+  "scripts": {
+    "check": "npm run check -w runningcoach-desktop && npm run check -w runningcoach-web",
+    "build": "npm run build -w runningcoach-desktop && npm run build -w runningcoach-web"
+  }
+}

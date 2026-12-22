@@ -1489,3 +1489,18 @@ instruction). The `RuleFixtures` object inside `RulesEngineTest.kt` was already 
   `std::slice::from_ref(&taper)` — a borrow, matching Kotlin's non-moving semantics.
 - **Test mirroring:** 35 new, all passing. The domain crate holds 514 unit tests + 3 integration and is
   `wasm32-unknown-unknown`-clean; the workspace holds 694.
+
+## 2026-12-22 — Native DOM replacements
+
+| Compose-specific implementation not ported | Svelte/Tauri replacement |
+|---|---|
+| Skiko WebGL canvas, closed shadow root, accessibility mirror | Semantic DOM, HTML forms and controls, ARIA, inline SVG for charts |
+| iOS animation-frame shim, Wasm GC and Skiko/WebGL probes, viewport-mount overlay | Vite entry point with no runtime probe or Wasm requirement while services are stubbed |
+| Browser startup security guards | Keep the existing plain TypeScript frame and service-worker checks and production CSP; the stub bundle no longer needs `wasm-unsafe-eval` |
+| Bundled fonts, font preload and Compose subsetting steps | Local WOFF2 CSS from Fontsource; keep Roboto and JetBrains Mono from the oracle |
+| `WithTooltip` / `TooltipWeb` | Titles for supplementary hover text; persist the accessible name separately |
+| Compose pointer kind and canvas gestures | Pointer events and DOM hit testing, with a keyboard/button alternative |
+| `LocalTextFocus`, sheet focus traps and open-dialog plumbing | Native modal dialogs, `focus-visible`, and standard editable elements |
+| `PickerLocale` workaround | Native date inputs plus the shared formatted-date label |
+| Platform-specific window-class implementations | CSS breakpoints; chrome/capabilities declare platform differences |
+| Firefox graphics startup in CI | Playwright browser engines without Xvfb or WebGL |

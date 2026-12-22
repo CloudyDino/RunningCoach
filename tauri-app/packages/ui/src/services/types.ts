@@ -1,0 +1,86 @@
+import type { Day } from "../dates";
+
+export type Tab = "Dashboard" | "Calendar" | "Plan" | "Suggestions" | "Settings";
+export type Units = "Miles" | "Kilometres";
+export type Theme = "Match system" | "Light" | "Dark";
+export type FormDisplay = "Follow intervals.icu" | "Percent of fitness" | "Absolute";
+export type Scenario = "default" | "sign-in" | "loading" | "empty" | "error" | "pending" | "locked" | "no-plan";
+export interface Preferences { units: Units; theme: Theme; form: FormDisplay; ceiling: number }
+export interface Athlete { id: string; name: string }
+export interface Connection { method: "OAuth" | "API key"; ownerId: string; remember: boolean }
+export type WorkoutKind = "Easy" | "Long" | "Threshold" | "Intervals" | "Race" | "Strength";
+export interface Workout {
+  id: string; day: Day; title: string; kind: WorkoutKind; miles: number; minutes: number;
+  notes: string; planId?: string;
+}
+export interface Run { id: string; day: Day; title: string; miles: number; minutes: number; hard: boolean; race?: boolean }
+export interface FitnessPoint { day: Day; fitness: number; fatigue: number; projected?: boolean }
+export interface ReadinessMetric { label: string; value: string; percent: number; trend: number[] }
+export interface DashboardState {
+  runs: Run[]; fitness: FitnessPoint[]; readiness: ReadinessMetric[]; weeklyMiles: number[];
+  upcoming: Workout[]; race?: Workout;
+}
+export type SpanKind = "Away" | "Holiday" | "Injury" | "Illness";
+export type Availability = "Normal" | "Limited" | "Unavailable";
+export interface SpanInput { start: Day; end: Day; kind: SpanKind; availability: Availability; cap: number; note: string }
+export interface Span extends SpanInput { id: string; resolved?: boolean }
+export type PlanType = "Race plan" | "Base building" | "Maintenance";
+export type Method = "Daniels" | "Norwegian Singles";
+export interface PlanRequest {
+  name: string; type: PlanType; method: Method; start: Day; race: Day; raceDistance: string; goal: string;
+  weeks: number; runs: number; days: number[]; longDay: number; startVolume: number; peakVolume: number;
+  downWeeks: number[]; hardEfforts: string[]; raceResult?: { day: Day; distance: string; time: string };
+  raceRun?: boolean;
+}
+export interface PlanWeek { start: Day; miles: number; workouts: Workout[]; phase: string; away: boolean; down: boolean }
+export interface PlanPreview { request: PlanRequest; name: string; weeks: PlanWeek[]; fitness: FitnessPoint[] }
+export interface Plan extends PlanPreview { id: string }
+export type Group = "Calendar workouts" | "Training plan" | "Fitness";
+export interface Suggestion {
+  id: string; title: string; reason: string; group: Group; workoutId?: string; target?: Day;
+  status: "Open" | "Accepted" | "Rejected"; receipt?: string;
+}
+export type RecoveryKind = "Calendar" | "Plan" | "Suggestions";
+export interface Recovery { kind: RecoveryKind; message: string }
+export interface LockState { reason: string }
+export interface AthleteState {
+  workouts: Workout[]; spans: Span[]; plans: Plan[]; appliedPlanId: string | null;
+  suggestions: Suggestion[]; runs: Run[]; threshold: number; recovery: Recovery[];
+}
+export interface AppState {
+  connection: Connection | null; athletes: Athlete[]; athleteId: string; preferences: Preferences;
+  athlete: AthleteState; lock: LockState | null; updatedAt: number | null;
+}
+export interface MoveReview { workout: Workout; target: Day; swap?: Workout; warnings: string[] }
+export type AppEvent = { type: "loading" } | { type: "state"; state: AppState };
+export interface Services {
+  subscribe(listener: (event: AppEvent) => void): () => void;
+  refresh(): Promise<void>;
+  signIn(method: Connection["method"], remember: boolean, ownerId?: string, key?: string, signal?: AbortSignal): Promise<void>;
+  logOut(clear: boolean): Promise<void>;
+  replaceKey(key: string): Promise<void>;
+  selectAthlete(id: string): Promise<void>;
+  lookupAthlete(id: string): Promise<Athlete>;
+  addAthlete(athlete: Athlete): Promise<void>;
+  removeAthlete(id: string): Promise<void>;
+  setPreferences(patch: Partial<Preferences>): Promise<void>;
+  dashboard(): DashboardState;
+  reviewMove(workoutId: string, target: Day): MoveReview;
+  moveWorkout(review: MoveReview): Promise<void>;
+  saveWorkout(workout: Workout): Promise<void>;
+  deleteWorkout(id: string): Promise<Workout>;
+  restoreWorkout(workout: Workout): Promise<void>;
+  saveSpan(span: SpanInput, id?: string): Promise<void>;
+  deleteSpan(id: string): Promise<void>;
+  resolveSpan(id: string, end: Day): Promise<void>;
+  buildPlan(request: PlanRequest): Promise<PlanPreview>;
+  createPlan(preview: PlanPreview, apply: boolean): Promise<void>;
+  applyPlan(id: string): Promise<void>;
+  updateGoal(id: string, goal: string): Promise<void>;
+  realign(id: string): Promise<void>;
+  applyAway(id: string): Promise<void>;
+  decideSuggestion(id: string, accept: boolean): Promise<void>;
+  setThreshold(value: number): Promise<void>;
+  recover(kind: RecoveryKind, action: "check" | "release"): Promise<void>;
+  releaseLock(): Promise<void>;
+}

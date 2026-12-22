@@ -1,0 +1,12 @@
+{
+  "name": "@runningcoach/ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "peerDependencies": { "svelte": "^5.19.0" },
+  "dependencies": {
+    "@fontsource-variable/roboto": "^5.2.0",
+    "@fontsource-variable/jetbrains-mono": "^5.2.0"
+  }
+}

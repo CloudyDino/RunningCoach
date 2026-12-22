@@ -42,7 +42,7 @@ jobs:
           scripts/parity/regenerate-plan-fixtures.sh
           git -C .. diff --exit-code -- tauri-app/crates/domain/tests/fixtures/parity
       - name: Install desktop frontend dependencies
-        working-directory: tauri-app/apps/desktop
+        working-directory: tauri-app
         run: npm ci
       - name: Build and bundle Tauri
         working-directory: tauri-app/apps/desktop
@@ -61,15 +61,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: tauri-app/apps/${{ matrix.app }}/package-lock.json
-      - name: Install Rust Wasm tooling
-        if: matrix.app == 'web'
-        run: |
-          rustup target add wasm32-unknown-unknown
-          cargo install wasm-pack --locked
+          cache-dependency-path: tauri-app/package-lock.json
+      - run: npm ci
+        working-directory: tauri-app
       - name: Check and build
         working-directory: tauri-app/apps/${{ matrix.app }}
         run: |
-          npm ci
           npm run check
           npm run build

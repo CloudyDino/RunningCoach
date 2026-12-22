@@ -35,14 +35,14 @@ tauri-app/
 - **Domain core** — calculation logic ported to Rust with tests mirroring the Kotlin `commonTest` cases,
   including a Java differential oracle for decimal presentation (10,072 doubles, bit-exact). See
   [`docs/MIGRATION.md`](docs/MIGRATION.md) for the full inventory.
-- **Desktop shell** — Tauri 2 + Svelte 5 launchpad. The UI is deliberately minimal; the priority is feature
-  and behavior parity of the domain.
+- **Shared frontend** — desktop and web mount the Svelte 5 package in `packages/ui` with
+  [synthetic services](docs/UI_STUBS.md). No credentials or remote writes are used.
 - **Web bridge** — the same domain exports a Wasm package through `wasm-bindgen`, exercised by
   `wasm-pack test --node` and a Svelte/Vite browser build.
 - **Ported domain** — the generator, rules engine, verifier, calendar, and write-safety core.
 - **Ported data layer** — the intervals.icu client, preference records, and OAuth protocol helpers
   (`crates/data`); the OAuth loopback/platform adapters remain with the app layers.
-- **Not yet ported** — the app service layer and UI. See [`docs/MIGRATION.md`](docs/MIGRATION.md).
+- **In progress** — UI parity and app service wiring. See [`docs/MIGRATION.md`](docs/MIGRATION.md).
 
 ## Build & test
 
@@ -53,15 +53,15 @@ cargo test -p runningcoach-domain
 # Regenerate the Java decimal oracle corpus (needs a JDK)
 cd crates/domain/tests/oracle && javac Oracle.java && java Oracle > ../oracle_corpus.tsv
 
-# Desktop app (needs the Rust toolchain and Node)
-cd apps/desktop
-npm install
-npm run tauri dev     # or: npm run tauri build
-
-# Web app (needs wasm-pack: cargo install wasm-pack --locked)
-cd ../web
-npm install
+# Frontend commands from tauri-app (Node 22)
+npm ci
+npm run check
 npm run build
+npm run dev -w runningcoach-web
+npm run tauri -w runningcoach-desktop -- dev
+
+# Test the Wasm bridge separately when changing its Rust exports
+wasm-pack test --node crates/wasm-core
 ```
 
 ## Conventions

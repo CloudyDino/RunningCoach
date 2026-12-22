@@ -1,0 +1,113 @@
+import { addDays, daysBetween, monthLabel, today, weekStart } from "../dates";
+import type { AthleteState, FitnessPoint, PlanPreview, PlanRequest, Preferences, Span, Workout } from "./types";
+
+export const roster = [
+  { id: "i100001", name: "Alex Rivera" },
+  { id: "i100002", name: "Jordan Kim" },
+  { id: "i100003", name: "Priya Nair" },
+];
+export const defaults: Preferences = { units: "Miles", theme: "Match system", form: "Follow intervals.icu", ceiling: 40 };
+export const planDefaults: PlanRequest = {
+  name: "", type: "Race plan", method: "Daniels", start: "2026-12-10", race: "2027-03-21",
+  raceDistance: "Half marathon", goal: "", weeks: 12, runs: 5, days: [0, 1, 3, 5, 6], longDay: 6,
+  startVolume: 25, peakVolume: 40, downWeeks: [], hardEfforts: [],
+};
+export const fixtureFitness: FitnessPoint[] = Array.from({ length: 70 }, (_, i) => ({
+  day: addDays(today, i - 55), fitness: Math.round(38 + i * .29 + Math.sin(i / 7) * 1.4),
+  fatigue: Math.round(40 + i * .46 + Math.sin(i / 5) * 8), projected: i > 55,
+}));
+
+function fixturePlan(index: number) {
+  const plan = { ...makePreview({ ...planDefaults, start: "2026-11-30", name: "Spring Half", goal: "1:45:00" }, []),
+    id: "spring-half" };
+  plan.weeks = plan.weeks.map((week, i) => {
+    const down = i % 4 === 3;
+    const miles = (n: number) => Math.round(n * (down ? .7 : 1 + i * .03) * (1 - index * .1) * 2) / 2;
+    const workout = (d: number, kind: Workout["kind"], title: string, distance: number, notes: string): Workout =>
+      ({ id: `${plan.id}:${i}-${d}`, planId: plan.id, day: addDays(week.start, d), kind, title,
+        miles: distance, minutes: Math.round(distance * 8.55), notes });
+    const easy = miles(4);
+    const long = miles(10 + i * .3);
+    const workouts = [
+      workout(1, "Easy", `Easy ${easy.toFixed(1)} mi + strides`, easy, "Run at easy effort.\n6 × 20 s strides"),
+      down ? workout(2, "Easy", `Easy ${easy.toFixed(1)} mi`, easy, "Run at easy effort.")
+        : workout(2, "Threshold", "2 × 15 min T", i === 1 ? 8 : miles(7), "2 mi warm up\n2 × 15 min T, 3 min jog\n1.5 mi cool down"),
+      workout(3, "Easy", `Easy ${easy.toFixed(1)} mi`, easy, "Run at easy effort."),
+      down ? workout(5, "Easy", `Easy ${miles(5).toFixed(1)} mi`, miles(5), "Run at easy effort.")
+        : workout(5, "Intervals", "5 × 1 km I", miles(6.5), "Warm up\n5 × 1 km I\nCool down"),
+      workout(6, "Long", `Long run ${long.toFixed(1)} mi`, long, "Run at easy effort."),
+    ];
+    if (i === plan.weeks.length - 1) workouts.push(workout(6, "Race", "Spring Half", 13.1, "Goal: 1:45:00"));
+    return { ...week, workouts, down, miles: workouts.reduce((sum, w) => sum + w.miles, 0) };
+  });
+  return plan;
+}
+
+export function makePreview(request: PlanRequest, spans: Span[]): PlanPreview {
+  const { start, type, race, startVolume, peakVolume, days, longDay, runs, method } = request;
+  const count = type === "Race plan" ? Math.ceil((daysBetween(weekStart(start), race) + 1) / 7) : request.weeks;
+  const name = request.name.trim() || `${type === "Race plan" ? request.raceDistance : type} · ${monthLabel(type === "Race plan" ? race : start)}`;
+  const weeks = Array.from({ length: count }, (_, i) => {
+    const first = addDays(weekStart(start), i * 7);
+    const phase = i < 3 ? "Base" : i >= count - 2 ? "Taper" : "Build";
+    const down = request.downWeeks.includes(i + 1);
+    const miles = Math.round((startVolume + (peakVolume - startVolume) * Math.min(i / Math.max(1, count - 3), 1)) * (down || phase === "Taper" ? .75 : 1));
+    const unavailable = (day: Workout["day"]) => spans.some(s =>
+      s.start <= day && day <= s.end && (s.kind === "Away" || s.availability === "Unavailable"));
+    const runDays = [...days].sort((a, b) => a - b).slice(0, runs);
+    if (!runDays.includes(longDay) && runDays.length) runDays[runDays.length - 1] = longDay;
+    const workouts: Workout[] = runDays.sort((a, b) => a - b).flatMap(d => {
+      const day = addDays(first, d);
+      if (day < start || unavailable(day) || (type === "Race plan" && day >= race)) return [];
+      const kind = d === longDay ? "Long" : d === runDays[1] && i >= 2 ? "Threshold" : "Easy";
+      const distance = Math.round(miles * (kind === "Long" ? .32 : .68 / Math.max(1, runs - 1)) * 2) / 2;
+      return [{ id: `${i}-${d}`, day, kind, miles: distance, minutes: Math.round(distance * 9.5),
+        title: kind === "Threshold" ? method === "Daniels" ? "2 × 15 min T" : "3 × 10 min sub-threshold" : `${kind} ${distance} mi`,
+        notes: kind === "Threshold" ? "Warm up\n2 × 15 min at threshold\nCool down" : "Run at easy effort." }];
+    });
+    if (type === "Race plan" && !request.raceRun && first <= race && race <= addDays(first, 6)) {
+      const raceMiles: Record<string, number> = { "5K": 3.1, "10K": 6.2, "Half marathon": 13.1, Marathon: 26.2 };
+      workouts.push({ id: "race", day: race, title: name, kind: "Race",
+        miles: raceMiles[request.raceDistance] ?? 13.1, minutes: 0, notes: request.goal });
+    }
+    return { start: first, miles: workouts.reduce((sum, workout) => sum + workout.miles, 0), workouts, phase,
+      away: spans.some(s => s.kind === "Away" && s.start <= addDays(first, 6) && s.end >= first), down };
+  });
+  const fitness = weeks.flatMap((week, i) => Array.from({ length: 7 }, (_, j) => ({
+    day: addDays(week.start, j), fitness: Math.round(52 + i * 1.1 + j / 7),
+    fatigue: Math.round(55 + i * 1.3 + Math.sin(j) * 5), projected: true,
+  })));
+  return { request, name, weeks, fitness };
+}
+
+export function fixtureAthlete(index: number, empty: boolean, noPlan: boolean): AthleteState {
+  if (empty) return { runs: [], spans: [], workouts: [], plans: [], appliedPlanId: null, suggestions: [], threshold: 0, recovery: [] };
+  const spans: Span[] = [
+    { id: "trip", start: "2026-12-12", end: "2026-12-15", kind: "Away", note: "Family trip", cap: 0, availability: "Unavailable" },
+    { id: "holiday", start: "2026-12-21", end: "2026-12-24", kind: "Holiday", note: "Holiday", cap: 30, availability: "Limited" },
+    { id: "camp", start: "2027-01-02", end: "2027-01-04", kind: "Away", note: "Weekend away", cap: 45, availability: "Limited" },
+  ];
+  const plan = fixturePlan(index);
+  const workouts = noPlan ? [
+    { id: "loose-run", day: today, title: "Easy 5 mi", miles: 5, minutes: 47, notes: "Run at easy effort.", kind: "Easy" as const },
+  ] : plan.weeks.flatMap(w => w.workouts.map(workout => ({ ...workout, planId: plan.id })));
+  const subject = workouts.find(w => w.day >= today && w.kind === "Long") ?? workouts.find(w => w.day >= today);
+  return {
+    workouts, spans, plans: noPlan ? [] : [plan], appliedPlanId: noPlan ? null : plan.id, threshold: 163, recovery: [],
+    runs: [
+      { id: "recent", day: "2026-12-08", title: "Easy 4.0 mi + strides", miles: 3.9 - index / 2, minutes: 38, hard: false },
+      ...Array.from({ length: 49 }, (_, i) => ({
+        id: `run-${i}`, day: addDays(today, -3 - Math.floor(i * 1.65)), title: i === 6 ? "10K race" : i % 4 === 2 ? "Tempo run" : "Easy run",
+        miles: i === 6 ? 6.2 : 5 + i % 3 / 2 - index / 2, minutes: i === 6 ? 48.5 : 43 + i % 8,
+        hard: i % 4 === 2, race: i === 6,
+      })),
+    ],
+    suggestions: [
+      { id: "move", group: noPlan ? "Calendar workouts" : "Training plan",
+        title: "Move the long run", reason: "Give yourself another easy day before the next quality session.",
+        workoutId: subject?.id, target: addDays(subject?.day ?? today, 1), status: "Open" },
+      { id: "easy", group: "Calendar workouts", title: "Keep the next run easy",
+        reason: "Recent load is higher than planned.", status: "Open" },
+    ],
+  };
+}

@@ -1,5 +1,5 @@
 import { mount } from "svelte";
-import App from "./App.svelte";
+import { App, webChrome, StubServices, scenarioFromUrl } from "@runningcoach/ui";
 
 if (window.top !== window.self) {
   document.body.textContent = "RunningCoach must be opened in its own window.";
@@ -14,6 +14,7 @@ if (navigator.serviceWorker?.controller) {
 
 const app = mount(App, {
   target: document.body,
+  props: { chrome: webChrome, services: new StubServices(scenarioFromUrl(location.search)) },
 });
 
 export default app;
