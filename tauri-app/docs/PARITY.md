@@ -1,6 +1,6 @@
 # Kotlin/Rust domain parity
 
-The sibling Kotlin repository at `../app` is the behavioural oracle. The parity corpus is generated
+The RunningCoach repository root (`..`, which hosts this workspace) is the behavioural oracle. The parity corpus is generated
 from that repository's real `PlanGrid`, `PlanRequestValidator`, `PlanGenerator`, `WeekSpreads`,
 `LayoffRule`, and `QualityRules` code; no Rust output is used to produce it.
 
@@ -13,7 +13,7 @@ scripts/parity/regenerate-plan-fixtures.sh
 ```
 
 The script injects `scripts/parity/ParityFixtureExporter.kt` into the oracle's JVM test source set
-for that invocation, runs only `ParityFixtureExporter.exportParityFixtures`, and leaves `../app`
+for that invocation, runs only `ParityFixtureExporter.exportParityFixtures`, and leaves the oracle's `src/`
 unchanged. `RC_ORACLE_REPO` may select another local oracle checkout. It records the exact Git
 source-tree revision (`HEAD:src`) in `crates/domain/tests/fixtures/parity/.source-revision`, so
 migration-only commits do not invalidate otherwise unchanged Kotlin fixtures.
@@ -35,6 +35,10 @@ Current fixtures:
     - 24 requests the validator rejects (INVALID) or blocks (BLOCKED).
 - `rule-corpus.tsv`: differential scenarios for `WeekSpread`, `LayoffRule`, `QualityRules`
   (including the three-zone rule 3 case), `AwayRule` and `VolumeRules`
+- `record-formats.tsv` (from `RecordFormatExporter.kt`): 23 strict-format payloads — 11 browser
+  preferences records and 12 `runningcoach:v1` plan-details payloads — each with the canonical bytes
+  Kotlin re-encodes it to, or `-` where Kotlin rejects it. Read by
+  `cargo test -p runningcoach-data --test record_formats`.
 
 ## Comparison contract
 

@@ -181,7 +181,7 @@ mod tests {
             .any(|stretch| stretch.first == "2026-03-17" && stretch.availability == "UNAVAILABLE"));
         assert_eq!(
             record.limited_weekdays,
-            BTreeMap::from([("FRIDAY".to_string(), Some(2400))])
+            indexmap::IndexMap::from([("FRIDAY".to_string(), Some(2400))])
         );
         assert!(!record.external());
     }

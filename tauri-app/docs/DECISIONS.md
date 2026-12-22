@@ -1587,3 +1587,28 @@ Fixes for the 2026-12-22 migration review's Rust findings.
   and a body the DTOs refuse to encode (a non-finite number, which Kotlin's encoder rejects) is an
   `IntervalsApiException` ("… not sent: SerializationException: …") before anything is sent. On Wasm a
   panic would abort the module.
+- **The strict record formats (review A1).** Kotlin writes the browser preferences record
+  (`BrowserPreferencesCodec`) and the `runningcoach:v1` plan-details payload (`PlanDetailsBlock`) with
+  `Json { encodeDefaults = true }`: every field, a null one as `null` (kotlinx's `explicitNulls` default is
+  `true`; the module doc that said otherwise is corrected), maps and sets in insertion order, and both
+  readers demand an exact re-encode. The records' maps and sets are now `IndexMap`/`IndexSet` (the app
+  crate's `moved_events::of` returns one too), and one set of serde attributes yields both shapes: a plain
+  defaulted field's `skip_serializing_if` is a `lenient_*` predicate that holds only outside a strict
+  encode, `encode_strict` sets a thread-local strict flag (restored by a guard, so nested or panicking
+  encodes cannot leak it) and `encode_plain` clears it; `@EncodeDefault(Mode.NEVER)` fields keep their
+  plain predicates in both. The thread-local is chosen over a second copy of every struct, which would
+  drift. A new `record_formats` module holds `browser::{encode, decode}` (with the codec's validation
+  ported), `plan_details::{payload, parse}` (the payload format and canonical/legacy/retired-field
+  checks; the description framing, `PlanDetailsBlock.valid` and the shared-detail merge are app logic
+  not ported yet) and `local_file::encode`. Kotlin accepts a map in any key order and re-encodes it in
+  that order, so the port must keep insertion order, not sort.
+  `scripts/parity/RecordFormatExporter.kt` writes `record-formats.tsv` from Kotlin's own encoders and
+  readers (23 rows: browser records and plan-details payloads Kotlin accepts with the canonical bytes it
+  re-encodes them to, and ones it rejects); `crates/data/tests/record_formats.rs` holds Rust to every row
+  and to Kotlin's bytes for records it builds itself, including the retired `establishedVolume`/
+  `recentInjury` forms. One row Kotlin rejects only through `valid` (an anchor VDOT that no longer
+  matches its race) is asserted canonical in form.
+- **Record floats refuse to encode when non-finite (review A8).** `serde_json` writes NaN and the
+  infinities as `null`, which a required field can never read back; kotlinx throws. A shared
+  `finite` module (`value`, `option`, `seq`, `map`, `option_map`) is now the `serialize_with` of every
+  `f64` in the stored records and the DTOs, so an encode fails instead.

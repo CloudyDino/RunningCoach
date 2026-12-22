@@ -2369,6 +2369,7 @@ name = "runningcoach-app"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "indexmap",
  "regex",
  "runningcoach-data",
  "runningcoach-domain",
@@ -2380,6 +2381,7 @@ name = "runningcoach-data"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
+ "indexmap",
  "serde",
  "serde_json",
 ]

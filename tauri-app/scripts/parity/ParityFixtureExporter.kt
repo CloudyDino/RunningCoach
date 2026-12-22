@@ -33,6 +33,7 @@ class ParityFixtureExporter {
         Files.deleteIfExists(output.resolve("plan-corpus.tsv"))
         exportPlans(output.resolve("plan-corpus.tsv.gz"))
         exportRules(output.resolve("rule-corpus.tsv"))
+        RecordFormatExporter.export(output.resolve("record-formats.tsv"))
     }
 
     /**

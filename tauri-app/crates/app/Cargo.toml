@@ -5,6 +5,7 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
+indexmap = { workspace = true }
 runningcoach-domain = { path = "../domain" }
 runningcoach-data = { path = "../data" }
 chrono = { workspace = true }

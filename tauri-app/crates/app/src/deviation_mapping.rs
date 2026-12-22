@@ -73,7 +73,7 @@ mod tests {
             label: "rule".to_string(),
             week_monday: Some("2026-03-02".to_string()),
             reason: "reason".to_string(),
-            targets: BTreeMap::from([(2, "2026-03-05".to_string())]),
+            targets: indexmap::IndexMap::from([(2, "2026-03-05".to_string())]),
         };
         let record = PlanRecord {
             folder_id: 10,
@@ -91,7 +91,7 @@ mod tests {
                     ..accepted.clone()
                 },
                 AcceptedDeviationRecord {
-                    targets: BTreeMap::from([(2, "bad".to_string())]),
+                    targets: indexmap::IndexMap::from([(2, "bad".to_string())]),
                     ..accepted.clone()
                 },
             ],

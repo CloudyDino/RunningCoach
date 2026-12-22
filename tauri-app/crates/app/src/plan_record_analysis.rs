@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 
 use chrono::NaiveDate;
+use indexmap::IndexSet;
 use runningcoach_data::preference_records::{AthleteSettings, PlanRecord};
 use runningcoach_domain::analysed_plan::AnalysedPlan;
 use runningcoach_domain::analytics;
@@ -252,7 +253,7 @@ pub fn classify_plan(
     record: Option<&PlanRecord>,
     method: &TrainingMethod,
 ) -> Result<AnalysedPlan, MappingError> {
-    let deleted: BTreeSet<i64> = record
+    let deleted: IndexSet<i64> = record
         .map(|record| record.recorded_deletions())
         .unwrap_or_default();
     let kept: Vec<PlanWorkout> = workouts
@@ -290,7 +291,7 @@ pub fn classify_plan(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::HashMap;
 
     use chrono::NaiveDate;
     use runningcoach_data::preference_records::{
@@ -531,7 +532,7 @@ mod tests {
             accepted: Vec::new(),
         };
         let record = PlanRecord {
-            deleted_workouts: BTreeMap::from([(10, deletion)]),
+            deleted_workouts: indexmap::IndexMap::from([(10, deletion)]),
             ..plan_record()
         };
         let result = classify_plan(
