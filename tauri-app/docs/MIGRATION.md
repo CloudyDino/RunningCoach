@@ -313,6 +313,10 @@ The Svelte port lives in `packages/ui`; desktop and web inject chrome/capabiliti
 typed [stub services](UI_STUBS.md). The shell and sign-in now have a first native-DOM implementation.
 This is UI migration tracking, not a claim that the Rust service or Kotlin behavior is wired.
 
+| Kotlin files | Svelte coverage |
+|---|---|
+| `DashboardScreen`, `DashboardContent`, `DashboardViews`, `DashboardCards`, `DashboardFigures`, `DashboardFitness`, `DashboardReadiness`, `DashboardHolder`, `DashboardState`, `Season`, `FitnessChartView`, `FitnessFormView` | Dashboard, season, distance bars, workout profile, readiness/trends, fitness and textual chart, recent runs, paces and upcoming workouts. Uses synthetic read projections rather than reproducing Kotlin calculations. |
+
 ### 4. Parity-harness follow-ups
 
 - `PlanVerifier` is ported (`plan_verifier.rs`) but has no parity scenario yet — it is covered by unit

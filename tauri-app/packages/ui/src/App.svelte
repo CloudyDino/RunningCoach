@@ -4,6 +4,7 @@
   import Icon from "./components/Icon.svelte";
   import Modal from "./components/Modal.svelte";
   import Connect from "./Connect.svelte";
+  import Dashboard from "./screens/Dashboard.svelte";
   import type { PlatformChrome } from "./platform";
   import type { AppState, Services, Tab } from "./services/types";
 
@@ -113,7 +114,8 @@
             </div>
           {/if}
           {#if loading}<p class="notice muted" role="status">Loading…</p>
-          {:else if error}<div class="notice row"><p class="error" role="alert">{error}</p><button onclick={refresh}>Try again</button></div>{/if}
+          {:else if error}<div class="notice row"><p class="error" role="alert">{error}</p><button onclick={refresh}>Try again</button></div>
+          {:else if tab === "Dashboard"}<Dashboard {session} {services} {navigate} />{/if}
         </main>
         {#if chrome.links.length}
           <footer class="web-footer row">{#each chrome.links as link (link.label)}<a href={link.href}>{link.label}</a>{/each}</footer>
