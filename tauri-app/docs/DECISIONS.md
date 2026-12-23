@@ -1832,3 +1832,56 @@ order they were made:
   an unreadable reservation), 2 → 4. The parity suites (`plan_parity`, `rule_parity`,
   `write_path_parity`, `decimal_oracle`) pass unchanged and fixture regeneration is a no-op.
 
+## 2026-12-23 — Slice 00 F2: the keyring-backed `SecretStore`
+
+The credential-port piece of slice 00
+([`slices/00-foundation.md`](slices/00-foundation.md) F2): the OS secret store. `credentials.rs`
+already carried the `SecretStore` seam, `Secret`, `SecretStoreException` and the account constants
+(ported from `Credentials.kt`); this adds the one implementation that talks to the OS —
+`secret_store.rs`, mirroring `main/data/SecretStore.kt` — behind a new native-only `secret-store`
+feature. Decisions, in the order they were made:
+
+- **The module lives in `runningcoach-data` behind `secret-store`,** the same shape as F1's
+  `native-transport`: native-only, off by default, doubly gated (feature + `not(target_arch =
+  "wasm32")`), so the keyring dependency never reaches the Wasm build. The desktop backend turns the
+  feature on when it wires the store into a command (a later slice); this batch owns the store, not
+  the executor.
+- **The keychain service is the Tauri bundle identifier `com.cloudydino.runningcoach`,** not Kotlin's
+  `RunningCoach`, so the two apps never share or overwrite entries (slice 00: "a new keychain
+  service equal to the Tauri bundle identifier"). The accounts stay the existing named constants
+  `intervals-api-key` / `intervals-oauth-token`, and no Kotlin keychain entry is imported.
+- **keyring is pinned to the 3.x line (`3.6`, resolved 3.6.3),** declared once per platform with
+  exactly one real backend — `apple-native` on macOS/iOS, `windows-native` on Windows, the
+  synchronous Secret Service with `crypto-rust` on Linux/FreeBSD/OpenBSD. keyring has no default
+  features and uses an in-memory mock store whenever no backend feature applies to the target, so
+  the per-platform single-backend declaration is what keeps the mock from ever being the fallback.
+  **Future upgrade — the 4.x line is a different, store-based API** (the `keyring` crate became a
+  facade over `keyring-core` plus per-platform store crates), so moving off 3.x is a deliberate
+  re-port, not a version bump; track it as a follow-up slice. The 3.x maintenance risk is low
+  because keyring is thin FFI glue over the OS vendors' own keychain APIs, and the spec names the
+  3.x feature set explicitly. Adding the dependency re-resolved `Cargo.lock`: it grew keyring's tree
+  and bumped the Windows-only `windows-targets`/`windows_*` crates a minor version (keyring's
+  `windows-native` shares that ecosystem); cargo resolved it without error, the whole suite — including
+  F1's `native-transport` goldens — passes, and the F7 Windows smoke will confirm on a real runner.
+- **A missing entry is classified by keyring's typed `Error::NoEntry`,** not by matching the
+  backend's message text: java-keyring threw one `PasswordAccessException` for both a missing entry
+  and a denied access, so Kotlin's `isMissingEntry` matched five message regexes; keyring's error
+  enum names the case directly. `read` gives `Ok(None)` and `delete` is a no-op for a missing entry;
+  denied, locked, unavailable and ambiguous entries are `SecretStoreException`s.
+- **The error message never contains the secret and the cause is dropped.** keyring's `BadEncoding`
+  (stored bytes) and `Ambiguous` (matching credentials) variants expose secret material through
+  their `Debug`, so chaining the cause could put a secret into a log or an IPC result. The Kotlin
+  oracle chains its cause safely only because its platform exception never carries the secret; that
+  guarantee does not transfer to keyring's error type.
+- **Operations are serialized** against one store with a mutex: the OS secret stores (especially the
+  dbus-based Secret Service) are not reliable under concurrent access from several threads (keyring's
+  own caveat, and the F2 brief's "serialize same-store operations"). The mutex payload is unit, so a
+  poisoned lock is recovered rather than failed. Synchronous keyring I/O is the caller's to bound
+  (run it on a blocking task); the "bounded blocking I/O" and IPC wiring are consumer-side and land
+  with the slice that adds the Tauri commands.
+- **Test counts:** data unit 115 → 119 with the feature on (+4 `secret_store`: the OS-store naming,
+  the service is the bundle identifier, only `NoEntry` is a normal result, and the redacted error
+  names no secret). The workspace stays 1,122 by default because `secret-store` is off by default;
+  with the feature on the data crate is 119 unit + 8 integration. The parity suites pass unchanged
+  and fixture regeneration is a no-op.
+
