@@ -266,16 +266,41 @@ Fixes for the 2026-12-22 review's Rust findings (DECISIONS "Review fixes (batch 
   record float refuses to encode when non-finite;
 - app: `WriteReservations` fails closed on corrupt stored reservations.
 
+### Data / I/O — the native transport (slice 00 F1, 2026-12-23)
+
+The first vertical slice ([`slices/00-foundation.md`](slices/00-foundation.md) F1):
+`crates/data/src/native_transport.rs`, behind the `native-transport` Cargo feature
+(`dep:reqwest` + `dep:tokio`, native targets only), implements the two seams batch 37 left as
+traits:
+
+- `NativeTransport` wraps one reusable `reqwest::Client` (rustls with system trust roots, no
+  insecure fallback) and sends each request exactly once: it appends the ordered query pairs with
+  the crate's `oauth_encode`, sets the body content type from the `TransportBody` variant, passes
+  headers and the already-encoded body through, and returns the status and body. It follows no
+  redirects and adds no retries — `intervals_client.rs` still owns the retry/backoff policy. The
+  deadlines are new bounds, not Ktor parity constants: 10 s connect, 15 s idle-body/read and a 30 s
+  per-attempt total (which also bounds response consumption); an expired deadline is a typed
+  `TransportFailure`, and failures never carry raw URLs, headers or bodies.
+- `NativePlatform` answers Kotlin's desktop actual: `AppInfo::USER_AGENT` and
+  `replay_uncertain_writes() == true`. The Wasm transport is slice 00 F4; the fake upstream is F5.
+- Golden tests run against a hand-rolled loopback HTTP/1.1 server (synthetic credentials only):
+  ordered form-encoded query appended exactly once, form/JSON content types, auth pass-through,
+  case-insensitive header redaction, the typed deadline failure, no redirect following, HTTP error
+  status pass-through, and a network failure whose message carries no URL or credential.
+
+The feature is off by default and the module is doubly gated (feature + `not(target_arch =
+"wasm32")`), so the Wasm gate is unchanged; the dependencies are target-gated in `Cargo.toml`.
+
 ### Test totals
 
 | Crate | Tests |
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 116 unit + 7 integration (`record_formats`) |
+| `crates/data` | 116 unit + 9 `native-transport` (feature-gated) + 7 integration (`record_formats`) |
 | `crates/app` | 60 unit + 2 integration (`write_path_parity`) |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 |
-| **workspace** | **1,121, all passing** |
+| **workspace** | **1,121 by default; 1,130 with the data crate's `native-transport` feature — all passing** |
 
 Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per
 Kotlin class) and added the write-path differential parity test (2):
@@ -396,8 +421,10 @@ their subjects (the data layer and the app services respectively).
 
 ### 6. OAuth loopback / platform adapters
 
-The OAuth loopback and per-target platform adapters remain with the desktop/web app layers. The data crate
-ships the pure `oauth_pkce`/`oauth_protocol`/`oauth_errors` + `getrandom`, but no target implementation.
+The native transport and platform landed with slice 00 F1 (`native_transport.rs`, feature
+`native-transport`); the OAuth loopback server and the Wasm transport (slice 00 F4) remain, with
+the desktop/web app layers. The data crate ships the pure `oauth_pkce`/`oauth_protocol`/
+`oauth_errors` + `getrandom`.
 
 ### 7. Tauri command surface
 

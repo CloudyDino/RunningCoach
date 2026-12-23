@@ -1688,3 +1688,54 @@ Fixes for the 2026-12-22 migration review's Rust findings.
   bar, as Kotlin's short window class does; Settings is reached through the athlete switcher.
 - **Desktop window minimum** of 640 × 600, and ⌘/ toggles the shortcut list as Kotlin's `Shortcuts` does.
 
+## 2026-12-23 — Slice 00 F1: the native intervals.icu transport
+
+The first vertical slice ([`slices/00-foundation.md`](slices/00-foundation.md) F1): a target-gated
+async `Transport` and the native `Platform` in `crates/data`, behind the `native-transport`
+feature. Decisions, in the order they were made:
+
+- **reqwest over `ureq`**, per the slice brief: `ureq`'s smaller blocking API is viable with a
+  bounded worker pool, but cancellation and many concurrent holder reads would contend for blocking
+  threads; reqwest fits native async Tauri and preserves per-attempt cancellation. reqwest 0.13 and
+  tokio were already pinned in the workspace lock via Tauri, but their TLS features were not
+  enabled, so the feature pull added the rustls stack to `Cargo.lock` (committed with the slice).
+- **reqwest 0.13's `rustls` feature is its "rustls with system trust roots"**: there is no
+  `rustls-tls-native-roots` feature name in 0.13; `rustls` bundles `rustls-platform-verifier`
+  (system roots) with the aws-lc-rs crypto provider, giving normal certificate and hostname
+  verification with no insecure fallback. `default-features = false` keeps the proxy and HTTP/2
+  extras out; intervals.icu works over HTTP/1.1.
+- **The deadlines are new bounds, not Ktor parity constants**: 10 s connect, 15 s idle-body/read
+  and a 30 s per-attempt total — reqwest connect/read timeouts plus a `tokio::time::timeout` around
+  the whole attempt, so response consumption is bounded by the same total. An expired deadline is a
+  typed `TransportFailure` ("Timeout"); a cancelled or dropped future is the caller's concern
+  (slice 00 F3) and is never proof that a mutation did not land.
+- **The transport sends the request exactly once**: it appends the ordered query pairs with the
+  crate's `oauth_encode` (form encoding, space as `+`) after the client's already-encoded path,
+  sets the content type from the `TransportBody` variant, passes headers and body through, and
+  returns the status and body — an HTTP error status is an `Ok(response)` for the client's retry
+  policy, never a transport failure. `Policy::none()` disables redirect following and the transport
+  adds no HTTP-library retries; `intervals_client.rs` keeps the five-attempt/status/backoff policy.
+  The query encoder is re-verified against live intervals.icu when F3/F4 enable real routes.
+- **Errors are sanitised**: a typed cause (`Timeout`/`Connection`/`Request`/`Io`) with UI-safe
+  wording; the raw reqwest error (which can carry the URL, headers or body) is never surfaced.
+- **The body is cloned into an owned `String`**: reqwest's `Body` from a borrowed `&str` must
+  outlive the call, and these payloads are small.
+- **`NativePlatform` mirrors Kotlin's desktop actual** (`TransportPlatform.desktop.kt`):
+  `AppInfo::USER_AGENT` and `replay_uncertain_writes() == true`. The test-only `DesktopPlatform` in
+  `intervals_client.rs` stays; the Wasm platform (F4) sends no User-Agent and never replays.
+- **The golden tests use a hand-rolled loopback HTTP/1.1 server** (std `TcpListener`, one request
+  per connection, synthetic credentials only) — test infrastructure, not the F5 fake upstream.
+  They run under `#[tokio::test]` because reqwest futures need a real runtime; the hand-rolled
+  `block_on` in `intervals_client.rs` only drives immediately-ready fakes. A private
+  `with_timeouts` constructor lets the deadline test compose short bounds; it is a test-composition
+  seam, not an IPC setting.
+- **Compression (gzip/deflate/brotli) is skipped**: intervals.icu's JSON responses are small and
+  uncompressed; revisit if a large payload ever matters.
+- **The Wasm gate is unchanged**: the dependencies live under
+  `[target.'cfg(not(target_arch = "wasm32"))']` and the module is gated on both the feature and
+  `not(target_arch = "wasm32")`, so the feature is a no-op on Wasm and the existing
+  `wasm32-unknown-unknown` checks are unaffected.
+- **Test mirroring:** 9 new golden tests (loopback wire encoding, content types, auth, redaction,
+  deadline, redirects, status pass-through, network failure), all passing; the data crate holds 125
+  unit tests with the feature (116 without) + 7 integration.
+

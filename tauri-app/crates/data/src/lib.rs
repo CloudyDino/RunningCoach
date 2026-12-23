@@ -19,6 +19,10 @@ pub mod intervals_auth;
 pub mod intervals_client;
 pub mod json_config;
 pub mod maybe_send;
+// Slice 00 F1: the native (desktop) transport. Native-only and feature-gated; the Wasm transport
+// is slice 00 F4, so this never compiles for `wasm32` even if the feature were enabled there.
+#[cfg(all(feature = "native-transport", not(target_arch = "wasm32")))]
+pub mod native_transport;
 pub mod oauth_authorization;
 pub mod oauth_errors;
 pub mod oauth_pkce;

@@ -4,6 +4,12 @@ description = "In-progress I/O layer for the RunningCoach migration (issue #22):
 edition.workspace = true
 version.workspace = true
 
+[features]
+# Slice 00 F1: the native (desktop) intervals.icu transport. Off by default and never enabled for
+# `wasm32` (the Wasm transport is slice 00 F4); it turns on the async reqwest engine and the tokio
+# deadline timer the native `Transport` needs.
+native-transport = ["dep:reqwest", "dep:tokio"]
+
 [dependencies]
 # No `runningcoach-domain` dependency: the Kotlin oracle's `data/` and `oauth/` files import
 # nothing from `com.runningcoach.domain` (verified by reading their import lists), so the Rust
@@ -21,7 +27,20 @@ serde_json = { version = "1", features = ["preserve_order"] }
 [target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
 getrandom = "0.3"
 
+# Slice 00 F1: the native HTTP engine and its deadline timer, behind `native-transport`.
+# `default-features = false` keeps the proxy/HTTP/2 extras out; reqwest 0.13's `rustls` feature is
+# its "rustls with system trust roots" (it bundles rustls-platform-verifier), giving normal
+# certificate and hostname verification with no insecure fallback. reqwest/tokio are already in the
+# workspace lock (via Tauri), so this reuses the pinned versions.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+reqwest = { version = "0.13", optional = true, default-features = false, features = ["rustls"] }
+tokio = { version = "1", optional = true, features = ["time"] }
+
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { version = "0.3", features = ["wasm_js"] }
 
-[dev-dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# Slice 00 F1: the native transport's golden tests drive real reqwest futures, which need a tokio
+# runtime — the hand-rolled `block_on` in `intervals_client.rs` only drives immediately-ready
+# fakes. `#[tokio::test]` supplies one; the loopback server is plain HTTP on 127.0.0.1.
+tokio = { version = "1", features = ["rt", "macros", "time"] }
