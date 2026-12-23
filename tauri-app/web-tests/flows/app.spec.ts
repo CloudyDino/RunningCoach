@@ -132,7 +132,7 @@ test("calendar moves and deletes a loose workout and saves a time-off span from 
 });
 
 test("desktop pointer drags a workout and marks a time-off range", async ({ page }, info) => {
-  test.skip(info.project.name === "phone", "Desktop pointer input only.");
+  test.skip(info.project.use.isMobile || info.project.use.hasTouch, "Desktop pointer input only.");
   await open(page, "Calendar");
   const from = calendarDay(page, "2026-12-09").getByRole("button", { name: /2 × 15 min T/ });
   const target = calendarDay(page, "2026-12-11");
