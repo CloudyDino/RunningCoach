@@ -77,3 +77,4 @@ getrandom = { version = "0.3", features = ["wasm_js"] }
 # runtime — the hand-rolled `block_on` in `intervals_client.rs` only drives immediately-ready
 # fakes. `#[tokio::test]` supplies one; the loopback server is plain HTTP on 127.0.0.1.
 tokio = { version = "1", features = ["rt", "macros", "time"] }
+runningcoach-test-upstream = { path = "../test-upstream" }

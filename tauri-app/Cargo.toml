@@ -1,6 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/domain", "crates/data", "crates/app", "crates/wasm-core", "apps/desktop/src-tauri"]
+members = [
+    "crates/domain",
+    "crates/data",
+    "crates/app",
+    "crates/wasm-core",
+    "crates/test-upstream",
+    "apps/desktop/src-tauri",
+]
 
 [workspace.package]
 edition = "2021"
