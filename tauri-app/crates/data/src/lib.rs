@@ -17,7 +17,6 @@ mod finite;
 pub mod intervals_api_exception;
 pub mod intervals_auth;
 pub mod intervals_client;
-pub mod json_config;
 pub mod maybe_send;
 // Slice 00 F1: the native (desktop) transport. Native-only and feature-gated; the Wasm transport
 // is slice 00 F4, so this never compiles for `wasm32` even if the feature were enabled there.
@@ -30,7 +29,5 @@ pub mod oauth_protocol;
 pub mod preference_platform;
 pub mod preference_records;
 pub mod preferences_access;
-pub mod record_formats;
-pub mod retired_basis_fields;
 pub mod stored_state;
 pub mod transport_platform;

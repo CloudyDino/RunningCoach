@@ -15,7 +15,7 @@
 //! identical inputs.
 //!
 //! The enum↔wire-name and weekday-number↔wire-name conversions the records need live in `names`
-//! (a Rust-only support module, like `crates/data`'s `encoding`/`json_config`): the Kotlin
+//! (a Rust-only support module, like `crates/data`'s `encoding`): the Kotlin
 //! enums provide `.name`/`valueOf` themselves, the ported domain enums do not, and the verified
 //! domain is not modified to grow them. See `docs/DECISIONS.md` (batch 38).
 

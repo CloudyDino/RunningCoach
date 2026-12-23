@@ -35,7 +35,6 @@ class ParityFixtureExporter {
         exportPlans(output.resolve("plan-corpus.tsv.gz"), cases)
         WritePathExporter.export(output.resolve("write-path-corpus.tsv.gz"), cases, ::encodeRequest)
         exportRules(output.resolve("rule-corpus.tsv"))
-        RecordFormatExporter.export(output.resolve("record-formats.tsv"))
     }
 
     /**

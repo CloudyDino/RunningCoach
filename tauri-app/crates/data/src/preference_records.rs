@@ -1,46 +1,29 @@
-//! The stored-preference records (`PreferenceRecords.kt`): everything the app persists locally,
-//! read and written as one JSON file. The API key is never part of it (it lives in the app layer's
-//! secret store), and no field here can hold one (pinned by the mirrored model test).
+//! The stored-preference records: everything the app persists locally, read and written as one
+//! JSON document inside a [`crate::stored_state::StoredState`] envelope. The API key is never part
+//! of it (it lives in the app layer's secret store), and no field here can hold one (pinned by the
+//! mirrored model test).
 //!
-//! Kotlin configures one `Json` for the local file (`PreferencesJson`: `ignoreUnknownKeys`,
-//! `prettyPrint`, and the library defaults `encodeDefaults = false` / `explicitNulls = true`).
-//! Under `encodeDefaults = false` a field equal to its default is left out, and a nullable field
-//! defaulting to null is such a field, so `explicitNulls` never shows in that file. The browser
-//! record and the shared plan-details block use `Json { encodeDefaults = true }` instead, where
-//! every field is written and a null one as `null`. Both shapes come from the one set of serde
-//! attributes here: [`encode_plain`] is the local file's, [`encode_strict`] the other's (see
-//! [`crate::record_formats`]). The `skip_serializing_if` of a plain defaulted field is a
-//! `lenient_*` predicate that holds only outside a strict encode; the `@EncodeDefault` overrides
-//! are:
+//! The formats are the new app's own, with no compatibility with anything the Kotlin app stored
+//! (slice 11 K1). There is one serde policy: every field is written, a null one as `null`, and an
+//! absent optional field reads as `None`. Every float is written through [`crate::finite`],
+//! refusing NaN and the infinities rather than serde_json's silent `null`.
 //!
-//! - `PlanRecord::origin` is `Mode.ALWAYS` — written even when it holds the default;
-//! - the `Mode.NEVER` fields are omitted when equal to their default in both encodes, so they keep
-//!   the plain predicates (verified against kotlinx-serialization 1.13.0 with the app's own
-//!   toolchain: a `NEVER` field is written only when it differs from its default).
-//!
-//! Every float is written through [`crate::finite`], refusing NaN and the infinities as kotlinx's
-//! encoder does, rather than serde_json's silent `null`.
-//!
-//! Each stored `PlanRecord` is read through `StoredPlanRecordSerializer`, ported as the manual
-//! [`Deserialize`] below: it transforms the raw JSON tree (dropping the retired basis fields and
-//! every malformed `movedEvents`/`movedWorkouts`/`acceptedDeviations`/`deletedWorkouts` entry)
-//! before decoding, so one bad entry never keeps the rest of the file from loading.
+//! The records decode with derived serde. A malformed nested `movedEvents`, `movedWorkouts`,
+//! `acceptedDeviations` or `deletedWorkouts` entry is an error, not dropped: the whole record is
+//! [`crate::stored_state::StoreError::Corrupt`], so a corrupt safety record routes to recovery
+//! rather than being silently repaired.
 //!
 //! Kotlin's `Map`/`Set` are insertion-ordered (`LinkedHashMap`/`LinkedHashSet`); the mirrors are
 //! [`IndexMap`]/[`IndexSet`], so a record re-encodes its maps and sets in the order it read or
-//! built them, as the strict formats' exact re-encode checks require. Remove entries with
-//! `shift_remove`, which keeps the rest in order as Kotlin's `map - key` does.
-
-use std::cell::Cell;
+//! built them. Remove entries with `shift_remove`, which keeps the rest in order as Kotlin's
+//! `map - key` does.
 
 use indexmap::{IndexMap, IndexSet};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 
 use crate::finite;
-use crate::preference_platform::{is_valid_stored_date, name_based_uuid, new_away_period_id};
-use crate::retired_basis_fields;
+use crate::preference_platform::{name_based_uuid, new_away_period_id};
 
 /// Everything the app persists locally; the API key is never part of it (it lives in the app
 /// layer's secret store). `Default` is derived: every Kotlin data-class default here (null, empty
@@ -48,23 +31,23 @@ use crate::retired_basis_fields;
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppPreferences {
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub owner_athlete_id: Option<String>,
-    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
+    #[serde(default)]
     pub coached_athlete_ids: Vec<String>,
     /// Keyed by athlete id.
-    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    #[serde(default)]
     pub athletes: IndexMap<String, AthleteSettings>,
-    /// Keyed by plan folder id; each read through `StoredPlanRecordSerializer`.
-    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    /// Keyed by plan folder id.
+    #[serde(default)]
     pub plans: IndexMap<String, PlanRecord>,
     /// Athlete display names from `GET /athlete/{id}`, keyed by athlete id; a cache, refreshed on
     /// every connect.
-    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    #[serde(default)]
     pub athlete_names: IndexMap<String, String>,
-    #[serde(default, skip_serializing_if = "is_default_display")]
+    #[serde(default)]
     pub display: DisplayPrefs,
-    #[serde(default, skip_serializing_if = "lenient_false")]
+    #[serde(default)]
     pub oauth_sign_in: bool,
 }
 
@@ -134,17 +117,11 @@ impl AppPreferences {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayPrefs {
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub units: Option<String>,
-    #[serde(
-        default = "default_system_theme",
-        skip_serializing_if = "is_system_theme"
-    )]
+    #[serde(default = "default_system_theme")]
     pub theme: String,
-    #[serde(
-        default = "default_follow_intervals",
-        skip_serializing_if = "is_follow_intervals"
-    )]
+    #[serde(default = "default_follow_intervals")]
     pub form_display: String,
 }
 
@@ -162,29 +139,21 @@ impl Default for DisplayPrefs {
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AthleteSettings {
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub volume_ceiling_meters: Option<f64>,
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub volume_ceiling_seconds: Option<f64>,
-    #[serde(default, skip_serializing_if = "lenient_empty_set")]
+    #[serde(default)]
     pub hard_effort_activity_ids: IndexSet<String>,
-    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
+    #[serde(default)]
     pub manual_race_results: Vec<ManualRaceRecord>,
-    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
+    #[serde(default)]
     pub injury_reports: Vec<InjuryReportRecord>,
-    #[serde(default, skip_serializing_if = "lenient_empty_set")]
+    #[serde(default)]
     pub rejected_fingerprints: IndexSet<String>,
-    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
+    #[serde(default)]
     pub away_periods: Vec<AwayPeriodRecord>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub race_distance_choice: Option<RaceDistanceChoiceRecord>,
 }
 
@@ -196,7 +165,7 @@ pub struct AthleteSettings {
 pub struct RaceDistanceChoiceRecord {
     #[serde(serialize_with = "finite::value")]
     pub distance_meters: f64,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub event_id: Option<i64>,
 }
 
@@ -210,16 +179,13 @@ pub struct RaceDistanceChoiceRecord {
 pub struct AwayPeriodRecord {
     pub first: String,
     pub last: String,
-    #[serde(
-        default = "default_unavailable",
-        skip_serializing_if = "is_unavailable"
-    )]
+    #[serde(default = "default_unavailable")]
     pub availability: String,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub max_minutes: Option<i32>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub note: Option<String>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub id: Option<String>,
 }
 
@@ -267,7 +233,7 @@ pub struct ManualRaceRecord {
 pub struct InjuryReportRecord {
     pub start_date: String,
     pub note: String,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub resolved_on: Option<String>,
 }
 
@@ -294,105 +260,16 @@ pub mod deletion_state {
     pub const ALL: [&str; 3] = [PENDING, EVENT_REMOVED, COMPLETE];
 }
 
-fn is_false(value: &bool) -> bool {
-    !*value
-}
-
-/// Whether the encode running on this thread is [`encode_strict`]'s: kotlinx's
-/// `Json { encodeDefaults = true }` (explicit nulls being kotlinx's default), which writes every
-/// field but the `@EncodeDefault(Mode.NEVER)` ones that hold their default.
-fn strict() -> bool {
-    STRICT.with(Cell::get)
-}
-
-thread_local! {
-    static STRICT: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Restores the previous [`strict`] mode on drop, so a panic or nested encode cannot leak it.
-struct StrictGuard(bool);
-
-impl StrictGuard {
-    fn enter() -> Self {
-        Self::set(true)
-    }
-
-    fn set(strict: bool) -> Self {
-        Self(STRICT.with(|cell| cell.replace(strict)))
-    }
-}
-
-impl Drop for StrictGuard {
-    fn drop(&mut self) {
-        STRICT.with(|cell| cell.set(self.0));
-    }
-}
-
-/// `value` as kotlinx's `Json { encodeDefaults = true }` writes it, the format of the browser
-/// preferences record and the shared plan-details block: every field, a null one as `null`, but
-/// the `@EncodeDefault(Mode.NEVER)` ones holding their default; maps and sets in insertion order.
-/// Fails, as Kotlin's encoder throws, on a non-finite float.
-pub fn encode_strict<T: Serialize>(value: &T) -> Result<Value, serde_json::Error> {
-    let _strict = StrictGuard::enter();
-    serde_json::to_value(value)
-}
-
-/// `value` as the local preferences file holds it (`PreferencesJson`, `encodeDefaults = false`):
-/// a field holding its default is left out, `PlanRecord::origin` aside. Fails on a non-finite
-/// float.
-pub fn encode_plain<T: Serialize>(value: &T) -> Result<Value, serde_json::Error> {
-    let _plain = StrictGuard::set(false);
-    serde_json::to_value(value)
-}
-
-/// The `skip_serializing_if` of a plain defaulted field: left out of a local-file encode when it
-/// holds its default (`encodeDefaults = false`), always written by [`encode_strict`].
-fn lenient_none<T>(value: &Option<T>) -> bool {
-    !strict() && value.is_none()
-}
-
-fn lenient_empty_vec<T>(value: &[T]) -> bool {
-    !strict() && value.is_empty()
-}
-
-fn lenient_empty_map<K, V>(value: &IndexMap<K, V>) -> bool {
-    !strict() && value.is_empty()
-}
-
-fn lenient_empty_set<T>(value: &IndexSet<T>) -> bool {
-    !strict() && value.is_empty()
-}
-
-fn lenient_false(value: &bool) -> bool {
-    !strict() && !*value
-}
-
-fn is_default_display(value: &DisplayPrefs) -> bool {
-    !strict() && *value == DisplayPrefs::default()
-}
-
 fn default_system_theme() -> String {
     "SYSTEM".to_string()
-}
-
-fn is_system_theme(value: &str) -> bool {
-    !strict() && value == "SYSTEM"
 }
 
 fn default_follow_intervals() -> String {
     "FOLLOW_INTERVALS".to_string()
 }
 
-fn is_follow_intervals(value: &str) -> bool {
-    !strict() && value == "FOLLOW_INTERVALS"
-}
-
 fn default_unavailable() -> String {
     "UNAVAILABLE".to_string()
-}
-
-fn is_unavailable(value: &str) -> bool {
-    !strict() && value == "UNAVAILABLE"
 }
 
 fn default_plan_origin() -> String {
@@ -401,10 +278,6 @@ fn default_plan_origin() -> String {
 
 fn default_race_plan_type() -> String {
     PlanRecord::RACE_PLAN_TYPE.to_string()
-}
-
-fn is_race_plan_type(value: &str) -> bool {
-    !strict() && value == PlanRecord::RACE_PLAN_TYPE
 }
 
 /// A plan folder's record: one the app created, or an external folder whose method the user chose;
@@ -426,8 +299,9 @@ fn is_race_plan_type(value: &str) -> bool {
 /// Race plan's goal race and a Post-race plan's recovered race ([`PlanRecord::goal_race_date`] tells
 /// them apart), and `post_race_volume` the latter's V_race. `revised_from` names the folder a revised
 /// plan replaced, and `realigned_layoff` is a realigned plan's layoff. Every field defaults to what a
-/// record from before it reads as: a Race plan with down weeks Off and nothing else (AC 187);
-/// `StoredPlanRecordSerializer` drops malformed entries. `moved_events` maps each calendar event a
+/// record from before it reads as: a Race plan with down weeks Off and nothing else (AC 187). A
+/// malformed nested entry is an error, not dropped ([`crate::stored_state::StoreError::Corrupt`]).
+/// `moved_events` maps each calendar event a
 /// move wrote whose plan link read back dropped, or could not be read back, to the plan workout it
 /// holds and the athlete whose calendar holds it (event id to [`MovedEventRecord`]; move SPEC AC 101,
 /// 105); [`PlanRecord::moved_events_of`] is the only way to read it for an athlete. `moved_workouts`
@@ -444,173 +318,120 @@ fn is_race_plan_type(value: &str) -> bool {
 /// "Delete workout" deleted, or is deleting, to its [`DeletedWorkoutRecord`] (availability SPEC AC
 /// 106); every reader of the plan leaves out those whose event is known to be gone
 /// ([`PlanRecord::recorded_deletions`]), and a revised or shifted plan's record holds none.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanRecord {
     pub folder_id: i64,
     pub owner_id: String,
     pub athlete_id: String,
     pub method: String,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub race_date: Option<String>,
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub race_distance_meters: Option<f64>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub requested_start_date: Option<String>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub runs_per_week: Option<i32>,
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub peak_ceiling: Option<f64>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub basis: Option<ProgressionBasisRecord>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub goal_time_sec: Option<i32>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub goal_before_layoff: Option<GoalBeforeLayoffRecord>,
-    /// `@EncodeDefault(Mode.ALWAYS)`: written even when it holds the default.
     #[serde(default = "default_plan_origin")]
     pub origin: String,
-    #[serde(
-        default = "default_race_plan_type",
-        skip_serializing_if = "is_race_plan_type"
-    )]
+    #[serde(default = "default_race_plan_type")]
     pub plan_type: String,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub taper_weeks: Option<i32>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub down_week_every: Option<i32>,
-    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
+    #[serde(default)]
     pub down_week_indexes: Vec<i32>,
-    #[serde(
-        serialize_with = "finite::map",
-        default,
-        skip_serializing_if = "lenient_empty_map"
-    )]
+    #[serde(serialize_with = "finite::map", default)]
     pub replaced_longest_runs: IndexMap<i64, f64>,
-    #[serde(
-        serialize_with = "finite::map",
-        default,
-        skip_serializing_if = "lenient_empty_map"
-    )]
+    #[serde(serialize_with = "finite::map", default)]
     pub replaced_volumes: IndexMap<i64, f64>,
-    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
+    #[serde(default)]
     pub stretches: Vec<StretchRecord>,
-    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    #[serde(default)]
     pub limited_weekdays: IndexMap<String, Option<i32>>,
-    #[serde(
-        serialize_with = "finite::option_map",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option_map", default)]
     pub run_caps: Option<IndexMap<String, f64>>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub run_days: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub long_run_day: Option<String>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub levels: Option<WeekLevelsRecord>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub revised_from: Option<i64>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub realigned_layoff: Option<DateRangeRecord>,
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub post_race_volume: Option<f64>,
-    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    #[serde(default)]
     pub moved_events: IndexMap<i64, MovedEventRecord>,
-    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    #[serde(default)]
     pub moved_workouts: IndexMap<i64, String>,
-    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
+    #[serde(default)]
     pub accepted_deviations: Vec<AcceptedDeviationRecord>,
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub build_peak_week: Option<f64>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub built_on: Option<String>,
-    #[serde(default, skip_serializing_if = "lenient_false")]
+    #[serde(default)]
     pub paces_estimated: bool,
     /// The unit the plan is written in (QA-6): `KM`, or null for miles, as every plan written before
     /// units were stored is.
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub distance_unit: Option<String>,
     /// Whether the plan's volume counts its walks' distance (COR-1): `false` for a plan generated
     /// since QA-24, sized in running distance; null in a record from before, whose runs were sized
     /// with their walk backs counted, as they are read. A revised or shifted plan keeps its replaced
     /// plan's, as it keeps its workouts.
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub walks_counted: Option<bool>,
-    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    #[serde(default)]
     pub deleted_workouts: IndexMap<i64, DeletedWorkoutRecord>,
     /// A Daniels plan's longest run in metres, which rule 2 judges its long runs by
     /// (`PlanIntent.danielsMaxRun`); null for every other plan and in a record from before it.
-    /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub daniels_max_run_meters: Option<f64>,
     /// The weeks the spike guard held under their build (`PlanIntent.guardHeldWeeks`); absent when
     /// none, so a record of a plan the guard held no week of reads as one from before it.
-    /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub guard_held_weeks: Vec<i32>,
     /// A plan-specific override, shared in folder details; null for the method's default.
-    /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub volume_ceiling_meters: Option<f64>,
     /// A plan-specific override, shared in folder details; null for the method's default.
-    /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub volume_ceiling_seconds: Option<f64>,
     /// Distinguishes an explicitly cleared plan override from an older plan with no shared setting.
-    /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default)]
     pub volume_ceiling_meters_configured: bool,
     /// Distinguishes an explicitly cleared plan override from an older plan with no shared setting.
-    /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default)]
     pub volume_ceiling_seconds_configured: bool,
     /// The fitness anchor whose VDOT supplied this plan's paces; null in older and external plans.
-    /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub fitness_anchor: Option<FitnessAnchorRecord>,
     /// Shared-field edits not yet confirmed in the folder; device-local and never copied into the
-    /// shared block. `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "IndexSet::is_empty")]
+    /// shared block.
+    #[serde(default)]
     pub shared_details_pending: IndexSet<String>,
     /// Last shared goal and ceiling values seen on this device, for detecting remote and local edits.
-    /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub shared_details_baseline: Option<SharedPlanDetailsBaseline>,
-    /// Whether shared details conflict with pending local changes. `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "is_false")]
+    /// Whether shared details conflict with pending local changes.
+    #[serde(default)]
     pub shared_details_notice: bool,
     /// The first date this browser tracked this plan; earlier local change history is not known.
-    /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub browser_history_started_on: Option<String>,
 }
 
@@ -730,10 +551,9 @@ pub struct FitnessAnchorRecord {
     pub time_seconds: f64,
     #[serde(serialize_with = "finite::value")]
     pub vdot: f64,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub activity_id: Option<String>,
-    /// `@EncodeDefault(Mode.NEVER)`.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default)]
     pub projected: bool,
 }
 
@@ -756,10 +576,10 @@ pub struct AcceptedDeviationRecord {
     pub workout_id: i64,
     pub date: String,
     pub label: String,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub week_monday: Option<String>,
     pub reason: String,
-    #[serde(default, skip_serializing_if = "lenient_empty_map")]
+    #[serde(default)]
     pub targets: IndexMap<i64, String>,
 }
 
@@ -775,7 +595,7 @@ pub struct DeletedWorkoutRecord {
     pub athlete_id: String,
     pub event_id: i64,
     pub state: String,
-    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
+    #[serde(default)]
     pub accepted: Vec<AcceptedDeviationRecord>,
 }
 
@@ -796,17 +616,9 @@ pub struct WeekLevelsRecord {
     pub before_week_1: f64,
     #[serde(serialize_with = "finite::seq")]
     pub weeks: Vec<f64>,
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub lead_in: Option<f64>,
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub before_lead_in: Option<f64>,
 }
 
@@ -819,7 +631,7 @@ pub struct StretchRecord {
     pub first: String,
     pub last: String,
     pub availability: String,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub cap_sec: Option<i32>,
 }
 
@@ -831,7 +643,7 @@ pub struct StretchRecord {
 pub struct GoalBeforeLayoffRecord {
     pub layoff_start: String,
     pub goal_time_sec: i32,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub layoff_last: Option<String>,
 }
 
@@ -839,25 +651,17 @@ pub struct GoalBeforeLayoffRecord {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SharedPlanDetailsBaseline {
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub goal_time_sec: Option<i32>,
-    #[serde(default, skip_serializing_if = "lenient_none")]
+    #[serde(default)]
     pub goal_before_layoff: Option<GoalBeforeLayoffRecord>,
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub volume_ceiling_meters: Option<f64>,
-    #[serde(default, skip_serializing_if = "lenient_false")]
+    #[serde(default)]
     pub volume_ceiling_meters_configured: bool,
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub volume_ceiling_seconds: Option<f64>,
-    #[serde(default, skip_serializing_if = "lenient_false")]
+    #[serde(default)]
     pub volume_ceiling_seconds_configured: bool,
 }
 
@@ -876,22 +680,17 @@ impl From<&PlanRecord> for SharedPlanDetailsBaseline {
 
 /// The athlete volumes a generated plan was built from, in its method's unit, so rule 1 judges the
 /// plan by them rather than by history read later (`ProgressionBasis`): `current_volume_edited` marks
-/// a current volume the user typed. A record from before 2026-12-15 may also hold the
-/// [`retired_basis_fields`], which every reader drops.
+/// a current volume the user typed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressionBasisRecord {
     #[serde(serialize_with = "finite::value")]
     pub current_volume: f64,
-    #[serde(
-        serialize_with = "finite::option",
-        default,
-        skip_serializing_if = "lenient_none"
-    )]
+    #[serde(serialize_with = "finite::option", default)]
     pub recent_longest_run: Option<f64>,
-    #[serde(default, skip_serializing_if = "lenient_false")]
+    #[serde(default)]
     pub current_volume_edited: bool,
-    #[serde(default, skip_serializing_if = "lenient_empty_vec")]
+    #[serde(default)]
     pub recent_runs: Vec<RunVolumeRecord>,
 }
 
@@ -904,356 +703,16 @@ pub struct RunVolumeRecord {
     pub volume: f64,
 }
 
-/// Reads a stored [`PlanRecord`], dropping malformed entries so one bad entry never keeps the rest
-/// of the file from loading (Kotlin's `StoredPlanRecordSerializer`, a `JsonTransformingSerializer`
-/// over `PlanRecord.serializer()`). The transform runs on the raw JSON tree before the fields are
-/// decoded:
-///
-/// - the [`retired_basis_fields`] of an older record's basis are dropped;
-/// - a `movedEvents` entry that is not an object, such as a bare workout id with no athlete, is
-///   dropped: an event id that names no calendar is never matched or removed;
-/// - a `movedWorkouts` entry that is not a workout id to a date text, or an `acceptedDeviations`
-///   entry missing a field it needs or whose `targets` are not workout ids to date texts, is
-///   dropped; so is a `deletedWorkouts` entry that is not a workout id to a deletion with every
-///   field of its type, a date that reads as one and a known state (availability SPEC AC 107,
-///   SEC-2), and a malformed deviation its `accepted` list holds.
-impl<'de> Deserialize<'de> for PlanRecord {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = Value::deserialize(deserializer)?;
-        let transformed = transform_stored(&value);
-        let stored: PlanRecordStored =
-            serde_json::from_value(transformed).map_err(serde::de::Error::custom)?;
-        Ok(stored.into())
-    }
-}
-
-/// The stored tree with the retired basis fields and every malformed
-/// `movedEvents`/`movedWorkouts`/`acceptedDeviations`/`deletedWorkouts` entry dropped, before the
-/// fields are decoded. A non-object element is returned unchanged, as Kotlin's
-/// `transformDeserialize` does.
-fn transform_stored(element: &Value) -> Value {
-    let Value::Object(fields) = element else {
-        return element.clone();
-    };
-    let mut fields = fields.clone();
-    if let Some(stored) = fields.get("basis").and_then(Value::as_object) {
-        let basis = Value::Object(retired_basis_fields::strip(stored));
-        fields.insert("basis".to_string(), basis.clone());
-        if let Some(runs) = basis.get("recentRuns").and_then(Value::as_array) {
-            let mut stripped = basis.as_object().expect("a Value::Object").clone();
-            let filtered: Vec<Value> = runs
-                .iter()
-                .filter(|run| is_run_volume(run))
-                .cloned()
-                .collect();
-            stripped.insert("recentRuns".to_string(), Value::Array(filtered));
-            fields.insert("basis".to_string(), Value::Object(stripped));
-        }
-    }
-    if let Some(moved) = fields.get("movedEvents").and_then(Value::as_object) {
-        let filtered: Map<String, Value> = moved
-            .iter()
-            .filter(|(_, value)| value.is_object())
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        fields.insert("movedEvents".to_string(), Value::Object(filtered));
-    }
-    if let Some(moved) = fields.get("movedWorkouts").and_then(Value::as_object) {
-        let filtered: Map<String, Value> = moved
-            .iter()
-            .filter(|(id, date)| parses_as_long(id) && is_text(Some(*date)))
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        fields.insert("movedWorkouts".to_string(), Value::Object(filtered));
-    }
-    if let Some(accepted) = fields.get("acceptedDeviations").and_then(Value::as_array) {
-        let filtered: Vec<Value> = accepted
-            .iter()
-            .filter(|entry| is_deviation(entry))
-            .cloned()
-            .collect();
-        fields.insert("acceptedDeviations".to_string(), Value::Array(filtered));
-    }
-    if let Some(deleted) = fields.get("deletedWorkouts").and_then(Value::as_object) {
-        let filtered: Map<String, Value> = deleted
-            .iter()
-            .filter(|(id, entry)| parses_as_long(id) && is_deletion(entry))
-            .map(|(key, entry)| {
-                (
-                    key.clone(),
-                    with_valid_accepted(entry.as_object().expect("is_deletion checked")),
-                )
-            })
-            .collect();
-        fields.insert("deletedWorkouts".to_string(), Value::Object(filtered));
-    }
-    Value::Object(fields)
-}
-
-/// Kotlin's `id.toLongOrNull() != null`: the key reads as a workout or event id.
-fn parses_as_long(id: &str) -> bool {
-    id.parse::<i64>().is_ok()
-}
-
-/// Kotlin's `JsonElement.isText()`: a string primitive.
-fn is_text(element: Option<&Value>) -> bool {
-    matches!(element, Some(Value::String(_)))
-}
-
-/// Kotlin's `isAbsent()`: missing or JSON null.
-fn is_absent(element: Option<&Value>) -> bool {
-    element.is_none() || matches!(element, Some(Value::Null))
-}
-
-/// Whether `entry` is a well-formed run of a basis's `recentRuns`: a date that reads as one and a
-/// finite, positive volume.
-fn is_run_volume(entry: &Value) -> bool {
-    let Some(obj) = entry.as_object() else {
-        return false;
-    };
-    is_text(obj.get("date"))
-        && is_valid_stored_date(
-            obj.get("date")
-                .and_then(Value::as_str)
-                .expect("is_text checked the string"),
-        )
-        && obj
-            .get("volume")
-            .and_then(Value::as_f64)
-            .is_some_and(|volume| volume.is_finite() && volume > 0.0)
-}
-
-/// Whether `entry` holds every field a [`DeletedWorkoutRecord`] needs, each of its type, with a date
-/// that reads as one (SEC-2), a known state, and no `accepted` but a list.
-fn is_deletion(entry: &Value) -> bool {
-    let Some(obj) = entry.as_object() else {
-        return false;
-    };
-    ["date", "athleteId"]
-        .iter()
-        .all(|field| is_text(obj.get(*field)))
-        && obj
-            .get("date")
-            .and_then(Value::as_str)
-            .is_some_and(is_valid_stored_date)
-        && obj
-            .get("eventId")
-            .is_some_and(|id| !id.is_string() && id.as_i64().is_some())
-        && obj.get("state").is_some_and(|state| {
-            state.is_string()
-                && deletion_state::ALL
-                    .contains(&state.as_str().expect("is_string checked the state"))
-        })
-        && (is_absent(obj.get("accepted")) || obj.get("accepted").is_some_and(Value::is_array))
-}
-
-/// `entry` with only the well-formed deviations of its `accepted` list, as a plan's own are read.
-fn with_valid_accepted(entry: &Map<String, Value>) -> Value {
-    match entry.get("accepted") {
-        Some(Value::Array(accepted)) => {
-            let mut updated = entry.clone();
-            let filtered: Vec<Value> = accepted
-                .iter()
-                .filter(|deviation| is_deviation(deviation))
-                .cloned()
-                .collect();
-            updated.insert("accepted".to_string(), Value::Array(filtered));
-            Value::Object(updated)
-        }
-        _ => Value::Object(entry.clone()),
-    }
-}
-
-/// Whether `entry` holds every field an [`AcceptedDeviationRecord`] needs, each of its type.
-fn is_deviation(entry: &Value) -> bool {
-    let Some(obj) = entry.as_object() else {
-        return false;
-    };
-    obj.get("workoutId")
-        .is_some_and(|id| !id.is_string() && id.as_i64().is_some())
-        && ["date", "label", "reason"]
-            .iter()
-            .all(|field| is_text(obj.get(*field)))
-        && (is_absent(obj.get("weekMonday")) || is_text(obj.get("weekMonday")))
-        && match obj.get("targets") {
-            None | Some(Value::Null) => true,
-            Some(targets) => targets.as_object().is_some_and(|map| {
-                map.iter()
-                    .all(|(id, date)| parses_as_long(id) && is_text(Some(date)))
-            }),
-        }
-}
-
-/// The derived field decoder [`PlanRecord`]'s manual [`Deserialize`] delegates to once the stored
-/// tree is transformed: the same fields and defaults, minus the encoding-only `skip_serializing_if`
-/// attributes. It exists so the transform can run on the raw [`Value`] before the fields decode,
-/// without recursing through [`PlanRecord`]'s own manual [`Deserialize`].
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PlanRecordStored {
-    folder_id: i64,
-    owner_id: String,
-    athlete_id: String,
-    method: String,
-    #[serde(default)]
-    race_date: Option<String>,
-    #[serde(default)]
-    race_distance_meters: Option<f64>,
-    #[serde(default)]
-    requested_start_date: Option<String>,
-    #[serde(default)]
-    runs_per_week: Option<i32>,
-    #[serde(default)]
-    peak_ceiling: Option<f64>,
-    #[serde(default)]
-    basis: Option<ProgressionBasisRecord>,
-    #[serde(default)]
-    goal_time_sec: Option<i32>,
-    #[serde(default)]
-    goal_before_layoff: Option<GoalBeforeLayoffRecord>,
-    #[serde(default = "default_plan_origin")]
-    origin: String,
-    #[serde(default = "default_race_plan_type")]
-    plan_type: String,
-    #[serde(default)]
-    taper_weeks: Option<i32>,
-    #[serde(default)]
-    down_week_every: Option<i32>,
-    #[serde(default)]
-    down_week_indexes: Vec<i32>,
-    #[serde(default)]
-    replaced_longest_runs: IndexMap<i64, f64>,
-    #[serde(default)]
-    replaced_volumes: IndexMap<i64, f64>,
-    #[serde(default)]
-    stretches: Vec<StretchRecord>,
-    #[serde(default)]
-    limited_weekdays: IndexMap<String, Option<i32>>,
-    #[serde(default)]
-    run_caps: Option<IndexMap<String, f64>>,
-    #[serde(default)]
-    run_days: Option<Vec<String>>,
-    #[serde(default)]
-    long_run_day: Option<String>,
-    #[serde(default)]
-    levels: Option<WeekLevelsRecord>,
-    #[serde(default)]
-    revised_from: Option<i64>,
-    #[serde(default)]
-    realigned_layoff: Option<DateRangeRecord>,
-    #[serde(default)]
-    post_race_volume: Option<f64>,
-    #[serde(default)]
-    moved_events: IndexMap<i64, MovedEventRecord>,
-    #[serde(default)]
-    moved_workouts: IndexMap<i64, String>,
-    #[serde(default)]
-    accepted_deviations: Vec<AcceptedDeviationRecord>,
-    #[serde(default)]
-    build_peak_week: Option<f64>,
-    #[serde(default)]
-    built_on: Option<String>,
-    #[serde(default)]
-    paces_estimated: bool,
-    #[serde(default)]
-    distance_unit: Option<String>,
-    #[serde(default)]
-    walks_counted: Option<bool>,
-    #[serde(default)]
-    deleted_workouts: IndexMap<i64, DeletedWorkoutRecord>,
-    #[serde(default)]
-    daniels_max_run_meters: Option<f64>,
-    #[serde(default)]
-    guard_held_weeks: Vec<i32>,
-    #[serde(default)]
-    volume_ceiling_meters: Option<f64>,
-    #[serde(default)]
-    volume_ceiling_seconds: Option<f64>,
-    #[serde(default)]
-    volume_ceiling_meters_configured: bool,
-    #[serde(default)]
-    volume_ceiling_seconds_configured: bool,
-    #[serde(default)]
-    fitness_anchor: Option<FitnessAnchorRecord>,
-    #[serde(default)]
-    shared_details_pending: IndexSet<String>,
-    #[serde(default)]
-    shared_details_baseline: Option<SharedPlanDetailsBaseline>,
-    #[serde(default)]
-    shared_details_notice: bool,
-    #[serde(default)]
-    browser_history_started_on: Option<String>,
-}
-
-impl From<PlanRecordStored> for PlanRecord {
-    fn from(stored: PlanRecordStored) -> Self {
-        Self {
-            folder_id: stored.folder_id,
-            owner_id: stored.owner_id,
-            athlete_id: stored.athlete_id,
-            method: stored.method,
-            race_date: stored.race_date,
-            race_distance_meters: stored.race_distance_meters,
-            requested_start_date: stored.requested_start_date,
-            runs_per_week: stored.runs_per_week,
-            peak_ceiling: stored.peak_ceiling,
-            basis: stored.basis,
-            goal_time_sec: stored.goal_time_sec,
-            goal_before_layoff: stored.goal_before_layoff,
-            origin: stored.origin,
-            plan_type: stored.plan_type,
-            taper_weeks: stored.taper_weeks,
-            down_week_every: stored.down_week_every,
-            down_week_indexes: stored.down_week_indexes,
-            replaced_longest_runs: stored.replaced_longest_runs,
-            replaced_volumes: stored.replaced_volumes,
-            stretches: stored.stretches,
-            limited_weekdays: stored.limited_weekdays,
-            run_caps: stored.run_caps,
-            run_days: stored.run_days,
-            long_run_day: stored.long_run_day,
-            levels: stored.levels,
-            revised_from: stored.revised_from,
-            realigned_layoff: stored.realigned_layoff,
-            post_race_volume: stored.post_race_volume,
-            moved_events: stored.moved_events,
-            moved_workouts: stored.moved_workouts,
-            accepted_deviations: stored.accepted_deviations,
-            build_peak_week: stored.build_peak_week,
-            built_on: stored.built_on,
-            paces_estimated: stored.paces_estimated,
-            distance_unit: stored.distance_unit,
-            walks_counted: stored.walks_counted,
-            deleted_workouts: stored.deleted_workouts,
-            daniels_max_run_meters: stored.daniels_max_run_meters,
-            guard_held_weeks: stored.guard_held_weeks,
-            volume_ceiling_meters: stored.volume_ceiling_meters,
-            volume_ceiling_seconds: stored.volume_ceiling_seconds,
-            volume_ceiling_meters_configured: stored.volume_ceiling_meters_configured,
-            volume_ceiling_seconds_configured: stored.volume_ceiling_seconds_configured,
-            fitness_anchor: stored.fitness_anchor,
-            shared_details_pending: stored.shared_details_pending,
-            shared_details_baseline: stored.shared_details_baseline,
-            shared_details_notice: stored.shared_details_notice,
-            browser_history_started_on: stored.browser_history_started_on,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::json_config::JsonConfig;
+    use serde_json::Value;
 
-    /// `PreferencesStore.save`: encodes `prefs` with away-period ids applied, exactly as the store
+    /// The store's write: encodes `prefs` with away-period ids applied, exactly as the store
     /// does on every write (`Preferences.kt` applies `withAwayPeriodIds` before encoding).
     fn save(prefs: &AppPreferences) -> String {
-        let value =
-            serde_json::to_value(prefs.with_away_period_ids()).expect("a record always encodes");
-        JsonConfig::Preferences.encode(&value)
+        serde_json::to_string_pretty(&prefs.with_away_period_ids())
+            .expect("a record always encodes")
     }
 
     /// `PreferencesStore.load`: decodes `text` with away-period ids applied, exactly as the store
@@ -1265,12 +724,21 @@ mod tests {
     }
 
     /// Every field of `expected`, at any depth, is in `actual` with the same value (PreferencesTest's
-    /// `assertContainsAll`).
+    /// `assertContainsAll`). Arrays recurse element-wise when they hold the same number of items, so
+    /// a saved record that writes a field the legacy one left out (a `null` the new policy always
+    /// writes) still counts as containing every field the legacy one had.
     fn assert_contains_all(expected: &Value, actual: Option<&Value>, path: &str) {
         match (expected, actual) {
             (Value::Object(expected_fields), Some(Value::Object(actual_fields))) => {
                 for (key, value) in expected_fields {
                     assert_contains_all(value, actual_fields.get(key), &format!("{path}.{key}"));
+                }
+            }
+            (Value::Array(expected_items), Some(Value::Array(actual_items)))
+                if expected_items.len() == actual_items.len() =>
+            {
+                for (expected_item, actual_item) in expected_items.iter().zip(actual_items) {
+                    assert_contains_all(expected_item, Some(actual_item), path);
                 }
             }
             _ => assert_eq!(Some(expected), actual, "{path}"),
@@ -1641,21 +1109,16 @@ mod tests {
         );
     }
 
-    /// `PreferencesTest.a moved event stored with no athlete, by a development build, loads as no mapping`.
+    /// Slice 11 K1 (C8): a moved event stored with no athlete, by a development build, is no longer
+    /// dropped. The derived decoder refuses the whole record, so the malformed entry routes to
+    /// recovery instead of silently disappearing.
     #[test]
-    fn a_moved_event_stored_with_no_athlete_by_a_development_build_loads_as_no_mapping() {
+    fn a_moved_event_stored_with_no_athlete_by_a_development_build_is_rejected() {
         let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
           "origin": "GENERATED", "movedEvents": {"9002": 3002, "9003": {"workoutId": 3003, "athleteId": "i900002"}}}}}"#;
-        let loaded = load(raw);
-        assert_eq!(
-            IndexMap::from([(
-                9003,
-                MovedEventRecord {
-                    workout_id: 3003,
-                    athlete_id: "i900002".into()
-                }
-            )]),
-            loaded.plans.get("720").expect("720 is stored").moved_events
+        assert!(
+            serde_json::from_str::<AppPreferences>(raw).is_err(),
+            "a bare workout id where a moved event belongs is corrupt"
         );
     }
 
@@ -1805,9 +1268,11 @@ mod tests {
         );
     }
 
-    /// `PreferencesTest.availability AC 106 and 107 a record's deletions load back as saved, a record from before has none, a malformed one is dropped`.
+    /// `PreferencesTest.availability AC 106 and 107 a record's deletions load back as saved`, and
+    /// slice 11 K1 (C8): a malformed deletion entry is no longer dropped, it makes the whole record
+    /// corrupt.
     #[test]
-    fn availability_ac_106_and_107_a_record_s_deletions_load_back_as_saved_a_record_from_before_has_none_a_malformed_one_is_dropped(
+    fn availability_ac_106_and_107_a_record_s_deletions_load_back_as_saved_and_a_malformed_one_is_rejected(
     ) {
         let record = PlanRecord {
             folder_id: 720,
@@ -1848,6 +1313,8 @@ mod tests {
             loaded.plans.get("720").expect("720 is stored").clone()
         );
 
+        // A non-numeric key, an event id held as text, a deletion with no athlete and a deletion
+        // that is not an object each refuse the record the old reader dropped.
         let raw = r#"{"plans": {
           "700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS"},
           "720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "origin": "GENERATED",
@@ -1860,42 +1327,19 @@ mod tests {
               "3005": "not a deletion"
             }}},
          "athleteNames": {"i900002": "Bea"}}"#;
-
-        let prefs = load(raw);
-
-        assert!(prefs
-            .plans
-            .get("700")
-            .expect("700 is stored")
-            .deleted_workouts
-            .is_empty());
-        assert_eq!(
-            IndexMap::from([(
-                3001,
-                DeletedWorkoutRecord {
-                    date: "2026-12-09".into(),
-                    athlete_id: "i900002".into(),
-                    event_id: 9001,
-                    state: deletion_state::EVENT_REMOVED.into(),
-                    accepted: Vec::new(),
-                }
-            )]),
-            prefs
-                .plans
-                .get("720")
-                .expect("720 is stored")
-                .deleted_workouts
-        );
-        assert_eq!(
-            Some("Bea".to_string()),
-            prefs.athlete_names.get("i900002").cloned()
+        assert!(
+            serde_json::from_str::<AppPreferences>(raw).is_err(),
+            "a malformed deletion entry is corrupt, not dropped"
         );
     }
 
-    /// `PreferencesTest.availability SEC-2 a deletion whose date does not read as one is dropped, as is a malformed deviation it accepts`.
+    /// `PreferencesTest.availability SEC-2 a malformed deviation a deletion accepts is refused`. The
+    /// companion case — a deletion whose date does not read as one — is no longer a decode concern:
+    /// a date is stored as text and [`crate::stored_state::StoredState::validate`] judges it, so it
+    /// is covered there. Slice 11 K1 (C8): the malformed deviation makes the whole record corrupt
+    /// instead of being dropped.
     #[test]
-    fn availability_sec_2_a_deletion_whose_date_does_not_read_as_one_is_dropped_as_is_a_malformed_deviation_it_accepts(
-    ) {
+    fn availability_sec_2_a_malformed_deviation_a_deletion_accepts_is_refused() {
         let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "origin": "GENERATED",
           "deletedWorkouts": {
             "3001": {"date": "2026-12-09", "athleteId": "i900002", "eventId": 9001, "state": "PENDING",
@@ -1903,48 +1347,20 @@ mod tests {
                 {"workoutId": 3002, "date": "2026-12-10", "label": "Limited day", "reason": "Deleted workout"},
                 {"workoutId": "3003", "date": "2026-12-10", "label": "Limited day", "reason": "Id as text"}
               ]},
-            "3002": {"date": "", "athleteId": "i900002", "eventId": 9002, "state": "EVENT_REMOVED"},
-            "3003": {"date": "2026-13-40", "athleteId": "i900002", "eventId": 9003, "state": "EVENT_REMOVED"},
             "3004": {"date": "2026-12-12", "athleteId": "i900002", "eventId": 9004, "state": "PENDING", "accepted": "none"}
           }}},
          "athleteNames": {"i900002": "Bea"}}"#;
 
-        let prefs = load(raw);
-
-        assert_eq!(
-            IndexMap::from([(
-                3001,
-                DeletedWorkoutRecord {
-                    date: "2026-12-09".into(),
-                    athlete_id: "i900002".into(),
-                    event_id: 9001,
-                    state: deletion_state::PENDING.into(),
-                    accepted: vec![AcceptedDeviationRecord {
-                        workout_id: 3002,
-                        date: "2026-12-10".into(),
-                        label: "Limited day".into(),
-                        week_monday: None,
-                        reason: "Deleted workout".into(),
-                        targets: IndexMap::new(),
-                    }],
-                }
-            )]),
-            prefs
-                .plans
-                .get("720")
-                .expect("720 is stored")
-                .deleted_workouts
-        );
-        assert_eq!(
-            Some("Bea".to_string()),
-            prefs.athlete_names.get("i900002").cloned()
+        assert!(
+            serde_json::from_str::<AppPreferences>(raw).is_err(),
+            "a deviation whose id is text, and an accepted list that is not a list, are corrupt"
         );
     }
 
-    /// `PreferencesTest.a malformed moved workout or accepted deviation is left out, and the rest of the file loads`.
+    /// Slice 11 K1 (C8): a malformed moved workout or accepted deviation is no longer left out, it
+    /// makes the whole record corrupt instead.
     #[test]
-    fn a_malformed_moved_workout_or_accepted_deviation_is_left_out_and_the_rest_of_the_file_loads()
-    {
+    fn a_malformed_moved_workout_or_accepted_deviation_is_rejected() {
         let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
           "origin": "GENERATED", "movedWorkouts": {"3001": "2026-12-09", "x": "2026-12-10", "3003": 4},
           "acceptedDeviations": [
@@ -1956,33 +1372,16 @@ mod tests {
           ]}},
          "athleteNames": {"i900002": "Bea"}}"#;
 
-        let prefs = load(raw);
-        let record = prefs.plans.get("720").expect("720 is stored");
-
-        assert_eq!(
-            IndexMap::from([(3001, "2026-12-09".to_string())]),
-            record.moved_workouts
-        );
-        assert_eq!(
-            vec![AcceptedDeviationRecord {
-                workout_id: 3001,
-                date: "2026-12-09".into(),
-                label: "Limited day".into(),
-                week_monday: None,
-                reason: "Kept short".into(),
-                targets: IndexMap::new(),
-            }],
-            record.accepted_deviations
-        );
-        assert_eq!(
-            Some("Bea".to_string()),
-            prefs.athlete_names.get("i900002").cloned()
+        assert!(
+            serde_json::from_str::<AppPreferences>(raw).is_err(),
+            "a non-numeric moved-workout key, a non-text date, a deviation with no reason and one that is not an object are corrupt"
         );
     }
 
-    /// `PreferencesTest.move C a deviation's rule targets load back as saved, and one with malformed targets is left out`.
+    /// `PreferencesTest.move C a deviation's rule targets load back as saved`, and slice 11 K1 (C8):
+    /// one with malformed targets is no longer left out, it makes the whole record corrupt.
     #[test]
-    fn move_c_a_deviation_s_rule_targets_load_back_as_saved_and_one_with_malformed_targets_is_left_out(
+    fn move_c_a_deviation_s_rule_targets_load_back_as_saved_and_one_with_malformed_targets_is_rejected(
     ) {
         let targeted = AcceptedDeviationRecord {
             workout_id: 3001,
@@ -2023,13 +1422,9 @@ mod tests {
             {"workoutId": 3004, "date": "2026-12-09", "label": "Limited day", "reason": "Bad date", "targets": {"3003": 13}},
             {"workoutId": 3005, "date": "2026-12-09", "label": "Limited day", "reason": "Not a map", "targets": [3003]}
           ]}}}"#;
-        assert_eq!(
-            vec![targeted],
-            load(raw)
-                .plans
-                .get("720")
-                .expect("720 is stored")
-                .accepted_deviations
+        assert!(
+            serde_json::from_str::<AppPreferences>(raw).is_err(),
+            "a target with a non-numeric key, a non-text date and a non-map targets are corrupt"
         );
     }
 

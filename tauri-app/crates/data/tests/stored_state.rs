@@ -1,5 +1,7 @@
-//! The versioned stored state: the migration hook runs, a newer schema is refused, corrupt input
-//! is refused, and every semantic check the browser codec held is kept (slice 11 K1, C3).
+//! The versioned stored state against the shared golden (`fixtures/stored_state/v1.json`): the
+//! golden round-trips, the migration hook runs, a newer schema is refused, corrupt input is refused,
+//! a malformed nested safety entry is refused, and every semantic check the browser codec held is
+//! kept (slice 11 K1, C3/C8).
 
 use indexmap::IndexMap;
 use runningcoach_data::preference_records::{
@@ -10,7 +12,7 @@ use runningcoach_data::preference_records::{
 use runningcoach_data::stored_state::{
     Migration, StoreError, StoredState, CURRENT_SCHEMA, MIGRATIONS,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const GOLDEN: &str = include_str!("fixtures/stored_state/v1.json");
 
@@ -87,6 +89,25 @@ fn stamp_v1(mut tree: Value) -> Result<Value, StoreError> {
     Ok(tree)
 }
 
+/// The golden loads, validates for its owner, and re-encodes to itself — compact byte-for-byte and
+/// pretty round-tripping to an equal state.
+#[test]
+fn the_golden_round_trips() {
+    let state = StoredState::load(GOLDEN).expect("the golden is valid v1 state");
+    assert_eq!(state.schema_version, CURRENT_SCHEMA);
+    assert_eq!(state.state, base_preferences());
+    state
+        .validate("i1")
+        .expect("the golden validates for its owner");
+    assert_eq!(state.encode(false).expect("the golden encodes"), GOLDEN);
+    let pretty = state.encode(true).expect("the golden encodes pretty");
+    let reparsed: Value = serde_json::from_str(&pretty).expect("the pretty form parses");
+    assert_eq!(
+        reparsed,
+        serde_json::from_str::<Value>(GOLDEN).expect("the golden parses")
+    );
+}
+
 /// The production migration table is empty for v1, so there is nothing to migrate from.
 #[test]
 fn the_migration_table_is_empty_for_v1() {
@@ -157,6 +178,33 @@ fn corrupt_input_is_refused() {
         StoredState::load(r#"{"schemaVersion":1,"state":{},"futureField":1}"#),
         Err(StoreError::Corrupt(_))
     ));
+}
+
+/// A malformed nested safety entry is an error, not dropped (slice 11 K1, C8). Each of the five
+/// nested maps the old reader silently pruned now refuses the whole record.
+#[test]
+fn a_malformed_nested_entry_is_refused() {
+    let cases = [
+        // A moved event that is a bare workout id with no athlete.
+        json!({"schemaVersion": 1, "state": {"plans": {"700": {"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "movedEvents": {"9": 3002}}}}}),
+        // A moved workout whose key is not a workout id.
+        json!({"schemaVersion": 1, "state": {"plans": {"700": {"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "movedWorkouts": {"x": "2026-12-09"}}}}}),
+        // An accepted deviation whose workout id is text.
+        json!({"schemaVersion": 1, "state": {"plans": {"700": {"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "acceptedDeviations": [{"workoutId": "3002", "date": "2026-12-09", "label": "rule", "reason": "why", "targets": {}}]}}}}),
+        // A deleted workout that is not an object.
+        json!({"schemaVersion": 1, "state": {"plans": {"700": {"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "deletedWorkouts": {"11": "not a deletion"}}}}}),
+        // A recent run whose volume is not a number.
+        json!({"schemaVersion": 1, "state": {"plans": {"700": {"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "basis": {"currentVolume": 16000.0, "recentRuns": [{"date": "2026-12-30", "volume": "big"}]}}}}}),
+    ];
+    for case in cases {
+        assert!(
+            matches!(
+                StoredState::load(&case.to_string()),
+                Err(StoreError::Corrupt(_))
+            ),
+            "{case} should be corrupt"
+        );
+    }
 }
 
 /// Every semantic check the browser codec held is kept, ported one-for-one. Each case mutates one
