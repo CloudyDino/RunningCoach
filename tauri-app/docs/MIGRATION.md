@@ -328,15 +328,38 @@ OAuth coach-app refusal, authorize/approve redirect, successful S256 exchange, o
 revocation. Nine support-crate tests plus three end-to-end data tests were added; the F5b full fake
 state and fault injection remain pending.
 
+### Browser storage — safety status and pending reads (slice 00 F6a, 2026-12-23)
+
+The F6a foundation is browser-only and lives in `crates/wasm-core/src/browser_store.rs`:
+
+- one versioned IndexedDB database per owner, `rc.owner.<ownerId>`, with `meta`, `state` and
+  `intents` stores; the state is K1's `StoredState<AppPreferences>` text, decoded and semantically
+  validated in Rust with the owner. JavaScript only drives IndexedDB/Web Locks; it does not parse,
+  re-encode or validate state or intent payloads.
+- `BrowserOwnerStore` implements F2/K4's scoped-only `PreferencesAccess` with boxed target-aware
+  futures and shared transforms: scoped loads and CAS updates, typed `ResourceSet` overlap checks,
+  owner/athlete `navigator.locks` names in stable sorted order and ambiguous failure reporting.
+  It does not implement the separate whole-state startup or account-metadata seams.
+- `StoreStatus` applies `Ready` > `LostOrUnreadable` > `Uninitialized`; `CommissioningRegistry`
+  requires a read-only probe for every enabled write operation. `commission` requires the
+  `StartNewSafetyHistory` attestation, writes `rc.owner-seen.<ownerId>` before replacing the
+  database, and records `unverifiedStart`. `pending(scope)` is read-only and returns only matching,
+  validated `PendingIntent`s (F6b owns all journal mutation).
+
+The feature-gated real-browser Wasm suite (`browser-tests`, headless Chrome) covers cross-frame
+lock exclusion/release, marker-before-database ordering, IndexedDB CAS, persistence, corrupt and
+newer metadata, missing probes, probe artifacts, scoped intent filtering and independent scoped
+updates. Node Wasm tests remain available without the browser feature.
+
 ### Test totals
 
 | Crate | Tests |
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 115 unit by default; 128 with `desktop-store` + `secret-store`; 9 additional `native-transport` unit tests when enabled; 11 integration (3 need `native-transport`) |
+| `crates/data` | 122 unit by default; 135 with `desktop-store` + `secret-store`; 9 additional `native-transport` unit tests when enabled; 11 integration (3 need `native-transport`) |
 | `crates/app` | 74 unit + 5 integration (`write_path_parity`, `calendar_read_parity`) |
 | `apps/desktop` | 3 |
-| `crates/wasm-core` | 1 |
+| `crates/wasm-core` | 1 native; 4 Node Wasm; 11 with `browser-tests` in a real browser |
 | `crates/test-upstream` | 9 native-only |
 | **workspace** | **Recounted at merge; see the latest DECISIONS entry. 1 ignored cross-process helper, exercised by its parent test** |
 

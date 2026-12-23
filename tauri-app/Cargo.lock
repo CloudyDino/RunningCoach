@@ -3176,12 +3176,15 @@ dependencies = [
 name = "runningcoach-wasm-core"
 version = "0.1.0"
 dependencies = [
+ "js-sys",
  "runningcoach-app",
  "runningcoach-data",
  "runningcoach-domain",
  "serde",
  "serde-wasm-bindgen",
+ "serde_json",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wasm-bindgen-test",
 ]
 

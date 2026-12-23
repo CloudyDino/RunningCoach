@@ -73,9 +73,26 @@ pub enum Resource {
 /// The set of resources a scoped read or write covers. Kotlin's `loadScoped` / `updateScoped`
 /// take a `Set<String>`; this is the typed replacement, and its serde form (a plain list) is what
 /// a persisted intent's `resources` holds.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct ResourceSet(BTreeSet<Resource>);
+
+impl<'de> Deserialize<'de> for ResourceSet {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let resources = Vec::<Resource>::deserialize(deserializer)?;
+        let encoded_len = resources.len();
+        let set = resources.into_iter().collect::<BTreeSet<_>>();
+        if set.len() != encoded_len {
+            return Err(serde::de::Error::custom(
+                "a resource set contains duplicate resources",
+            ));
+        }
+        Ok(Self(set))
+    }
+}
 
 impl ResourceSet {
     /// The set of `resources`, deduplicated and ordered.
@@ -203,5 +220,10 @@ mod tests {
             folder: 7,
         }));
         assert!(!set.contains(&Resource::DisplayPrefs));
+    }
+
+    #[test]
+    fn a_resource_set_rejects_duplicate_persisted_resources() {
+        assert!(serde_json::from_str::<ResourceSet>(r#"["DisplayPrefs","DisplayPrefs"]"#).is_err());
     }
 }

@@ -1,5 +1,8 @@
 //! Browser/WebAssembly entry points into the pure RunningCoach domain core.
 
+#[cfg(target_arch = "wasm32")]
+pub mod browser_store;
+
 use runningcoach_domain::race_evaluation;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
