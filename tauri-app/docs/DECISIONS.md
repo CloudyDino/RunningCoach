@@ -1972,3 +1972,39 @@ The F5a batch adds the single loopback fake and the shared test-profile contract
   `IntervalsClient` and F1 `NativeTransport` over loopback HTTP. The documented workspace total is
   1,122 → 1,131 by default and 1,143 with F1's native transport enabled.
 
+## 2026-12-23 — Slice 04 A: pure Calendar read projections
+
+The independent Calendar read batch ports `CalendarMonth.kt` and the pure agenda portion of
+`CalendarAgenda.kt` into `crates/app`, leaving holders, adapters, Svelte and every write path to later
+batches. Decisions:
+
+- **`MonthInput` is an in-memory normalized-read contract.** `build_month` deduplicates events by
+  ID, keeps only events overlapping the widened pairing window, caps activities at athlete-local
+  `today`, and emits `MonthReadWindows` plus `Vec<CalendarWeek>`. The wider window is seven days either
+  side of the Monday–Sunday visible grid; the older-span window starts 365 days before the visible
+  grid and ends the day before the widened start. This batch has no I/O and accepts no device-local
+  Away collection; upstream `SICK`/`INJURED`/`HOLIDAY` events become spans through the existing
+  domain `EventSpans`.
+- **Shared projections stay domain-shaped.** `entries(events, activities, matched_workouts,
+  context)` is the producer 02 A consumes. `DayEntry` carries the original `CalendarEvent`,
+  `PlanWorkout` and `RunActivity`, status, zone, race flag, metre/second figures, de-emphasis and
+  applied/not-applied origin. Week figures derive from the same projected planned entries, while
+  `done_distance_m` counts every run-typed activity on the grid days. `CalendarWeek` day order and
+  `CalendarAgenda` row order are stable input-order projections.
+- **Selection keys are tagged and opaque across JS.** `SelectionKey` emits `event:<id>`,
+  `activity:<id>`, `workout:<id>:<YYYY-MM-DD>` for not-applied preview workouts, and `span:<id>`.
+  `CalendarSelection` is the chip-or-span envelope; `reproject` matches those stable upstream
+  identities and returns the rebuilt object, retaining the previous object only when no match exists.
+  The later adapter may round-trip `opaque()` strings but must not parse caller metadata to recover a
+  writable ID.
+- **`CalendarRevision` is carried, never advanced by the projector.** Its four values are
+  `selection_epoch`, `month_request`, `folder_request` and `source_revision`. A holder commits a
+  revision only after its scoped read snapshot is complete; 05 uses the committed `source_revision`
+  as the stale-write input. A→B→A and month/folder response races remain request-revision checks in
+  the later holder, not identity collisions in `SelectionKey`.
+- **The Kotlin differential fixture is authoritative for order and numbers.** Calendar read
+  regeneration is isolated from the implementation worktree, runs exactly one exporter test at
+  `38fc347a`, and emits raw `f64` bits plus stable text/identity rows. Thirteen pure Rust tests and the
+  three-test `calendar_read_parity` target cover the shared projection; fixture regeneration is
+  deterministic on a second run.
+

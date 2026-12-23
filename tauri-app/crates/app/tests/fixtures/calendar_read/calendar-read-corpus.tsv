@@ -1,0 +1,415 @@
+# type	case	first/parent	payload
+M	four-week	2027-02	2027-02-01	2027-02-28	2027-01-25	2027-03-07
+W	four-week	2027-02-01	0	0	0	0	0
+D	four-week	2027-02-01	true	false
+D	four-week	2027-02-02	true	false
+D	four-week	2027-02-03	true	false
+D	four-week	2027-02-04	true	false
+D	four-week	2027-02-05	true	false
+D	four-week	2027-02-06	true	false
+D	four-week	2027-02-07	true	false
+W	four-week	2027-02-08	0	0	0	0	0
+D	four-week	2027-02-08	true	false
+D	four-week	2027-02-09	true	false
+D	four-week	2027-02-10	true	false
+D	four-week	2027-02-11	true	false
+D	four-week	2027-02-12	true	false
+D	four-week	2027-02-13	true	false
+D	four-week	2027-02-14	true	false
+W	four-week	2027-02-15	0	0	0	0	0
+D	four-week	2027-02-15	true	false
+D	four-week	2027-02-16	true	false
+D	four-week	2027-02-17	true	false
+D	four-week	2027-02-18	true	false
+D	four-week	2027-02-19	true	false
+D	four-week	2027-02-20	true	false
+D	four-week	2027-02-21	true	false
+W	four-week	2027-02-22	0	0	0	0	0
+D	four-week	2027-02-22	true	false
+D	four-week	2027-02-23	true	false
+D	four-week	2027-02-24	true	false
+D	four-week	2027-02-25	true	false
+D	four-week	2027-02-26	true	false
+D	four-week	2027-02-27	true	false
+D	four-week	2027-02-28	true	false
+A	four-week	2027-02-01	D	2027-02-01	false	true
+A	four-week	2027-02-01	D	2027-02-02	false	true
+A	four-week	2027-02-01	D	2027-02-03	false	true
+A	four-week	2027-02-01	D	2027-02-04	false	true
+A	four-week	2027-02-01	D	2027-02-05	false	true
+A	four-week	2027-02-01	D	2027-02-06	false	true
+A	four-week	2027-02-01	D	2027-02-07	false	true
+A	four-week	2027-02-08	D	2027-02-08	false	true
+A	four-week	2027-02-08	D	2027-02-09	false	true
+A	four-week	2027-02-08	D	2027-02-10	false	true
+A	four-week	2027-02-08	D	2027-02-11	false	true
+A	four-week	2027-02-08	D	2027-02-12	false	true
+A	four-week	2027-02-08	D	2027-02-13	false	true
+A	four-week	2027-02-08	D	2027-02-14	false	true
+A	four-week	2027-02-15	D	2027-02-15	false	true
+A	four-week	2027-02-15	D	2027-02-16	false	true
+A	four-week	2027-02-15	D	2027-02-17	false	true
+A	four-week	2027-02-15	D	2027-02-18	false	true
+A	four-week	2027-02-15	D	2027-02-19	false	true
+A	four-week	2027-02-15	D	2027-02-20	false	true
+A	four-week	2027-02-15	D	2027-02-21	false	true
+A	four-week	2027-02-22	D	2027-02-22	false	true
+A	four-week	2027-02-22	D	2027-02-23	false	true
+A	four-week	2027-02-22	D	2027-02-24	false	true
+A	four-week	2027-02-22	D	2027-02-25	false	true
+A	four-week	2027-02-22	D	2027-02-26	false	true
+A	four-week	2027-02-22	D	2027-02-27	false	true
+A	four-week	2027-02-22	D	2027-02-28	false	true
+DEFAULT	four-week	-
+M	five-week-leap	2028-02	2028-01-31	2028-03-05	2028-01-24	2028-03-12
+W	five-week-leap	2028-01-31	0	0	0	0	0
+D	five-week-leap	2028-01-31	false	false
+D	five-week-leap	2028-02-01	true	false
+D	five-week-leap	2028-02-02	true	false
+D	five-week-leap	2028-02-03	true	false
+D	five-week-leap	2028-02-04	true	false
+D	five-week-leap	2028-02-05	true	false
+D	five-week-leap	2028-02-06	true	false
+W	five-week-leap	2028-02-07	0	0	0	0	0
+D	five-week-leap	2028-02-07	true	false
+D	five-week-leap	2028-02-08	true	false
+D	five-week-leap	2028-02-09	true	false
+D	five-week-leap	2028-02-10	true	false
+D	five-week-leap	2028-02-11	true	false
+D	five-week-leap	2028-02-12	true	false
+D	five-week-leap	2028-02-13	true	false
+W	five-week-leap	2028-02-14	0	0	0	0	0
+D	five-week-leap	2028-02-14	true	false
+D	five-week-leap	2028-02-15	true	false
+D	five-week-leap	2028-02-16	true	false
+D	five-week-leap	2028-02-17	true	false
+D	five-week-leap	2028-02-18	true	false
+D	five-week-leap	2028-02-19	true	false
+D	five-week-leap	2028-02-20	true	false
+W	five-week-leap	2028-02-21	0	0	0	0	0
+D	five-week-leap	2028-02-21	true	false
+D	five-week-leap	2028-02-22	true	false
+D	five-week-leap	2028-02-23	true	false
+D	five-week-leap	2028-02-24	true	false
+D	five-week-leap	2028-02-25	true	false
+D	five-week-leap	2028-02-26	true	false
+D	five-week-leap	2028-02-27	true	false
+W	five-week-leap	2028-02-28	0	0	0	0	0
+D	five-week-leap	2028-02-28	true	false
+D	five-week-leap	2028-02-29	true	false
+D	five-week-leap	2028-03-01	false	false
+D	five-week-leap	2028-03-02	false	false
+D	five-week-leap	2028-03-03	false	false
+D	five-week-leap	2028-03-04	false	false
+D	five-week-leap	2028-03-05	false	false
+A	five-week-leap	2028-01-31	D	2028-01-31	false	true
+A	five-week-leap	2028-01-31	D	2028-02-01	false	true
+A	five-week-leap	2028-01-31	D	2028-02-02	false	true
+A	five-week-leap	2028-01-31	D	2028-02-03	false	true
+A	five-week-leap	2028-01-31	D	2028-02-04	false	true
+A	five-week-leap	2028-01-31	D	2028-02-05	false	true
+A	five-week-leap	2028-01-31	D	2028-02-06	false	true
+A	five-week-leap	2028-02-07	D	2028-02-07	false	true
+A	five-week-leap	2028-02-07	D	2028-02-08	false	true
+A	five-week-leap	2028-02-07	D	2028-02-09	false	true
+A	five-week-leap	2028-02-07	D	2028-02-10	false	true
+A	five-week-leap	2028-02-07	D	2028-02-11	false	true
+A	five-week-leap	2028-02-07	D	2028-02-12	false	true
+A	five-week-leap	2028-02-07	D	2028-02-13	false	true
+A	five-week-leap	2028-02-14	D	2028-02-14	false	true
+A	five-week-leap	2028-02-14	D	2028-02-15	false	true
+A	five-week-leap	2028-02-14	D	2028-02-16	false	true
+A	five-week-leap	2028-02-14	D	2028-02-17	false	true
+A	five-week-leap	2028-02-14	D	2028-02-18	false	true
+A	five-week-leap	2028-02-14	D	2028-02-19	false	true
+A	five-week-leap	2028-02-14	D	2028-02-20	false	true
+A	five-week-leap	2028-02-21	D	2028-02-21	false	true
+A	five-week-leap	2028-02-21	D	2028-02-22	false	true
+A	five-week-leap	2028-02-21	D	2028-02-23	false	true
+A	five-week-leap	2028-02-21	D	2028-02-24	false	true
+A	five-week-leap	2028-02-21	D	2028-02-25	false	true
+A	five-week-leap	2028-02-21	D	2028-02-26	false	true
+A	five-week-leap	2028-02-21	D	2028-02-27	false	true
+A	five-week-leap	2028-02-28	D	2028-02-28	false	true
+A	five-week-leap	2028-02-28	D	2028-02-29	false	true
+A	five-week-leap	2028-02-28	D	2028-03-01	false	true
+A	five-week-leap	2028-02-28	D	2028-03-02	false	true
+A	five-week-leap	2028-02-28	D	2028-03-03	false	true
+A	five-week-leap	2028-02-28	D	2028-03-04	false	true
+A	five-week-leap	2028-02-28	D	2028-03-05	false	true
+DEFAULT	five-week-leap	-
+M	six-week	2026-08	2026-07-27	2026-09-06	2026-07-20	2026-09-13
+W	six-week	2026-07-27	0	0	0	0	0
+D	six-week	2026-07-27	false	false
+D	six-week	2026-07-28	false	false
+D	six-week	2026-07-29	false	false
+D	six-week	2026-07-30	false	false
+D	six-week	2026-07-31	false	false
+D	six-week	2026-08-01	true	false
+D	six-week	2026-08-02	true	false
+W	six-week	2026-08-03	0	0	0	0	0
+D	six-week	2026-08-03	true	false
+D	six-week	2026-08-04	true	false
+D	six-week	2026-08-05	true	false
+D	six-week	2026-08-06	true	false
+D	six-week	2026-08-07	true	false
+D	six-week	2026-08-08	true	false
+D	six-week	2026-08-09	true	false
+W	six-week	2026-08-10	0	0	0	0	0
+D	six-week	2026-08-10	true	false
+D	six-week	2026-08-11	true	false
+D	six-week	2026-08-12	true	false
+D	six-week	2026-08-13	true	false
+D	six-week	2026-08-14	true	false
+D	six-week	2026-08-15	true	false
+D	six-week	2026-08-16	true	false
+W	six-week	2026-08-17	0	0	0	0	0
+D	six-week	2026-08-17	true	false
+D	six-week	2026-08-18	true	false
+D	six-week	2026-08-19	true	false
+D	six-week	2026-08-20	true	false
+D	six-week	2026-08-21	true	false
+D	six-week	2026-08-22	true	false
+D	six-week	2026-08-23	true	false
+W	six-week	2026-08-24	0	0	0	0	0
+D	six-week	2026-08-24	true	false
+D	six-week	2026-08-25	true	false
+D	six-week	2026-08-26	true	false
+D	six-week	2026-08-27	true	false
+D	six-week	2026-08-28	true	false
+D	six-week	2026-08-29	true	false
+D	six-week	2026-08-30	true	false
+W	six-week	2026-08-31	0	0	0	0	0
+D	six-week	2026-08-31	true	false
+D	six-week	2026-09-01	false	false
+D	six-week	2026-09-02	false	false
+D	six-week	2026-09-03	false	false
+D	six-week	2026-09-04	false	false
+D	six-week	2026-09-05	false	false
+D	six-week	2026-09-06	false	false
+A	six-week	2026-07-27	D	2026-07-27	false	true
+A	six-week	2026-07-27	D	2026-07-28	false	true
+A	six-week	2026-07-27	D	2026-07-29	false	true
+A	six-week	2026-07-27	D	2026-07-30	false	true
+A	six-week	2026-07-27	D	2026-07-31	false	true
+A	six-week	2026-07-27	D	2026-08-01	false	true
+A	six-week	2026-07-27	D	2026-08-02	false	true
+A	six-week	2026-08-03	D	2026-08-03	false	true
+A	six-week	2026-08-03	D	2026-08-04	false	true
+A	six-week	2026-08-03	D	2026-08-05	false	true
+A	six-week	2026-08-03	D	2026-08-06	false	true
+A	six-week	2026-08-03	D	2026-08-07	false	true
+A	six-week	2026-08-03	D	2026-08-08	false	true
+A	six-week	2026-08-03	D	2026-08-09	false	true
+A	six-week	2026-08-10	D	2026-08-10	false	true
+A	six-week	2026-08-10	D	2026-08-11	false	true
+A	six-week	2026-08-10	D	2026-08-12	false	true
+A	six-week	2026-08-10	D	2026-08-13	false	true
+A	six-week	2026-08-10	D	2026-08-14	false	true
+A	six-week	2026-08-10	D	2026-08-15	false	true
+A	six-week	2026-08-10	D	2026-08-16	false	true
+A	six-week	2026-08-17	D	2026-08-17	false	true
+A	six-week	2026-08-17	D	2026-08-18	false	true
+A	six-week	2026-08-17	D	2026-08-19	false	true
+A	six-week	2026-08-17	D	2026-08-20	false	true
+A	six-week	2026-08-17	D	2026-08-21	false	true
+A	six-week	2026-08-17	D	2026-08-22	false	true
+A	six-week	2026-08-17	D	2026-08-23	false	true
+A	six-week	2026-08-24	D	2026-08-24	false	true
+A	six-week	2026-08-24	D	2026-08-25	false	true
+A	six-week	2026-08-24	D	2026-08-26	false	true
+A	six-week	2026-08-24	D	2026-08-27	false	true
+A	six-week	2026-08-24	D	2026-08-28	false	true
+A	six-week	2026-08-24	D	2026-08-29	false	true
+A	six-week	2026-08-24	D	2026-08-30	false	true
+A	six-week	2026-08-31	D	2026-08-31	false	true
+A	six-week	2026-08-31	D	2026-09-01	false	true
+A	six-week	2026-08-31	D	2026-09-02	false	true
+A	six-week	2026-08-31	D	2026-09-03	false	true
+A	six-week	2026-08-31	D	2026-09-04	false	true
+A	six-week	2026-08-31	D	2026-09-05	false	true
+A	six-week	2026-08-31	D	2026-09-06	false	true
+DEFAULT	six-week	-
+M	entries-and-spans	2026-12	2026-11-30	2027-01-03	2026-11-23	2027-01-10
+W	entries-and-spans	2026-11-30	40d1ba28f5c28f5c	40bfa40000000000	3	1	2
+D	entries-and-spans	2026-11-30	false	false
+S	entries-and-spans	2026-11-30	span:1	Holiday · Long break	Unavailable	false	false	true	false	false
+D	entries-and-spans	2026-12-01	true	false
+E	entries-and-spans	2026-12-01	event:10	Event 10	COMPLETED	E	false	40bf400000000000	-	10	1	a10	false	false	false
+S	entries-and-spans	2026-12-01	span:1	Holiday · Long break	Unavailable	false	false	false	false	false
+D	entries-and-spans	2026-12-02	true	false
+E	entries-and-spans	2026-12-02	event:11	Event 11	MISSED	T	false	40c3d451eb851eb8	40a3f5ee975d462f	11	2	-	false	false	false
+S	entries-and-spans	2026-12-02	span:1	Holiday · Long break	Unavailable	false	true	false	false	false
+D	entries-and-spans	2026-12-03	true	false
+E	entries-and-spans	2026-12-03	event:12	From Old base · Old plan easy	EXCUSED	-	false	40b7d40000000000	-	12	-	-	true	false	false
+S	entries-and-spans	2026-12-03	span:2	Sick	Unavailable	true	true	true	false	false
+D	entries-and-spans	2026-12-04	true	false
+E	entries-and-spans	2026-12-04	event:13	Physio	NOTE	-	false	-	-	13	-	-	false	false	false
+D	entries-and-spans	2026-12-05	true	false
+E	entries-and-spans	2026-12-05	event:14	Parkrun	NOTE	-	true	-	-	14	-	-	false	false	false
+D	entries-and-spans	2026-12-06	true	false
+E	entries-and-spans	2026-12-06	event:15	Strength	MISSED	-	false	-	40a0680000000000	15	-	-	false	false	false
+W	entries-and-spans	2026-12-07	40bf400000000000	40b3880000000000	1	0	0
+D	entries-and-spans	2026-12-07	true	false
+E	entries-and-spans	2026-12-07	activity:unshared	Strava activity	UNSHARED	-	false	-	-	-	-	unshared	false	false	false
+D	entries-and-spans	2026-12-08	true	false
+E	entries-and-spans	2026-12-08	activity:a-loose	Run	UNPLANNED	-	false	-	-	-	-	a-loose	false	false	false
+D	entries-and-spans	2026-12-09	true	true
+D	entries-and-spans	2026-12-10	true	false
+E	entries-and-spans	2026-12-10	event:16	Event 16	PLANNED	E	false	40bf400000000000	-	16	1	-	false	false	false
+D	entries-and-spans	2026-12-11	true	false
+D	entries-and-spans	2026-12-12	true	false
+S	entries-and-spans	2026-12-12	span:3	Injured · Calf · Limited ≤ 45 min	Limited · ≤ 45 min	true	false	true	false	false
+D	entries-and-spans	2026-12-13	true	false
+S	entries-and-spans	2026-12-13	span:3	Injured · Calf · Limited ≤ 45 min	Limited · ≤ 45 min	false	false	false	false	false
+W	entries-and-spans	2026-12-14	0	0	0	0	0
+D	entries-and-spans	2026-12-14	true	false
+S	entries-and-spans	2026-12-14	span:3	Injured · Calf · Limited ≤ 45 min	Limited · ≤ 45 min	false	false	true	false	false
+D	entries-and-spans	2026-12-15	true	false
+S	entries-and-spans	2026-12-15	span:3	Injured · Calf · Limited ≤ 45 min	Limited · ≤ 45 min	false	true	false	false	false
+D	entries-and-spans	2026-12-16	true	false
+D	entries-and-spans	2026-12-17	true	false
+D	entries-and-spans	2026-12-18	true	false
+D	entries-and-spans	2026-12-19	true	false
+D	entries-and-spans	2026-12-20	true	false
+W	entries-and-spans	2026-12-21	0	0	0	0	0
+D	entries-and-spans	2026-12-21	true	false
+D	entries-and-spans	2026-12-22	true	false
+D	entries-and-spans	2026-12-23	true	false
+D	entries-and-spans	2026-12-24	true	false
+D	entries-and-spans	2026-12-25	true	false
+D	entries-and-spans	2026-12-26	true	false
+D	entries-and-spans	2026-12-27	true	false
+W	entries-and-spans	2026-12-28	0	0	0	0	0
+D	entries-and-spans	2026-12-28	true	false
+D	entries-and-spans	2026-12-29	true	false
+D	entries-and-spans	2026-12-30	true	false
+D	entries-and-spans	2026-12-31	true	false
+D	entries-and-spans	2027-01-01	false	false
+D	entries-and-spans	2027-01-02	false	false
+D	entries-and-spans	2027-01-03	false	false
+A	entries-and-spans	2026-11-30	S	2026-11-30	span:1
+A	entries-and-spans	2026-11-30	D	2026-11-30	true	true
+A	entries-and-spans	2026-11-30	D	2026-12-01	false	false
+A	entries-and-spans	2026-11-30	D	2026-12-02	false	false
+A	entries-and-spans	2026-11-30	S	2026-12-03	span:2
+A	entries-and-spans	2026-11-30	D	2026-12-03	false	false
+A	entries-and-spans	2026-11-30	D	2026-12-04	false	false
+A	entries-and-spans	2026-11-30	D	2026-12-05	false	false
+A	entries-and-spans	2026-11-30	D	2026-12-06	false	false
+A	entries-and-spans	2026-12-07	D	2026-12-07	false	false
+A	entries-and-spans	2026-12-07	D	2026-12-08	false	false
+A	entries-and-spans	2026-12-07	D	2026-12-09	true	true
+A	entries-and-spans	2026-12-07	D	2026-12-10	false	false
+A	entries-and-spans	2026-12-07	D	2026-12-11	true	true
+A	entries-and-spans	2026-12-07	S	2026-12-12	span:3
+A	entries-and-spans	2026-12-07	D	2026-12-12	true	true
+A	entries-and-spans	2026-12-07	D	2026-12-13	true	true
+A	entries-and-spans	2026-12-14	S	2026-12-14	span:3
+A	entries-and-spans	2026-12-14	D	2026-12-14	false	true
+A	entries-and-spans	2026-12-14	D	2026-12-15	false	true
+A	entries-and-spans	2026-12-14	D	2026-12-16	false	true
+A	entries-and-spans	2026-12-14	D	2026-12-17	false	true
+A	entries-and-spans	2026-12-14	D	2026-12-18	false	true
+A	entries-and-spans	2026-12-14	D	2026-12-19	false	true
+A	entries-and-spans	2026-12-14	D	2026-12-20	false	true
+A	entries-and-spans	2026-12-21	D	2026-12-21	false	true
+A	entries-and-spans	2026-12-21	D	2026-12-22	false	true
+A	entries-and-spans	2026-12-21	D	2026-12-23	false	true
+A	entries-and-spans	2026-12-21	D	2026-12-24	false	true
+A	entries-and-spans	2026-12-21	D	2026-12-25	false	true
+A	entries-and-spans	2026-12-21	D	2026-12-26	false	true
+A	entries-and-spans	2026-12-21	D	2026-12-27	false	true
+A	entries-and-spans	2026-12-28	D	2026-12-28	false	true
+A	entries-and-spans	2026-12-28	D	2026-12-29	false	true
+A	entries-and-spans	2026-12-28	D	2026-12-30	false	true
+A	entries-and-spans	2026-12-28	D	2026-12-31	false	true
+A	entries-and-spans	2026-12-28	D	2027-01-01	false	true
+A	entries-and-spans	2026-12-28	D	2027-01-02	false	true
+A	entries-and-spans	2026-12-28	D	2027-01-03	false	true
+DEFAULT	entries-and-spans	event:16
+M	unapplied-preview	2026-12	2026-11-30	2027-01-03	2026-11-23	2027-01-10
+W	unapplied-preview	2026-11-30	0	0	0	0	0
+D	unapplied-preview	2026-11-30	false	false
+D	unapplied-preview	2026-12-01	true	false
+D	unapplied-preview	2026-12-02	true	false
+D	unapplied-preview	2026-12-03	true	false
+D	unapplied-preview	2026-12-04	true	false
+D	unapplied-preview	2026-12-05	true	false
+D	unapplied-preview	2026-12-06	true	false
+W	unapplied-preview	2026-12-07	40bf400000000000	40bfa40000000000	2	1	0
+D	unapplied-preview	2026-12-07	true	false
+D	unapplied-preview	2026-12-08	true	false
+E	unapplied-preview	2026-12-08	activity:r40	Applied event	COMPLETED	-	false	-	-	-	-	r40	false	false	true
+D	unapplied-preview	2026-12-09	true	true
+D	unapplied-preview	2026-12-10	true	false
+D	unapplied-preview	2026-12-11	true	false
+E	unapplied-preview	2026-12-11	event:42	Physio	NOTE	-	false	-	-	42	-	-	false	false	false
+D	unapplied-preview	2026-12-12	true	false
+E	unapplied-preview	2026-12-12	workout:2:2026-12-12	Picked tempo	PLANNED	E	false	40bf400000000000	-	-	2	-	false	true	false
+D	unapplied-preview	2026-12-13	true	false
+W	unapplied-preview	2026-12-14	0	0	0	0	0
+D	unapplied-preview	2026-12-14	true	false
+D	unapplied-preview	2026-12-15	true	false
+D	unapplied-preview	2026-12-16	true	false
+D	unapplied-preview	2026-12-17	true	false
+D	unapplied-preview	2026-12-18	true	false
+D	unapplied-preview	2026-12-19	true	false
+D	unapplied-preview	2026-12-20	true	false
+W	unapplied-preview	2026-12-21	0	0	0	0	0
+D	unapplied-preview	2026-12-21	true	false
+D	unapplied-preview	2026-12-22	true	false
+D	unapplied-preview	2026-12-23	true	false
+D	unapplied-preview	2026-12-24	true	false
+D	unapplied-preview	2026-12-25	true	false
+D	unapplied-preview	2026-12-26	true	false
+D	unapplied-preview	2026-12-27	true	false
+W	unapplied-preview	2026-12-28	0	0	0	0	0
+D	unapplied-preview	2026-12-28	true	false
+D	unapplied-preview	2026-12-29	true	false
+D	unapplied-preview	2026-12-30	true	false
+D	unapplied-preview	2026-12-31	true	false
+D	unapplied-preview	2027-01-01	false	false
+D	unapplied-preview	2027-01-02	false	false
+D	unapplied-preview	2027-01-03	false	false
+A	unapplied-preview	2026-11-30	D	2026-11-30	false	true
+A	unapplied-preview	2026-11-30	D	2026-12-01	false	true
+A	unapplied-preview	2026-11-30	D	2026-12-02	false	true
+A	unapplied-preview	2026-11-30	D	2026-12-03	false	true
+A	unapplied-preview	2026-11-30	D	2026-12-04	false	true
+A	unapplied-preview	2026-11-30	D	2026-12-05	false	true
+A	unapplied-preview	2026-11-30	D	2026-12-06	false	true
+A	unapplied-preview	2026-12-07	D	2026-12-07	true	true
+A	unapplied-preview	2026-12-07	D	2026-12-08	false	false
+A	unapplied-preview	2026-12-07	D	2026-12-09	true	true
+A	unapplied-preview	2026-12-07	D	2026-12-10	true	true
+A	unapplied-preview	2026-12-07	D	2026-12-11	false	false
+A	unapplied-preview	2026-12-07	D	2026-12-12	false	false
+A	unapplied-preview	2026-12-07	D	2026-12-13	true	true
+A	unapplied-preview	2026-12-14	D	2026-12-14	false	true
+A	unapplied-preview	2026-12-14	D	2026-12-15	false	true
+A	unapplied-preview	2026-12-14	D	2026-12-16	false	true
+A	unapplied-preview	2026-12-14	D	2026-12-17	false	true
+A	unapplied-preview	2026-12-14	D	2026-12-18	false	true
+A	unapplied-preview	2026-12-14	D	2026-12-19	false	true
+A	unapplied-preview	2026-12-14	D	2026-12-20	false	true
+A	unapplied-preview	2026-12-21	D	2026-12-21	false	true
+A	unapplied-preview	2026-12-21	D	2026-12-22	false	true
+A	unapplied-preview	2026-12-21	D	2026-12-23	false	true
+A	unapplied-preview	2026-12-21	D	2026-12-24	false	true
+A	unapplied-preview	2026-12-21	D	2026-12-25	false	true
+A	unapplied-preview	2026-12-21	D	2026-12-26	false	true
+A	unapplied-preview	2026-12-21	D	2026-12-27	false	true
+A	unapplied-preview	2026-12-28	D	2026-12-28	false	true
+A	unapplied-preview	2026-12-28	D	2026-12-29	false	true
+A	unapplied-preview	2026-12-28	D	2026-12-30	false	true
+A	unapplied-preview	2026-12-28	D	2026-12-31	false	true
+A	unapplied-preview	2026-12-28	D	2027-01-01	false	true
+A	unapplied-preview	2026-12-28	D	2027-01-02	false	true
+A	unapplied-preview	2026-12-28	D	2027-01-03	false	true
+DEFAULT	unapplied-preview	workout:2:2026-12-12
+FOLDER	aligned	1	2026-12-10
+FOLDER	misaligned	Folder 'Other' (8) starts on WEDNESDAY, 2026-12-02, not a Monday
+RANGE	midnight	2026-12-09
+RANGE	timed	2026-12-10
+RANGE	missing	2026-12-09

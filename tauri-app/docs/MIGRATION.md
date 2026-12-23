@@ -207,6 +207,19 @@ the crate's `lib.rs`.
   become explicit parameters; `AthleteClock` is deferred (its IANA timezone dependency is unavailable
   offline).
 
+### App — Calendar read batch A (slice 04)
+
+- `CalendarMonth.kt` → `calendar_month.rs`: pure `DayEntry`, span/grid/week projections,
+  `entries` and `build_month`, stable selection/re-projection keys, read windows, default drawer
+  choice, profile bars and pace-miss calculation.
+- `CalendarAgenda.kt` → `calendar_agenda.rs`: pure week/day/span agenda grouping, rest-day
+  projection and date-range labels.
+- No holder, adapter, Svelte, write path or local/device Away input is part of this batch. The
+  projector accepts normalized upstream events and activities only.
+- The Kotlin-generated `calendar-read-corpus.tsv` compares grid shape, ordered entries, weekly
+  status/volume, upstream span coverage, agenda rows, unapplied-plan behavior, folder alignment
+  and exclusive-end cases from oracle `38fc347a`.
+
 ### Domain — the `RuleFixtures` fixture batch (batch 40)
 
 - **Batch 40 (sub-batch A, 2026-12-21):** the JVM-only fixture infrastructure and the five JVM-only rule
@@ -321,7 +334,7 @@ state and fault injection remain pending.
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 115 unit by default; 128 with `desktop-store` + `secret-store`; 9 additional `native-transport` unit tests when enabled; 11 integration (3 need `native-transport`) |
-| `crates/app` | 61 unit + 2 integration (`write_path_parity`) |
+| `crates/app` | 74 unit + 5 integration (`write_path_parity`, `calendar_read_parity`) |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 |
 | `crates/test-upstream` | 9 native-only |

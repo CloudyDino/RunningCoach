@@ -1,0 +1,2 @@
+38fc347a08dde52492a99f695039fefd9d0ecc89
+command=RC_ORACLE_REPO=.. scripts/parity/regenerate-calendar-read-fixtures.sh
