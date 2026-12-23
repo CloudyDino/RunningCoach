@@ -32,4 +32,5 @@ pub mod preference_records;
 pub mod preferences_access;
 pub mod record_formats;
 pub mod retired_basis_fields;
+pub mod stored_state;
 pub mod transport_platform;
