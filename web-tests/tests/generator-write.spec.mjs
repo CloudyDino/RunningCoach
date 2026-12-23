@@ -162,6 +162,7 @@ test("a picked non-applied plan accepts a suggestion and moves a workout", async
     await waitForCompose(page);
     await page.setViewportSize({ width: 1440, height: 1800 });
     await page.getByRole("tab", { name: "Calendar", exact: true }).click({ force: true });
+    await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: /^Plan / }).click({ force: true });
     await page.getByRole("button", { name: `${folder.name} · Daniels`, exact: true }).click({ force: true });
     const workoutChip = page.getByRole("button", { name: new RegExp(`^${movingWorkout.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(,| |$)`) });
