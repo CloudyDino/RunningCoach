@@ -9,48 +9,58 @@
 //! - Kotlin's `ScopedPreferencesAccess` marker and the extension functions' runtime `is` dispatch
 //!   collapse into the [`PreferencesAccess::load_scoped`] / [`PreferencesAccess::update_scoped`]
 //!   methods. Since slice 11 K4 (C13) those methods are **required** and take a typed
-//!   [`ResourceSet`]: the unscoped fallback default is gone, so a scoped call always reaches a
-//!   scoped implementation and can never silently become a whole-state read or write.
+//!   [`ResourceSet`]. Slice 00 F2 removes unscoped methods from the write-capable trait entirely;
+//!   whole-state loading is a separate read-only [`PreferencesStartupSnapshot`].
 //!
 //! The Kotlin file has no dedicated tests of its own; its behaviour is exercised by app-layer tests
 //! (`SharedDetailsBaselineTest`, deferred) that use these as fakes. The tests below pin the seam's
 //! shape — the same one those fakes use — so the deferred batch can rely on it.
 
-use std::future::Future;
+use std::sync::Arc;
 
+use crate::maybe_send::{BoxFuture, MaybeSend, MaybeSync, SharedFn};
 use crate::preference_records::AppPreferences;
 use crate::reservation::{Resource, ResourceSet};
 
-/// Asynchronous access to one account's preferences; updates must not overwrite a concurrent change.
-pub trait PreferencesAccess {
-    /// Reads the account's preferences.
-    fn load<'a>(
-        &'a self,
-    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a;
+/// A preference transform that can be moved to bounded native blocking I/O.
+pub type PreferencesTransform = SharedFn<AppPreferences, AppPreferences>;
 
-    /// Reads the account's preferences, applies `transform` and writes the result, without
-    /// overwriting a concurrent change.
-    fn update<'a>(
-        &'a self,
-        transform: &'a (dyn Fn(AppPreferences) -> AppPreferences + 'a),
-    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a;
+/// A transform erased behind one cheap cloneable handle.
+pub type SharedPreferencesTransform = Arc<PreferencesTransform>;
 
+/// Asynchronous scoped access to one account's preferences; updates must not overwrite a
+/// concurrent change. There is deliberately no unscoped write or read on this trait.
+pub trait PreferencesAccess: MaybeSend + MaybeSync {
     /// Kotlin's `PreferencesAccess.loadScoped` extension: reads only the named safety partitions
-    /// and remote resources; callers must not use other partitions. Required since K4 — there is no
-    /// unscoped fallback, so every implementation reads the typed [`ResourceSet`] it is given.
+    /// and remote resources; callers must not use other partitions.
     fn load_scoped<'a>(
         &'a self,
         resources: &'a ResourceSet,
-    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a;
+    ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>>;
 
     /// Kotlin's `PreferencesAccess.updateScoped` extension: updates only the named partitions,
-    /// after checking their overlapping reservations. Required since K4 — there is no unscoped
-    /// fallback, so every implementation writes the typed [`ResourceSet`] it is given.
+    /// after checking their overlapping reservations.
     fn update_scoped<'a>(
         &'a self,
         resources: &'a ResourceSet,
-        transform: &'a (dyn Fn(AppPreferences) -> AppPreferences + 'a),
-    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a;
+        transform: SharedPreferencesTransform,
+    ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>>;
+}
+
+/// One read-only whole-state snapshot, used at startup before scoped session operations exist.
+pub trait PreferencesStartupSnapshot: MaybeSend + MaybeSync {
+    fn load_startup(&self) -> BoxFuture<'_, Result<AppPreferences, PreferencesAccessException>>;
+}
+
+/// The narrow credential metadata seam. Secrets never pass through preferences; they stay in the
+/// platform [`SecretStore`](crate::credentials::SecretStore).
+pub trait AccountPreferencesAccess: MaybeSend + MaybeSync {
+    fn load_account(&self) -> BoxFuture<'_, Result<AppPreferences, PreferencesAccessException>>;
+
+    fn update_account(
+        &self,
+        transform: SharedPreferencesTransform,
+    ) -> BoxFuture<'_, Result<AppPreferences, PreferencesAccessException>>;
 }
 
 /// The resources [`PreferencesAccess::load_scoped`] / [`PreferencesAccess::update_scoped`] name
@@ -135,6 +145,7 @@ impl std::error::Error for PreferencesAccessException {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::future::Future;
     use std::task::{Context, Poll, Waker};
 
     /// Drives a future that never suspends, as the fakes' do.
@@ -147,49 +158,29 @@ mod tests {
         }
     }
 
-    /// A scoped-only implementation: reads and writes only the named typed partitions, and refuses
-    /// the unscoped calls outright — there is no fallback to them.
+    /// A scoped-only implementation: it has no whole-state or account mutation methods.
     struct ScopedAccess;
 
     impl PreferencesAccess for ScopedAccess {
-        fn load<'a>(
-            &'a self,
-        ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-            std::future::ready(Err(PreferencesAccessException::without_cause(
-                "unscoped read",
-                false,
-            )))
-        }
-
-        fn update<'a>(
-            &'a self,
-            _transform: &'a (dyn Fn(AppPreferences) -> AppPreferences + 'a),
-        ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-            std::future::ready(Err(PreferencesAccessException::without_cause(
-                "read only",
-                false,
-            )))
-        }
-
         fn load_scoped<'a>(
             &'a self,
             resources: &'a ResourceSet,
-        ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-            std::future::ready(Ok(AppPreferences {
+        ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>> {
+            Box::pin(std::future::ready(Ok(AppPreferences {
                 owner_athlete_id: Some(resources.len().to_string()),
                 ..Default::default()
-            }))
+            })))
         }
 
         fn update_scoped<'a>(
             &'a self,
             resources: &'a ResourceSet,
-            _transform: &'a (dyn Fn(AppPreferences) -> AppPreferences + 'a),
-        ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-            std::future::ready(Ok(AppPreferences {
+            _transform: SharedPreferencesTransform,
+        ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>> {
+            Box::pin(std::future::ready(Ok(AppPreferences {
                 owner_athlete_id: Some(resources.len().to_string()),
                 ..Default::default()
-            }))
+            })))
         }
     }
 
@@ -240,9 +231,8 @@ mod tests {
         assert!(std::error::Error::source(&plain).is_none());
     }
 
-    /// The seam is scoped-only: `load_scoped` / `update_scoped` are required and typed, and a
-    /// scoped-only implementation has **no unscoped fallback** — the unscoped calls refuse rather
-    /// than being silently reached by a scoped call, which is the guarantee K4 (C13) adds.
+    /// The seam is scoped-only: `load_scoped` / `update_scoped` are the only write-capable
+    /// methods, and the whole-state startup read is a different trait.
     #[test]
     fn the_seam_is_scoped_only_with_no_unscoped_fallback() {
         let scoped = ScopedAccess;
@@ -259,18 +249,29 @@ mod tests {
         );
         assert_eq!(
             Some("2".to_string()),
-            block_on(scoped.update_scoped(&resources, &|prefs| AppPreferences {
-                owner_athlete_id: Some("changed".into()),
-                ..prefs
-            }))
+            block_on(scoped.update_scoped(
+                &resources,
+                Arc::new(|prefs| {
+                    AppPreferences {
+                        owner_athlete_id: Some("changed".into()),
+                        ..prefs
+                    }
+                })
+            ))
             .expect("the scoped update")
             .owner_athlete_id
         );
-        // The unscoped calls refuse: a scoped call can never fall back to them.
-        assert!(block_on(scoped.load()).is_err());
-        assert!(
-            block_on(scoped.update(&|prefs| prefs)).is_err(),
-            "the read-only update refuses"
-        );
+        fn assert_startup_seam<T: PreferencesStartupSnapshot>() {}
+        let _ = assert_startup_seam::<NeverStartup>;
+    }
+
+    struct NeverStartup;
+
+    impl PreferencesStartupSnapshot for NeverStartup {
+        fn load_startup(
+            &self,
+        ) -> BoxFuture<'_, Result<AppPreferences, PreferencesAccessException>> {
+            Box::pin(std::future::ready(Ok(AppPreferences::default())))
+        }
     }
 }

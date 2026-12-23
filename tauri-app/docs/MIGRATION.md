@@ -296,11 +296,11 @@ The feature is off by default and the module is doubly gated (feature + `not(tar
 | Crate | Tests |
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 116 unit + 9 `native-transport` (feature-gated) + 7 integration (`record_formats`) |
-| `crates/app` | 60 unit + 2 integration (`write_path_parity`) |
+| `crates/data` | 115 unit by default; 128 with `desktop-store` + `secret-store`; 9 additional `native-transport` tests when enabled; 8 integration |
+| `crates/app` | 61 unit + 2 integration (`write_path_parity`) |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 |
-| **workspace** | **1,121 by default; 1,130 with the data crate's `native-transport` feature — all passing** |
+| **workspace** | **1,135 passing; 1 ignored cross-process helper, exercised by its parent test** |
 
 Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per
 Kotlin class) and added the write-path differential parity test (2):
@@ -424,9 +424,20 @@ their subjects (the data layer and the app services respectively).
 The native transport and platform landed with slice 00 F1 (`native_transport.rs`, feature
 `native-transport`); the keyring-backed `SecretStore` (the OS secret store) landed with slice 00 F2
 (`secret_store.rs`, feature `secret-store`, native-only), mirroring `main/data/SecretStore.kt` —
-the desktop backend wires it into commands in a later slice. The OAuth loopback server and the Wasm
-transport (slice 00 F4) remain, with the desktop/web app layers. The data crate ships the pure
-`oauth_pkce`/`oauth_protocol`/`oauth_errors` + `getrandom`.
+the bounded blocking adapter and desktop credential ports are managed by the Tauri backend, but
+commands remain a later slice. The 2026-12-23 F2 remainder adds `preferences_store.rs` and
+`desktop_preferences_access.rs`: one `state.json` below Tauri's Rust-resolved `app_config_dir`,
+K1 versioning and forward migration, scoped-only `PreferencesAccess`, a separate read-only startup
+snapshot, an advisory lock for process serialization, and same-directory fsynced atomic replacement.
+Account metadata lives in this state while credential values remain only in `SecretStore`.
+
+The web adapters `browserCredentialStore.ts`, `browserDisplay.ts` and `browserStorage.ts` own the
+fresh `rc.account`, `rc.remember` and `rc.display` records. They never read the Kotlin keys; a tab
+uses its own account record or one remembered record, never a merge, and pending secrets stay in
+session storage until an account owner commit. The 18 new unit cases cover the 11 oracle credential
+behaviours plus version, namespace, rollback and display-record cases. The OAuth loopback server and
+the Wasm transport (slice 00 F4) remain, with the desktop/web app layers. The data crate ships the
+pure `oauth_pkce`/`oauth_protocol`/`oauth_errors` + `getrandom`.
 
 ### 7. Tauri command surface
 

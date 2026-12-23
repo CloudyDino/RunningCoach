@@ -14,6 +14,9 @@ native-transport = ["dep:reqwest", "dep:tokio"]
 # supported platform below, each with exactly one real backend, so keyring never falls back to the
 # in-memory mock store it uses when no backend feature applies to the target.
 secret-store = ["dep:keyring"]
+# Slice 00 F2: the durable native preference state and async desktop adapter. File I/O remains
+# native-only and off by default; Wasm storage is implemented by its own adapter.
+desktop-store = ["dep:fs2", "dep:tempfile", "dep:tokio"]
 
 [dependencies]
 # No `runningcoach-domain` dependency: the Kotlin oracle's `data/` and `oauth/` files import
@@ -43,7 +46,9 @@ getrandom = "0.3"
 # workspace lock (via Tauri), so this reuses the pinned versions.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 reqwest = { version = "0.13", optional = true, default-features = false, features = ["rustls"] }
-tokio = { version = "1", optional = true, features = ["time"] }
+tokio = { version = "1", optional = true, features = ["rt", "time"] }
+fs2 = { version = "0.4", optional = true }
+tempfile = { version = "3", optional = true }
 
 # Slice 00 F2: the OS secret store, native-only and behind `secret-store`. keyring has no default
 # features and uses an in-memory mock store whenever no backend feature applies to the target, so
