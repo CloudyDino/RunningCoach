@@ -1,9 +1,8 @@
 //! The athlete's fitness anchors and progression basis as of a day, from runs and the athlete's
-//! marked efforts, manual results, injuries and calendar spans.
+//! marked efforts, manual results, and calendar events.
 //!
-//! Mirrors Kotlin's `HistoryAnalysis.kt`. Where a Kotlin mapping `throw`s (a `LocalDate.parse` in
-//! [`dto_mapping::manual_race`] / [`dto_mapping::injury_report`] / [`dto_mapping::away_spans`]),
-//! the Rust mirror returns `Result<_, MappingError>`, as the batch-38 mappings do. Kotlin's
+//! Mirrors Kotlin's `HistoryAnalysis.kt`. Where a Kotlin mapping throws, the Rust mirror returns
+//! `Result<_, MappingError>`, as the batch-38 mappings do. Kotlin's
 //! `internal fun` become `pub` free functions here, as the batch-39 helpers are.
 
 use std::collections::HashSet;
@@ -84,10 +83,9 @@ pub fn to_candidate_or_null(record: &FitnessAnchorRecord) -> Option<AnchorCandid
     {
         return None;
     }
-    let date = NaiveDate::parse_from_str(&record.date, "%Y-%m-%d").ok()?;
     let candidate = AnchorCandidate {
         source,
-        date,
+        date: record.date,
         distance_m: record.distance_meters,
         time_sec: record.time_seconds,
         activity_id: record.activity_id.clone(),
@@ -98,59 +96,37 @@ pub fn to_candidate_or_null(record: &FitnessAnchorRecord) -> Option<AnchorCandid
     Some(candidate)
 }
 
-/// The athlete's progression basis as of `today`, including in-app injuries and away periods and
-/// calendar spans. `injury_reports` is the shared list a caller computed with
+/// The athlete's progression basis as of `today`, including calendar spans. `injury_reports` is
+/// the shared list a caller computed with
 /// [`shared_injury_reports`]; the Kotlin default argument becomes an explicit parameter.
-#[allow(clippy::too_many_arguments)]
 pub fn history_basis(
     activities: &[RunActivity],
     today: NaiveDate,
     unit: VolumeUnit,
-    settings: &AthleteSettings,
     events: &[CalendarEvent],
     injury_reports: &[InjuryReport],
-) -> Result<ProgressionBasis, MappingError> {
-    let mut spans = EventSpans::spans(events);
-    spans.extend(dto_mapping::away_spans(&settings.away_periods)?);
+) -> ProgressionBasis {
+    let spans = EventSpans::spans(events);
     let runs: Vec<RunActivity> = activities
         .iter()
         .filter(|it| it.r#type.as_deref().is_some_and(|t| RUN_TYPES.contains(&t)))
         .cloned()
         .collect();
-    Ok(runningcoach_domain::analytics::volume_basis(
-        &runs,
-        today,
-        unit,
-        injury_reports,
-        &spans,
-    ))
+    runningcoach_domain::analytics::volume_basis(&runs, today, unit, injury_reports, &spans)
 }
 
 /// One report list for analysis, progression history, and plan-change checks.
-pub fn shared_injury_reports(
-    settings: &AthleteSettings,
-    events: &[CalendarEvent],
-    today: NaiveDate,
-) -> Result<Vec<InjuryReport>, MappingError> {
-    let local: Vec<InjuryReport> = settings
-        .injury_reports
-        .iter()
-        .map(dto_mapping::injury_report)
-        .collect::<Result<Vec<_>, _>>()?;
-    let calendar = injury_report::calendar_injury_reports(&EventSpans::spans(events));
-    let merged = injury_report::merge_injury_reports(&local, &calendar);
-    Ok(merged
+pub fn shared_injury_reports(events: &[CalendarEvent], today: NaiveDate) -> Vec<InjuryReport> {
+    injury_report::calendar_injury_reports(&EventSpans::spans(events))
         .into_iter()
         .filter(|it| it.start_date <= today)
-        .collect())
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use chrono::NaiveDate;
-    use runningcoach_data::preference_records::{
-        AthleteSettings, InjuryReportRecord, ManualRaceRecord,
-    };
+    use runningcoach_data::preference_records::{AthleteSettings, ManualRaceRecord};
     use runningcoach_domain::anchor::AnchorSource;
     use runningcoach_domain::calendar_event::CalendarEvent;
     use runningcoach_domain::run_activity::RunActivity;
@@ -158,21 +134,15 @@ mod tests {
 
     use super::*;
 
-    // Mirrors HistoryAnalysisTest.`storedRaceAndInjuryAreIncludedInAnalysis`. Kotlin's
-    // `historyBasis(runs, today, unit, settings, events)` relies on its defaulted
-    // `injuryReports = sharedInjuryReports(...)`; the Rust mirror states it explicitly.
+    // The stored race still contributes its anchor; with only calendar-derived injury reports,
+    // history uses all otherwise current weeks.
     #[test]
-    fn stored_race_and_injury_are_included_in_analysis() {
+    fn stored_race_is_included_in_analysis() {
         let settings = AthleteSettings {
             manual_race_results: vec![ManualRaceRecord {
-                date: "2026-11-29".to_string(),
+                date: NaiveDate::from_ymd_opt(2026, 11, 29).expect("a valid date"),
                 distance_meters: 5000.0,
                 time_seconds: 1200.0,
-            }],
-            injury_reports: vec![InjuryReportRecord {
-                start_date: "2026-12-01".to_string(),
-                note: "synthetic".to_string(),
-                resolved_on: None,
             }],
             ..Default::default()
         };
@@ -192,20 +162,9 @@ mod tests {
                 .map(|anchor| anchor.source),
             Some(AnchorSource::Manual)
         );
-        // The empty week the stored injury covers is left out of current volume.
-        let injury_reports = shared_injury_reports(&settings, &[], today).expect("the reports map");
         assert_eq!(
-            history_basis(
-                &runs,
-                today,
-                VolumeUnit::DistanceM,
-                &settings,
-                &[],
-                &injury_reports,
-            )
-            .expect("the basis computes")
-            .current_volume,
-            Some(10_000.0)
+            history_basis(&runs, today, VolumeUnit::DistanceM, &[], &[],).current_volume,
+            Some(7_500.0)
         );
     }
 
@@ -243,23 +202,15 @@ mod tests {
             )
         };
 
-        // Kotlin's `historyBasis(...)` computes its `injuryReports` default from the same
-        // settings, events and today; the Rust mirror states it, so the report is read twice.
-        let injury_reports = shared_injury_reports(
-            &AthleteSettings::default(),
-            std::slice::from_ref(&report),
-            today,
-        )
-        .expect("the reports map");
+        // The calendar report is derived before the history basis is computed.
+        let injury_reports = shared_injury_reports(std::slice::from_ref(&report), today);
         let basis = history_basis(
             &runs,
             today,
             VolumeUnit::DistanceM,
-            &AthleteSettings::default(),
             &[report],
             &injury_reports,
-        )
-        .expect("the basis computes");
+        );
 
         assert_eq!(basis.current_volume, Some(10_000.0));
     }

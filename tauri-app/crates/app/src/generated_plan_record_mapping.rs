@@ -20,13 +20,8 @@ pub(crate) fn plan_record(
 ) -> PlanRecord {
     let spec = &plan.spec;
     let (race_date, race_distance_m) = match &spec.goal {
-        PlanGoal::Race { date, distance_m } => {
-            (Some(date.format("%Y-%m-%d").to_string()), Some(*distance_m))
-        }
-        PlanGoal::PostRace { race } => (
-            Some(race.race_date.format("%Y-%m-%d").to_string()),
-            Some(race.race_distance_m),
-        ),
+        PlanGoal::Race { date, distance_m } => (Some(*date), Some(*distance_m)),
+        PlanGoal::PostRace { race } => (Some(race.race_date), Some(race.race_distance_m)),
         PlanGoal::Base { .. } | PlanGoal::Maintenance => (None, None),
     };
     let record = PlanRecord {
@@ -36,7 +31,7 @@ pub(crate) fn plan_record(
         method: names::method_id_name(spec.method.id()).to_string(),
         race_date,
         race_distance_meters: race_distance_m,
-        requested_start_date: Some(spec.start_date.format("%Y-%m-%d").to_string()),
+        requested_start_date: Some(spec.start_date),
         runs_per_week: Some(spec.runs_per_week),
         peak_ceiling: Some(spec.volume_ceiling),
         basis: plan_intent_mapping::progression_basis_record(&spec.basis),
@@ -59,7 +54,7 @@ pub(crate) fn plan_record(
         paces_estimated: spec.anchor_estimated,
         fitness_anchor: spec.anchor.as_ref().map(|anchor| FitnessAnchorRecord {
             source: names::anchor_source_name(anchor.source).to_string(),
-            date: anchor.date.format("%Y-%m-%d").to_string(),
+            date: anchor.date,
             distance_meters: anchor.distance_m,
             time_seconds: anchor.time_sec,
             vdot: spec.anchor_vdot,
@@ -152,8 +147,8 @@ mod tests {
         assert_eq!(record.owner_id, "owner");
         assert_eq!(record.athlete_id, "athlete");
         assert_eq!(record.origin, plan_origin::GENERATED);
-        assert_eq!(record.requested_start_date.as_deref(), Some("2026-03-09"));
-        assert_eq!(record.race_date.as_deref(), Some("2026-05-23"));
+        assert_eq!(record.requested_start_date, Some(d(2026, 3, 9)));
+        assert_eq!(record.race_date, Some(d(2026, 5, 23)));
         assert_eq!(record.distance_unit.as_deref(), Some("KM"));
         assert_eq!(record.revised_from, Some(99));
         assert_eq!(record.walks_counted, Some(false));
@@ -165,20 +160,16 @@ mod tests {
             Some("MANUAL")
         );
         assert_eq!(
-            record
-                .fitness_anchor
-                .as_ref()
-                .map(|anchor| anchor.date.as_str()),
-            Some("2026-03-01")
+            record.fitness_anchor.as_ref().map(|anchor| anchor.date),
+            Some(d(2026, 3, 1))
         );
         assert_eq!(
             record.fitness_anchor.as_ref().map(|anchor| anchor.vdot),
             Some(plan.spec.anchor_vdot)
         );
-        assert!(record
-            .stretches
-            .iter()
-            .any(|stretch| stretch.first == "2026-03-17" && stretch.availability == "UNAVAILABLE"));
+        assert!(record.stretches.iter().any(
+            |stretch| stretch.first == d(2026, 3, 17) && stretch.availability == "UNAVAILABLE"
+        ));
         assert_eq!(
             record.limited_weekdays,
             indexmap::IndexMap::from([("FRIDAY".to_string(), Some(2400))])

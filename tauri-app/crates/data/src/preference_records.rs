@@ -5,7 +5,8 @@
 //!
 //! The formats are the new app's own, with no compatibility with anything the Kotlin app stored
 //! (slice 11 K1). There is one serde policy: every field is written, a null one as `null`, and an
-//! absent optional field reads as `None`. Every float is written through [`crate::finite`],
+//! absent optional field reads as `None`; persisted dates are `NaiveDate` values whose serde form is
+//! canonical ISO text. Every float is written through [`crate::finite`],
 //! refusing NaN and the infinities rather than serde_json's silent `null`.
 //!
 //! The records decode with derived serde. A malformed nested `movedEvents`, `movedWorkouts`,
@@ -18,12 +19,12 @@
 //! built them. Remove entries with `shift_remove`, which keeps the rest in order as Kotlin's
 //! `map - key` does.
 
+use chrono::NaiveDate;
 use indexmap::{IndexMap, IndexSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::finite;
-use crate::preference_platform::{name_based_uuid, new_away_period_id};
 
 /// Everything the app persists locally; the API key is never part of it (it lives in the app
 /// layer's secret store). `Default` is derived: every Kotlin data-class default here (null, empty
@@ -56,43 +57,6 @@ impl AppPreferences {
     /// stored.
     pub fn settings(&self, athlete_id: &str) -> AthleteSettings {
         self.athletes.get(athlete_id).cloned().unwrap_or_default()
-    }
-
-    /// These preferences with an [`AwayPeriodRecord::id`] on every away period: a period stored
-    /// before ids were keeps the one [`AwayPeriodRecord::stable_id`] derives, so every load agrees
-    /// until a write stores it.
-    pub fn with_away_period_ids(&self) -> AppPreferences {
-        if self.athletes.values().all(|settings| {
-            settings
-                .away_periods
-                .iter()
-                .all(|period| period.id.is_some())
-        }) {
-            return self.clone();
-        }
-        let athletes = self
-            .athletes
-            .iter()
-            .map(|(athlete_id, settings)| {
-                let away_periods = settings
-                    .away_periods
-                    .iter()
-                    .enumerate()
-                    .map(|(index, period)| {
-                        let mut with_id = period.clone();
-                        with_id.id = Some(period.stable_id(index as i32));
-                        with_id
-                    })
-                    .collect();
-                let mut settings = settings.clone();
-                settings.away_periods = away_periods;
-                (athlete_id.clone(), settings)
-            })
-            .collect();
-        AppPreferences {
-            athletes,
-            ..self.clone()
-        }
     }
 
     /// These preferences with `transform` applied to `athlete_id`'s settings.
@@ -148,11 +112,7 @@ pub struct AthleteSettings {
     #[serde(default)]
     pub manual_race_results: Vec<ManualRaceRecord>,
     #[serde(default)]
-    pub injury_reports: Vec<InjuryReportRecord>,
-    #[serde(default)]
     pub rejected_fingerprints: IndexSet<String>,
-    #[serde(default)]
-    pub away_periods: Vec<AwayPeriodRecord>,
     #[serde(default)]
     pub race_distance_choice: Option<RaceDistanceChoiceRecord>,
 }
@@ -169,72 +129,15 @@ pub struct RaceDistanceChoiceRecord {
     pub event_id: Option<i64>,
 }
 
-/// Days the athlete is away or limited, kept in the app only: `first` through `last`
-/// (`YYYY-MM-DD`), `availability` `UNAVAILABLE`, `LIMITED` or `NORMAL`, `max_minutes` a Limited
-/// day's cap, and an optional `note`. `id` stays the period's through edits and other periods'
-/// deletes; the store gives one to every period it loads or saves, so it is null only in a record
-/// not yet stored or stored before ids were.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AwayPeriodRecord {
-    pub first: String,
-    pub last: String,
-    #[serde(default = "default_unavailable")]
-    pub availability: String,
-    #[serde(default)]
-    pub max_minutes: Option<i32>,
-    #[serde(default)]
-    pub note: Option<String>,
-    #[serde(default)]
-    pub id: Option<String>,
-}
-
-impl AwayPeriodRecord {
-    /// `id`, or for a record without one, an id derived from its place `index` in the stored list
-    /// and its fields: the same on every load of an unchanged file, and stored by the next write
-    /// ([`AppPreferences::with_away_period_ids`]).
-    pub fn stable_id(&self, index: i32) -> String {
-        let max_minutes = match self.max_minutes {
-            Some(value) => value.to_string(),
-            None => "null".to_string(),
-        };
-        let note = match self.note.as_deref() {
-            Some(value) => value.to_string(),
-            None => "null".to_string(),
-        };
-        self.id.clone().unwrap_or_else(|| {
-            name_based_uuid(&format!(
-                "away-period:{index}:{}:{}:{}:{max_minutes}:{note}",
-                self.first, self.last, self.availability
-            ))
-        })
-    }
-
-    /// A fresh id for a period being added.
-    pub fn new_id() -> String {
-        new_away_period_id()
-    }
-}
-
 /// A race result entered by hand; `date` is `YYYY-MM-DD`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManualRaceRecord {
-    pub date: String,
+    pub date: NaiveDate,
     #[serde(serialize_with = "finite::value")]
     pub distance_meters: f64,
     #[serde(serialize_with = "finite::value")]
     pub time_seconds: f64,
-}
-
-/// An injury or illness reported in the app; dates are `YYYY-MM-DD`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InjuryReportRecord {
-    pub start_date: String,
-    pub note: String,
-    #[serde(default)]
-    pub resolved_on: Option<String>,
 }
 
 /// Who built a plan folder: the values of [`PlanRecord::origin`].
@@ -266,10 +169,6 @@ fn default_system_theme() -> String {
 
 fn default_follow_intervals() -> String {
     "FOLLOW_INTERVALS".to_string()
-}
-
-fn default_unavailable() -> String {
-    "UNAVAILABLE".to_string()
 }
 
 fn default_plan_origin() -> String {
@@ -326,11 +225,11 @@ pub struct PlanRecord {
     pub athlete_id: String,
     pub method: String,
     #[serde(default)]
-    pub race_date: Option<String>,
+    pub race_date: Option<NaiveDate>,
     #[serde(serialize_with = "finite::option", default)]
     pub race_distance_meters: Option<f64>,
     #[serde(default)]
-    pub requested_start_date: Option<String>,
+    pub requested_start_date: Option<NaiveDate>,
     #[serde(default)]
     pub runs_per_week: Option<i32>,
     #[serde(serialize_with = "finite::option", default)]
@@ -360,7 +259,7 @@ pub struct PlanRecord {
     #[serde(default)]
     pub limited_weekdays: IndexMap<String, Option<i32>>,
     #[serde(serialize_with = "finite::option_map", default)]
-    pub run_caps: Option<IndexMap<String, f64>>,
+    pub run_caps: Option<IndexMap<NaiveDate, f64>>,
     #[serde(default)]
     pub run_days: Option<Vec<String>>,
     #[serde(default)]
@@ -376,13 +275,13 @@ pub struct PlanRecord {
     #[serde(default)]
     pub moved_events: IndexMap<i64, MovedEventRecord>,
     #[serde(default)]
-    pub moved_workouts: IndexMap<i64, String>,
+    pub moved_workouts: IndexMap<i64, NaiveDate>,
     #[serde(default)]
     pub accepted_deviations: Vec<AcceptedDeviationRecord>,
     #[serde(serialize_with = "finite::option", default)]
     pub build_peak_week: Option<f64>,
     #[serde(default)]
-    pub built_on: Option<String>,
+    pub built_on: Option<NaiveDate>,
     #[serde(default)]
     pub paces_estimated: bool,
     /// The unit the plan is written in (QA-6): `KM`, or null for miles, as every plan written before
@@ -412,10 +311,8 @@ pub struct PlanRecord {
     #[serde(serialize_with = "finite::option", default)]
     pub volume_ceiling_seconds: Option<f64>,
     /// Distinguishes an explicitly cleared plan override from an older plan with no shared setting.
-    #[serde(default)]
     pub volume_ceiling_meters_configured: bool,
     /// Distinguishes an explicitly cleared plan override from an older plan with no shared setting.
-    #[serde(default)]
     pub volume_ceiling_seconds_configured: bool,
     /// The fitness anchor whose VDOT supplied this plan's paces; null in older and external plans.
     #[serde(default)]
@@ -432,7 +329,7 @@ pub struct PlanRecord {
     pub shared_details_notice: bool,
     /// The first date this browser tracked this plan; earlier local change history is not known.
     #[serde(default)]
-    pub browser_history_started_on: Option<String>,
+    pub browser_history_started_on: Option<NaiveDate>,
 }
 
 /// The Kotlin data class's defaults: every optional field null or empty, `origin` [`plan_origin::GENERATED`]
@@ -528,9 +425,9 @@ impl PlanRecord {
 
     /// The goal race's date: a Race plan's `race_date`; null for any other plan, a Post-race plan's
     /// being the race behind it.
-    pub fn goal_race_date(&self) -> Option<&str> {
+    pub fn goal_race_date(&self) -> Option<NaiveDate> {
         if self.plan_type == Self::RACE_PLAN_TYPE {
-            self.race_date.as_deref()
+            self.race_date
         } else {
             None
         }
@@ -544,7 +441,7 @@ impl PlanRecord {
 #[serde(rename_all = "camelCase")]
 pub struct FitnessAnchorRecord {
     pub source: String,
-    pub date: String,
+    pub date: NaiveDate,
     #[serde(serialize_with = "finite::value")]
     pub distance_meters: f64,
     #[serde(serialize_with = "finite::value")]
@@ -574,13 +471,13 @@ pub struct MovedEventRecord {
 #[serde(rename_all = "camelCase")]
 pub struct AcceptedDeviationRecord {
     pub workout_id: i64,
-    pub date: String,
+    pub date: NaiveDate,
     pub label: String,
     #[serde(default)]
-    pub week_monday: Option<String>,
+    pub week_monday: Option<NaiveDate>,
     pub reason: String,
     #[serde(default)]
-    pub targets: IndexMap<i64, String>,
+    pub targets: IndexMap<i64, NaiveDate>,
 }
 
 /// A deleted workout of [`PlanRecord::deleted_workouts`]: dated `date` (`YYYY-MM-DD`) on athlete
@@ -591,7 +488,7 @@ pub struct AcceptedDeviationRecord {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeletedWorkoutRecord {
-    pub date: String,
+    pub date: NaiveDate,
     pub athlete_id: String,
     pub event_id: i64,
     pub state: String,
@@ -603,8 +500,8 @@ pub struct DeletedWorkoutRecord {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DateRangeRecord {
-    pub first: String,
-    pub last: String,
+    pub first: NaiveDate,
+    pub last: NaiveDate,
 }
 
 /// A generated plan's progression level before full week 1 and of each full week, in its method's
@@ -628,8 +525,8 @@ pub struct WeekLevelsRecord {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StretchRecord {
-    pub first: String,
-    pub last: String,
+    pub first: NaiveDate,
+    pub last: NaiveDate,
     pub availability: String,
     #[serde(default)]
     pub cap_sec: Option<i32>,
@@ -641,10 +538,10 @@ pub struct StretchRecord {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GoalBeforeLayoffRecord {
-    pub layoff_start: String,
+    pub layoff_start: NaiveDate,
     pub goal_time_sec: i32,
     #[serde(default)]
-    pub layoff_last: Option<String>,
+    pub layoff_last: Option<NaiveDate>,
 }
 
 /// Last shared goal and ceiling values seen by this device; never copied to the plan folder.
@@ -657,11 +554,9 @@ pub struct SharedPlanDetailsBaseline {
     pub goal_before_layoff: Option<GoalBeforeLayoffRecord>,
     #[serde(serialize_with = "finite::option", default)]
     pub volume_ceiling_meters: Option<f64>,
-    #[serde(default)]
     pub volume_ceiling_meters_configured: bool,
     #[serde(serialize_with = "finite::option", default)]
     pub volume_ceiling_seconds: Option<f64>,
-    #[serde(default)]
     pub volume_ceiling_seconds_configured: bool,
 }
 
@@ -698,7 +593,7 @@ pub struct ProgressionBasisRecord {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunVolumeRecord {
-    pub date: String,
+    pub date: NaiveDate,
     #[serde(serialize_with = "finite::value")]
     pub volume: f64,
 }
@@ -708,19 +603,22 @@ mod tests {
     use super::*;
     use serde_json::Value;
 
-    /// The store's write: encodes `prefs` with away-period ids applied, exactly as the store
-    /// does on every write (`Preferences.kt` applies `withAwayPeriodIds` before encoding).
-    fn save(prefs: &AppPreferences) -> String {
-        serde_json::to_string_pretty(&prefs.with_away_period_ids())
-            .expect("a record always encodes")
+    fn date(year: i32, month: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(year, month, day).expect("a real date")
     }
 
-    /// `PreferencesStore.load`: decodes `text` with away-period ids applied, exactly as the store
-    /// does on every read.
+    fn stored_date(text: &str) -> NaiveDate {
+        text.parse().expect("a valid stored date")
+    }
+
+    /// The store's write encoding.
+    fn save(prefs: &AppPreferences) -> String {
+        serde_json::to_string_pretty(prefs).expect("a record always encodes")
+    }
+
+    /// `PreferencesStore.load`: decodes `text`.
     fn load(text: &str) -> AppPreferences {
-        let decoded: AppPreferences =
-            serde_json::from_str(text).expect("a stored record always decodes");
-        decoded.with_away_period_ids()
+        serde_json::from_str(text).expect("a stored record always decodes")
     }
 
     /// Every field of `expected`, at any depth, is in `actual` with the same value (PreferencesTest's
@@ -745,25 +643,40 @@ mod tests {
         }
     }
 
-    /// `PreferenceRecordsCommonTest.safetyRecordsRoundTripWithLegacyIds`.
     #[test]
-    fn safety_records_round_trip_with_legacy_ids() {
+    fn configured_bools_are_required_while_anchor_and_guard_keep_their_product_defaults() {
+        let valid = r#"{"folderId":700,"ownerId":"owner","athleteId":"athlete","method":"DANIELS",
+          "volumeCeilingMetersConfigured":false,"volumeCeilingSecondsConfigured":false}"#;
+        let plan: PlanRecord =
+            serde_json::from_str(valid).expect("the configured flags are present");
+        assert_eq!(None, plan.fitness_anchor);
+        assert!(plan.guard_held_weeks.is_empty());
+
+        for invalid in [
+            r#"{"folderId":700,"ownerId":"owner","athleteId":"athlete","method":"DANIELS","volumeCeilingSecondsConfigured":false}"#,
+            r#"{"folderId":700,"ownerId":"owner","athleteId":"athlete","method":"DANIELS","volumeCeilingMetersConfigured":false}"#,
+        ] {
+            assert!(serde_json::from_str::<PlanRecord>(invalid).is_err());
+        }
+
+        let baseline =
+            r#"{"volumeCeilingMetersConfigured":false,"volumeCeilingSecondsConfigured":false}"#;
+        let baseline: SharedPlanDetailsBaseline =
+            serde_json::from_str(baseline).expect("the baseline flags are present");
+        assert_eq!(None, baseline.goal_time_sec);
+        for invalid in [
+            r#"{"volumeCeilingSecondsConfigured":false}"#,
+            r#"{"volumeCeilingMetersConfigured":false}"#,
+        ] {
+            assert!(serde_json::from_str::<SharedPlanDetailsBaseline>(invalid).is_err());
+        }
+    }
+
+    /// The durable move and deletion safety records round-trip.
+    #[test]
+    fn safety_records_round_trip() {
         let preferences = AppPreferences {
             owner_athlete_id: Some("i1".into()),
-            athletes: IndexMap::from([(
-                "i2".to_string(),
-                AthleteSettings {
-                    away_periods: vec![AwayPeriodRecord {
-                        first: "2027-04-01".into(),
-                        last: "2027-04-01".into(),
-                        availability: "UNAVAILABLE".into(),
-                        max_minutes: None,
-                        note: None,
-                        id: None,
-                    }],
-                    ..Default::default()
-                },
-            )]),
             plans: IndexMap::from([(
                 "700".to_string(),
                 PlanRecord {
@@ -778,10 +691,10 @@ mod tests {
                             athlete_id: "i2".into(),
                         },
                     )]),
-                    moved_workouts: IndexMap::from([(10, "2026-02-01".into())]),
+                    moved_workouts: IndexMap::from([(10, date(2026, 2, 1))]),
                     accepted_deviations: vec![AcceptedDeviationRecord {
                         workout_id: 10,
-                        date: "2026-02-01".into(),
+                        date: date(2026, 2, 1),
                         label: "rule".into(),
                         week_monday: None,
                         reason: "reason".into(),
@@ -790,7 +703,7 @@ mod tests {
                     deleted_workouts: IndexMap::from([(
                         11,
                         DeletedWorkoutRecord {
-                            date: "2026-02-02".into(),
+                            date: date(2026, 2, 2),
                             athlete_id: "i2".into(),
                             event_id: 12,
                             state: deletion_state::PENDING.into(),
@@ -801,100 +714,25 @@ mod tests {
                 },
             )]),
             ..Default::default()
-        }
-        .with_away_period_ids();
+        };
         let encoded = save(&preferences);
         assert_eq!(preferences, load(&encoded));
-        let settings = preferences.settings("i2");
-        let away_id = settings
-            .away_periods
-            .first()
-            .and_then(|period| period.id.as_deref());
-        assert_eq!(Some("ff67106b-2991-35f0-8984-8957d9478b3a"), away_id);
     }
 
-    /// `PreferencesTest.an away period's dates, availability, max minutes and note load back as saved (AC 1)`.
+    /// A mixed legacy-shaped record keeps its current fields through save and load.
     #[test]
-    fn away_period_dates_availability_max_minutes_and_note_load_back_as_saved_ac_1() {
-        let periods = vec![
-            AwayPeriodRecord {
-                first: "2027-03-10".into(),
-                last: "2027-03-12".into(),
-                availability: "LIMITED".into(),
-                max_minutes: Some(45),
-                note: Some("Conference".into()),
-                id: None,
-            },
-            AwayPeriodRecord {
-                first: "2027-04-01".into(),
-                last: "2027-04-01".into(),
-                availability: "UNAVAILABLE".into(),
-                max_minutes: None,
-                note: None,
-                id: None,
-            },
-        ];
-        let prefs = AppPreferences {
-            athletes: IndexMap::from([(
-                "i900002".to_string(),
-                AthleteSettings {
-                    away_periods: periods.clone(),
-                    ..Default::default()
-                },
-            )]),
-            ..Default::default()
-        };
-        let loaded = load(&save(&prefs));
-        let loaded_periods: Vec<AwayPeriodRecord> = loaded
-            .settings("i900002")
-            .away_periods
-            .iter()
-            .map(|period| AwayPeriodRecord {
-                id: None,
-                ..period.clone()
-            })
-            .collect();
-        assert_eq!(periods, loaded_periods);
-        // A stored period without an availability key, or any optional key, loads as Unavailable with no cap or note.
-        let raw = r#"{"athletes": {"i900002": {"awayPeriods": [{"first": "2027-04-01", "last": "2027-04-02"}]}}}"#;
-        let raw_periods: Vec<AwayPeriodRecord> = load(raw)
-            .settings("i900002")
-            .away_periods
-            .iter()
-            .map(|period| AwayPeriodRecord {
-                id: None,
-                ..period.clone()
-            })
-            .collect();
-        assert_eq!(
-            vec![AwayPeriodRecord {
-                first: "2027-04-01".into(),
-                last: "2027-04-02".into(),
-                availability: "UNAVAILABLE".into(),
-                max_minutes: None,
-                note: None,
-                id: None,
-            }],
-            raw_periods
-        );
-    }
-
-    /// `PreferencesTest.a file written before away periods loads with none, and saving it again keeps every field it had (AC 7)`.
-    #[test]
-    fn a_file_written_before_away_periods_loads_with_none_and_saving_it_again_keeps_every_field_ac_7(
-    ) {
+    fn a_mixed_record_round_trips_and_keeps_every_current_field() {
         let legacy = r#"{"ownerAthleteId": "i900001", "coachedAthleteIds": ["i900002"],
          "athletes": {"i900002": {"volumeCeilingMeters": 80000.0, "hardEffortActivityIds": ["a17"],
-                                  "injuryReports": [{"startDate": "2026-02-10", "note": "Sore calf"}],
                                   "rejectedFingerprints": ["rule-3:abc123"]}},
-         "plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
-                           "requestedStartDate": "2026-01-05", "goalTimeSec": 3151, "origin": "GENERATED"}},
+         "plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
+                           "requestedStartDate": "2026-01-05", "goalTimeSec": 3151, "origin": "GENERATED"
+                           }},
          "athleteNames": {"i900002": "Sam"},
          "display": {"units": "KILOMETRES", "theme": "DARK"}}"#;
         let loaded = load(legacy);
         let saved = save(&loaded);
         let settings = loaded.athletes.get("i900002").expect("i900002 is stored");
-        assert!(settings.away_periods.is_empty());
         assert_eq!(Some(80_000.0), settings.volume_ceiling_meters);
         assert_eq!(
             IndexSet::from(["rule-3:abc123".to_string()]),
@@ -931,9 +769,9 @@ mod tests {
             owner_id: "i900001".into(),
             athlete_id: "i900002".into(),
             method: "SINGLES".into(),
-            requested_start_date: Some("2027-03-10".into()),
+            requested_start_date: Some(stored_date("2027-03-10")),
             runs_per_week: Some(5),
-            race_date: Some("2027-03-07".into()),
+            race_date: Some(stored_date("2027-03-07")),
             race_distance_meters: Some(21_097.5),
             peak_ceiling: Some(25_200.0),
             basis: Some(ProgressionBasisRecord {
@@ -948,20 +786,20 @@ mod tests {
             replaced_longest_runs: IndexMap::from([(5, 5_400.0), (10, 6_000.0)]),
             stretches: vec![
                 StretchRecord {
-                    first: "2027-03-20".into(),
-                    last: "2027-03-26".into(),
+                    first: stored_date("2027-03-20"),
+                    last: stored_date("2027-03-26"),
                     availability: "UNAVAILABLE".into(),
                     cap_sec: None,
                 },
                 StretchRecord {
-                    first: "2027-04-02".into(),
-                    last: "2027-04-03".into(),
+                    first: stored_date("2027-04-02"),
+                    last: stored_date("2027-04-03"),
                     availability: "LIMITED".into(),
                     cap_sec: Some(2_700),
                 },
                 StretchRecord {
-                    first: "2027-04-04".into(),
-                    last: "2027-04-04".into(),
+                    first: stored_date("2027-04-04"),
+                    last: stored_date("2027-04-04"),
                     availability: "LIMITED".into(),
                     cap_sec: None,
                 },
@@ -986,8 +824,8 @@ mod tests {
             }),
             revised_from: Some(700),
             realigned_layoff: Some(DateRangeRecord {
-                first: "2027-03-20".into(),
-                last: "2027-03-26".into(),
+                first: stored_date("2027-03-20"),
+                last: stored_date("2027-03-26"),
             }),
             post_race_volume: Some(21_600.0),
             ..Default::default()
@@ -1023,7 +861,7 @@ mod tests {
     fn a_record_and_settings_from_before_intents_load_as_a_race_plan_with_down_weeks_off_ac_187_188(
     ) {
         let raw = r#"{"athletes": {"i900002": {"volumeCeilingMeters": 80000.0}},
-         "plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+         "plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
                            "raceDate": "2026-05-03", "raceDistanceMeters": 21097.5, "requestedStartDate": "2026-01-05",
                            "runsPerWeek": 5, "origin": "GENERATED"}}}"#;
         let loaded = load(raw);
@@ -1034,9 +872,9 @@ mod tests {
                 owner_id: "i900001".into(),
                 athlete_id: "i900002".into(),
                 method: "DANIELS".into(),
-                race_date: Some("2026-05-03".into()),
+                race_date: Some(stored_date("2026-05-03")),
                 race_distance_meters: Some(21_097.5),
-                requested_start_date: Some("2026-01-05".into()),
+                requested_start_date: Some(stored_date("2026-01-05")),
                 runs_per_week: Some(5),
                 ..Default::default()
             },
@@ -1114,7 +952,7 @@ mod tests {
     /// recovery instead of silently disappearing.
     #[test]
     fn a_moved_event_stored_with_no_athlete_by_a_development_build_is_rejected() {
-        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
           "origin": "GENERATED", "movedEvents": {"9002": 3002, "9003": {"workoutId": 3003, "athleteId": "i900002"}}}}}"#;
         assert!(
             serde_json::from_str::<AppPreferences>(raw).is_err(),
@@ -1127,10 +965,10 @@ mod tests {
     fn move_ac_112_a_record_from_before_moves_loads_with_no_moved_workouts_deviations_or_events_and_saves_every_field_again(
     ) {
         let legacy = r#"{"plans": {
-          "700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+          "700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
                   "raceDate": "2027-03-28", "raceDistanceMeters": 21097.5, "requestedStartDate": "2026-12-09",
                   "runsPerWeek": 5, "origin": "GENERATED", "taperWeeks": 3, "downWeekIndexes": [3]},
-          "701": {"folderId": 701, "ownerId": "i900001", "athleteId": "i900003", "method": "SINGLES", "origin": "EXTERNAL"}
+          "701": {"folderId": 701, "ownerId": "i900001", "athleteId": "i900003", "method": "SINGLES", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "origin": "EXTERNAL"}
         }}"#;
         let plans = load(legacy).plans;
         for record in plans.values() {
@@ -1192,7 +1030,7 @@ mod tests {
         };
         let saved = save(&prefs);
         assert_eq!(records, load(&saved).plans);
-        let raw = r#"{"plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS"}}}"#;
+        let raw = r#"{"plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false}}}"#;
         assert_eq!(
             None,
             load(raw)
@@ -1207,7 +1045,7 @@ mod tests {
     #[test]
     fn a_record_whose_basis_holds_the_retired_established_volume_and_recent_injury_loads_without_them(
     ) {
-        let raw = r#"{"plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "basis": {"currentVolume": 16000.0, "establishedVolume": 20000.0, "recentInjury": true, "recentLongestRun": 6000.0}}}}"#;
+        let raw = r#"{"plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "basis": {"currentVolume": 16000.0, "establishedVolume": 20000.0, "recentInjury": true, "recentLongestRun": 6000.0}}}}"#;
         let basis = load(raw)
             .plans
             .get("700")
@@ -1234,13 +1072,13 @@ mod tests {
             athlete_id: "i900002".into(),
             method: "DANIELS".into(),
             moved_workouts: IndexMap::from([
-                (3001, "2026-12-09".to_string()),
-                (3002, "2026-12-08".to_string()),
+                (3001, stored_date("2026-12-09")),
+                (3002, stored_date("2026-12-08")),
             ]),
             accepted_deviations: vec![
                 AcceptedDeviationRecord {
                     workout_id: 3001,
-                    date: "2026-12-09".into(),
+                    date: stored_date("2026-12-09"),
                     label: "Back-to-back hard days".into(),
                     week_monday: None,
                     reason: "Track night moved".into(),
@@ -1248,9 +1086,9 @@ mod tests {
                 },
                 AcceptedDeviationRecord {
                     workout_id: 3002,
-                    date: "2026-12-08".into(),
+                    date: stored_date("2026-12-08"),
                     label: "Long run within its share of each week".into(),
-                    week_monday: Some("2026-12-07".into()),
+                    week_monday: Some(stored_date("2026-12-07")),
                     reason: "Short week".into(),
                     targets: IndexMap::new(),
                 },
@@ -1283,7 +1121,7 @@ mod tests {
                 (
                     3001,
                     DeletedWorkoutRecord {
-                        date: "2026-12-09".into(),
+                        date: stored_date("2026-12-09"),
                         athlete_id: "i900002".into(),
                         event_id: 9001,
                         state: deletion_state::COMPLETE.into(),
@@ -1293,7 +1131,7 @@ mod tests {
                 (
                     3002,
                     DeletedWorkoutRecord {
-                        date: "2026-12-10".into(),
+                        date: stored_date("2026-12-10"),
                         athlete_id: "i900002".into(),
                         event_id: 9002,
                         state: deletion_state::PENDING.into(),
@@ -1316,8 +1154,8 @@ mod tests {
         // A non-numeric key, an event id held as text, a deletion with no athlete and a deletion
         // that is not an object each refuse the record the old reader dropped.
         let raw = r#"{"plans": {
-          "700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS"},
-          "720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "origin": "GENERATED",
+          "700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false},
+          "720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "origin": "GENERATED",
             "deletedWorkouts": {
               "3001": {"date": "2026-12-09", "athleteId": "i900002", "eventId": 9001, "state": "EVENT_REMOVED"},
               "x": {"date": "2026-12-09", "athleteId": "i900002", "eventId": 9001, "state": "COMPLETE"},
@@ -1340,7 +1178,7 @@ mod tests {
     /// instead of being dropped.
     #[test]
     fn availability_sec_2_a_malformed_deviation_a_deletion_accepts_is_refused() {
-        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "origin": "GENERATED",
+        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "origin": "GENERATED",
           "deletedWorkouts": {
             "3001": {"date": "2026-12-09", "athleteId": "i900002", "eventId": 9001, "state": "PENDING",
               "accepted": [
@@ -1361,7 +1199,7 @@ mod tests {
     /// makes the whole record corrupt instead.
     #[test]
     fn a_malformed_moved_workout_or_accepted_deviation_is_rejected() {
-        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
           "origin": "GENERATED", "movedWorkouts": {"3001": "2026-12-09", "x": "2026-12-10", "3003": 4},
           "acceptedDeviations": [
             {"workoutId": 3001, "date": "2026-12-09", "label": "Limited day", "reason": "Kept short"},
@@ -1385,11 +1223,11 @@ mod tests {
     ) {
         let targeted = AcceptedDeviationRecord {
             workout_id: 3001,
-            date: "2026-12-09".into(),
+            date: stored_date("2026-12-09"),
             label: "Limited day".into(),
             week_monday: None,
             reason: "Kept short".into(),
-            targets: IndexMap::from([(3003, "2026-12-13".to_string())]),
+            targets: IndexMap::from([(3003, stored_date("2026-12-13"))]),
         };
         let prefs = AppPreferences {
             plans: IndexMap::from([(
@@ -1415,7 +1253,7 @@ mod tests {
                 .accepted_deviations
         );
 
-        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
           "origin": "GENERATED", "acceptedDeviations": [
             {"workoutId": 3001, "date": "2026-12-09", "label": "Limited day", "reason": "Kept short", "targets": {"3003": "2026-12-13"}},
             {"workoutId": 3002, "date": "2026-12-09", "label": "Limited day", "reason": "Bad id", "targets": {"x": "2026-12-13"}},
@@ -1444,7 +1282,7 @@ mod tests {
             owner_id: "i900001".into(),
             athlete_id: "i900002".into(),
             method: "DANIELS".into(),
-            requested_start_date: Some("2026-01-05".into()),
+            requested_start_date: Some(stored_date("2026-01-05")),
             origin: plan_origin::EXTERNAL.into(),
             ..Default::default()
         };
@@ -1470,8 +1308,8 @@ mod tests {
     /// (AC 19, preferences half). Kotlin walks the serializer descriptors and asserts every field name
     /// and every descriptor kind; Rust has no reflection, so the mirror encodes a fully populated
     /// preference tree and collects every JSON key it writes. The kind check is structurally
-    /// guaranteed: every field of every record is a concrete `String`, number, `bool`, `Option`,
-    /// `Vec`, `IndexMap`, `IndexSet` or nested record, so no field can hold arbitrary JSON.
+    /// guaranteed: every field of every record is a concrete date, `String`, number, `bool`,
+    /// `Option`, `Vec`, `IndexMap`, `IndexSet` or nested record, so no field can hold arbitrary JSON.
     #[test]
     fn the_preferences_model_has_no_field_that_could_hold_the_api_key_or_a_raw_payload() {
         let encoded =
@@ -1505,24 +1343,11 @@ mod tests {
                     volume_ceiling_seconds: Some(3_600.0),
                     hard_effort_activity_ids: IndexSet::from(["act-1".to_string()]),
                     manual_race_results: vec![ManualRaceRecord {
-                        date: "2026-10-17".into(),
+                        date: stored_date("2026-10-17"),
                         distance_meters: 10_000.0,
                         time_seconds: 3_602.0,
                     }],
-                    injury_reports: vec![InjuryReportRecord {
-                        start_date: "2026-11-01".into(),
-                        note: "Arch".into(),
-                        resolved_on: Some("2026-11-10".into()),
-                    }],
                     rejected_fingerprints: IndexSet::from(["rule-3:abc123".to_string()]),
-                    away_periods: vec![AwayPeriodRecord {
-                        first: "2027-03-10".into(),
-                        last: "2027-03-12".into(),
-                        availability: "LIMITED".into(),
-                        max_minutes: Some(45),
-                        note: Some("Conference".into()),
-                        id: Some("e9238994-b6e5-3254-b8e2-32d8d435cf39".into()),
-                    }],
                     race_distance_choice: Some(RaceDistanceChoiceRecord {
                         distance_meters: 5_000.0,
                         event_id: Some(9_001),
@@ -1548,9 +1373,9 @@ mod tests {
             owner_id: "i900001".into(),
             athlete_id: "i900002".into(),
             method: "DANIELS".into(),
-            race_date: Some("2027-03-28".into()),
+            race_date: Some(stored_date("2027-03-28")),
             race_distance_meters: Some(21_097.5),
-            requested_start_date: Some("2026-12-09".into()),
+            requested_start_date: Some(stored_date("2026-12-09")),
             runs_per_week: Some(5),
             peak_ceiling: Some(30.0),
             basis: Some(ProgressionBasisRecord {
@@ -1558,15 +1383,15 @@ mod tests {
                 recent_longest_run: Some(6_000.0),
                 current_volume_edited: true,
                 recent_runs: vec![RunVolumeRecord {
-                    date: "2026-11-20".into(),
+                    date: stored_date("2026-11-20"),
                     volume: 8_000.0,
                 }],
             }),
             goal_time_sec: Some(3_300),
             goal_before_layoff: Some(GoalBeforeLayoffRecord {
-                layoff_start: "2026-12-07".into(),
+                layoff_start: stored_date("2026-12-07"),
                 goal_time_sec: 3_300,
-                layoff_last: Some("2026-12-13".into()),
+                layoff_last: Some(stored_date("2026-12-13")),
             }),
             origin: plan_origin::EXTERNAL.into(),
             plan_type: "BASE".into(),
@@ -1576,13 +1401,13 @@ mod tests {
             replaced_longest_runs: IndexMap::from([(1, 10_000.0)]),
             replaced_volumes: IndexMap::from([(1, 20_000.0)]),
             stretches: vec![StretchRecord {
-                first: "2027-03-10".into(),
-                last: "2027-03-12".into(),
+                first: stored_date("2027-03-10"),
+                last: stored_date("2027-03-12"),
                 availability: "LIMITED".into(),
                 cap_sec: Some(2_700),
             }],
             limited_weekdays: IndexMap::from([("SAT".to_string(), Some(1))]),
-            run_caps: Some(IndexMap::from([("TUE".to_string(), 10.0)])),
+            run_caps: Some(IndexMap::from([(stored_date("2026-12-08"), 10.0)])),
             run_days: Some(vec!["TUE".to_string()]),
             long_run_day: Some("SAT".to_string()),
             levels: Some(WeekLevelsRecord {
@@ -1593,8 +1418,8 @@ mod tests {
             }),
             revised_from: Some(719),
             realigned_layoff: Some(DateRangeRecord {
-                first: "2026-12-07".into(),
-                last: "2026-12-13".into(),
+                first: stored_date("2026-12-07"),
+                last: stored_date("2026-12-13"),
             }),
             post_race_volume: Some(5_000.0),
             moved_events: IndexMap::from([(
@@ -1604,30 +1429,30 @@ mod tests {
                     athlete_id: "i900002".into(),
                 },
             )]),
-            moved_workouts: IndexMap::from([(3_001, "2026-12-09".to_string())]),
+            moved_workouts: IndexMap::from([(3_001, stored_date("2026-12-09"))]),
             accepted_deviations: vec![AcceptedDeviationRecord {
                 workout_id: 3_001,
-                date: "2026-12-09".into(),
+                date: stored_date("2026-12-09"),
                 label: "Limited day".into(),
-                week_monday: Some("2026-12-07".into()),
+                week_monday: Some(stored_date("2026-12-07")),
                 reason: "Kept short".into(),
-                targets: IndexMap::from([(3_003, "2026-12-13".to_string())]),
+                targets: IndexMap::from([(3_003, stored_date("2026-12-13"))]),
             }],
             build_peak_week: Some(64_373.76),
-            built_on: Some("2026-12-01".into()),
+            built_on: Some(stored_date("2026-12-01")),
             paces_estimated: true,
             distance_unit: Some("KM".into()),
             walks_counted: Some(false),
             deleted_workouts: IndexMap::from([(
                 3_001,
                 DeletedWorkoutRecord {
-                    date: "2026-12-09".into(),
+                    date: stored_date("2026-12-09"),
                     athlete_id: "i900002".into(),
                     event_id: 9_001,
                     state: deletion_state::PENDING.into(),
                     accepted: vec![AcceptedDeviationRecord {
                         workout_id: 3_002,
-                        date: "2026-12-10".into(),
+                        date: stored_date("2026-12-10"),
                         label: "Limited day".into(),
                         week_monday: None,
                         reason: "Deleted workout".into(),
@@ -1643,7 +1468,7 @@ mod tests {
             volume_ceiling_seconds_configured: true,
             fitness_anchor: Some(FitnessAnchorRecord {
                 source: "race".into(),
-                date: "2026-10-17".into(),
+                date: stored_date("2026-10-17"),
                 distance_meters: 10_000.0,
                 time_seconds: 3_602.0,
                 vdot: 32.3,
@@ -1654,7 +1479,7 @@ mod tests {
             shared_details_baseline: Some(SharedPlanDetailsBaseline {
                 goal_time_sec: Some(3_300),
                 goal_before_layoff: Some(GoalBeforeLayoffRecord {
-                    layoff_start: "2026-12-07".into(),
+                    layoff_start: stored_date("2026-12-07"),
                     goal_time_sec: 3_300,
                     layoff_last: None,
                 }),
@@ -1664,7 +1489,7 @@ mod tests {
                 volume_ceiling_seconds_configured: true,
             }),
             shared_details_notice: true,
-            browser_history_started_on: Some("2026-12-01".into()),
+            browser_history_started_on: Some(stored_date("2026-12-01")),
         }
     }
 

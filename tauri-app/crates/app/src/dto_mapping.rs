@@ -15,18 +15,15 @@ use runningcoach_data::dtos::{
     WorkoutDocDto, WorkoutDto,
 };
 use runningcoach_data::preference_records::{
-    AcceptedDeviationRecord, AwayPeriodRecord, DateRangeRecord, GoalBeforeLayoffRecord,
-    InjuryReportRecord, ManualRaceRecord, PlanRecord, ProgressionBasisRecord, StretchRecord,
-    WeekLevelsRecord,
+    AcceptedDeviationRecord, DateRangeRecord, GoalBeforeLayoffRecord, ManualRaceRecord, PlanRecord,
+    ProgressionBasisRecord, StretchRecord, WeekLevelsRecord,
 };
 use runningcoach_domain::accepted_deviation::AcceptedDeviation;
 use runningcoach_domain::availability::{Availability, DayAvailability};
 use runningcoach_domain::calendar_event::CalendarEvent;
-use runningcoach_domain::calendar_span::CalendarSpan;
 use runningcoach_domain::date_stretch::DateStretch;
 use runningcoach_domain::folder_snapshot::FolderSnapshot;
 use runningcoach_domain::goal_before_layoff::{GoalBeforeLayoff, GoalUpdate};
-use runningcoach_domain::injury_report::InjuryReport;
 use runningcoach_domain::manual_race_result::ManualRaceResult;
 use runningcoach_domain::plan_generator::{DayNum, GeneratedPlan};
 use runningcoach_domain::plan_intent::PlanIntent;
@@ -38,7 +35,7 @@ use runningcoach_domain::wellness::WellnessRecord;
 use runningcoach_domain::workout_model::WorkoutDoc;
 
 use crate::{
-    activity_mapping, athlete_mapping, away_period_mapping, calendar_mapping, deviation_mapping,
+    activity_mapping, athlete_mapping, calendar_mapping, deviation_mapping,
     generated_plan_record_mapping, plan_intent_mapping, workout_mapping, MappingError,
 };
 
@@ -152,11 +149,6 @@ pub fn progression_basis_record(basis: &ProgressionBasis) -> Option<ProgressionB
     plan_intent_mapping::progression_basis_record(basis)
 }
 
-/// An injury report as stored in the preferences; it is active while `resolved_on` is unset.
-pub fn injury_report(r: &InjuryReportRecord) -> Result<InjuryReport, MappingError> {
-    athlete_mapping::injury_report(r)
-}
-
 /// The record of [plan] written to folder [folder_id] for [athlete_id] under [owner_id] (SPEC AC
 /// 131, 185): its spec's request values, basis, past-year peak and goal, and its intent. A Race plan
 /// stores its goal race and a Post-race plan the race it recovers from, with its V_race; a Base or
@@ -200,8 +192,7 @@ pub fn plan_intent(record: &PlanRecord) -> Result<PlanIntent, MappingError> {
     plan_intent_mapping::plan_intent(record)
 }
 
-/// The accepted deviations [record] stores (move SPEC AC 110), as the domain reads them; an entry
-/// whose dates do not parse is left out rather than failing the record.
+/// The accepted deviations [record] stores (move SPEC AC 110), as the domain reads them.
 pub fn accepted_deviations(record: &PlanRecord) -> Vec<AcceptedDeviation> {
     deviation_mapping::accepted_deviations(record)
 }
@@ -240,13 +231,6 @@ pub(crate) fn stretch(r: &StretchRecord) -> Result<DateStretch, MappingError> {
     plan_intent_mapping::stretch(r)
 }
 
-/// The athlete's away [periods] as AWAY spans, in stored order, each with a negative id, which no
-/// intervals.icu event has, taken from the period's stable id, so it stays put through edits and
-/// other periods' adds and deletes; a period's max minutes become its cap.
-pub fn away_spans(periods: &[AwayPeriodRecord]) -> Result<Vec<CalendarSpan>, MappingError> {
-    away_period_mapping::away_spans(periods)
-}
-
 /// What a pace in [units] is multiplied by to give seconds per mile: `secs/km` × 1.609, `secs/500m`
 /// × 3.219; null for units that name no distance this reads (a percentage of threshold, say), whose
 /// target is then reported unread.
@@ -258,6 +242,7 @@ pub fn seconds_per_mile_factor(units: &str) -> Option<f64> {
 mod tests {
     use super::*;
     use runningcoach_data::dtos::{PaceTargetDto, StepDto};
+    use runningcoach_domain::calendar_span::CalendarSpan;
     use runningcoach_domain::calendar_span::EventSpans;
     use runningcoach_domain::constants::METERS_PER_MILE;
     use runningcoach_domain::plan_generator;
@@ -272,6 +257,10 @@ mod tests {
 
     fn d(year: i32, month: u32, day: u32) -> chrono::NaiveDate {
         chrono::NaiveDate::from_ymd_opt(year, month, day).expect("a real date")
+    }
+
+    fn stored_date(text: &str) -> chrono::NaiveDate {
+        text.parse().expect("a valid stored date")
     }
 
     /// Kotlin's `List.single()`: the one item, or a failure.
@@ -832,15 +821,15 @@ mod tests {
         assert_eq!(
             goal_before_layoff_record(&moved),
             GoalBeforeLayoffRecord {
-                layoff_start: "2027-03-04".to_string(),
+                layoff_start: stored_date("2027-03-04"),
                 goal_time_sec: 3120,
-                layoff_last: Some("2027-03-13".to_string()),
+                layoff_last: Some(stored_date("2027-03-13")),
             }
         );
         let record = goal_before_layoff_record(&moved);
         assert_eq!(goal_before_layoff(&record).expect("a goal"), moved);
         let legacy = goal_before_layoff(&GoalBeforeLayoffRecord {
-            layoff_start: "2027-03-04".to_string(),
+            layoff_start: stored_date("2027-03-04"),
             goal_time_sec: 3120,
             layoff_last: None,
         })
@@ -1053,104 +1042,6 @@ mod tests {
                 availability: Availability::Limited,
                 cap_sec: Some(1800)
             }
-        );
-    }
-
-    /// Mirrors `DtoMappingTest.kt`'s `away periods become AWAY spans in stored order, with negative
-    /// ids from their stable ids and minutes as a cap`.
-    #[test]
-    fn away_periods_become_away_spans_in_stored_order_with_negative_ids_from_their_stable_ids_and_minutes_as_a_cap(
-    ) {
-        let periods = vec![
-            AwayPeriodRecord {
-                first: "2027-04-05".to_string(),
-                last: "2027-04-09".to_string(),
-                availability: "LIMITED".to_string(),
-                max_minutes: Some(30),
-                note: Some("Course".to_string()),
-                id: None,
-            },
-            AwayPeriodRecord {
-                first: "2027-03-10".to_string(),
-                last: "2027-03-12".to_string(),
-                availability: "UNAVAILABLE".to_string(),
-                max_minutes: None,
-                note: None,
-                id: None,
-            },
-            AwayPeriodRecord {
-                first: "2027-03-10".to_string(),
-                last: "2027-03-11".to_string(),
-                availability: "NORMAL".to_string(),
-                max_minutes: None,
-                note: None,
-                id: None,
-            },
-        ];
-
-        let spans = away_spans(&periods).expect("spans");
-
-        assert!(spans.iter().all(|it| it.event_id < 0));
-        assert_eq!(
-            spans
-                .iter()
-                .map(|it| it.event_id)
-                .collect::<BTreeSet<_>>()
-                .len(),
-            3
-        );
-        assert!(spans
-            .iter()
-            .all(|it| it.kind == SpanKind::Away && it.name.is_empty()));
-        assert_eq!(
-            spans.iter().map(|it| it.availability).collect::<Vec<_>>(),
-            vec![
-                Availability::Limited,
-                Availability::Unavailable,
-                Availability::Normal
-            ]
-        );
-        assert_eq!(
-            spans.iter().map(|it| it.last).collect::<Vec<_>>(),
-            vec![d(2027, 4, 9), d(2027, 3, 12), d(2027, 3, 11)]
-        );
-        assert_eq!(
-            spans.iter().map(|it| it.cap_sec).collect::<Vec<_>>(),
-            vec![Some(1800), None, None]
-        );
-        assert_eq!(spans[0].note.as_deref(), Some("Course"));
-        // A period added before the others in time keeps every existing span's id.
-        let mut extended = periods.clone();
-        extended.push(AwayPeriodRecord {
-            first: "2027-01-01".to_string(),
-            last: "2027-01-02".to_string(),
-            availability: "UNAVAILABLE".to_string(),
-            max_minutes: None,
-            note: None,
-            id: None,
-        });
-        let extended_spans = away_spans(&extended).expect("spans");
-        assert_eq!(
-            spans.as_slice(),
-            &extended_spans[..extended_spans.len() - 1]
-        );
-        // Once stored with ids, deleting a period keeps every other span's id.
-        let stored: Vec<AwayPeriodRecord> = periods
-            .iter()
-            .enumerate()
-            .map(|(index, period)| {
-                let mut stored = period.clone();
-                stored.id = Some(period.stable_id(index as i32));
-                stored
-            })
-            .collect();
-        assert_eq!(
-            &spans[1..],
-            away_spans(&stored[1..]).expect("spans").as_slice()
-        );
-        assert_eq!(
-            single(away_spans(&[stored[2].clone()]).expect("spans")).event_id,
-            spans[2].event_id
         );
     }
 }
