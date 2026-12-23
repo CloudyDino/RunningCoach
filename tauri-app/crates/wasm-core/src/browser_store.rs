@@ -340,7 +340,7 @@ impl BrowserOwnerStore {
 
     async fn valid_snapshot(&self) -> Result<ValidSnapshot, BrowserStoreError> {
         match self.inspect_database().await? {
-            Inspection::Snapshot(snapshot) => Ok(snapshot),
+            Inspection::Snapshot(snapshot) => Ok(*snapshot),
             Inspection::Missing => Err(BrowserStoreError::invalid(
                 "browser safety history is missing",
             )),
@@ -392,11 +392,11 @@ impl BrowserOwnerStore {
                 if validate_intent_conflicts(&intents).is_err() {
                     return Ok(Inspection::Unreadable);
                 }
-                Ok(Inspection::Snapshot(ValidSnapshot {
+                Ok(Inspection::Snapshot(Box::new(ValidSnapshot {
                     meta,
                     state,
                     intents,
-                }))
+                })))
             }
             _ => Err(BrowserStoreError::invalid(
                 "browser safety database reported an invalid state",
@@ -577,12 +577,12 @@ impl Drop for LockLease {
 enum Inspection {
     Missing,
     Unreadable,
-    Snapshot(ValidSnapshot),
+    Snapshot(Box<ValidSnapshot>),
 }
 
 fn decode_intents(raw: Vec<String>) -> Result<Vec<PendingIntent>, BrowserStoreError> {
     raw.into_iter()
-        .map(|text| PendingIntent::decode(&text).map_err(|cause| BrowserStoreError::invalid(cause)))
+        .map(|text| PendingIntent::decode(&text).map_err(BrowserStoreError::invalid))
         .collect()
 }
 
