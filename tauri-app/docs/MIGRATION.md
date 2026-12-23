@@ -4,6 +4,7 @@ The Kotlin app in `../app` is the behavioural oracle. This file tracks the port'
 "Ported" means the calculation logic is in Rust with tests mirroring the Kotlin `commonTest` cases; it does
 **not** mean the feature is user-facing yet (the UI is deliberately minimal — see `DECISIONS.md`).
 Bugs found while porting and improvement opportunities are marked down in `PORTING_NOTES.md`.
+The remaining work is split into vertical-slice plans with kickoff prompts in [`slices/`](slices/README.md).
 
 ## Ported
 
