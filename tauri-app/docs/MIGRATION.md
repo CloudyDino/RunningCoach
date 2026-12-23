@@ -207,6 +207,19 @@ the crate's `lib.rs`.
   become explicit parameters; `AthleteClock` is deferred (its IANA timezone dependency is unavailable
   offline).
 
+### App — Calendar read batch A (slice 04)
+
+- `CalendarMonth.kt` → `calendar_month.rs`: pure `DayEntry`, span/grid/week projections,
+  `entries` and `build_month`, stable selection/re-projection keys, read windows, default drawer
+  choice, profile bars and pace-miss calculation.
+- `CalendarAgenda.kt` → `calendar_agenda.rs`: pure week/day/span agenda grouping, rest-day
+  projection and date-range labels.
+- No holder, adapter, Svelte, write path or local/device Away input is part of this batch. The
+  projector accepts normalized upstream events and activities only.
+- The Kotlin-generated `calendar-read-corpus.tsv` compares grid shape, ordered entries, weekly
+  status/volume, upstream span coverage, agenda rows, unapplied-plan behavior, folder alignment
+  and exclusive-end cases from oracle `38fc347a`.
+
 ### Domain — the `RuleFixtures` fixture batch (batch 40)
 
 - **Batch 40 (sub-batch A, 2026-12-21):** the JVM-only fixture infrastructure and the five JVM-only rule
@@ -296,11 +309,11 @@ The feature is off by default and the module is doubly gated (feature + `not(tar
 | Crate | Tests |
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 116 unit + 9 `native-transport` (feature-gated) + 7 integration (`record_formats`) |
-| `crates/app` | 60 unit + 2 integration (`write_path_parity`) |
+| `crates/data` | 115 unit + 9 `native-transport` (feature-gated) + 8 integration (`stored_state`) |
+| `crates/app` | 74 unit + 5 integration (`write_path_parity`, `calendar_read_parity`) |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 |
-| **workspace** | **1,121 by default; 1,130 with the data crate's `native-transport` feature — all passing** |
+| **workspace** | **1,138 by default; 1,147 with the data crate's `native-transport` feature — all passing** |
 
 Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per
 Kotlin class) and added the write-path differential parity test (2):

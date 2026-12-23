@@ -45,6 +45,26 @@ Current fixtures:
   `cargo test -p runningcoach-app --test write_path_parity`, since the realign input goes through
   the app's `DtoMapping.planRecord` and `PlanRecordAnalysis.realignInput`.
 
+Calendar read batch A has a separate, pinned corpus:
+
+```bash
+RC_ORACLE_REPO=.. scripts/parity/regenerate-calendar-read-fixtures.sh
+```
+
+The script injects `CalendarReadExporter.kt` into the isolated oracle's JVM tests and requires
+exactly one passing `com.runningcoach.domain.CalendarReadExporter.exportCalendarReadFixtures`
+test. `crates/app/tests/fixtures/calendar_read/.source-revision` pins full oracle commit
+`38fc347a08dde52492a99f695039fefd9d0ecc89`; the checked `calendar-read-corpus.tsv` covers
+4/5/6-week grids, leap February, ordered entries, raw `f64` bits for weekly planned/done volume,
+status counts, cross-window pairing, an early-starting upstream span, agenda span/rest rows,
+applied/unapplied selection, aligned/misaligned folders and midnight versus timed exclusive ends.
+The Rust integration target regenerates the identical rows from `calendar_month`/`calendar_agenda`
+and requires a byte-for-byte match:
+
+```bash
+cargo test -p runningcoach-app --test calendar_read_parity
+```
+
 ## Comparison contract
 
 The Rust integration tests reconstruct the original request and run the Rust validator/generator.
@@ -68,6 +88,7 @@ The focused rule scenarios use the same rules for scalar fields and canonical st
 ```bash
 cargo test -p runningcoach-domain --test plan_parity
 cargo test -p runningcoach-domain --test rule_parity
+cargo test -p runningcoach-app --test calendar_read_parity
 ```
 
 At oracle source-tree revision `e86bb002...`, all 3,165 plan rows and all six focused rule scenarios
