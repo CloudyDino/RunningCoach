@@ -1,5 +1,7 @@
 //! Secrets held outside app preferences (`Credentials.kt`).
 
+use crate::maybe_send::{BoxFuture, MaybeSend, MaybeSync};
+
 /// Secret-store account under which the intervals.icu API key is kept.
 pub const API_KEY_ACCOUNT: &str = "intervals-api-key";
 
@@ -21,6 +23,22 @@ pub trait SecretStore {
 
     /// Removes the secret stored for `account`; does nothing when there is none.
     fn delete(&self, account: &str) -> Result<(), SecretStoreException>;
+}
+
+/// The target-aware asynchronous face of a synchronous native secret store. Implementations may
+/// keep browser work local, while desktop runs blocking OS credential I/O off the async executor.
+pub trait SecretStoreAccess: MaybeSend + MaybeSync {
+    fn location_label(&self) -> String;
+
+    fn read(&self, account: &str) -> BoxFuture<'_, Result<Option<String>, SecretStoreException>>;
+
+    fn write(
+        &self,
+        account: &str,
+        secret: Secret,
+    ) -> BoxFuture<'_, Result<(), SecretStoreException>>;
+
+    fn delete(&self, account: &str) -> BoxFuture<'_, Result<(), SecretStoreException>>;
 }
 
 /// A secret held in memory; `Debug` and `Display` never reveal it, so a struct holding one

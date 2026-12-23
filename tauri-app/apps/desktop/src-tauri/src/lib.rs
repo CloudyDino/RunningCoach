@@ -5,11 +5,16 @@
 //! frontend grows: VDOT from a race, the pace zones one VDOT implies, decimal/pace/duration presentation, the race
 //! distance band, and plan-week counting. More commands land as the generator and rules engine are ported.
 
+use runningcoach_data::desktop_preferences_access::{
+    DesktopCredentialPorts, DesktopPreferencesAccess,
+};
+use runningcoach_data::secret_store::KeyringSecretStore;
 use runningcoach_domain::{
     calendar_math, decimal_format, distance_band, race_evaluation, time_format, workout_model,
 };
 use serde::Serialize;
 use std::fmt;
+use tauri::Manager;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PaceBandDto {
@@ -134,6 +139,16 @@ fn format_duration(total_sec: i64) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            // Tauri resolves this from the desktop bundle identifier
+            // (`com.cloudydino.runningcoach`) in Rust; no frontend path is accepted.
+            let config_dir = app.path().app_config_dir()?;
+            app.manage(DesktopCredentialPorts::new(
+                DesktopPreferencesAccess::from_app_config_dir(config_dir),
+                KeyringSecretStore::new(),
+            ));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             vdot_from_race,
             pace_zones,
