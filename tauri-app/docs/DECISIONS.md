@@ -1791,3 +1791,44 @@ as dated records. Decisions, in the order they were made:
   `retired_basis`, −1 `json_config`, +8 `stored_state`). The parity suites (`plan_parity`,
   `rule_parity`, `write_path_parity`, `decimal_oracle`) pass unchanged.
 
+## 2026-12-23 — Slice 11 K4: Kotlin-compat cleanup — typed write reservations
+
+The reservation batch of slice 11 ([`slices/11-kotlin-compat-cleanup.md`](slices/11-kotlin-compat-cleanup.md),
+C13): the write reservations stop being `kind:JSON-parts` strings that every reader re-parses and
+become one typed data model with one conflict implementation. This replaces the string encoding
+described in the 2026-12-22 "Review fixes (batch 44)" entry's `WriteReservations` bullet above; the
+fail-closed reading it describes is kept, and that entry stays as a dated record. Decisions, in the
+order they were made:
+
+- **The shared data types live in `runningcoach-data` (`reservation.rs`).** `enum Resource` names
+  every kind Kotlin's `WriteReservations` object and `PreferenceResources` object built — the three
+  local partitions (`AthletePrefs`, `PlanPrefs`, `DisplayPrefs`), the eight remote kinds (`Event`,
+  `LinkedEvent`, `EventIntent`, `Folder`, `Workout`, `Plan`, `Threshold`, `AvailabilitySpan`) and
+  the `Exclusive` wildcard — plus a `ResourceSet` for the scoped reads and writes. There is
+  deliberately no dependency from `runningcoach-data` to `runningcoach-app`.
+- **The persisted form is the serde representation.** `deny_unknown_fields` is on the enum, so an
+  unknown *variant* or an unknown *field* fails to decode rather than being dropped or read as "no
+  conflict"; the caller fails closed. The old Kotlin `kind:JSON-parts` string is not this build's
+  form either, so a stray one is corrupt the same way.
+- **The one conflict implementation stays in `runningcoach-app` (`write_reservations::conflicts`).**
+  The matrix is unchanged: `*` and identity, the `(athlete, event)` match, the same-athlete span
+  overlap, the `(owner, folder)` scope with `WHOLE_FOLDER` (`Folder`/`Plan`) covering everything in
+  it, and the workout match. `conflicts` is total over typed resources; `conflicts_or_fail_closed`
+  and `validate` read the persisted form and treat an unreadable reservation as conflicting with
+  everything, so a corrupt stored write blocks overlapping work.
+- **The scoped seam has no unscoped fallback.** `PreferencesAccess::{load_scoped, update_scoped}`
+  are now required methods taking `&ResourceSet`; the default that fell back to `load`/`update` is
+  gone, and `PreferenceResources` returns typed `Resource`s. A scoped call always reaches a scoped
+  implementation and can never silently become a whole-state read or write.
+- **The conflict oracle is exported to Wasm** (`reservations_conflict` in `crates/wasm-core`) for
+  the IDB transaction (slice 00 F6b): it takes two `Resource`s in their persisted (serde) form and
+  returns the overlap. An argument that cannot be decoded is an `Err`, which the caller must treat
+  as a conflict — the fail-closed reading, across the bridge.
+- **The availability span carries `chrono::NaiveDate`** (Kotlin's `LocalDate`), with the workspace
+  chrono's `serde` feature so it round-trips as a canonical `YYYY-MM-DD` string; the constructors
+  keep Kotlin's `require`s as `assert!`s (positive ids, not-blank parts, span order).
+- **Test counts:** workspace 1,118 → 1,122 (data unit 112 → 115: +3 `reservation`; app 60 → 61: +1
+  local/remote overlap). The Wasm bridge gains 2 `wasm-pack` tests (typed conflict, fail-closed on
+  an unreadable reservation), 2 → 4. The parity suites (`plan_parity`, `rule_parity`,
+  `write_path_parity`, `decimal_oracle`) pass unchanged and fixture regeneration is a no-op.
+
