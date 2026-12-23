@@ -1908,8 +1908,9 @@ and network-write behavior; `pending` is available to the sign-in clear flow now
   attestation, then writes `rc.owner-seen.<ownerId>` before deleting/recreating the database.
   A blocked or failed DB commit therefore leaves the marker behind and fails closed on the next
   status read. A ready database cannot be recommissioned or erased.
-- **`PreferencesAccess` remains scoped-only.** The browser implementation refuses the unscoped
-  `load`/`update` trait methods. Scoped reads reject overlapping pending resources; scoped writes
+- **`PreferencesAccess` remains scoped-only.** F2 removed unscoped methods from the trait;
+  `BrowserOwnerStore` implements only `load_scoped`/`update_scoped` with boxed, target-aware
+  futures and shared transforms. Scoped reads reject overlapping pending resources; scoped writes
   take the owner and typed-athlete locks, revalidate K1 state, verify the transform changed only
   declared partitions, perform all reads/conflict checks/revision comparison/write in one
   readwrite transaction and commit only on `transaction.oncomplete`. An unrelated stale save is
@@ -1932,4 +1933,57 @@ and network-write behavior; `pending` is available to the sign-in clear flow now
 - **Tests:** data is 115 → 122 unit (`CommissioningRegistry`, status precedence, pending intent and
   duplicate resources); workspace is 1,122 → 1,129 by default. The browser feature adds 7 F6a
   cases. No TypeScript, Svelte, Tauri, desktop storage or Kotlin oracle source changed.
+
+The F6a test baseline composes with F2's 13 native/feature tests: the merged workspace is 1,142
+passing with 1 ignored cross-process helper, and the desktop feature enables 135 data unit tests
+before any separate native-transport tests.
+
+## 2026-12-23 — Slice 00 F2: versioned desktop and browser stores
+
+The remainder of slice 00 ([`slices/00-foundation.md`](slices/00-foundation.md) F2) completes the
+two platform stores around the landed keyring backend. Decisions:
+
+- **`state.json` is resolved only in Rust.** `PreferencesStore::from_app_config_dir` receives
+  Tauri's `app.path().app_config_dir()` and appends `state.json`; no path enters from IPC. The file
+  uses K1's `StoredState<AppPreferences>` envelope, current schema v1 and its registered
+  `MIGRATIONS`. Missing state reads as defaults without creating `state.json`; a lower version is
+  migrated and atomically rewritten; corrupt and newer state are typed errors and the original bytes
+  remain untouched.
+- **Every native read/modify/replace has two serialization layers.** One `Mutex` serializes store
+  instances' work in the process and an adjacent `state.json.lock` held through the operation
+  serializes independent instances and processes. File and keyring operations run through Tokio's
+  bounded blocking pool. The 0600 lock and state temporary file stay private on Unix.
+- **Replacement is same-directory and durable.** A unique private temporary file is flushed and
+  `fsync`ed, then atomically persisted over the target; the containing directory is synced on Unix,
+  and the temporary file is removed after failure. A failed save never truncates the old target.
+  `fs2` supplies the advisory file lock; `tempfile` supplies safe same-directory creation.
+- **The write-capable trait is scoped-only.** `PreferencesAccess` exposes only
+  `load_scoped`/`update_scoped` with K4's typed `ResourceSet`. `PreferencesStartupSnapshot` is a
+  separate read-only whole-state seam, and `AccountPreferencesAccess` is the narrow account-metadata
+  seam. `Arc<SharedFn>` keeps transforms target-aware: `Send + Sync` on native, local on Wasm.
+- **Credential composition is explicit.** `DesktopCredentialPorts` holds one
+  `DesktopPreferencesAccess` plus the bounded `DesktopSecretStore` adapter around `KeyringSecretStore`.
+  Account ids, names and sign-in kind can update the state, but no record can hold a secret; secrets
+  stay in the OS store. The desktop shell manages these ports without adding commands.
+- **Web account persistence uses three new keys only.** `rc.account` is one v1 record containing
+  `{schemaVersion, ownerId, coachedIds, names, oauth, secret?, pending?}`; `rc.remember` is the
+  opt-in flag and `rc.display` is one v1 display object. A tab with its own record never merges it
+  with local storage. A staged secret has no owner and stays in session storage; only account commit
+  binds it to the verified owner. Unknown or corrupt account data reads signed out and is replaced
+  on a successful sign-in.
+- **Storage failures remain visible.** Reads and writes wrap browser denial in one redacted
+  `BrowserStorageError`. Multi-key account changes snapshot both areas and roll back completed
+  writes before reporting failure; a rollback failure is also explicit. Remember-off removes the
+  persistent copy without disconnecting the tab, logout preserves tab prefill while remembered
+  data becomes coached names only, and display denial does not silently return defaults.
+- **Same-origin residual risk is documented at the port boundary.** Browser storage remains
+  JS-readable and therefore weaker than the native OS secret store; no old Kotlin key is read.
+  The existing HTTPS, no-referrer, CSP and same-origin protections still apply, with the known
+  shared-origin/XSS risk left for the release and security gates.
+- **Verification:** 9 native store tests bring the desktop-feature data crate to 128 unit tests
+  (plus the ignored child helper, invoked by the parent cross-process test); all workspace Rust
+  targets total 1,135 passing and 1 ignored after the desktop dependency enables the landed secret
+  store feature. The browser adapter adds 18 unit cases for 33 total; Svelte checks and both builds
+  pass, and Playwright reports 100 passed/10 skipped. No commands, IndexedDB, locks, status,
+  commissioning, or pending-intent behavior were added.
 

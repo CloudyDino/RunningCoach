@@ -299,9 +299,10 @@ The F6a foundation is browser-only and lives in `crates/wasm-core/src/browser_st
   `intents` stores; the state is K1's `StoredState<AppPreferences>` text, decoded and semantically
   validated in Rust with the owner. JavaScript only drives IndexedDB/Web Locks; it does not parse,
   re-encode or validate state or intent payloads.
-- `BrowserOwnerStore` implements K4's scoped-only `PreferencesAccess`: read-only/scoped loads and
-  CAS updates, typed `ResourceSet` overlap checks, owner/athlete `navigator.locks` names in stable
-  sorted order, ambiguous failure reporting and no unscoped fallback.
+- `BrowserOwnerStore` implements F2/K4's scoped-only `PreferencesAccess` with boxed target-aware
+  futures and shared transforms: scoped loads and CAS updates, typed `ResourceSet` overlap checks,
+  owner/athlete `navigator.locks` names in stable sorted order and ambiguous failure reporting.
+  It does not implement the separate whole-state startup or account-metadata seams.
 - `StoreStatus` applies `Ready` > `LostOrUnreadable` > `Uninitialized`; `CommissioningRegistry`
   requires a read-only probe for every enabled write operation. `commission` requires the
   `StartNewSafetyHistory` attestation, writes `rc.owner-seen.<ownerId>` before replacing the
@@ -318,11 +319,11 @@ updates. Node Wasm tests remain available without the browser feature.
 | Crate | Tests |
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 122 unit + 9 `native-transport` (feature-gated) + 8 integration (`stored_state`) |
+| `crates/data` | 122 unit by default; 135 with `desktop-store` + `secret-store`; 9 additional `native-transport` tests when enabled; 8 integration |
 | `crates/app` | 61 unit + 2 integration (`write_path_parity`) |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 native; 4 Node Wasm; 11 with `browser-tests` in a real browser |
-| **workspace** | **1,129 by default; 1,138 with the data crate's `native-transport` feature** |
+| **workspace** | **1,142 passing; 1 ignored cross-process helper, exercised by its parent test** |
 
 Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per
 Kotlin class) and added the write-path differential parity test (2):
@@ -446,9 +447,20 @@ their subjects (the data layer and the app services respectively).
 The native transport and platform landed with slice 00 F1 (`native_transport.rs`, feature
 `native-transport`); the keyring-backed `SecretStore` (the OS secret store) landed with slice 00 F2
 (`secret_store.rs`, feature `secret-store`, native-only), mirroring `main/data/SecretStore.kt` —
-the desktop backend wires it into commands in a later slice. The OAuth loopback server and the Wasm
-transport (slice 00 F4) remain, with the desktop/web app layers. The data crate ships the pure
-`oauth_pkce`/`oauth_protocol`/`oauth_errors` + `getrandom`.
+the bounded blocking adapter and desktop credential ports are managed by the Tauri backend, but
+commands remain a later slice. The 2026-12-23 F2 remainder adds `preferences_store.rs` and
+`desktop_preferences_access.rs`: one `state.json` below Tauri's Rust-resolved `app_config_dir`,
+K1 versioning and forward migration, scoped-only `PreferencesAccess`, a separate read-only startup
+snapshot, an advisory lock for process serialization, and same-directory fsynced atomic replacement.
+Account metadata lives in this state while credential values remain only in `SecretStore`.
+
+The web adapters `browserCredentialStore.ts`, `browserDisplay.ts` and `browserStorage.ts` own the
+fresh `rc.account`, `rc.remember` and `rc.display` records. They never read the Kotlin keys; a tab
+uses its own account record or one remembered record, never a merge, and pending secrets stay in
+session storage until an account owner commit. The 18 new unit cases cover the 11 oracle credential
+behaviours plus version, namespace, rollback and display-record cases. The OAuth loopback server and
+the Wasm transport (slice 00 F4) remain, with the desktop/web app layers. The data crate ships the
+pure `oauth_pkce`/`oauth_protocol`/`oauth_errors` + `getrandom`.
 
 ### 7. Tauri command surface
 

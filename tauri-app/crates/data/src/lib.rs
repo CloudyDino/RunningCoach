@@ -12,6 +12,10 @@ pub mod commissioning;
 pub mod credential_choice;
 pub mod credentials;
 pub mod decode;
+#[cfg(all(feature = "desktop-store", not(target_arch = "wasm32")))]
+pub mod desktop_preferences_access;
+#[cfg(all(feature = "desktop-store", not(target_arch = "wasm32")))]
+pub mod desktop_secret_store;
 pub mod dtos;
 pub mod encoding;
 mod finite;
@@ -31,6 +35,8 @@ pub mod pending_intent;
 pub mod preference_platform;
 pub mod preference_records;
 pub mod preferences_access;
+#[cfg(all(feature = "desktop-store", not(target_arch = "wasm32")))]
+pub mod preferences_store;
 // Slice 11 K4: the typed write reservations (Kotlin's `WriteReservations` + `PreferenceResources`).
 pub mod reservation;
 // Slice 00 F2: the keyring-backed `SecretStore` (Kotlin's `KeyringSecretStore`). Native-only and

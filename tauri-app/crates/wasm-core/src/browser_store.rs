@@ -2,16 +2,18 @@
 //! state and intent decoding, semantic validation, and resource overlap decisions run in Rust.
 
 use std::collections::BTreeSet;
-use std::future::Future;
 
 use js_sys::{Array, Function, Promise, Reflect};
 use runningcoach_data::commissioning::{
     status_from, CommissioningError, CommissioningEvidence, CommissioningProbe,
     CommissioningRegistry, LocalStoreObservation, StoreStatus,
 };
+use runningcoach_data::maybe_send::BoxFuture;
 use runningcoach_data::pending_intent::PendingIntent;
 use runningcoach_data::preference_records::AppPreferences;
-use runningcoach_data::preferences_access::{PreferencesAccess, PreferencesAccessException};
+use runningcoach_data::preferences_access::{
+    PreferencesAccess, PreferencesAccessException, SharedPreferencesTransform,
+};
 use runningcoach_data::reservation::{Resource, ResourceSet};
 use runningcoach_data::stored_state::StoredState;
 use serde::{Deserialize, Serialize};
@@ -405,7 +407,7 @@ impl BrowserOwnerStore {
     async fn update_scoped_value(
         &self,
         scope: &ResourceSet,
-        transform: &dyn Fn(AppPreferences) -> AppPreferences,
+        transform: SharedPreferencesTransform,
     ) -> Result<AppPreferences, BrowserStoreError> {
         require_scope(scope)?;
         let locks = lock_names(&self.owner_id, scope);
@@ -538,46 +540,27 @@ impl BrowserOwnerStore {
 }
 
 impl PreferencesAccess for BrowserOwnerStore {
-    fn load<'a>(
-        &'a self,
-    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-        std::future::ready(Err(PreferencesAccessException::without_cause(
-            "unscoped browser preference reads are unavailable",
-            false,
-        )))
-    }
-
-    fn update<'a>(
-        &'a self,
-        _transform: &'a (dyn Fn(AppPreferences) -> AppPreferences + 'a),
-    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-        std::future::ready(Err(PreferencesAccessException::without_cause(
-            "unscoped browser preference writes are unavailable",
-            false,
-        )))
-    }
-
     fn load_scoped<'a>(
         &'a self,
         resources: &'a ResourceSet,
-    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-        async move {
+    ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>> {
+        Box::pin(async move {
             self.load_scoped_value(resources)
                 .await
                 .map_err(preferences_error)
-        }
+        })
     }
 
     fn update_scoped<'a>(
         &'a self,
         resources: &'a ResourceSet,
-        transform: &'a (dyn Fn(AppPreferences) -> AppPreferences + 'a),
-    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-        async move {
+        transform: SharedPreferencesTransform,
+    ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>> {
+        Box::pin(async move {
             self.update_scoped_value(resources, transform)
                 .await
                 .map_err(preferences_error)
-        }
+        })
     }
 }
 
@@ -1035,6 +1018,8 @@ extern "C" {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-tests"))]
 mod browser_tests {
+    use std::sync::Arc;
+
     use runningcoach_data::commissioning::{ProbeResult, StoreStatus};
     use runningcoach_data::maybe_send::BoxFuture;
     use runningcoach_data::pending_intent::{PendingIntent, CURRENT_INTENT_SCHEMA};
@@ -1088,13 +1073,16 @@ mod browser_tests {
         );
         assert!(read_owner_marker(&store.marker_key).unwrap());
         store
-            .update_scoped(&scope, &|preferences| AppPreferences {
-                display: runningcoach_data::preference_records::DisplayPrefs {
-                    theme: "DARK".to_string(),
-                    ..preferences.display
-                },
-                ..preferences
-            })
+            .update_scoped(
+                &scope,
+                Arc::new(|preferences| AppPreferences {
+                    display: runningcoach_data::preference_records::DisplayPrefs {
+                        theme: "DARK".to_string(),
+                        ..preferences.display
+                    },
+                    ..preferences
+                }),
+            )
             .await
             .expect("scoped update");
         let reopened = BrowserOwnerStore::new(owner.clone()).expect("reopened");
@@ -1185,13 +1173,16 @@ mod browser_tests {
             .is_empty());
         let display = ResourceSet::new([Resource::DisplayPrefs]);
         store
-            .update_scoped(&display, &|preferences| AppPreferences {
-                display: runningcoach_data::preference_records::DisplayPrefs {
-                    units: Some("MILES".to_string()),
-                    ..preferences.display
-                },
-                ..preferences
-            })
+            .update_scoped(
+                &display,
+                Arc::new(|preferences| AppPreferences {
+                    display: runningcoach_data::preference_records::DisplayPrefs {
+                        units: Some("MILES".to_string()),
+                        ..preferences.display
+                    },
+                    ..preferences
+                }),
+            )
             .await
             .expect("independent scoped update");
         assert!(store.load_scoped_value(&intent.resources).await.is_err());
